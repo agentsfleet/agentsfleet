@@ -1,8 +1,23 @@
 //! A completed reply can name independently stored files in first-reference order.
 use serde::{Deserialize, Serialize};
 
-/// A transport block fits the guest read even on a runner tuned down to one MiB.
+/// Keep guest capture independent of storage and within a one MiB guest read.
 pub const BLOCK_BYTES: u64 = 1024 * 1024;
+
+/// Use the checkpoint width for equal-size, non-final R2 parts (minimum 5 MiB).
+pub const PART_BYTES: u64 = crate::durable_task::CHECKPOINT_OBJECT_BYTES;
+
+/// R2 supports 10,000 parts. Each request shares a runner frame with a JSON
+/// header (three u64 fields and the action fit below 256 bytes).
+const MAX_PARTS: u64 = 10_000;
+/// Largest deliverable file under both the bucket and runner frame limits.
+pub const MAX_FILE_BYTES: u64 = MAX_PARTS * (crate::protocol::MESSAGE_BYTES_MAX as u64 - 256);
+
+/// Use larger equal-size parts only when the file would exceed R2's part count.
+#[must_use]
+pub fn part_bytes(size: u64) -> u64 {
+    PART_BYTES.max(size.div_ceil(MAX_PARTS))
+}
 
 /// Screenshots fit the browser tool's existing media transport.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -21,8 +36,8 @@ pub struct Manifest {
     /// Full path from the answer.
     #[garde(length(bytes, min = 12, max = 1024))]
     pub reference: String,
-    /// Original file size, stored as a Postgres bigint.
-    #[garde(range(max = 9_223_372_036_854_775_807_u64))]
+    /// Original file size within the storage and wire limits.
+    #[garde(range(max = MAX_FILE_BYTES))]
     pub size_bytes: u64,
     /// Digest of the entire verified version.
     #[garde(pattern(r"^[0-9a-f]{64}$"))]

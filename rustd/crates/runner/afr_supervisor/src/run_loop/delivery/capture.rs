@@ -122,7 +122,7 @@ mod tests {
     use super::{Filter, copy};
     use crate::test_support::{FLEET_ID, RUN_ID, artifact_reader, payload};
     #[tokio::test]
-    async fn artifact_blocks_pin_one_version_and_scan_across_seams() -> Result<(), &'static str> {
+    async fn artifact_capture_pins_one_version_and_scan_across_seams() -> Result<(), &'static str> {
         let guest = artifact_reader();
         let mut policy = payload(RUN_ID, FLEET_ID).policy;
         let credential = "private-test-marker-longer-than-key";

@@ -1,6 +1,6 @@
 -- No active lease can write payloads. A later turn may already own the thread.
 SELECT r.workspace_id, f.id, f.turn_id, f.reference, f.size_bytes, f.sha256, f.received_bytes,
-    f.stored_at, f.interrupted_at IS NOT NULL AS interrupted,
+    f.multipart_id, f.bucket_reference, f.stored_at, f.interrupted_at IS NOT NULL AS interrupted,
     f.cancelled_at IS NOT NULL AS cancelled, COALESCE(f.expires_at <= now(), false) AS expired
 FROM loops.runs r
 JOIN loops.done_turns d ON d.id = r.turn_id AND d.run_fence = r.fencing_token

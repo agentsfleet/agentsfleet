@@ -424,7 +424,7 @@ async fn generated_file_deleted_during_put_requeues_the_orphan() {
 }
 
 #[tokio::test]
-async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
+async fn generated_file_resumes_native_multipart_and_isolates_control_actions() {
     let (f, fleet, turn, token, run) = live_artifact_run().await;
     let (store, objects) = start_upload_bucket(&f.db, &f.workspace).await;
     let router = f
@@ -432,7 +432,7 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
         .with_upload_storage(f.db.clone(), store)
         .with_live_runs(f.db.clone())
         .router();
-    let width = usize::try_from(af_wire::artifact::BLOCK_BYTES).expect("block size");
+    let width = usize::try_from(af_wire::artifact::PART_BYTES).expect("part size");
     let mut data = vec![42; width];
     data.extend_from_slice(&[0, 255, 33]);
     reserve(&f, &run, &[0, 1, 2], &data).await;
@@ -467,7 +467,10 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
         publish(&router, &token, &run, 1, 0, &data[..width]).await,
         StatusCode::OK
     );
-    assert_eq!(objects.lock().expect("bucket").len(), 3);
+    {
+        let bucket = objects.lock().expect("bucket");
+        assert!(bucket.keys().all(|key| key.contains('?')));
+    }
     let wrong = request(2, Action::Append(width as u64));
     let rejected = transfer(&router, &token, &run, wrong, b"bad").await;
     assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
@@ -521,5 +524,140 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
     let metadata = json_body(read().await).await;
     assert_eq!(metadata["artifacts"][1]["progress"]["state"], "cancelled");
     assert_eq!(metadata["artifacts"][2]["progress"]["state"], "expired");
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn generated_file_recovers_expired_sessions_and_lost_completion_without_extra_objects() {
+    let (f, fleet, turn, token, run) = live_artifact_run().await;
+    let (store, objects) = start_upload_bucket(&f.db, &f.workspace).await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    let width = usize::try_from(af_wire::artifact::PART_BYTES).expect("part size");
+    let mut data = vec![7; width];
+    data.extend_from_slice(b"tail");
+    reserve(&f, &run, &[0], &data).await;
+    finish(&f, &turn).await;
+    let first = || publish(&router, &token, &run, 1, 0, &data[..width]);
+    let last = || {
+        transfer(
+            &router,
+            &token,
+            &run,
+            Transfer {
+                fencing_token: 1,
+                slot: 0,
+                action: Action::Append(width as u64),
+            },
+            &data[width..],
+        )
+    };
+    let statuses = tokio::join!(first(), first());
+    assert!(statuses.0 == StatusCode::OK || statuses.1 == StatusCode::OK);
+    for status in [statuses.0, statuses.1] {
+        assert!(matches!(status, StatusCode::OK | StatusCode::CONFLICT));
+    }
+    // Only the winning multipart ID and its first part may survive the race.
+    assert_eq!(objects.lock().expect("bucket").len(), 2);
+    objects.lock().expect("bucket").clear();
+    assert_eq!(last().await.status(), StatusCode::CONFLICT);
+    assert_eq!(first().await, StatusCode::OK);
+    let id: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.artifacts WHERE turn_id=$1")
+        .bind(&turn)
+        .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("file");
+    // R2 committed the object but the daemon lost the completion acknowledgement.
+    {
+        let mut bucket = objects.lock().expect("bucket");
+        let key = bucket
+            .keys()
+            .next()
+            .expect("session")
+            .split_once('?')
+            .expect("id")
+            .0
+            .to_owned();
+        bucket.clear();
+        bucket.insert(key, data.clone());
+    }
+    assert_eq!(json_body(last().await).await["state"], "ready");
+    assert_eq!(json_body(last().await).await["state"], "ready");
+    assert_eq!(objects.lock().expect("bucket").len(), 1);
+    let released:bool=sqlx::query_scalar(
+        "SELECT multipart_id IS NULL AND cardinality(part_etags)=0 FROM fleet.artifacts WHERE id=$1",
+    ).bind(&id).fetch_one(&mut *f.db.acquire().await.expect("conn")).await.expect("receipts");
+    assert!(released);
+    let path = format!(
+        "{}/turns/{turn}/artifacts/{id}/download",
+        f.fleet(fleet.as_str())
+    );
+    reads(&f, &router, &path, &data).await;
+    objects
+        .lock()
+        .expect("bucket")
+        .values_mut()
+        .next()
+        .expect("object")[width] ^= 1;
+    let suffix = send_with_headers(
+        &router,
+        Method::GET,
+        &path,
+        Some(&f.token),
+        "",
+        &[(RANGE, "bytes=-4")],
+    )
+    .await;
+    assert_eq!(suffix.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let response = send(&router, Method::GET, &path, Some(&f.token), "").await;
+    assert!(
+        axum::body::to_bytes(response.into_body(), data.len())
+            .await
+            .is_err()
+    );
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn generated_file_cancel_transfers_abort_id_to_the_existing_purge_queue() {
+    let (f, fleet, turn, token, run) = live_artifact_run().await;
+    let (store, _) = start_upload_bucket(&f.db, &f.workspace).await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    let width = usize::try_from(af_wire::artifact::PART_BYTES).expect("part size");
+    let data = vec![5; width + 1];
+    reserve(&f, &run, &[0], &data).await;
+    finish(&f, &turn).await;
+    assert_eq!(
+        publish(&router, &token, &run, 1, 0, &data[..width]).await,
+        StatusCode::OK
+    );
+    let (id, session): (Uuid7, String) =
+        sqlx::query_as("SELECT id, multipart_id FROM fleet.artifacts WHERE turn_id=$1")
+            .bind(&turn)
+            .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+            .await
+            .expect("file");
+    let path = format!(
+        "{}/turns/{turn}/artifacts/{id}/download",
+        f.fleet(fleet.as_str())
+    );
+    let reply = send(&router, Method::PATCH, &path, Some(&f.token), r#""cancel""#).await;
+    assert_eq!(reply.status(), StatusCode::NO_CONTENT);
+    retire(&f, &fleet, &turn, &id).await;
+    let queued: String = sqlx::query_scalar(
+        "SELECT multipart_id FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1",
+    )
+    .bind(&id)
+    .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+    .await
+    .expect("abort ID");
+    assert_eq!(queued, session);
     f.cleanup().await;
 }

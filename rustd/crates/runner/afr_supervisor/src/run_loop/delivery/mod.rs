@@ -202,7 +202,7 @@ impl Sources<'_> {
                 original,
                 &self.scrub,
                 dest,
-                i64::MAX.unsigned_abs(),
+                artifact::MAX_FILE_BYTES,
             )
             .await?
         };

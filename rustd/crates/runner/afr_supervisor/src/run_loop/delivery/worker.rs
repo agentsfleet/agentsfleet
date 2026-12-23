@@ -3,7 +3,7 @@
 use super::window::Window;
 use crate::{client::ControlPlane, run_loop::Lessee};
 use af_core::{id::Uuid7, timing::TURN_RETENTION};
-use af_wire::artifact::{Action, BLOCK_BYTES, Progress, State, Transfer};
+use af_wire::artifact::{Action, Progress, State, Transfer, part_bytes};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
 use std::{
@@ -41,14 +41,18 @@ pub(crate) async fn drain(owner: &Lessee) -> io::Result<()> {
         Err(error) => return Err(error),
     };
     let plane = &owner.plane;
-    let mut window = Window::new(plane.runtime.settings().max_concurrent_file_operations);
+    let files = plane.runtime.settings().max_concurrent_file_operations;
+    let mut window = Window::new(files);
+    let budget =
+        files * usize::try_from(af_wire::artifact::PART_BYTES).map_err(io::Error::other)?;
+    let buffers = tokio::sync::Semaphore::new(budget);
     let mut active = FuturesUnordered::new();
     loop {
         while active.len() < window.available() {
             let Some(entry) = entries.next_entry().await? else {
                 break;
             };
-            active.push(deliver(plane, entry.path()));
+            active.push(deliver(plane, entry.path(), &buffers, budget));
         }
         let Some(result) = active.next().await else {
             break;
@@ -70,20 +74,18 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    async fn send(
-        &self,
-        action: Action,
-        data: &[u8],
-        attempts: &mut usize,
-    ) -> crate::Result<Progress> {
+    fn frame(&self, action: Action) -> io::Result<Vec<u8>> {
         let header = Transfer {
             fencing_token: self.fencing_token,
             slot: self.slot,
             action,
         };
-        let mut encoded = serde_json::to_vec(&header).map_err(crate::error::encode)?;
+        let mut encoded = serde_json::to_vec(&header).map_err(io::Error::other)?;
         encoded.push(b'\n');
-        encoded.extend_from_slice(data);
+        Ok(encoded)
+    }
+
+    async fn send(&self, encoded: Vec<u8>, attempts: &mut usize) -> crate::Result<Progress> {
         let bytes = Bytes::from(encoded);
         let response = self
             .plane
@@ -109,7 +111,12 @@ fn identify<'a>(plane: &'a ControlPlane, path: &Path) -> Option<Job<'a>> {
     })
 }
 
-async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64, bool)>> {
+async fn deliver(
+    plane: &ControlPlane,
+    path: PathBuf,
+    buffers: &tokio::sync::Semaphore,
+    budget: usize,
+) -> io::Result<Option<(u64, bool)>> {
     let meta = fs::symlink_metadata(&path).await?;
     if !meta.is_file() {
         return Ok(None);
@@ -126,7 +133,7 @@ async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64,
         return Ok(None);
     };
     let mut attempts = 0;
-    let mut response = job.send(Action::Probe, &[], &mut attempts).await;
+    let mut response = job.send(job.frame(Action::Probe)?, &mut attempts).await;
     let mut busy = attempts > 2;
     let mut file = fs::File::open(&path).await?;
     loop {
@@ -150,19 +157,30 @@ async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64,
                     .len()
                     .checked_sub(offset)
                     .ok_or(io::ErrorKind::InvalidData)?;
-                let len = usize::try_from(remaining.min(BLOCK_BYTES)).map_err(io::Error::other)?;
-                let mut data = vec![0; len];
+                let len = usize::try_from(remaining.min(part_bytes(meta.len())))
+                    .map_err(io::Error::other)?;
+                // Tiny files can share the window. A part larger than the budget runs alone.
+                let charge = u32::try_from(len.min(budget)).map_err(io::Error::other)?;
+                let permit = buffers
+                    .acquire_many(charge)
+                    .await
+                    .map_err(io::Error::other)?;
+                // Read directly into the retryable HTTP body.
+                let mut data = job.frame(Action::Append(offset))?;
+                let header = data.len();
+                data.resize(header + len, 0);
                 file.seek(io::SeekFrom::Start(offset)).await?;
-                file.read_exact(&mut data).await?;
+                file.read_exact(data.split_at_mut(header).1).await?;
                 attempts = 0;
-                response = job.send(Action::Append(offset), &data, &mut attempts).await;
+                response = job.send(data, &mut attempts).await;
+                drop(permit);
                 // A timed-out append may win while its retry is still in flight.
                 // Only a fresh probe can distinguish a lost race from a stale fence.
                 if response
                     .as_ref()
                     .is_err_and(|error| matches!(error.refusal_status(), Some(404 | 409)))
                 {
-                    response = job.send(Action::Probe, &[], &mut attempts).await;
+                    response = job.send(job.frame(Action::Probe)?, &mut attempts).await;
                 }
                 busy |= attempts > 2;
                 if matches!(&response,Ok(progress) if progress.state==State::Uploading && progress.received_bytes<=offset)
@@ -176,7 +194,7 @@ async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64,
                     fs::remove_file(path).await?;
                 } else {
                     tracing::warn!(event="artifact_delivery_interrupted",run_id=%job.run,error_code=%error.code().as_str());
-                    let _interrupted = job.send(Action::Interrupt, &[], &mut attempts).await;
+                    let _interrupted = job.send(job.frame(Action::Interrupt)?, &mut attempts).await;
                 }
                 return Ok(Some((0, true)));
             }

@@ -321,3 +321,66 @@ async fn generated_file_retries_the_same_bytes_while_other_files_finish() {
     );
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
 }
+
+#[tokio::test]
+async fn generated_file_sends_a_native_part_and_short_tail_from_one_snapshot() {
+    use af_wire::artifact::PART_BYTES;
+    let mut runner = rig(|call| {
+        if call.verb != Verb::Artifacts {
+            return None;
+        }
+        let (header, bytes) = transfer(call);
+        Some(match header.action {
+            Action::Probe => progress(State::Uploading, 0),
+            Action::Append(0) => {
+                assert_eq!(bytes.len() as u64, PART_BYTES);
+                assert!(bytes.iter().all(|&byte| byte == 7));
+                progress(State::Uploading, PART_BYTES)
+            }
+            Action::Append(PART_BYTES) => {
+                assert_eq!(bytes, b"tail");
+                progress(State::Ready, PART_BYTES + 4)
+            }
+            _ => Answer::Fail(error::refused(Verb::Artifacts, 400, None)),
+        })
+    });
+    let root = worker::directory(&runner.lessee);
+    std::fs::create_dir_all(&root).unwrap();
+    let snapshot = root.join(format!("{RUN_ID}.504.0"));
+    let mut data = vec![7; usize::try_from(PART_BYTES).unwrap()];
+    data.extend_from_slice(b"tail");
+    std::fs::write(&snapshot, data).unwrap();
+    worker::drain(&runner.lessee).await.unwrap();
+    assert!(!snapshot.exists());
+    assert_eq!(
+        runner
+            .calls()
+            .iter()
+            .filter(|c| c.verb == Verb::Artifacts)
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn generated_file_parts_fit_the_runner_frame_and_native_part_count() {
+    use af_wire::artifact::{MAX_FILE_BYTES, PART_BYTES, part_bytes};
+    let header = Transfer {
+        slot: u64::MAX,
+        fencing_token: u64::MAX,
+        action: Action::Append(u64::MAX),
+    };
+    let prefix = serde_json::to_vec(&header).unwrap().len() + 1;
+    for size in [
+        0,
+        1,
+        PART_BYTES,
+        PART_BYTES * 10_000,
+        PART_BYTES * 10_000 + 1,
+        MAX_FILE_BYTES,
+    ] {
+        let width = part_bytes(size);
+        assert!(size.div_ceil(width) <= 10_000);
+        assert!(usize::try_from(width).unwrap() + prefix <= af_wire::protocol::MESSAGE_BYTES_MAX);
+    }
+}

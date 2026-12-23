@@ -1,6 +1,10 @@
 WITH changed AS (
     UPDATE fleet.artifacts f
-    SET cancelled_at = CASE WHEN $5 THEN now() END, interrupted_at = NULL, updated_at = now()
+    SET cancelled_at = CASE WHEN $5 THEN now() END, interrupted_at = NULL, updated_at = now(),
+        bucket_reference = CASE WHEN NOT $5 THEN f.bucket_reference END,
+        multipart_id = CASE WHEN NOT $5 THEN f.multipart_id END,
+        part_etags = CASE WHEN $5 THEN '{}' ELSE f.part_etags END,
+        part_sha256 = CASE WHEN $5 THEN '{}' ELSE f.part_sha256 END
     FROM loops.done_turns d
     WHERE f.workspace_id=$1 AND f.fleet_id=$2 AND f.turn_id=$3 AND f.id=$4
         AND d.id=f.turn_id AND d.run_fence=f.run_fence
@@ -9,8 +13,5 @@ WITH changed AS (
         AND f.stored_at IS NULL AND f.cancelled_at IS NULL AND f.expires_at > now()
         AND ($5 OR f.interrupted_at IS NOT NULL)
     RETURNING f.id
-), retired AS (
-    DELETE FROM fleet.artifact_blocks b USING changed
-    WHERE b.artifact_id=changed.id AND $5
 )
 SELECT EXISTS(SELECT 1 FROM changed)

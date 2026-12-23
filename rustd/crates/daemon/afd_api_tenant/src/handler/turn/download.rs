@@ -74,12 +74,13 @@ pub(crate) async fn read<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT))?
         .ok_or_else(missing)?;
-    Ok(serve(
+    serve(
         upload.name.as_deref(),
         &request,
         bytes.len(),
-        |start, end| axum::body::Body::from(bytes.slice(start..end)),
-    ))
+        async move |start, end| Ok(axum::body::Body::from(bytes.slice(start..end))),
+    )
+    .await
 }
 
 /// Download a generated file without disclosing a bucket URL to the reader.
@@ -119,37 +120,19 @@ pub(crate) async fn generated<D: TenantPlane>(
         .map_err(Refusal::at(EVENT))?
         .ok_or_else(missing)?;
     let name = reader.reference.rsplit('/').next().map(str::to_owned);
-    let start = request
-        .get(header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|raw| range(raw, reader.size))
-        .map_or(0, |(start, _)| start);
-    // Verify the first block before sending a success status. A corrupt later
-    // block aborts the stream, so the browser cannot save a complete response.
-    let first = reader.chunk(start).await.map_err(Refusal::at(EVENT))?;
-    Ok(serve(
+    serve(
         name.as_deref(),
         &request,
         reader.size,
-        move |offset, end| {
-            let stream = futures_util::stream::try_unfold(
-                (reader, offset, end, Some(first)),
-                async |(reader, at, end, first)| {
-                    if at >= end {
-                        return Ok::<_, afd_fleet::Error>(None);
-                    }
-                    let mut block = match first {
-                        Some(data) => data,
-                        None => reader.chunk(at).await?,
-                    };
-                    block.truncate(end - at);
-                    let next = at + block.len();
-                    Ok(Some((block, (reader, next, end, None))))
-                },
-            );
-            axum::body::Body::from_stream(stream)
+        async move |start, end| {
+            let stream = reader
+                .stream(start, end)
+                .await
+                .map_err(Refusal::at(EVENT))?;
+            Ok(axum::body::Body::from_stream(stream))
         },
-    ))
+    )
+    .await
 }
 
 /// Apply a control to one pending file without stopping the turn.
@@ -194,12 +177,12 @@ pub(crate) async fn control<D: TenantPlane>(
     Ok(http::StatusCode::NO_CONTENT.into_response())
 }
 
-fn serve(
+async fn serve(
     name: Option<&str>,
     request: &http::HeaderMap,
     length: usize,
-    body: impl FnOnce(usize, usize) -> axum::body::Body,
-) -> Response {
+    body: impl AsyncFnOnce(usize, usize) -> Result<axum::body::Body, Refusal>,
+) -> Result<Response, Refusal> {
     use http::StatusCode;
     let mut status = StatusCode::OK;
     let mut headers = vec![
@@ -219,14 +202,14 @@ fn serve(
             .filter(|_| request.get_all(header::RANGE).iter().nth(1).is_none())
             .and_then(|value| range(value, length))
         else {
-            return (
+            return Ok((
                 StatusCode::RANGE_NOT_SATISFIABLE,
                 [
                     (header::CONTENT_RANGE, format!("bytes */{length}")),
                     (header::CACHE_CONTROL, "private, no-store".to_owned()),
                 ],
             )
-                .into_response();
+                .into_response());
         };
         status = StatusCode::PARTIAL_CONTENT;
         headers.push((
@@ -238,13 +221,13 @@ fn serve(
         (0, length)
     };
     headers.push((header::CONTENT_LENGTH, (end - start).to_string()));
-    let mut response = (status, body(start, end)).into_response();
+    let mut response = (status, body(start, end).await?).into_response();
     for (key, value) in headers {
         if let Ok(parsed) = http::HeaderValue::try_from(value) {
             response.headers_mut().insert(key, parsed);
         }
     }
-    response
+    Ok(response)
 }
 
 fn range(raw: &str, length: usize) -> Option<(usize, usize)> {

@@ -103,15 +103,17 @@ The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd
 
 After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory.
 
-Each one-mebibyte block has its own create-only object. The daemon verifies each block and checks the full digest before making the download available.
+Each file has one private object key. Up to 8 MiB, the daemon uses a single create-only PUT. Larger files use [native R2 multipart uploads](https://developers.cloudflare.com/r2/objects/multipart-objects/) through the [checkpoint storage client](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/multipart.rs). The runner uses equal 8 MiB parts and a possibly shorter tail. Above 10,000 such parts, it increases the part size to fit R2’s part count limit. Each part and its header must fit the existing 32 MiB runner frame.
+
+The artifact row holds the active upload ID, acknowledged bytes and ordered part receipts. The daemon verifies the completed object against the original length and SHA-256, then marks it ready and clears the upload ID and receipts in one update. If completion succeeds but the reply is lost, a retry verifies the existing object. Only the verification hashes remain alongside file metadata. These let the [reader](../../rustd/crates/daemon/afd_fleet/src/upload/artifact/reader.rs) authenticate requested byte ranges in one GET.
 
 A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
 
 Only the winning, settled answer exposes its file bindings. The daemon batches these lookups with the turn page. Generated files stay separate from future guest inputs.
 
-If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** retires unfinished blocks.
+If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** queues the unfinished upload for abort. If R2 has expired the session, the worker can start again from its sealed copy.
 
-Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue.
+Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue. The queue keeps the upload ID only when an abort is owed. A completed file or checkpoint needs only its object key.
 
 ## Reader API
 

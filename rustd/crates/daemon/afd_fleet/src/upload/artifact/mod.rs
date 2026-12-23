@@ -1,5 +1,5 @@
-//! A report reserves only metadata. The winning runner then delivers immutable blocks.
-use super::{StoredUpload, UploadRefusal, Uploads};
+//! A report reserves only metadata. The winning runner then delivers an immutable object.
+use super::{UploadRefusal, Uploads};
 use crate::{
     Error, Result,
     error::{query, rejected, stale_fence},
@@ -8,8 +8,9 @@ use af_core::{clock, id::Uuid7};
 use af_wire::artifact::{self, Action, Artifact, Control, Manifest, Progress, State, Transfer};
 use bytes::Bytes;
 use std::collections::BTreeMap;
-mod blocks;
-pub use blocks::ArtifactReader;
+mod multipart;
+mod reader;
+pub use reader::ArtifactReader;
 
 fn unavailable() -> Error {
     Uploads::refused(UploadRefusal::StorageUnavailable, None)
@@ -32,6 +33,10 @@ struct Binding {
     interrupted: bool,
     cancelled: bool,
     expired: bool,
+    #[sqlx(default)]
+    multipart_id: Option<String>,
+    #[sqlx(default)]
+    bucket_reference: Option<String>,
 }
 
 impl Binding {
@@ -92,7 +97,7 @@ impl Uploads {
         Ok(())
     }
 
-    /// Publish a block only for the original runner and the successfully settled fence.
+    /// Publish a part only for the original runner and the successfully settled fence.
     ///
     /// # Errors
     /// The request is stale, invalid or cannot be stored.
@@ -133,30 +138,11 @@ impl Uploads {
             return Err(stale_fence());
         };
         let current = file.progress()?;
-        if let Action::Append(offset) = input.action
-            && (offset < current.received_bytes || current.state == State::Ready)
-        {
-            let matches: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM fleet.artifact_blocks WHERE artifact_id=$1 AND start_byte=$2 AND sha256=$3)",
-            )
-            .bind(&file.id)
-            .bind(i64::try_from(offset).map_err(|_invalid| rejected("Invalid block offset"))?)
-            .bind(af_core::etag::sha256_hex(&data))
-            .fetch_one(&mut *self.database.acquire().await?)
-            .await
-            .map_err(query("check generated file replay"))?;
-            return if matches {
-                Ok(current)
-            } else {
-                Err(rejected("Generated file replay mismatch"))
-            };
-        }
-        if current.state != State::Uploading {
-            return Ok(current);
-        }
         match input.action {
-            Action::Probe => Ok(current),
-            Action::Interrupt => {
+            Action::Append(offset) if matches!(current.state, State::Ready | State::Uploading) => {
+                self.append(&file, current, offset, data).await
+            }
+            Action::Interrupt if current.state == State::Uploading => {
                 sqlx::query(include_str!("../sql/interrupt_artifact.sql"))
                     .bind(&file.id)
                     .bind(file.received_bytes)
@@ -168,16 +154,7 @@ impl Uploads {
                     ..current
                 })
             }
-            Action::Append(offset) => {
-                let size = count(file.size_bytes)?;
-                let length = u64::try_from(data.len()).map_err(|_invalid| unavailable())?;
-                if offset != current.received_bytes
-                    || length != size.saturating_sub(offset).min(artifact::BLOCK_BYTES)
-                {
-                    return Err(rejected("Invalid generated file block"));
-                }
-                self.write_block(&file, data, offset + length).await
-            }
+            _ => Ok(current),
         }
     }
 
@@ -193,15 +170,23 @@ impl Uploads {
         id: &Uuid7,
         action: Control,
     ) -> Result<bool> {
-        sqlx::query_scalar(include_str!("../sql/control_artifact.sql"))
+        let cancel = matches!(action, Control::Cancel);
+        let changed: bool = sqlx::query_scalar(include_str!("../sql/control_artifact.sql"))
             .bind(workspace)
             .bind(fleet)
             .bind(turn)
             .bind(id)
-            .bind(matches!(action, Control::Cancel))
+            .bind(cancel)
             .fetch_one(&mut *self.database.acquire().await?)
             .await
-            .map_err(query("control generated file"))
+            .map_err(query("control generated file"))?;
+        if changed
+            && cancel
+            && let Some(bus) = &self.bus
+        {
+            crate::durable_task::checkpoint::wake_maintenance(bus).await;
+        }
+        Ok(changed)
     }
 
     /// Batch replay the bindings for a page of settled answers.

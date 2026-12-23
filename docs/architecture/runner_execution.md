@@ -486,13 +486,13 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 
 A completed chat can [stage files](../designs/workspace-file-delivery.md) before releasing the guest.
 The runner reads one mebibyte at a time and records the manifest in its completion report.
-A separate worker transfers the sealed files after settlement and resumes from the last verified block after restart.
+A separate worker transfers the sealed files after settlement and resumes from the last acknowledged offset after restart.
 
 The runner uses its configured file concurrency and retries each transfer independently.
 Delivery does not alter the answer outcome.
 
 Each transfer uses `POST /v1/runners/me/runs/{run_id}/artifacts` with the current fence.
-The daemon stores a verified copy separately from checkpoint data and from uploads loaded into later guests.
+The daemon reuses the checkpoint storage client and purge queue. A generated file occupies one private object, separate from checkpoint data and from uploads loaded into later guests. Files over 8 MiB use native multipart upload.
 
 
 - If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.

@@ -1,6 +1,8 @@
 //! Private immutable custody on Cloudflare R2 or Tigris; the task lifecycle owns every authorization.
 
 mod backend;
+mod multipart;
+pub(crate) use multipart::Object;
 mod bounded;
 mod keys;
 pub(crate) mod registration;

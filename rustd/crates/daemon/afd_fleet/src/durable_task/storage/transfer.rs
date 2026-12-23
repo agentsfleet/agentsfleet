@@ -109,7 +109,7 @@ impl R2CheckpointStore {
 }
 
 impl StorageSession<'_> {
-    async fn verify_bucket(&self) -> Result<()> {
+    pub(super) async fn verify_bucket(&self) -> Result<()> {
         bounded::operation("verify_bucket", async {
             self.store
                 .verified
@@ -355,7 +355,7 @@ fn probe_path() -> Result<Path> {
     Ok(Path::from(format!("capability-probes/{}", id.as_str())))
 }
 
-fn object_path(workspace: &Uuid7, object: &Uuid7) -> Path {
+pub(super) fn object_path(workspace: &Uuid7, object: &Uuid7) -> Path {
     Path::from(format!(
         "workspaces/{}/objects/{}",
         workspace.as_str(),

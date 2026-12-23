@@ -103,7 +103,6 @@ const GRANTS: &[(&str, &str, &[Verb])] = &[
     ("fleet.triggers", "api_runtime", WRITE_ONCE),
     ("fleet.uploads", "api_runtime", READ_WRITE),
     ("fleet.artifacts", "api_runtime", READ_WRITE),
-    ("fleet.artifact_blocks", "api_runtime", WRITE_ONCE),
     ("fleet.activity_counters", "api_runtime", READ_ONLY),
     ("runner.runners", "api_runtime", READ_WRITE),
     ("runner.connections", "api_runtime", READ_WRITE),

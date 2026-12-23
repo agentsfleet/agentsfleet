@@ -13,6 +13,30 @@ A runner test stalls the file endpoint and finishes another chat on the same fle
 
 The runner still has to seal local snapshots before releasing the guest. The wait for remote storage happens separately.
 
+## Native R2 multipart upload
+
+Each generated file now occupies one object. The daemon uses the existing checkpoint storage client. It writes files up to 8 MiB in one PUT and uploads larger files in native parts. A full download uses one GET.
+
+The table compares commit `0d4b15ec44` with the multipart implementation. Each cell shows the earlier value followed by the new one. Times are medians of six samples per file size and implementation.
+
+| File | Objects | Publish (ms) | Download (ms) |
+|---|---:|---:|---:|
+| 291 KiB | 1 → 1 | 93.5 → 125 | 42 → 76.5 |
+| 5 MiB | 5 → 1 | 940 → 329 | 375 → 103 |
+| 20 MiB | 20 → 1 | 4,281 → 1,671 | 878 → 542 |
+
+For 20 MiB, median publication time fell 61% and download time fell 38%. The earlier implementation wrote 20 objects, performed 39 verification GETs and needed 20 GETs to download. The new path initiates one upload, sends three parts, completes the upload and performs one verification GET. These counts exclude bucket probes, retries and cleanup.
+
+For 291 KiB, median publication took 31.5 ms longer and download took 34.5 ms longer. Both versions used one object. Publication ranged from 82 to 136 ms before and 29 to 338 ms after. Small-file latency needs a repeat on representative hardware.
+
+### Method
+
+The Rust integration fixture used the actual runner and tenant routes, PostgreSQL 19, NATS, the storage SDK and a loopback S3 test server. Both binaries used the unoptimized test profile. With compilation stopped, the runs alternated in the order new, old, old, new. Each process used three rounds of 291 KiB, 20 MiB and 5 MiB, with a fresh file slot for each upload. The first file included bucket capability checks.
+
+Publication starts at the first append and ends after the daemon verifies the object and commits availability. Download includes reading the full response. The fixture checked every response byte and counted objects remaining in the test bucket. These times exclude guest capture, chat settlement, browser rendering and live Cloudflare latency.
+
+## Earlier schedule measurements
+
 The following loopback rerun used the same harness and delay rules described below with one block per file. Three repetitions per case produced these median batch times in seconds.
 
 The adaptive column uses the runner window with its default starting width of two. Compilers and browser tests shared this host, so small differences and the high variance in the healthy cases warrant a repeat on production-like hardware.
@@ -84,4 +108,4 @@ The initial width comes from the runner's file-operation setting. After a full w
 
 Available memory and the configured byte budget also bound admission. At the default setting the runner starts with two jobs and can grow to eight small files. A command with unknown output size reserves a full 8 MiB until its request completes, so at most two such files transfer together by default. The raw byte budget excludes encoding, request buffers and allocator overhead.
 
-Small batches can finish sooner at a fixed width. The scheduler needs completions to measure throughput, and the 8 MiB cases allow two active files under either policy. The measurements describe batch completion. They do not measure time to a visible reply. The runner still waits for delivery before settling a turn.
+Small batches can finish sooner at a fixed width. The scheduler needs completions to measure throughput, and the 8 MiB cases allow two active files under either policy. The measurements describe batch completion. They do not measure time to a visible reply. This historical version waited for delivery before settling a turn. The current worker runs after settlement.

@@ -79,6 +79,7 @@ async fn delete_defers_on_empty_and_oversized_batches() {
             object_id: sample_id(u16::try_from(idx + 10).unwrap_or(u16::MAX)),
             workspace_id: sample_id(2),
             bucket_reference: store.bucket_reference().to_owned(),
+            multipart_id: None,
             updated_at: stamp,
         })
         .collect();

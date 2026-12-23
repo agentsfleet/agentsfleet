@@ -9,6 +9,8 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 struct BucketRequest {
     method: String,
     path: String,
+    query: String,
+    range: Option<(usize, usize)>,
     create_only: bool,
     has_checksum: bool,
     body: Vec<u8>,
@@ -17,6 +19,8 @@ struct BucketRequest {
 struct ParsedHeaders {
     method: String,
     path: String,
+    query: String,
+    range: Option<(usize, usize)>,
     len: usize,
     create_only: bool,
     has_checksum: bool,
@@ -26,16 +30,23 @@ fn parse_bucket_headers(head: &str) -> ParsedHeaders {
     let mut lines = head.lines();
     let mut first = lines.next().unwrap_or_default().split_whitespace();
     let method = first.next().unwrap_or_default().to_owned();
-    let path = first
-        .next()
-        .unwrap_or_default()
-        .split('?')
-        .next()
-        .unwrap_or_default()
-        .to_owned();
+    let target = first.next().unwrap_or_default();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut range = None;
     let (mut len, mut create_only, mut has_checksum) = (0_usize, false, false);
     for (k, v) in lines.filter_map(|l| l.split_once(':')) {
-        if k.eq_ignore_ascii_case("content-length") {
+        if k.eq_ignore_ascii_case("range") {
+            let (start, end) = v
+                .trim()
+                .strip_prefix("bytes=")
+                .expect("test range")
+                .split_once('-')
+                .expect("test range");
+            range = Some((
+                start.parse().expect("test range"),
+                end.parse().expect("test range"),
+            ));
+        } else if k.eq_ignore_ascii_case("content-length") {
             len = v.trim().parse().unwrap_or(0);
         } else if k.eq_ignore_ascii_case("if-none-match") && v.trim() == "*" {
             create_only = true;
@@ -45,7 +56,9 @@ fn parse_bucket_headers(head: &str) -> ParsedHeaders {
     }
     ParsedHeaders {
         method,
-        path,
+        path: path.to_owned(),
+        query: query.to_owned(),
+        range,
         len,
         create_only,
         has_checksum,
@@ -80,6 +93,8 @@ async fn read_bucket_request<S: tokio::io::AsyncRead + Unpin>(
     Some(BucketRequest {
         method: parsed.method,
         path: parsed.path,
+        query: parsed.query,
+        range: parsed.range,
         create_only: parsed.create_only,
         has_checksum: parsed.has_checksum,
         body,
@@ -90,6 +105,49 @@ fn dispatch_bucket_request(
     req: BucketRequest,
     objects: &Mutex<BTreeMap<String, Vec<u8>>>,
 ) -> (u16, Vec<u8>) {
+    if req.query.starts_with("uploads") {
+        let id = super::mint();
+        objects
+            .lock()
+            .expect("bucket")
+            .insert(format!("{}?{id}", req.path), Vec::new());
+        return (200,format!("<InitiateMultipartUploadResult><UploadId>{id}</UploadId></InitiateMultipartUploadResult>").into_bytes());
+    }
+    let value = |key: &str| req.query.split('&').find_map(|s| s.strip_prefix(key));
+    if let Some(id) = value("uploadId=") {
+        let prefix = format!("{}?{id}", req.path);
+        let mut map = objects.lock().expect("bucket");
+        if !map.contains_key(&prefix) {
+            return (404, Vec::new());
+        }
+        if let Some(part) = value("partNumber=") {
+            map.insert(format!("{prefix}/{part}"), req.body);
+            return (200, Vec::new());
+        }
+        if req.method == "DELETE" {
+            map.retain(|k, _| !k.starts_with(&prefix));
+            return (204, Vec::new());
+        }
+        let mut data = map.remove(&prefix).expect("session");
+        let count = String::from_utf8_lossy(&req.body)
+            .matches("<PartNumber>")
+            .count();
+        for index in 1..=count {
+            let part = map
+                .remove(&format!("{prefix}/{index}"))
+                .expect("missing part");
+            if index < count {
+                assert!(part.len() >= 5 * 1024 * 1024);
+            }
+            data.extend_from_slice(&part);
+        }
+        map.insert(req.path, data);
+        return (
+            200,
+            b"<CompleteMultipartUploadResult><ETag>done</ETag></CompleteMultipartUploadResult>"
+                .to_vec(),
+        );
+    }
     match req.method.as_str() {
         "PUT" if req.has_checksum => (400, Vec::new()),
         "PUT" => {
@@ -150,9 +208,18 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
         pause.started.notify_one();
         pause.resume.notified().await;
     }
-    let (status, out) = dispatch_bucket_request(req, objects);
+    let range = req.range;
+    let (mut status, mut out) = dispatch_bucket_request(req, objects);
+    let mut content_range = String::new();
+    if let Some((start, end)) = range
+        && status == 200
+    {
+        content_range = format!("Content-Range: bytes {start}-{end}/{}\r\n", out.len());
+        out = out[start..=end].to_vec();
+        status = 206;
+    }
     let reply = format!(
-        "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} OK\r\n{content_range}Content-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
         out.len()
     );
     let _res = stream.write_all(reply.as_bytes()).await;
