@@ -78,6 +78,129 @@ fn identical_text_counts_nothing() {
     );
 }
 
+/// The lines two texts share in order, by the textbook table: an oracle that
+/// shares no code with the search it checks.
+fn shared_by_table(old: &[&str], new: &[&str]) -> u64 {
+    let mut row = vec![0_u64; new.len() + 1];
+    for old_line in old {
+        let mut diagonal = 0;
+        for (at, new_line) in new.iter().enumerate() {
+            let above = row.get(at + 1).copied().unwrap_or_default();
+            let left = row.get(at).copied().unwrap_or_default();
+            let best = if old_line == new_line {
+                diagonal + 1
+            } else {
+                above.max(left)
+            };
+            diagonal = above;
+            if let Some(cell) = row.get_mut(at + 1) {
+                *cell = best;
+            }
+        }
+    }
+    row.last().copied().unwrap_or_default()
+}
+
+/// Every text of up to four lines drawn from a plain line, a second one, a
+/// blank one and one outside ASCII: 341 texts, the empty one first.
+fn short_texts() -> Vec<String> {
+    let lines = ["a", "b", "", "é"];
+    let mut texts = vec![String::new()];
+    let mut longest = vec![String::new()];
+    for _length in 0..4 {
+        longest = longest
+            .iter()
+            .flat_map(|text| lines.map(|line| format!("{text}{line}\n")))
+            .collect();
+        texts.extend(longest.iter().cloned());
+    }
+    texts
+}
+
+#[test]
+fn every_pair_of_short_texts_counts_as_the_table_does() {
+    let texts = short_texts();
+    assert_eq!(texts.len(), 341);
+    for before in &texts {
+        for after in &texts {
+            let (old, new): (Vec<&str>, Vec<&str>) =
+                (before.lines().collect(), after.lines().collect());
+            let shared = shared_by_table(&old, &new);
+            let count = |lines: usize| u64::try_from(lines).unwrap_or(u64::MAX) - shared;
+            assert_eq!(
+                Change::between("f.txt", before, after),
+                change("f.txt", count(new.len()), count(old.len())),
+                "{before:?} to {after:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lines_added_at_either_end_of_a_file_count_alone() {
+    let body = numbered("line ", 6);
+    let more = numbered("more ", 3);
+    let appended = format!("{body}{more}");
+    let prepended = format!("{more}{body}");
+    assert_eq!(
+        Change::between("f.txt", &body, &appended),
+        change("f.txt", 3, 0)
+    );
+    assert_eq!(
+        Change::between("f.txt", &body, &prepended),
+        change("f.txt", 3, 0)
+    );
+    assert_eq!(
+        Change::between("f.txt", &appended, &body),
+        change("f.txt", 0, 3),
+        "cut from the end"
+    );
+    assert_eq!(
+        Change::between("f.txt", &prepended, &body),
+        change("f.txt", 0, 3),
+        "cut from the start"
+    );
+}
+
+#[test]
+fn a_line_break_or_a_last_break_alone_is_no_changed_line() {
+    assert_eq!(
+        Change::between("f.txt", "a\r\nb\r\n", "a\nb\n"),
+        change("f.txt", 0, 0),
+        "a line is read without its break, whichever it is"
+    );
+    assert_eq!(
+        Change::between("f.txt", "", "a\r\n\r\nb"),
+        change("f.txt", 3, 0),
+        "a blank line is a line, and the last needs no break"
+    );
+    assert_eq!(
+        Change::between("f.txt", "日本\n", "日本\nnaïve\n"),
+        change("f.txt", 1, 0)
+    );
+}
+
+/// A file made or emptied is counted in the time it takes to read its lines.
+/// The search this guards against visits about 45 billion diagonals for
+/// 300,000 lines, so the guard waits ten seconds and no longer.
+#[test]
+fn a_long_file_made_or_emptied_is_counted_without_a_search() {
+    const LINES: usize = 300_000;
+    let (done, counted) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let text = numbered("row ", LINES);
+        let made = Change::between("new.txt", "", &text);
+        let emptied = Change::between("gone.txt", &text, "");
+        // The receiver is gone only when the wait below already gave up.
+        let _gone = done.send((made, emptied));
+    });
+    let lines = u64::try_from(LINES).unwrap_or(u64::MAX);
+    assert_eq!(
+        counted.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok((change("new.txt", lines, 0), change("gone.txt", 0, lines)))
+    );
+}
+
 #[test]
 fn a_report_reads_back_every_change_in_order() {
     let changes = [

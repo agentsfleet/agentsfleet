@@ -152,6 +152,12 @@ fn line_counts(before: &str, after: &str) -> (u64, u64) {
 /// The most lines `old` and `new` share in order, by Myers' greedy search for
 /// the shortest edit script.
 fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
+    // A side with no line left shares none. The search would still walk every
+    // diagonal up to the other side's length to learn that: quadratic work
+    // for a new file, an emptied one, or an edit at either end of a file.
+    if old.is_empty() || new.is_empty() {
+        return Some(0);
+    }
     let (n, m) = (
         i64::try_from(old.len()).ok()?,
         i64::try_from(new.len()).ok()?,
