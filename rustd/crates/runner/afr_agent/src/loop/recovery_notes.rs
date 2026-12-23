@@ -9,11 +9,12 @@ use guffbolt::Message;
 use super::Harness;
 use crate::engine::StoppedDaemon;
 
-/// What comes before a reply when the run restored a save from before it
-/// asked: a bare "yes" would read as leave for whatever the model does next.
-const QUESTION_LOST: &str = "This is the person's reply to a question you asked, but the question \
-                             was not saved. If the reply is not clear by itself, ask again before \
-                             you act on it. Their reply:";
+/// What follows a reply no call waits for. The question may stand above it,
+/// asked in words or answered by a run this one replaces, or the save may be
+/// from before it was asked: a bare "yes" would then read as leave for
+/// whatever the model does next.
+const IF_LOST: &str = "If the question this answers is not in the conversation above, it was not \
+                       saved. Ask it again before you act on this reply.";
 
 impl Harness<'_, '_> {
     /// Hands the person's `answer` to the call that asked, or, when none
@@ -21,20 +22,10 @@ impl Harness<'_, '_> {
     pub(super) fn answered(&mut self, answer: &str) {
         let answer = self.shared.mask(answer).into_owned();
         let waited = self.driver.resume(&mut self.transcript, answer.clone());
-        if waited.is_some() {
-            return;
+        if waited.is_none() {
+            let told = format!("The person replied: {answer}\n\n{IF_LOST}");
+            self.transcript.push(Message::user(told));
         }
-        // A run may ask in words, and its save then ends on them. One that
-        // ends on anything else was taken before the question.
-        let mut messages = self.transcript.messages().iter();
-        let last = messages.rfind(|message| !matches!(message, Message::User { .. }));
-        let in_words = matches!(last, Some(Message::Assistant { calls, .. }) if calls.is_empty());
-        let told = if in_words {
-            answer
-        } else {
-            format!("{QUESTION_LOST} {answer}")
-        };
-        self.transcript.push(Message::user(told));
     }
 }
 

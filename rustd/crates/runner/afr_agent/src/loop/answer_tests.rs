@@ -206,35 +206,26 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
 }
 
 // Value: an answer that resumes a checkpoint with no question waiting is the
-// person's next message, once; fails_when=it is dropped because no call
-// awaits it; seam=the restored root's opening.
+// person's next message, once, and says what to do when the question is not
+// there; fails_when=it is dropped because no call awaits it, or a bare "yes"
+// reads as leave to act; seam=the restored root's opening.
 #[tokio::test]
-async fn a_resumed_run_with_no_question_waiting_reads_the_answer_as_a_message() {
-    let mut run = answering();
-    let recovered = asked_in_words(&mut run);
-    let (messages, count) = resumed(&run, &recovered).await;
-    assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(messages.last(), Some(&Message::user(ANSWER)));
-}
+async fn an_answer_no_call_waits_for_is_a_message_that_says_when_to_ask_again() {
+    for saved in [asked_in_words, asked_after] {
+        let mut run = answering();
+        let recovered = saved(&mut run);
 
-/// The run asked after its last save, so the save shows no question. The model
-/// is told that, and never reads a bare reply as leave to act.
-#[tokio::test]
-async fn a_reply_whose_question_was_never_saved_says_the_question_is_missing() {
-    let mut run = answering();
-    let recovered = asked_after(&mut run);
+        let (messages, count) = resumed(&run, &recovered).await;
 
-    let (messages, count) = resumed(&run, &recovered).await;
-
-    assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(
-        messages.last(),
-        Some(&Message::user(format!(
-            "This is the person's reply to a question you asked, but the question was not saved. \
-             If the reply is not clear by itself, ask again before you act on it. Their reply: \
-             {ANSWER}"
-        )))
-    );
+        assert_eq!(count, 1, "{messages:?}");
+        assert_eq!(
+            messages.last(),
+            Some(&Message::user(format!(
+                "The person replied: {ANSWER}\n\nIf the question this answers is not in the \
+                 conversation above, it was not saved. Ask it again before you act on this reply."
+            )))
+        );
+    }
 }
 
 /// The first request a run resuming `recovered` sent, and how many times the
