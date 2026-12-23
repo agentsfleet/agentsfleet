@@ -147,14 +147,20 @@ async fn local_outbound_names_the_secrets_one_connection_carries() {
         .expect("the client builds")
         .with_secret("docs", "key", "K3Y/+=")
         .with_secret("docs", "user", "ada")
+        .with_secret("wiki", "key", "a%2Fb")
         .with_bearer("docs.test", "s3cret")
         .with_bearer("other.test", "0ther");
 
-    for address in ["mcp?key=K3Y%2F%2B%3D", "K3Y%2f%2B=/mcp", "K3Y/+=/mcp"] {
+    for (address, key) in [
+        ("mcp?key=K3Y%2F%2B%3D", "K3Y/+="),
+        ("K3Y%2f%2B=/mcp", "K3Y/+="),
+        ("K3Y/+=/mcp", "K3Y/+="),
+        ("a%2Fb/mcp", "a%2Fb"),
+    ] {
         let url = format!("https://docs.test/{address}");
         let admitted = outbound.connect("mcp", &url).await.expect("it is admitted");
 
-        assert_eq!(admitted.secrets, ["K3Y/+=", "Bearer s3cret"], "{address}");
+        assert_eq!(admitted.secrets, [key, "Bearer s3cret"], "{address}");
     }
     let keyless = outbound.connect("mcp", "https://docs.test/mcp").await;
     let keyless = keyless.expect("it is admitted");

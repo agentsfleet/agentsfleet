@@ -134,9 +134,11 @@ pub struct Admitted {
     /// The headers every request to it carries, such as its credential.
     pub headers: Vec<(String, String)>,
     /// Every value among them, and in the URL, that the model must not read:
-    /// each is masked wherever the server quotes it back. An `Authorization`
-    /// header's value is given whole; its token alone is masked too. A header
-    /// left out of here is no secret, and is read as the server wrote it.
+    /// each is masked wherever the server quotes it back. A header's value is
+    /// given whole. Its token alone is masked too in an `Authorization` or
+    /// `Proxy-Authorization` header, and after `Bearer` or `Basic` in any
+    /// other. A header left out of here is no secret, and is read as the
+    /// server wrote it.
     pub secrets: Vec<String>,
 }
 

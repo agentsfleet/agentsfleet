@@ -5,14 +5,19 @@ const MASKED: &str = "[masked]";
 
 /// The headers whose value is a scheme, then what it signs in with.
 const SIGN_INS: [&str; 2] = ["authorization", "proxy-authorization"];
+/// The schemes a proxy or a platform also reads from a header of its own.
+const SCHEMES: [&str; 2] = ["bearer", "basic"];
 
-/// The token alone of the header `name: value`, when a scheme such as `Bearer`
-/// comes before it: a server may quote it without its scheme.
+/// The token alone of the header `name: value`, when a scheme comes before it:
+/// a server may quote it without its scheme. Any word is a scheme in a sign-in
+/// header, and one of [`SCHEMES`] is in every other.
 pub(crate) fn token<'v>(name: &str, value: &'v str) -> Option<&'v str> {
-    let mut signing = SIGN_INS.iter();
-    let signs_in = signing.any(|known| known.eq_ignore_ascii_case(name));
-    let (_scheme, token) = value.split_once(' ').filter(|_split| signs_in)?;
-    Some(token)
+    let (scheme, token) = value.split_once(' ')?;
+    let listed = |known: &[&str], said: &str| {
+        let mut known = known.iter();
+        known.any(|known| known.eq_ignore_ascii_case(said))
+    };
+    (listed(&SIGN_INS, name) || listed(&SCHEMES, scheme)).then_some(token)
 }
 
 /// `value` as JSON text spells it, when that is not how it reads: a server
@@ -73,11 +78,17 @@ mod tests {
 
     #[test]
     fn a_sign_ins_token_is_masked_alone_whatever_scheme_comes_before_it() {
-        for scheme in ["Bearer", "bearer", "Basic", "ApiKey", "SSWS"] {
+        for (name, scheme) in [
+            ("Authorization", "Bearer"),
+            ("authorization", "ApiKey"),
+            ("Proxy-Authorization", "SSWS"),
+            ("X-Serverless-Authorization", "Bearer"),
+            ("x-proxy", "basic"),
+        ] {
             let value = format!("{scheme} ghp_x1");
-            let masked = |text| hidden("Authorization", &value, text);
-            assert_eq!(masked("sent ghp_x1"), "sent [masked]", "{scheme}");
-            assert_eq!(masked(&value), "[masked]", "{scheme}");
+            let masked = |text| hidden(name, &value, text);
+            assert_eq!(masked("sent ghp_x1"), "sent [masked]", "{name}: {scheme}");
+            assert_eq!(masked(&value), "[masked]", "{name}: {scheme}");
         }
     }
 
