@@ -102,8 +102,21 @@ See [the review brief](references/review.md) for independent review instructions
 
 ## Conversation file evidence
 
-The reference checks download the PNG, ZIP, sent binary sample, retried CSV and both versions of a text file. Compare bytes with the local fixtures. Run both themes with mouse, keyboard and touch. These checks prove only reference behavior.
+The reference checks download the PNG, ZIP, sent binary sample, retried CSV and both versions of a text file.
+Compare bytes with the local fixtures.
 
-For live acceptance, use the [file delivery matrix](../../../docs/designs/workspace-file-delivery.md#implementation-order-and-proof). Record the creating tool call, turn and immutable object identifiers, expected digest, saved digest and archive entries. Repeat in another authorized session after shutdown, restore and overwrite. Verify cross-fleet denial, revocation, expiry, deletion and interrupted retry without duplicating completed files. Use the existing prime research chat acceptance test for a sent PDF after reload. Never use a synthetic download as live proof. Keep real contents and credentials out of reports.
+Run both themes with mouse, keyboard and touch.
+These checks prove only reference behavior.
+
+For live acceptance, use the [file delivery matrix](../../../docs/designs/workspace-file-delivery.md#implementation-order-and-proof).
+Record the creating tool call, turn and immutable object identifiers, expected digest, saved digest and archive entries.
+
+Repeat in another authorized session after shutdown, restore and overwrite.
+Verify cross-fleet denial, revocation, expiry, deletion and interrupted retry without duplicating completed files.
+
+Use the existing prime research chat acceptance test for a sent PDF after reload.
+Never use a synthetic download as live proof.
+
+Keep real contents and credentials out of reports.
 
 Record PASS only for observed matches, FAIL for mismatches, BLOCKED for missing prerequisites and UNVERIFIED for absent evidence.
