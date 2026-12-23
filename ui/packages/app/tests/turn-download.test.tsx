@@ -1,0 +1,78 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { GET } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/uploads/[uploadId]/download/route";
+import { MessageUploadAttachments } from "@/components/domain/conversation/composer/UploadAttachments";
+import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
+
+const token = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/credential", () => ({credential: token}));
+vi.mock("@/lib/api/client", () => ({API_ORIGIN: "https://api.example.test"}));
+
+const scope = {workspaceId: "019a0000-0000-7000-8000-000000000001", fleetId: "019a0000-0000-7000-8000-000000000002"};
+const turnId = "019a0000-0000-7000-8000-000000000003";
+const uploadId = "019a0000-0000-7000-8000-000000000004";
+const route = `/v1/workspaces/${scope.workspaceId}/fleets/${scope.fleetId}/turns/${turnId}/uploads/${uploadId}/download`;
+const params = {...scope, turnId, uploadId};
+const request = new Request("https://dashboard.example.test/live" + route + "?token=untrusted");
+const get = (overrides = {}) => GET(request, {params: Promise.resolve({...params, ...overrides})});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  token.mockReset();
+});
+
+it("links only confirmed sent uploads, preserving the filename as text", () => {
+  const uploads = [{id: uploadId, name: "Q3 東京.pdf", size_bytes: 42, media_type: "application/pdf"}];
+  const chat = (turn: string | null) => <FleetScopeProvider {...scope}>
+    <MessageUploadAttachments uploads={uploads} turnId={turn} />
+  </FleetScopeProvider>;
+  const view = render(chat(null));
+  expect(screen.queryByRole("link")).toBeNull();
+  view.rerender(chat(turnId));
+  const link = screen.getByRole("link", {name: "Save as… Q3 東京.pdf"});
+  expect(link.getAttribute("href")).toBe("/live" + route);
+  expect(link.hasAttribute("download")).toBe(true);
+  expect(link.textContent).toContain("Save as…");
+});
+
+it("rejects path substitution and signed-out sessions before fetching", async () => {
+  const upstream = vi.fn();
+  vi.stubGlobal("fetch", upstream);
+  for (const key of Object.keys(params)) expect((await get({[key]: ".."})).status).toBe(400);
+  expect(token).not.toHaveBeenCalled();
+  token.mockResolvedValue(null);
+  expect((await get()).status).toBe(401);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it("preserves exact attachment bytes and checks access again after revocation", async () => {
+  const data = new Uint8Array([0, 255, 1, 2]);
+  const disposition = 'attachment; filename="q3.pdf"';
+  token.mockResolvedValueOnce("first").mockResolvedValueOnce("revoked");
+  const upstream = vi.fn().mockResolvedValueOnce(new Response(data, {headers: {
+    "Content-Disposition": disposition, "Content-Type": "text/html", "Content-Length": "4", "Set-Cookie": "private",
+  }})).mockResolvedValueOnce(new Response("private upstream message", {status: 404}));
+  vi.stubGlobal("fetch", upstream);
+  const saved = await get();
+  expect(upstream).toHaveBeenCalledWith("https://api.example.test" + route, expect.objectContaining({
+    headers: {Authorization: "Bearer first"}, cache: "no-store", redirect: "error",
+  }));
+  expect(saved.headers.get("content-disposition")).toBe(disposition);
+  expect(saved.headers.get("content-type")).toBe("application/octet-stream");
+  expect(saved.headers.get("cache-control")).toBe("private, no-store");
+  expect(saved.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(saved.headers.has("set-cookie")).toBe(false);
+  expect(new Uint8Array(await saved.arrayBuffer())).toEqual(data);
+  const revoked = await get();
+  expect(revoked.status).toBe(404);
+  expect(await revoked.text()).toBe("");
+  expect(token).toHaveBeenCalledTimes(2);
+});
+
+it("refuses redirects, inline content and upstream failures", async () => {
+  token.mockResolvedValue("current");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.redirect("https://bucket.example.test"))
+    .mockResolvedValueOnce(new Response("unsafe")).mockRejectedValueOnce(new Error("offline")));
+  for (let i = 0; i < 3; i++) expect((await get()).status).toBe(502);
+});

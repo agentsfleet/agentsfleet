@@ -27,6 +27,29 @@ const Fenced = createContext(false);
 const REMARK_PLUGINS = [remarkGfm];
 const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
+// Workspace paths are guest references. Never navigate to them on the dashboard origin.
+function workspaceRef(path: string | undefined) {
+  return !!path && /^\/workspace(?:[/?#]|$|%2f)/i.test(path);
+}
+
+// Replace guest image nodes after resolving reference-style Markdown. Leave ordinary
+// images to the renderer, including its URL safety checks and alt text handling.
+type MarkdownNode = {type: string; tagName?: string; properties?: Record<string, unknown>; children?: MarkdownNode[]; value?: string};
+function inertWorkspaceImages() {
+  function visit(node: MarkdownNode) {
+    const src = node.properties?.src;
+    if (node.tagName === "img" && typeof src === "string" && workspaceRef(src)) {
+      node.tagName = "span";
+      const alt = node.properties?.alt;
+      node.children = [{type: "text", value: typeof alt === "string" && alt ? alt : "Image"}];
+      node.properties = {};
+    }
+    node.children?.forEach(visit);
+  }
+  return visit;
+}
+const HTML_PLUGINS = [inertWorkspaceImages];
+
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
   ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
@@ -48,7 +71,7 @@ const COMPONENTS = {
   hr: () => <hr className="border-border" />,
   // A model is an untrusted author: every link it writes opens away from the
   // dashboard and cannot reach back through `window.opener`.
-  a: ({ children, href }) => (
+  a: ({ children, href }) => workspaceRef(href) ? <span>{children}</span> : (
     <a
       href={href}
       target="_blank"
@@ -113,7 +136,7 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: 
   const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
   const running = useAuiState(state => state.message.status?.type === "running");
   return <Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
-    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
+    rehypePlugins={HTML_PLUGINS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
 });
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
@@ -122,7 +145,7 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} rehypePlugins={HTML_PLUGINS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>

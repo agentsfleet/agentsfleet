@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { NEW_FLEET } from "./fixtures/new-fleet-data";
@@ -100,7 +101,7 @@ test("the new fleet model picker reads its choices on first open", async ({page,
   expect(modelReads).toEqual(["GET"]);
 });
 
-test("a file alone creates a fleet and appears in the saved first turn", async ({page, chatProbe}) => {
+test("a file alone creates a fleet and appears in the saved first turn", async ({page, chatProbe, isMobile}) => {
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   await page.goto(`${chatProbe}?newFleet=1`);
   const form = page.getByRole("form", {name: "New fleet composer"});
@@ -136,7 +137,23 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   const requestPart = payload.get("request");
   if (!(requestPart instanceof Blob)) throw new Error("Expected captured request part");
   expect(JSON.parse(await requestPart.text())).toEqual({message: "", operation_id: expect.any(String)});
-  await expect(page.getByRole("log", {name: "Chat"}).getByText(file.name, {exact: true})).toBeVisible();
+  const chat = page.getByRole("log", {name: "Chat"});
+  await expect(chat.getByText(file.name, {exact: true})).toBeVisible();
+  const link = chat.getByRole("link", {name: `Save as… ${name}`});
+  const hint = link.locator(".file-save");
+  await expect(link).toBeVisible();
+  if (!isMobile) {
+    await page.mouse.move(0, 0);
+    await expect(hint).toHaveCSS("opacity", "0");
+    await link.hover();
+    await expect(hint).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await link.focus();
+  }
+  await expect(hint).toHaveCSS("opacity", "1");
+  const [saved] = await Promise.all([page.waitForEvent("download"), isMobile ? link.tap() : link.press("Enter")]);
+  expect(saved.suggestedFilename()).toBe(name);
+  expect(readFileSync(await saved.path())).toEqual(bytes);
 });
 
 test("a rename refreshes the fleet label and sidebar, and saved memories preserve an unsent message", async ({page, chatProbe, isMobile}) => {

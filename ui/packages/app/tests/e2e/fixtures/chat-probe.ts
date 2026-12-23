@@ -116,10 +116,19 @@ async function serveApi(
 ): Promise<boolean> {
   const child = FLEET_CHILD.exec(url.pathname);
   if (url.pathname === FLEET_LIST && request.method === "POST") {
-    const {message, uploads} = await readSend(request);
+    const sent = await readSend(request);
     const replayed = ctx.created.has(NEW_FLEET.id);
-    ctx.created.set(NEW_FLEET.id, {name: NEW_FLEET.name, message, uploads});
+    ctx.created.set(NEW_FLEET.id, {name: NEW_FLEET.name, ...sent});
     json({fleet: {...FLEET_DETAIL, id: NEW_FLEET.id, name: NEW_FLEET.name}, accepted: {turn_id: NEW_FLEET.turnId, disposition: "started"}, replayed}, replayed ? 200 : 201);
+    return true;
+  }
+  const sent = ctx.created.get(NEW_FLEET.id);
+  const saved = sent?.files.find(({id}) => url.pathname ===
+    `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/uploads/${id}/download`);
+  if (request.method === "GET" && saved) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(saved.file.name)}`});
+    response.end(Buffer.from(await saved.file.arrayBuffer()));
     return true;
   }
   if (url.pathname === FLEET_LIST && request.method === "GET") {
@@ -218,14 +227,15 @@ async function readSend(request: http.IncomingMessage) {
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
   const body = Buffer.concat(chunks);
   const type = request.headers["content-type"] ?? "";
-  if (!type.startsWith("multipart/form-data")) return {message: String(JSON.parse(body.toString()).message), uploads: []};
+  if (!type.startsWith("multipart/form-data")) return {message: String(JSON.parse(body.toString()).message), uploads: [], files: []};
   const form = await new Response(body, {headers: {"content-type": type}}).formData();
   const first = form.get("request");
   if (!(first instanceof Blob)) throw new Error("Missing request part");
   const {message} = JSON.parse(await first.text()) as {message: string};
-  const uploads = form.getAll("file").map((file, index) => {
+  const files = form.getAll("file").map((file, index) => {
     if (typeof file === "string") throw new Error("Missing file bytes");
-    return {id: String(index), name: file.name, media_type: file.type, size_bytes: file.size};
+    return {id: `0199a801-1000-7000-8000-${String(index).padStart(12, "0")}`, file};
   });
-  return {message, uploads};
+  const uploads = files.map(({id, file}) => ({id, name: file.name, media_type: file.type, size_bytes: file.size}));
+  return {message, uploads, files};
 }

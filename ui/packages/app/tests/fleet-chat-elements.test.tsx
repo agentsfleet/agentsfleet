@@ -23,7 +23,8 @@ describe("registered fleet chat elements", () => {
     renderThread();
     expect(screen.getByText("q3.pdf")).toBeTruthy();
     expect(screen.getByText("Unnamed file")).toBeTruthy();
-    expect(screen.getAllByText("1 KiB")).toHaveLength(2);
+    expect(screen.getAllByTitle("1 KiB")).toHaveLength(2);
+    expect(screen.queryByRole("link", {name: /Save as/})).toBeNull();
     expect(screen.queryByText("Content preview unavailable.")).toBeNull();
   });
 

@@ -1,10 +1,12 @@
 "use client";
 
 import { formatUploadSize, type TurnUpload } from "@/lib/api/message-files";
+import { uploadPath } from "@/lib/api/turn-download";
+import { useFleetScope } from "../stream/FleetScope";
 import { useState } from "react";
 import { AttachmentPrimitive, ComposerPrimitive, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { Button, Section } from "@agentsfleet/design-system";
-import { FileTextIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react/ssr";
+import { CodeIcon, FileTextIcon, ImagesIcon, PackageIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react/ssr";
 
 /** Native attachment contexts own preparation, error state and removal. */
 export function AddFiles() {
@@ -33,12 +35,26 @@ export function ComposerUploadAttachments() {
   </>;
 }
 
-export function MessageUploadAttachments({uploads}: {uploads: readonly TurnUpload[]}) {
-  return uploads.length ? <div className="upload-list mb-lg">{uploads.map(upload =>
-    <span key={upload.id} className="upload-chip">
-      <FileTextIcon aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{upload.name ?? "Unnamed file"}</span>
-      <span className="upload-size">{formatUploadSize(upload.size_bytes)}</span>
-    </span>)}</div> : null;
+export function MessageUploadAttachments({uploads, turnId}: {uploads: readonly TurnUpload[]; turnId: string | null}) {
+  const scope = useFleetScope();
+  return uploads.length ? <div className="upload-list sent-files">{uploads.map(upload => {
+    const path = scope && turnId ? uploadPath({...scope, turnId, uploadId: upload.id}) : null;
+    const name = upload.name || "Unnamed file";
+    const label = <><FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi></>;
+    const size = formatUploadSize(upload.size_bytes);
+    return path
+      ? <a key={upload.id} className="upload-chip" href={`/live${path}`} download title={size} aria-label={`Save as… ${name}`}>
+          {label}<span className="file-save" aria-hidden="true">Save as…</span>
+        </a>
+      : <span key={upload.id} className="upload-chip" title={size}>{label}</span>;
+  })}</div> : null;
+}
+
+function FileIcon({name}: {name: string}) {
+  if (/\.(png|jpe?g|webp)$/i.test(name)) return <ImagesIcon aria-hidden="true" />;
+  if (/\.zip$/i.test(name)) return <PackageIcon aria-hidden="true" />;
+  if (/\.(py|ts)$/i.test(name)) return <CodeIcon aria-hidden="true" />;
+  return <FileTextIcon aria-hidden="true" />;
 }
 
 function DraftFilename({name}: {name: string}) {
@@ -48,11 +64,10 @@ function DraftFilename({name}: {name: string}) {
 }
 
 function UploadAttachment() {
-  const {name, file} = useAuiState(state => state.attachment);
+  const {name} = useAuiState(state => state.attachment);
   return <AttachmentPrimitive.Root className="upload-chip upload-draft">
-    <FileTextIcon aria-hidden="true" />
+    <FileIcon name={name} />
     <DraftFilename name={name} />
-    {file && <span className="upload-size">{formatUploadSize(file.size)}</span>}
     <AttachmentPrimitive.Remove asChild>
       <Button variant="ghost" size="icon-sm" aria-label="Remove attachment" aria-description={name}><XIcon aria-hidden="true" /></Button>
     </AttachmentPrimitive.Remove>

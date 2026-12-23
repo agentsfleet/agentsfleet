@@ -17,7 +17,6 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
-import { formatUploadSize } from "@/lib/api/message-files";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
@@ -248,7 +247,12 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await page.reload();
     const chip = page.getByRole("log", {name: "Chat"}).locator(".upload-chip").filter({hasText: "q3.pdf"}).first();
     await expect(chip).toBeVisible({timeout: RENDER_TIMEOUT_MS});
-    await expect(chip.locator(".upload-size")).toHaveText(formatUploadSize(pdfBytes.byteLength));
+    await expect(chip).toHaveAccessibleName("Save as… q3.pdf");
+    await chip.focus();
+    await expect(chip.locator(".file-save")).toHaveCSS("opacity", "1");
+    const [saved] = await Promise.all([page.waitForEvent("download"), chip.press("Enter")]);
+    expect(saved.suggestedFilename()).toBe("q3.pdf");
+    expect(readFileSync(await saved.path())).toEqual(pdfBytes);
   });
 
   test(proof(6), async ({page}) => {

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-23
 executable: false
 ---
 
@@ -162,6 +162,23 @@ The [approval summary](../../ui/packages/app/components/domain/approvals/FleetAp
 Changing the model in the header sends one `PATCH F` with `model_ref`.
 New fleets start with **Allow all** on and **Packages** off.
 Changing either switch sends one `PATCH F`.
+
+### Files and run details in chat
+
+The composer shows the draft filename and a remove button.
+A confirmed upload links to the same-origin `/live` proxy for the [turn download](./api_resources.md).
+
+Selecting the filename starts a browser download.
+The **Save as…** hint appears on hover and keyboard focus and stays visible on touchscreens.
+
+The server resolves the session for every request and streams the verified response.
+A guest path in Markdown carries no download authority.
+
+A scheduled wake-up offers **Run details** in place.
+Opening it fetches the recorded result.
+
+Expand **Technical details** for request context and any runner diagnostic.
+Escape closes the panel and returns focus to the trigger.
 
 ### The chat stream in the browser
 

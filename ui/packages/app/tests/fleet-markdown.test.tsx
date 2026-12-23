@@ -6,6 +6,13 @@ import { FleetMarkdown } from "@/components/domain/shared/chat/FleetMarkdown";
 afterEach(cleanup);
 
 describe("FleetMarkdown", () => {
+  it("keeps unverified guest links and images inert", () => {
+    const {container} = render(<FleetMarkdown>{"[Report](/workspace/report.pdf) ![Chart](/workspace/chart.png)"}</FleetMarkdown>);
+    expect(container.textContent).toContain("Report");
+    expect(container.textContent).toContain("Chart");
+    expect(container.querySelector("a, img")).toBeNull();
+  });
+
   // The bug the operator reported: a model wrote a bullet list and the chat
   // printed the asterisks, then folded every newline into one paragraph.
   it("renders a bullet list as a list, not as literal asterisks", () => {

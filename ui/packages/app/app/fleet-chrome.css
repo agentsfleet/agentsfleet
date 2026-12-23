@@ -270,27 +270,32 @@
 
 .upload-list { display: flex; flex-wrap: wrap; gap: var(--sp-md); min-width: 0; }
 .upload-list:empty { display: none; }
+.upload-list:has(.upload-draft) { max-height: 25dvh; overflow-y: auto; }
+.upload-list.sent-files { flex-direction: column; gap: 0; }
 .upload-chip {
   display: inline-flex;
   align-items: center;
+  width: fit-content;
   max-width: 100%;
   min-width: 0;
   gap: var(--sp-md);
-  padding: var(--sp-md) var(--sp-lg);
-  border: 1px solid var(--border);
-  border-radius: var(--r-control);
-  background: var(--surface-1);
-  color: var(--text);
-  font: 400 12px/1.5 var(--ff-sans);
+  color: var(--text-muted);
+  font: inherit;
 }
 .upload-chip > svg { flex: none; width: 16px; height: 16px; }
-.upload-size { flex: none; color: var(--text-subtle); white-space: nowrap; }
+a.upload-chip { min-height: 32px; color: var(--aurora); font-weight: 550; text-decoration: none; }
+a.upload-chip:is(:hover, :focus-visible) bdi { text-decoration: underline; text-underline-offset: 3px; }
+a.upload-chip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.file-save { flex: none; opacity: 0; color: var(--text-muted); font: 500 12px/1.5 var(--ff-sans); }
+a.upload-chip:is(:hover, :focus) .file-save { opacity: 1; }
+@media (any-pointer: coarse), (hover: none) {
+  a.upload-chip { width: min(100%, 19rem); min-height: 44px; font-size: .8125rem; line-height: 1.25rem; }
+  .file-save { margin-inline-start: auto; opacity: 1; }
+}
 .upload-draft {
   max-width: min(100%, 18rem);
-  min-height: 36px;
-  padding: 0 0 0 10px;
   gap: 6px;
-  background: var(--surface-2);
+  font: 500 13px/1.5 var(--ff-sans);
 }
 .upload-name {
   container-type: scroll-state;

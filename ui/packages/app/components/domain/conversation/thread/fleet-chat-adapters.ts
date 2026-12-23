@@ -58,7 +58,7 @@ function operatorElements(message: MessageState, status: string): FleetChatEleme
     const text = readText(message);
     const handoff = readFleetHandoff(baseActorOf(actor), text);
     elements.push({kind: CHAT_ELEMENT.OPERATOR, data: {
-      actor, uploads: readUploads(message), text: handoff?.words ?? text, fleetSender: handoff?.name,
+      turnId: message.id, actor, uploads: readUploads(message), text: handoff?.words ?? text, fleetSender: handoff?.name,
       createdAt: message.createdAt, optimistic: status === STATUS_OPTIMISTIC,
     }});
   }
