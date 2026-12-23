@@ -15,17 +15,6 @@ use super::{EVENT_CHECKPOINT_FAILED, Harness};
 use crate::router::Lent;
 
 impl Harness<'_, '_> {
-    pub(super) fn answered(&mut self, answer: &str) {
-        let answer = self.shared.mask(answer).into_owned();
-        if self
-            .driver
-            .resume(&mut self.transcript, answer.clone())
-            .is_none()
-        {
-            self.transcript.push(guffbolt::Message::user(answer));
-        }
-    }
-
     async fn assign_folded(&mut self, final_check: bool) -> Vec<Input> {
         if !final_check && std::mem::take(&mut self.assignment_answered) {
             return Vec::new();

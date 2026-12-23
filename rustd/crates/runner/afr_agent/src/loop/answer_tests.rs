@@ -63,6 +63,30 @@ fn asked_in_words(run: &mut RunPayload<'_>) -> TurnRecovery {
     )
 }
 
+/// A checkpoint from before the run asked, ending on an earlier call's result.
+fn asked_after(run: &mut RunPayload<'_>) -> TurnRecovery {
+    let call = Call {
+        id: "list-1".to_owned(),
+        name: "list".to_owned(),
+        arguments: serde_json::json!({}),
+    };
+    let driver = serde_json::json!({ "answers": [], "completed_steps": 1 });
+    let messages = vec![
+        said(String::new(), vec![call]),
+        Message::tool_result("list-1", "release, main"),
+    ];
+    saved_over(run, messages, driver)
+}
+
+/// What the model said and called in one step.
+fn said(text: String, calls: Vec<Call>) -> Message {
+    Message::Assistant {
+        text,
+        calls,
+        replay: Replay::default(),
+    }
+}
+
 /// A checkpoint whose history ends on the model's `text` and `calls`.
 fn saved(
     run: &mut RunPayload<'_>,
@@ -70,15 +94,19 @@ fn saved(
     calls: Vec<Call>,
     driver: serde_json::Value,
 ) -> TurnRecovery {
+    saved_over(run, vec![said(text, calls)], driver)
+}
+
+/// A checkpoint whose history is the person's request, then `messages`.
+fn saved_over(
+    run: &mut RunPayload<'_>,
+    messages: Vec<Message>,
+    driver: serde_json::Value,
+) -> TurnRecovery {
+    let mut history = vec![Message::user("Clean up the merged branches")];
+    history.extend(messages);
     let root = RootRecovery {
-        messages: vec![
-            Message::user("Clean up the merged branches"),
-            Message::Assistant {
-                text,
-                calls,
-                replay: Replay::default(),
-            },
-        ],
+        messages: history,
         driver: serde_json::from_value(driver).unwrap(),
         pinned: 1,
         ..RootRecovery::default()
@@ -187,6 +215,26 @@ async fn a_resumed_run_with_no_question_waiting_reads_the_answer_as_a_message() 
     let (messages, count) = resumed(&run, &recovered).await;
     assert_eq!(count, 1, "{messages:?}");
     assert_eq!(messages.last(), Some(&Message::user(ANSWER)));
+}
+
+/// The run asked after its last save, so the save shows no question. The model
+/// is told that, and never reads a bare reply as leave to act.
+#[tokio::test]
+async fn a_reply_whose_question_was_never_saved_says_the_question_is_missing() {
+    let mut run = answering();
+    let recovered = asked_after(&mut run);
+
+    let (messages, count) = resumed(&run, &recovered).await;
+
+    assert_eq!(count, 1, "{messages:?}");
+    assert_eq!(
+        messages.last(),
+        Some(&Message::user(format!(
+            "This is the person's reply to a question you asked, but the question was not saved. \
+             If the reply is not clear by itself, ask again before you act on it. Their reply: \
+             {ANSWER}"
+        )))
+    );
 }
 
 /// The first request a run resuming `recovered` sent, and how many times the

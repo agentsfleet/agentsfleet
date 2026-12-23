@@ -18,6 +18,10 @@ use crate::{
     report::Ending,
 };
 
+/// What a person reads after a question whose run could not be saved.
+const UNSAVED: &str =
+    "This task's latest progress could not be saved, so some of it may be done again.";
+
 #[derive(Debug, Default)]
 pub(super) struct DurableTaskState {
     pub(super) history: Option<DurableTaskRecovery>,
@@ -300,9 +304,11 @@ pub(super) fn capture_unavailable(ending: &mut Ending) {
         // The person is asked what the run asked, in its words: a save before
         // this one may hold the question, and would take their reply as its
         // answer. A run that waits goes on only when they reply.
-        if output.result.outcome != ResultOutcome::Waiting {
-            output.result.content = "The task is blocked because its durable state could not be saved. No automatic continuation was authorized.".into();
-        }
+        output.result.content = if output.result.outcome == ResultOutcome::Waiting {
+            format!("{}\n\n{UNSAVED}", output.result.content).into()
+        } else {
+            "The task is blocked because its durable state could not be saved. No automatic continuation was authorized.".into()
+        };
     }
 }
 

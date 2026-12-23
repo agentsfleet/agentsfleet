@@ -28,6 +28,8 @@ pub(crate) struct Sent {
     /// The key the provider's prompt cache was asked to file the request
     /// under.
     pub(crate) cache_key: String,
+    /// Whether it asked to be sent once, whatever refuses it.
+    pub(crate) single_attempt: bool,
 }
 
 /// One scripted turn: the chunks it streams, then the failure it ends on.
@@ -179,6 +181,7 @@ impl Model for Replay {
             instructions: request.instructions.to_owned(),
             messages: request.messages.to_vec(),
             cache_key: request.cache_key.to_owned(),
+            single_attempt: request.single_attempt,
         };
         self.sent.send(sent).expect(RECEIVER_HELD);
         let index = self.turns.next.fetch_add(1, Ordering::Relaxed);

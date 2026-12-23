@@ -225,7 +225,11 @@ async fn a_waiting_run_whose_last_save_fails_still_asks_its_own_question() -> Re
     let output = report(&ending)?;
     assert!(output.recovery.is_none(), "the save failed");
     assert_eq!(output.result.outcome, ResultOutcome::Waiting);
-    assert_eq!(output.result.content, "Ship to prod?");
+    assert_eq!(
+        output.result.content,
+        "Ship to prod?\n\nThis task's latest progress could not be saved, so some of it may be \
+         done again."
+    );
     Ok(())
 }
 

@@ -43,10 +43,12 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for AccessAsked {
     }
 }
 
-/// Runs one step that calls `asking`, then a tool that never answers, until
-/// its budget runs out, or until `stopped_after`.
+/// Runs one step that calls `asking`, which `canned` answers when it is no
+/// tool of the loop's own, then a tool that never answers, until its budget
+/// runs out, or until `stopped_after`.
 async fn cut_short(
     asking: &str,
+    mut canned: Vec<Box<afr_tools::CatalogTool>>,
     stopped_after: Option<Duration>,
 ) -> crate::Result<crate::RunOutput> {
     let stop = CancellationToken::new();
@@ -63,10 +65,7 @@ async fn cut_short(
         ended(false),
     ]]);
     let (tools, native) = ([asking, UPDATE_PLAN.name()], receipts());
-    let mut canned = vec![Canned::boxed(&UPDATE_PLAN, "")];
-    if asking == REQUEST_ACCESS.name() {
-        canned.push(Box::new(AccessAsked(serde_json::json!({"type": "object"}))));
-    }
+    canned.push(Canned::boxed(&UPDATE_PLAN, ""));
     let running = execute_until(&stop, canned, &script, &native, (None, &tools, None));
     tokio::join!(running, stopping).0
 }
@@ -92,7 +91,7 @@ async fn resumed(
 
 #[tokio::test(start_paused = true)]
 async fn a_run_out_of_time_after_it_asked_ends_on_the_question() -> crate::Result<()> {
-    let output = cut_short(ASK_USER.name(), None).await?;
+    let output = cut_short(ASK_USER.name(), Vec::new(), None).await?;
 
     assert!(
         matches!(output.result.outcome, crate::ResultOutcome::Waiting),
@@ -109,7 +108,7 @@ async fn a_run_out_of_time_after_it_asked_ends_on_the_question() -> crate::Resul
 
 #[tokio::test(start_paused = true)]
 async fn an_input_after_a_stop_never_answers_a_question_nobody_was_asked() -> crate::Result<()> {
-    let output = cut_short(ASK_USER.name(), Some(Duration::from_secs(1))).await?;
+    let output = cut_short(ASK_USER.name(), Vec::new(), Some(Duration::from_secs(1))).await?;
     assert!(matches!(
         output.result.outcome,
         crate::ResultOutcome::Failed(_)
@@ -137,7 +136,10 @@ async fn an_input_after_a_stop_never_answers_a_question_nobody_was_asked() -> cr
 /// it never says that nobody saw it.
 #[tokio::test(start_paused = true)]
 async fn an_access_request_a_stop_cut_short_is_not_said_to_be_unseen() -> crate::Result<()> {
-    let output = cut_short(REQUEST_ACCESS.name(), Some(Duration::from_secs(1))).await?;
+    let access = AccessAsked(serde_json::json!({"type": "object"}));
+    let canned: Vec<Box<afr_tools::CatalogTool>> = vec![Box::new(access)];
+    let stopped_after = Some(Duration::from_secs(1));
+    let output = cut_short(REQUEST_ACCESS.name(), canned, stopped_after).await?;
     let saved = output.recovery.ok_or_else(crate::decision::unavailable)?;
 
     let (read, _messages) = resumed(&saved).await?;
