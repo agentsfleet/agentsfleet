@@ -2,6 +2,7 @@
 //! it sends or opens again, how long it waits, and when it gives up.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
@@ -172,23 +173,58 @@ async fn a_wait_named_inside_a_reply_is_honoured_up_to_the_ceiling() {
 
 // Value: a refusal whose body never ends is read no further than the bound, the
 // embedder's or the wire library's own, so it still ends the turn with its
-// status.
+// status and holds no more than that.
 #[tokio::test(start_paused = true)]
 async fn a_refusal_that_never_ends_is_read_no_further_than_its_bound() {
-    let flood = stream::repeat_with(|| Ok(Bytes::from_static(&[b' '; 8 * 1024])));
-    for bound in [None, Some(64 * 1024)] {
-        let endless = |_| reply(503, "").map(|_| flood.clone().boxed());
+    const CHUNK: usize = 8 * 1024;
+    const LIBRARY: usize = 1024 * 1024;
+    for (bound, most) in [(None, LIBRARY), (Some(64 * 1024), 64 * 1024)] {
+        let given = Arc::new(AtomicUsize::new(0));
+        let endless = |_| {
+            let given = Arc::clone(&given);
+            let flood = stream::repeat_with(move || {
+                given.fetch_add(CHUNK, Ordering::Relaxed);
+                Ok(Bytes::from_static(&[b' '; CHUNK]))
+            });
+            reply(503, "").map(|_| flood.boxed())
+        };
         let (mut model, _left) = answering((0..3).map(endless).collect());
         model.reply_bound = bound;
 
         let (chunks, _took) = timed(&model).await;
 
         assert_eq!(failure(chunks).status(), Some(503), "{bound:?}");
+        // Each send's refusal is read once for its wait, and the last one's
+        // rest once more by the library.
+        let read = given.load(Ordering::Relaxed);
+        assert!(read <= 4 * (most + CHUNK), "{bound:?}: {read}");
     }
 }
 
-// Value: a refusal whose body stalls costs a second and not the idle deadline,
-// since its status alone says enough. One built by hand is read once it ended
+// Value: a refusal's body can trail its head, so it is given a second even when
+// the backoff is set shorter, and the wait it names is not missed.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_trails_its_head_is_still_read_under_a_short_backoff() {
+    let late = stream::once(async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        Ok(Bytes::from_static(
+            br#"{"error":{"details":[{"retryDelay":"34s"}]}}"#,
+        ))
+    });
+    let (model, _left) = answering(vec![
+        reply(429, "").map(|_| late.boxed()),
+        reply(200, ANSWER),
+    ]);
+    let short = Retry::DEFAULT.with_backoff(Duration::from_millis(1));
+
+    let (chunks, took) = timed(&model.with_retry(short)).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    assert_eq!(took, Duration::from_millis(34_500));
+}
+
+// Value: a refusal whose body stalls holds up the next send for a second and not
+// for the idle deadline, since its status alone says enough. One built by hand is read once it ended
 // and never again, as a stream that panics on that allows.
 #[tokio::test(start_paused = true)]
 async fn a_refusal_that_stalls_is_sent_again_and_an_ended_one_is_read_once() {

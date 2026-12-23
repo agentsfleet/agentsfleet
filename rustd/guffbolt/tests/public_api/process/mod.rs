@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 mod abandoned;
+mod closing;
 mod env_types;
 mod exec_fake;
 mod exec_host;

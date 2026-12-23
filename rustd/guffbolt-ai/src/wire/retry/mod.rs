@@ -184,9 +184,10 @@ impl Retried {
     }
 
     /// The same sender, failing a send the provider leaves in silence for
-    /// `idle`, and reading no more than about `bound` bytes of a refusal. A
-    /// refusal is read for no longer than the first backoff: one slower than
-    /// that costs more than it tells.
+    /// `idle`, and reading no more than about `bound` bytes of a refusal to
+    /// decide on another send. That reading takes no longer than the first
+    /// backoff, or a second when that is longer: a slower refusal costs more
+    /// than it tells.
     #[must_use]
     pub(crate) const fn within(mut self, idle: Duration, bound: Option<usize>) -> Self {
         self.idle = idle;

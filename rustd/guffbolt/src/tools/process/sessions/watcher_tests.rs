@@ -126,3 +126,26 @@ fn a_watcher_preserves_the_output_tail_and_the_stop_intent_in_its_exit_notice() 
         assert_eq!(observed.load(Ordering::Relaxed), usize::from(daemon));
     }
 }
+
+/// A run ends once nothing is pending. A process that left the table before its
+/// exit was queued would let one end between the two, the exit never told.
+#[test]
+fn an_exit_is_queued_before_anyone_can_see_the_process_gone() {
+    let running = ProcessLifecycle::Running {
+        stop: StopIntent::None,
+    };
+    let mut target = target(running, false, None);
+    let events = Arc::clone(&target.events);
+    let queued = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&queued);
+    target.observer = Some(Arc::new(move |_, _| {
+        let events = events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.store(events.len(), Ordering::Relaxed);
+    }));
+
+    finalize_watcher(&target, Ending::Exited(0));
+
+    assert_eq!(queued.load(Ordering::Relaxed), 1);
+}

@@ -331,6 +331,7 @@ Only `beside` answers them, so neither returns if you call it after `beside` has
 
 A child's turn ends with its answer, even while a command it started still runs.
 The root hears that command end when both use the same `Sessions`.
+Let only the root call `drain_events`: a child that does takes the root's events too.
 
 For children in separate processes, configure `ToolsBuilder::with_subagents` with a `SubagentBackend`.
 Enable the sub-agent tools your workflow uses: `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`.

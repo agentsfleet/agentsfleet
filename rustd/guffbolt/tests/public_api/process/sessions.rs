@@ -308,27 +308,3 @@ async fn background_process_reports_an_interrupted_stream_and_accounts_for_upstr
     assert_eq!(record.exit_kind, Some(ProcessExitKind::Exited));
     assert!(sessions.is_quiescent());
 }
-
-/// A run that ends is itself often on a deadline, so a close cut short leaves
-/// the process it was ending, and those it did not reach, for the next close.
-#[tokio::test(start_paused = true)]
-async fn a_close_cut_short_leaves_every_unanswered_process_for_the_next() {
-    let slow = Fake {
-        leave_killed_open: true,
-        kill_observed: Some(Arc::default()),
-        ..Fake::default()
-    };
-    let sessions = Sessions::default();
-    open_hanging(&sessions, &slow, 3, false).await;
-
-    let mut closing = Box::pin(sessions.close_all(&slow));
-    assert!(futures_util::poll!(closing.as_mut()).is_pending());
-    drop(closing);
-    let quick = Fake::default();
-    let running = sessions.close_all(&quick).await;
-
-    assert_eq!(*lock(&slow.killed), [1]);
-    assert_eq!((running, &*lock(&quick.killed)), (3, &vec![1, 2, 3]));
-    assert_eq!(sessions.is_running(ProcessId::new(1)), Some(false));
-    assert!(sessions.is_quiescent());
-}

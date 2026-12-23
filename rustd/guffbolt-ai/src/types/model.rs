@@ -113,7 +113,9 @@ pub struct End {
     /// calls: a call it made may have been cut mid-argument and must not
     /// run. The wires of feature `wire` set it for every end but a normal
     /// stop and a stop to call tools: the output limit, filtered content, a
-    /// reason the provider gave outside those, and no reason given at all.
+    /// reason the provider gave outside those, and no reason given at all. A
+    /// turn that called a tool and ended for any of these but the output limit
+    /// fails instead.
     pub cut: bool,
 }
 

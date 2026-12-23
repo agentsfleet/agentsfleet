@@ -207,14 +207,19 @@ impl Book {
     }
 
     /// Records why `id` is about to end, or with [`StopIntent::None`] that it
-    /// is not. A process that ended already keeps how it did.
-    pub(super) fn stop_as(&self, id: ProcessId, intent: StopIntent) {
+    /// is not, and answers whether it runs. A process that ended already keeps
+    /// how it did.
+    pub(super) fn stop_as(&self, id: ProcessId, intent: StopIntent) -> bool {
         let Some(entry) = self.open.get(&id) else {
-            return;
+            return false;
         };
         let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
-            *stop = intent;
+        match &mut guard.lifecycle {
+            ProcessLifecycle::Running { stop } => {
+                *stop = intent;
+                true
+            }
+            ProcessLifecycle::Finished { .. } => false,
         }
     }
 

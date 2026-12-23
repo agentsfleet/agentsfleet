@@ -94,11 +94,14 @@ impl Transport<RoleClient> for EnvStdio {
                     stream: Stream::Stderr,
                     ..
                 } => {}
-                // No message holds a NUL byte, so the line cut here is passed
-                // over even when what is left of it would read as one. The call
-                // it answered waits out its timeout.
+                // No message holds a NUL byte, so a line cut here is passed over
+                // even when what is left of it would read as one. The call it
+                // answered waits out its timeout. With no line begun, what comes
+                // next is either whole or the end of one, which reads as none.
                 ProcessEvent::Omitted { bytes } => {
-                    self.pending.push(0);
+                    if !self.pending.is_empty() {
+                        self.pending.push(0);
+                    }
                     let (event, session_id) = (EVENT_OUTPUT_LOST, self.process.id.get());
                     let error_code = code::MCP_FAILED.as_str();
                     tracing::warn!(event, session_id, bytes, error_code);
@@ -203,6 +206,26 @@ mod tests {
             Some(code::MCP_FAILED.as_str()),
         );
         assert_eq!((lines.len(), lost), (1, Some(expected)));
+        Ok(())
+    }
+
+    /// A server's own log can overflow what is kept unread. The message after
+    /// it is whole, so it is still read.
+    #[tokio::test]
+    async fn a_whole_message_after_a_flood_of_logs_is_read() -> std::io::Result<()> {
+        let (feed, events) = pipe();
+        let process = Process {
+            id: ProcessId::new(1),
+            events: Box::new(events),
+        };
+        let mut stdio = EnvStdio::new(Arc::new(LocalEnv::new(".")?), process);
+        feed.output(Stream::Stderr, vec![b'x'; 3 * EDGE_BYTES].into());
+        let whole = b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n";
+        feed.output(Stream::Stdout, Bytes::from_static(whole));
+
+        let read = serde_json::to_value(stdio.receive().await)?;
+
+        assert_eq!(read.get("id"), Some(&serde_json::json!(2)));
         Ok(())
     }
 }

@@ -152,72 +152,42 @@ impl Sessions {
     }
 
     /// Kills every open session at run end and returns how many were running.
-    /// Dropped midway, it leaves the one it was closing and the ones it did not
-    /// reach for the next call.
+    /// Each stays open until its kill is answered, so a call dropped midway
+    /// leaves the rest, and the one it was ending, for the next.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
         let mut running = 0;
         loop {
-            let next = self.lock_book().open.pop_first();
-            let Some(taken) = next else {
+            let first = self
+                .lock_book()
+                .open
+                .first_key_value()
+                .map(|(id, entry)| (*id, entry.daemon));
+            let Some((id, daemon)) = first else {
                 return running;
             };
-            let closing = Closing {
-                sessions: self,
-                taken: Some(taken),
-            };
-            if closing.close(env).await {
+            if self.close(env, id, daemon).await {
                 running += 1;
             }
         }
     }
-}
 
-/// A process taken from the open table to be ended with the run. Dropped before
-/// its kill is answered, it goes back, so the next close ends and records it.
-struct Closing<'a> {
-    sessions: &'a Sessions,
-    taken: Option<(ProcessId, SessionEntry)>,
-}
-
-impl Closing<'_> {
-    /// Kills the process and answers whether it was running. The caller reads
-    /// the count, so no exit event is queued.
-    async fn close(mut self, env: &dyn Env) -> bool {
-        let Some((id, entry)) = &self.taken else {
-            return false;
-        };
-        let id = *id;
-        let (intent, exit_kind) = if entry.daemon {
+    /// Kills `id` as the run ends and answers whether it was running. The
+    /// caller reads the count, so an exit recorded here queues no event.
+    async fn close(&self, env: &dyn Env, id: ProcessId, daemon: bool) -> bool {
+        let (intent, exit_kind) = if daemon {
             (StopIntent::Migrate, ProcessExitKind::Migrated)
         } else {
             (StopIntent::Kill, ProcessExitKind::Killed)
         };
-        let still_running = {
-            let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-            match &mut guard.lifecycle {
-                ProcessLifecycle::Running { stop } => {
-                    *stop = intent;
-                    true
-                }
-                ProcessLifecycle::Finished { .. } => false,
-            }
-        };
+        let still_running = self.lock_book().stop_as(id, intent);
         if still_running && let Err(refused) = env.kill(id).await {
             kill_refused(id, &refused);
         }
-        if let Some((id, entry)) = self.taken.take() {
-            let ending = Ending::Interrupted;
-            self.sessions.retire(id, entry, ending, exit_kind, false);
+        let ended = self.lock_book().open.remove(&id);
+        if let Some(entry) = ended {
+            self.retire(id, entry, Ending::Interrupted, exit_kind, false);
         }
         still_running
-    }
-}
-
-impl Drop for Closing<'_> {
-    fn drop(&mut self) {
-        if let Some((id, entry)) = self.taken.take() {
-            self.sessions.lock_book().open.insert(id, entry);
-        }
     }
 }
 
