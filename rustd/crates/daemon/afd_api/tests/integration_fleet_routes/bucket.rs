@@ -1,5 +1,6 @@
 //! Minimal in-process S3/R2 HTTP test double for multipart route tests.
 
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Mutex;
@@ -12,7 +13,7 @@ struct BucketRequest {
     query: String,
     range: Option<(usize, usize)>,
     create_only: bool,
-    has_checksum: bool,
+    checksum: Option<String>,
     body: Vec<u8>,
 }
 
@@ -23,7 +24,7 @@ struct ParsedHeaders {
     range: Option<(usize, usize)>,
     len: usize,
     create_only: bool,
-    has_checksum: bool,
+    checksum: Option<String>,
 }
 
 fn parse_bucket_headers(head: &str) -> ParsedHeaders {
@@ -33,7 +34,7 @@ fn parse_bucket_headers(head: &str) -> ParsedHeaders {
     let target = first.next().unwrap_or_default();
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut range = None;
-    let (mut len, mut create_only, mut has_checksum) = (0_usize, false, false);
+    let (mut len, mut create_only, mut checksum) = (0_usize, false, None);
     for (k, v) in lines.filter_map(|l| l.split_once(':')) {
         if k.eq_ignore_ascii_case("range") {
             let (start, end) = v
@@ -51,7 +52,7 @@ fn parse_bucket_headers(head: &str) -> ParsedHeaders {
         } else if k.eq_ignore_ascii_case("if-none-match") && v.trim() == "*" {
             create_only = true;
         } else if k.eq_ignore_ascii_case("x-amz-checksum-sha256") {
-            has_checksum = true;
+            checksum = Some(v.trim().to_owned());
         }
     }
     ParsedHeaders {
@@ -61,7 +62,7 @@ fn parse_bucket_headers(head: &str) -> ParsedHeaders {
         range,
         len,
         create_only,
-        has_checksum,
+        checksum,
     }
 }
 
@@ -96,7 +97,7 @@ async fn read_bucket_request<S: tokio::io::AsyncRead + Unpin>(
         query: parsed.query,
         range: parsed.range,
         create_only: parsed.create_only,
-        has_checksum: parsed.has_checksum,
+        checksum: parsed.checksum,
         body,
     })
 }
@@ -149,7 +150,6 @@ fn dispatch_bucket_request(
         );
     }
     match req.method.as_str() {
-        "PUT" if req.has_checksum => (400, Vec::new()),
         "PUT" => {
             let mut map = objects.lock().expect("map");
             if req.create_only && map.contains_key(&req.path) {
@@ -191,6 +191,8 @@ fn dispatch_bucket_request(
 pub(super) struct PutPause {
     pub(super) started: tokio::sync::Notify,
     pub(super) resume: tokio::sync::Notify,
+    pub(super) reads: std::sync::atomic::AtomicUsize,
+    pub(super) checksum_reply: Mutex<Option<&'static str>>,
 }
 
 pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
@@ -201,15 +203,38 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
     let Some(req) = read_bucket_request(stream).await else {
         return;
     };
-    if req.method == "PUT"
-        && req.path.contains("/objects/")
+    if req.path.contains("/objects/")
         && let Some(pause) = pause
     {
-        pause.started.notify_one();
-        pause.resume.notified().await;
+        if req.method == "PUT" {
+            pause.started.notify_one();
+            pause.resume.notified().await;
+        } else if req.method == "GET" {
+            pause
+                .reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
     let range = req.range;
-    let (mut status, mut out) = dispatch_bucket_request(req, objects);
+    let mut checksum = String::new();
+    let (mut status, mut out) = if req.method == "PUT"
+        && let Some(expected) = &req.checksum
+    {
+        let actual = BASE64_STANDARD.encode(af_crypto::digest::sha256(&req.body));
+        if &actual == expected && req.create_only {
+            checksum = pause
+                .and_then(|p| *p.checksum_reply.lock().expect("reply"))
+                .map_or_else(
+                    || format!("x-amz-checksum-sha256: {actual}\r\n"),
+                    str::to_owned,
+                );
+            dispatch_bucket_request(req, objects)
+        } else {
+            (400, Vec::new())
+        }
+    } else {
+        dispatch_bucket_request(req, objects)
+    };
     let mut content_range = String::new();
     if let Some((start, end)) = range
         && status == 200
@@ -219,7 +244,7 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
         status = 206;
     }
     let reply = format!(
-        "HTTP/1.1 {status} OK\r\n{content_range}Content-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} OK\r\n{content_range}{checksum}Content-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
         out.len()
     );
     let _res = stream.write_all(reply.as_bytes()).await;

@@ -17,9 +17,9 @@ CREATE TABLE fleet.artifacts (
     bucket_reference TEXT,
     -- Only an unfinished native upload needs its opaque session and ordered receipts.
     multipart_id TEXT,
-    part_etags TEXT[] NOT NULL DEFAULT '{}',
+    part_etags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     -- Verify retries and requested ranges independently of the provider's opaque ETag.
-    part_sha256 TEXT[] NOT NULL DEFAULT '{}',
+    part_sha256 TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     interrupted_at TIMESTAMPTZ(3),
     cancelled_at TIMESTAMPTZ(3),
     expires_at TIMESTAMPTZ(3) NOT NULL,
@@ -60,17 +60,20 @@ CREATE TRIGGER trg_artifacts_retire AFTER DELETE ON loops.done_turns
 -- the unfinished session and the single object through the existing purge queue.
 CREATE FUNCTION fleet.artifacts_record_purge() RETURNS trigger AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' AND NEW.bucket_reference IS NOT NULL THEN RETURN NULL; END IF;
     INSERT INTO runner.checkpoint_purges AS p (checkpoint_object_id, workspace_id, bucket_reference,
         multipart_id, next_attempt_at, created_at, updated_at)
     VALUES (OLD.id, OLD.workspace_id, OLD.bucket_reference, OLD.multipart_id, now(), now(), now())
     ON CONFLICT (checkpoint_object_id) DO UPDATE SET
         multipart_id = COALESCE(EXCLUDED.multipart_id, p.multipart_id),
-        next_attempt_at = now(), updated_at = GREATEST(clock_timestamp(), p.updated_at + interval '1 millisecond');
+        next_attempt_at = now(),
+        updated_at = GREATEST(clock_timestamp(), p.updated_at + make_interval(secs => 0.001));
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
-CREATE TRIGGER trg_artifacts_record_purge AFTER DELETE OR UPDATE OF bucket_reference ON fleet.artifacts
+CREATE TRIGGER trg_artifacts_record_purge AFTER DELETE ON fleet.artifacts
     FOR EACH ROW WHEN (OLD.bucket_reference IS NOT NULL) EXECUTE FUNCTION fleet.artifacts_record_purge();
+CREATE TRIGGER trg_artifacts_release_bucket AFTER UPDATE OF bucket_reference ON fleet.artifacts
+    FOR EACH ROW WHEN (OLD.bucket_reference IS NOT NULL AND NEW.bucket_reference IS NULL)
+    EXECUTE FUNCTION fleet.artifacts_record_purge();
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON fleet.artifacts TO api_runtime;

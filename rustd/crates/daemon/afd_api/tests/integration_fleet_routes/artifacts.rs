@@ -373,6 +373,63 @@ async fn generated_file_unreachable_bucket_does_not_confirm_a_slot() {
 }
 
 #[tokio::test]
+async fn generated_file_skips_readback_only_for_a_new_checksum_confirmed_put() {
+    use std::sync::{Arc, atomic::Ordering};
+
+    let (f, _, turn, token, run) = live_artifact_run().await;
+    let pause = Arc::new(super::bucket::PutPause::default());
+    let (store, objects) =
+        super::fixture::upload_bucket_with_pause(&f.db, &f.workspace, Some(Arc::clone(&pause)))
+            .await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    reserve(&f, &run, &[0, 1, 2], CSV).await;
+    finish(&f, &turn).await;
+    let put = |slot, reply| {
+        *pause.checksum_reply.lock().expect("reply") = reply;
+        pause.resume.notify_one();
+        publish(&router, &token, &run, 1, slot, CSV)
+    };
+    let reads = || pause.reads.load(Ordering::Relaxed);
+    assert_eq!(put(0, None).await, StatusCode::OK);
+    assert_eq!(reads(), 0);
+    assert_eq!(put(1, Some("")).await, StatusCode::OK);
+    assert_eq!(reads(), 1);
+    // A bad acknowledgement leaves the object in storage but the file unconfirmed.
+    assert_eq!(
+        put(2, Some("x-amz-checksum-sha256: invalid\r\n")).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(reads(), 1);
+    let id: Uuid7 = sqlx::query_scalar(
+        "SELECT id FROM fleet.artifacts WHERE turn_id=$1 AND slot=2 AND stored_at IS NULL",
+    )
+    .bind(&turn)
+    .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+    .await
+    .expect("unconfirmed file");
+    let path = format!("/route-test/workspaces/{}/objects/{id}", f.workspace);
+    let corrupt = || {
+        objects
+            .lock()
+            .expect("bucket")
+            .get_mut(&path)
+            .expect("object")[0] ^= 1;
+    };
+    // A create-only retry cannot replace a pre-existing object or trust its PUT headers.
+    corrupt();
+    assert_eq!(put(2, None).await, StatusCode::BAD_REQUEST);
+    assert_eq!(reads(), 2);
+    corrupt();
+    assert_eq!(put(2, None).await, StatusCode::OK);
+    assert_eq!(reads(), 3);
+    f.cleanup().await;
+}
+
+#[tokio::test]
 async fn generated_file_deleted_during_put_requeues_the_orphan() {
     let (f, _, turn, token, run) = live_artifact_run().await;
     let pause = std::sync::Arc::new(super::bucket::PutPause::default());
@@ -453,24 +510,22 @@ async fn generated_file_resumes_native_multipart_and_isolates_control_actions() 
     };
     let probe = || transfer(&router, &token, &run, request(0, Action::Probe), &[]);
     assert_eq!(json_body(probe().await).await["received_bytes"], 0);
+    let first = |slot| publish(&router, &token, &run, 1, slot, &data[..width]);
     for slot in [0, 1, 2] {
-        assert_eq!(
-            publish(&router, &token, &run, 1, slot, &data[..width]).await,
-            StatusCode::OK
-        );
+        assert_eq!(first(slot).await, StatusCode::OK);
     }
     let progress = json_body(read().await).await;
     let received = &progress["artifacts"][0]["progress"]["received_bytes"];
     assert_eq!(*received, width);
     assert_eq!(json_body(probe().await).await["received_bytes"], width);
-    assert_eq!(
-        publish(&router, &token, &run, 1, 0, &data[..width]).await,
-        StatusCode::OK
+    assert_eq!(first(0).await, StatusCode::OK);
+    assert!(
+        objects
+            .lock()
+            .expect("bucket")
+            .keys()
+            .all(|key| key.contains('?'))
     );
-    {
-        let bucket = objects.lock().expect("bucket");
-        assert!(bucket.keys().all(|key| key.contains('?')));
-    }
     let wrong = request(2, Action::Append(width as u64));
     let rejected = transfer(&router, &token, &run, wrong, b"bad").await;
     assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
@@ -555,9 +610,9 @@ async fn generated_file_recovers_expired_sessions_and_lost_completion_without_ex
             &data[width..],
         )
     };
-    let statuses = tokio::join!(first(), first());
-    assert!(statuses.0 == StatusCode::OK || statuses.1 == StatusCode::OK);
-    for status in [statuses.0, statuses.1] {
+    let statuses: [StatusCode; 2] = tokio::join!(first(), first()).into();
+    assert!(statuses.contains(&StatusCode::OK));
+    for status in statuses {
         assert!(matches!(status, StatusCode::OK | StatusCode::CONFLICT));
     }
     // Only the winning multipart ID and its first part may survive the race.
@@ -582,8 +637,8 @@ async fn generated_file_recovers_expired_sessions_and_lost_completion_without_ex
             .0
             .to_owned();
         bucket.clear();
-        bucket.insert(key, data.clone());
-    }
+        bucket.insert(key, data.clone())
+    };
     assert_eq!(json_body(last().await).await["state"], "ready");
     assert_eq!(json_body(last().await).await["state"], "ready");
     assert_eq!(objects.lock().expect("bucket").len(), 1);
@@ -613,11 +668,9 @@ async fn generated_file_recovers_expired_sessions_and_lost_completion_without_ex
     .await;
     assert_eq!(suffix.status(), StatusCode::SERVICE_UNAVAILABLE);
     let response = send(&router, Method::GET, &path, Some(&f.token), "").await;
-    assert!(
-        axum::body::to_bytes(response.into_body(), data.len())
-            .await
-            .is_err()
-    );
+    axum::body::to_bytes(response.into_body(), data.len())
+        .await
+        .expect_err("the damaged tail must abort the download");
     f.cleanup().await;
 }
 

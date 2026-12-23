@@ -103,9 +103,11 @@ The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd
 
 After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory.
 
-Each file has one private object key. Up to 8 MiB, the daemon uses a single create-only PUT. Larger files use [native R2 multipart uploads](https://developers.cloudflare.com/r2/objects/multipart-objects/) through the [checkpoint storage client](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/multipart.rs). The runner uses equal 8 MiB parts and a possibly shorter tail. Above 10,000 such parts, it increases the part size to fit R2’s part count limit. Each part and its header must fit the existing 32 MiB runner frame.
+Each file has one private object key. For files up to 8 MiB, the daemon checks the bytes against the manifest, then [signs a create-only PUT](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/transfer.rs) with the length and SHA-256. If storage confirms that checksum, publication needs no GET. If storage omits the checksum or the key already exists, the daemon reads and verifies the object before publishing. A conflicting checksum leaves the file unconfirmed.
 
-The artifact row holds the active upload ID, acknowledged bytes and ordered part receipts. The daemon verifies the completed object against the original length and SHA-256, then marks it ready and clears the upload ID and receipts in one update. If completion succeeds but the reply is lost, a retry verifies the existing object. Only the verification hashes remain alongside file metadata. These let the [reader](../../rustd/crates/daemon/afd_fleet/src/upload/artifact/reader.rs) authenticate requested byte ranges in one GET.
+Larger files use [native R2 multipart uploads](https://developers.cloudflare.com/r2/objects/multipart-objects/) through the [checkpoint storage client](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/multipart.rs). The runner uses equal 8 MiB parts and a possibly shorter tail. Above 10,000 such parts, it increases the part size to fit R2’s part count limit. Each part and its header must fit the existing 32 MiB runner frame.
+
+During multipart delivery the artifact row holds the active upload ID, acknowledged bytes and ordered part receipts. The daemon verifies the completed object against the original length and SHA-256, then marks it ready and clears the upload ID and receipts in one update. If completion succeeds but the reply is lost, a retry verifies the existing object. Only the verification hashes remain alongside file metadata. These let the [reader](../../rustd/crates/daemon/afd_fleet/src/upload/artifact/reader.rs) authenticate requested byte ranges in one GET.
 
 A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
 
@@ -128,6 +130,10 @@ The server checks current access, owner IDs and the settled turn on each request
 The response has attachment disposition, a safe filename, a generic binary type, private no-store caching and content sniffing disabled.
 
 ## Implementation order and proof
+
+Deploy matching daemon and runner versions. This PR changes a pre-release schema in place. Recreate disposable development databases that already applied an earlier version of the artifact migration.
+
+From `rustd`, run `cargo test -p afd_api --features openapi,test-util --test tenant_plane -- generated_file_` against a migrated test database. The [route tests](../../rustd/crates/daemon/afd_api/tests/integration_fleet_routes/artifacts.rs) count storage reads and exercise missing checksums, conflicting acknowledgements, interrupted transfers and verified downloads. See the [storage benchmark](../reviews/file-delivery-concurrency.md) for timing and request counts.
 
 Local tests exercise guest file checks, runner publication, daemon storage with Postgres and a bucket fixture, turn history and browser downloads separately.
 The [audit skill](../../.agents/skills/aft-ui-audit/SKILL.md) distinguishes these checks from live deployment verification.

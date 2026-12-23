@@ -126,11 +126,11 @@ impl Uploads {
                 self.receipt(file, &object, id, end == size, uploaded)
                     .await?
             } else {
-                session
-                    .put_upload(&file.workspace_id, &file.id, data)
+                let confirmed = session
+                    .put_artifact(&file.workspace_id, &file.id, &file.sha256, data)
                     .await
                     .map_err(storage)?;
-                if !verify(file, &object).await? {
+                if !confirmed && !verify(file, &object).await? {
                     return Err(unavailable());
                 }
                 None

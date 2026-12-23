@@ -17,7 +17,7 @@ The runner still has to seal local snapshots before releasing the guest. The wai
 
 Each generated file now occupies one object. The daemon uses the existing checkpoint storage client. It writes files up to 8 MiB in one PUT and uploads larger files in native parts. A full download uses one GET.
 
-The table compares commit `0d4b15ec44` with the multipart implementation. Each cell shows the earlier value followed by the new one. Times are medians of six samples per file size and implementation.
+The table compares commit `0d4b15ec44` with the first multipart implementation at `67929b694c`. Each cell shows the earlier value followed by the new one. Times are medians of six samples per file size and implementation.
 
 | File | Objects | Publish (ms) | Download (ms) |
 |---|---:|---:|---:|
@@ -27,11 +27,11 @@ The table compares commit `0d4b15ec44` with the multipart implementation. Each c
 
 For 20 MiB, median publication time fell 61% and download time fell 38%. The earlier implementation wrote 20 objects, performed 39 verification GETs and needed 20 GETs to download. The new path initiates one upload, sends three parts, completes the upload and performs one verification GET. These counts exclude bucket probes, retries and cleanup.
 
-For 291 KiB, median publication took 31.5 ms longer and download took 34.5 ms longer. Both versions used one object. Publication ranged from 82 to 136 ms before and 29 to 338 ms after. Small-file latency needs a repeat on representative hardware.
+For 291 KiB, median publication took 31.5 ms longer and download took 34.5 ms longer. Both versions used one object. Publication ranged from 82 to 136 ms before and 29 to 338 ms after. Both versions wrote one object and immediately read the full object back. The six mixed-size samples alone cannot distinguish a regression from host variation.
 
 ### Method
 
-The Rust integration fixture used the actual runner and tenant routes, PostgreSQL 19, NATS, the storage SDK and a loopback S3 test server. Both binaries used the unoptimized test profile. With compilation stopped, the runs alternated in the order new, old, old, new. Each process used three rounds of 291 KiB, 20 MiB and 5 MiB, with a fresh file slot for each upload. The first file included bucket capability checks.
+The Rust integration fixture used the actual runner and tenant routes, PostgreSQL 19, NATS, the storage SDK and a loopback S3 test server. Both binaries used the unoptimized test profile. With compilation stopped, the runs alternated in the order new, old, old, new. Each process used three rounds of 291 KiB, 20 MiB and 5 MiB, with a fresh file slot for each upload. The fixture runs the five bucket capability requests before starting the timer for the first file.
 
 Publication starts at the first append and ends after the daemon verifies the object and commits availability. Download includes reading the full response. The fixture checked every response byte and counted objects remaining in the test bucket. These times exclude guest capture, chat settlement, browser rendering and live Cloudflare latency.
 
