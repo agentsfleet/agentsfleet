@@ -60,6 +60,11 @@ SELECT EXTRACT(EPOCH FROM (
               )
         ) END,
         CASE WHEN $1 THEN (
+            SELECT MIN(expires_at)
+            FROM fleet.artifacts
+            WHERE stored_at IS NULL AND bucket_reference IS NOT NULL
+        ) END,
+        CASE WHEN $1 THEN (
             SELECT MIN(next_attempt_at)
             FROM runner.checkpoint_purges
         ) END

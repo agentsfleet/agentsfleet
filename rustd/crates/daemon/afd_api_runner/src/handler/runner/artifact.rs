@@ -4,7 +4,9 @@ use crate::{
     handler::{malformed, refuse},
     services::RunnerPlane,
 };
-use af_wire::artifact::Publish;
+#[cfg(feature = "openapi")]
+use af_wire::artifact::Progress;
+use af_wire::artifact::{Action, Transfer};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -16,11 +18,11 @@ use std::sync::Arc;
     post, path=af_wire::paths::RUN_ARTIFACTS,
     tag=afd_http::openapi::tag::RUNNERS,
     operation_id="runner_publish_artifact",
-    summary="Save one generated file under the active run lease",
-    request_body=Publish,
+    summary="Resume a reported file with an LF-terminated JSON transfer header followed by raw block bytes",
+    request_body(content=String,content_type="application/octet-stream"),
     params(afd_http::openapi::path::Run),
     responses(
-        (status=204,description=afd_http::openapi::NO_CONTENT),
+        (status=200,description="Durable byte cursor and transfer state",body=Progress),
         (status=400,description=afd_http::openapi::BAD_REQUEST),
         (status=404,description=afd_http::openapi::NOT_FOUND),
         (status=409,description=afd_http::openapi::CONFLICT),
@@ -35,28 +37,26 @@ pub(crate) async fn handle<D: RunnerPlane>(
     Path(run_id): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Ok(input) = afd_http::handler::read_strict_body::<Publish>(&body) else {
-        return malformed("Malformed generated file");
+    let Some(split) = body.iter().position(|byte| *byte == b'\n') else {
+        return malformed("Missing generated file header");
     };
-    let Ok(input) = garde::Unvalidated::new(input).validate() else {
-        return malformed("Invalid generated file");
+    let (header, payload) = body.split_at(split);
+    let Ok(input) = afd_http::handler::read_strict_body::<Transfer>(header) else {
+        return malformed("Invalid generated file header");
     };
-    if af_wire::artifact::relative(&input.reference).is_none() {
-        return malformed("Invalid generated file");
+    if !matches!(input.action, Action::Append(_)) && payload.len() != 1 {
+        return malformed("Unexpected generated file bytes");
     }
-    let run = match super::schedule::standing(
-        services.as_ref(),
-        runner.id(),
-        &run_id,
-        input.fencing_token,
-    )
-    .await
-    {
-        Ok(run) => run,
+    let run = match super::schedule::run(&run_id) {
+        Ok(id) => id,
         Err(error) => return error.into_response(),
     };
-    match services.artifact_store().publish(&run, &input).await {
-        Ok(()) => http::StatusCode::NO_CONTENT.into_response(),
+    match services
+        .artifact_store()
+        .transfer(runner.id(), &run, input, body.slice(split + 1..))
+        .await
+    {
+        Ok(progress) => axum::Json(progress).into_response(),
         Err(error) => refuse(&error, "runner_artifact_failed"),
     }
 }

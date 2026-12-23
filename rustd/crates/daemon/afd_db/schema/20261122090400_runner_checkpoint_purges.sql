@@ -5,6 +5,7 @@ CREATE TABLE runner.checkpoint_purges (
     checkpoint_object_id UUID PRIMARY KEY,
     workspace_id UUID NOT NULL,
     bucket_reference TEXT NOT NULL,
+    multipart_id TEXT,
     next_attempt_at TIMESTAMPTZ(3) NOT NULL,
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL

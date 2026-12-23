@@ -14,12 +14,26 @@ const OUTPUT_KINDS: ReadonlySet<string> = new Set([
 export class AttemptOutput {
   #fence: string | null = null;
   #terminal = false;
+  #nextChunk = 0;
   readonly #print: (line: string) => void;
   readonly #reset: () => void;
 
   constructor(print: (line: string) => void, reset: () => void) {
     this.#print = print;
     this.#reset = reset;
+  }
+
+  // Both answer and reasoning chunks occupy a position within the attempt.
+  inSequence(payload: Record<string, unknown>): boolean {
+    const {stream_seq, stream_start, stream_contiguous, text_kind, text} = payload;
+    if (stream_seq === undefined && stream_start === undefined && stream_contiguous === undefined) {
+      return this.#nextChunk === 0;
+    }
+    if (stream_seq !== this.#nextChunk || stream_start !== (this.#nextChunk === 0)
+      || stream_contiguous !== true || (text_kind !== "answer" && text_kind !== "reasoning")
+      || typeof text !== "string") return false;
+    this.#nextChunk++;
+    return true;
   }
 
   accept(kind: string, payload: Record<string, unknown>): boolean {
@@ -34,6 +48,7 @@ export class AttemptOutput {
       || (fence.length === previous.length && fence < previous))) return false;
     if (previous !== fence) {
       this.#fence = fence;
+      this.#nextChunk = 0;
       if (previous !== null || kind === "run_restarted") {
         this.#reset();
         this.#print("\nRun restarted\n");

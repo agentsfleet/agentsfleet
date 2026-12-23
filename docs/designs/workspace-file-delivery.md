@@ -51,7 +51,7 @@ The discovery baseline is `3421893bfa`. The [prototype](../human_app.html#review
 | Reads | Stream through the daemon for fresh permission checks. | Direct signed links reduce bandwidth but remain usable until they expire after access changes. |
 | Lifetime | Retain files with their turn, including read-only archives. Delete them with the parent. | A shorter window reduces storage cost and leaves more expired links. |
 
-Guest reads use one-mebibyte blocks and check the file identity across reads. Each published file still has to fit the 8 MiB runner upload envelope. Incoming uploads retain their 20 MiB limit.
+Guest reads use one-mebibyte blocks and check the file identity across reads. The runner can transfer files larger than 8 MiB without holding a whole file in memory. Incoming uploads retain their 20 MiB limit.
 
 ## What a person sees
 
@@ -97,25 +97,25 @@ For production, a sent upload must belong to the visible turn and have a confirm
 
 ## Records and recovery
 
-The runner encodes verified blocks incrementally and retains the encoded request for retries. The authenticated runner sends one bounded JSON envelope with base64 data to `POST /v1/runners/me/runs/{run_id}/artifacts`.
-The daemon checks the lease, locks the current run and reserves a slot in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql).
-Each reservation binds a turn, fence, reference, slot, producing call and digest.
+The runner seals private local snapshots before releasing the guest. The completion report carries a manifest of references, sizes, digests and producing calls.
 
-A create-only write uses a new object ID in the existing private bucket.
-The daemon reads the object back and verifies it before marking the reservation stored.
+The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql) under the reporting fence. Neither a storage request nor an upload retry holds the chat open.
 
-An identical retry reuses the reservation. A conflicting version cannot replace it.
+After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory.
 
-Only the winning, settled answer exposes its file bindings.
-The daemon batches these lookups with the turn page. Generated objects stay separate from future guest inputs.
+Each file has one private object key. For files up to 8 MiB, the daemon checks the bytes against the manifest, then [signs a create-only PUT](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/transfer.rs) with the length and SHA-256. If storage confirms that checksum, publication needs no GET. If storage omits the checksum or the key already exists, the daemon reads and verifies the object before publishing. A conflicting checksum leaves the file unconfirmed.
 
-Deletion schedules removal through the existing object purge queue.
+Larger files use [native R2 multipart uploads](https://developers.cloudflare.com/r2/objects/multipart-objects/) through the [checkpoint storage client](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/multipart.rs). The runner uses equal 8 MiB parts and a possibly shorter tail. Above 10,000 such parts, it increases the part size to fit R2’s part count limit. Each part and its header must fit the existing 32 MiB runner frame.
 
-A lost confirmation can leave a **Retry** link.
-Retry reads the reserved object and checks its digest again.
+During multipart delivery the artifact row holds the active upload ID, acknowledged bytes and ordered part receipts. The daemon verifies the completed object against the original length and SHA-256, then marks it ready and clears the upload ID and receipts in one update. If completion succeeds but the reply is lost, a retry verifies the existing object. Only the verification hashes remain alongside file metadata. These let the [reader](../../rustd/crates/daemon/afd_fleet/src/upload/artifact/reader.rs) authenticate requested byte ranges in one GET.
 
-If no copy reached storage, the user must ask the fleet to regenerate it.
-A later turn gets its own version, even if it uses the same filename.
+A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
+
+Only the winning, settled answer exposes its file bindings. The daemon batches these lookups with the turn page. Generated files stay separate from future guest inputs.
+
+If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** queues the unfinished upload for abort. If R2 has expired the session, the worker can start again from its sealed copy.
+
+Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue. The queue keeps the upload ID only when an abort is owed. A completed file or checkpoint needs only its object key.
 
 ## Reader API
 
@@ -130,6 +130,10 @@ The server checks current access, owner IDs and the settled turn on each request
 The response has attachment disposition, a safe filename, a generic binary type, private no-store caching and content sniffing disabled.
 
 ## Implementation order and proof
+
+Deploy matching daemon and runner versions. This PR changes a pre-release schema in place. Recreate disposable development databases that already applied an earlier version of the artifact migration.
+
+From `rustd`, run `cargo test -p afd_api --features openapi,test-util --test tenant_plane -- generated_file_` against a migrated test database. The [route tests](../../rustd/crates/daemon/afd_api/tests/integration_fleet_routes/artifacts.rs) count storage reads and exercise missing checksums, conflicting acknowledgements, interrupted transfers and verified downloads. See the [storage benchmark](../reviews/file-delivery-concurrency.md) for timing and request counts.
 
 Local tests exercise guest file checks, runner publication, daemon storage with Postgres and a bucket fixture, turn history and browser downloads separately.
 The [audit skill](../../.agents/skills/aft-ui-audit/SKILL.md) distinguishes these checks from live deployment verification.

@@ -1,6 +1,7 @@
-import { ev, mockStream, renderThread, threadElement } from "./harness";
-import { describe, expect, it } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { ev, mockStream, renderThread, threadElement, ZID } from "./harness";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { streams, streamWrapper } from "@/tests/helpers/fleet-streams";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { REPLY_ACTIONS_TEST_ID } from "@/components/domain/activity/replies/FleetReplyActions";
 
@@ -63,6 +64,25 @@ describe("FleetThread — reply parts", () => {
     // Reasoning, then tools, then the answer — the library's grouping order.
     expect(chip.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tools.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reports the committed Markdown for its own turn and skips unchanged or settled text", () => {
+    const seen: (string | null | undefined)[] = [];
+    const report = vi.spyOn(streams, "answerRendered").mockImplementation(() => {
+      seen.push(document.querySelector(".fleet-markdown strong")?.textContent);
+    });
+    const thread = (reply: string, status: "received" | "processed" = "received") => {
+      mockStream([ev({id: "evt_live", role: "user", actor: "operator", text: "Go", status, reply})]);
+      return threadElement();
+    };
+    const view = render(thread("**One**"), {wrapper: streamWrapper});
+    view.rerender(thread("**One**"));
+    view.rerender(thread("**One more**"));
+    expect(report).toHaveBeenLastCalledWith(ZID, "evt_live", "**One more**".length);
+    view.rerender(thread("**Saved**", "processed"));
+    report.mockRestore();
+    expect(seen).toEqual(["One", "One more"]);
+    expect(screen.getByText("Saved")).toBeTruthy();
   });
 
   it("test_text_part_and_settled_row", () => {

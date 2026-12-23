@@ -243,25 +243,30 @@ async fn serve_from_with(
     let sandboxes = runner.home.sandboxes();
     let probe = runner.probe.clone();
     let (downlink, assignments, lessee) = build_lessee(runner, origin, transfers, shutdown)?;
-    Box::pin(serve_composed(
-        lessee,
+    let serving = serve_composed(
+        Arc::clone(&lessee),
         downlink,
         assignments,
         (&probe, &sandboxes),
-    ))
-    .await
+    );
+    tokio::select! {
+        result = Box::pin(serving) => result,
+        never = Box::pin(run_loop::delivery::worker::serve(&lessee)) => match never {},
+    }
 }
+
+type BuiltLessee = (
+    downlink::Downlink,
+    tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    Arc<Lessee>,
+);
 
 fn build_lessee(
     runner: Runner,
     origin: Option<&str>,
     transfers: Option<recovery::Transfers>,
     shutdown: CancellationToken,
-) -> Result<(
-    downlink::Downlink,
-    tokio::sync::mpsc::Receiver<downlink::Assigned>,
-    Arc<Lessee>,
-)> {
+) -> Result<BuiltLessee> {
     #[cfg_attr(not(feature = "test-util"), expect(unused_mut))]
     let mut recovery = recovery::RecoveryResources::configured(runner.plane.runtime)?
         .with_build_cache(runner.build_cache);
@@ -281,6 +286,7 @@ fn build_lessee(
         resolver: Box::new(SystemResolver),
         agent: runner.agent,
         mirrors,
+        deliveries: tokio::sync::Notify::new(),
         staging: runner.home.staging(),
         limits: runner.limits,
         park_resume_timeout: runner.park_resume_timeout,

@@ -17,7 +17,7 @@ export function FleetHeaderStatus({workspaceId, fleetId, initial, schedules = []
   const subscribe = useCallback((listener: () => void) => streams?.subscribe(workspaceId, fleetId, NO_TURNS, listener) ?? (() => {}), [streams, workspaceId, fleetId]);
   const snapshot = useCallback(() => {
     const value = streams?.getSnapshot(fleetId);
-    return value?.connectionStatus === CONNECTION_STATUS.REVOKED ? null : labelFor(value?.fleet.pendingApprovals ?? initial, value?.latest ?? latestRun, schedules);
+    return value?.connectionStatus === CONNECTION_STATUS.REVOKED ? null : labelFor(value?.fleet.pendingApprovals ?? initial, value?.turns.length ? value.latest : latestRun, schedules);
   }, [streams, fleetId, initial, latestRun, schedules]);
   const serverSnapshot = useCallback(() => labelFor(initial, latestRun, schedules), [initial, latestRun, schedules]);
   const label = useSyncExternalStore(subscribe, snapshot, serverSnapshot);

@@ -16,6 +16,10 @@ async function action<T>(workspace: string, path: string, method: string, body?:
   });
   return response.json();
 }
+export async function mcpSecretNames() {
+  const vault = new URLSearchParams(location.search).get("vault");
+  return vault === "unavailable" ? null : vault === "empty" ? [] : ["SUPPORT_API_KEY"];
+}
 export function addMcpServer(workspace: string, data: McpCreate) {
   return action<McpServer>(workspace, "", "POST", data);
 }

@@ -42,7 +42,7 @@ pub(crate) const TRANSFER: std::time::Duration = std::time::Duration::from_mins(
 /// How long a restoring checkpoint is pinned, by default.
 pub(crate) const PIN: std::time::Duration = std::time::Duration::from_mins(2);
 /// How long a settled turn's checkpoint is kept, by default.
-pub(crate) const RETENTION: std::time::Duration = af_core::timing::DAY.saturating_mul(7);
+pub(crate) const RETENTION: std::time::Duration = af_core::timing::TURN_RETENTION;
 /// How long an uncommitted upload is kept, by default.
 pub(crate) const ORPHAN: std::time::Duration = std::time::Duration::from_hours(1);
 const READY_GENERATIONS: i64 = 2;

@@ -30,6 +30,9 @@ pub const HOST_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// Lifetime granted to an active host connection on opening and on each heartbeat.
 pub const HOST_HEARTBEAT_TTL: Duration = Duration::from_secs(45);
 
+/// Turn recovery material, including temporary undelivered file copies.
+pub const TURN_RETENTION: Duration = DAY.saturating_mul(7);
+
 /// Safety margin before `heartbeat_expires_at` by which a runner must self-fence all local sandboxes
 /// so physical teardown finishes before the daemon bulk-reaps the expired connection.
 pub const HEARTBEAT_SELF_FENCE_MARGIN: Duration = Duration::from_secs(9);

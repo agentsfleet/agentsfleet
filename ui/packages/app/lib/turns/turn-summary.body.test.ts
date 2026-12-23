@@ -130,8 +130,8 @@ describe("triggerBodyFor / replyBodyFor", () => {
 
   it("an assistant-actor row has no trigger; its text is the reply", () => {
     expect(triggerBodyFor(row({ actor: ACTOR.FLEET }))).toBe("");
-    expect(replyBodyFor(row({ actor: ACTOR.FLEET, response_text: " reviewed it " }))).toBe(
-      "reviewed it",
+    expect(replyBodyFor(row({ actor: ACTOR.FLEET, response_text: "    reviewed it " }))).toBe(
+      "    reviewed it ",
     );
   });
 

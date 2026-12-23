@@ -39,7 +39,6 @@ test-util = [
   "dep:tokio-rustls",
   "dep:jsonwebtoken",
   "tokio/net",
-  "tokio/io-util",
   # The pointed admission a mixed-kind run suite places its own queued turn
   # with, beside a runtime run on the same host.
 ]
@@ -156,7 +155,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 # Task progress reads bound both connection acquisition and connected queries.
-tokio = { workspace = true, features = ["time", "sync"] }
+tokio = { workspace = true, features = ["time", "sync", "io-util"] }
+# Read one verified part at a time from the R2 response stream.
+tokio-util = { workspace = true, features = ["io"] }
 # Both HTTP and internal decision owners accept already validated wire input.
 garde.workspace = true
 # `test-util` only: the scripted GitHub's CA, TLS listener and App JWT check.
@@ -200,9 +201,6 @@ afd_runner = { workspace = true, features = ["test-util"] }
 # happen (`dispatch/write_rust.md`: "Concurrency work needs a deterministic
 # contention test, not only a happy-path asynchronous test").
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
-# The token `afd_bus::wake::Wake::listen` takes, for the suite that starts the
-# wake listener a lost assignment's ring reaches.
-tokio-util.workspace = true
 # Installs a subscriber so `tracing` event macros evaluate their fields at all;
 # without one a diagnostic line reads as unreachable to llvm-cov.
 tracing-subscriber.workspace = true

@@ -2,7 +2,7 @@ import { mergeDurableTaskActivity, readDurableTaskActivityHistory } from "../tas
 import type { TurnDetail } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame } from "./fleet-stream-frames";
-import { OUTCOME } from "@/lib/turns/turn-summary";
+import { OUTCOME, replyBodyFor } from "@/lib/turns/turn-summary";
 import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, type FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
 import { startWaiting } from "./fleet-stream-admitted";
@@ -90,7 +90,7 @@ export function applyFinalReplyText(
   // An interrupted run can lack a saved answer even after the reader
   // received partial text. An authoritative non-empty answer still wins.
   const interrupted = turn.status === AGENTSFLEET_TURN_STATUS.CANCELLED || turn.failureLabel === "transport_loss";
-  const text = reply.trim();
+  const text = replyBodyFor({response_text: reply});
   next[index] = closeReasoningSpan({ ...turn, reply: interrupted && !text ? turn.reply : text,
     thinking: false, replyRecovering: false }, nowMs);
   return next;

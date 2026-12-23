@@ -204,3 +204,16 @@ async fn a_window_that_fails_or_stops_ends_the_loop_before_the_model_call() {
         0
     );
 }
+
+#[tokio::test]
+async fn markdown_survives_the_model_loop_and_saved_drive_state() {
+    let markdown = include_str!("../../fixtures/markdown-torture-test.md");
+    let script = Script::default().plays(KEY, [Play::Say(markdown)]);
+    let mut chat = Chat::new(script, "report");
+    let mut state = DriveState::default();
+    let ending = drive(&mut chat, &mut Plain, &mut state).await;
+    assert_eq!(answered(&ending), Some(markdown));
+    let saved = serde_json::to_vec(&state).expect("encode drive state");
+    let restored: DriveState = serde_json::from_slice(&saved).expect("decode drive state");
+    assert_eq!(restored.answers(), [markdown]);
+}

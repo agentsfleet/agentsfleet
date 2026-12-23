@@ -178,6 +178,10 @@ private releaseSubscriber(entry: LiveEntry, fleetId: string, listener: Listener)
   entry.idleTimer = setTimeout(() => this.teardown(entry, fleetId), IDLE_RELEASE_MS);
 }
 
+answerRendered(fleetId: string, turnId: string, length: number): void {
+  this.#entries.get(fleetId)?.replyStreams.get(turnId)?.answerRendered(length);
+}
+
 getSnapshot(fleetId: string): FleetStreamSnapshot {
   return this.#entries.get(fleetId)?.snapshot ?? EMPTY_SNAPSHOT;
 }

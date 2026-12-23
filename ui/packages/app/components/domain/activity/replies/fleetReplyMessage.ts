@@ -142,8 +142,7 @@ export function replyParts(turn: FleetTurn): ReplyPart[] {
   (turn.tools ?? []).forEach((tool, index) => {
     if (!INTERNAL_MEMORY_TOOLS.has(tool.name)) parts.push(toolCallPart(turn.id, tool, index));
   });
-  const answer = turn.reply.trim();
-  if (answer.length > 0) parts.push({ type: "text", text: answer });
+  if (turn.reply.trim()) parts.push({ type: "text", text: turn.reply });
   return parts;
 }
 

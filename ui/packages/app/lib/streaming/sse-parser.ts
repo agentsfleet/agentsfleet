@@ -1,7 +1,6 @@
 /** Incremental WHATWG Server-Sent Events parser for `fetch()` `ReadableStream` bodies. */
 export type SseParser = Readonly<{
   feed: (chunk: Uint8Array) => void;
-  flush: () => void;
 }>;
 
 type SseState = { buffer: string; eventName: string; dataLines: string[] };
@@ -20,10 +19,9 @@ function dispatchSseEvent(state: SseState, onEvent: (event: string, data: string
 
 function processSseLine(
   state: SseState,
-  rawLine: string,
+  line: string,
   onEvent: (event: string, data: string) => void,
 ): void {
-  const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
   if (line.length === 0) {
     dispatchSseEvent(state, onEvent);
     return;
@@ -40,34 +38,27 @@ function processSseLine(
   }
 }
 
-function drainSseBuffer(
-  state: SseState,
-  text: string,
-  onEvent: (event: string, data: string) => void,
-): void {
-  state.buffer += text;
-  let newline = state.buffer.indexOf("\n");
-  while (newline !== -1) {
-    processSseLine(state, state.buffer.slice(0, newline), onEvent);
-    state.buffer = state.buffer.slice(newline + 1);
-    newline = state.buffer.indexOf("\n");
-  }
-}
-
+// A blank line commits an event. As with native EventSource, an interrupted
+// final event is discarded with its connection, never treated as a completion.
 export function createSseParser(onEvent: (event: string, data: string) => void): SseParser {
   const decoder = new TextDecoder("utf-8");
   const state: SseState = { buffer: "", eventName: "", dataLines: [] };
+  let afterCR = false;
   return {
     feed(chunk: Uint8Array): void {
-      drainSseBuffer(state, decoder.decode(chunk, { stream: true }), onEvent);
-    },
-    flush(): void {
-      drainSseBuffer(state, decoder.decode(), onEvent);
-      if (state.buffer.length > 0) {
-        processSseLine(state, state.buffer, onEvent);
+      const text = decoder.decode(chunk, { stream: true });
+      if (!text) return;
+      // Scan only new text. A split CRLF still counts as a single line end.
+      const ends = /\r\n?|\n/g;
+      let start = afterCR && text.startsWith("\n") ? 1 : 0;
+      ends.lastIndex = start;
+      afterCR = text.endsWith("\r");
+      for (let match = ends.exec(text); match; match = ends.exec(text)) {
+        processSseLine(state, state.buffer + text.slice(start, match.index), onEvent);
         state.buffer = "";
+        start = ends.lastIndex;
       }
-      dispatchSseEvent(state, onEvent);
+      state.buffer += text.slice(start);
     },
   };
 }

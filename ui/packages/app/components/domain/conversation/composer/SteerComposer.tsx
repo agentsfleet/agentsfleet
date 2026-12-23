@@ -101,11 +101,9 @@ function ComposerActions({turnStop, draftRef}: {
   draftRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const hasDraft = useAuiState(state => !state.composer.isEmpty || !!state.composer.quote);
-  const showStop = turnStop?.visible;
-  return <>
-    {showStop ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} /> : null}
-    {!showStop || hasDraft ? <SendButton draftRef={draftRef} /> : null}
-  </>;
+  return turnStop?.visible && !hasDraft
+    ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} />
+    : <SendButton draftRef={draftRef} />;
 }
 
 // A refusal while mounted needs nothing here: the handler rejects with

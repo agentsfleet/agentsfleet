@@ -257,8 +257,15 @@ export function readStalledReplies(
   stallMs: number,
 ): void {
   const nowMs = Date.now();
+  // New activity can only move a turn's timestamp forward. Between possible
+  // expiries, even a busy fleet needs just one comparison per frame.
+  if (nowMs - entry.oldestPossibleReplyMs < stallMs) return;
+  entry.oldestPossibleReplyMs = nowMs;
   for (const [turnId, heardAtMs] of entry.replyHeard) {
-    if (nowMs - heardAtMs < stallMs) continue;
+    if (nowMs - heardAtMs < stallMs) {
+      entry.oldestPossibleReplyMs = Math.min(entry.oldestPossibleReplyMs, heardAtMs);
+      continue;
+    }
     // Re-armed before the read: a read that fails, or finds the run still
     // going, is tried again one silence window later, never sooner.
     entry.replyHeard.set(turnId, nowMs);

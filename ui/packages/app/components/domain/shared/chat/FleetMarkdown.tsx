@@ -1,11 +1,14 @@
 "use client";
 
-import { createContext, memo, useContext, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useDeferredValue, useLayoutEffect, useId, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
-import { useAuiState } from "@assistant-ui/react";
+import { Section } from "@agentsfleet/design-system";
+import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { useFleetScope } from "../../conversation/stream/FleetScope";
+import { useOptionalFleetStreams } from "../../conversation/stream/FleetStreamProvider";
 import { MessageExpansion } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
@@ -23,6 +26,8 @@ import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
 
 /** Set by `pre`, so a fenced block's `code` does not also render as a chip. */
 const Fenced = createContext(false);
+const DocumentId = createContext("");
+const Linked = createContext(false);
 
 // Module scope, so a finished block's props never change identity under it.
 const REMARK_PLUGINS = [remarkGfm];
@@ -33,25 +38,23 @@ function workspaceRef(path: string | undefined) {
   return !!path && /^\/workspace(?:[/?#]|$|%2f)/i.test(path);
 }
 
-// Replace guest image nodes after resolving reference-style Markdown. Leave ordinary
-// images to the renderer, including its URL safety checks and alt text handling.
-type MarkdownNode = {type: string; tagName?: string; properties?: Record<string, unknown>; children?: MarkdownNode[]; value?: string};
-function inertWorkspaceImages() {
-  function visit(node: MarkdownNode) {
-    const src = node.properties?.src;
-    if (node.tagName === "img" && typeof src === "string" && workspaceRef(src)) {
-      node.tagName = "a";
-      const alt = node.properties?.alt;
-      node.children = [{type: "text", value: typeof alt === "string" && alt ? alt : "Image"}];
-      node.properties = {href: src};
-    }
-    node.children?.forEach(visit);
-  }
-  return visit;
+// Remote images can identify the reader even without a referrer. A linked
+// image already has a destination, so keep its label inside that link.
+function RemoteImage({src, alt, title}: {src: string; alt: string; title?: string}) {
+  const linked = useContext(Linked);
+  const [state, setState] = useState<"idle" | "load" | "failed">("idle");
+  if (linked || state === "failed") return <span>{alt}</span>;
+  if (state === "idle") return <button type="button" className="text-primary underline underline-offset-2"
+    onClick={() => setState("load")}>Load image · {alt}</button>;
+  return <Image src={src} alt={alt} title={title} referrerPolicy="no-referrer" unoptimized width={800} height={450}
+    onError={() => setState("failed")} className="h-auto w-auto max-w-full" />;
 }
-const HTML_PLUGINS = [inertWorkspaceImages];
 
+// Scope GFM fragment targets to one message. Generated IDs repeat across turns.
 const COMPONENTS = {
+  img: ({src, alt, title}) => typeof src === "string" && /^https?:\/\//i.test(src)
+    ? <RemoteImage key={src} src={src} alt={alt || "Image"} title={title} />
+    : <span>{alt || "Image"}</span>,
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
   ul: ({ children, className }) => {
     const isTaskList = className?.split(/\s+/).includes("contains-task-list") ?? false;
@@ -62,13 +65,13 @@ const COMPONENTS = {
     );
   },
   ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
-  li: ({ children, className }) => {
+  li: function Item({children, id, className}) {
+    const scope = useContext(DocumentId);
     const isTaskItem = className?.split(/\s+/).includes("task-list-item") ?? false;
-    return (
-      <li className={isTaskItem ? "task-list-item list-none space-y-xs leading-conversation" : "space-y-xs leading-conversation"}>
-        {children}
-      </li>
-    );
+    const itemClass = isTaskItem
+      ? "task-list-item list-none space-y-xs leading-conversation"
+      : className || "space-y-xs leading-conversation";
+    return <li id={id && scope + id} className={itemClass}>{children}</li>;
   },
   input: ({ type, checked, disabled }) => (
     <input
@@ -80,35 +83,32 @@ const COMPONENTS = {
   ),
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
-  h1: ({ children }) => <Heading>{children}</Heading>,
-  h2: ({ children }) => <Heading>{children}</Heading>,
-  h3: ({ children }) => <Heading>{children}</Heading>,
-  h4: ({ children }) => <Heading>{children}</Heading>,
-  h5: ({ children }) => <Heading>{children}</Heading>,
-  h6: ({ children }) => <Heading>{children}</Heading>,
+  h2: function Heading({children, id, className}) {
+    const scope = useContext(DocumentId);
+    return <h2 id={id && scope + id} className={className}>{children}</h2>;
+  },
   blockquote: ({ children }) => (
     <blockquote className="border-l-2 border-border pl-md text-muted-foreground">
       {children}
     </blockquote>
   ),
   hr: () => <hr className="border-border" />,
-  // A model is an untrusted author: every link it writes opens away from the
-  // dashboard and cannot reach back through `window.opener`.
-  a: ({ children, href }) => workspaceRef(href) ? <span>{children}</span> : (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="underline decoration-border-strong underline-offset-2 hover:decoration-foreground"
-    >
-      {children}
-    </a>
-  ),
+  a: function Link(this: void, {children, href, id, title, "aria-label": label, "aria-describedby": description}) {
+    const scope = useContext(DocumentId);
+    if (!href || workspaceRef(href)) return <span>{children}</span>;
+    const local = href.startsWith("#");
+    return <a id={id && scope + id} title={title} href={local ? "#" + scope + href.slice(1) : href}
+      aria-label={label} aria-describedby={description && scope + description}
+      target={local ? undefined : "_blank"} rel={local ? undefined : "noreferrer noopener"}
+      className="underline decoration-border-strong underline-offset-2 hover:decoration-foreground">
+      <Linked value={true}>{children}</Linked>
+    </a>;
+  },
   pre: ({ children }) => (
     <Fenced value={true}>
-      <pre className="overflow-x-auto rounded-md bg-muted p-md font-mono text-mono leading-mono">
-        {children}
-      </pre>
+      <Section asChild tabIndex={0} aria-label="Code" className="block overflow-x-auto rounded-md bg-muted p-md font-mono text-mono leading-mono">
+        <pre>{children}</pre>
+      </Section>
     </Fenced>
   ),
   code: ({ children }) => <Code>{children}</Code>,
@@ -116,14 +116,14 @@ const COMPONENTS = {
   // paginated data grid, and this is prose the model wrote. Kept raw, and kept
   // scrollable so a wide table never widens the conversation column.
   table: ({ children }) => (
-    <div className="overflow-x-auto">
-      <table className="w-full text-conversation">{children}</table>
-    </div>
+    <Section className="block overflow-x-auto" aria-label="Table" tabIndex={0}>
+      <table className="w-full min-w-min wrap-normal text-conversation text-foreground">{children}</table>
+    </Section>
   ),
-  th: ({ children }) => (
-    <th className="border border-border px-sm py-xs text-left font-medium">{children}</th>
+  th: ({ children, style }) => (
+    <th style={style} className="border border-border px-sm py-xs text-left font-medium">{children}</th>
   ),
-  td: ({ children }) => <td className="border border-border px-sm py-xs">{children}</td>,
+  td: ({ children, style }) => <td style={style} className="border border-border px-sm py-xs">{children}</td>,
 } satisfies Components;
 const EXTERNAL_COMPONENTS = {
   ...COMPONENTS,
@@ -153,35 +153,53 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
 }
 
 const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
-  a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : COMPONENTS.a(props),
+  img: props => typeof props.src === "string" && workspaceRef(props.src)
+    ? <ReplyFile href={props.src}>{props.alt || "Image"}</ReplyFile> : COMPONENTS.img(props),
+  a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : <COMPONENTS.a {...props} />,
   p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
-export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: {streaming: boolean}) {
-  const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
-  const running = useAuiState(state => state.message.status?.type === "running");
-  return <Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
-    rehypePlugins={HTML_PLUGINS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
-});
+export function FleetReplyMarkdown({text, turnId, running, streaming}: {
+  text: string;
+  turnId: string;
+  running: boolean;
+  streaming: boolean;
+}) {
+  const scope = useId();
+  const streams = useOptionalFleetStreams();
+  const fleet = useFleetScope();
+  // Keep the deferred text and its commit measurement in the same render.
+  // The primitive still owns Markdown parsing and block identity.
+  const deferred = useDeferredValue(text);
+  useLayoutEffect(() => {
+    if (streaming && fleet) streams?.answerRendered(fleet.fleetId, turnId, deferred.length);
+  }, [deferred, streaming, streams, fleet, turnId]);
+  return (
+    <DocumentId value={scope}>
+      <Streaming value={streaming}>
+        <MessageExpansion length={text.length} running={running}>{display =>
+          <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS}
+            components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} preprocess={streaming ? () => deferred : display} smooth={false} />
+        }</MessageExpansion>
+      </Streaming>
+    </DocumentId>
+  );
+}
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
   children: string; expandable?: boolean; preserveBreaks?: boolean; external?: boolean;
 }) {
+  const scope = useId();
   return (
-    <MessageExpansion length={expandable ? children.length : 0}>{display =>
+    <DocumentId value={scope}><MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} rehypePlugins={HTML_PLUGINS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>
-    }</MessageExpansion>
+    }</MessageExpansion></DocumentId>
   );
 });
-
-// One compact heading scale keeps answers scannable within the conversation.
-function Heading({ children }: { children: ReactNode }) {
-  return <h2 className="mb-md text-conversation-heading font-title leading-conversation-heading text-foreground">{children}</h2>;
-}
 
 function Code({ children }: { children: ReactNode }) {
   if (useContext(Fenced)) return <code>{children}</code>;

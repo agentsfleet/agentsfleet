@@ -57,12 +57,16 @@ impl Run<'_> {
         request.memory = memory.views();
         request.share_overlay = share_overlay;
         request.telemetry.segments = Some(self.timeline.reported(settling.elapsed()));
-        let bytes = crate::report::sources::encode(&request)?;
+        request.artifacts = mem::take(&mut *self.artifacts.lock());
+        let bytes = crate::report::sources::encode(&mut request)?;
         let response =
             until_acknowledged(&self.lessee.halt, self.lessee.plane.runtime, async || {
                 self.lessee.plane.report(&bytes).await.map(Some)
             })
             .await?;
+        if !request.artifacts.is_empty() {
+            self.lessee.deliveries.notify_one();
+        }
         let accepted = response.park.as_ref().is_some_and(|park| {
             park.run_id == self.ids.run.as_str()
                 && park.fencing_token == self.payload.fencing_token

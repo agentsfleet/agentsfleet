@@ -72,7 +72,6 @@ function ConnectedAppsFixture() {
     {id: "notion-mcp", display_name: "Notion", archetype: "oauth2", configured: true, connected: query.get("hosted") === "connected", label: null},
     {id: "sentry-mcp", display_name: "Sentry", archetype: "oauth2", configured: true, connected: false, label: null},
   ] : [];
-  const secrets = query.get("vault") === "unavailable" ? null : query.get("vault") === "empty" ? [] : ["SUPPORT_API_KEY"];
   const refresh = () => {
     if (query.has("mcpTransport")) {
       void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);
@@ -80,7 +79,7 @@ function ConnectedAppsFixture() {
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
     <AppRouterContext value={{...router, refresh}}>
-      <McpServersSection workspace={WORKSPACE} servers={servers} secrets={secrets} hosted={hosted} />
+      <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>
     <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
   </div></ConnectedAppsLayout>;

@@ -83,6 +83,9 @@ impl RunnerApi for HttpRunnerApi {
         let url = self.base.join(call.path.trim_start_matches('/'))?;
         let request = self.client.request(call.verb.method().http(), url);
         let request = match call.body {
+            Some(body) if call.verb == super::Verb::Artifacts => request
+                .header(CONTENT_TYPE, "application/octet-stream")
+                .body(body),
             Some(body) => request.header(CONTENT_TYPE, APPLICATION_JSON).body(body),
             None => request,
         };

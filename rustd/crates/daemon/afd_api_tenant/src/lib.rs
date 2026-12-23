@@ -115,7 +115,10 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
             Some(get(handler::turn::detail::<D>).patch(handler::turn::stop::fleet::<D>))
         }
         FleetRoute::UploadDownload => Some(get(handler::turn::download::read::<D>)),
-        FleetRoute::ArtifactDownload => Some(get(handler::turn::download::generated::<D>)),
+        FleetRoute::ArtifactDownload => Some(
+            get(handler::turn::download::generated::<D>)
+                .patch(handler::turn::download::control::<D>),
+        ),
         FleetRoute::Item => Some(get(handler::turn::tool_call::read::<D>)),
         FleetRoute::Access => Some(get(handler::access::list::<D>)),
         FleetRoute::AccessRestrictions => Some(post(handler::access::create_restriction::<D>)),

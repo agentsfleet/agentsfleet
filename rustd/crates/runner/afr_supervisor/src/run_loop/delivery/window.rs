@@ -16,8 +16,8 @@ pub(super) struct Window {
 
 impl Window {
     pub(super) fn new(files: usize) -> Self {
-        // Reuse the runner's previous raw file budget. One block can be
-        // both in a read buffer and in the HTTP body while being framed.
+        // Guest capture keeps a read and a write buffer. Background uploads
+        // also acquire their actual payload size before filling the HTTP body.
         let budget = files
             .saturating_mul(usize::try_from(MAX_READ_BYTES / (2 * BLOCK_BYTES)).unwrap_or(1))
             .max(1);

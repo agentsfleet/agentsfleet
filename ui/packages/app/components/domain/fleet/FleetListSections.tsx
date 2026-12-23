@@ -89,7 +89,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     ? {...wakes, items: wakes.items.filter(row => row.action.kind !== "schedule")} : wakes;
   const hasMcp = lists.access.kind === "ready" && lists.access.items.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
   const manageAppsLink = workspace && hasMcp
-    ? <Link className="ml-6 flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
+    ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
         href={workspacePath(workspace, "integrations")}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
   const showRepositories = lists.repositories.kind === "failed"

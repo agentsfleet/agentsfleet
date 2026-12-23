@@ -1,6 +1,7 @@
 import React from "react";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FleetMarkdown } from "@/components/domain/shared/chat/FleetMarkdown";
 
 afterEach(cleanup);
@@ -34,18 +35,67 @@ describe("FleetMarkdown", () => {
     expect(screen.getByText("Steps")).toBeTruthy();
   });
 
-  // Every heading level maps to the same design-system Heading, so a model
-  // writing `#` and one writing `######` land in the surface's type scale
-  // rather than at the browser's default sizes.
-  it("renders every heading level through the design-system Heading", () => {
-    const levels = ["# one", "## two", "### three", "#### four", "##### five", "###### six"];
-    const { container } = render(<FleetMarkdown>{levels.join("\n\n")}</FleetMarkdown>);
-    for (const word of ["one", "two", "three", "four", "five", "six"]) {
-      expect(screen.getByText(word)).toBeTruthy();
+  it("keeps the shared fixture semantic and scopes footnotes across replies", () => {
+    const text = readFileSync("../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", "utf8");
+    const {container} = render(<><FleetMarkdown>{text}</FleetMarkdown><FleetMarkdown>{text}</FleetMarkdown></>);
+    const replies = container.querySelectorAll(".fleet-markdown");
+    for (const reply of replies) {
+      const headings = reply.querySelectorAll("h1,h2,h3,h4,h5,h6");
+      expect(Array.from(headings).slice(0, 8).map(el => el.tagName)).toEqual(["H1","H2","H3","H4","H5","H6","H1","H2"]);
+      expect(reply.querySelector("blockquote blockquote")).toBeTruthy();
+      expect(reply.querySelector("p br")).toBeTruthy();
+      expect(reply.querySelector("p")?.textContent).toContain("A soft line follows");
+      expect(reply.querySelector("ol")?.start).toBe(7);
+      expect(reply.querySelector("ol ul ol")).toBeTruthy();
+      const checks = Array.from(reply.querySelectorAll<HTMLInputElement>("input[type=checkbox]"));
+      expect(checks.map(box => box.checked)).toEqual([true, false, true, false]);
+      expect(checks.every(box => box.disabled)).toBe(true);
+      expect(reply.querySelectorAll("tbody tr")[1]?.children[1]?.textContent).toBe("");
+      expect(reply.querySelector("a[title]")?.getAttribute("title")).toBe("Read the docs");
+      expect(reply.querySelector('a[href="https://example.org/guide"]')?.textContent).toBe("reference");
+      expect(reply.querySelector('a[href="mailto:test@example.org"]')).toBeTruthy();
+      expect(reply.querySelector('a[href="http://www.example.org"]')).toBeTruthy();
+      expect(reply.querySelector('a[href="https://example.org"]')?.getAttribute("rel")).toContain("noreferrer");
+      expect(reply.textContent).toContain("中文 العربية עברית தமிழ் é 👍🏽");
+      expect(reply.textContent).toContain("*literally*, & and ©.");
+      expect(reply.querySelector("p code:nth-of-type(2)")?.textContent).toBe("a \x60 b");
+      expect(reply.querySelectorAll("pre code")[1]?.textContent).toContain("| a b |");
+      expect(reply.querySelector("strong em")).toBeTruthy();
+      expect(reply.querySelector("del")?.textContent).toBe("removed");
+      expect(reply.querySelector("td:nth-child(2)")?.textContent).toBe("a|b");
+      expect(reply.querySelector("script,img,a button,a[href='']")).toBeNull();
+      expect(reply.querySelectorAll("sup a")).toHaveLength(2);
+      for (const link of reply.querySelectorAll<HTMLAnchorElement>("sup a, .footnotes a")) {
+        expect(link.target).toBe("");
+        expect(reply.contains(document.getElementById(link.hash.slice(1)))).toBe(true);
+      }
     }
-    // One semantic section heading per Markdown heading, using one shared scale.
-    expect(container.querySelectorAll("h2.text-conversation-heading")).toHaveLength(6);
-    expect(container.querySelectorAll("h1, h3, h4, h5, h6")).toHaveLength(0);
+  });
+
+  it("keeps unsupported GitHub extensions readable without activating raw HTML or diagrams", () => {
+    const text = readFileSync("../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", "utf8");
+    const {container} = render(<FleetMarkdown>{text}</FleetMarkdown>);
+    for (const name of ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]) {
+      expect(screen.getByText(new RegExp("\\[!" + name + "\\]")).closest("blockquote")).toBeTruthy();
+    }
+    for (const literal of [":rocket:", "@octocat #123 GH-123", "$E = mc^2$", "x^2 + y^2", "<details>", "<sub>2</sub>"]) {
+      expect(container.textContent).toContain(literal);
+    }
+    expect(container.querySelector("details,script,iframe,object,embed,svg,math")).toBeNull();
+    expect(screen.getByText(/graph LR/).closest("pre")).toBeTruthy();
+    expect(screen.getByText(/coordinates/).closest("pre")).toBeTruthy();
+    for (const name of ["Blocked", "Unsafe", "Guest"]) expect(screen.getByText(name).closest("a")).toBeNull();
+  });
+
+  it("requires a new choice when the remote image source changes during a reply", () => {
+    const view = render(<FleetMarkdown>{"![plot](https://example.org/old)"}</FleetMarkdown>);
+    fireEvent.click(screen.getByRole("button", {name: /Load image/}));
+    const old = screen.getByRole("img");
+    expect(old.getAttribute("referrerpolicy")).toBe("no-referrer");
+    view.rerender(<FleetMarkdown>{"![plot](https://example.org/new)"}</FleetMarkdown>);
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.error(old);
+    expect(screen.getByRole("button", {name: /Load image/})).toBeTruthy();
   });
 
   it("renders a blockquote and a horizontal rule", () => {
@@ -79,7 +129,25 @@ describe("FleetMarkdown", () => {
     );
     expect(container.querySelector("table")).toBeTruthy();
     expect(container.querySelectorAll("th")).toHaveLength(2);
-    expect(container.querySelector("div.overflow-x-auto")).toBeTruthy();
+    const scroll = container.querySelector("table")?.parentElement;
+    expect(scroll?.classList.contains("overflow-x-auto")).toBe(true);
+    expect(scroll?.tabIndex).toBe(0);
+    expect(scroll?.getAttribute("aria-label")).toBe("Table");
+  });
+
+  it("respects GFM column alignment, list starts, tasks and reference images", () => {
+    const {container} = render(<FleetMarkdown>{"|Left|Right|\n|:--|--:|\n|a|2|\n\n9. Nine\n\n- [x] Done\n\n![note][local] ![plot](https://example.org/plot.png)\n\n[local]: /workspace/note.png"}</FleetMarkdown>);
+    expect(container.querySelector<HTMLTableCellElement>("th:last-child")?.style.textAlign).toBe("right");
+    expect(container.querySelector<HTMLTableCellElement>("td:first-child")?.style.textAlign).toBe("left");
+    expect(container.querySelector("ol")?.start).toBe(9);
+    expect(container.querySelector("input")?.checked).toBe(true);
+    expect(container.querySelector("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Load image/}));
+    expect(container.querySelector("img")?.loading).toBe("lazy");
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByText("note")).toBeTruthy();
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.getByText("plot")).toBeTruthy();
   });
 
   // The author is a model, so every link leaves the dashboard and cannot reach

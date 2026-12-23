@@ -13,6 +13,8 @@ export function uploadPath({workspaceId, fleetId, turnId, uploadId}: UploadLocat
 export const ArtifactSchema = z.object({
   id, reference: z.string().startsWith("/workspace/"), size_bytes: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/), available: z.boolean(),
+  progress: z.object({received_bytes:z.number().int().nonnegative(),
+    state:z.enum(["preparing","uploading","ready","interrupted","cancelled","expired"])}).optional(),
 });
 export type Artifact = z.infer<typeof ArtifactSchema>;
 

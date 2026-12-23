@@ -11,8 +11,8 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `c2b42e7e823942c815cba74271ba25b95ed180e7`
-- **Pinned SHA-256:** `7bfd1702d77cfae2f2346c9f9d7267f7c36bc1ac95acef80af1b3054755e7c2f`
+- **Reference file:** `docs/human_app.html` at commit `7b5910877dcd5d5b47e9337fade7c1b6b7935966`
+- **Pinned SHA-256:** `732c21dc2bc5bace8720b992f416f7ce7bdf6665868bace2e03312c0a3e3c7ed`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 

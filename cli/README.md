@@ -53,6 +53,10 @@ A fleet asks for a secret or an integration when it needs one;
 
 ## Usage
 
+Use `agentsfleet fleet turns show <fleet_id> <turn_id>` to read a saved reply with formatted headings, lists, tables and code. Live text appears as it arrives. Pipe the output for Markdown source, use `NO_COLOR=1` for a plain terminal, or pass `--json` for the original response.
+
+If the stream disconnects, stays silent for 45 seconds, skips a numbered chunk or sends an invalid completion, the CLI checks the saved turn without sending your message again. After two malformed detail responses, it reports `BAD_RESPONSE`. Check the turn before sending another message.
+
 The full command reference lives at **[docs.agentsfleet.net](https://docs.agentsfleet.net)**
 and is versioned with each release:
 

@@ -1,6 +1,6 @@
 import type { TurnUpload } from "@/lib/api/message-files";
 import { outcomeForStatus } from "@/lib/turns/turn-summary";
-import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, TERMINAL_STATUSES, type FleetTurn } from "./fleet-stream-row";
 
 // The optimistic-row reducers: what the operator's own message looks like
 // before the server names it, and how it is folded onto the server's row when
@@ -58,7 +58,7 @@ export function reconcileRows(
       : turn);
     return {
       turns: grafted.filter((turn) => turn.id !== tempId),
-      alreadyComplete: serverTurn.status !== AGENTSFLEET_TURN_STATUS.RECEIVED,
+      alreadyComplete: TERMINAL_STATUSES.has(serverTurn.status),
       loaded: true,
     };
   }

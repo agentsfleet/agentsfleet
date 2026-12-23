@@ -6,25 +6,15 @@ import { asFetchImpl, type ResponseLike } from "./helpers.ts";
 // frame boundary slicing, JSON-parsed event delivery, error mapping,
 // timeout, abort, and graceful early termination via onEvent → false.
 
-interface FakeReader {
-  read(): Promise<{ done: true } | { done: false; value: Uint8Array }>;
-}
-interface FakeStream { getReader(): FakeReader }
+type FakeStream = ReadableStream<Uint8Array>;
 
 function fakeStream(chunks: string[]): FakeStream {
-  let i = 0;
-  return {
-    getReader() {
-      return {
-        async read() {
-          if (i >= chunks.length) return { done: true } as const;
-          const chunk = chunks[i++];
-          const value = new TextEncoder().encode(chunk ?? "");
-          return { done: false, value } as const;
-        },
-      };
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
     },
-  };
+  });
 }
 
 type FakeFetchResult = ResponseLike & { body?: FakeStream | null };
@@ -180,15 +170,15 @@ test("streamGet returns silently when the external signal aborts in flight", asy
   expect(requestSignal?.aborted).toBe(true);
 });
 
-test("streamGet maps a timeout AbortError to ApiError(TIMEOUT, 408)", async () => {
+test("streamGet preserves transport aborts before the deadline", async () => {
   const fetchImpl = fakeFetch(() => {
     const err = new Error("timed out");
     err.name = "AbortError";
     throw err;
   });
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 1 }),
-  ).rejects.toMatchObject({ status: 408, code: "TIMEOUT" });
+    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 1000 }),
+  ).rejects.toMatchObject({ name: "AbortError" });
 });
 
 test("streamGet timeout aborts the in-flight request", async () => {
@@ -220,4 +210,40 @@ test("streamGet sends Accept: text/event-stream and merges caller headers", asyn
   const headers = captured?.headers as Record<string, string> | undefined;
   expect(headers?.Accept).toBe("text/event-stream");
   expect(headers?.Authorization).toBe("Bearer x");
+});
+
+test("a split CRLF, split Unicode and CR-only frames preserve empty lines and stop at the last complete frame", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const byte of new TextEncoder().encode("event: chunk\r\ndata:\r\ndata: 🦉\r\n\r\ndata: two\r\rdata: truncated")) {
+        controller.enqueue(Uint8Array.of(byte));
+      }
+      controller.close();
+    },
+  });
+  const events: SseFrame[] = [];
+  await streamGet("https://example/x", {}, event => {events.push(event);}, {fetchImpl: fakeFetch(() => partialResponse({body}))});
+  expect(events.map(e => [e.type, e.data])).toEqual([["chunk", "\n🦉"], ["message", "two"]]);
+  expect(body.locked).toBe(false);
+});
+
+test("terminal delivery releases and cancels the open body", async () => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {controller.enqueue(new TextEncoder().encode("data: done\n\n"));},
+    cancel() {cancelled = true;},
+  });
+  await streamGet("https://example/x", {}, () => false, {fetchImpl: fakeFetch(() => partialResponse({body}))});
+  expect(cancelled).toBe(true);
+  expect(body.locked).toBe(false);
+});
+
+test("an open but silent stream expires so steer can poll the saved turn", async () => {
+  const fetchImpl = fakeFetch((_, init) => partialResponse({body: new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(": heartbeat\n\n"));
+      init?.signal?.addEventListener("abort", () => controller.error(new DOMException("idle", "AbortError")));
+    },
+  })}));
+  await expect(streamGet("https://example/x", {}, () => {}, {fetchImpl, idleTimeoutMs: 10})).rejects.toMatchObject({status: 408, code: "TIMEOUT"});
 });

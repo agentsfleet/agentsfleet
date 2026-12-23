@@ -192,6 +192,19 @@ impl RunService {
         // future, past the large-future bound, for a step most reports skip.
         let run_id = report.run_id;
         Box::pin(self.capture_reported((runner_id, run_id), run, request, now)).await;
+        if !request.artifacts.is_empty()
+            && let Err(error) = Box::pin(crate::upload::Uploads::reserve_report(
+                self.runs.pool(),
+                self.runs.entropy(),
+                runner_id,
+                run_id,
+                request.fencing_token,
+                &request.artifacts,
+            ))
+            .await
+        {
+            tracing::warn!(event="artifact_manifest_refused",run_id=%run_id,error_code=%error.code().as_str());
+        }
         clock.mark(ReportStage::Capture);
         let committed = self.runs.commit_report(report).await;
         clock.mark(ReportStage::Commit);

@@ -29,8 +29,8 @@ it("requires configuration, shows immediate Redirecting state, and navigates dir
 
 it("keeps provider failures recoverable and keeps fleet access independent of testing", async () => {
   const entry = {...notion, connected: true};
-  const managed = {...server, display_name: "Notion", slug: notion.id, secret_name: notion.id};
-  render(<McpServersSection hosted={[entry]} workspace={workspace} servers={[managed]} secrets={[]} />);
+  const managed = {...server, auth_kind: "bearer_secret" as const, display_name: "Notion", slug: notion.id, secret_name: notion.id};
+  render(<McpServersSection hosted={[entry]} workspace={workspace} servers={[managed]} />);
   const row = within(screen.getByRole("listitem", {name: "Notion"}));
   const pending = Promise.withResolvers<unknown>();
   actions.probe.mockReturnValueOnce(pending.promise);
@@ -44,6 +44,7 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   await screen.findByRole("dialog");
   const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
   await click(button("Sign in again"));
+  expect(actions.names).not.toHaveBeenCalled();
   expect(assign).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
   assign.mockRestore();
   expect(actions.remove).not.toHaveBeenCalled();

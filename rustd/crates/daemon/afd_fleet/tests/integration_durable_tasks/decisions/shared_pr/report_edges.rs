@@ -41,6 +41,7 @@ fn report_req(
     durable_task: Option<DurableTaskReport>,
 ) -> ReportRequest<'_> {
     ReportRequest {
+        artifacts: Vec::new(),
         run_id: Cow::Borrowed(run.run_id.as_str()),
         turn_id: Cow::Borrowed(run.turn_id.as_str()),
         fencing_token: run.fence,

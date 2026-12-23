@@ -109,6 +109,7 @@ mod tests {
         let report = Up::Report {
             request_id: req_id,
             request: Box::new(Cow::Owned(af_wire::report::ReportRequest {
+                artifacts: Vec::new(),
                 run_id: Cow::Borrowed("run-1"),
                 turn_id: Cow::Borrowed("turn-1"),
                 fencing_token: 1,

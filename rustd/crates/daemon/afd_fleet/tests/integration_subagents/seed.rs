@@ -245,6 +245,7 @@ pub(super) fn simple_report<'a>(
     share_overlay: Option<ShareOverlay<'a>>,
 ) -> ReportRequest<'a> {
     ReportRequest {
+        artifacts: Vec::new(),
         run_id: Cow::Borrowed(run_id.as_str()),
         turn_id: Cow::Borrowed(turn_id.as_str()),
         fencing_token: fence,

@@ -54,6 +54,19 @@ function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce
 
 afterEach(cleanup);
 
+it("settles partial Markdown without losing leading code indentation or remounting a finished paragraph", async () => {
+  const prefix = "    echo first\n\nReady\n\n";
+  const view = render(<Transcriptless status="received" text={prefix + "**steady"} />);
+  const paragraph = await screen.findByText("Ready");
+  expect(view.container.querySelector("pre code")?.textContent).toContain("echo first");
+  const final = prefix + "**steady**\n\n|a|b|\n|:-|--:|\n|1|2|";
+  view.rerender(<Transcriptless status="processed" text={final} />);
+  await screen.findByRole("table");
+  expect(screen.getByText("Ready")).toBe(paragraph);
+  expect(screen.getByText("steady").tagName).toBe("STRONG");
+  expect(view.container.querySelector<HTMLTableCellElement>("td:last-child")?.style.textAlign).toBe("right");
+});
+
 it("keeps unbound workspace links inert alongside external citations", async () => {
   render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED}
     text="[Local report](/workspace/report.csv) [Citation](https://example.org/report)" />);

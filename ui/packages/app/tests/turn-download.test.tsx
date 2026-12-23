@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { GET } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/uploads/[uploadId]/download/route";
 import { MessageUploadAttachments } from "@/components/domain/conversation/composer/UploadAttachments";
 import { ReplyFile, ReplyFiles } from "@/components/domain/shared/chat/ReplyFiles";
@@ -130,14 +130,14 @@ it("forwards one range to the generated version with fresh session authorization
 it("makes retry and save actions distinct for image, archive and code downloads", () => {
   const files = ["diagram.png", "reports.zip", "chart.py"].map((name, i) => ({
     id: `019a0000-0000-7000-8000-00000000000${i}`, reference: `/workspace/${name}`,
-    available: i > 0, size_bytes: 1, sha256: "0".repeat(64),
+    progress: {state: i > 0 ? "ready" : "interrupted", received_bytes: 0}, available: i > 0, size_bytes: 1, sha256: "0".repeat(64),
   }));
   render(<FleetScopeProvider {...scope}>
     <ReplyFiles turnId={turnId} files={files}>
       {files.map(file => <ReplyFile key={file.id} href={file.reference}>{file.reference}</ReplyFile>)}
     </ReplyFiles>
   </FleetScopeProvider>);
-  expect(screen.getByRole("link", {name: "Retry download diagram.png"}).textContent).toContain("Retry");
+  expect(screen.getByRole("button", {name: "Retry delivery of diagram.png"}).textContent).toContain("Retry");
   expect(screen.getByRole("link", {name: "Save as… reports.zip"}).hasAttribute("download")).toBe(true);
   expect(screen.getByRole("link", {name: "Save as… chart.py"}).hasAttribute("download")).toBe(true);
 });
@@ -154,4 +154,127 @@ it("rejects invalid artifact ids and preserves the upstream unsatisfied byte ran
   expect(result.status).toBe(416);
   expect(result.headers.get("Content-Range")).toBe("bytes */5");
   expect(await result.text()).toBe("");
+});
+
+const file = {id: uploadId, reference: "/workspace/test-logs.zip", available: false, size_bytes: 10,
+  sha256: "1".repeat(64), progress: {state: "uploading", received_bytes: 6}};
+const transfer = (state = "uploading", archived = false) => <FleetScopeProvider {...scope} archived={archived}>
+  <ReplyFiles turnId={turnId} files={[{...file, progress: {...file.progress, state}}]}>
+    <ReplyFile href={file.reference}>Logs</ReplyFile>
+  </ReplyFiles>
+</FleetScopeProvider>;
+
+it("cancels pending files inline without activating a download", async () => {
+  const upstream = vi.fn().mockResolvedValueOnce(new Response(null, {status: 204}));
+  vi.stubGlobal("fetch", upstream);
+  render(transfer());
+  expect(screen.getByText("60%")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Cancel delivery of test-logs.zip"}));
+  expect(await screen.findByText("Cancelled")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(upstream).toHaveBeenCalledWith("/live" + route.replace("/uploads/", "/artifacts/"),
+    expect.objectContaining({method: "PATCH", body: JSON.stringify("cancel")}));
+});
+
+it("only offers controls to an editable conversation and handles expiry", () => {
+  const view = render(transfer("interrupted", true));
+  expect(screen.queryByRole("button")).toBeNull();
+  view.rerender(transfer("expired"));
+  expect(screen.getByText("Expired. Ask for a new copy.")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("keeps failed actions local and polls once for a resumed reply until ready", async () => {
+  const upstream = vi.fn().mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(new Response(null, {status: 204}))
+    .mockResolvedValueOnce(Response.json({turn_id: turnId, status:"processed", artifacts:[{...file,available:true,
+      progress:{state:"ready",received_bytes:10}}]}));
+  vi.stubGlobal("fetch", upstream);
+  render(transfer("interrupted"));
+  await act(async () => { fireEvent.click(screen.getByRole("button")); });
+  expect(await screen.findByText("Try again")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button")); });
+  await screen.findByText("60%");
+  expect(await screen.findByRole("link",{name:"Save as… test-logs.zip"},{timeout:3500})).toBeTruthy();
+  expect(upstream).toHaveBeenCalledTimes(3);
+});
+
+it("clears inaccessible bindings and stops status reads after access loss", async () => {
+  vi.useFakeTimers();
+  try {
+    const upstream = vi.fn().mockResolvedValueOnce(new Response(null,{status:503}))
+      .mockResolvedValueOnce(new Response(null,{status:403}));
+    vi.stubGlobal("fetch",upstream);
+    render(transfer());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(upstream).toHaveBeenCalledTimes(2);
+  } finally {vi.useRealTimers();}
+});
+
+it("rechecks the saved file after a retry races another tab", async () => {
+  vi.useFakeTimers();
+  try {
+    const upstream = vi.fn().mockResolvedValueOnce(new Response(null, {status:404}))
+      .mockResolvedValueOnce(Response.json({turn_id:turnId, status:"processed", artifacts:[{...file,available:true}]}));
+    vi.stubGlobal("fetch", upstream);
+    const view = render(transfer("interrupted"));
+    await act(async () => { fireEvent.click(screen.getByRole("button")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(screen.getByRole("link", {name:"Save as… test-logs.zip"})).toBeTruthy();
+    view.rerender(transfer("expired"));
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(upstream).toHaveBeenCalledTimes(2);
+  } finally {vi.useRealTimers();}
+});
+
+it("aborts a slow handshake while leaving a healthy download body alone", async () => {
+  vi.useFakeTimers();
+  try {
+    token.mockResolvedValue("current");
+    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }));
+    vi.stubGlobal("fetch", upstream);
+    const pending = get();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.runOnlyPendingTimersAsync();
+    expect((await pending).status).toBe(502);
+    const ready = vi.fn().mockResolvedValue(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
+    vi.stubGlobal("fetch", ready);
+    const saved = await get();
+    await vi.runOnlyPendingTimersAsync();
+    expect(ready.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    expect(await saved.text()).toBe("abc");
+  } finally {vi.useRealTimers();}
+});
+
+it("allows cancelling a file before its first progress update", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, {status:204})));
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={[{...file,progress:undefined}]}>
+      <ReplyFile href={file.reference}>Logs</ReplyFile>
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  expect(screen.getByText("Preparing…")).toBeTruthy();
+  await act(async () => {fireEvent.click(screen.getByRole("button"));});
+  expect(screen.getByText("Cancelled")).toBeTruthy();
+});
+
+it("abandons an outstanding status read on leaving a conversation", async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = Promise.withResolvers<Response>();
+    const upstream = vi.fn().mockReturnValue(pending.promise);
+    vi.stubGlobal("fetch",upstream);
+    const view = render(transfer("preparing"));
+    await act(async () => {await vi.advanceTimersByTimeAsync(1000);});
+    view.unmount();
+    expect(upstream.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    pending.resolve(new Response(null,{status:503}));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(upstream).toHaveBeenCalledOnce();
+  } finally {vi.useRealTimers();}
 });
