@@ -17,7 +17,7 @@ use tokio::{
     io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
 
-pub(super) fn directory(owner: &Lessee) -> PathBuf {
+pub(crate) fn directory(owner: &Lessee) -> PathBuf {
     owner.staging.root().with_file_name("deliveries")
 }
 
@@ -149,8 +149,7 @@ async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64,
                     .len()
                     .checked_sub(offset)
                     .ok_or(io::ErrorKind::InvalidData)?;
-                let len = usize::try_from(remaining.min(BLOCK_BYTES))
-                    .map_err(|_size| io::ErrorKind::InvalidData)?;
+                let len = usize::try_from(remaining.min(BLOCK_BYTES)).map_err(io::Error::other)?;
                 let mut data = vec![0; len];
                 file.seek(io::SeekFrom::Start(offset)).await?;
                 file.read_exact(&mut data).await?;

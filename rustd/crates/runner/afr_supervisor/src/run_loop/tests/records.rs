@@ -135,6 +135,39 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
     assert_eq!(position(&rig.calls(), Verb::Artifacts), None);
 }
 
+#[tokio::test]
+async fn generated_file_unavailable_queue_keeps_the_reply_and_recovers_on_disk() {
+    use std::fs;
+    let mut rig = Rig::new(
+        daemon(|_| None),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Delivery),
+    );
+    let root = worker::directory(&rig.lessee);
+    fs::create_dir_all(root.parent().unwrap()).unwrap();
+    fs::write(&root, []).unwrap();
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let calls = rig.calls();
+    let answer = reported(&calls);
+    assert_eq!(answer[OUTCOME], PROCESSED);
+    assert!(answer["artifacts"].as_array().is_none_or(Vec::is_empty));
+    assert!(worker::drain(&rig.lessee).await.is_err());
+
+    fs::remove_file(&root).unwrap();
+    fs::create_dir_all(root.join("unrelated")).unwrap();
+    let old = root.join(format!("{RUN_ID}.504.0"));
+    fs::File::create(&old)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    let partial = root.join("capture-in-progress");
+    fs::write(&partial, []).unwrap();
+    worker::drain(&rig.lessee).await.unwrap();
+    assert!(!old.exists());
+    assert!(partial.exists());
+    assert_eq!(position(&rig.calls(), Verb::Artifacts), None);
+}
+
 use crate::run_loop::delivery::worker;
 use af_wire::artifact::{Action, Progress, State, Transfer};
 
@@ -247,6 +280,7 @@ async fn generated_file_retries_the_same_bytes_while_other_files_finish() {
                     assert_eq!(data, b"llo");
                     progress(State::Ready, 5)
                 }
+                Action::Append(_) if input.slot == 8 => progress(State::Uploading, 0),
                 Action::Probe => progress(State::Uploading, 0),
                 Action::Interrupt => progress(State::Interrupted, 0),
                 Action::Append(_) => {

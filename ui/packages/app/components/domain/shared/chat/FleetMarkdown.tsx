@@ -38,7 +38,7 @@ function workspaceRef(path: string | undefined) {
 // Keep untrusted URLs out of the server-side image optimizer.
 const COMPONENTS = {
   img: ({src, alt, title}) => typeof src === "string" && src && !workspaceRef(src)
-    ? <Image src={src} alt={alt ?? ""} title={title} loading="lazy" unoptimized width={800} height={450} className="h-auto w-auto max-w-full" />
+    ? <Image src={src} alt={alt || ""} title={title} referrerPolicy="no-referrer" unoptimized width={800} height={450} className="h-auto w-auto max-w-full" />
     : <span>{alt || "Image"}</span>,
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
   ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,

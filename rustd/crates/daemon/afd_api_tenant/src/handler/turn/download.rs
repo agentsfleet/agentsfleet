@@ -133,8 +133,8 @@ pub(crate) async fn generated<D: TenantPlane>(
         reader.size,
         move |offset, end| {
             let stream = futures_util::stream::try_unfold(
-                (reader, offset, Some(first)),
-                async move |(reader, at, first)| {
+                (reader, offset, end, Some(first)),
+                async |(reader, at, end, first)| {
                     if at >= end {
                         return Ok::<_, afd_fleet::Error>(None);
                     }
@@ -144,7 +144,7 @@ pub(crate) async fn generated<D: TenantPlane>(
                     };
                     block.truncate(end - at);
                     let next = at + block.len();
-                    Ok(Some((block, (reader, next, None))))
+                    Ok(Some((block, (reader, next, end, None))))
                 },
             );
             axum::body::Body::from_stream(stream)

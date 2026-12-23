@@ -20,6 +20,15 @@ it("renders code and links inside an assistant reply through its registered text
   expect(link.getAttribute("rel")).toContain("noopener");
 });
 
+it("keeps guest images inert until verified and defers ordinary images", () => {
+  const {container} = render(<Reply content={[{type:"text", text:
+    "![Diagram][plot] ![](/workspace/no-caption.png) ![](https://example.org/image.png)\n\n[plot]: /workspace/diagram.png"}]} />);
+  expect(screen.getByText("Diagram")).toBeTruthy();
+  expect(screen.getByText("Image")).toBeTruthy();
+  expect(container.querySelectorAll("img")).toHaveLength(1);
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("https://example.org/image.png");
+});
+
 it("uses a readable source link when a reply part has no specialized view", () => {
   render(<Reply content={[{type: "source", sourceType: "url", id: "source", title: "Release report", url: "https://example.test/report"}]} />);
   expect(screen.getByRole("link", {name: "Release report"}).getAttribute("href")).toBe("https://example.test/report");

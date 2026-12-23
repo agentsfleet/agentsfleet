@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const built = await Bun.build({
   entrypoints: ["tests/e2e/fixtures/fleet-output-browser-probe.tsx"],
   target: "browser", format: "iife", minify: true,
-  define: {"process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": '"https://api-test.agentsfleet.net"'},
+  define: {"process.env": "{}", "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": '"https://api-test.agentsfleet.net"'},
   plugins: [{name: "production-react-profiling", setup(build) {
     build.onResolve({filter: /^react-dom\/client$/}, () => ({path: fileURLToPath(import.meta.resolve("react-dom/profiling"))}));
   }}],

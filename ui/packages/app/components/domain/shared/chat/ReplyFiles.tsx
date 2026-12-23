@@ -41,9 +41,9 @@ function TurnFiles({turnId, files, children}: Props) {
     if (!scope || !byPath.size || (!current?.check && !Array.from(byPath.values()).some(file =>
       file.progress?.state === "uploading" || file.progress?.state === "preparing"))) return;
     const owner = new AbortController();
+    const {workspaceId, fleetId} = scope;
     async function refresh() {
-      if (!scope) return;
-      const result = await readTurnDetailRoute(scope.workspaceId, scope.fleetId, turnId, owner.signal);
+      const result = await readTurnDetailRoute(workspaceId, fleetId, turnId, owner.signal);
       if (owner.signal.aborted) return;
       if (result.ok && result.data.turn_id === turnId) {
         update({source:original, data:bindings(result.data.artifacts)});

@@ -70,16 +70,6 @@ impl Run<'_> {
             .settings()
             .max_concurrent_file_operations;
         let root = worker::directory(self.lessee);
-        if tokio::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&root)
-            .await
-            .is_err()
-        {
-            tracing::warn!(event="artifact_stage_unavailable",run_id=%self.ids.run);
-            return;
-        }
         let sources = Sources {
             writes,
             other,
@@ -96,6 +86,12 @@ impl Run<'_> {
         };
         // Positions are stable across retries, even when transfers finish out of order.
         let jobs = async {
+            tokio::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&root)
+                .await?;
+            let mut files = Vec::new();
             let mut window = window::Window::new(parallel);
             let mut pending = (0_u64..).zip(paths);
             let mut active = FuturesUnordered::new();
@@ -111,14 +107,20 @@ impl Run<'_> {
                 };
                 if let Some(file) = sample {
                     window.observe(file.size_bytes, false);
-                    self.artifacts.lock().push(file);
+                    files.push(file);
                 }
             }
+            // Persist all renames together before advertising the snapshots.
+            tokio::fs::File::open(&root).await?.sync_all().await?;
+            Ok::<_, std::io::Error>(files)
         };
         tokio::select! {
             biased;
             () = self.interrupt.cancelled() => {},
-            () = jobs => {},
+            result = jobs => match result {
+                Ok(files) => *self.artifacts.lock() = files,
+                Err(error) => tracing::warn!(event="artifact_stage_unavailable",run_id=%self.ids.run,kind=?error.kind()),
+            },
         }
     }
 
@@ -144,12 +146,6 @@ impl Run<'_> {
         dest.sync_all().await.ok()?;
         let name = format!("{}.{}.{}", self.ids.run, self.payload.fencing_token, slot);
         path.persist_noclobber(root.join(name)).ok()?;
-        tokio::fs::File::open(root)
-            .await
-            .ok()?
-            .sync_all()
-            .await
-            .ok()?;
         Some(Manifest {
             slot,
             call_number,

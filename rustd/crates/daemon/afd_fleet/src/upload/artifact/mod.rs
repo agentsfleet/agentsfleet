@@ -28,7 +28,7 @@ struct Binding {
     size_bytes: i64,
     sha256: String,
     received_bytes: i64,
-    ready: bool,
+    stored_at: Option<jiff_sqlx::Timestamp>,
     interrupted: bool,
     cancelled: bool,
     expired: bool,
@@ -36,7 +36,7 @@ struct Binding {
 
 impl Binding {
     fn progress(&self) -> Result<Progress> {
-        let state = if self.ready {
+        let state = if self.stored_at.is_some() {
             State::Ready
         } else if self.cancelled {
             State::Cancelled
@@ -76,7 +76,7 @@ impl Uploads {
             }
             ids.push(entropy.uuid7(now)?);
         }
-        sqlx::query(include_str!("sql/reserve_artifact.sql"))
+        sqlx::query(include_str!("../sql/reserve_artifact.sql"))
             .bind(run)
             .bind(runner)
             .bind(i64::try_from(fence).map_err(|_invalid| stale_fence())?)
@@ -107,7 +107,7 @@ impl Uploads {
         let slot = i64::try_from(input.slot).map_err(|_invalid| stale_fence())?;
         if matches!(input.action, Action::Probe) {
             // A concurrent scan can see a sealed file just before its report commits.
-            let preparing: bool = sqlx::query_scalar(include_str!("sql/preparing_artifact.sql"))
+            let preparing: bool = sqlx::query_scalar(include_str!("../sql/preparing_artifact.sql"))
                 .bind(run)
                 .bind(runner)
                 .bind(fence)
@@ -121,7 +121,7 @@ impl Uploads {
                 });
             }
         }
-        let row: Option<Binding> = sqlx::query_as(include_str!("sql/artifact_transfer.sql"))
+        let row: Option<Binding> = sqlx::query_as(include_str!("../sql/artifact_transfer.sql"))
             .bind(run)
             .bind(runner)
             .bind(fence)
@@ -157,7 +157,7 @@ impl Uploads {
         match input.action {
             Action::Probe => Ok(current),
             Action::Interrupt => {
-                sqlx::query(include_str!("sql/interrupt_artifact.sql"))
+                sqlx::query(include_str!("../sql/interrupt_artifact.sql"))
                     .bind(&file.id)
                     .bind(file.received_bytes)
                     .execute(&mut *self.database.acquire().await?)
@@ -193,7 +193,7 @@ impl Uploads {
         id: &Uuid7,
         action: Control,
     ) -> Result<bool> {
-        sqlx::query_scalar(include_str!("sql/control_artifact.sql"))
+        sqlx::query_scalar(include_str!("../sql/control_artifact.sql"))
             .bind(workspace)
             .bind(fleet)
             .bind(turn)
@@ -218,7 +218,7 @@ impl Uploads {
         if ids.is_empty() {
             return Ok(result);
         }
-        let rows: Vec<Binding> = sqlx::query_as(include_str!("sql/artifacts.sql"))
+        let rows: Vec<Binding> = sqlx::query_as(include_str!("../sql/artifacts.sql"))
             .bind(workspace)
             .bind(fleet)
             .bind(ids)
@@ -232,7 +232,7 @@ impl Uploads {
                 reference: row.reference,
                 sha256: row.sha256,
                 size_bytes: count(row.size_bytes)?,
-                available: row.ready,
+                available: progress.state == State::Ready,
                 progress,
             });
         }

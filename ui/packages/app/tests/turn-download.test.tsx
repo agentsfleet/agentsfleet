@@ -229,3 +229,52 @@ it("rechecks the saved file after a retry races another tab", async () => {
     expect(upstream).toHaveBeenCalledTimes(2);
   } finally {vi.useRealTimers();}
 });
+
+it("aborts a slow handshake while leaving a healthy download body alone", async () => {
+  vi.useFakeTimers();
+  try {
+    token.mockResolvedValue("current");
+    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }));
+    vi.stubGlobal("fetch", upstream);
+    const pending = get();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.runOnlyPendingTimersAsync();
+    expect((await pending).status).toBe(502);
+    const ready = vi.fn().mockResolvedValue(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
+    vi.stubGlobal("fetch", ready);
+    const saved = await get();
+    await vi.runOnlyPendingTimersAsync();
+    expect(ready.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    expect(await saved.text()).toBe("abc");
+  } finally {vi.useRealTimers();}
+});
+
+it("allows cancelling a file before its first progress update", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, {status:204})));
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={[{...file,progress:undefined}]}>
+      <ReplyFile href={file.reference}>Logs</ReplyFile>
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  expect(screen.getByText("Preparing…")).toBeTruthy();
+  await act(async () => {fireEvent.click(screen.getByRole("button"));});
+  expect(screen.getByText("Cancelled")).toBeTruthy();
+});
+
+it("abandons an outstanding status read on leaving a conversation", async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = Promise.withResolvers<Response>();
+    const upstream = vi.fn().mockReturnValue(pending.promise);
+    vi.stubGlobal("fetch",upstream);
+    const view = render(transfer("preparing"));
+    await act(async () => {await vi.advanceTimersByTimeAsync(1000);});
+    view.unmount();
+    expect(upstream.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    pending.resolve(new Response(null,{status:503}));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(upstream).toHaveBeenCalledOnce();
+  } finally {vi.useRealTimers();}
+});
