@@ -206,7 +206,10 @@ describe("the fleet's own fields", () => {
     expect(within(network).getByText("Public internet").closest("label")?.htmlFor).toBe(allow.id);
     const trigger = within(network).getByRole("button", {name: "About package downloads"});
     trigger.focus();
+    fireEvent.keyDown(trigger, {key: "Escape"});
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, {key: "Tab"});
     const help = within(network).getByText(/Public internet already includes package downloads/);
     expect(trigger.getAttribute("aria-controls")).toBe(help.id);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");

@@ -20,7 +20,7 @@ use std::sync::Arc;
     request_body=Publish,
     params(afd_http::openapi::path::Run),
     responses(
-        (status=200,description=afd_http::openapi::OK),
+        (status=204,description=afd_http::openapi::NO_CONTENT),
         (status=400,description=afd_http::openapi::BAD_REQUEST),
         (status=404,description=afd_http::openapi::NOT_FOUND),
         (status=409,description=afd_http::openapi::CONFLICT),
@@ -56,7 +56,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         Err(error) => return error.into_response(),
     };
     match services.artifact_store().publish(&run, &input).await {
-        Ok(()) => http::StatusCode::OK.into_response(),
+        Ok(()) => http::StatusCode::NO_CONTENT.into_response(),
         Err(error) => refuse(&error, "runner_artifact_failed"),
     }
 }

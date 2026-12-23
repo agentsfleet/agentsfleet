@@ -7,9 +7,10 @@ afterEach(cleanup);
 
 describe("FleetMarkdown", () => {
   it("keeps unverified guest links and images inert", () => {
-    const {container} = render(<FleetMarkdown>{"[Report](/workspace/report.pdf) ![Chart](/workspace/chart.png)"}</FleetMarkdown>);
+    const {container} = render(<FleetMarkdown>{"[Report](/workspace/report.pdf) ![Chart](/workspace/chart.png) ![](/workspace/unlabelled.png)"}</FleetMarkdown>);
     expect(container.textContent).toContain("Report");
     expect(container.textContent).toContain("Chart");
+    expect(container.textContent).toContain("Image");
     expect(container.querySelector("a, img")).toBeNull();
   });
 

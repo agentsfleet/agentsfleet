@@ -126,3 +126,32 @@ it("forwards one range to the generated version with fresh session authorization
   expect(upstream).toHaveBeenCalledWith("https://api.example.test" + route.replace("/uploads/", "/artifacts/"),
     expect.objectContaining({headers: {Authorization: "Bearer session", Range: "bytes=0-1"}}));
 });
+
+it("makes retry and save actions distinct for image, archive and code downloads", () => {
+  const files = ["diagram.png", "reports.zip", "chart.py"].map((name, i) => ({
+    id: `019a0000-0000-7000-8000-00000000000${i}`, reference: `/workspace/${name}`,
+    available: i > 0, size_bytes: 1, sha256: "0".repeat(64),
+  }));
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={files}>
+      {files.map(file => <ReplyFile key={file.id} href={file.reference}>{file.reference}</ReplyFile>)}
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  expect(screen.getByRole("link", {name: "Retry download diagram.png"}).textContent).toContain("Retry");
+  expect(screen.getByRole("link", {name: "Save as… reports.zip"}).hasAttribute("download")).toBe(true);
+  expect(screen.getByRole("link", {name: "Save as… chart.py"}).hasAttribute("download")).toBe(true);
+});
+
+it("rejects invalid artifact ids and preserves the upstream unsatisfied byte range", async () => {
+  const {GET: generated} = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
+  const download = (artifactId: string) => generated(new Request(request, {headers: {Range: "bytes=9-"}}),
+    {params: Promise.resolve({...scope, turnId, artifactId})});
+  expect((await download("../wrong")).status).toBe(400);
+  expect(token).not.toHaveBeenCalled();
+  token.mockResolvedValue("session");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("private", {status: 416, headers: {"Content-Range": "bytes */5"}})));
+  const result = await download(uploadId);
+  expect(result.status).toBe(416);
+  expect(result.headers.get("Content-Range")).toBe("bytes */5");
+  expect(await result.text()).toBe("");
+});

@@ -123,11 +123,11 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
         .router();
     assert_eq!(
         publish(&router, &token, &run, 1, 0, CSV).await,
-        StatusCode::OK
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         publish(&router, &token, &run, 1, 0, CSV).await,
-        StatusCode::OK
+        StatusCode::NO_CONTENT
     );
     assert_eq!(
         publish(&router, &token, &run, 1, 0, b"replacement").await,
@@ -150,7 +150,7 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
     for slot in EXTRA_SLOTS {
         assert_eq!(
             publish(&router, &token, &run, 1, slot, CSV).await,
-            StatusCode::OK
+            StatusCode::NO_CONTENT
         );
     }
     finish(&f, &turn).await;
