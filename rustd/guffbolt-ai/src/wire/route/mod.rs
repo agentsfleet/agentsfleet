@@ -226,7 +226,7 @@ impl Route {
     }
 
     /// A rig model over a caller-owned physical transport, without rig's
-    /// own retries.
+    /// own retries or idle timer.
     pub(crate) fn with_transport<T>(
         &self,
         model: &str,
@@ -241,13 +241,13 @@ impl Route {
     {
         match self.dialect {
             Dialect::Chat(dialect) | Dialect::Responses(dialect) => {
-                rig_core::Model::new(self.openai(dialect, model, key), transport).erase()
+                untimed(self.openai(dialect, model, key), transport).erase()
             }
             Dialect::Messages(dialect) => {
-                rig_core::Model::new(self.messages(dialect, model, key), transport).erase()
+                untimed(self.messages(dialect, model, key), transport).erase()
             }
-            Dialect::Gemini => rig_core::Model::new(self.gemini(model, key), transport).erase(),
-            Dialect::Ollama => rig_core::Model::new(self.ollama(model, key), transport).erase(),
+            Dialect::Gemini => untimed(self.gemini(model, key), transport).erase(),
+            Dialect::Ollama => untimed(self.ollama(model, key), transport).erase(),
         }
     }
 
@@ -330,6 +330,12 @@ impl Route {
             facts: rig_core::catalog::ModelFacts::default(),
         }
     }
+}
+
+/// A rig model with rig's own idle timer off: a turn's one idle deadline is
+/// its [`Timeouts`](super::Timeouts), which an embedder may set longer.
+fn untimed<W, T>(wire: W, transport: T) -> rig_core::Model<W, T> {
+    rig_core::Model::new(wire, transport).with_idle_timeout(None)
 }
 
 fn encode<W>(wire: &W, request: CompletionRequest, mode: Mode) -> Result<Encoded>

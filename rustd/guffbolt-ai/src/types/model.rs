@@ -29,8 +29,9 @@ pub struct Request<'a> {
     pub cache_key: &'a str,
     /// The most the step may write, further clipped by the model's own limit.
     pub max_output_tokens: Option<u32>,
-    /// Opened once: a step that fails after it began is never opened again,
-    /// so a request that may have reached the provider is not repeated.
+    /// Sent and opened once: a send that failed is not sent again, and a
+    /// step that fails after it began is never opened again, so a request
+    /// that may have reached the provider is not repeated.
     pub single_attempt: bool,
 }
 
@@ -108,8 +109,11 @@ pub enum TextKind {
 pub struct End {
     /// What the provider needs back on the next step.
     pub replay: Replay,
-    /// The step stopped at its output limit: a call it made may have been
-    /// cut mid-argument and must not run.
+    /// The step did not end as a finished answer or a finished set of
+    /// calls: a call it made may have been cut mid-argument and must not
+    /// run. The wires of feature `wire` set it for every end but a normal
+    /// stop and a stop to call tools: the output limit, filtered content, a
+    /// reason the provider gave outside those, and no reason given at all.
     pub cut: bool,
 }
 

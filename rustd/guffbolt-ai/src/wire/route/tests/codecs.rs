@@ -121,3 +121,14 @@ fn an_owned_route_keeps_validated_routing_after_its_input_is_dropped() {
     assert_eq!(request.uri().path(), "/custom/v1/messages");
     assert_eq!(route.host(), "inference.example");
 }
+
+// Value: a turn has one idle deadline, the embedder's `Timeouts`. The wire
+// library's own would end a turn the embedder allowed a longer silence, so
+// every model a route builds has it off.
+#[test]
+fn a_routes_model_is_built_with_the_wire_librarys_own_idle_timer_off() {
+    let built = untimed((), ());
+
+    assert_eq!(built, rig_core::Model::new((), ()).with_idle_timeout(None));
+    assert_ne!(built, rig_core::Model::new((), ()), "its default is on");
+}

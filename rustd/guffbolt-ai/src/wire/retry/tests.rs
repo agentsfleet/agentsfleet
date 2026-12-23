@@ -256,3 +256,65 @@ async fn a_retry_needs_no_observer_and_respects_a_custom_wait_ceiling() {
         assert_eq!(physical.sends.load(Ordering::SeqCst), sends);
     }
 }
+
+/// A send that got no answer, as a connection that timed out leaves it.
+fn unanswered() -> Unanswered {
+    Unanswered::Transport(SendError::Unanswered(Box::new(std::io::Error::other(
+        "timed out",
+    ))))
+}
+
+// Value: the policy caps a backoff at the ceiling and then adds its jitter,
+// so what it offers may pass the ceiling. That is waited as the ceiling, and
+// the retries go on: the jitter never decides whether a send is made.
+#[test]
+fn a_backoff_jittered_past_the_ceiling_waits_the_ceiling_and_ends_no_retry() {
+    let jittered = Some(WAIT_CEILING + Duration::from_secs(30));
+    let unasked = status(StatusCode::BAD_GATEWAY, None);
+
+    assert_eq!(Retry::DEFAULT.wait(&unasked, jittered), Some(WAIT_CEILING));
+    assert_eq!(
+        Retry::DEFAULT.wait(&unanswered(), jittered),
+        Some(WAIT_CEILING)
+    );
+}
+
+#[test]
+fn a_providers_own_ask_is_held_to_the_ceiling_whatever_the_backoff() {
+    let jittered = Some(WAIT_CEILING + Duration::from_secs(30));
+    let asked = status(StatusCode::TOO_MANY_REQUESTS, Some(Duration::from_secs(3)));
+    let too_long = status(
+        StatusCode::TOO_MANY_REQUESTS,
+        Some(WAIT_CEILING + Duration::from_secs(1)),
+    );
+
+    assert_eq!(
+        Retry::DEFAULT.wait(&asked, jittered),
+        Some(Duration::from_secs(3))
+    );
+    assert_eq!(Retry::DEFAULT.wait(&too_long, jittered), None);
+    assert_eq!(Retry::DEFAULT.wait(&asked, None), None);
+}
+
+// Value: with more sends than the backoff takes to reach the ceiling, every
+// one of them is made; the jitter on a backoff already at the ceiling does
+// not end the retries early.
+#[tokio::test(start_paused = true)]
+async fn every_configured_send_is_made_once_the_backoff_has_reached_the_ceiling() {
+    let attempts = 8;
+    let physical = Arc::new(Answering {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        sends: AtomicUsize::new(0),
+    });
+    let retry = Retry::DEFAULT.with_attempts(attempts);
+    let retried = Retried::new(Arc::<Answering>::clone(&physical), retry, None);
+
+    let response = retried
+        .send(http::Request::new(Bytes::new()))
+        .await
+        .ok()
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(physical.sends.load(Ordering::SeqCst), attempts);
+}

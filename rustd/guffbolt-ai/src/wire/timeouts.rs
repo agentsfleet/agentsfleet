@@ -2,7 +2,8 @@
 //! earlier deadline of its own still win.
 //!
 //! There is no connect deadline here: the transport owns its connection, and
-//! the default one leaves connecting to the operating system.
+//! the default one, `transport::Reqwest::new`, gives a connection 30 s to
+//! open. Nor is there a second idle deadline: rig's own idle timer is off.
 
 use std::time::Duration;
 

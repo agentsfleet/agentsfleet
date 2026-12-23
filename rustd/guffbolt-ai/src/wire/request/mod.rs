@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use rig_core::completion::{CacheRetention, CompletionRequest, ToolAnnotations, ToolDefinition};
 use rig_core::message::{
-    AssistantContent, CallId, Message as RigMessage, ToolCall, ToolFunction, ToolName,
-    ToolResultContent, UserContent,
+    AssistantContent, AssistantMessage, CallId, Message as RigMessage, ToolCall, ToolFunction,
+    ToolName, ToolResultContent, UserContent,
 };
 
 use super::media::{self, Encoded};
@@ -106,12 +106,12 @@ struct MediaFilter<'a> {
     inputs: Inputs,
 }
 
-/// The conversation as it is mapped: every call's tool by its id, the id
-/// borrowed from the conversation and the name already checked, so a result
-/// names it without a second check.
+/// The conversation as it is mapped: every call's tool and the identity it
+/// is sent under by its id, the id borrowed from the conversation and the
+/// name already checked, so a result names both without a second check.
 #[derive(Default)]
 struct Conversation<'a> {
-    tools: HashMap<&'a str, ToolName>,
+    tools: HashMap<&'a str, (ToolName, CallId)>,
     filter: Option<MediaFilter<'a>>,
 }
 
@@ -134,6 +134,7 @@ impl<'a> Conversation<'a> {
                 } => {
                     let content = self.assistant(text, calls)?;
                     let turn = replay::restore(&replay::original(replay)?, text, content);
+                    self.identify(&turn);
                     if !turn.content.is_empty() {
                         history.push(RigMessage::Assistant(turn));
                     }
@@ -179,19 +180,33 @@ impl<'a> Conversation<'a> {
         for call in calls {
             let name = ToolName::new(call.name.clone())
                 .map_err(|source| Error::unnamed(&call.id, source))?;
-            self.tools.insert(&call.id, name.clone());
-            let function = ToolFunction::new(name, call.arguments.clone());
             let id = CallId::from_wire(call.id.clone());
+            self.tools.insert(&call.id, (name.clone(), id.clone()));
+            let function = ToolFunction::new(name, call.arguments.clone());
             content.push(AssistantContent::ToolCall(ToolCall::new(id, function)));
         }
         Ok(content)
+    }
+
+    /// Keeps the identity each call of `turn` is sent under. A call its
+    /// provider gave no id replays under the one rig issued it, which no id
+    /// read back from the conversation equals, and a result under any other
+    /// identity answers nothing: rig sends a placeholder in its place.
+    fn identify(&mut self, turn: &AssistantMessage) {
+        for block in &turn.content {
+            if let AssistantContent::ToolCall(call) = block
+                && let Some((_, id)) = self.tools.get_mut(call.id.wire().as_ref())
+            {
+                id.clone_from(&call.id);
+            }
+        }
     }
 
     /// One call's result, under the tool its call named: each text part and
     /// each picture part the wire carries, with unsupported media downgraded
     /// to its not-sent line.
     fn result(&self, call_id: &str, parts: &[Part]) -> Result<UserContent> {
-        let name = self
+        let (name, id) = self
             .tools
             .get(call_id)
             .cloned()
@@ -203,11 +218,7 @@ impl<'a> Conversation<'a> {
                 Part::Media(media) => self.tool_media(media),
             })
             .collect();
-        Ok(UserContent::tool_result(
-            CallId::from_wire(call_id.to_owned()),
-            name,
-            content,
-        ))
+        Ok(UserContent::tool_result(id, name, content))
     }
 
     fn tool_media(&self, media: &Media) -> ToolResultContent {

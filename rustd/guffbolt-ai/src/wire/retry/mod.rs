@@ -8,7 +8,8 @@
 //! Nothing is retried once a stream has started, since its chunks have
 //! already gone out live. A wait the provider asks for past the wait ceiling
 //! is not waited: the run would spend its time asleep, so the turn ends with
-//! the status instead.
+//! the status instead. No backoff between sends is waited past that ceiling
+//! either, its jitter included.
 //!
 //! The last answer, a refusal included, is handed back as it arrived, so the
 //! wire library reading it keeps its status, its headers and the provider's
@@ -35,6 +36,10 @@ const WAIT_CEILING: Duration = Duration::from_secs(60);
 
 /// How often a turn's request is sent and its stream opened. Totals include
 /// the first send or opening.
+///
+/// A request that must not be repeated
+/// ([`Request::single_attempt`](crate::Request::single_attempt)) is sent and
+/// opened once, whatever these say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Retry {
     pub(crate) attempts: usize,
@@ -83,7 +88,10 @@ impl Retry {
     }
 
     /// The same retry, a provider asking for a longer wait than
-    /// `wait_ceiling` ending the attempt instead.
+    /// `wait_ceiling` ending the attempt instead. The backoff grows to
+    /// `wait_ceiling` and no further; a first backoff set longer than it is
+    /// never waited, so that retry sends again only when the provider asks
+    /// for a wait within it.
     #[must_use]
     pub const fn with_wait_ceiling(mut self, wait_ceiling: Duration) -> Self {
         self.wait_ceiling = wait_ceiling;
@@ -93,6 +101,23 @@ impl Retry {
     /// The openings a turn may have.
     pub(crate) const fn openings(self) -> usize {
         self.openings
+    }
+
+    /// The longest the backoff grows: the wait ceiling, or the first backoff
+    /// when that was set longer.
+    fn longest_backoff(self) -> Duration {
+        self.wait_ceiling.max(self.backoff)
+    }
+
+    /// The wait before the next send after `unanswered`, of the `backoff`
+    /// the policy offers; `None` stops.
+    ///
+    /// The policy caps a backoff and then adds its jitter, up to as much
+    /// again, so what it offers may pass its cap. Cut back to the cap, the
+    /// jitter alone never takes a wait past the ceiling and ends the retries.
+    fn wait(self, unanswered: &Unanswered, backoff: Option<Duration>) -> Option<Duration> {
+        let backoff = backoff.map(|backoff| backoff.min(self.longest_backoff()));
+        unanswered.wait(backoff, self.wait_ceiling)
     }
 }
 
@@ -170,8 +195,7 @@ impl Unanswered {
     }
 
     /// The wait before the next send: the provider's, or else the backoff's.
-    /// `None` stops: the attempts are spent, or the provider asked for more
-    /// than the wait ceiling.
+    /// `None` stops: the attempts are spent, or the wait is past the ceiling.
     fn wait(&self, backoff: Option<Duration>, ceiling: Duration) -> Option<Duration> {
         let backoff = backoff?;
         let wait = match self {
@@ -211,14 +235,14 @@ async fn send(
 ) -> Result<Response<Body>, SendError> {
     let policy = ExponentialBuilder::default()
         .with_min_delay(settings.backoff)
-        .with_max_delay(settings.wait_ceiling.max(settings.backoff))
+        .with_max_delay(settings.longest_backoff())
         .with_max_times(settings.attempts.saturating_sub(1))
         .with_jitter();
     let mut attempt = 0;
     let sent = (async || answered(inner.send(build()).await))
         .retry(policy)
         .when(Unanswered::retryable)
-        .adjust(|failure, delay| failure.wait(delay, settings.wait_ceiling))
+        .adjust(|failure, delay| settings.wait(failure, delay))
         .notify(|unanswered, wait| {
             attempt += 1;
             let status = unanswered.status();

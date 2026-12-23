@@ -21,9 +21,12 @@ use crate::{Chunk, Kind, Message, Model as _, Request};
 
 #[cfg(feature = "reqwest")]
 mod bounds;
+mod endings;
 mod events;
 mod inputs;
 mod model_id;
+mod results;
+mod single_attempt;
 
 const CONTEXT_TOKENS: u32 = 1024;
 /// Repetitions of a source line that fit the window with room to answer.

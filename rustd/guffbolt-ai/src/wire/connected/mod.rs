@@ -35,6 +35,9 @@ use crate::{Chunk, Error, Inputs, Model, Request, Result};
 
 /// A [`Route`] with its key and transport: the [`Model`] its turns stream
 /// from.
+///
+/// Streaming a turn needs a Tokio runtime with its time driver enabled: the
+/// idle deadline and the retry's backoff are Tokio timers.
 pub struct Connected {
     route: Route,
     model: Box<str>,
@@ -142,11 +145,14 @@ impl Connected {
         };
         let count = self.route.input_count(request.model, &built)?;
         let built = self.route.bound_counted_output(built, &count)?;
-        let retried = Retried::new(
-            Arc::clone(&self.transport),
-            self.retry,
-            self.observer.clone(),
-        );
+        // A send that was answered with a fault, or that timed out on its
+        // way, may have reached the provider.
+        let retry = if request.single_attempt {
+            self.retry.with_attempts(1)
+        } else {
+            self.retry
+        };
+        let retried = Retried::new(Arc::clone(&self.transport), retry, self.observer.clone());
         let streaming = HttpTransport::new(Arc::new(retried)).with_bound(self.reply_bound);
         let model = self.route.model(&self.model, &self.key.0, streaming);
         StreamTurn::open_counted(&self.route, &model, built, count, control)
