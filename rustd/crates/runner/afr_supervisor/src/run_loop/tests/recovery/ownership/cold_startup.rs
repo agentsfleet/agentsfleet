@@ -180,6 +180,8 @@ async fn assert_oid_checkout_and_shallow(
     let bad = crate::workspace_clone::Request {
         scope: ID,
         checkout: afr_tools::sandbox::Checkout {
+            provider: "github",
+            origin: None,
             repository: "acme/widget",
             owner: "acme",
             name: "widget",

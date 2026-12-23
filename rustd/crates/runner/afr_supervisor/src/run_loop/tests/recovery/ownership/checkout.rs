@@ -13,6 +13,8 @@ fn bound(fixture: &mut Fixture) {
             ("acme/widget".into(), "main".into()),
             ("acme/gadget".into(), "main".into()),
         ]),
+        providers: std::collections::BTreeMap::new(),
+        origins: std::collections::BTreeMap::new(),
         repair_branch: None,
     });
 }

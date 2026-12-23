@@ -84,7 +84,7 @@ use self::halt::Halt;
 use self::identity::Whoami;
 use self::parks::Parks;
 use self::run_loop::Lessee;
-use self::workspace_clone::{GITHUB_ORIGIN, Mirrors};
+use self::workspace_clone::Mirrors;
 
 /// Everything a runner process is made of.
 #[derive(Debug)]
@@ -172,7 +172,7 @@ pub async fn run_fetching_from(
     shutdown: CancellationToken,
 ) -> Result<()> {
     let runner = compose(config, home, engine, agent, probe)?;
-    Box::pin(serve_from_with(runner, origin, None, shutdown)).await
+    Box::pin(serve_from_with(runner, Some(origin), None, shutdown)).await
 }
 
 /// [`run_fetching_from`], routing presigned checkpoint transfers through
@@ -194,7 +194,7 @@ pub async fn run_fetching_with_transfers(
     let runner = compose(config, home, engine, agent, probe)?;
     Box::pin(serve_from_with(
         runner,
-        origin,
+        Some(origin),
         Some(recovery::Transfers::with_client(transfers)),
         shutdown,
     ))
@@ -229,14 +229,14 @@ fn compose(
 
 /// Runs a composed supervisor until `shutdown`, or until the daemon says stop.
 pub(crate) async fn serve(runner: Runner, shutdown: CancellationToken) -> Result<()> {
-    Box::pin(serve_from_with(runner, GITHUB_ORIGIN, None, shutdown)).await
+    Box::pin(serve_from_with(runner, None, None, shutdown)).await
 }
 
-/// [`serve`], with the bound repositories fetched from `origin` and optional
+/// [`serve`], with an optional test mirror `origin` override and optional
 /// custom presigned-transfer HTTP client.
 async fn serve_from_with(
     runner: Runner,
-    origin: &str,
+    origin: Option<&str>,
     transfers: Option<recovery::Transfers>,
     shutdown: CancellationToken,
 ) -> Result<()> {
@@ -268,7 +268,10 @@ async fn serve_from_with(
         engine,
         resolver: Box::new(SystemResolver),
         agent,
-        mirrors: Mirrors::new(home.mirrors(), origin),
+        mirrors: origin.map_or_else(
+            || Mirrors::shipped(home.mirrors()),
+            |override_origin| Mirrors::new(home.mirrors(), override_origin),
+        ),
         staging: home.staging(),
         limits,
         park_resume_timeout,

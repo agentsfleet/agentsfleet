@@ -30211,6 +30211,26 @@
               "type": "string"
             }
           },
+          "origins": {
+            "type": "object",
+            "description": "Optional connector-supplied clone origin URL per repository (for\nself-hosted / private instances like self-hosted GitLab or `code.storage`).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "providers": {
+            "type": "object",
+            "description": "Hosting provider (`github`, `gitlab`, ...) per bound repository.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "repair_branch": {
             "type": [
               "string",

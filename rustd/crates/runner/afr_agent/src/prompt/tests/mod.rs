@@ -46,6 +46,8 @@ fn bound(access: RepositoryAccess, repair_branch: Option<&'static str>) -> RunPa
         repositories: vec![REPOSITORY.into()],
         access,
         bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+        providers: BTreeMap::new(),
+        origins: BTreeMap::new(),
         repair_branch: repair_branch.map(Cow::Borrowed),
     });
     run
@@ -195,6 +197,8 @@ fn should_render_repair_context_across_multiple_repositories_and_default_bases()
         repositories: Vec::new(),
         access: RepositoryAccess::Write,
         bases: BTreeMap::new(),
+        providers: BTreeMap::new(),
+        origins: BTreeMap::new(),
         repair_branch: Some(BRANCH.into()),
     });
     assert!(!prompt(&empty).instructions.contains(REPAIR_HEADING));
@@ -204,6 +208,8 @@ fn should_render_repair_context_across_multiple_repositories_and_default_bases()
         repositories: vec![REPOSITORY.into(), ELSEWHERE.into()],
         access: RepositoryAccess::Write,
         bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+        providers: BTreeMap::new(),
+        origins: BTreeMap::new(),
         repair_branch: Some(BRANCH.into()),
     });
     let rendered = prompt(&multi);
@@ -251,6 +257,8 @@ fn should_name_the_default_branch_for_a_binding_with_no_base() {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Read,
         bases: BTreeMap::new(),
+        providers: BTreeMap::new(),
+        origins: BTreeMap::new(),
         repair_branch: None,
     });
 
@@ -284,6 +292,8 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
         repositories: vec!["../escape".into()],
         access: RepositoryAccess::Read,
         bases: BTreeMap::from([("../escape".into(), BASE.into())]),
+        providers: BTreeMap::new(),
+        origins: BTreeMap::new(),
         repair_branch: None,
     });
 

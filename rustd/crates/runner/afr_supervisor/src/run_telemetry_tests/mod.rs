@@ -34,7 +34,7 @@ use crate::test_support::{
     payload, plane,
 };
 use crate::turns::FleetTurns;
-use crate::workspace_clone::{GITHUB_ORIGIN, Mirrors};
+use crate::workspace_clone::Mirrors;
 
 mod collector;
 mod scripted;
@@ -164,7 +164,7 @@ fn scripted_lessee(home: &StorageHome) -> Lessee {
         engine: Box::new(FakeEngine::default()),
         resolver: Box::new(FakeResolver::default()),
         agent,
-        mirrors: Mirrors::new(home.mirrors(), GITHUB_ORIGIN),
+        mirrors: Mirrors::shipped(home.mirrors()),
         staging: home.staging(),
         limits: Limits::default(),
         park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,

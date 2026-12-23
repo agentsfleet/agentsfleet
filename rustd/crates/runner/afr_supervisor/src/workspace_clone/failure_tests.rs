@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::tests::{BASE, Fixture, NAME, ORIGINS, OWNER, REPOSITORY, SCOPE, TOKEN, walk};
-use super::{Fetched, Mirrors, WAIT_STOPPED, authorization, blocking, fetch};
+use super::{Fetched, GitForge as _, GitHub, Mirrors, WAIT_STOPPED, blocking, fetch};
 use crate::test_support::git;
 
 #[tokio::test]
@@ -22,7 +22,7 @@ async fn the_token_is_written_nowhere() {
 
     fixture.check_out(&workspace, Some(BASE)).await.unwrap();
 
-    let header = authorization(TOKEN);
+    let header = GitHub.authorization_header(TOKEN);
     for file in walk(&fixture.mirror()).into_iter().chain(walk(&workspace)) {
         if file.symlink_metadata().unwrap().is_file() {
             let bytes = fs::read(&file).unwrap();
@@ -281,6 +281,8 @@ async fn an_origin_that_is_not_a_url_fails_the_fetch_and_makes_no_mirror() {
     let request = super::Request {
         scope: SCOPE,
         checkout: afr_tools::sandbox::Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
@@ -309,6 +311,7 @@ async fn an_origin_that_is_not_a_url_fails_the_fetch_and_makes_no_mirror() {
             .path()
             .join("bad")
             .join(SCOPE)
+            .join("github")
             .join(OWNER)
             .join(format!("{NAME}.git"))
             .exists()

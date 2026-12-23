@@ -46,6 +46,26 @@ impl BuiltUnder {
                             )
                         })
                         .collect(),
+                    providers: binding
+                        .providers
+                        .iter()
+                        .map(|(repo, provider)| {
+                            (
+                                Cow::Owned(repo.as_ref().to_owned()),
+                                Cow::Owned(provider.as_ref().to_owned()),
+                            )
+                        })
+                        .collect(),
+                    origins: binding
+                        .origins
+                        .iter()
+                        .map(|(repo, origin)| {
+                            (
+                                Cow::Owned(repo.as_ref().to_owned()),
+                                Cow::Owned(origin.as_ref().to_owned()),
+                            )
+                        })
+                        .collect(),
                     repair_branch: None,
                 }),
             egress: egress.reach(),

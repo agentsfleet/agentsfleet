@@ -21,24 +21,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use afr_guest_client::GuestAgent;
 use afr_tools::sandbox::Checkout;
-use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
-use zeroize::Zeroizing;
 
 use crate::error::{self, Result};
 use crate::staging::Staged;
 
 mod checkout;
 mod fetch;
+mod forge;
 
 pub use self::fetch::Fetched;
+pub use self::forge::{Forges, GitForge, GitHub, GitLab};
 
-/// Where repositories are fetched from in production.
-pub const GITHUB_ORIGIN: &str = "https://github.com/";
 /// The suffix a repository's URL and its mirror's directory carry.
 const GIT_SUFFIX: &str = ".git";
-/// The user GitHub reads an installation token under, over git's HTTPS.
-const TOKEN_USER: &str = "x-access-token";
 /// The step a failure names when the mirror would not fetch.
 const STEP_FETCH: &str = "fetched";
 /// The step a failure names when the workspace copy would not check out.
@@ -52,7 +48,8 @@ const WAIT_STOPPED: &str = "stopped while another run held the repository's mirr
 #[derive(Debug)]
 pub struct Mirrors {
     root: PathBuf,
-    origin: String,
+    forges: Forges,
+    origin_override: Option<String>,
     locks: DashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
 }
 
@@ -84,12 +81,33 @@ impl std::fmt::Debug for Request<'_> {
 }
 
 impl Mirrors {
-    /// Mirrors kept under `root`, fetched from `origin`, which ends in `/`.
+    /// Mirrors kept under `root`, resolving each checkout's remote origin and
+    /// auth username dynamically through [`Forges::SHIPPED`].
+    #[must_use]
+    pub fn shipped(root: PathBuf) -> Self {
+        Self::with_forges(root, Forges::SHIPPED)
+    }
+
+    /// Mirrors kept under `root`, resolving remotes through a custom [`Forges`]
+    /// trait registry.
+    #[must_use]
+    pub fn with_forges(root: PathBuf, forges: Forges) -> Self {
+        Self {
+            root,
+            forges,
+            origin_override: None,
+            locks: DashMap::new(),
+        }
+    }
+
+    /// Mirrors kept under `root`, forcing every forge's remote URL onto
+    /// `origin` (which ends in `/`) for local/test fixture mirrors.
     #[must_use]
     pub fn new(root: PathBuf, origin: impl Into<String>) -> Self {
         Self {
             root,
-            origin: origin.into(),
+            forges: Forges::SHIPPED,
+            origin_override: Some(origin.into()),
             locks: DashMap::new(),
         }
     }
@@ -124,11 +142,18 @@ impl Mirrors {
         interrupt: &CancellationToken,
     ) -> Result<Fetched> {
         let Checkout {
+            provider,
+            origin: checkout_origin,
             repository,
             owner,
             name,
             base,
         } = request.checkout;
+        let forge = self
+            .forges
+            .resolve(provider)
+            .ok_or_else(|| error::config("unsupported git provider for repository checkout"))?;
+        let origin = resolve_origin(self.origin_override.as_deref(), checkout_origin, forge)?;
         let expected_head = request
             .expected_head
             .map(|head| {
@@ -141,10 +166,11 @@ impl Mirrors {
         let mirror = self
             .root
             .join(request.scope)
+            .join(forge.provider())
             .join(owner)
             .join(format!("{name}{GIT_SUFFIX}"));
-        let url = format!("{}{repository}{GIT_SUFFIX}", self.origin);
-        let header = authorization(request.token);
+        let url = forge.remote_url(&origin, repository);
+        let header = forge.authorization_header(request.token);
         let lock = self.lock(&mirror);
         // Another run's clone can hold the mirror for as long as it takes;
         // an interrupt ends the wait, and the mirror is never taken.
@@ -198,14 +224,34 @@ impl Mirrors {
     }
 }
 
-/// The header that presents `token` the way GitHub reads one over git's
-/// HTTPS: basic credentials naming the installation-token user. Wiped when
-/// dropped, as the token itself is.
-fn authorization(token: &str) -> Zeroizing<String> {
-    let credentials = Zeroizing::new(format!("{TOKEN_USER}:{token}"));
-    let encoded =
-        Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(credentials.as_bytes()));
-    Zeroizing::new(format!("Authorization: Basic {}", encoded.as_str()))
+/// Resolves the effective clone origin URL:
+/// 1. Local test override (`origin_override`), if configured.
+/// 2. Connector-supplied per-workspace origin (`checkout_origin`, e.g. for
+///    self-hosted GitLab, GitHub Enterprise, or private `code.storage`),
+///    requiring `https://` so a connector URL cannot inject `file://` on host.
+/// 3. The [`GitForge`]'s default public origin.
+pub(super) fn resolve_origin(
+    origin_override: Option<&str>,
+    checkout_origin: Option<&str>,
+    forge: &dyn GitForge,
+) -> Result<String> {
+    if let Some(overridden) = origin_override {
+        return Ok(overridden.to_owned());
+    }
+    if let Some(dynamic) = checkout_origin {
+        let trimmed = dynamic.trim();
+        if !trimmed.starts_with("https://") || trimmed.len() <= "https://".len() {
+            return Err(error::config(
+                "connector-supplied git origin must use https://",
+            ));
+        }
+        return Ok(if trimmed.ends_with('/') {
+            trimmed.to_owned()
+        } else {
+            format!("{trimmed}/")
+        });
+    }
+    Ok(forge.origin().to_owned())
 }
 
 /// Runs `work` on a blocking thread. `interrupt` raises `stop`, which the git

@@ -67,6 +67,8 @@ pub fn policy() -> ExecutionPolicy<'static> {
             repositories: vec![REPOSITORY.into()],
             access: RepositoryAccess::Write,
             bases: std::collections::BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+            providers: std::collections::BTreeMap::new(),
+            origins: std::collections::BTreeMap::new(),
             repair_branch: Some(BRANCH.into()),
         }),
         context: ContextBudget {

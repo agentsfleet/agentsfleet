@@ -233,6 +233,8 @@ fn run(
             repositories: vec!["acme/widget".into()],
             access: RepositoryAccess::Write,
             bases: std::collections::BTreeMap::from([("acme/widget".into(), "main".into())]),
+            providers: std::collections::BTreeMap::new(),
+            origins: std::collections::BTreeMap::new(),
             repair_branch: None,
         });
     }

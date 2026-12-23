@@ -160,18 +160,16 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     );
     assert!(verbs.asked().is_empty(), "the daemon was not asked");
 
-    let held_github = call(
+    let mintable_github = call(
         &*Typed::boxed(RequestAccess),
         &run,
         json!({"name": "github"}),
     )
     .await;
-    assert_eq!(held_github.asks, None);
-    assert_eq!(
-        held_github.text,
-        "github is already available to this fleet, and this run holds it."
+    assert!(
+        mintable_github.asks.is_some(),
+        "mintable apps ask the daemon so mid-run restrictions can raise a restore card"
     );
-    assert!(verbs.asked().is_empty(), "github is held directly");
 
     let wrong_case = call(
         &*Typed::boxed(RequestAccess),
@@ -180,5 +178,5 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     )
     .await;
     assert!(wrong_case.asks.is_some(), "wrong case goes to the daemon");
-    assert_eq!(verbs.asked().len(), 1);
+    assert_eq!(verbs.asked().len(), 2);
 }

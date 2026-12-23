@@ -10,7 +10,7 @@ use afr_tools::sandbox::Checkout;
 use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
 
-use super::{Fetched, Mirrors, Request, authorization};
+use super::{Fetched, GitForge as _, GitHub, GitLab, Mirrors, Request};
 use crate::test_support::{FIRST_README, FIXTURE_BRANCH, commit, git, repository};
 
 pub(super) const SCOPE: &str = "ws_1";
@@ -68,6 +68,7 @@ impl Fixture {
             .path()
             .join(MIRRORS)
             .join(SCOPE)
+            .join("github")
             .join(OWNER)
             .join(bare())
     }
@@ -98,6 +99,8 @@ impl Fixture {
         let request = Request {
             scope: SCOPE,
             checkout: Checkout {
+                provider: "github",
+                origin: None,
                 repository: REPOSITORY,
                 owner: OWNER,
                 name: NAME,
@@ -116,6 +119,8 @@ fn a_request_prints_without_its_token() {
     let request = Request {
         scope: SCOPE,
         checkout: Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
@@ -322,14 +327,20 @@ async fn a_tag_on_the_remote_reaches_the_working_copy() {
 }
 
 #[test]
-fn the_header_is_basic_credentials_for_the_installation_token_user() {
-    let header = authorization("t0k3n");
-
-    let encoded = header.strip_prefix("Authorization: Basic ").unwrap();
+fn the_header_is_basic_credentials_for_the_forge_token_user() {
+    let gh = GitHub.authorization_header("t0k3n");
+    let encoded = gh.strip_prefix("Authorization: Basic ").unwrap();
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .unwrap();
     assert_eq!(decoded, b"x-access-token:t0k3n");
+
+    let gl = GitLab.authorization_header("glpat");
+    let gl_encoded = gl.strip_prefix("Authorization: Basic ").unwrap();
+    let gl_decoded = base64::engine::general_purpose::STANDARD
+        .decode(gl_encoded)
+        .unwrap();
+    assert_eq!(gl_decoded, b"oauth2:glpat");
 }
 
 #[test]

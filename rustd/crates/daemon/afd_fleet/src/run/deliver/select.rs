@@ -213,56 +213,6 @@ pub(super) fn filter_enabled_mcp(
     }
 }
 
-#[derive(serde::Deserialize)]
-struct EventRepoEnvelope<'a> {
-    #[serde(borrow, default, alias = "repo")]
-    repository: Option<EventRepoField<'a>>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum EventRepoField<'a> {
-    #[serde(borrow)]
-    Name(Cow<'a, str>),
-    Object {
-        #[serde(borrow, default)]
-        full_name: Option<Cow<'a, str>>,
-    },
-}
-
-const MAX_EVENT_REPOSITORY_BYTES: usize = 256;
-const ACTOR_GITHUB_APP: &str = "github-app";
-const ACTOR_GITHUB_WEBHOOK: &str = "webhook:github";
-
-/// Extracts a validated GitHub `owner/name` repository from an incoming GitHub
-/// App or GitHub webhook event body so the runner clones the event's repository
-/// automatically without letting unrelated webhooks inject arbitrary repos.
-pub(super) fn event_repository(actor: &str, request_json: &str) -> Option<String> {
-    if actor != ACTOR_GITHUB_APP && actor != ACTOR_GITHUB_WEBHOOK {
-        return None;
-    }
-    let parsed: EventRepoEnvelope<'_> = serde_json::from_str(request_json).ok()?;
-    let raw = match parsed.repository? {
-        EventRepoField::Name(name) => name,
-        EventRepoField::Object { full_name } => full_name?,
-    };
-    let trimmed = raw.trim();
-    if trimmed.len() > MAX_EVENT_REPOSITORY_BYTES {
-        return None;
-    }
-    let (owner, name) = trimmed.split_once('/')?;
-    (valid_github_segment(owner) && valid_github_segment(name)).then(|| trimmed.to_owned())
-}
-
-fn valid_github_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && segment != "."
-        && segment != ".."
-        && segment
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};

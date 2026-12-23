@@ -21,6 +21,10 @@ const OWNER_SEPARATOR: char = '/';
 /// One repository a run's workspace holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checkout<'p> {
+    /// Hosting provider (`github`, `gitlab`, ...).
+    pub provider: &'p str,
+    /// Optional connector-supplied clone origin URL (for private/self-hosted instances).
+    pub origin: Option<&'p str>,
     /// `owner/name`, as the binding spells it.
     pub repository: &'p str,
     /// The owner part.
@@ -56,7 +60,15 @@ pub fn checkouts<'p>(policy: &'p ExecutionPolicy<'_>) -> Result<Vec<Checkout<'p>
     let found: Vec<Checkout<'p>> = binding
         .repositories
         .iter()
-        .map(|repository| checkout(repository, binding.base_for(repository)))
+        .map(|repository| {
+            let mut entry = checkout(
+                binding.provider_for(repository),
+                repository,
+                binding.base_for(repository),
+            )?;
+            entry.origin = binding.origin_for(repository);
+            Ok(entry)
+        })
         .collect::<Result<_>>()?;
     match sharing_a_directory(&found) {
         Some((first, second)) => Err(error::shared_directory(first, second)),
@@ -75,17 +87,26 @@ fn sharing_a_directory<'p>(found: &[Checkout<'p>]) -> Option<(&'p str, &'p str)>
     })
 }
 
-/// `repository` at `base`, split into its validated owner and name.
+/// `repository` on `provider` at `base`, split into its validated owner and name.
 ///
 /// # Errors
-/// Returns [`error::invalid_repository`] when `repository` is not `owner/name`
-/// of plain path segments.
-pub fn checkout<'p>(repository: &'p str, base: Option<&'p str>) -> Result<Checkout<'p>> {
+/// Returns [`error::invalid_repository`] when `provider` or `repository` is not
+/// valid plain path segments (`owner/name`).
+pub fn checkout<'p>(
+    provider: &'p str,
+    repository: &'p str,
+    base: Option<&'p str>,
+) -> Result<Checkout<'p>> {
+    if !segment(provider) {
+        return Err(error::invalid_repository(repository));
+    }
     let (owner, name) = repository
         .split_once(OWNER_SEPARATOR)
         .filter(|(owner, name)| segment(owner) && segment(name))
         .ok_or_else(|| error::invalid_repository(repository))?;
     Ok(Checkout {
+        provider,
+        origin: None,
         repository,
         owner,
         name,

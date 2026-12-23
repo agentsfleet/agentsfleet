@@ -7,11 +7,11 @@
 //! A row in `fleet.repositories` tells the runner which repositories to clone
 //! at run start without imposing a separate permission gate.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
-use afd_api_wire::access::{namespace, provider};
+use afd_api_wire::access::namespace;
 use sqlx::PgConnection;
 
 use crate::error::{Result, query};
@@ -155,29 +155,28 @@ impl CheckoutRepositories {
             .map_err(query(CONTEXT_REPOSITORIES))
     }
 
-    /// Builds a GitHub checkout [`RepositoryBinding`] from `provider = 'github'`
-    /// rows plus any optional `extra_repo` (e.g., from a durable task or PR event),
+    /// Builds a checkout [`RepositoryBinding`] from every configured row whose
+    /// `provider` is connected and unrestricted in `available_providers`
+    /// (mapping provider name -> optional connector-supplied git origin URL),
     /// deriving access from run mode rather than a separate approval layer.
     #[must_use]
-    pub fn github_binding(
+    pub fn binding(
         &self,
-        extra_repo: Option<&str>,
+        available_providers: &BTreeMap<&str, Option<&str>>,
         access: Access,
     ) -> Option<RepositoryBinding> {
-        let mut entries: Vec<(String, Option<String>)> = self
-            .0
-            .iter()
-            .filter(|row| row.provider.eq_ignore_ascii_case(provider::GITHUB))
-            .map(|row| (row.repository.clone(), row.base_branch.clone()))
-            .collect();
-        if let Some(repo) = extra_repo.map(str::trim).filter(|repo| !repo.is_empty())
-            && !entries
+        let entries = self.0.iter().filter_map(|row| {
+            let (_, origin) = available_providers
                 .iter()
-                .any(|(held, _)| held.eq_ignore_ascii_case(repo))
-        {
-            entries.push((repo.to_owned(), None));
-        }
-        RepositoryBinding::from_configured(entries, access)
+                .find(|(provider, _)| row.provider.eq_ignore_ascii_case(provider))?;
+            Some((
+                row.provider.clone(),
+                row.repository.clone(),
+                row.base_branch.clone(),
+                origin.map(str::to_owned),
+            ))
+        });
+        RepositoryBinding::from_configured_with_origins(entries, access)
     }
 }
 

@@ -43,6 +43,8 @@ fn holding(checkouts: Vec<Checkout<'static>>) -> Run<'static> {
 /// The fixture repository, checked out under its name.
 fn widgets() -> Checkout<'static> {
     Checkout {
+        provider: "github",
+        origin: None,
         repository: REPOSITORY,
         owner: "acme",
         name: WIDGETS,

@@ -41,8 +41,16 @@ fn allow_all_posture_opens_public_egress() {
 fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
     let binding = RepositoryBinding::from_configured(
         [
-            ("acme/payments".to_owned(), Some("main".to_owned())),
-            ("acme/ledger".to_owned(), Some("main".to_owned())),
+            (
+                "github".to_owned(),
+                "acme/payments".to_owned(),
+                Some("main".to_owned()),
+            ),
+            (
+                "gitlab".to_owned(),
+                "acme/ledger".to_owned(),
+                Some("main".to_owned()),
+            ),
         ],
         Access::Write,
     )
@@ -53,6 +61,8 @@ fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
     assert_eq!(carried.access, RepositoryAccess::Write);
     assert_eq!(carried.base_for("acme/payments"), Some("main"));
     assert_eq!(carried.base_for("acme/ledger"), Some("main"));
+    assert_eq!(carried.provider_for("acme/payments"), "github");
+    assert_eq!(carried.provider_for("acme/ledger"), "gitlab");
     assert_eq!(
         carried.repair_branch.as_deref(),
         Some("agentsfleet-repair/evt-1")
@@ -62,9 +72,11 @@ fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
 
 #[test]
 fn a_read_checkout_binding_names_no_base() -> Outcome {
-    let binding =
-        RepositoryBinding::from_configured([("acme/widgets".to_owned(), None)], Access::Read)
-            .ok_or("configured binding")?;
+    let binding = RepositoryBinding::from_configured(
+        [("github".to_owned(), "acme/widgets".to_owned(), None)],
+        Access::Read,
+    )
+    .ok_or("configured binding")?;
     let carried = wire_binding(&binding, None);
 
     assert_eq!(carried.access, RepositoryAccess::Read);

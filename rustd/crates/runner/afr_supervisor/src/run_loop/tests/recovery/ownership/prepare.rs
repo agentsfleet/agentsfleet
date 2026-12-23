@@ -189,6 +189,8 @@ async fn a_pull_request_checkout_that_moved_is_refused_before_any_import() -> Re
     let request = crate::workspace_clone::Request {
         scope: ID,
         checkout: afr_tools::sandbox::Checkout {
+            provider: "github",
+            origin: None,
             repository: "acme/widget",
             owner: "acme",
             name: "widget",

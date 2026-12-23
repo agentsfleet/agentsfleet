@@ -14,8 +14,11 @@ use crate::policy::access::Restrictions;
 
 fn binding(access: Access) -> RepositoryBinding {
     let base = (access == Access::Write).then(|| "main".to_owned());
-    RepositoryBinding::from_configured([("acme/widgets".to_owned(), base)], access)
-        .expect("configured binding")
+    RepositoryBinding::from_configured(
+        [("github".to_owned(), "acme/widgets".to_owned(), base)],
+        access,
+    )
+    .expect("configured binding")
 }
 
 fn summary(name: &str, classified: Classified) -> SecretSummary {
@@ -329,35 +332,4 @@ fn should_not_deliver_the_pushover_connection() {
     assert_eq!(names, ["api-token"]);
     assert!(!names.contains(&"pushover"));
     assert!(!names.contains(&"app-pushover"));
-}
-
-#[test]
-fn event_repository_accepts_github_digests_and_rejects_non_github_or_malformed() {
-    assert_eq!(
-        super::event_repository("github-app", r#"{"repo":"acme/widgets"}"#).as_deref(),
-        Some("acme/widgets")
-    );
-    assert_eq!(
-        super::event_repository(
-            "webhook:github",
-            r#"{"repository":{"full_name":"acme/widgets.rs"}}"#
-        )
-        .as_deref(),
-        Some("acme/widgets.rs")
-    );
-    assert_eq!(
-        super::event_repository("webhook:stripe", r#"{"repository":"gitlab-org/svc"}"#),
-        None
-    );
-    for bad in [
-        r#"{"repo":"https://github.com/acme/widgets"}"#,
-        r#"{"repo":"acme/sub/widgets"}"#,
-        r#"{"repo":"../widgets"}"#,
-        r#"{"repo":"acme/bad repo"}"#,
-        r#"{"repo":"noslash"}"#,
-    ] {
-        assert_eq!(super::event_repository("github-app", bad), None);
-    }
-    let long = format!(r#"{{"repo":"acme/{}"}}"#, "a".repeat(260));
-    assert_eq!(super::event_repository("github-app", &long), None);
 }

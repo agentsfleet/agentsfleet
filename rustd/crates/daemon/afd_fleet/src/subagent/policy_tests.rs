@@ -54,6 +54,8 @@ fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
             repositories: vec![Cow::Borrowed("acme/app")],
             access: RepositoryAccess::Write,
             bases: BTreeMap::new(),
+            providers: BTreeMap::new(),
+            origins: BTreeMap::new(),
             repair_branch: None,
         }),
         context: ContextBudget {

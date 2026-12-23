@@ -137,6 +137,8 @@ async fn seed_and_land_fixture(
             crate::workspace_clone::Request {
                 scope: ID,
                 checkout: afr_tools::sandbox::Checkout {
+                    provider: "github",
+                    origin: None,
                     repository: "acme/widget",
                     owner: "acme",
                     name: "widget",

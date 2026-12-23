@@ -49,6 +49,8 @@ fn binding(
             .copied()
             .map(|repository| (Cow::Borrowed(repository), Cow::Borrowed(branch)))
             .collect(),
+        providers: std::collections::BTreeMap::new(),
+        origins: std::collections::BTreeMap::new(),
         repair_branch: None,
     }
 }

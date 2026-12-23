@@ -73,6 +73,14 @@ pub trait Connector: Debug + Send + Sync {
     /// this connector. Empty fails closed for minted tokens.
     fn allowed_hosts(&self) -> &[&'static str];
 
+    /// Optional workspace-specific git clone origin URL (e.g. for self-hosted
+    /// GitLab, GitHub Enterprise, or private `code.storage`), read from the
+    /// workspace's stored vault connection handle. Returns `None` when the
+    /// forge's default public origin applies.
+    fn git_origin(&self, _stored: &Value) -> Option<String> {
+        None
+    }
+
     /// How its credential reaches the runner.
     ///
     /// PROVIDED, and deliberately not overridable in practice: it is derived

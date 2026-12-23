@@ -9,6 +9,8 @@ fn checkout_request(head: &str) -> crate::workspace_clone::Request<'_> {
     crate::workspace_clone::Request {
         scope: ID,
         checkout: afr_tools::sandbox::Checkout {
+            provider: "github",
+            origin: None,
             repository: "acme/widget",
             owner: "acme",
             name: "widget",
@@ -124,6 +126,8 @@ async fn an_unborn_repository_cannot_begin_initial_recovery_capture() -> Result<
     let request = crate::workspace_clone::Request {
         scope: ID,
         checkout: afr_tools::sandbox::Checkout {
+            provider: "github",
+            origin: None,
             repository: "acme/widget",
             owner: "acme",
             name: "widget",

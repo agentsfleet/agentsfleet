@@ -36,6 +36,8 @@ fn should_check_out_every_bound_repository_for_any_tool_in_the_sandbox() {
         assert_eq!(
             found,
             [Checkout {
+                provider: "github",
+                origin: None,
                 repository: REPOSITORY,
                 owner: "acme",
                 name: "widgets",
@@ -135,4 +137,19 @@ fn should_check_out_nothing_for_a_name_the_catalog_does_not_publish() {
 
     let found = checkouts(&policy).unwrap();
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn should_refuse_invalid_provider_segment() {
+    let mut policy = offering(&[RUN_COMMAND.name()]);
+    if let Some(binding) = policy.repository_binding.as_mut() {
+        binding
+            .providers
+            .insert(Cow::Borrowed("acme/widgets"), Cow::Borrowed("../evil"));
+    }
+    let refused = checkouts(&policy).unwrap_err();
+    assert_eq!(
+        refused.code(),
+        af_core::error_code::AGENTSFLEET_INVALID_CONFIG
+    );
 }

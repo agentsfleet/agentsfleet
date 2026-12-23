@@ -96,7 +96,7 @@ async fn restrictions_are_scoped_per_fleet_and_namespace() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn checkout_repositories_build_binding_and_merge_event_repo() {
+async fn checkout_repositories_build_provider_scoped_binding() {
     let lane = Lane::seed().await;
     let mut connection = lane.database.acquire().await.expect("a connection");
     FleetRepositorySeed::new(&lane.fleet, "github", "acme/widgets")
@@ -116,12 +116,32 @@ async fn checkout_repositories_build_binding_and_merge_event_repo() {
     let repos = CheckoutRepositories::read_on(&mut connection, &lane.fleet)
         .await
         .expect("checkout repos read");
+    let available = std::collections::BTreeMap::from([("github", None)]);
     let binding = repos
-        .github_binding(Some("acme/extra"), Access::Write)
+        .binding(&available, Access::Write)
         .expect("binding present");
     assert_eq!(binding.access(), Access::Write);
     let listed: Vec<&str> = binding.repositories().iter().map(Box::as_ref).collect();
-    assert_eq!(listed, vec!["acme/widgets", "acme/extra"]);
+    assert_eq!(listed, vec!["acme/widgets"]);
     assert_eq!(binding.base_for("acme/widgets"), Some("main"));
-    assert_eq!(binding.base_for("acme/extra"), None);
+    assert_eq!(binding.provider_for("acme/widgets"), "github");
+
+    let both = std::collections::BTreeMap::from([
+        ("github", None),
+        ("gitlab", Some("https://git.acme.internal/")),
+    ]);
+    let both_binding = repos
+        .binding(&both, Access::Write)
+        .expect("both providers bind");
+    let both_listed: Vec<&str> = both_binding
+        .repositories()
+        .iter()
+        .map(Box::as_ref)
+        .collect();
+    assert_eq!(both_listed, vec!["acme/widgets", "group/service"]);
+    assert_eq!(both_binding.provider_for("group/service"), "gitlab");
+    assert_eq!(
+        both_binding.origin_for("group/service"),
+        Some("https://git.acme.internal/")
+    );
 }

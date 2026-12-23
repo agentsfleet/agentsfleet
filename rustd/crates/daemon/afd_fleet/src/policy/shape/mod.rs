@@ -59,6 +59,21 @@ pub(super) fn wire_binding(
             .iter()
             .map(|(repo, base)| (Cow::Owned(repo.to_string()), Cow::Owned(base.to_string())))
             .collect(),
+        providers: approved
+            .providers()
+            .iter()
+            .map(|(repo, provider)| {
+                (
+                    Cow::Owned(repo.to_string()),
+                    Cow::Owned(provider.to_string()),
+                )
+            })
+            .collect(),
+        origins: approved
+            .origins()
+            .iter()
+            .map(|(repo, origin)| (Cow::Owned(repo.to_string()), Cow::Owned(origin.to_string())))
+            .collect(),
         repair_branch: repair_branch.map(|branch| Cow::Owned(branch.to_owned())),
     }
 }

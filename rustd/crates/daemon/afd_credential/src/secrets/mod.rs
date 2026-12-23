@@ -42,6 +42,8 @@ pub struct Mintable {
     pub integration: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
+    /// Optional workspace-specific git clone origin URL supplied by the connector.
+    pub git_origin: Option<Box<str>>,
 }
 
 /// Every credential a fleet declared, routed into two disjoint channels.
@@ -235,6 +237,7 @@ impl Declared {
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),
+                    git_origin: connector.git_origin(stored).map(String::into_boxed_str),
                 });
             } else if allow_hosted_mcp_token
                 && let Some(token) = stored
@@ -274,6 +277,7 @@ impl Declared {
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),
+                    git_origin: None,
                 })
                 .collect(),
         }

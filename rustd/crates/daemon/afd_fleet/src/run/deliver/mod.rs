@@ -22,9 +22,7 @@ use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
 pub(in crate::run) use self::select::hosted_mcp_allowed;
-use self::select::{
-    build_mcp_policies, build_workspace_capabilities, collect_credential_names, event_repository,
-};
+use self::select::{build_mcp_policies, build_workspace_capabilities, collect_credential_names};
 
 struct PreparedDelivery {
     declared: afd_credential::secrets::Declared,
@@ -176,10 +174,11 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        let github_available = declared
+        let available_providers: std::collections::BTreeMap<&str, Option<&str>> = declared
             .mintable()
             .iter()
-            .any(|entry| entry.integration.as_ref() == "github");
+            .map(|entry| (entry.integration.as_ref(), entry.git_origin.as_deref()))
+            .collect();
         let read_only = acquired.durable_task_id.is_some()
             || acquired
                 .subagent_spec
@@ -190,10 +189,7 @@ impl RunService {
         } else {
             Access::Write
         };
-        let extra_repo = event_repository(&acquired.actor, &acquired.request_json);
-        let repository_binding = github_available
-            .then(|| checkout_repos.github_binding(extra_repo.as_deref(), access))
-            .flatten();
+        let repository_binding = checkout_repos.binding(&available_providers, access);
         let capabilities = build_workspace_capabilities(&declared, &enabled_mcp, network);
         let (pushover_connected, notify_configured) =
             if restrictions.is_vault_restricted(Provider::Pushover.grant_key()) {

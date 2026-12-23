@@ -90,6 +90,8 @@ fn shell(command: &str) -> (&'static str, Value) {
 
 /// The repository the supervisor checks out, as a run names it.
 const CHECKOUT: Checkout<'static> = Checkout {
+    provider: "github",
+    origin: None,
     repository: REPOSITORY,
     owner: OWNER,
     name: NAME,

@@ -100,7 +100,11 @@ fn workspace_secrets_and_connected_apps_ship_directly_into_policy() -> Outcome {
 #[test]
 fn configured_checkout_repositories_populate_repository_binding_and_repair_branch() -> Outcome {
     let binding = RepositoryBinding::from_configured(
-        [("acme/payments".to_owned(), Some("main".to_owned()))],
+        [(
+            "github".to_owned(),
+            "acme/payments".to_owned(),
+            Some("main".to_owned()),
+        )],
         Access::Write,
     )
     .ok_or("configured binding")?;
