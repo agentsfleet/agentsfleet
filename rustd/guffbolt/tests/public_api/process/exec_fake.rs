@@ -3,6 +3,30 @@
 use super::*;
 use guffbolt::tools::Limits;
 
+/// The sentences a client matches to show a command as still running. The
+/// app's tests read this file too, so new wording fails a test on each side.
+const LEFT_RUNNING: &str = include_str!("../../fixtures/left_running.json");
+
+#[tokio::test(start_paused = true)]
+async fn a_command_left_running_answers_in_the_words_a_client_matches() {
+    let sentences: BTreeMap<String, String> =
+        serde_json::from_str(LEFT_RUNNING).expect("sentences by kind");
+    assert_eq!(sentences.len(), 2, "one for a command, one for a daemon");
+    for (kind, sentence) in sentences {
+        let fake = Fake::default();
+        let sessions = Sessions::default();
+        let tools = tools(&fake, &sessions, None);
+        let daemon = kind == "daemon";
+        let arguments =
+            json!({"command_line": "job", "wait_ms_before_async": 50, "daemon": daemon});
+
+        let answered = call(&tools, "run_command", arguments).await;
+
+        assert_eq!(answered.text, sentence.replace("{id}", "1"), "{kind}");
+        assert_eq!(answered.exit_code, None, "{kind}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn manage_process_send_input_refuses_exited_and_reports_write_errors() {
     let fake = Fake::default();

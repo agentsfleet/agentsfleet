@@ -56,6 +56,20 @@ function renderOutput(over: { name?: string; outcome?: ToolResult; embedded?: bo
 const numbers = () => [...document.querySelectorAll("[data-line-number]")].map((cell) => cell.getAttribute("data-line-number"));
 
 describe("FleetToolOutput", () => {
+  it("shows a full status as the lines the process printed, and so does one whose full output was not kept", async () => {
+    const answer = JSON.stringify({process_id: 7, status: "running", command_line: "bun run dev", output_tail: "Ready\nListening"});
+    stubRead(200, {arguments: {action: "status", process_id: 7}, output: answer});
+    const view = renderOutput({name: TOOL_NAME.MANAGE_PROCESS});
+    expect(await screen.findByText("Listening")).toBeTruthy();
+    expect(numbers()).toEqual(["1", "2"]);
+    expect(screen.queryByText(/output_tail/)).toBeNull();
+    view.unmount();
+    stubRead(HTTP_NOT_FOUND);
+    renderOutput({name: TOOL_NAME.MANAGE_PROCESS, outcome: {status: TOOL_CALL_STATUS.SUCCEEDED, outputHead: answer, outputLineCount: 1, callId: CALL_ID}});
+    expect(await screen.findByText(NOT_KEPT_NOTE)).toBeTruthy();
+    expect(numbers()).toEqual(["1", "2"]);
+  });
+
   it("expands a settled plan with the complete recorded explanation and step", async () => {
     const explanation = "Why this matters. ".repeat(24) + "End of explanation.";
     const step = "Check each recorded file. ".repeat(18) + "Confirm the final path.";

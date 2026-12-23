@@ -21,6 +21,7 @@ import { subagentOutput } from "./SubagentOutput";
 import { PlanChecklist } from "./FleetToolInputElements";
 import { readPlan } from "./copy/tool-call-copy-runner";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
+import { printedLines, withPrintedLines } from "./presentation/tool-receipts";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
 // a whole diff, and its arguments. When the runner kept no full output, the
@@ -60,7 +61,7 @@ function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null
   return (
     <>
       <p className={NOTE_CLASS}>{read.kind === TOOL_CALL_READ.NOT_KEPT ? NOT_KEPT_NOTE : READ_FAILED_NOTE}</p>
-      <NumberedOutput rows={keptRows(outcome)} copyValue={null} embedded={embedded} />
+      <NumberedOutput rows={keptRows(withPrintedLines(name, outcome))} copyValue={null} embedded={embedded} />
     </>
   );
 }
@@ -68,10 +69,11 @@ function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null
 function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; embedded: boolean }) {
   const diff = useMemo(() => fullDiff(name, call.args), [name, call.args]);
   const changed = call.changes.length === 0 ? null : <ChangedFiles changes={call.changes} />;
-  const rows = useMemo(() => outputLines(call.output).map((text, index) => ({ number: index + 1, text })), [call.output]);
+  const said = useMemo(() => printedLines(name, call.output) ?? call.output, [name, call.output]);
+  const rows = useMemo(() => outputLines(said).map((text, index) => ({ number: index + 1, text })), [said]);
   const report = call.outputTruncated ? null : subagentOutput(name, call.output, call.args);
   const plan = name === TOOL_NAME.UPDATE_PLAN && call.args && !call.argsTruncated ? readPlan(call.args) : undefined;
-  let output = <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />;
+  let output = <NumberedOutput rows={rows} copyValue={said} embedded={embedded} />;
   if (plan?.steps.length) output = <PlanChecklist {...plan} showStatus />;
   if (report) output = <>
     <div className="space-y-xs text-body-sm">{report}</div>

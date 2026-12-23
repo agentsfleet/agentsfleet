@@ -94,7 +94,7 @@ async function verifyHeading(cell: Locator, control: Locator, sample: Locator | 
     const group = sample.locator("xpath=ancestor::details[1]");
     if (!await group.evaluate(node => node.hasAttribute("open"))) await group.locator(":scope > summary").press("Enter");
     if (tool.name === "shell" || tool.name === "run_command") {
-      await expect(sample.locator("summary .tool-target")).toHaveText(String(tool.arguments.command ?? tool.arguments.cmd));
+      await expect(sample.locator("summary .tool-target")).toHaveText(String(tool.arguments.command ?? tool.arguments.command_line));
     }
     await expect(sample.locator(":scope > summary .row-state"), tool.name).toHaveCount(0);
     await compareToolSize(cell, sample, tool.name + " collapsed");

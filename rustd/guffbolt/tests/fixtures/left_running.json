@@ -1,0 +1,4 @@
+{
+  "command": "Process running in background with process_id {id}. Wait for ProcessEvent notifications instead of polling manage_process(status).",
+  "daemon": "Process running in background with process_id {id} (daemon=true). Proceed immediately with your next tool calls — daemons suppress stall alerts and only emit a ProcessEvent if they exit."
+}

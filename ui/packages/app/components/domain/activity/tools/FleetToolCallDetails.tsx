@@ -13,7 +13,7 @@ import { TOOL_BODY, TOOL_NAME, type ToolCopy } from "./presentation/tool-call-sh
 import type { ActivityKind } from "./presentation/tool-catalog-activity";
 import { CELL_COPY, receiptIcon, receiptPanelTitle } from "./presentation/tool-call-presentation";
 import { WebSources } from "../../conversation/summary/RunResources";
-import { httpReceipt, sessionReceipt, scheduleReceipt } from "./presentation/tool-receipts";
+import { httpReceipt, processStatus, scheduleReceipt, withPrintedLines } from "./presentation/tool-receipts";
 import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
@@ -29,7 +29,7 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
   const status = CELL_COPY[state];
   const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
   const schedule = scheduleReceipt(name, outcome);
-  const session = name === TOOL_NAME.MANAGE_PROCESS ? sessionReceipt(outcome) : undefined;
+  const session = name === TOOL_NAME.MANAGE_PROCESS ? processStatus(outcome) : undefined;
   const web = state === CELL_STATE.SUCCEEDED && (name === TOOL_NAME.WEB_SEARCH || name === TOOL_NAME.WEB_FETCH) && outcome?.sources;
   const sourcesOnly = web && web.length > 0 && !(outcome.outputHead || outcome.outputTail || outcome.outputLineCount);
   const exit = name === TOOL_NAME.MANAGE_PROCESS ? outcome?.exitCode : undefined;
@@ -57,7 +57,7 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
       <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
     </>;
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
-    const output = http?.output ?? session?.output ?? outcome;
+    const output = http?.output ?? withPrintedLines(name, outcome);
     const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
     copy = compact || fullOutput ? null : <ToolPreviewCopy preview={preview} />;
     body = compact ? <CompactToolResult name={name} preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} />
@@ -65,7 +65,7 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
       <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">
-    {session ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
+    {session?.status === "running" ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
       {outcome?.exitCode !== undefined && outcome.exitCode !== 0 ? <span>(exit {outcome.exitCode})</span> : null}</> : null}
     {!showOutcome && exit !== undefined ? <span>exit {exit}</span> : null}
     {http ? <span>{http.status}</span> : null}

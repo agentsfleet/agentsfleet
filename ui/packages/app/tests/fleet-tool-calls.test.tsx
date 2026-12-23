@@ -178,7 +178,7 @@ describe("FleetThread — tool cells", () => {
   it("test_command_cell_renders_first_lines_and_exit_code", () => {
     const four = "echo one\necho two\necho three\necho four";
     renderCalls([
-      call({ name: TOOL_NAME.RUN_COMMAND, args: { cmd: four }, status: FAILED, exitCode: 2, outputHead: "boom", outputLineCount: 1 }),
+      call({ name: TOOL_NAME.RUN_COMMAND, args: { command_line: four }, status: FAILED, exitCode: 2, outputHead: "boom", outputLineCount: 1 }),
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();
@@ -217,7 +217,7 @@ describe("FleetThread — tool cells", () => {
   it("keeps a failed turn's last nonzero command red when the fleet only read diagnostics afterward", () => {
     renderCalls([
       call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),
-      call({name: TOOL_NAME.RUN_COMMAND, args: {cmd: "bun test"}, exitCode: 1}),
+      call({name: TOOL_NAME.RUN_COMMAND, args: {command_line: "bun test"}, exitCode: 1}),
       call({name: TOOL_NAME.FILE_READ, args: {path: "test.log"}}),
     ], "fleet_error");
     const group = screen.getByRole("button", {name: /^Tool activity: Command failed/});

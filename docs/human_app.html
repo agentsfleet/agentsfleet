@@ -3867,12 +3867,12 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       "prompt": "Start checking the saved title on the restored workspace.",
       "label": "Started command",
       "arguments": {
-        "cmd": "pnpm test -- title-regression",
-        "yield_time_ms": 1000
+        "command_line": "pnpm test -- title-regression",
+        "wait_ms_before_async": 1000
       },
       "output": [
         "Running the title regression…",
-        "Process running with session ID 67"
+        "Process running in background with process_id 67. Wait for ProcessEvent notifications instead of polling manage_process(status)."
       ],
       "status": "succeeded"
     },
@@ -3883,8 +3883,8 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       "prompt": "Read the final title check output from session 67.",
       "label": "Read session output",
       "arguments": {
-        "session_id": 67,
-        "chars": ""
+        "action": "status",
+        "process_id": 67
       },
       "output": [
         "PASS  title regression",
@@ -5477,10 +5477,10 @@ function outcomeConversation(view) {
     chatToolCall('title-read', 'file_read', {input:{path:'src/lib/title.ts'}, label:'Read file', output:['return title.trim()']}),
     chatToolCall('title-http', 'http_request', {input:{url:'https://api.example.test/checks'}, label:'Requested', state:'Recovered', summary:'HTTP 401', output:['Authentication required']}),
     chatToolCall('title-git', 'git', {input:{args:['diff','--','src/lib/title.ts']}, label:'Compared', output:['+ return title.trim()']}),
-    chatToolCall('title-test', 'run_command', {input:{command:'pnpm test -- title'}, label:'Ran', state:'Recovered', summary:'Exit 1 (recovered)', output:['Worker unavailable'], result:'Exit 1'}),
+    chatToolCall('title-test', 'run_command', {input:{command_line:'pnpm test -- title'}, label:'Ran', state:'Recovered', summary:'Exit 1 (recovered)', output:['Worker unavailable'], result:'Exit 1'}),
   ]);
   const verification = toolExampleGroup('Worked for 4s · 4 steps', 'check-circle', [
-    chatToolCall('title-check', 'run_command', {input:{command:'pnpm test -- title --runInBand'}, label:'Ran', output:['2 tests passed'], result:'Exit 0'}),
+    chatToolCall('title-check', 'run_command', {input:{command_line:'pnpm test -- title --runInBand'}, label:'Ran', output:['2 tests passed'], result:'Exit 0'}),
     chatToolCall('title-search', 'mcp__notion__search', {input:{text:'Title fix'}, state:'Recovered', summary:'Retried · invalid parameter', output:['Expected query']}),
     chatToolCall('title-retry', 'mcp__notion__search', {input:{query:'Title fix'}, output:['Release notes']}),
     chatToolCall('title-notes', 'web_fetch', {target:'Release notes', input:{url:'https://example.test/releases'}, label:'Read', output:['Saved titles retain punctuation.']}),
@@ -6649,8 +6649,8 @@ function toolSubject(tool, {target, command, input = {}}) {
     return {text: `${input.method || 'GET'} ${url.origin}${url.pathname}`};
   }
   if (tool === 'request_access') return {text: [input.scope?.repositories?.join(', '), input.scope?.access].filter(Boolean).join(' · ')};
-  if (tool === 'manage_process' && (input.process_id !== undefined || input.session_id !== undefined)) {
-    return {text: (input.process_id !== undefined ? 'process ' + input.process_id : 'session ' + input.session_id)};
+  if (tool === 'manage_process' && input.process_id !== undefined) {
+    return {text: 'session ' + input.process_id};
   }
   if (tool === 'git' && input.args) return {text: ['git', ...input.args].join(' ')};
   if (tool === 'update_plan' && input.plan) return {text: input.plan.length + ' steps'};
@@ -6658,7 +6658,7 @@ function toolSubject(tool, {target, command, input = {}}) {
   if (tool === 'sleep' && input.duration_ms !== undefined) return {text: input.duration_ms + ' ms'};
   if (typeof input.target === 'number') return {text: 'Subagent ' + input.target};
   if (input.repositories?.length) return {text: input.repositories.join(', ')};
-  const field = ['cmd', 'command', 'path', 'url', 'query', 'question', 'title', 'key', 'message', 'text', 'uri', 'server', 'category']
+  const field = ['command_line', 'command', 'path', 'url', 'query', 'question', 'title', 'key', 'message', 'text', 'uri', 'server', 'category']
     .find(key => typeof input[key] === 'string' && input[key].length);
   return field ? {text: input[field], field} : {};
 }
@@ -6709,10 +6709,10 @@ function chatToolCall(id, tool, record) {
 function recordedInput(id, tool, input, subject, recordedCommand) {
   if (!input) return '';
   const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => {
-    if ((key === 'command_line' || key === 'cmd' || key === 'command') && value === recordedCommand) return false;
+    if ((key === 'command_line' || key === 'command') && value === recordedCommand) return false;
     if (tool === 'manage_process' && input.process_id !== undefined) {
-      if (key === 'process_id' && subject.text === 'process ' + value) return false;
-      if ((key === 'input' || key === 'chars') && value === '') return false;
+      if (key === 'process_id' && subject.text === 'session ' + value) return false;
+      if (key === 'input' && value === '') return false;
     }
     return key !== subject.field;
   }));
@@ -6776,7 +6776,7 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
       ${mcpCallDisclosure('Result', output.length ? output.join('\n') : result || 'No result recorded.')}`;
   }
   const {panel, glyph} = presentation || toolPresentation.get(tool) || genericPresentation;
-  const recordedCommand = command || (tool === 'shell' || tool === 'run_command' ? input?.command_line || input?.cmd || input?.command : '');
+  const recordedCommand = command || (tool === 'shell' || tool === 'run_command' ? input?.command_line || input?.command : '');
   let content = '';
   let lines = output;
   if (tool === 'update_plan' && input?.plan?.length) {
@@ -6988,9 +6988,9 @@ function linkwardenIntegrationEvents() {
 function linkwardenToolEvidence(view) {
   const verify = 'pnpm test -- title-regression';
   const processes = toolExampleGroup('Ran command · 1 session', 'terminal-window', [
-    chatToolCall('verify-call', 'run_command', {input: {cmd: verify, yield_time_ms: 1000}, state: 'Running',
+    chatToolCall('verify-call', 'run_command', {input: {command_line: verify, wait_ms_before_async: 1000}, state: 'Running',
       output: ['Running the title regression…'], result: 'Process running when recorded · session 67'}),
-    chatToolCall('verify-poll', 'manage_process', {target: 'session 67', input: {session_id: 67, chars: ''},
+    chatToolCall('verify-poll', 'manage_process', {target: 'session 67', input: {action: 'status', process_id: 67},
       output: ['PASS  title regression', '1 test passed'], result: 'Exit 0'}),
   ]);
   const evidence = toolExampleGroup('Reviewed files and checks', 'clipboard-text', [
@@ -7606,9 +7606,9 @@ const exampleScheduledCheck = 'Check Linkwarden pull request #11.';
 const catalogToolExamples = [
   {title: 'Commands and Git', glyph: 'terminal-window', panel: 'Command output', examples: [
     ['shell', 'Ran command', {command: 'bun --version'}, ['1.5.0'], 'exit 0'],
-    ['run_command', 'Started command', {cmd: 'bun run test title-regression', yield_time_ms: 1000},
+    ['run_command', 'Started command', {command_line: 'bun run test title-regression', wait_ms_before_async: 1000},
       ['Running the title regression…'], 'Process running when recorded · session 67'],
-    ['manage_process', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'exit 0'],
+    ['manage_process', 'Read session output', {action: 'status', process_id: 67}, ['PASS  title regression', '1 test passed'], 'exit 0'],
     ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md']],
   ]},
   {title: 'Files and patches', glyph: 'file-text', panel: 'File result', examples: [

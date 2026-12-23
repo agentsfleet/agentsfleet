@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CELL_STATE } from "../copy/tool-call-copy";
 import { receiptActivity, recordedToolState, toolActivity, toolGroupActivity, turnToolStates } from "./tool-call-activity";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
+import { leftRunning } from "@/tests/helpers/background-process";
 
 const GITHUB = "https://api.github.com/repos/agentsfleet/linkwarden";
 const SUCCESS = CELL_STATE.SUCCEEDED;
@@ -34,7 +35,7 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.FILE_WRITE, {path: "a.ts"}, "Writing", "Wrote", "a.ts"],
     [TOOL_NAME.FILE_EDIT, {path: "a.ts"}, "Editing", "Edited", "a.ts"],
     [TOOL_NAME.APPLY_PATCH, {}, "Editing files", "Edited files", ""],
-    [TOOL_NAME.RUN_COMMAND, {cmd: "bun run test\necho later"}, "Running command", "Ran command", "bun run test"],
+    [TOOL_NAME.RUN_COMMAND, {command_line: "bun run test\necho later"}, "Running command", "Ran command", "bun run test"],
     [TOOL_NAME.SHELL, {command: "ls"}, "Running command", "Ran command", "ls"],
     [TOOL_NAME.MEMORY_STORE, {key: "finding"}, "Saving memory", "Saved memory", "finding"],
     [TOOL_NAME.MEMORY_FORGET, {key: "finding"}, "Forgetting memory", "Forgot memory", "finding"],
@@ -43,10 +44,10 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.SCHEDULE, {duration_seconds: 120, prompt: "Check the deploy\nthen report"}, "Scheduling a follow-up", "Scheduled a follow-up", "Check the deploy…"],
     [TOOL_NAME.SCHEDULE, {action: "list"}, "Listing schedules", "Listed schedules", ""],
     [TOOL_NAME.SCHEDULE, {action: "cancel", timer_id: "timer-1"}, "Removing schedule", "Removed schedule", "timer-1"],
-    [TOOL_NAME.MANAGE_PROCESS, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", "session 27"],
-    [TOOL_NAME.MANAGE_PROCESS, {session_id: 27}, "Reading session output", "Read session output", "session 27"],
     [TOOL_NAME.MANAGE_PROCESS, {action: "send_input", process_id: 31, input: "y\n"}, "Sending session input", "Sent session input", "session 31"],
     [TOOL_NAME.MANAGE_PROCESS, {action: "status", process_id: 31}, "Reading session output", "Read session output", "session 31"],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "kill", process_id: 31}, "Stopping command", "Stopped command", "session 31"],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "list"}, "Reading session output", "Read session output", ""],
     [TOOL_NAME.RUN_COMMAND, {command_line: "cargo test"}, "Running command", "Ran command", "cargo test"],
     [TOOL_NAME.GIT, {args: ["rev-parse", "--show-toplevel"]}, "Scoping workspace", "Scoped workspace", ""],
     [TOOL_NAME.GIT, {args: ["status", "--short"]}, "Checking changes", "Checked changes", ""],
@@ -210,7 +211,7 @@ describe("recorded tool activity", () => {
     ["a trigger of another kind", [TOOL_NAME.TRIGGER_ADD, {kind: "mention"}], [TOOL_NAME.TRIGGER_ADD, {kind: "github"}]],
     ["access to another service", [TOOL_NAME.REQUEST_ACCESS, {name: "slack"}], [TOOL_NAME.REQUEST_ACCESS, {name: "github"}]],
     ["a list of the schedules after one was refused", [TOOL_NAME.SCHEDULE, {action: "create"}], [TOOL_NAME.SCHEDULE, {action: "list"}]],
-    ["input to another process", [TOOL_NAME.MANAGE_PROCESS, {session_id: 7}], [TOOL_NAME.MANAGE_PROCESS, {session_id: 8}]],
+    ["input to another process", [TOOL_NAME.MANAGE_PROCESS, {process_id: 7}], [TOOL_NAME.MANAGE_PROCESS, {process_id: 8}]],
     ["a status after a refused push", [TOOL_NAME.GIT, {args: ["push"]}], [TOOL_NAME.GIT, {args: ["status"]}]],
   ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("keeps a failure red when the later success was %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
     const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
@@ -291,8 +292,22 @@ function part(toolName: string, state?: Exclude<(typeof CELL_STATE)[keyof typeof
 }
 
 it("retains an unknown command outcome in the collapsed work group", () => {
-  const call = {...part("run_command"), result: {status: "succeeded", outputHead: "Process running with session ID 231"}};
+  const call = {...part("run_command"), result: {status: "succeeded", outputHead: leftRunning(231)}};
   expect(toolGroupActivity([call], [0], false).state).toBe(CELL_STATE.SETTLED);
+});
+
+it("says a command left running was started, and names no exit it never saw", () => {
+  const started = receiptActivity(TOOL_NAME.RUN_COMMAND, {command_line: "bun run dev"}, CELL_STATE.SETTLED, {status: SUCCESS, outputHead: leftRunning(231)});
+  expect(started).toMatchObject({label: "Started command", target: "bun run dev", sessionOpen: true});
+  const other = receiptActivity(TOOL_NAME.RUN_COMMAND, {command_line: "bun run dev"}, CELL_STATE.SETTLED, {status: SUCCESS, outputHead: "Ready"});
+  expect(other.sessionOpen).toBeUndefined();
+});
+
+it.each([
+  ["a kill", "Killed process 31", CELL_STATE.SUCCEEDED], ["an input", "Sent 2 bytes to process 31", CELL_STATE.SUCCEEDED],
+  ["a list", '{"processes":[]}', CELL_STATE.SUCCEEDED], ["a status", '{"process_id":31,"status":"running"}', CELL_STATE.SETTLED],
+])("takes %s at its word", (_call, outputHead, state) => {
+  expect(recordedToolState(TOOL_NAME.MANAGE_PROCESS, {status: SUCCESS, outputHead}, false)).toBe(state);
 });
 
 it("honors a nonzero process exit even when the tool returned its output successfully", () => {

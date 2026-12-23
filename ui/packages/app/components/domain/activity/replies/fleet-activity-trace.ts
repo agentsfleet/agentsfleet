@@ -45,7 +45,7 @@ export function recordedActivityTrace(turn: Pick<FleetTurn, "tools" | "id" | "st
       batch.paths.add(path);
       continue;
     }
-    const cmd = stringArg(tool.args, "cmd");
+    const cmd = stringArg(tool.args, "command_line");
     if (batch?.kind === "edits" && tool.name === TOOL_NAME.RUN_COMMAND && tool.exitCode === 0 && cmd) {
       batch.commands.push(firstLine(cmd));
       continue;

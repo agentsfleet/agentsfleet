@@ -122,15 +122,15 @@
       "fleetName": "Title regression run",
       "prompt": "Start the title regression test and let me know if it keeps running.",
       "label": "Started command",
-      "arguments": {"cmd": "bun run test title-regression", "yield_time_ms": 1000},
-      "output": ["Running the title regression…", "Process running with session ID 67"]
+      "arguments": {"command_line": "bun run test title-regression", "wait_ms_before_async": 1000},
+      "output": ["Running the title regression…", "Process running in background with process_id 67. Wait for ProcessEvent notifications instead of polling manage_process(status)."]
     },
     {
       "name": "manage_process",
       "fleetName": "Test session follow-up",
       "prompt": "Read the latest output from session 67. Did the title check pass?",
       "label": "Read session output",
-      "arguments": {"session_id": 67, "chars": ""},
+      "arguments": {"action": "status", "process_id": 67},
       "output": ["PASS  title regression", "1 test passed"],
       "exitCode": 0
     },
@@ -533,8 +533,8 @@
       "fleetName": "Restored test session",
       "prompt": "Start checking the saved title on the restored workspace.",
       "label": "Started command",
-      "arguments": {"cmd": "pnpm test -- title-regression", "yield_time_ms": 1000},
-      "output": ["Running the title regression…", "Process running with session ID 67"],
+      "arguments": {"command_line": "pnpm test -- title-regression", "wait_ms_before_async": 1000},
+      "output": ["Running the title regression…", "Process running in background with process_id 67. Wait for ProcessEvent notifications instead of polling manage_process(status)."],
       "status": "succeeded"
     },
     {
@@ -543,7 +543,7 @@
       "fleetName": "Restored test result",
       "prompt": "Read the final title check output from session 67.",
       "label": "Read session output",
-      "arguments": {"session_id": 67, "chars": ""},
+      "arguments": {"action": "status", "process_id": 67},
       "output": ["PASS  title regression", "1 test passed"],
       "status": "succeeded",
       "exitCode": 0

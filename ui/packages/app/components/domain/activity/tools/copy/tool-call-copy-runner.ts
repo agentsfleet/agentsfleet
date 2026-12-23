@@ -1,7 +1,7 @@
 import type { JsonValue, ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { DIFF_ROW, type DiffRow } from "../diff/tool-call-diff";
 import { PLAN_STATUS, TOOL_BODY, TOOL_NAME, plainCopy, type PlanStatus, type PlanStep, type ToolCopy, type Verbs } from "../presentation/tool-call-shape";
-import { CLIP_MARK, clipMarked, compactArgs, firstLine, firstString, linesOf, mayBeClipped, pathArg, scalarArg, stringArg } from "../presentation/tool-call-text";
+import { clipMarked, compactArgs, firstLine, firstString, linesOf, pathArg, stringArg } from "../presentation/tool-call-text";
 
 // The runner's tools beyond files, requests, memory and commands, as their
 // cells read. Argument names come from the runner: `afr_tools` for the tools
@@ -18,11 +18,9 @@ const VERBS = {
   CLICK: { running: "Clicking", done: "Clicked" },
   TYPE: { running: "Typing into", done: "Typed into" },
   READ_PAGE: { running: "Reading", done: "Read" },
-  WAIT_FOR: { running: "Waiting for", done: "Waited for" },
   BROWSE: { running: "Browsing", done: "Browsed" },
   SCREENSHOT: { running: "Taking screenshot", done: "Took screenshot" },
   RUN: { running: "Running", done: "Ran" },
-  WRITE_TO: { running: "Writing to", done: "Wrote to" },
   DELEGATE: { running: "Delegating", done: "Delegated" },
   SPAWN: { running: "Starting agent", done: "Started agent" },
   SCHEDULE: { running: "Scheduling a follow-up", done: "Scheduled a follow-up" },
@@ -44,8 +42,6 @@ const ARG = {
   FIND: "find",
   DIRECTION: "direction",
   ARGS: "args",
-  SESSION: "session_id",
-  CHARS: "chars",
   TASK: "task",
   PROMPT: "prompt",
   TIMER: "timer_id",
@@ -56,7 +52,6 @@ const MESSAGE_TEXT = ["text", "content", "message"] as const;
 const SCHEDULE_ACTION = { LIST: "list", CANCEL: "cancel" } as const;
 const BROWSER_ACTION = { CLICK: "click", TYPE: "type", READ: "read", SCROLL: "scroll" } as const;
 const PAGE = "page";
-const TERMINAL = "terminal";
 const GIT = "git";
 const SEPARATOR = " ";
 const PATCH_FRAME = /^\*\*\* |^@@/;
@@ -71,7 +66,6 @@ export const RUNNER_COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = ne
   [TOOL_NAME.BROWSER, browserCopy],
   [TOOL_NAME.SCREENSHOT, () => plainCopy(VERBS.SCREENSHOT, "")],
   [TOOL_NAME.GIT, gitCopy],
-  [TOOL_NAME.MANAGE_PROCESS, stdinCopy],
   [TOOL_NAME.DELEGATE, (args) => plainCopy(VERBS.DELEGATE, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SPAWN, (args) => plainCopy(VERBS.SPAWN, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SCHEDULE, scheduleCopy],
@@ -136,23 +130,6 @@ function gitCopy(args: ToolArgs): ToolCopy {
   if (!Array.isArray(raw)) return { verbs: VERBS.RUN, target: compactArgs(args), body: { kind: TOOL_BODY.OUTPUT } };
   const words = raw.map((word) => (typeof word === "string" ? clipMarked(word) : JSON.stringify(word)));
   return { verbs: VERBS.RUN, target: [GIT, ...words].join(SEPARATOR), body: { kind: TOOL_BODY.OUTPUT } };
-}
-
-// A background terminal: writing keys to a running command, or, with
-// none, waiting on it.
-function stdinCopy(args: ToolArgs): ToolCopy {
-  const session = scalarArg(args, ARG.SESSION);
-  const chars = stringArg(args, ARG.CHARS) ?? "";
-  const terminal = session === undefined ? TERMINAL : `${TERMINAL} ${session}`;
-  if (chars.length === 0) return plainCopy(VERBS.WAIT_FOR, terminal);
-  return plainCopy(VERBS.WRITE_TO, `${terminal}: ${keysOf(chars)}`);
-}
-
-// Keys as they were sent: Enter, Ctrl-C and their kind are what a terminal
-// session mostly receives, and drawn raw they are blank or invisible.
-function keysOf(chars: string): string {
-  const quoted = JSON.stringify(chars);
-  return mayBeClipped(chars) ? `${quoted}${CLIP_MARK}` : quoted;
 }
 
 // One tool sets, lists and cancels: its action says which, and a call that
