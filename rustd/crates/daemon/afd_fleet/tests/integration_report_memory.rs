@@ -51,6 +51,7 @@ pub(crate) fn report<'a>(
     memory: Vec<MemoryDelta<'a>>,
 ) -> ReportRequest<'a> {
     ReportRequest {
+        artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,
         run_id: Cow::Borrowed(held.issued.run_id.as_str()),
@@ -101,6 +102,45 @@ fn remembered() -> Vec<(String, String)> {
         .collect();
     entries.sort();
     entries
+}
+
+/// Optional file capture must not hold up the answer or discard its memory.
+#[tokio::test]
+async fn a_report_settles_even_if_a_file_is_ineligible() {
+    for (path, eligible) in [("/workspace/report.csv", true), ("/workspace/.env", false)] {
+        let held = held().await;
+        let mut request = report(&held, held.fence.as_u64(), learned());
+        request.response_text = Cow::Owned(format!("[Report]({path})"));
+        request.artifacts.push(af_wire::artifact::Manifest {
+            slot: 0,
+            call_number: 1,
+            reference: path.into(),
+            size_bytes: 3,
+            sha256: af_core::etag::sha256_hex(b"csv"),
+        });
+        held.fixtures
+            .plane()
+            .report_with(
+                &held.runner,
+                &request,
+                held.now,
+                None,
+                &mut af_observability::verb_span::VerbClock::untimed(),
+            )
+            .await
+            .expect("the chat settles independently");
+        assert!(held.fixtures.turn_settled(&held.turn_id).await);
+        assert_eq!(stored(&held).await, remembered());
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM fleet.artifacts WHERE turn_id=$1 AND stored_at IS NULL)",
+        )
+        .bind(&held.turn_id)
+        .fetch_one(&mut *held.fixtures.database.acquire().await.expect("connection"))
+        .await
+        .expect("pending file");
+        assert_eq!(pending, eligible);
+        held.fixtures.cleanup().await;
+    }
 }
 
 /// A report's memory is in the store when the report answers, its

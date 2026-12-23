@@ -39,6 +39,8 @@ async function exercise(page: Page, theme: string, touch: boolean, document: str
 
   await load(page, document + "#chat-files", theme);
   const states = page.locator("#chat-files");
+  await states.getByRole("button", {name: "Cancel delivery of test-logs.zip"}).click();
+  equal(await states.locator("small").getByText("Cancelled", {exact: true}).count(), 1);
   equal(await states.locator("a[download]").count(), 0);
   await states.getByRole("button", {name: "Retry delivery of title-tests.csv"}).click();
   const csv = await save(page, states.locator("a[download]"), "title-tests.csv", touch);

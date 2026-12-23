@@ -1,6 +1,6 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 import { renderFleetMessage } from "@/components/domain/activity/messages/fleetMessageRenderers";
 import {ACTIVITY_TRACE_PART} from "@/components/domain/activity/replies/fleet-activity-trace";
@@ -18,6 +18,17 @@ it("renders code and links inside an assistant reply through its registered text
   const link = screen.getByRole("link", {name: "the result"});
   expect(link.getAttribute("href")).toBe("https://example.test/results");
   expect(link.getAttribute("rel")).toContain("noopener");
+});
+
+it("keeps guest images inert until verified and defers ordinary images", () => {
+  const {container} = render(<Reply content={[{type:"text", text:
+    "![Diagram][plot] ![](/workspace/no-caption.png) ![](https://example.org/image.png)\n\n[plot]: /workspace/diagram.png"}]} />);
+  expect(screen.getByText("Diagram")).toBeTruthy();
+  expect(screen.getByText("Image")).toBeTruthy();
+  expect(container.querySelector("img")).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "Load image · Image"}));
+  expect(container.querySelectorAll("img")).toHaveLength(1);
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("https://example.org/image.png");
 });
 
 it("uses a readable source link when a reply part has no specialized view", () => {

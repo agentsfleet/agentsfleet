@@ -3,13 +3,12 @@
 use super::Run;
 use crate::browser::RunBrowser;
 use af_wire::{
-    artifact::{self, Publish},
+    artifact::{self, Manifest},
     tool_detail::{ItemStatus, ToolCallRecord},
     turn::TurnKind,
 };
 use afr_agent::{ResultOutcome, RunOutput};
 use afr_guest_client::AgentSource;
-use base64::{prelude::BASE64_STANDARD, write::EncoderStringWriter};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
 use std::collections::{HashMap, HashSet};
@@ -17,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 mod capture;
 mod links;
 mod window;
+pub(crate) mod worker;
 
 const SCREENSHOT: &str = "screenshot.png";
 
@@ -69,8 +69,8 @@ impl Run<'_> {
             .runtime
             .settings()
             .max_concurrent_file_operations;
+        let root = worker::directory(self.lessee);
         let sources = Sources {
-            capacity: tokio::sync::Semaphore::new(parallel.saturating_mul(artifact::MAX_BYTES)),
             writes,
             other,
             agent,
@@ -86,6 +86,12 @@ impl Run<'_> {
         };
         // Positions are stable across retries, even when transfers finish out of order.
         let jobs = async {
+            tokio::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&root)
+                .await?;
+            let mut files = Vec::new();
             let mut window = window::Window::new(parallel);
             let mut pending = (0_u64..).zip(paths);
             let mut active = FuturesUnordered::new();
@@ -94,72 +100,63 @@ impl Run<'_> {
                     .by_ref()
                     .take(window.available().saturating_sub(active.len()))
                 {
-                    active.push(self.publish_file(&sources, slot, reference.into_owned()));
+                    active.push(self.stage_file(&root, &sources, slot, reference.into_owned()));
                 }
                 let Some(sample) = active.next().await else {
                     break;
                 };
-                if let Some((bytes, congested)) = sample {
-                    window.observe(bytes, congested);
+                if let Some(file) = sample {
+                    window.observe(file.size_bytes, false);
+                    files.push(file);
                 }
             }
+            // Persist all renames together before advertising the snapshots.
+            tokio::fs::File::open(&root).await?.sync_all().await?;
+            Ok::<_, std::io::Error>(files)
         };
         tokio::select! {
             biased;
             () = self.interrupt.cancelled() => {},
-            () = jobs => {},
+            result = jobs => match result {
+                Ok(files) => *self.artifacts.lock() = files,
+                Err(error) => tracing::warn!(event="artifact_stage_unavailable",run_id=%self.ids.run,kind=?error.kind()),
+            },
         }
     }
 
-    async fn publish_file(
+    async fn stage_file(
         &self,
+        root: &std::path::Path,
         sources: &Sources<'_>,
         slot: u64,
         reference: String,
-    ) -> Option<(u64, bool)> {
-        // Encode as the guest yields blocks. Keep only the encoded payload
-        // for the existing JSON endpoint, never a second whole raw file.
-        let mut bytes = EncoderStringWriter::new(&BASE64_STANDARD);
-        let (call_number, file, _permit) = sources.snapshot(self, &reference, &mut bytes).await?;
-
-        let sha256 = file.sha256;
-        if sources.inputs.contains(sha256.as_str()) {
+    ) -> Option<Manifest> {
+        // The temporary name never enters the queue, even if validation is interrupted.
+        let temp = tempfile::Builder::new()
+            .prefix("capture-")
+            .tempfile_in(root)
+            .ok()?;
+        let (handle, path) = temp.into_parts();
+        let mut dest = tokio::fs::File::from_std(handle);
+        let (call_number, file) = sources.snapshot(self, &reference, &mut dest).await?;
+        if sources.inputs.contains(file.sha256.as_str()) {
             return None;
         }
-        let input = Publish {
-            fencing_token: self.payload.fencing_token,
+        tokio::io::AsyncWriteExt::flush(&mut dest).await.ok()?;
+        dest.sync_all().await.ok()?;
+        let name = format!("{}.{}.{}", self.ids.run, self.payload.fencing_token, slot);
+        path.persist_noclobber(root.join(name)).ok()?;
+        Some(Manifest {
             slot,
             call_number,
             reference,
-            sha256,
-            data: bytes.into_inner(),
-        };
-        let encoded = serde_json::to_vec(&input).ok()?;
-        drop(input);
-        let body = Bytes::from(encoded);
-        let plane = &self.lessee.plane;
-        let mut attempts = 0_u32;
-        let result = plane
-            .retrying(|| {
-                attempts += 1;
-                plane.publish_artifact(&self.ids.run, body.clone())
-            })
-            .await;
-        if let Err(error) = result {
-            tracing::warn!(
-                event = "artifact_delivery_failed", run_id = %self.ids.run,
-                call_number, error_code = %error.code().as_str()
-            );
-            return Some((0, error.is_retryable()));
-        }
-        // A single recovered failure already lowers the measured rate.
-        // Reserve immediate backoff for repeated failures of the same file.
-        Some((file.size, attempts > 2))
+            size_bytes: file.size,
+            sha256: file.sha256,
+        })
     }
 }
 
 struct Sources<'a> {
-    capacity: tokio::sync::Semaphore,
     writes: HashMap<&'a str, &'a ToolCallRecord<'static>>,
     other: Vec<&'a ToolCallRecord<'static>>,
     inputs: HashSet<&'a str>,
@@ -174,8 +171,8 @@ impl Sources<'_> {
         &self,
         run: &Run<'_>,
         reference: &str,
-        dest: &mut (impl std::io::Write + Send),
-    ) -> Option<(u64, capture::Snapshot, tokio::sync::SemaphorePermit<'_>)> {
+        dest: &mut (impl tokio::io::AsyncWrite + Unpin + Send),
+    ) -> Option<(u64, capture::Snapshot)> {
         let path = artifact::relative(reference)?;
         let write = self.writes.get(path).copied();
         let other = if path == SCREENSHOT || path.starts_with("outputs/") {
@@ -196,17 +193,8 @@ impl Sources<'_> {
         } else {
             None
         };
-        // A command has no byte witness until we open the file. Reserve a
-        // whole guest read for it. Small writes can share that same budget.
-        let size = original.map_or(artifact::MAX_BYTES, <[u8]>::len);
-        (size <= artifact::MAX_BYTES).then_some(())?;
-        let permit = self
-            .capacity
-            .acquire_many(u32::try_from(size).ok()?)
-            .await
-            .ok()?;
         let file = if record.tool == "screenshot" {
-            capture::screenshot(&self.scrub, self.screenshot.as_ref()?, dest)?
+            capture::screenshot(&self.scrub, self.screenshot.as_ref()?, dest).await?
         } else {
             capture::copy(
                 self.agent.peek()?,
@@ -214,11 +202,11 @@ impl Sources<'_> {
                 original,
                 &self.scrub,
                 dest,
-                u64::try_from(size).ok()?,
+                artifact::MAX_FILE_BYTES,
             )
             .await?
         };
-        Some((record.call_number, file, permit))
+        Some((record.call_number, file))
     }
 }
 

@@ -57,6 +57,7 @@ fn blocked(request: &af_wire::decision::DecisionRequest) -> DecisionReceipt {
 fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a> {
     let source: Cow<'a, str> = Cow::Owned(fixture.run.source.to_string());
     ReportRequest {
+        artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: Some(DurableTaskReport {
             durable_task: DecisionDurableTaskVersion {

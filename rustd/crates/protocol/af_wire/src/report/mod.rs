@@ -150,6 +150,9 @@ pub struct ReportCheckpoint<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportRequest<'a> {
+    /// Verified local snapshots, bound to this report before publication.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<crate::artifact::Manifest>,
     /// The run being reported on.
     #[serde(borrow)]
     pub run_id: Cow<'a, str>,

@@ -1,4 +1,6 @@
-SELECT f.id, f.turn_id, f.reference, f.sha256, f.size_bytes, f.stored_at IS NOT NULL AS available
+SELECT f.workspace_id, f.id, f.turn_id, f.reference, f.sha256, f.size_bytes, f.received_bytes,
+    f.stored_at, f.interrupted_at IS NOT NULL AS interrupted,
+    f.cancelled_at IS NOT NULL AS cancelled, f.expires_at <= now() AS expired
 FROM fleet.artifacts f
 JOIN loops.done_turns d ON d.id = f.turn_id AND d.run_fence = f.run_fence
   AND d.workspace_id = f.workspace_id AND d.fleet_id = f.fleet_id

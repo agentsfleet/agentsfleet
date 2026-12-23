@@ -262,9 +262,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media(max-width:680px),(pointer:coarse){.composer-footer .icon-button,.composer-footer .send{flex-shrink:0;width:44px;height:44px}.composer-footer .model-control{min-width:44px}}
 @media(width < 22.5rem){
   .workspace > .chat{margin-inline:calc(-1 * var(--s2))}
-  .composer-footer:has(.stop-turn:not([hidden]) + .send:not([hidden])){--composer-control-gap:calc(var(--s1) / 2)}
 }
-@container composer (width < 16rem){.composer-footer:has(.stop-turn:not([hidden])) .fleet-model-choice{color:transparent}.fleet-model-choice option{color:var(--text)}}
 @media(pointer:fine){.summary .summary-row{min-height:32px}}
 @media(pointer:coarse){.summary .summary-row{min-height:44px}}
 .empty-workspace .composer-caption>span:only-child{display:block}
@@ -295,7 +293,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   gap: var(--s2); margin: 0; padding: 0; border: 0; background: none;
   font: inherit; color: var(--secondary); overflow-wrap: anywhere;
 }
-.file-chip > i { flex: none; width: 16px; height: 16px; }
+a.file-chip { display: inline-flex; vertical-align: middle; gap: 6px; }
+.file-chip > i { align-self: center; flex: none; width: 16px; height: 16px; }
 .file-chip bdi { min-width: 0; line-break: anywhere; }
 .file-chip + p { margin-top: var(--s2); }
 a.file-chip { color: var(--aurora); text-decoration: none; min-height: 32px; font-weight: 550; }
@@ -1896,6 +1895,20 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 }
 
 /* A readable sequence of work, hand-offs and decisions. */
+.component-review .markdown-sample { font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.component-review .markdown-sample :is(h1,h2,h3,h4,h5,h6) { margin: 16px 0 8px; line-height: 1.3; font-weight: 700; }
+.component-review .markdown-sample h1 { font-size: 19px; }
+.component-review .markdown-sample h2 { font-size: 18px; }
+.component-review .markdown-sample h3 { font-size: max(16px,1.06em); }
+.component-review .markdown-sample h4 { font-size: max(14px,1em); }
+.component-review .markdown-sample h5 { font-size: 1em; letter-spacing: .025em; }
+.component-review .markdown-sample h6 { font-size: 1em; color: var(--secondary); }
+.component-review .markdown-sample p { font: inherit; margin: 0; }
+.component-review .markdown-sample table { width: 100%; border-collapse: collapse; overflow-wrap: normal; }
+.component-review .markdown-sample :is(th,td) { padding: 4px 6px; border: 1px solid var(--line); text-align: center; }
+.component-review .markdown-sample :is(th,td):first-child { text-align: left; }
+.component-review .markdown-sample :is(th,td):last-child { text-align: right; }
+@media (max-width: 800px) { .component-review .markdown-sample { font-size: 16px; line-height: 26px; } }
 .conversation .day-marker { align-items: center; gap: 16px; }
 .day-marker::before, .day-marker::after { content: ''; height: 1px; background: var(--horizon-line); flex: 1; }
 .conversation .message-meta img { outline: 1px solid var(--horizon-line); }
@@ -2245,7 +2258,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 }
 .summary .summary-resource > i { margin-block-start: calc((var(--access-control) - 16px) / 2); }
 .summary-resource > details > .summary-row { min-height: var(--access-control); }
-.summary .mcp-access-link { gap: 6px; margin-inline-start: 24px; text-decoration: none; font-size: 12px; }
+.summary .mcp-access-link { gap: 6px; text-decoration: none; font-size: 12px; }
 .mcp-access-link:hover { text-decoration: underline; }
 .mcp-access-link i { width: 14px; height: 14px; }
 @media (min-width:681px) and (max-height:490px) {
@@ -2425,10 +2438,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .delivered-row small { font-size: inherit; color: var(--muted); }
 .delivered-row[data-tone="attention"] small { color: var(--amber); }
 .delivered-row[data-tone="failed"] small { color: var(--fleet-failure); }
-.delivered-row [data-retry-file] { color: var(--aurora); font-weight: 550; min-height: 32px; }
+.delivered-row :is([data-retry-file], [data-cancel-file]) { color: var(--aurora); font-weight: 550; min-height: 32px; }
 @media (pointer: coarse) {
   .delivered-row { padding-block: var(--s1); }
-  .delivered-row [data-retry-file] { min-height: 44px; }
+  .delivered-row :is([data-retry-file], [data-cancel-file]) { min-height: 44px; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -5329,11 +5342,12 @@ function pendingFile(name, message, tone = '', action = '') {
 }
 function deliveryOutcomes(view) {
   const answer = 'Both title tests passed.';
+  const cancel = appState.lifecycle[view] === 'archived' ? '' : '<button data-cancel-file aria-label="Cancel delivery of test-logs.zip">Cancel</button>';
   const retry = appState.lifecycle[view] === 'archived' ? '' : '<button data-retry-file aria-label="Retry delivery of title-tests.csv">Retry</button>';
   return deliveredTurn(view, 'chat-files', 'Send the title test results, logs and earlier reports.', answer,
     `<p>${answer}</p>
     ${pendingFile('summary.json', 'Preparing…')}
-    ${pendingFile('test-logs.zip', 'Uploading · 60%')}
+    ${pendingFile('test-logs.zip', '60%', '', cancel)}
     ${pendingFile('title-tests.csv', 'Interrupted', 'attention', retry)}
     ${pendingFile('previous-run.log', 'Expired. Ask for a new copy.')}
     ${pendingFile('review-notes.md', 'Ask the workspace owner for access.', 'attention')}
@@ -5896,7 +5910,7 @@ function summary(view) {
   }
   return `<aside class="summary" aria-label="Fleet summary">${work.join('')}${fleetLists(view)}</aside>`;
 }
-// Stop shows beside Send only while a turn of this conversation runs or waits.
+// Stop occupies the Send slot while a turn runs and the draft is empty.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
 function turnRuns(view) {return !!pendingPreviewReply(view);}
 function composerModel(view) {
@@ -5936,7 +5950,8 @@ function wakeStrip(view) {
 function composer(empty=false) {
   const view=appState.view;
   const attachLabel='Attach files';
-  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  const showStop = !empty && turnRuns(view) && !appState.files[view]?.length;
+  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -6254,8 +6269,9 @@ function syncConversationReviewControls() {
   const {state} = conversationReview;
   const stop = $('[data-action="stop-turn"]', $('.composer-wrap'));
   const input = $('#message');
-  stop.hidden = !['queued','running','thinking','context','active','writing'].includes(state);
-  $('#send-message').hidden = !stop.hidden && !input.value.trim() && !appState.files[appState.view]?.length;
+  const running = ['queued','running','thinking','context','active','writing'].includes(state);
+  stop.hidden = !running || !!input.value.trim() || !!appState.files[appState.view]?.length;
+  $('#send-message').hidden = !stop.hidden;
   input.placeholder = state === 'question' ? 'Reply to the fleet’s question…' : 'Message your fleet…';
   $('#summary-toggle').classList.toggle('needs-reply', ['question','failure','provider-interruption','reconnect'].includes(state));
 }
@@ -8065,6 +8081,7 @@ function toolCoverageReview() {
 
 function chatComponentReview() {
   const components = [
+    ['FleetMarkdown, FleetReplyMarkdown', 'Preserve all six heading levels, task indentation and column alignment. Keep footnotes within their reply and let wide tables scroll independently. A remote image loads only on request.'],
     ['replyParts, FleetRegisteredTool, FleetToolGroup', 'Use the existing chat adapter for registered and configured tools. Preserve call IDs, the original trace order, and the exclusion of private memory operations. A group owns expansion. Settled calls keep their existing identities as a sibling streams.'],
     ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
     ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
@@ -8079,6 +8096,17 @@ function chatComponentReview() {
     <h3>Conversation components</h3>
     <details open><summary>Proposed app components and their purpose</summary><dl>${components.map(([names, purpose]) =>
       `<dt><code>${esc(names)}</code></dt><dd>${esc(purpose)}</dd>`).join('')}</dl></details>
+    <details><summary>Markdown in a reply</summary>
+      <div class="markdown-sample">
+        <h1>Release notes</h1><p><strong>Ready</strong> for review with <em>emphasis</em> and <del>removed</del> text.</p>
+        <h2>Checks</h2><p>☑ Parser<br>　☐ Mobile layout</p>
+        <h3>Measurements</h3>
+        <div style="overflow-x:auto"><table><thead><tr><th>Stream</th><th>Example</th><th>Count</th></tr></thead>
+          <tbody><tr><td>Left</td><td>a|b</td><td>123</td></tr><tr><td>東京</td><td></td><td>4</td></tr></tbody></table></div>
+        <h4>Source</h4><p>Run <code>make dry-app</code> to check the layout.</p>
+        <h5>Links</h5><p><a href="https://github.github.com/gfm/" target="_blank" rel="noopener noreferrer">GFM specification</a></p>
+        <h6>Notes</h6><p>The rows above are sample data.</p>
+      </div></details>
     <details><summary>Output when the fleet has no deliverables</summary>
       <div class="summary compact-summary">${fleetList('Output', [], 'No outputs yet.')}</div></details>
     <p><strong>Measured in the React thread.</strong> Before this change, opening a 100-patch group prepared 100 line-by-line previews.
@@ -8172,8 +8200,8 @@ function syncPreviewControls(view) {
   const stop=$('[data-action="stop-turn"]');
   const send=$('#send-message');
   const retry=$('[data-action="retry-model-reply"]');
-  if(stop)stop.hidden=!running;
-  if(send)send.hidden=!!stop && running && !$('#message')?.value.trim() && !appState.files[view]?.length;
+  if(stop)stop.hidden=!running || !!$('#message')?.value.trim() || !!appState.files[view]?.length;
+  if(send)send.hidden=!!stop && !stop.hidden;
   if(retry)retry.disabled=running;
 }
 function runPreviewReply(view, message) {
@@ -8409,6 +8437,13 @@ document.addEventListener('click', e=>{
       service.focus({preventScroll:true});
       service.scrollIntoView({block:'center'});
     }
+    return;
+  }
+  if (b.hasAttribute('data-cancel-file')) {
+    const row = b.closest('.delivered-row');
+    $('small', row).textContent = 'Cancelled';
+    $('[role="status"]', b.closest('.delivered-turn')).textContent = 'Delivery of test-logs.zip cancelled.';
+    b.remove();
     return;
   }
   if (b.hasAttribute('data-retry-file')) {

@@ -12,7 +12,7 @@ pub use up::Up;
 /// Active runs renew via one host-connection heartbeat (`Heartbeat` / `HeartbeatAck`),
 /// model completions stream via `UsageReport` / `UsageAck`, inbox wakeups arrive
 /// via `InboxReady`, and a saved repository base wakes its waiters via `BaseReady`.
-pub const VERSION: &str = "agentsfleet.runner.v12";
+pub const VERSION: &str = "agentsfleet.runner.v13";
 /// Application version; independent of the negotiated HTTP version.
 pub const VERSION_HEADER: &str = "agentsfleet-runner-protocol";
 /// Which independently flow-controlled request this stream serves.

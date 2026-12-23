@@ -46,11 +46,11 @@ test.each(["CERT_HAS_EXPIRED", "ERR_INVALID_URL"])("event polling surfaces perma
   expect(reads).toBe(1);
 });
 
-test("event polling surfaces a transient transport failure without another read", async () => {
+test.each(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENOTFOUND", "ECONNRESET"])("offline detail read surfaces %s without another read", async code => {
   let reads = 0;
   const config = cliConfigFromValuesLayer({apiUrl: "https://api.test.local", fetchImpl: async () => {
     reads++;
-    if (reads === 1) throw Object.assign(new TypeError("fetch failed"), {code: "ECONNREFUSED"});
+    if (reads === 1) throw Object.assign(new TypeError("fetch failed"), {code});
     return Response.json({turn_id: TURN_ID, status: "processed"});
   }});
   const result = await Effect.runPromiseExit(

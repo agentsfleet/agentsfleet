@@ -38,6 +38,9 @@ export function matchWorkspaceRoute(workspace: string, parts: readonly string[],
   if (parts.length === 2) return method === PROXY_METHOD.get || method === PROXY_METHOD.patch ? ORDINARY : undefined;
   if (parts.length === 3) return method === PROXY_METHOD.get ? LISTS.get(child) : undefined;
   if (parts.length === 4) return fleetMember(child, member, method);
+  if (parts.length === 7 && method === PROXY_METHOD.patch && child === SUFFIX.turns &&
+      parts[4] === "artifacts" && parts[6] === "download" &&
+      uuid.safeParse(member).success && uuid.safeParse(parts[5]).success) return ORDINARY;
   return undefined;
 }
 

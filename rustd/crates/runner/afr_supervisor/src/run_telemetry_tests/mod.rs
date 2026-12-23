@@ -165,6 +165,7 @@ fn scripted_lessee(home: &StorageHome) -> Lessee {
         resolver: Box::new(FakeResolver::default()),
         agent,
         mirrors: Mirrors::new(home.mirrors(), GITHUB_ORIGIN),
+        deliveries: tokio::sync::Notify::new(),
         staging: home.staging(),
         limits: Limits::default(),
         park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,

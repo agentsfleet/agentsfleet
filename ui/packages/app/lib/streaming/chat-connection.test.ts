@@ -28,6 +28,7 @@ it("routes named and default frames, and becomes live only on received traffic",
   expect(callbacks.onFrame.mock.calls).toEqual([["message.delta", "private answer"], ["message", "default event"]]);
   expect(callbacks.onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.LIVE);
   expect(callbacks.onHeartbeat).toHaveBeenCalledOnce();
+  expect(callbacks.onStatus).toHaveBeenCalledOnce();
 });
 
 it("rejects callbacks from replaced or disposed sources and releases every timer", async () => {
@@ -72,6 +73,8 @@ it("ignores malformed traffic for liveness and deduplicates a burst of errors", 
   old.open(); old.emitRaw("malformed");
   expect(callbacks.onStatus).not.toHaveBeenCalled();
   old.fail(); old.fail(); old.fail();
+  connection.start();
+  expect(FakeEventSource.instances).toHaveLength(1);
   expect(callbacks.onInterrupted).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(2000);
   expect(FakeEventSource.instances).toHaveLength(2);
@@ -132,4 +135,12 @@ it.each([false, true])("cancels only its owned reconnect timer (pending=%s)", (p
   expect(holder.reconnectTimer).toBeNull();
   expect(callback).not.toHaveBeenCalled();
   expect(unrelated).toHaveBeenCalledOnce();
+});
+
+it("keeps one replacement when the status observer retries immediately", async () => {
+  const callbacks = setup();
+  callbacks.onStatus.mockImplementationOnce(() => connection.retry());
+  FakeEventSource.instances[0]!.fail();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(FakeEventSource.instances).toHaveLength(2);
 });

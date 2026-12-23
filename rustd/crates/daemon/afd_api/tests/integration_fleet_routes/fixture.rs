@@ -45,7 +45,10 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) async fn create() -> Self {
-        let lane = TestDatabase::shared();
+        Self::in_database(TestDatabase::shared()).await
+    }
+
+    pub(super) async fn in_database(lane: TestDatabase) -> Self {
         let mut f = Self {
             db: lane.open(DbRole::Api, &[]).await,
             cleanup: OwnedRows::new(&lane),

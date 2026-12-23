@@ -67,7 +67,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.task_items` and `fleet.task_inputs` on their
 /// receipt columns and `fleet.task_commits` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 59] = [
+const GRANTS: &[(&str, &str, &[Verb])] = &[
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -166,7 +166,7 @@ async fn test_every_table_grants_exactly_its_role() {
 
     assert_money_is_integral(&mut connection).await;
     assert_every_table_has_a_grant_row(&mut connection).await;
-    for (table, owner, granted) in GRANTS {
+    for &(table, owner, granted) in GRANTS {
         for role in RUNTIME_ROLES {
             for verb in EVERY_VERB {
                 let allowed = probe(&mut connection, role, table, verb).await;

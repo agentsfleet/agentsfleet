@@ -1,6 +1,10 @@
 import type { StreamTextKind } from "@/lib/api/turns";
 
 const RENDER_INTERVAL_MS = 50;
+// Aim to spend a quarter of the interval rendering. At the browser's 50 ms
+// long-task threshold this reaches the previous 200 ms burst cadence.
+const RENDER_SHARE = 0.25;
+const MAX_RENDER_INTERVAL_MS = 200;
 export const MAX_PENDING_CHARS = 64 * 1024;
 
 export type ReplyDelta = {
@@ -14,6 +18,10 @@ export class ReplyStreamDecoder {
   #closed = false;
   #needsFinalReply = false;
   #publishedFirst = false;
+  #answerChars = 0;
+  #publishedAt = 0;
+  #intervalMs = 0;
+  #measured = false;
   #pendingKind: StreamTextKind | null = null;
   #pending: string[] = [];
   #pendingChars = 0;
@@ -23,6 +31,14 @@ export class ReplyStreamDecoder {
 
   get needsFinalReply(): boolean {
     return this.#needsFinalReply;
+  }
+
+  answerRendered(length: number): void {
+    // React can skip intermediate answers or mount the same answer twice.
+    if (length !== this.#answerChars || this.#measured) return;
+    this.#measured = true;
+    const elapsed = performance.now() - this.#publishedAt;
+    this.#intervalMs = Math.min(MAX_RENDER_INTERVAL_MS, elapsed / RENDER_SHARE);
   }
 
   markGap(): void {
@@ -46,11 +62,20 @@ export class ReplyStreamDecoder {
       return;
     }
     if (this.#renderTimer === null) {
-      this.#renderTimer = setTimeout(() => this.#flushPending(), RENDER_INTERVAL_MS);
+      // Measure from the previous publish so sparse chunks keep the normal delay.
+      const delay = kind === "answer"
+        ? Math.max(RENDER_INTERVAL_MS, this.#publishedAt + this.#intervalMs - performance.now())
+        : RENDER_INTERVAL_MS;
+      this.#renderTimer = setTimeout(() => this.#flushPending(), delay);
     }
   }
 
   #emit(chunk: string, kind: StreamTextKind): void {
+    if (kind === "answer") {
+      this.#answerChars += chunk.length;
+      this.#publishedAt = performance.now();
+      this.#measured = false;
+    }
     this.onDelta({
       answer: kind === "answer" ? chunk : "",
       reasoning: kind === "reasoning" ? chunk : "",

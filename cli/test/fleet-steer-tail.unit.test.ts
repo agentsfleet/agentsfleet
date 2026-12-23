@@ -111,6 +111,22 @@ describe("steer — pre-id frames buffer until the POST names the event", () => 
 // ── Post-promote live path: frames after the id bypass the buffer ─────────
 
 describe("steer — frames after the event is named render live", () => {
+  test("a buffered gap cannot be overwritten by an in-flight completion after abort", async () => {
+    const rec = makeRecorder();
+    let pump: ((frame: SteerFrame) => boolean | void) | undefined;
+    const handle = await Effect.runPromise(openTurnTail(WS_ID, FLEET_ID, Redacted.make(TOKEN), async (_, __, cb, options) => {
+      pump = cb;
+      cb({id: null, type: "catching_up", data: {dropped: 1}});
+      await new Promise<void>(resolve => options?.signal?.addEventListener("abort", () => resolve(), {once: true}));
+    }).pipe(Effect.provide(makeLayer(rec))));
+    handle.deliverTurnId(TURN_ID);
+    expect(pump?.(chunkFrame(TURN_ID, "stale"))).toBe(false);
+    expect(pump?.(completeFrame(TURN_ID))).toBe(false);
+    expect((await handle.awaitOutcome()).kind).toBe("sse_disconnected");
+    expect(rec.stdout).toEqual([]);
+    await handle.close();
+  });
+
   test("post-promote frames render immediately and turn_complete stops the stream", async () => {
     const rec = makeRecorder();
     let pump: ((frame: SteerFrame) => boolean | void) | undefined;
@@ -133,7 +149,7 @@ describe("steer — frames after the event is named render live", () => {
     // is unknown, so it is dropped (undefined), not forwarded as false.
     expect(pump?.({ id: null, type: KIND_TURN_COMPLETE, data: { status: TURN_STATUS.PROCESSED } })).toBeUndefined();
     // The stream-stopping false must be forwarded through the live path;
-    // dropping it would hang every steer until the 60s SSE timeout.
+    // dropping it would leave the tail waiting for more frames.
     expect(pump?.(completeFrame(TURN_ID))).toBe(false);
     holdOpen();
     const outcome = await handle.awaitOutcome();

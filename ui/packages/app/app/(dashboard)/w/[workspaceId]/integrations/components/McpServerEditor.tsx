@@ -2,13 +2,13 @@
 
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import type { McpServer, McpSettings } from "@/lib/api/mcp-servers";
-import { addMcpServer, editMcpServer } from "../mcp-actions";
+import { addMcpServer, editMcpServer, mcpSecretNames } from "../mcp-actions";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
 
-type Props = {managed?: boolean; workspace: string; secrets: string[] | null; servers: McpServer[]; server: McpServer | null;
+type Props = {managed?: boolean; workspace: string; servers: McpServer[]; server: McpServer | null;
   saved: (server: McpServer) => void; close: () => void; restoreFocus: (event: Event) => void};
 const selectStyle = "min-h-11 w-full rounded-control border border-border bg-background px-lg py-sm text-label text-foreground max-summary:text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
@@ -28,7 +28,7 @@ function settings(server: McpServer | null): McpSettings {
     secret_name: server?.secret_name ?? null, auth_header: server?.auth_header ?? null, enabled: server?.enabled ?? true};
 }
 
-export function McpServerEditor({workspace, secrets, servers, server, saved, close, restoreFocus, managed = false}: Props) {
+export function McpServerEditor({workspace, servers, server, saved, close, restoreFocus, managed = false}: Props) {
   const router = useRouter();
   const id = useId();
   const advanced = useRef<HTMLDetailsElement>(null);
@@ -40,7 +40,21 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
   const [pending, start] = useTransition();
   const current = servers.find(row => row.id === base?.id);
   const value = slug ?? suggestedSlug(draft.display_name, servers);
-  const usesSecret = draft.auth_kind !== "none";
+  const usesSecret = !managed && draft.auth_kind !== "none";
+  const [secrets, setSecrets] = useState<string[] | null>();
+  const requested = useRef(false);
+  const needsSecrets = usesSecret && secrets === undefined;
+  const missingSecret = usesSecret && (!draft.secret_name || !secrets?.includes(draft.secret_name));
+  useEffect(() => {
+    if (!needsSecrets || requested.current) return;
+    requested.current = true;
+    void mcpSecretNames(workspace).then(setSecrets, () => setSecrets(null));
+  }, [needsSecrets, workspace]);
+
+  function reloadSecrets() {
+    requested.current = false;
+    setSecrets(undefined);
+  }
 
   function fieldError(message: string, field: string) {
     setError(message);
@@ -69,6 +83,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
       secret_name: usesSecret ? draft.secret_name : null, auth_header: draft.auth_kind === "header_secret" ? draft.auth_header?.trim() ?? null : null};
     if (data.auth_kind === "header_secret" && !data.auth_header) {fieldError("Enter the header name.", "header"); return;}
     if (!data.display_name) {fieldError("Enter a display name.", "name"); return;}
+    if (missingSecret) return;
     setError("");
     start(async () => {
       try {
@@ -78,7 +93,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
           setStale(true); setError("This server changed while you were editing. Load the current settings before saving."); router.refresh();
         } else if (result.errorCode === "UZ-MCP-002") fieldError(failure(result), "slug");
         else if (result.errorCode === "UZ-MCP-003") fieldError(failure(result), "url");
-        else if (result.errorCode === "UZ-MCP-004") {fieldError(failure(result), "secret"); router.refresh();}
+        else if (result.errorCode === "UZ-MCP-004") {fieldError(failure(result), "secret"); reloadSecrets();}
         else setError(failure(result));
       } catch {setError("Couldn’t save the server. Try again.");}
     });
@@ -110,8 +125,9 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
         {usesSecret && <div className="grid gap-sm"><Label htmlFor={id + "secret"}>Workspace secret</Label>
           <select id={id + "secret"} className={selectStyle + " font-mono"} required value={draft.secret_name ?? ""}
             onChange={e => setDraft({...draft, secret_name: e.target.value})}>
-            <option value="">Choose a secret</option>{secrets?.map(secret => <option key={secret}>{secret}</option>)}</select>
-          {!secrets?.length && <a className="inline-flex min-h-11 items-center text-label text-primary underline" href={`/w/${workspace}/secrets`}>
+            <option value="">{secrets === undefined ? "Loading secrets…" : "Choose a secret"}</option>{secrets?.map(secret => <option key={secret}>{secret}</option>)}</select>
+          {secrets === null && <Button type="button" variant="ghost" onClick={reloadSecrets}>Retry loading secrets</Button>}
+          {secrets !== undefined && !secrets?.length && <a className="inline-flex min-h-11 items-center text-label text-primary underline" href={`/w/${workspace}/secrets`}>
             {secrets ? "Add a workspace secret" : "Check workspace secrets"}</a>}</div>}</>}
         <details ref={advanced} className="border-y border-border-subtle">
           <summary className="cursor-pointer py-md text-label font-medium leading-6 pointer-coarse:min-h-11">Advanced</summary>
@@ -125,7 +141,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
           {stale && <Button type="button" variant="outline" className="mt-md block" onClick={loadCurrent}>
             {current && current.etag !== base?.etag ? "Load current settings" : "Refresh current settings"}</Button>}</Alert>}
         <DialogFooter><Button type="button" variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
-          <Button type="submit" disabled={pending || stale || (!managed && usesSecret && (!draft.secret_name || !secrets?.includes(draft.secret_name)))}>
+          <Button type="submit" disabled={pending || stale || missingSecret}>
             {base ? "Save changes" : "Add MCP server"}</Button></DialogFooter>
       </form>
     </DialogContent>

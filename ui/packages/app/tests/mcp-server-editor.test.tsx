@@ -1,10 +1,11 @@
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { actions, button, change, click, server, workspace } from "./helpers/mcp-management";
 import { McpServerEditor } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServerEditor";
 
 function editor() {
-  return {server: null, workspace, servers: [server], secrets: ["MY_TOKEN"], close: vi.fn(), saved: vi.fn(), restoreFocus: vi.fn()};
+  return {server: null, workspace, servers: [server], close: vi.fn(), saved: vi.fn(), restoreFocus: vi.fn()};
 }
 async function submit() {await act(async () => {fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);});}
 
@@ -16,6 +17,7 @@ it("suggests a unique normalized slug and submits only the chosen credential fie
   change("Slug", "custom-tools");
   change("Endpoint URL", server.endpoint_url);
   change("Authentication", "header_secret");
+  await screen.findByRole("option", {name: "MY_TOKEN"});
   await submit();
   expect(screen.getByRole("alert").textContent).toContain("Enter the header name");
   change("Header name", " X-API-Key ");
@@ -33,6 +35,7 @@ it("suggests a unique normalized slug and submits only the chosen credential fie
   expect(actions.add.mock.lastCall?.[1]).toMatchObject({auth_header: null, secret_name: null});
   await click(button("Cancel"));
   expect(props.close).toHaveBeenCalledOnce();
+  expect(actions.names).toHaveBeenCalledExactlyOnceWith(workspace);
 });
 
 it("retains invalid input and focuses the field that needs correction", async () => {
@@ -48,12 +51,18 @@ it("retains invalid input and focuses the field that needs correction", async ()
   expect(actions.add).not.toHaveBeenCalled();
   change("Display name", "retained");
   for (const [code, field] of [["UZ-MCP-002", "Slug"], ["UZ-MCP-003", "Endpoint URL"], ["UZ-MCP-004", "Workspace secret"]] as const) {
-    if (code === "UZ-MCP-004") {change("Authentication", "bearer_secret"); change("Workspace secret", "MY_TOKEN");}
+    if (code === "UZ-MCP-004") {
+      change("Authentication", "bearer_secret");
+      await screen.findByRole("option", {name: "MY_TOKEN"});
+      change("Workspace secret", "MY_TOKEN");
+    }
     actions.add.mockResolvedValueOnce({ok: false, errorCode: code});
     await submit();
     expect(screen.getByRole("alert").textContent).toContain(code);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(field, {exact: true})));
   }
+  expect(actions.names).toHaveBeenCalledTimes(2);
+  expect(actions.refresh).not.toHaveBeenCalled();
   actions.add.mockRejectedValueOnce(new Error("private"));
   await submit();
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t save");
@@ -62,19 +71,39 @@ it("retains invalid input and focuses the field that needs correction", async ()
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t complete");
 });
 
-it("distinguishes an unavailable vault from an empty vault and never enables an unusable reference", () => {
-  const props = editor();
-  const view = render(<McpServerEditor {...props} secrets={null} />);
+it("distinguishes an unavailable vault from an empty vault and never enables an unusable reference", async () => {
+  actions.names.mockRejectedValueOnce(new Error("private")).mockResolvedValueOnce([]);
+  render(<McpServerEditor {...editor()} />);
   change("Authentication", "header_secret");
   expect((button("Add MCP server") as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("link", {name: "Check workspace secrets"}).getAttribute("href")).toBe(`/w/${workspace}/secrets`);
-  view.rerender(<McpServerEditor {...props} secrets={[]} />);
+  expect((await screen.findByRole("link", {name: "Check workspace secrets"})).getAttribute("href")).toBe(`/w/${workspace}/secrets`);
+  expect(screen.queryByText("private")).toBeNull();
+  await click(button("Retry loading secrets"));
   expect(screen.getByRole("link", {name: "Add a workspace secret"})).toBeTruthy();
+});
+
+it("reads once per open editor and ignores a late response from a closed editor", async () => {
+  const props = {...editor(), server: {...server, auth_kind: "bearer_secret" as const, secret_name: "MY_TOKEN"}};
+  const slow = Promise.withResolvers<string[]>();
+  actions.names.mockReturnValueOnce(slow.promise);
+  const first = render(<StrictMode><McpServerEditor {...props} /></StrictMode>);
+  expect(actions.names).toHaveBeenCalledOnce();
+  expect((button("Save changes") as HTMLButtonElement).disabled).toBe(true);
+  await submit();
+  expect(actions.edit).not.toHaveBeenCalled();
+  first.unmount();
+  render(<McpServerEditor {...props} />);
+  await screen.findByRole("option", {name: "MY_TOKEN"});
+  await act(async () => {slow.resolve(["STALE"]);});
+  expect(screen.queryByText("STALE")).toBeNull();
+  expect((button("Save changes") as HTMLButtonElement).disabled).toBe(false);
+  expect(actions.names).toHaveBeenCalledTimes(2);
 });
 
 it("keeps the draft through a conflict until current settings are explicitly loaded", async () => {
   const props = {...editor(), server: {...server, auth_kind: "header_secret" as const, auth_header: "X-Old", secret_name: "MY_TOKEN"}};
   const view = render(<McpServerEditor {...props} />);
+  await screen.findByRole("option", {name: "MY_TOKEN"});
   change("Display name", "My draft");
   actions.edit.mockResolvedValueOnce({ok: false, status: 428});
   await submit(); await submit();

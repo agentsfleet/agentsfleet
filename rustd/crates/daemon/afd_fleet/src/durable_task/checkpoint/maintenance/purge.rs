@@ -16,6 +16,7 @@ use crate::{
     error::query,
 };
 use af_core::id::Uuid7;
+use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
 
 /// What the purge pass logs for an attempt it leaves for later.
@@ -27,6 +28,7 @@ struct Purge {
     object_id: Uuid7,
     workspace_id: Uuid7,
     bucket_reference: String,
+    multipart_id: Option<String>,
     updated_at: jiff_sqlx::Timestamp,
 }
 
@@ -75,6 +77,34 @@ async fn delete(
     deferred: &mut u64,
 ) -> BTreeMap<Uuid7, Vec<(Uuid7, jiff_sqlx::Timestamp)>> {
     let mut deleted: BTreeMap<Uuid7, Vec<(Uuid7, jiff_sqlx::Timestamp)>> = BTreeMap::new();
+    // Abort unfinished sessions first. A lost Complete reply may also have
+    // left an object, so include successfully aborted keys in DeleteObjects.
+    let purges = if purges.iter().any(|p| p.multipart_id.is_some()) {
+        let mut pending = stream::iter(purges)
+            .map(async |purge| {
+                let result = match &purge.multipart_id {
+                    Some(id) => {
+                        session
+                            .object(&purge.workspace_id, &purge.object_id)
+                            .abort(id)
+                            .await
+                    }
+                    None => Ok(()),
+                };
+                (purge, result)
+            })
+            .buffer_unordered(af_chunk_store::READ_WINDOW);
+        let mut ready = Vec::new();
+        while let Some((purge, result)) = pending.next().await {
+            match result {
+                Ok(()) => ready.push(purge),
+                Err(error) => defer(deferred, &purge.object_id, &error),
+            }
+        }
+        ready
+    } else {
+        purges
+    };
     if purges.is_empty() {
         return deleted;
     }

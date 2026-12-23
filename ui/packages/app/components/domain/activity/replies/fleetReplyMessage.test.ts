@@ -54,7 +54,7 @@ describe("toReplyMessage", () => {
       },
       // A running call that named no arguments carries none, and no result.
       { type: "tool-call", toolCallId: "e1:reply:tool:1", toolName: "read_file", args: {}, timing: { startedAt: STARTED + DONE_AFTER_MS } },
-      { type: "text", text: "Opened the PR." },
+      { type: "text", text: "  Opened the PR.  " },
     ]);
     // The row's custom bag rides through; the span joins it.
     expect(message.metadata?.custom).toMatchObject({

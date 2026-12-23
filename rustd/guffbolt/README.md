@@ -9,6 +9,8 @@ It calls the model, runs each tool the model asks for, and feeds the results bac
 Your application decides what each tool may read or change.
 Guffbolt decides the order of the steps and when the loop ends.
 
+Guffbolt returns Markdown as text. The dashboard and terminal render the answer.
+
 ## How the loop works
 
 ```text

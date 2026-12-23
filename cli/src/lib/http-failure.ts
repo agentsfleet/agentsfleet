@@ -31,6 +31,8 @@ export const DROP_CODES: ReadonlySet<string> = new Set([
 // Bun's puts them on the error itself (`ConnectionRefused` is Bun's).
 export const PRE_SEND_CODES: ReadonlySet<string> = new Set([
   "ECONNREFUSED",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
   "ENOTFOUND",
   "EAI_AGAIN",
   "UND_ERR_CONNECT_TIMEOUT",

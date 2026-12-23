@@ -80,4 +80,72 @@ describe("ReplyStreamDecoder", () => {
     expect(deltas).toHaveLength(2);
     await decoder.finish();
   });
+
+  it("paces changes by the committed render, ignoring duplicate and obsolete measurements", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(30);
+    decoder.answerRendered(1);
+    vi.advanceTimersByTime(10);
+    decoder.answerRendered(1);
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(79);
+    expect(deltas).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(deltas[1]?.answer).toBe("b");
+
+    // This faster commit restores ordinary batching even for a large answer.
+    vi.advanceTimersByTime(5);
+    decoder.answerRendered(1);
+    decoder.answerRendered(2);
+    decoder.write("x".repeat(12000), "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas).toHaveLength(3);
+    vi.advanceTimersByTime(8);
+    decoder.answerRendered(12002);
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[3]?.answer).toBe("c");
+    await decoder.finish();
+  });
+
+  it("bounds slow renders, keeps sparse chunks responsive and drains immediately on completion", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(80);
+    decoder.answerRendered(1);
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(119);
+    expect(deltas).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(deltas[1]?.answer).toBe("b");
+    vi.advanceTimersByTime(300);
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[2]?.answer).toBe("c");
+    decoder.write("d", "answer");
+    await decoder.finish();
+    expect(deltas[3]?.answer).toBe("d");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps reasoning at the ordinary cadence and discards pending text on a gap", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(60);
+    decoder.answerRendered(1);
+    decoder.write("last", "answer");
+    decoder.write("thinking", "reasoning");
+    expect(deltas[1]?.answer).toBe("last");
+    vi.advanceTimersByTime(50);
+    expect(deltas[2]?.reasoning).toBe("thinking");
+    decoder.write("unconfirmed", "answer");
+    decoder.markGap();
+    vi.runAllTimers();
+    await decoder.finish();
+    expect(deltas).toHaveLength(3);
+  });
 });

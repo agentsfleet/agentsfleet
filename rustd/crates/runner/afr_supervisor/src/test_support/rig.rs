@@ -147,6 +147,7 @@ impl Rig {
                 home.mirrors(),
                 format!("file://{}/", root.path().join(ORIGINS).display()),
             ),
+            deliveries: tokio::sync::Notify::new(),
             staging: home.staging(),
             limits: Limits::default(),
             park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,

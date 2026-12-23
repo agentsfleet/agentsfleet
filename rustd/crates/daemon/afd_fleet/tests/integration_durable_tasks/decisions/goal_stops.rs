@@ -76,6 +76,7 @@ async fn settled(
     let case = fixture.case;
     let durable_task_id = id(&semantic.durable_task.durable_task_id);
     let request = ReportRequest {
+        artifacts: Vec::new(),
         response_text: std::borrow::Cow::Borrowed(RUNNER_REPLY),
         ..report_settlement::request(case, Some(semantic))
     };

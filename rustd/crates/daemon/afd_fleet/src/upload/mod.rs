@@ -6,6 +6,7 @@
 //! secret is stored in `vault.secrets`.
 
 mod artifact;
+pub use artifact::ArtifactReader;
 mod sniff;
 mod store;
 

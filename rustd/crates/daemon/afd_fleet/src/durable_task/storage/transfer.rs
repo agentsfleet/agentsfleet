@@ -15,6 +15,8 @@ use object_store::{
 use serde::Serialize;
 use std::{collections::BTreeMap, time::Duration};
 
+const SHA256_HEADER: &str = "x-amz-checksum-sha256";
+
 /// Transfer material is supervisor-only, never model-visible activity.
 #[derive(Serialize)]
 pub(crate) struct Authorization {
@@ -109,7 +111,7 @@ impl R2CheckpointStore {
 }
 
 impl StorageSession<'_> {
-    async fn verify_bucket(&self) -> Result<()> {
+    pub(super) async fn verify_bucket(&self) -> Result<()> {
         bounded::operation("verify_bucket", async {
             self.store
                 .verified
@@ -171,17 +173,64 @@ impl StorageSession<'_> {
         let url =
             super::signing::upload(self, &path, &headers, crate::durable_task::checkpoint::LINK)
                 .await?;
-        let mut put = self.store.client.put(url).body(sent.as_slice());
-        for (name, value) in &headers {
-            put = put.header(name, value);
-        }
-        if put.send().await?.status().is_success() {
+        let response = self
+            .put_signed(&Authorization { url, headers }, Bytes::from_static(sent))
+            .await?;
+        if response.status().is_success() {
             self.backend.delete(&path).await?;
             let error_code = af_core::error_code::DURABLE_TASK_STORAGE_UNAVAILABLE;
             tracing::error!(event = "checkpoint_bucket_ignores_checksum", %error_code);
             return Err(DurableTaskRefusal::StorageUnavailable.into());
         }
         Ok(())
+    }
+
+    async fn put_signed(&self, auth: &Authorization, bytes: Bytes) -> Result<reqwest::Response> {
+        let mut put = self
+            .store
+            .client
+            .put(&auth.url)
+            .header(http::header::CONTENT_TYPE, "application/octet-stream")
+            .header(http::header::CONTENT_DISPOSITION, "attachment")
+            .body(bytes);
+        for (name, value) in &auth.headers {
+            put = put.header(name, value);
+        }
+        Ok(put.send().await.map_err(reqwest::Error::without_url)?)
+    }
+
+    /// Only a new object with a matching storage checksum can skip readback.
+    pub(crate) async fn put_artifact(
+        &self,
+        workspace: &Uuid7,
+        object: &Uuid7,
+        digest: &str,
+        bytes: Bytes,
+    ) -> Result<bool> {
+        let length =
+            u64::try_from(bytes.len()).map_err(|_overflow| DurableTaskRefusal::LimitExhausted)?;
+        let auth = self
+            .upload(
+                workspace,
+                object,
+                digest,
+                length,
+                crate::durable_task::checkpoint::LINK,
+            )
+            .await?;
+        let response = self.put_signed(&auth, bytes).await?;
+        match response.status() {
+            http::StatusCode::PRECONDITION_FAILED => return Ok(false),
+            http::StatusCode::OK => {}
+            _ => return Err(DurableTaskRefusal::StorageUnavailable.into()),
+        }
+        let Some(actual) = response.headers().get(SHA256_HEADER) else {
+            return Ok(false);
+        };
+        if auth.headers.get(SHA256_HEADER).map(String::as_bytes) != Some(actual.as_bytes()) {
+            return Err(DurableTaskRefusal::StorageUnavailable.into());
+        }
+        Ok(true)
     }
 
     pub(crate) async fn upload(
@@ -342,10 +391,7 @@ fn upload_headers(digest: &str, length: u64) -> Result<BTreeMap<String, String>>
     Ok(BTreeMap::from([
         ("if-none-match".to_owned(), "*".to_owned()),
         ("content-length".to_owned(), length.to_string()),
-        (
-            "x-amz-checksum-sha256".to_owned(),
-            BASE64_STANDARD.encode(digest),
-        ),
+        (SHA256_HEADER.to_owned(), BASE64_STANDARD.encode(digest)),
     ]))
 }
 
@@ -355,7 +401,7 @@ fn probe_path() -> Result<Path> {
     Ok(Path::from(format!("capability-probes/{}", id.as_str())))
 }
 
-fn object_path(workspace: &Uuid7, object: &Uuid7) -> Path {
+pub(super) fn object_path(workspace: &Uuid7, object: &Uuid7) -> Path {
     Path::from(format!(
         "workspaces/{}/objects/{}",
         workspace.as_str(),

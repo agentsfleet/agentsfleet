@@ -71,7 +71,7 @@ it("preserves visible text on transport loss until a saved response replaces it"
   const interrupted = evt({id: TURN, reply: "Checked the workspace.", status: "fleet_error", failureLabel: "transport_loss"});
   const shown = applyFinalReplyText([interrupted], TURN, "");
   expect(only(shown).reply).toBe("Checked the workspace.");
-  expect(only(applyFinalReplyText(shown, TURN, "Saved partial reply")).reply).toBe("Saved partial reply");
+  expect(only(applyFinalReplyText(shown, TURN, "    Saved partial reply")).reply).toBe("    Saved partial reply");
 });
 
 describe("applyReplyDelta — reasoning span", () => {

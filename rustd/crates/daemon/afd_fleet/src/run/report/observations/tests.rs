@@ -66,6 +66,7 @@ fn created() -> SystemTime {
 /// A processed report; the totals under test come from the lines, not here.
 fn request() -> ReportRequest<'static> {
     ReportRequest {
+        artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,
         run_id: Cow::Borrowed("01924f4e-0000-7000-8000-00000000fee7"),

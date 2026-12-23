@@ -13,6 +13,7 @@ use std::{borrow::Cow, sync::Arc};
 
 pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportRequest<'_> {
     ReportRequest {
+        artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: task,
         run_id: Cow::Borrowed(case.held.run_key.as_str()),

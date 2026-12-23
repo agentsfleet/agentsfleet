@@ -167,3 +167,16 @@ describe("workspace route whitelist", () => {
     expect(matchWorkspaceRoute(WORKSPACE, path, method)).toBeUndefined();
   });
 });
+
+it("checks the origin and all identities before proxying a file action", async () => {
+  const {PATCH} = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
+  const patch = (id: string, origin = APP_ORIGIN) => PATCH(new Request(APP_ORIGIN + BASE, {
+    method:"PATCH",headers:{origin,"Content-Type":"application/json"},body:JSON.stringify("retry"),
+  }), {params:Promise.resolve({workspaceId:WORKSPACE,fleetId:FLEET_ID,turnId:TURN_ID,artifactId:id})});
+  expect((await patch(GRANT_ID,"https://foreign.example")).status).toBe(403);
+  expect((await patch("..")).status).toBe(404);
+  expect(credential).not.toHaveBeenCalled();
+  upstream.mockResolvedValueOnce(new Response(null,{status:204}));
+  expect((await patch(GRANT_ID)).status).toBe(204);
+  expect(upstream).toHaveBeenCalledTimes(1);
+});

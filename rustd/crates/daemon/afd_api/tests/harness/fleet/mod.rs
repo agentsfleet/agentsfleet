@@ -49,7 +49,8 @@ impl Fleet {
         database: Db,
         storage: Arc<afd_fleet::durable_task::storage::R2CheckpointStore>,
     ) -> Self {
-        self.uploads = afd_fleet::upload::Uploads::new(database, Some(storage), Entropy::new());
+        self.uploads = afd_fleet::upload::Uploads::new(database, Some(storage), Entropy::new())
+            .with_bus(self.runner_commands.clone());
         self
     }
 

@@ -313,7 +313,9 @@ export function triggerBodyFor(row: Pick<TurnDetail, "actor" | "request_json" | 
  * happened rather than rendering blank.
  */
 export function replyBodyFor(row: Pick<TurnDetail, "response_text">): string {
-  return (row.response_text ?? "").trim();
+  // An initial tab or four spaces can start an indented Markdown block.
+  const text = row.response_text ?? "";
+  return text.trim() ? text : "";
 }
 
 // The payload vocabulary is part of this module's public surface — split for

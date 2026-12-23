@@ -1,26 +1,27 @@
-import { ActivityPrinter, activityText } from "./task-activity.ts";
+import { replyPrinter, replyText, textPrinter } from "./reply-text.ts";
+import { ActivityPrinter } from "./task-activity.ts";
 import { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
-import { createTurnFrameHandler, readContinuedByTurnId } from "./turn-stream-handler.ts";
+import { createTurnFrameHandler, readContinuedByTurnId, type TurnPresentation } from "./turn-stream-handler.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { Effect, Redacted } from "effect";
-import { CLI_ERROR_TAG, type CliError } from "../../errors/index.ts";
-import { TURN_STATUS } from "../../constants/turn-status.ts";
+import { Effect, Redacted, Schema } from "effect";
+import { CLI_ERROR_TAG, ServerError, type CliError } from "../../errors/index.ts";
+import { SUGGESTION_INSPECT_TURNS } from "./steer-prompt.ts";
+import { TURN_STATUS, isTerminalTurnStatus } from "../../constants/turn-status.ts";
 import { authHeaders } from "../../lib/http.ts";
 import {
   streamGet as defaultStreamGet,
   type SseFrame,
   type StreamGetCallback,
 } from "../../lib/sse.ts";
-import { ui } from "../../output/index.ts";
 import { CliConfig } from "../../services/config.ts";
 import { HttpClient } from "../../services/http-client.ts";
-import { Output, OUTPUT_FORMAT } from "../../services/output.ts";
+import { Output } from "../../services/output.ts";
 import {
   wsFleetTurnPath,
   wsFleetTurnsStreamPath,
 } from "../../lib/api-paths.ts";
-import { isString, isRecord } from "../../lib/guards.ts";
+import { isRecord } from "../../lib/guards.ts";
 
 const FALLBACK_POLL_MS = 1_500;
 const TURN_NOT_FOUND_CODE = "UZ-AGT-015";
@@ -55,20 +56,6 @@ export type PolledSteerOutcome =
 
 type StreamGetFn = typeof defaultStreamGet;
 
-const isTerminal = (status: string): boolean =>
-  status === TURN_STATUS.PROCESSED ||
-  status === TURN_STATUS.FLEET_ERROR ||
-  status === TURN_STATUS.GATE_BLOCKED ||
-  status === TURN_STATUS.WAITING ||
-  status === TURN_STATUS.SLEEPING ||
-  status === TURN_STATUS.CANCELLED;
-
-interface SteerPresentation {
-  readonly activity: ActivityPrinter;
-  readonly tools: ToolActivityPrinter;
-  readonly lifecycle: LifecycleActivityPrinter;
-}
-
 // How the pre-send wait ended. A timed-out tail is untrusted for the turn:
 // it may have missed the opening frames, so rendering from it could present
 // a truncated reply as complete — the caller closes it and polls instead.
@@ -81,7 +68,8 @@ export type TailReadiness =
   | typeof TAIL_TIMED_OUT;
 
 export interface TurnTailHandle {
-  readonly presentation: SteerPresentation;
+  readonly presentation: TurnPresentation;
+  readonly restoreReply: (raw: unknown) => void;
   readonly awaitReady: () => Promise<TailReadiness>;
   readonly awaitOutcome: () => Promise<SteerOutcome>;
   readonly deliverTurnId: (id: string) => void;
@@ -99,10 +87,11 @@ interface PreIdBuffer {
 // Nothing is dropped: the buffer lives for one POST round-trip, the time
 // until the 202 names the turn, so a frame count or byte cap would only cut
 // the opening of a reply.
-const makePreIdBuffer = (): PreIdBuffer => {
+const makePreIdBuffer = (signal: AbortSignal): PreIdBuffer => {
   const entries: SseFrame[] = [];
   let live: StreamGetCallback | null = null;
   const cb: StreamGetCallback = (event) => {
+    if (signal.aborted) return false;
     if (live) return live(event);
     entries.push(event);
     return undefined;
@@ -154,8 +143,8 @@ export const openTurnTail = (
     const output = yield* Output;
     const url = `${config.apiUrl.replace(/\/$/, "")}${wsFleetTurnsStreamPath(wsId, fleetId)}`;
     const headers = authHeaders({ token: Redacted.value(token) });
-    const reply = replyPrinter(output);
     const printText = textPrinter(output);
+    const reply = replyPrinter(output, printText);
     const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
     const presentation = {
       activity: new ActivityPrinter(printLine),
@@ -165,9 +154,10 @@ export const openTurnTail = (
     let outcome: SteerOutcome = { kind: STATUS_SSE_DISCONNECTED };
     const ctrl = new AbortController();
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
-    const buffer = makePreIdBuffer();
+    const buffer = makePreIdBuffer(streamSignal);
     const { promise: opened, resolve: markOpened } = Promise.withResolvers<void>();
-    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened })
+    // Three missed 15s server heartbeats hand a silent tail back to durable polling.
+    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: 45_000 })
       .then((): SteerOutcome | null => null)
       .catch(
         (err): SteerOutcome => ({
@@ -183,6 +173,7 @@ export const openTurnTail = (
     };
     return Object.freeze({
       presentation,
+      restoreReply: reply.complete,
       awaitReady: boundedReady(opened, finished),
       // A buffered turn_complete wins over a late stream error — the answer
       // is already known, so no redundant poll.
@@ -201,70 +192,18 @@ export const openTurnTail = (
     });
   });
 
-// A saved turn's outcome once it has settled, after printing what it did; a
-// turn still running answers undefined.
-const settledOutcome = (
-  res: unknown,
-  turnId: string,
-  presentation: SteerPresentation,
-  printLine: (line: string) => void,
-): PolledSteerOutcome | undefined => {
-  if (!isRecord(res) || res.turn_id !== turnId) return undefined;
-  presentation.activity.history(res["durable_task_activity"]);
-  if (!isString(res.status) || !isTerminal(res.status)) return undefined;
-  presentation.tools.history(res["tool_calls"]);
-  if (isString(res["response_text"]) && res["response_text"]) printLine(`Final reply:\n${activityText(res["response_text"])}`);
-  return { kind: STATUS_COMPLETE, status: res.status, turnId, savedTurn: res };
-};
-
-const textPrinter = (output: Output) => (line: string): void => {
-  if (output.format === OUTPUT_FORMAT.text) Effect.runSync(output.info(line));
-};
-
-/** Answer chunks split words arbitrarily. Keep them together until activity or settlement. */
-function replyPrinter(output: Output) {
-  const printLine = textPrinter(output);
-  const write = output.format === OUTPUT_FORMAT.text ? output.write : undefined;
-  let streamed = "";
-  let open = false;
-  let interleaved = false;
-  const flush = () => {
-    if (open && !streamed.endsWith("\n") && write) Effect.runSync(write("\n"));
-    open = false;
-  };
-  return {
-    chunk(raw: string) {
-      const text = activityText(raw);
-      if (!text) return;
-      if (!write) { printLine(`${ui.dim("[claw]")} ${text}`); return; }
-      if (!open) printLine(streamed ? "Reply continued" : "Final reply:");
-      Effect.runSync(write(text));
-      streamed += text;
-      open = true;
-    },
-    complete(raw: unknown) {
-      flush();
-      if (!isString(raw) || !raw) return;
-      const final = activityText(raw);
-      if (interleaved || final.trim() !== streamed.trim()) printLine(`Final reply:\n${final}`);
-    },
-    breakForActivity() {
-      interleaved ||= open;
-      flush();
-    },
-    reset() {
-      flush();
-      streamed = "";
-      interleaved = false;
-    },
-    flush,
-  };
-}
+// Validate the fields we consume, keeping the original row for later tool reads.
+const isSavedTurn = Schema.is(Schema.Struct({
+  turn_id: Schema.String,
+  status: Schema.Literals(Object.values(TURN_STATUS)),
+  response_text: Schema.optional(Schema.NullOr(Schema.String)),
+}));
+const PENDING_READ = Symbol("turn pending");
 
 const notYetSaved = (error: CliError): boolean =>
   error._tag === CLI_ERROR_TAG.server && error.status === 404 && error.code === TURN_NOT_FOUND_CODE;
 
-const defaultPresentation = (output: Output, printLine: (line: string) => void): SteerPresentation => ({
+const defaultPresentation = (output: Output, printLine: (line: string) => void): TurnPresentation => ({
   activity: new ActivityPrinter(printLine),
   tools: new ToolActivityPrinter(printLine, output.screen?.style),
   lifecycle: new LifecycleActivityPrinter(printLine),
@@ -276,7 +215,7 @@ export const pollTurnTerminal = (
   turnId: string,
   token: Redacted.Redacted<string>,
   signal?: AbortSignal,
-  presentation?: SteerPresentation,
+  presentation?: TurnPresentation,
 ): Effect.Effect<PolledSteerOutcome, CliError, HttpClient | Output> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
@@ -287,25 +226,37 @@ export const pollTurnTerminal = (
     let activeTurnId = turnId;
     const seen = new Set<string>([turnId]);
     let observed = false;
+    let malformed = false;
     while (!signal?.aborted) { // oxlint-disable-line no-unmodified-loop-condition -- external AbortSignal terminates it
       const path = wsFleetTurnPath(wsId, fleetId, activeTurnId);
       const res = yield* http.request<unknown>({ path, token, signal }).pipe(
         Effect.catch((error) => signal?.aborted || (!observed && notYetSaved(error))
-          ? Effect.succeed(null) : Effect.fail(error)),
+          ? Effect.succeed(PENDING_READ) : Effect.fail(error)),
       );
-      const continuedBy = isRecord(res) && res.turn_id === activeTurnId && res.status === TURN_STATUS.WAITING
-        ? readContinuedByTurnId(res) : undefined;
-      if (isRecord(res) && continuedBy && !seen.has(continuedBy)) {
+      if (isRecord(res) && isSavedTurn(res) && res.turn_id === activeTurnId) {
+        observed = true;
+        malformed = false;
         shown.activity.history(res["durable_task_activity"]);
-        shown.tools.history(res["tool_calls"]);
-        seen.add(continuedBy);
-        activeTurnId = continuedBy;
-        observed = false;
-        continue;
+        if (isTerminalTurnStatus(res.status)) {
+          shown.tools.history(res["tool_calls"]);
+          const next = res.status === TURN_STATUS.WAITING ? readContinuedByTurnId(res) : undefined;
+          if (next && !seen.has(next)) {
+            seen.add(next);
+            activeTurnId = next;
+            observed = false;
+            continue;
+          }
+          if (res.response_text) printLine("Final reply:\n" + replyText(res.response_text, output.screen));
+          return { kind: STATUS_COMPLETE, status: res.status, turnId: activeTurnId, savedTurn: res } as const;
+        }
+      } else if (res !== PENDING_READ) {
+        // Tolerate one incomplete read, but don't poll a malformed 200 forever.
+        if (malformed) return yield* Effect.fail(new ServerError({
+          code: "BAD_RESPONSE", status: 502, requestId: null,
+          detail: "Could not read the saved turn", suggestion: SUGGESTION_INSPECT_TURNS,
+        }));
+        malformed = true;
       }
-      const settled = settledOutcome(res, activeTurnId, shown, printLine);
-      if (settled) return settled;
-      if (isRecord(res) && res.turn_id === activeTurnId) observed = true;
       if (signal?.aborted) break;
       yield* Effect.tryPromise((owner) =>
         delay(FALLBACK_POLL_MS, undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),

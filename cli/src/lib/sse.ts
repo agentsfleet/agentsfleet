@@ -23,6 +23,7 @@ export interface SseFrame {
 
 export interface StreamGetOptions {
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   fetchImpl?: FetchImpl;
   signal?: AbortSignal;
   // Fires once when the response headers are accepted and the body stream
@@ -49,17 +50,22 @@ export async function streamGet(
 
   const ctrl = new AbortController();
   const externalSignal = options.signal;
-  if (externalSignal) {
-    if (externalSignal.aborted) ctrl.abort();
-    else externalSignal.addEventListener("abort", () => ctrl.abort(), { once: true });
-  }
+  const signal = externalSignal ? AbortSignal.any([externalSignal, ctrl.signal]) : ctrl.signal;
   const timer = timeoutMs !== undefined && timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const resetIdle = () => {
+    const ms = options.idleTimeoutMs;
+    if (ms && ms > 0) {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => ctrl.abort(), ms);
+    }
+  };
 
   try {
     const res = await fetchImpl(url, {
       method: "GET",
       headers: { ...headers, Accept: "text/event-stream" },
-      signal: ctrl.signal,
+      signal,
     });
     if (!res.ok) {
       const text = await res.text();
@@ -75,34 +81,37 @@ export async function streamGet(
       throw new ApiError("response body is not streamable", { code: "NO_STREAM_BODY" });
     }
     options.onOpen?.();
-    const reader = res.body.getReader();
+    resetIdle();
     const decoder = new TextDecoder();
     let buf = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let boundary = buf.indexOf(LITERAL);
-      while (boundary !== -1) {
-        const frame = buf.slice(0, boundary);
-        buf = buf.slice(boundary + 2);
-        const event = parseSseFrame(frame);
-        if (event) {
-          const cont = onEvent(event);
-          if (cont === false) return;
-        }
-        boundary = buf.indexOf(LITERAL);
+    let afterCR = false;
+    // Async iteration cancels the body on an early return and releases its lock.
+    for await (const value of res.body) {
+      resetIdle();
+      let text = decoder.decode(value, { stream: true });
+      if (!text) continue;
+      if (afterCR && text.startsWith("\n")) text = text.slice(1);
+      afterCR = text.endsWith("\r");
+      // Only the last newline can straddle the frame boundary with this chunk.
+      const from = Math.max(0, buf.length - 1);
+      buf += text.replace(/\r\n?/g, "\n");
+      let start = 0;
+      for (let end = buf.indexOf("\n\n", from); end !== -1; end = buf.indexOf("\n\n", start)) {
+        const event = parseSseFrame(buf.slice(start, end));
+        if (event && onEvent(event) === false) return;
+        start = end + 2;
       }
+      buf = buf.slice(start);
     }
   } catch (err) {
     if (isRecord(err) && (err as { name?: unknown }).name === "AbortError") {
       if (externalSignal?.aborted) return; // user-cancelled, not a timeout
-      if (timer === null) throw err;
-      throw new ApiError(`stream timed out after ${timeoutMs}ms`, { status: 408, code: "TIMEOUT" });
+      if (!ctrl.signal.aborted) throw err;
+      throw new ApiError(`stream timed out after ${timeoutMs ?? options.idleTimeoutMs}ms`, { status: 408, code: "TIMEOUT" });
     }
     throw err;
   } finally {
+    clearTimeout(idleTimer);
     if (timer) clearTimeout(timer);
   }
 }
@@ -110,24 +119,18 @@ export async function streamGet(
 export function parseSseFrame(frame: string): SseFrame | null {
   let id: string | null = null;
   let type: string = MESSAGE_KEY;
-  let data = "";
-  for (const raw of frame.split("\n")) {
-    const line = raw.replace(/\r$/, "");
-    if (!line) continue;
-    if (line.startsWith(":")) continue; // comment
-    if (line.startsWith("id: ")) id = line.slice(4);
-    else if (line.startsWith("id:")) id = line.slice(3).trimStart();
-    else if (line.startsWith("event: ")) type = line.slice(7);
-    else if (line.startsWith("event:")) type = line.slice(6).trimStart();
-    else if (line.startsWith("data: ")) data = data.length > 0 ? `${data}\n${line.slice(6)}` : line.slice(6);
-    else if (line.startsWith("data:")) {
-      const v = line.slice(5).trimStart();
-      data = data.length > 0 ? `${data}\n${v}` : v;
-    }
+  const lines: string[] = [];
+  for (const line of frame.split(/\r\n?|\n/)) {
+    const colon = line.indexOf(":");
+    const field = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+    if (field === "id") id = value;
+    else if (field === "event") type = value || MESSAGE_KEY;
+    else if (field === "data") lines.push(value);
   }
-  if (!data) return null;
+  if (!lines.length) return null;
+  const data = lines.join("\n");
   let parsed: unknown = data;
   try { parsed = JSON.parse(data); } catch { /* keep raw */ }
   return { id, type, data: parsed };
 }
-const LITERAL = "\n\n" as const;

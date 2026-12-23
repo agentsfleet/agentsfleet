@@ -71,13 +71,13 @@ function useFleetSnapshot(workspaceId: string, fleetId: string, initial: TurnRow
 
 /**
  * React boundary over the module-level fleet-stream registry. Multiple
- * mounts of this hook for the same `fleetId` share one EventSource — and
+ * mounts of this hook for the same `fleetId` share one connection — and
  * the connection survives a /dashboard ↔ /fleets/[id] round-trip up to
  * the registry's idle release window.
  *
  * `initial` seeds the first subscriber's turn list from server-rendered
- * data; the browser holds no token. Live updates arrive over the
- * cookie-authenticated Server-Sent Events route handler. Later snapshots
+ * data. The stream uses authenticated fetch on eligible origins and the
+ * same-origin EventSource route as a fallback. Later snapshots
  * merge authoritative terminal rows without replacing newer live frames.
  */
 export function useFleetTurnStream(

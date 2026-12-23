@@ -1,0 +1,78 @@
+import { readFile } from "node:fs/promises";
+import { expect, type Locator } from "@playwright/test";
+import { test } from "./fixtures/chat-probe";
+import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
+import { SCHEDULE_TURN } from "../helpers/schedule-activity";
+
+function structure(reply: Locator) {
+  return reply.evaluate(root => Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,pre,th,td,sup,del")).map(node =>
+    [node.tagName, node.textContent, getComputedStyle(node).textAlign]));
+}
+
+test("streamed Markdown settles and reopens with the same structure and no automatic image requests", async ({page, chatProbe}, info) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", err => pageErrors.push(err.message));
+  const answer = await readFile(new URL("../../../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
+  const turn = "0199a801-1000-7000-8000-0000000000d7";
+  const start = {actor: "steer:fixture-owner", event_type: "chat", message: "Review the release.", created_at: "2026-12-08T11:44:00.000Z"};
+  const row = {...SCHEDULE_TURN, ...start, turn_id: turn, fleet_id: FLEET_ID, workspace_id: WORKSPACE, updated_at: start.created_at,
+    request_json: JSON.stringify({message: start.message}), response_text: answer, tool_calls: null, status: "processed"};
+  let complete = false;
+  let images = 0;
+  await page.route("https://example.invalid/**", route => { images++; return route.abort(); });
+  await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: complete ? [row] : [], next_cursor: null, total: null}}));
+  await page.route("**/fleets/*/turns/" + turn, route => route.fulfill({json: complete ? row : {...row, status: "received", response_text: null}}));
+  await page.goto(chatProbe + "?restoreChat=1");
+  const transport = chatProbe + "/fixture/conversation/frames";
+  await expect.poll(async () => (await (await page.request.get(transport)).json()).readers).toBeGreaterThan(0);
+  const send = async (kind: string, data: object) => {
+    const response = await page.request.post(transport, {data: {kind, turn_id: turn, fencing_token: "1", ...data}});
+    expect(response.ok()).toBe(true);
+  };
+  await send("turn_received", start);
+  const reply = page.getByRole("log", {name: "Chat"}).locator('[data-role="assistant"] .fleet-markdown').last();
+  const cuts = [0, 1, 7, answer.indexOf("Ready") + 3, answer.indexOf("| Left") + 2, answer.indexOf("const greet") + 5,
+    answer.indexOf("[reference]") + 3, answer.length];
+  for (const [i, end] of cuts.slice(1).entries()) {
+    await send("chunk", {text_kind: "answer", text: answer.slice(cuts[i], end), stream_start: i === 0, stream_contiguous: true, stream_seq: i});
+    if (i === 2) await expect(reply.locator("h1")).toHaveText("Release notes");
+  }
+  await expect(reply.locator("table")).toHaveCount(2);
+  await expect(reply.locator("pre").last()).toContainText("viewport");
+  const heading = await reply.locator("h1").first().elementHandle();
+  const live = await structure(reply);
+  const composer = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
+  await composer.fill("Follow up while the reply is running");
+  await expect(composer).toBeFocused();
+  expect(await structure(reply)).toEqual(live);
+  complete = true;
+  await send("turn_complete", {...row, final_reply: answer, pending_approvals: 0, fleet_status: "active"});
+  await expect(page.getByRole("button", {name: "Show less", exact: true})).toBeVisible();
+  expect(await structure(reply)).toEqual(live);
+  expect(await heading.evaluate(node => node.isConnected)).toBe(true);
+  await expect(composer).toHaveValue("Follow up while the reply is running");
+  await page.reload();
+  await page.getByRole("button", {name: "Show more", exact: true}).click();
+  await expect(reply.locator("table")).toHaveCount(2);
+  expect(await structure(reply)).toEqual(live);
+  await expect(reply.locator("th").nth(1)).toHaveCSS("text-align", "center");
+  await expect(reply.locator("th").nth(2)).toHaveCSS("text-align", "right");
+  expect(await reply.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const code = reply.locator("pre").last();
+  await code.press("ArrowRight");
+  await expect.poll(() => code.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await reply.locator("sup a").first().press("Enter");
+  await expect(reply.locator(".footnotes li")).toBeInViewport();
+  expect(images).toBe(0);
+  await expect(reply.locator("input[type=checkbox]")).toHaveCount(4);
+  await expect(reply.locator("li li input").first()).toBeDisabled();
+  await expect(reply.locator("a[href^='mailto:']")).toHaveText("test@example.org");
+  await expect(reply.locator("script,iframe,details,a[href^='javascript:'],a[href^='data:']")).toHaveCount(0);
+  await expect(reply.locator("pre").filter({hasText: "graph LR"})).toHaveCount(1);
+  const wide = reply.getByRole("region", {name: "Table", exact: true}).last();
+  await wide.press("ArrowRight");
+  await expect.poll(() => wide.evaluate(el => el.scrollWidth <= el.clientWidth || el.scrollLeft > 0)).toBe(true);
+  expect(pageErrors).toEqual([]);
+  await reply.locator("h1").first().scrollIntoViewIfNeeded();
+  await info.attach("markdown", {body: await page.screenshot({scale:"css", animations:"disabled"}), contentType:"image/png"});
+});

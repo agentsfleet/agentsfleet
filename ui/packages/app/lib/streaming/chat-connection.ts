@@ -44,7 +44,7 @@ export class ChatConnection {
   #isDisposed(): boolean { return this.#closed; }
 
   start(): void {
-    if (this.#closed || this.#source !== null) return;
+    if (this.#closed || this.#source !== null || this.#retryTimer !== null) return;
     if (typeof document !== "undefined" && typeof window !== "undefined") {
       this.#detach ??= attachRecoveryListeners({
         hasConnection: () => this.#source !== null && !this.#window.isStale(),
@@ -138,7 +138,7 @@ export class ChatConnection {
       try {
         while (current()) {
           const { done, value } = await reader.read();
-          if (done) { parser.flush(); break; }
+          if (done) break;
           parser.feed(value);
         }
       } catch {
@@ -198,7 +198,7 @@ export class ChatConnection {
   #received(fail: () => void): void {
     this.#window.received(fail);
     if (this.#window.isStable()) this.#attempts = 0;
-    this.#report(CHAT_CONNECTION_STATUS.LIVE);
+    if (this.#status !== CHAT_CONNECTION_STATUS.LIVE) this.#report(CHAT_CONNECTION_STATUS.LIVE);
   }
 
   #failed(retryAfterMs?: number): void {
@@ -208,13 +208,13 @@ export class ChatConnection {
     this.#interrupted = true;
     if (this.#window.isStable()) this.#attempts = 0;
     this.#attempts += 1;
-    this.#window.reportLoss(() => this.#report(this.#attempts > FAST_RECONNECT_ATTEMPTS
-      ? CHAT_CONNECTION_STATUS.OFFLINE : CHAT_CONNECTION_STATUS.RECONNECTING));
-    if (this.#isDisposed()) return;
     const defaultDelay = this.#attempts > FAST_RECONNECT_ATTEMPTS ? OFFLINE_RETRY_MS : fastBackoffMs(this.#attempts);
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null; this.#open();
     }, retryAfterMs ?? defaultDelay);
+    // An observer can synchronously retry or close, cancelling this timer.
+    this.#window.reportLoss(() => this.#report(this.#attempts > FAST_RECONNECT_ATTEMPTS
+      ? CHAT_CONNECTION_STATUS.OFFLINE : CHAT_CONNECTION_STATUS.RECONNECTING));
   }
 
   #report(status: ChatConnectionStatus): void {
