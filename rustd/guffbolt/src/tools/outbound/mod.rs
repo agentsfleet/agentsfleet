@@ -127,12 +127,25 @@ impl From<Refused> for ToolOutput {
 }
 
 /// A server a client may connect to, and what its requests carry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Admitted {
     /// The URL to connect to, as the hook rewrote it.
     pub url: String,
     /// The headers every request to it carries, such as its credential.
     pub headers: Vec<(String, String)>,
+    /// Every value among them, and in the URL, that the model must not read:
+    /// each is masked wherever the server quotes it back. A header's value
+    /// that starts with a scheme, such as `Bearer`, is given whole; its token
+    /// alone is masked too. A header left out of here is no secret, and is
+    /// read as the server wrote it.
+    pub secrets: Vec<String>,
+}
+
+/// Shows no value: a URL, a header and a secret may each hold a credential.
+impl fmt::Debug for Admitted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Admitted").finish_non_exhaustive()
+    }
 }
 
 /// The one place the generic tools build an HTTP client.

@@ -134,7 +134,6 @@ pub(crate) async fn connect_servers<'b>(
                 let (slug, error_code) = (server.slug.as_ref(), upstream.code().as_str());
                 let (error_class, http_status) =
                     (upstream.mcp_error_class(), upstream.mcp_http_status());
-                let (first_tool, second_tool) = upstream.mcp_shared_tools().unzip();
                 tracing::warn!(
                     event = EVENT_MCP_CONNECT_FAILED,
                     run_id = run.run_id,
@@ -142,8 +141,6 @@ pub(crate) async fn connect_servers<'b>(
                     error_code,
                     error_class,
                     http_status,
-                    first_tool,
-                    second_tool,
                 );
             }
         }

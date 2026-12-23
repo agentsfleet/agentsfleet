@@ -48,17 +48,34 @@ pub(super) fn canonical_host(raw: &str) -> String {
     raw.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
+/// A header a host's requests carry.
+#[derive(Clone)]
+pub(super) struct Carried {
+    pub(super) name: String,
+    pub(super) value: String,
+    /// Whether its value is a credential, masked wherever an answer repeats
+    /// it.
+    pub(super) secret: bool,
+}
+
+/// Every secret held, and every sign-in value.
+pub(super) fn secret_values<'a>(
+    secrets: &'a BTreeMap<String, BTreeMap<String, String>>,
+    sign_ins: &'a BTreeMap<String, Vec<Carried>>,
+) -> impl Iterator<Item = &'a str> {
+    let held = secrets.values().flat_map(BTreeMap::values);
+    let signed = sign_ins.values().flatten().filter(|header| header.secret);
+    held.chain(signed.map(|header| &header.value))
+        .map(String::as_str)
+}
+
 /// `text` with every secret and every sign-in value masked.
 pub(super) fn mask_values(
     secrets: &BTreeMap<String, BTreeMap<String, String>>,
-    sign_ins: &BTreeMap<String, Vec<(String, String)>>,
+    sign_ins: &BTreeMap<String, Vec<Carried>>,
     text: String,
 ) -> String {
-    let held = secrets.values().flat_map(BTreeMap::values);
-    let signed = sign_ins.values().flatten().map(|(_name, value)| value);
-    let values = held
-        .map(String::as_str)
-        .chain(signed.flat_map(|value| credentials(value)));
+    let values = secret_values(secrets, sign_ins).flat_map(credentials);
     masked(values.collect(), text)
 }
 
@@ -67,7 +84,7 @@ pub(super) fn build_hop(
     method: &Method,
     url: &Url,
     headers: &[(String, String)],
-    bound: Option<&[(String, String)]>,
+    bound: Option<&[Carried]>,
     body: Option<&str>,
 ) -> Result<reqwest::RequestBuilder, Refused> {
     let mut outbound = client.request(method.clone(), url.clone());
@@ -81,7 +98,7 @@ pub(super) fn build_hop(
         if let Some(sign_in_headers) = bound
             && sign_in_headers
                 .iter()
-                .any(|(bound_name, _)| bound_name.eq_ignore_ascii_case(name))
+                .any(|header| header.name.eq_ignore_ascii_case(name))
         {
             return Err(Refused::new(
                 code::CREDENTIAL_HEADER_CONFLICT,
@@ -104,8 +121,8 @@ pub(super) fn build_hop(
         outbound = outbound.header(header_name, header_value);
     }
     if let Some(sign_in_headers) = bound {
-        for (name, value) in sign_in_headers {
-            outbound = outbound.header(name, value);
+        for header in sign_in_headers {
+            outbound = outbound.header(&header.name, &header.value);
         }
     }
     if let Some(body) = body {
@@ -117,10 +134,10 @@ pub(super) fn build_hop(
 /// The sign-in bound to `url`'s host. One is bound per host here, so a named
 /// choice selects it too.
 pub(super) fn sign_in_for<'a>(
-    sign_ins: &'a BTreeMap<String, Vec<(String, String)>>,
+    sign_ins: &'a BTreeMap<String, Vec<Carried>>,
     url: &Url,
     choice: &SignInChoice,
-) -> Option<&'a [(String, String)]> {
+) -> Option<&'a [Carried]> {
     if *choice == SignInChoice::Never {
         return None;
     }
@@ -149,6 +166,15 @@ pub(super) fn unreached(failure: reqwest::Error) -> Refused {
 mod tests {
     use super::*;
 
+    /// A sign-in header carrying `value`.
+    fn signed(value: &str) -> Carried {
+        Carried {
+            name: "Authorization".into(),
+            value: value.into(),
+            secret: true,
+        }
+    }
+
     #[test]
     fn allowlist_normalizes_trailing_dots_and_ignores_empty_or_leading_dot() {
         let list = Allowlist::Hosts(vec![
@@ -167,14 +193,8 @@ mod tests {
     #[test]
     fn sign_in_for_binds_bare_host_to_default_https_port_only() {
         let mut sign_ins = BTreeMap::new();
-        sign_ins.insert(
-            "api.example.com".into(),
-            vec![("Authorization".into(), "Bearer tok".into())],
-        );
-        sign_ins.insert(
-            "api.example.com:8443".into(),
-            vec![("Authorization".into(), "Bearer alt".into())],
-        );
+        sign_ins.insert("api.example.com".into(), vec![signed("Bearer tok")]);
+        sign_ins.insert("api.example.com:8443".into(), vec![signed("Bearer alt")]);
         let default_url = Url::parse("https://api.example.com/v1").ok().unwrap();
         let non_default = Url::parse("https://api.example.com:9443/v1").ok().unwrap();
         let explicit = Url::parse("https://api.example.com:8443/v1").ok().unwrap();
@@ -182,8 +202,8 @@ mod tests {
         assert!(sign_in_for(&sign_ins, &non_default, &SignInChoice::Automatic).is_none());
         assert_eq!(
             sign_in_for(&sign_ins, &explicit, &SignInChoice::Automatic)
-                .and_then(|pairs| pairs.first())
-                .map(|(_, value)| value.as_str()),
+                .and_then(|headers| headers.first())
+                .map(|header| header.value.as_str()),
             Some("Bearer alt")
         );
     }

@@ -109,6 +109,47 @@ async fn local_outbound_refuses_a_name_that_resolves_private_or_not_at_all() {
     assert_eq!(lookup.asked(), ["inside.test", "nowhere.test"]);
 }
 
+/// A header that is no secret travels beside the sign-in, whichever was given
+/// first, and only the sign-in is hidden from what is read back.
+#[tokio::test]
+async fn local_outbound_carries_a_plain_header_and_masks_only_the_sign_in() {
+    let lookup = Arc::new(Fixed::default().answering("docs.test", "192.0.2.10:443"));
+    let outbound = LocalOutbound::resolving(Allowlist::Any, lookup)
+        .expect("the client builds")
+        .with_header("docs.test", "x-readonly", "true")
+        .with_bearer("docs.test", "0ld")
+        .with_bearer("docs.test", "s3cret");
+
+    let admitted = outbound.connect("mcp", "https://docs.test/mcp").await;
+    let masked = outbound.mask("s3cret, readonly: true".to_owned()).await;
+
+    let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    assert_eq!(
+        admitted,
+        Ok(Admitted {
+            url: "https://docs.test/mcp".to_owned(),
+            headers: vec![
+                header("x-readonly", "true"),
+                header("authorization", "Bearer s3cret"),
+            ],
+            secrets: vec!["Bearer s3cret".to_owned()],
+        })
+    );
+    assert_eq!(masked, "[masked], readonly: true");
+}
+
+/// A server's credential never shows where its connection is printed.
+#[test]
+fn an_admitted_connection_prints_no_value() {
+    let admitted = Admitted {
+        url: "https://docs.test/mcp?key=s3cret".to_owned(),
+        headers: vec![("authorization".to_owned(), "Bearer s3cret".to_owned())],
+        secrets: vec!["Bearer s3cret".to_owned()],
+    };
+
+    assert_eq!(format!("{admitted:?}"), "Admitted { .. }");
+}
+
 #[tokio::test]
 async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say() {
     let lookup = Arc::new(Fixed::default().answering("docs.test", "192.0.2.10:443"));
@@ -141,7 +182,8 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
         admitted,
         Ok(Admitted {
             url: "https://docs.test/mcp".to_owned(),
-            headers: Vec::new()
+            headers: Vec::new(),
+            secrets: vec!["s3cret".to_owned(), "ada".to_owned(), String::new()],
         })
     );
     assert_eq!(

@@ -164,6 +164,11 @@ If a config entry offers a name that two added tools share, the builder returns 
 | Check another build later | `LocalScheduler` for jobs on disk. Your app calls `due` to collect ready jobs. |
 | Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or Hypertext Transfer Protocol (HTTP). |
 
+`Server::tools` lists what an MCP server offers.
+Tools of one server that would share a name are left out and named in a warning, and its other tools stay.
+Give a server's credential to `LocalOutbound::with_bearer` or `with_sign_in`, and the model reads `[masked]` wherever the server repeats it.
+Give a header that is no secret to `with_header`.
+
 <a id="ask-a-model"></a>
 
 ## 4. Run the loop

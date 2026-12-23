@@ -82,6 +82,7 @@ async fn unreachable() -> Result<Arc<Server>, Box<dyn Error>> {
             asked: AtomicUsize::new(0),
         }),
         headers: Vec::new(),
+        secrets: Vec::new(),
     };
     let server = Server::http_on("docs", ENDPOINT, &outbound, |client, config| Unsent {
         client,
@@ -112,8 +113,8 @@ async fn a_request_that_never_arrives_reads_the_servers_name_and_nothing_of_its_
 -> Result<(), Box<dyn Error>> {
     let read = json!({"server": "docs", "uri": "file:///guide.md"});
 
+    let called = unreachable().await?.call("stats", &json!({})).await;
     let outputs = [
-        unreachable().await?.call("stats", &json!({})).await,
         run(ListMcpResources::new(vec![unreachable().await?]), json!({})).await,
         run(
             ListMcpResourceTemplates::new(vec![unreachable().await?]),
@@ -123,14 +124,19 @@ async fn a_request_that_never_arrives_reads_the_servers_name_and_nothing_of_its_
         run(ReadMcpResource::new(vec![unreachable().await?]), read).await,
     ];
 
+    assert_eq!(called.error_code, Some(code::MCP_FAILED));
+    assert_eq!(
+        called.text,
+        "[mcp_failed] Could not reach the MCP server \"docs\". The call may or may not have run. \
+         Check before you repeat it."
+    );
     for output in outputs {
         assert_eq!(output.error_code, Some(code::MCP_FAILED), "{}", output.text);
-        assert!(
-            !output.text.contains("SECRET") && !output.text.contains("rebinding.test"),
-            "{}",
-            output.text
+        assert_eq!(
+            output.text,
+            "[mcp_failed] Could not reach the MCP server \"docs\". Nothing was changed, so you can \
+             try again."
         );
-        assert_eq!(output.text, "[mcp_failed] docs would not answer");
     }
     Ok(())
 }

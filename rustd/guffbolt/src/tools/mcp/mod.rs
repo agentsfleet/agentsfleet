@@ -22,10 +22,10 @@
 
 mod error;
 mod http;
+mod listing;
 pub mod resources;
 mod stdio;
 
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,12 +53,16 @@ const SEPARATOR: &str = "__";
 const NAME_MAX: usize = 64;
 /// How long one request to a server may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
+/// What a tool call that got no answer reads after why: the request may have
+/// arrived, and only its answer been lost.
+const MAY_HAVE_RUN: &str = "The call may or may not have run. Check before you repeat it.";
 
 /// One connected MCP server.
 pub struct Server {
     name: String,
     service: RunningService<RoleClient, ()>,
-    /// The credentials its connection carries: a server may quote one back.
+    /// What its connection carries that the model must not read: a server may
+    /// quote one back.
     credentials: Vec<String>,
 }
 
@@ -108,43 +112,6 @@ impl Server {
         &self.name
     }
 
-    /// Every tool the server offers, each named `mcp__<server>__<tool>`.
-    ///
-    /// # Errors
-    /// The server would not list its tools, or two of them would be offered
-    /// under one name ([`McpError::SharedName`]): [`tool_name`] maps more
-    /// than one of a server's names to the same one. A tool the server lists
-    /// twice is one tool.
-    pub async fn tools(self: &Arc<Self>) -> Result<Vec<McpTool>> {
-        let listed = tokio::time::timeout(CALL_TIMEOUT, self.service.list_all_tools()).await??;
-        let mut remotes: HashMap<String, String> = HashMap::with_capacity(listed.len());
-        let mut offered = Vec::with_capacity(listed.len());
-        for tool in listed {
-            let name = tool_name(&self.name, &tool.name);
-            let remote = tool.name.into_owned();
-            match remotes.insert(name.clone(), remote.clone()) {
-                None => {}
-                Some(first) if first == remote => continue,
-                Some(first) => {
-                    let second = remote;
-                    return Err(McpError::SharedName {
-                        name,
-                        first,
-                        second,
-                    });
-                }
-            }
-            offered.push(McpTool {
-                server: Arc::clone(self),
-                name,
-                remote,
-                description: tool.description.map_or_default(String::from),
-                parameters: Value::Object((*tool.input_schema).clone()),
-            });
-        }
-        Ok(offered)
-    }
-
     /// Calls the server's tool `remote` with `arguments`.
     async fn call(&self, remote: &str, arguments: &Value) -> ToolOutput {
         let mut params = CallToolRequestParams::new(remote.to_owned());
@@ -164,25 +131,32 @@ impl Server {
                 output.text = self.hide(output.text);
                 output
             }
-            Ok(Err(failure)) => self.failed(&failure),
-            Err(_elapsed) => ToolOutput::failed(
-                code::MCP_FAILED,
-                &format!("{} did not answer within {CALL_TIMEOUT:?}", self.name),
-            ),
+            Ok(Err(failure)) => self.failed(&failure, MAY_HAVE_RUN),
+            Err(_elapsed) => self.silent(MAY_HAVE_RUN),
         }
     }
 
     /// What the model reads of a request the server did not answer with a
     /// result. An error the server answered reads in the server's own words.
-    /// Any other failure reads the server's name alone: a transport words
-    /// its failure with the server's URL, and a key may sit in that URL.
-    fn failed(&self, failure: &ServiceError) -> ToolOutput {
+    /// Any other failure names the server alone, then says `after`: a
+    /// transport words its failure with the server's URL, and a key may sit in
+    /// that URL.
+    fn failed(&self, failure: &ServiceError, after: &str) -> ToolOutput {
         let detail = if matches!(failure, ServiceError::McpError(_)) {
-            failure.to_string()
+            self.hide(failure.to_string())
         } else {
-            format!("{} would not answer", self.name)
+            format!("Could not reach the MCP server \"{}\". {after}", self.name)
         };
-        ToolOutput::failed(code::MCP_FAILED, &self.hide(detail))
+        ToolOutput::failed(code::MCP_FAILED, &detail)
+    }
+
+    /// What the model reads of a request the server left unanswered, then
+    /// `after`.
+    fn silent(&self, after: &str) -> ToolOutput {
+        let (name, seconds) = (&self.name, CALL_TIMEOUT.as_secs());
+        let detail =
+            format!("The MCP server \"{name}\" did not answer within {seconds} seconds. {after}");
+        ToolOutput::failed(code::MCP_FAILED, &detail)
     }
 
     /// `text` with every credential the connection carries masked.

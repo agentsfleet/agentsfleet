@@ -1,5 +1,6 @@
-//! Two MCP tools that would be offered under one name refuse loudly: a call
-//! by that name could only reach one of them.
+//! MCP tools that would be offered under one name are left out, since a call
+//! by that name could mean any of them; a server's other tools stay. Two
+//! servers' tools that clash refuse the build, which alone sees both.
 
 use super::*;
 
@@ -12,23 +13,24 @@ async fn listing(name: &str, tools: &[&'static str]) -> Arc<Server> {
     started_as(&env, name).await
 }
 
-#[tokio::test]
-async fn two_tools_of_one_server_that_spell_one_name_refuse_the_listing() {
-    let server = listing("docs", &["get.user", "stats", "get_user"]).await;
+/// The names `server`'s tools are offered under.
+async fn offered(server: &Arc<Server>) -> Vec<String> {
+    let tools = server.tools().await.expect("the server lists its tools");
+    let names = tools.iter().map(guffbolt::Describe::name);
+    names.map(str::to_owned).collect()
+}
 
-    let refused = server.tools().await.expect_err("two tools share a name");
+#[tokio::test]
+async fn tools_of_one_server_that_spell_one_name_are_left_out_and_the_rest_stay() {
+    let server = listing(
+        "docs",
+        &["get.user", "stats", "get_user", "get user", "search"],
+    )
+    .await;
 
     assert_eq!(
-        refused.to_string(),
-        "the server's tools get.user and get_user would both be named mcp__docs__get_user"
-    );
-    assert_eq!(refused.error_class(), "shared_name");
-    assert_eq!(refused.http_status(), None);
-    assert!(std::error::Error::source(&refused).is_none());
-    assert!(
-        matches!(&refused, McpError::SharedName { name, first, second }
-            if name == "mcp__docs__get_user" && first == "get.user" && second == "get_user"),
-        "{refused:?}"
+        offered(&server).await,
+        ["mcp__docs__stats", "mcp__docs__search"]
     );
 }
 
@@ -37,32 +39,22 @@ async fn two_tools_of_one_server_that_spell_one_name_refuse_the_listing() {
 async fn a_tool_the_server_lists_twice_is_offered_once() {
     let server = listing("docs", &["stats", "stats"]).await;
 
-    let offered = server.tools().await.expect("no two tools share a name");
-
-    let names: Vec<&str> = offered.iter().map(guffbolt::Describe::name).collect();
-    assert_eq!(names, ["mcp__docs__stats"]);
+    assert_eq!(offered(&server).await, ["mcp__docs__stats"]);
 }
 
 #[tokio::test]
-async fn two_long_tool_names_cut_to_one_name_refuse_the_listing() {
+async fn long_tool_names_cut_to_one_name_are_left_out_and_the_rest_stay() {
     let server = listing(
         "docs",
         &[
             "a_tool_whose_name_runs_well_past_what_a_function_wire_takes_first",
             "a_tool_whose_name_runs_well_past_what_a_function_wire_takes_second",
+            "stats",
         ],
     )
     .await;
 
-    let refused = server.tools().await.expect_err("two tools share a name");
-
-    assert!(
-        matches!(&refused, McpError::SharedName { name, first, second }
-            if name == "mcp__docs__a_tool_whose_name_runs_well_past_what_a_function_wire"
-                && first.ends_with("_first")
-                && second.ends_with("_second")),
-        "{refused:?}"
-    );
+    assert_eq!(offered(&server).await, ["mcp__docs__stats"]);
 }
 
 /// Server `a` with tool `b__c` and server `a__b` with tool `c` spell one

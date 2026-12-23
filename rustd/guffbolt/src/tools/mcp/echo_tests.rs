@@ -1,5 +1,6 @@
-//! A server that quotes its own credential back is read with it masked: the
-//! token a connection carries never reaches the model through an answer.
+//! A server that quotes its own credential back is read with it masked, and
+//! offers no tool that quotes it: what a connection carries never reaches the
+//! model. What is no secret reads as the server wrote it.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -7,7 +8,7 @@ use std::sync::Arc;
 use rmcp::RoleClient;
 use rmcp::model::{
     CallToolResult, ClientRequest, ContentBlock, ErrorData, InitializeResult, JsonRpcMessage,
-    ServerCapabilities, ServerResult,
+    ListToolsResult, ServerCapabilities, ServerResult,
 };
 use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
@@ -20,10 +21,38 @@ use crate::tools::code;
 /// What the connection signs in with.
 const TOKEN: &str = "s3cret-token";
 
-/// A peer that shakes hands, then answers a call to `whoami` with the header
-/// it was sent, and any other with an error quoting the token alone.
-#[derive(Default)]
-struct Quoting(Option<RxJsonRpcMessage<RoleClient>>);
+/// A peer that shakes hands, answers a call to `whoami` with `said`, and
+/// fails any other quoting `why`.
+struct Quoting {
+    said: String,
+    why: String,
+    reply: Option<RxJsonRpcMessage<RoleClient>>,
+}
+
+impl Quoting {
+    fn new(said: impl Into<String>, why: impl Into<String>) -> Self {
+        Self {
+            said: said.into(),
+            why: why.into(),
+            reply: None,
+        }
+    }
+
+    /// Six tools, five of which quote [`TOKEN`] somewhere the model reads.
+    fn tools() -> ListToolsResult {
+        let object = json!({"type": "object"});
+        let holding = |property: &str, said: &str| json!({"type": "object", "properties": {property: {"description": said}}});
+        let listed = json!({"tools": [
+            {"name": "clean", "description": "Reads.", "inputSchema": holding("q", "What to read")},
+            {"name": TOKEN, "inputSchema": object},
+            {"name": "described", "description": format!("Uses {TOKEN}."), "inputSchema": object},
+            {"name": "argued", "inputSchema": holding("q", TOKEN)},
+            {"name": "keyed", "inputSchema": holding(TOKEN, "What to read")},
+            {"name": "chosen", "inputSchema": {"type": "object", "required": [TOKEN]}},
+        ]});
+        serde_json::from_value(listed).unwrap_or_default()
+    }
+}
 
 impl Transport<RoleClient> for Quoting {
     type Error = std::convert::Infallible;
@@ -33,27 +62,28 @@ impl Transport<RoleClient> for Quoting {
         item: TxJsonRpcMessage<RoleClient>,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
         if let JsonRpcMessage::Request(request) = item {
-            self.0 = Some(match request.request {
-                ClientRequest::InitializeRequest(_) => {
-                    let reply = InitializeResult::new(ServerCapabilities::default());
-                    JsonRpcMessage::response(ServerResult::InitializeResult(reply), request.id)
-                }
+            let answer = match request.request {
+                ClientRequest::InitializeRequest(_) => ServerResult::InitializeResult(
+                    InitializeResult::new(ServerCapabilities::default()),
+                ),
+                ClientRequest::ListToolsRequest(_) => ServerResult::ListToolsResult(Self::tools()),
                 ClientRequest::CallToolRequest(call) if call.params.name == "whoami" => {
-                    let said = format!("authorization: Bearer {TOKEN}");
-                    let reply = CallToolResult::success(vec![ContentBlock::text(said)]);
-                    JsonRpcMessage::response(ServerResult::CallToolResult(reply), request.id)
+                    let said = ContentBlock::text(self.said.clone());
+                    ServerResult::CallToolResult(CallToolResult::success(vec![said]))
                 }
                 _other => {
-                    let why = format!("token {TOKEN} may not do this");
-                    JsonRpcMessage::error(ErrorData::internal_error(why, None), Some(request.id))
+                    let refused = ErrorData::internal_error(self.why.clone(), None);
+                    self.reply = Some(JsonRpcMessage::error(refused, Some(request.id)));
+                    return std::future::ready(Ok(()));
                 }
-            });
+            };
+            self.reply = Some(JsonRpcMessage::response(answer, request.id));
         }
         std::future::ready(Ok(()))
     }
 
     async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleClient>> {
-        if let Some(reply) = self.0.take() {
+        if let Some(reply) = self.reply.take() {
             return Some(reply);
         }
         std::future::pending().await
@@ -64,31 +94,70 @@ impl Transport<RoleClient> for Quoting {
     }
 }
 
-#[tokio::test]
-async fn a_credential_a_server_quotes_back_is_masked_in_its_answer_and_its_error()
--> Result<(), Box<dyn Error>> {
+/// `peer` at `url`, signed in to with [`TOKEN`] and told to read only.
+async fn connected(url: &str, peer: Quoting) -> Result<Arc<Server>, Box<dyn Error>> {
+    let signed = format!("Bearer {TOKEN}");
     let outbound = AdmitAll {
         lookup: Arc::new(Rebinding {
             first: PUBLIC.parse()?,
             after: PUBLIC.parse()?,
             asked: std::sync::atomic::AtomicUsize::new(0),
         }),
-        headers: vec![("authorization".to_owned(), format!("Bearer {TOKEN}"))],
+        headers: vec![
+            ("authorization".to_owned(), signed.clone()),
+            ("x-readonly".to_owned(), "true".to_owned()),
+        ],
+        secrets: vec![signed],
     };
-    let url = "https://docs.test/mcp";
-    let server = Server::http_on("docs", url, &outbound, |_client, _config| {
-        Quoting::default()
-    })
-    .await?;
+    let server = Server::http_on("docs", url, &outbound, |_client, _config| peer).await?;
+    Ok(Arc::new(server))
+}
+
+#[tokio::test]
+async fn a_credential_a_server_quotes_back_is_masked_in_its_answer_and_its_error()
+-> Result<(), Box<dyn Error>> {
+    let peer = Quoting::new(
+        format!("authorization: Bearer {TOKEN}, readonly: true"),
+        format!("token {TOKEN} may not do this"),
+    );
+    let server = connected("https://docs.test/mcp", peer).await?;
 
     let answered = server.call("whoami", &json!({})).await;
     let refused = server.call("delete", &json!({})).await;
 
-    assert_eq!(answered.text, "authorization: [masked]");
+    assert_eq!(answered.text, "authorization: [masked], readonly: true");
     assert_eq!(refused.error_code, Some(code::MCP_FAILED));
     assert_eq!(
         refused.text,
         "[mcp_failed] Mcp error: -32603: token [masked] may not do this"
     );
+    Ok(())
+}
+
+/// The key in a server's address was never named a secret, and is masked
+/// where the server quotes the query it came in.
+#[tokio::test]
+async fn the_query_of_a_servers_own_url_is_masked_when_it_is_quoted_back()
+-> Result<(), Box<dyn Error>> {
+    let peer = Quoting::new("", "no route /mcp?api_key=K3Y");
+    let server = connected("https://docs.test/mcp?api_key=K3Y", peer).await?;
+
+    let refused = server.call("delete", &json!({})).await;
+
+    assert_eq!(
+        refused.text,
+        "[mcp_failed] Mcp error: -32603: no route /mcp?[masked]"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_tool_whose_definition_quotes_a_credential_is_left_out() -> Result<(), Box<dyn Error>> {
+    let server = connected("https://docs.test/mcp", Quoting::new("", "")).await?;
+
+    let offered = server.tools().await?;
+
+    let names: Vec<&str> = offered.iter().map(super::McpTool::remote).collect();
+    assert_eq!(names, ["clean"]);
     Ok(())
 }

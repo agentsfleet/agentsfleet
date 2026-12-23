@@ -21,8 +21,7 @@ use guffbolt::tools::env::{
     ProcessId, Search, Spawn, Stream, pipe,
 };
 use guffbolt::tools::mcp::{
-    CALL_TIMEOUT, ListMcpResourceTemplates, ListMcpResources, McpError, ReadMcpResource, Server,
-    tool_name,
+    CALL_TIMEOUT, ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
 };
 use guffbolt::tools::outbound::{
     Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Redirects, Refused, Request,
@@ -119,6 +118,7 @@ impl Outbound for Canned {
         Box::pin(std::future::ready(Ok(Admitted {
             url: url.to_owned(),
             headers: Vec::new(),
+            secrets: Vec::new(),
         })))
     }
 }

@@ -52,6 +52,14 @@ async fn a_servers_error_fails_the_call_that_asked_as_mcp_failed() {
 
 /// A server that never answers fails each call once the call's time is up;
 /// the clock is paused, so the wait costs nothing.
+/// What a listing or a read that `server` never answered reads.
+fn unanswered(server: &str) -> String {
+    format!(
+        "[mcp_failed] The MCP server \"{server}\" did not answer within 300 seconds. Nothing was \
+         changed, so you can try again."
+    )
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_fails_each_call_at_its_timeout() {
     let env = Arc::new(FakeEnv::serving(Behaviour {
@@ -81,10 +89,14 @@ async fn a_server_that_never_answers_fails_each_call_at_its_timeout() {
     )
     .await;
 
-    assert_eq!(called.text, "[mcp_failed] docs did not answer within 300s");
-    assert_eq!(listed.text, "[mcp_failed] deadline has elapsed");
-    assert_eq!(templates.text, "[mcp_failed] deadline has elapsed");
-    assert_eq!(read.text, "[mcp_failed] deadline has elapsed");
+    assert_eq!(
+        called.text,
+        "[mcp_failed] The MCP server \"docs\" did not answer within 300 seconds. The call may or \
+         may not have run. Check before you repeat it."
+    );
+    for output in [listed, templates, read] {
+        assert_eq!(output.text, unanswered("docs"));
+    }
 }
 
 /// One server that fails a listing, and one that never answers it, leave
@@ -119,7 +131,8 @@ async fn a_listing_reads_each_server_that_answered_and_names_each_that_did_not()
             None,
             "wiki: [mcp_failed] Mcp error: -32603: resources/list broke\n\
              docs: {\"uri\":\"file:///guide.md\",\"name\":\"guide\"}\n\
-             tickets: [mcp_failed] deadline has elapsed"
+             tickets: [mcp_failed] The MCP server \"tickets\" did not answer within 300 seconds. \
+             Nothing was changed, so you can try again."
         )
     );
     assert_eq!(
@@ -128,7 +141,8 @@ async fn a_listing_reads_each_server_that_answered_and_names_each_that_did_not()
             None,
             "wiki: [mcp_failed] Mcp error: -32603: resources/templates/list broke\n\
              docs: {\"uriTemplate\":\"file:///{path}\",\"name\":\"files\"}\n\
-             tickets: [mcp_failed] deadline has elapsed"
+             tickets: [mcp_failed] The MCP server \"tickets\" did not answer within 300 seconds. \
+             Nothing was changed, so you can try again."
         )
     );
 }
@@ -156,7 +170,7 @@ async fn a_listing_no_server_answered_fails_as_the_first_server_did() {
     let listed = dispatch(&tools, "list_mcp_resources", json!({})).await;
 
     assert_eq!(listed.error_code, Some(code::MCP_FAILED));
-    assert_eq!(listed.text, "[mcp_failed] deadline has elapsed");
+    assert_eq!(listed.text, unanswered("tickets"));
 }
 
 #[tokio::test(start_paused = true)]

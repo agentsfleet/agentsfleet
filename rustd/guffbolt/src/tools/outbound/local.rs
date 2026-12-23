@@ -4,7 +4,8 @@
 //! Host sign-ins registered via [`LocalOutbound::with_sign_in`] or
 //! [`LocalOutbound::with_bearer`] attach automatically on that host when
 //! [`SignInChoice::Automatic`] is set, never follow a cross-origin redirect,
-//! and have their values masked from responses.
+//! and have their values masked from responses. A header added by
+//! [`LocalOutbound::with_header`] travels with them and is never masked.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,7 +18,9 @@ use reqwest::header::{CONTENT_TYPE, LOCATION};
 use reqwest::{Client, Method, Url};
 
 use super::guard::{self, SystemLookup};
-use super::local_sign_in::{build_hop, canonical_host, mask_values, sign_in_for, unreached};
+use super::local_sign_in::{
+    Carried, build_hop, canonical_host, mask_values, secret_values, sign_in_for, unreached,
+};
 use super::{
     Admitted, Outbound, OutboundFuture, RESPONSE_MAX_BYTES, Redirects, Refused, Request, Response,
     SignInChoice, client,
@@ -45,7 +48,7 @@ pub struct LocalOutbound {
     client: Client,
     lookup: Arc<dyn Resolve>,
     allowlist: Allowlist,
-    sign_ins: BTreeMap<String, Vec<(String, String)>>,
+    sign_ins: BTreeMap<String, Vec<Carried>>,
     secrets: BTreeMap<String, BTreeMap<String, String>>,
     timeout: Duration,
 }
@@ -83,11 +86,44 @@ impl LocalOutbound {
         })
     }
 
-    /// Attaches `headers` automatically to requests targeting `host`.
+    /// Attaches `headers` automatically to requests targeting `host`, in
+    /// place of the sign-in it had. Every value is a secret: wherever an
+    /// answer repeats one, the model reads `[masked]`. Give a header that is
+    /// no secret to [`LocalOutbound::with_header`] instead.
     #[must_use]
     pub fn with_sign_in(mut self, host: impl Into<String>, headers: Vec<(String, String)>) -> Self {
-        self.sign_ins.insert(canonical_host(&host.into()), headers);
+        let carried = self.carried(&host.into());
+        carried.retain(|header| !header.secret);
+        let secret = |(name, value)| Carried {
+            name,
+            value,
+            secret: true,
+        };
+        carried.extend(headers.into_iter().map(secret));
         self
+    }
+
+    /// Attaches the header `name: value` automatically to requests targeting
+    /// `host`, such as a setting an MCP server reads. It is no secret, so an
+    /// answer that repeats it reads as the server wrote it.
+    #[must_use]
+    pub fn with_header(
+        mut self,
+        host: impl Into<String>,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.carried(&host.into()).push(Carried {
+            name: name.into(),
+            value: value.into(),
+            secret: false,
+        });
+        self
+    }
+
+    /// The headers requests targeting `host` carry.
+    fn carried(&mut self, host: &str) -> &mut Vec<Carried> {
+        self.sign_ins.entry(canonical_host(host)).or_default()
     }
 
     /// Attaches `Authorization: Bearer <token>` automatically to requests targeting `host`.
@@ -289,8 +325,11 @@ impl Outbound for LocalOutbound {
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
         let admitted = self.admitted(url).map(|url| {
             let bound = sign_in_for(&self.sign_ins, &url, &SignInChoice::Automatic);
+            let pair = |header: &Carried| (header.name.clone(), header.value.clone());
+            let secrets = secret_values(&self.secrets, &self.sign_ins);
             Admitted {
-                headers: bound.unwrap_or_default().to_vec(),
+                headers: bound.unwrap_or_default().iter().map(pair).collect(),
+                secrets: secrets.map(str::to_owned).collect(),
                 url: url.into(),
             }
         });

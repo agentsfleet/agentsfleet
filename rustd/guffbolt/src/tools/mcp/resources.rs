@@ -15,6 +15,8 @@ use crate::tools::{Context, Handler, code};
 
 /// What a listing over no resource reads back.
 const NOTHING_LISTED: &str = "no server lists any";
+/// What a listing or a read that got no answer reads after why.
+const CHANGED_NOTHING: &str = "Nothing was changed, so you can try again.";
 /// The arguments naming which servers to list.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -136,8 +138,8 @@ where
                     let lines = items.iter().map(|item| line(server.name(), item));
                     Ok(lines.map(|line| server.hide(line)).collect::<Vec<_>>())
                 }
-                Ok(Err(failure)) => Err(server.failed(&failure)),
-                Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
+                Ok(Err(failure)) => Err(server.failed(&failure, CHANGED_NOTHING)),
+                Err(_elapsed) => Err(server.silent(CHANGED_NOTHING)),
             };
             (server.name(), answer)
         }
@@ -208,8 +210,8 @@ impl Handler for ReadMcpResource {
                 let parts: Vec<String> = read.contents.iter().map(content).collect();
                 ToolOutput::succeeded(server.hide(parts.join("\n")))
             }
-            Ok(Err(failure)) => server.failed(&failure),
-            Err(elapsed) => ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string()),
+            Ok(Err(failure)) => server.failed(&failure, CHANGED_NOTHING),
+            Err(_elapsed) => server.silent(CHANGED_NOTHING),
         }
     }
 }

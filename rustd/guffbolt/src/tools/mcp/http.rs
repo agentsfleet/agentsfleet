@@ -41,9 +41,11 @@ impl Server {
         let lookup = outbound.lookup();
         let target = Url::parse(&admitted.url)?;
         reachable(&target, &*lookup).await?;
-        let carried = admitted.headers.iter();
-        let carried = carried.flat_map(|(_name, value)| credentials(value));
-        let carried: Vec<String> = carried.map(str::to_owned).collect();
+        let secrets = admitted.secrets.iter().flat_map(|value| credentials(value));
+        // A key may ride the query with nobody having said it is one, and a
+        // server that finds no such page quotes the whole of it.
+        let hidden = secrets.chain(target.query());
+        let hidden: Vec<String> = hidden.map(str::to_owned).collect();
         let mut headers = HashMap::new();
         for (name, value) in admitted.headers {
             let name = HeaderName::try_from(name)?;
@@ -57,7 +59,7 @@ impl Server {
         Ok(Self {
             name: name.into(),
             service,
-            credentials: carried,
+            credentials: hidden,
         })
     }
 }
