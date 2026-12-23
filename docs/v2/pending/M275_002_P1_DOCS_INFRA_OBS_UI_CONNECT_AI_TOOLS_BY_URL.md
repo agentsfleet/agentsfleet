@@ -51,8 +51,9 @@ Person                                          Underneath
    https://mcp-dev.agentsfleet.net/mcp
 2. Paste it into the app, select Connect        The app calls /mcp, gets 401, reads
                                                 discovery, and tells Clerk who it is
-3. Browser opens: sign in to agentsfleet         Clerk checks the app is on our list, then sends
-                                                the browser to app-dev.agentsfleet.net/sign-in
+3. Browser opens: sign in to agentsfleet         Clerk checks the app is on our list. A signed-out
+                                                person signs in first; on development that page
+                                                is Clerk's own, as it is for the CLI
 4. "Authorize Claude": check where access       app-dev.agentsfleet.net/oauth/consent
    goes, select Allow
 5. Back in the app, five tools appear           The app holds the token; we do not

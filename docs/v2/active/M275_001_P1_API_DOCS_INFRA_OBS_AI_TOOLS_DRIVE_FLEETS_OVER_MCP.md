@@ -42,6 +42,19 @@ This must pass before §2 starts. §1 does not need it.
 
 It passes when `alg` is `RS256`, `aud` holds the resource and the `scope` claim names both scopes. Clerk's pages do not state the algorithm or the scope claim, so nothing else settles them. Any other result stops the work and returns to the owner.
 
+**Passed on Dec 23, 2026.** One sign-in by the owner, through a public client on development, gave this access token:
+
+| Part | Value |
+|---|---|
+| Header | `alg` `RS256`, `typ` `at+jwt`, and a `kid` |
+| `iss` | `https://winning-wombat-65.clerk.accounts.dev` |
+| `aud` | `https://mcp-dev.agentsfleet.net/mcp`, one string |
+| `scope` | `openid fleet:read fleet:write offline_access`, separated by spaces |
+| Other claims | `client_id`, `exp`, `iat`, `jti`, `nbf`, `sub`; no `azp` |
+| Lifetime | 86,400 seconds |
+
+Clerk adds `offline_access` unasked, and a refresh token with it.
+
 ---
 
 ## Overview
@@ -168,13 +181,14 @@ One rule meets an exception, recorded here so it is not found in review:
 
 ### §1 — The endpoint exists and says where to sign in
 
-**First, the crates move to their newest versions,** in commits of their own before any MCP code, and every declared lane runs on them. On Dec 23, 2026 `cargo update` moves 29 crates, `rmcp` to 3.17.0 among them, and `crypto-common` moves by name.
+**First, the crates move to their newest versions,** in commits of their own before any MCP code, and every declared lane runs on them. On Dec 23, 2026 `cargo update` moves 29 crates, `rmcp` to 3.17.0 among them.
 
 | Held back | By |
 |---|---|
 | `libc`, and with it `tokio`, `mio`, `socket2`, `rustix`, `getrandom`, `parking_lot`, `gix`, `gix-parallel`, `gix-prompt`, `object_store` | `quiche` 0.30.2 and `tokio-quiche` 0.23.0, both the newest, need `libc` below 0.2.190 |
 | `quick-xml` | It stays with the version `object_store` uses. Only test servers name it |
 | `matchit`, `netlink-packet-core` | The newest `axum`, and the newest netlink packet crates |
+| `crypto-common` 0.1.6 | 0.1.7 would move `generic-array` back from 0.14.9 to 0.14.7 |
 
 `mimalloc` moves last and alone, from 0.1.52 to 3.7.3. It is the allocator in both binaries, and that release appeared on Dec 23, 2026 from Microsoft's repository instead of the earlier one. A commit of its own can be reverted by itself. The comment at `rustd/Cargo.toml:1035` is updated to name `quiche` 0.30.2.
 
@@ -460,10 +474,10 @@ S3 runs first, because it writes the log that R1 to R5 read.
 |---|---|---|
 | Publish metadata and the `S256` code flow | yes, live | documented |
 | Recognise apps by published identity (CIMD) | documented, off | documented, off by default |
-| Put the requested `resource` in `aud` | documented, a setting | documented, per client allow-list |
-| Sign access tokens with `RS256` | the prerequisite settles it | selectable; its default is `EdDSA` |
+| Put the requested `resource` in `aud` | yes, seen in a real token | documented, per client allow-list |
+| Sign access tokens with `RS256` | yes, seen in a real token | selectable; its default is `EdDSA` |
 | Publish its key set | at the issuer's default address | at another address; `[identity] jwks_url` covers it |
-| Grant custom scopes to those apps | documented | not stated |
+| Grant custom scopes to those apps | yes to a registered client; to an app known by its published identity, documented | not stated |
 
 - **Model reviews** — EGM (Elephant-Goldfish Model) review, claude-opus-5-6.
   - First round, on a single draft: six reviewers, 58 findings, 8 of them Blockers. The draft was rewritten and split in two. One finding was declined in part: the provider table moved here instead of being cut, because the owner asked about Rauthy.
@@ -475,5 +489,5 @@ S3 runs first, because it writes the log that R1 to R5 read.
     - The rewrite also removed three smaller ones: a tool's own `limit` rule, its own workspace list and its latency metric.
     - One was accepted in part: Grok's sign-in is recorded in `M275_002` and blocks nothing, because the owner asked about it.
   - Fresh reviewer on the rewritten text, claude-opus-5-6: no Blockers, 3 Majors and 10 Nits, all in this spec. All were applied, in the reviewer's words where it gave them. The crate updates in §1 were written after it.
-- **Open blockers** — the prerequisite, before §2; the owner's decisions under Applicable Gates that are not in Approvals.
+- **Open blockers** — the owner's decisions under Applicable Gates that are not in Approvals: the development setting and the workflow's log step.
 - **Deferrals and transfers** — none.
