@@ -47,18 +47,10 @@ pub(super) fn references(answer: &str) -> Vec<Cow<'_, str>> {
                     {
                         continue;
                     }
-                    let Some((raw, next)) = tail.split_once(')') else {
+                    let Some((dest, next)) = destination(tail) else {
                         break;
                     };
                     rest = next;
-                    let raw = raw.trim();
-                    let dest = raw
-                        .strip_prefix('<')
-                        .and_then(|s| s.strip_suffix('>'))
-                        .unwrap_or(raw);
-                    if !dest.starts_with("/workspace/") {
-                        continue;
-                    }
                     let decoded = if dest.contains("%20") {
                         Cow::Owned(dest.replace("%20", " "))
                     } else {
@@ -83,9 +75,38 @@ pub(super) fn references(answer: &str) -> Vec<Cow<'_, str>> {
     paths
 }
 
+// A closing parenthesis inside a filename must never select a shorter file.
+fn destination(tail: &str) -> Option<(&str, &str)> {
+    let tail = tail.trim_start();
+    if let Some(quoted) = tail.strip_prefix('<') {
+        let (path, end) = quoted.split_once('>')?;
+        return Some((path, end.trim_start().strip_prefix(')')?));
+    }
+    let mut depth = 0_usize;
+    for (index, byte) in tail.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some((tail[..index].trim_end(), &tail[index + 1..])),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::references;
+
+    #[test]
+    fn artifact_filenames_with_parentheses_are_never_truncated() {
+        let answer =
+            "[a](/workspace/report(1).csv) [b](</workspace/a (2).csv>) [bad](/workspace/report(1)";
+        assert_eq!(
+            references(answer),
+            ["/workspace/report(1).csv", "/workspace/a (2).csv"]
+        );
+    }
 
     #[test]
     fn artifact_references_keep_first_occurrence_order_past_one_byte() {

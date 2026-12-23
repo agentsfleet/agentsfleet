@@ -55,6 +55,20 @@ it("links late files independently of invalid or missing bindings", () => {
   expect(screen.getByText("Private").closest("a")).toBeNull();
 });
 
+it("matches Markdown-encoded Unicode filenames without decoding path separators", () => {
+  const file = {id: uploadId, reference: "/workspace/東京 notes.csv", available: true, size_bytes: 12, sha256: "0".repeat(64)};
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={[file]}>
+      <ReplyFile href="/workspace/%E6%9D%B1%E4%BA%AC%20notes.csv">Report</ReplyFile>
+      <ReplyFile href="/workspace%2F東京%20notes.csv">Encoded separator</ReplyFile>
+      <ReplyFile href="/workspace/%FF">Malformed</ReplyFile>
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.getByRole("link", {name: "Save as… 東京 notes.csv"}).getAttribute("href"))
+    .toContain(`/turns/${turnId}/artifacts/${uploadId}/download`);
+});
+
 it("rejects path substitution and signed-out sessions before fetching", async () => {
   const upstream = vi.fn();
   vi.stubGlobal("fetch", upstream);

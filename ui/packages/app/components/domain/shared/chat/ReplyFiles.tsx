@@ -24,7 +24,9 @@ export function ReplyFiles({turnId, files, children}: {turnId: string; files: un
 export function ReplyFile({href, children}: {href: string; children: ReactNode}) {
   const scope = useFleetScope();
   const saved = useContext(Files);
-  const reference = href.replaceAll("%20", " ");
+  // Markdown percent-encodes non-ASCII filenames. Keep escaped separators inert.
+  let reference: string;
+  try {reference = decodeURI(href);} catch {return <span>{children}</span>;}
   const file = saved?.byPath.get(reference);
   const path = scope && saved && file ? artifactPath({...scope, turnId: saved.turnId, artifactId: file.id}) : null;
   const name = reference.split("/").at(-1);
