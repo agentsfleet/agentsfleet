@@ -149,6 +149,13 @@ fn line_counts(before: &str, after: &str) -> (u64, u64) {
     (count(new.len()), count(old.len()))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The diagonals the search walked on this thread: the unit its work is
+    /// counted in, so a test proves an edit's cost by a count and no clock.
+    static WALKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The most lines `old` and `new` share in order, by Myers' greedy search for
 /// the shortest edit script.
 fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
@@ -172,6 +179,8 @@ fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
     let mut furthest = vec![0_i64; usize::try_from(2 * limit + 3).ok()?];
     for edits in 0..limit {
         for diagonal in (-edits..=edits).step_by(2) {
+            #[cfg(test)]
+            WALKED.with(|walked| walked.set(walked.get() + 1));
             let down = *furthest.get(slot(diagonal + 1)?)?;
             let right = *furthest.get(slot(diagonal - 1)?)?;
             let mut x = if diagonal == -edits || (diagonal != edits && right < down) {

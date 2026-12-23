@@ -180,24 +180,47 @@ fn a_line_break_or_a_last_break_alone_is_no_changed_line() {
     );
 }
 
-/// A file made or emptied is counted in the time it takes to read its lines.
-/// The search this guards against visits about 45 billion diagonals for
-/// 300,000 lines, so the guard waits ten seconds and no longer.
+/// The diagonals the search walked for the edits `count` makes on this thread.
+fn walked_by(count: impl FnOnce()) -> u64 {
+    let before = super::WALKED.with(std::cell::Cell::get);
+    count();
+    super::WALKED.with(std::cell::Cell::get) - before
+}
+
+/// With no line on one side there is nothing to search for, whatever the
+/// other side's length: the search walks no diagonal at 1,000 lines or at
+/// 10,000. The same count sees the search when both sides hold lines.
 #[test]
-fn a_long_file_made_or_emptied_is_counted_without_a_search() {
-    const LINES: usize = 300_000;
-    let (done, counted) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let text = numbered("row ", LINES);
-        let made = Change::between("new.txt", "", &text);
-        let emptied = Change::between("gone.txt", &text, "");
-        // The receiver is gone only when the wait below already gave up.
-        let _gone = done.send((made, emptied));
+fn a_file_made_or_emptied_is_counted_without_a_search_at_any_length() {
+    for lines in [1_000_usize, 10_000] {
+        let text = numbered("row ", lines);
+        let count = u64::try_from(lines).unwrap_or(u64::MAX);
+        let walked = walked_by(|| {
+            assert_eq!(
+                Change::between("new.txt", "", &text),
+                change("new.txt", count, 0)
+            );
+            assert_eq!(
+                Change::between("gone.txt", &text, ""),
+                change("gone.txt", 0, count)
+            );
+            let longer = format!("{text}last\n");
+            assert_eq!(
+                Change::between("grown.txt", &text, &longer),
+                change("grown.txt", 1, 0)
+            );
+        });
+        assert_eq!(walked, 0, "{lines} lines made, emptied and appended to");
+    }
+    let replaced = walked_by(|| {
+        assert_eq!(
+            Change::between("f.txt", "a\nb\n", "c\nd\n"),
+            change("f.txt", 2, 2)
+        );
     });
-    let lines = u64::try_from(LINES).unwrap_or(u64::MAX);
     assert_eq!(
-        counted.recv_timeout(std::time::Duration::from_secs(10)),
-        Ok((change("new.txt", lines, 0), change("gone.txt", 0, lines)))
+        replaced, 10,
+        "two lines replaced by two walk one more diagonal each round, for four rounds"
     );
 }
 
