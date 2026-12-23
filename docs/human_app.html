@@ -357,7 +357,16 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .browser-thumbnail{position:relative;display:block;margin-left:calc(16px + var(--s2))}
 .browser-thumbnail img{display:block;width:144px;height:96px;object-fit:cover;border:1px solid var(--soft-line);border-radius:var(--radius-sm);background:#fff}
 .browser-thumbnail i{position:absolute;right:var(--s1);bottom:var(--s1);width:20px;height:20px;padding:3px;border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
-#modal:has(.browser-screenshot){width:min(1000px,calc(100% - 32px))}
+.run-disclosure { margin-block: var(--s2); }
+.run-disclosure > summary { display:inline-flex; align-items:center; gap:var(--s2); min-height:36px; color:var(--secondary); font-size:var(--fs-control); cursor:pointer; }
+.run-disclosure > summary::-webkit-details-marker { display:none; }
+.run-disclosure > summary i { width:14px; height:14px; }
+.run-disclosure[open] > summary i { transform:rotate(180deg); }
+.run-disclosure > section { border-inline-start:1px solid var(--line); padding-inline-start:var(--s4); }
+.run-disclosure section small,.run-disclosure section summary { color:var(--secondary); font-size:var(--fs-control); }
+.run-disclosure section summary { cursor:pointer; }
+.run-disclosure section p { margin-block:var(--s2); }
+@media (max-width:680px), (pointer:coarse) { .run-disclosure > summary { min-height:44px; } }
 .browser-screenshot{display:block;width:100%;height:auto;border-radius:var(--radius-sm)}
 .reply-citation{color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .user-turn{width:fit-content}.user-bubble{overflow-wrap:anywhere}
@@ -834,7 +843,7 @@ button.completion-question:hover { text-decoration: underline; }
 .tool-example-row[data-command][data-state="Recorded"] > summary > i:first-child { color: var(--muted); }
 .tool-example-row[data-command][open] .tool-target { display: none; }
 .tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
-.screenshot-preview { display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.screenshot-preview { display: block; width: 100%; padding: 0; cursor: pointer; }
 .tool-example-row .browser-screenshot { display: block; width: 100%; height: auto; }
 .conversation :is(.tool-example-group, .tool-example-row) > summary { color: var(--activity-caption); }
 .conversation .tool-example-row > summary .tool-target { color: inherit; }
@@ -4155,18 +4164,18 @@ function checkSavedKeys(hold = false) {
 function renderModelForm() {
   clearTimeout(modelKeysTimer);
   modelKeysPending = false;
-  const body = `<p class="model-description">Choose a provider and model. Use a saved key or enter one here.</p>
+  const body = `<p class="model-description">Use a new or saved API key.</p>
     <form id="create-model-form" class="model-form">
       <div class="model-field-grid"><label class="field">Provider<span class="provider-choice"><span aria-hidden="true" class="provider-choice-icon"></span><select id="new-model-provider" aria-label="Provider">${Object.entries(modelPreview.providers).map(([value,p])=>`<option value="${value}">${p.label}</option>`).join('')}</select></span></label>
       <div id="model-choice-field"></div></div>
       <label class="field" id="model-base-url-field" hidden>Base URL<input id="model-base-url" type="url" placeholder="https://models.example.com/v1" autocomplete="off"><small>Use the HTTPS endpoint supplied by your provider.</small></label>
       <fieldset class="credential-options"><legend>Provider API key</legend><div class="credential-tabs"><label><input type="radio" name="credential-mode" value="new" checked>Add new key</label><label><input type="radio" name="credential-mode" value="saved">Use saved key</label></div></fieldset>
-      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="e.g. OpenAI work" maxlength="64" autocomplete="off" required><small>Choose a name you’ll recognize when you reuse this key.</small></label>
+      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="Workspace model key" maxlength="64" autocomplete="off" required></label>
       <label class="field"><span id="provider-key-label">API key</span><input id="model-api-key" type="password" placeholder="Paste a sample provider API key" autocomplete="off" spellcheck="false" required><small>You won’t see the key again after saving.</small></label></div>
       <div id="saved-key-fields" hidden><p class="saved-key-progress" id="saved-key-progress" role="status" hidden>${modelReviewSpinner()}Checking saved keys…</p><label class="field" id="saved-key-picker">Saved key<select id="saved-provider-key"></select><small>Only keys for this provider are listed. The saved value stays hidden.</small></label><p id="no-saved-keys" class="model-feedback" hidden>No saved keys for this provider. Choose Add new key.</p></div>
       <label class="checkbox model-default-choice"><input type="checkbox" id="make-model-active"><span><strong>Make active</strong><small>Use this as your default model for new work.</small></span></label>
       <p class="model-feedback" id="model-form-error" role="alert" hidden></p>
-      <p class="preview-note">Use a sample key. Only the key’s name is kept in this local preview.</p>
+      <p class="preview-note">Use a sample key only.</p>
       ${modalActions('<button class="primary" type="submit" id="save-new-model">Create model</button>')}
     </form>`;
   dialog('Create model', body);
@@ -5277,7 +5286,7 @@ function activitySummary() {
   });
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${summarySection('Changes', changes)}
-    ${summarySection('Output', summaryButton('activity-output','globe','Launch preview',icon('arrow-up-right')))}
+    ${summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`)}
     ${work}
     ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
   </aside>`;
@@ -5581,7 +5590,13 @@ function conversation(view) {
   if(view==='chief'||view==='bob')return handoffConversation(view);
   if(view==='activity') return activityConversation();
   if(view==='failure') return retryConversation();
-  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div>${toolExampleGroup('Worked for 8s · 2 checks', 'check-circle-fill', [
+  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div>
+    <details class="run-disclosure"><summary>Run details${icon('caret-down')}</summary>
+      <section aria-label="Run details"><small>Scheduled wake-up · 12:00 UTC</small>
+        <p>The last build passed. I’ll check again after the merge.</p>
+        <details><summary>Technical details</summary><p>Pull request #58 · 2 checks · 8s</p></details>
+      </section>
+    </details>${toolExampleGroup('Worked for 8s · 2 checks', 'check-circle-fill', [
       activityRow('scheduled-pull', 'git-pull-request', 'Checked pull request #58', '', 'Open'),
       activityRow('scheduled-workflow', 'terminal-window', 'Checked latest workflow', '', 'Passed'),
     ])}<p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
@@ -5867,11 +5882,12 @@ function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
   return `<section class="summary-section" aria-label="Network">
       <h2 class="summary-label">Network</h2>
-      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Allow all</span></label>
+      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Public internet</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
       <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
-        <button class="icon-button" data-action="package-help" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
+        <button class="icon-button" type="button" data-action="package-help" aria-expanded="false" aria-controls="package-note" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
         <input id="network-packages" type="checkbox" role="switch" data-network="packages" ${network.packages ? 'checked' : ''} ${network.public ? 'disabled' : ''}></div>
+      <p class="summary-detail" id="package-note" hidden>Public internet already includes package downloads. With it off, use Packages to allow downloads.</p>
     </section>`;
 }
 function summary(view) {
@@ -6038,7 +6054,7 @@ function embeddedConversation(route) {
     if (ids.has(target + '-full')) trigger.dataset.inlineChatDetail = prefix + target;
   }
   // Keep receipt controls local. The playable run uses the fleet's composer.
-  const localActions = ['copy-reply','quote','open-browser-screenshot','review-provider-example'];
+  const localActions = ['copy-reply','quote','review-provider-example'];
   for (const button of $$('button[data-action],button[data-task-state],button[data-restore-decision]', content)) {
     if (!localActions.includes(button.dataset.action)) button.remove();
   }
@@ -6817,9 +6833,9 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
   } else if (pages?.length) {
     content = `<ul class="web-sources" aria-label="Search results">${webSourceRows(pages)}</ul>`;
   } else if (screenshot) {
-    content = `<button type="button" class="screenshot-preview" data-action="open-browser-screenshot"
-      aria-label="Open full-size screenshot"><img class="browser-screenshot" src="${esc(screenshot)}"
-      width="960" height="640" alt="Captured browser page showing IANA reserved domains"></button>`;
+    content = `<a class="screenshot-preview" href="${esc(screenshot)}" download="reserved-domains.png"
+      aria-label="Save screenshot as reserved-domains.png"><img class="browser-screenshot" src="${esc(screenshot)}"
+      width="960" height="640" alt="Captured browser page showing IANA reserved domains"></a>`;
   }
   const repeated = ['Image captured', 'Plan updated', 'Page fetched', 'Page opened', 'Page read', 'Wait finished'];
   const footer = (content || lines.length) && repeated.includes(result) ? '' : result || state;
@@ -8707,9 +8723,13 @@ document.addEventListener('click', e=>{
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';
       break;
-    case 'package-help':dialog('Package downloads','<p>Let the fleet download packages while its internet access is restricted.</p><p>Public internet access includes package downloads. Turn it off to use your Packages setting again.</p>');break;
-    case 'activity-output':dialog('Launch preview','<p>The updated launch page is ready to review.</p>'+previewNote('This output is illustrative and has no external URL.'));break;
-    case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
+    case 'package-help': {
+      const note = document.getElementById(b.getAttribute('aria-controls'));
+      note.hidden = !note.hidden;
+      b.setAttribute('aria-expanded', String(!note.hidden));
+      if (!note.hidden) note.scrollIntoView({block:'nearest'});
+      break;
+    }
     case 'reconnect':retryHealthCheck();break;
     case 'reconnect-live-updates':reconnectLiveUpdates(b);break;
     case 'schedule':scheduleDialog();break;
@@ -8754,7 +8774,22 @@ document.addEventListener('click', e=>{
       const text=b.closest('[data-reply-text]')?.dataset.replyText??preview??(appState.view==='chief'?'Bob confirmed receipt of the morning handoff.':appState.view==='bob'?'I sent the receipt to @chief-of-staff.':appState.view==='activity'?'The changes are ready.':appState.view==='failure'?'The health check hasn’t run.':appState.view==='scheduled'?'Next check at '+scheduleFor().wake+' UTC.':'The runner update is ready.');
       insertText('> '+text+'\n\n');break;
     }
-    case 'copy-reply':{const turn=b.closest('.assistant-turn');const text=turn?.dataset.replyText??turn?.innerText??'';navigator.clipboard?.writeText(text).then(()=>{b.setAttribute('aria-label','Response copied');b.title='Copied';}).catch(()=>dialog('Copy response',`<p>Select and copy this text.</p><pre>${esc(text)}</pre>`));break;}
+    case 'copy-reply': {
+      const turn = b.closest('.assistant-turn');
+      const text = turn?.dataset.replyText ?? turn?.innerText ?? '';
+      const select = () => {
+        if (!turn) return;
+        window.getSelection()?.selectAllChildren(turn);
+        b.setAttribute('aria-label','Response selected. Copy with your device.');
+        b.title = 'Response selected. Copy with your device.';
+      };
+      if (!navigator.clipboard) select();
+      else navigator.clipboard.writeText(text).then(() => {
+        b.setAttribute('aria-label','Response copied');
+        b.title = 'Copied';
+      }).catch(select);
+      break;
+    }
     case 'add-secret':
       dialog('Add secret',`<form id="secret-form" autocomplete="off">
         <p class="subtle">Secret values are hidden after saving. You can replace them later.</p>
@@ -8869,6 +8904,18 @@ function panOverflowLabel(event) {
 }
 document.addEventListener('keydown',e=>{
   if (panOverflowLabel(e)) return;
+  if (e.key === 'Escape' && !e.isComposing) {
+    const disclosure = e.target.closest('.run-disclosure[open]');
+    if (disclosure) {
+      disclosure.open = false;
+      $('summary',disclosure).focus();
+      return;
+    }
+    if (e.target.matches('[data-action="package-help"][aria-expanded="true"]')) {
+      e.target.click();
+      return;
+    }
+  }
 
   if(e.isComposing)return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]') && !$('.app-loading-full')) {
