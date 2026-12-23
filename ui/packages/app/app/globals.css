@@ -180,6 +180,21 @@ code, pre, kbd { font-family: var(--ff-mono); }
   line-height: inherit;
   box-decoration-break: clone;
 }
+.fleet-markdown :is(h1, h2, h3, h4, h5, h6):not(.sr-only) {
+  font-weight: 700;
+  line-height: var(--lh-conversation-heading);
+  margin-block-end: var(--sp-md);
+}
+.fleet-markdown :is(h1, h2, h3, h4, h5, h6):not(:first-child, .sr-only) { margin-block-start: var(--sp-xl); }
+.fleet-markdown h1 { font-size: var(--fs-conversation-heading); }
+.fleet-markdown h2 { font-size: var(--fs-heading); }
+.fleet-markdown h3 { font-size: max(1rem, 1.06em); }
+.fleet-markdown h4 { font-size: max(var(--fs-description), 1em); }
+.fleet-markdown h5 { font-size: 1em; letter-spacing: .025em; }
+.fleet-markdown h6 { font-size: 1em; color: var(--text-dim); }
+.fleet-markdown .task-list-item { list-style: none; }
+.fleet-markdown > ul > .task-list-item { margin-inline-start: -1.4em; }
+.fleet-markdown .task-list-item input { margin-inline-end: var(--sp-xs); }
 .fleet-markdown em { font-style: italic; font-synthesis: style; }
 .fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-md); }
 .fleet-markdown li > ul { list-style-type: circle; }

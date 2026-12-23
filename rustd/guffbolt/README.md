@@ -6,6 +6,8 @@ Guffbolt is a Rust library for building agent harnesses.
 Give it a model, instructions, and tools.
 It runs each requested tool and returns the results until the model answers or asks for help.
 
+Guffbolt passes Markdown through as text. Render it in the dashboard or terminal after receiving the answer. The public API test checks the same document before and after restoring the drive state.
+
 Your application controls what each tool may read or change.
 For example, a release assistant can inspect a failed build log without permission to deploy.
 

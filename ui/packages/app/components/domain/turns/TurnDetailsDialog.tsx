@@ -32,6 +32,7 @@ import {
   failurePresentationFor,
   guidanceFor,
   outcomeFor,
+  replyBodyFor,
   SENDER,
   TURN_STATUS,
   senderLabelFor,
@@ -127,7 +128,7 @@ export function InlineRunDetails({row, refresh}: {row: TurnLocator; refresh: str
 }
 
 function TurnDetails({ row, detail, inline = false }: { row: TurnRow; detail: TurnDetail | null; inline?: boolean }) {
-  const response = detail?.response_text?.trim() ?? "";
+  const response = detail ? replyBodyFor(detail) : "";
   const failure = row.failure_label ? failurePresentationFor(row.failure_label) : null;
   // The chat and result keep a plain sentence; inspect gives operators the
   // recorded runner cause without presenting it as retry guidance.

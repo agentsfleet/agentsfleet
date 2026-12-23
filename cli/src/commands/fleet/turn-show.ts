@@ -14,6 +14,7 @@ import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
+import { replyText } from "./reply-text.ts";
 import { activityText } from "./task-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
 
@@ -153,7 +154,7 @@ const renderTurnBody = (res: TurnDetailResponse): Effect.Effect<void, never, Out
     }
     if (isString(res.response_text) && res.response_text.length > 0) {
       yield* output.printSection("Reply");
-      yield* output.info(activityText(res.response_text));
+      yield* output.info(replyText(res.response_text, output.screen));
     }
     const failureLabel =
       isString(res.failure_label) && res.failure_label.length > 0 ? res.failure_label : null;

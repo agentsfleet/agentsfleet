@@ -1,6 +1,7 @@
 import React from "react";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FleetMarkdown } from "@/components/domain/shared/chat/FleetMarkdown";
 
 afterEach(cleanup);
@@ -34,18 +35,24 @@ describe("FleetMarkdown", () => {
     expect(screen.getByText("Steps")).toBeTruthy();
   });
 
-  // Every heading level maps to the same design-system Heading, so a model
-  // writing `#` and one writing `######` land in the surface's type scale
-  // rather than at the browser's default sizes.
-  it("renders every heading level through the design-system Heading", () => {
-    const levels = ["# one", "## two", "### three", "#### four", "##### five", "###### six"];
-    const { container } = render(<FleetMarkdown>{levels.join("\n\n")}</FleetMarkdown>);
-    for (const word of ["one", "two", "three", "four", "five", "six"]) {
-      expect(screen.getByText(word)).toBeTruthy();
+  it("keeps the shared fixture semantic and scopes footnotes across replies", () => {
+    const text = readFileSync("../../../tests/fixtures/markdown-torture-test.md", "utf8");
+    const {container} = render(<><FleetMarkdown>{text}</FleetMarkdown><FleetMarkdown>{text}</FleetMarkdown></>);
+    const replies = container.querySelectorAll(".fleet-markdown");
+    for (const reply of replies) {
+      const headings = reply.querySelectorAll("h1,h2,h3,h4,h5,h6");
+      expect(Array.from(headings).slice(0, 8).map(el => el.tagName)).toEqual(["H1","H2","H3","H4","H5","H6","H1","H2"]);
+      expect(reply.querySelector("blockquote blockquote")).toBeTruthy();
+      expect(reply.querySelector("strong em")).toBeTruthy();
+      expect(reply.querySelector("del")?.textContent).toBe("removed");
+      expect(reply.querySelector("td:nth-child(2)")?.textContent).toBe("a|b");
+      expect(reply.querySelector("script,img,a button,a[href='']")).toBeNull();
+      expect(reply.querySelectorAll("sup a")).toHaveLength(2);
+      for (const link of reply.querySelectorAll<HTMLAnchorElement>("sup a, .footnotes a")) {
+        expect(link.target).toBe("");
+        expect(reply.contains(document.getElementById(link.hash.slice(1)))).toBe(true);
+      }
     }
-    // One semantic section heading per Markdown heading, using one shared scale.
-    expect(container.querySelectorAll("h2.text-conversation-heading")).toHaveLength(6);
-    expect(container.querySelectorAll("h1, h3, h4, h5, h6")).toHaveLength(0);
   });
 
   it("renders a blockquote and a horizontal rule", () => {
@@ -88,9 +95,13 @@ describe("FleetMarkdown", () => {
     expect(container.querySelector<HTMLTableCellElement>("td:first-child")?.style.textAlign).toBe("left");
     expect(container.querySelector("ol")?.start).toBe(9);
     expect(container.querySelector("input")?.checked).toBe(true);
+    expect(container.querySelector("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Load image/}));
     expect(container.querySelector("img")?.loading).toBe("lazy");
     expect(container.querySelectorAll("img")).toHaveLength(1);
     expect(screen.getByText("note")).toBeTruthy();
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.getByText("plot")).toBeTruthy();
   });
 
   // The author is a model, so every link leaves the dashboard and cannot reach

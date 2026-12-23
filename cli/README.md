@@ -53,6 +53,8 @@ A fleet asks for a secret or an integration when it needs one;
 
 ## Usage
 
+Use `agentsfleet fleet turns show <fleet_id> <turn_id>` to read a saved reply with formatted headings, lists, tables and code. Live text appears as it arrives. Pipe the output for Markdown source, use `NO_COLOR=1` for a plain terminal, or pass `--json` for the original response.
+
 The full command reference lives at **[docs.agentsfleet.net](https://docs.agentsfleet.net)**
 and is versioned with each release:
 

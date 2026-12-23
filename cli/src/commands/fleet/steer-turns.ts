@@ -1,3 +1,4 @@
+import { replyText } from "./reply-text.ts";
 import { ActivityPrinter, activityText } from "./task-activity.ts";
 import { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
@@ -207,13 +208,13 @@ const settledOutcome = (
   res: unknown,
   turnId: string,
   presentation: SteerPresentation,
-  printLine: (line: string) => void,
+  output: Output,
 ): PolledSteerOutcome | undefined => {
   if (!isRecord(res) || res.turn_id !== turnId) return undefined;
   presentation.activity.history(res["durable_task_activity"]);
   if (!isString(res.status) || !isTerminal(res.status)) return undefined;
   presentation.tools.history(res["tool_calls"]);
-  if (isString(res["response_text"]) && res["response_text"]) printLine(`Final reply:\n${activityText(res["response_text"])}`);
+  if (isString(res["response_text"]) && res["response_text"]) textPrinter(output)(`Final reply:\n${replyText(res["response_text"], output.screen)}`);
   return { kind: STATUS_COMPLETE, status: res.status, turnId, savedTurn: res };
 };
 
@@ -246,7 +247,7 @@ function replyPrinter(output: Output) {
       flush();
       if (!isString(raw) || !raw) return;
       const final = activityText(raw);
-      if (interleaved || final.trim() !== streamed.trim()) printLine(`Final reply:\n${final}`);
+      if (interleaved || final.trim() !== streamed.trim()) printLine(`Final reply:\n${replyText(raw, output.screen)}`);
     },
     breakForActivity() {
       interleaved ||= open;
@@ -303,7 +304,7 @@ export const pollTurnTerminal = (
         observed = false;
         continue;
       }
-      const settled = settledOutcome(res, activeTurnId, shown, printLine);
+      const settled = settledOutcome(res, activeTurnId, shown, output);
       if (settled) return settled;
       if (isRecord(res) && res.turn_id === activeTurnId) observed = true;
       if (signal?.aborted) break;
