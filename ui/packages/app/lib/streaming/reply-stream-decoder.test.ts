@@ -80,4 +80,46 @@ describe("ReplyStreamDecoder", () => {
     expect(deltas).toHaveLength(2);
     await decoder.finish();
   });
+
+  it("spaces rapid changes to a long answer without postponing a slow chunk or the ending", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    const prefix = "x".repeat(8191);
+    decoder.write(prefix, "answer");
+    expect(deltas[0]?.answer).toBe(prefix);
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[1]?.answer).toBe("a");
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(150);
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(49);
+    expect(deltas).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(deltas[2]?.answer).toBe("bc");
+    vi.advanceTimersByTime(300);
+    decoder.write("d", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[3]?.answer).toBe("d");
+    decoder.write("e", "answer");
+    await decoder.finish();
+    expect(deltas[4]?.answer).toBe("e");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps long answers separate from reasoning and discards pending text on a gap", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    decoder.write("x".repeat(8192), "answer");
+    decoder.write("last", "answer");
+    decoder.write("thinking", "reasoning");
+    expect(deltas[1]?.answer).toBe("last");
+    vi.advanceTimersByTime(50);
+    expect(deltas[2]?.reasoning).toBe("thinking");
+    decoder.write("unconfirmed", "answer");
+    decoder.markGap();
+    vi.runAllTimers();
+    await decoder.finish();
+    expect(deltas).toHaveLength(3);
+  });
 });

@@ -1,6 +1,10 @@
 import type { StreamTextKind } from "@/lib/api/turns";
 
 const RENDER_INTERVAL_MS = 50;
+// The Markdown renderer parses the whole answer on each change. Space out
+// bursts once a parse starts competing with the ordinary 50 ms batch window.
+const LONG_ANSWER_CHARS = 8 * 1024;
+const LONG_ANSWER_INTERVAL_MS = 200;
 export const MAX_PENDING_CHARS = 64 * 1024;
 
 export type ReplyDelta = {
@@ -14,6 +18,8 @@ export class ReplyStreamDecoder {
   #closed = false;
   #needsFinalReply = false;
   #publishedFirst = false;
+  #answerChars = 0;
+  #nextAnswerAt = 0;
   #pendingKind: StreamTextKind | null = null;
   #pending: string[] = [];
   #pendingChars = 0;
@@ -46,11 +52,19 @@ export class ReplyStreamDecoder {
       return;
     }
     if (this.#renderTimer === null) {
-      this.#renderTimer = setTimeout(() => this.#flushPending(), RENDER_INTERVAL_MS);
+      // Measure from the previous publish so sparse chunks keep the normal delay.
+      const delay = kind === "answer"
+        ? Math.max(RENDER_INTERVAL_MS, this.#nextAnswerAt - performance.now())
+        : RENDER_INTERVAL_MS;
+      this.#renderTimer = setTimeout(() => this.#flushPending(), delay);
     }
   }
 
   #emit(chunk: string, kind: StreamTextKind): void {
+    if (kind === "answer") {
+      this.#answerChars += chunk.length;
+      if (this.#answerChars >= LONG_ANSWER_CHARS) this.#nextAnswerAt = performance.now() + LONG_ANSWER_INTERVAL_MS;
+    }
     this.onDelta({
       answer: kind === "answer" ? chunk : "",
       reasoning: kind === "reasoning" ? chunk : "",
