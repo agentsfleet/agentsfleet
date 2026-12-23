@@ -139,7 +139,7 @@ it("prepares only the patch whose details the operator opens", () => {
 it("shows only extra input fields alongside a command panel", () => {
   renderTools([
     {name: "run_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
-    {name: "cron_list", args: {}, outputHead: "No schedules"},
+    {name: "trigger_list", args: {}, outputHead: "No triggers"},
   ]);
   expect(screen.getByText("Command options")).toBeTruthy();
   expect(screen.getByLabelText("Command result").querySelector("code")?.textContent).toBe("check-suites\ncheck-types\ncheck-format\ncheck-build");
@@ -179,26 +179,23 @@ it("distinguishes a successful PTY poll from the process outcome", () => {
   expect(cells[2]?.textContent).toContain("Sent session input session 8");
 });
 
-it("uses the recorded scheduler status and leaves its raw response available", () => {
-  const schedule = {schedule_id: "wake", fleet_id: "fleet", status: "deleting",
-    message: "Review issue 7", description: "Every Monday", cron: "0 9 * * 1", timezone: "UTC",
-    run_state: "next_run_unavailable", next_run_at: null};
+it("says what each schedule call did, when a new one fires, and leaves its raw response available", () => {
+  const fireAt = "2026-12-14T09:00:00Z";
   const {container} = renderTools([
-    {name: "cron_remove", args: {schedule_id: "wake"}, outputHead: JSON.stringify(schedule)},
-    {name: "cron_add", args: {message: "Review issue 7"}, outputHead: JSON.stringify({...schedule, status: "active"})},
-    {name: "cron_remove", args: {schedule_id: "earlier"}, outputHead: "done"},
-    {name: "cron_remove", args: {schedule_id: "clipped"}, outputHead: '{"status":"deleting",', outputTail: '...}'},
+    {name: "schedule", args: {cron_expression: "0 9 * * 1", timezone: "UTC", prompt: "Review issue 7"},
+      outputHead: JSON.stringify({timer_id: "wake", fire_at: fireAt})},
+    {name: "schedule", args: {action: "list"}, outputHead: '{"timers":[]}'},
+    {name: "schedule", args: {action: "cancel", timer_id: "wake"}, outputHead: "done"},
   ]);
   const cells = Array.from(container.querySelectorAll("li[data-tool]"));
   expect(cells.map(cell => cell.querySelector("[data-command-heading]")?.textContent)).toEqual([
-    "Schedule · Removal requested Review issue 7 Success", "Schedule · Active Review issue 7 Success",
-    "Removed schedule earlier Success", "Requested schedule removal clipped Success",
+    "Scheduled a follow-up Review issue 7 Success", "Listed schedules Success", "Removed schedule wake Success",
   ]);
-  const pending = within(cells[0]! as HTMLElement);
-  expect(pending.getByText("Every Monday")).toBeTruthy();
-  expect(pending.queryByText(/"schedule_id":/)).toBeNull();
-  fireEvent.click(pending.getByRole("button", {name: "Recorded output"}));
-  expect(pending.getByText(/"schedule_id":/).textContent).toContain('"status": "deleting"');
+  const created = within(cells[0]! as HTMLElement);
+  expect(created.getByText(/^Next run/).querySelector("time")?.dateTime).toBe(new Date(fireAt).toISOString());
+  expect(created.queryByText(/"timer_id":/)).toBeNull();
+  fireEvent.click(created.getByRole("button", {name: "Recorded output"}));
+  expect(created.getByText(/"timer_id":/).textContent).toContain('"fire_at": "' + fireAt + '"');
 });
 
 it("uses only a successful web tool's recorded sources for links in the tool result", () => {

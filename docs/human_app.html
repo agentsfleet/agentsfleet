@@ -3115,17 +3115,6 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
           ]
         },
         {
-          "name": "Manage recurring checks",
-          "cases": [
-            "tool-cron_add",
-            "tool-cron_list",
-            "tool-cron_update",
-            "tool-cron_run",
-            "tool-cron_runs",
-            "tool-cron_remove"
-          ]
-        },
-        {
           "name": "Manage event subscriptions",
           "cases": [
             "tool-trigger_add",
@@ -3376,12 +3365,6 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
           "tool-schedule",
           "tool-current_time",
           "tool-sleep",
-          "tool-cron_add",
-          "tool-cron_list",
-          "tool-cron_update",
-          "tool-cron_run",
-          "tool-cron_runs",
-          "tool-cron_remove",
           "tool-trigger_add",
           "tool-trigger_list",
           "tool-trigger_remove"
@@ -3494,36 +3477,6 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       "name": "schedule",
       "fleetName": "One-time pull request check",
       "prompt": "Remind me to check Linkwarden PR 11 at the agreed time."
-    },
-    {
-      "name": "cron_add",
-      "fleetName": "Half-hourly PR watch",
-      "prompt": "Check Linkwarden PR 11 every thirty minutes in Asia/Kolkata."
-    },
-    {
-      "name": "cron_list",
-      "fleetName": "Schedule review",
-      "prompt": "Which recurring pull request checks are configured?"
-    },
-    {
-      "name": "cron_update",
-      "fleetName": "Pause the PR watch",
-      "prompt": "Pause the recurring Linkwarden check while I review the fix."
-    },
-    {
-      "name": "cron_run",
-      "fleetName": "Run the PR watch now",
-      "prompt": "Run the scheduled Linkwarden check once now."
-    },
-    {
-      "name": "cron_runs",
-      "fleetName": "Schedule history",
-      "prompt": "When did the scheduled pull request check last run?"
-    },
-    {
-      "name": "cron_remove",
-      "fleetName": "Retire the PR watch",
-      "prompt": "Remove the test schedule now that the review is complete."
     },
     {
       "name": "trigger_add",
@@ -3927,12 +3880,14 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       ]
     },
     {
-      "name": "cron_list",
+      "name": "schedule",
       "caseId": "restore-schedule",
       "fleetName": "Restored schedules",
       "prompt": "Which pull request checks remained scheduled after recovery?",
       "label": "Listed schedules",
-      "arguments": {},
+      "arguments": {
+        "action": "list"
+      },
       "output": [
         "Pull request check · Every 30 minutes"
       ],
@@ -6583,7 +6538,7 @@ function toolSubject(tool, {target, command, input = {}}) {
 }
 const summaryReceiptTools = new Set([
   'http_request', 'request_access', 'ask_user', 'file_write', 'file_edit', 'apply_patch', 'propose_change',
-  'web_search', 'cron_list', 'cron_runs', 'trigger_list', 'list_agents', 'fleet_activity', 'task_start',
+  'web_search', 'schedule', 'trigger_list', 'list_agents', 'fleet_activity', 'task_start',
   'ls', 'find', 'grep', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates',
 ]);
 const logTools = new Set(['task_start', 'task_input', 'request_access', 'shell', 'run_command', 'manage_process', 'command', 'git', 'http_request',
@@ -6747,7 +6702,7 @@ function helperReceipt(id, helper, output) {
     ${inlineChatToggle(id)}</div>`;
 }
 
-const briefTools = new Set(['schedule', 'cron_add', 'cron_list', 'cron_update', 'cron_run', 'cron_runs', 'cron_remove',
+const briefTools = new Set(['schedule',
   'trigger_add', 'trigger_list', 'trigger_remove', 'message', 'notify', 'fleet_activity', 'fleet_steer',
   'task_start', 'task_input', 'task_control', 'current_time', 'sleep', 'list_mcp_resources',
   'list_mcp_resource_templates', 'read_mcp_resource']);
@@ -6928,7 +6883,7 @@ function linkwardenToolEvidence(view) {
       output: ['Image sent to the model. No preview was saved in the transcript.'], result: 'Image attached'}),
   ]);
   const receipts = toolExampleGroup('Saved state and reported progress', 'clipboard-text', [
-    chatToolCall('restore-schedule-call', 'cron_list', {input: {}, output: ['Pull request check · Every 30 minutes'], result: '1 schedule'}),
+    chatToolCall('restore-schedule-call', 'schedule', {label: 'Listed schedules', input: {action: 'list'}, output: ['Pull request check · Every 30 minutes'], result: '1 schedule'}),
     chatToolCall('restore-trigger-call', 'trigger_list', {input: {}, output: ['Wake on a check completing on Linkwarden PR #11.'], result: '1 trigger'}),
     chatToolCall('restore-helper-start', 'spawn_agent', {input: {message: exampleChildNote}, output: [exampleChildName + ' started'], result: 'Started'}),
     chatToolCall('restore-worker-call', 'wait_agent', {input: {target: 1}, output: exampleChildReport.split('\n'), result: 'Done'}),
@@ -7510,7 +7465,6 @@ function secretsView() {
 }
 function hiddenValue() {return '<code aria-hidden="true">••••••••</code><span class="sr-only">Value hidden</span>';}
 const exampleTaskId = '019f0000-0000-7000-8000-000000000001';
-const exampleScheduleId = '019f0000-0000-7000-8000-000000000002';
 const exampleTriggerId = '019f0000-0000-7000-8000-000000000003';
 const exampleFleetId = '019f0000-0000-7000-8000-000000000004';
 const exampleTaskTitle = 'Verify the Linkwarden title check';
@@ -7559,15 +7513,8 @@ const catalogToolExamples = [
     ['request_access', 'Requested access', restoreAccessInput, ['GitHub · agentsfleet/linkwarden · Read and write']],
   ]},
   {title: 'Schedules and triggers', glyph: 'clock', panel: 'Schedule or trigger', examples: [
-    ['schedule', 'Scheduled a follow-up', {at: '2026-12-05T12:30:00+05:30', message: exampleScheduledCheck},
+    ['schedule', 'Scheduled a follow-up', {duration_seconds: 1800, prompt: exampleScheduledCheck},
       ['Dec 5, 12:30 PM IST (07:00 UTC)']],
-    ['cron_add', 'Added schedule', {cron: '0,30 * * * *', timezone: 'Asia/Kolkata', message: exampleScheduledCheck},
-      [exampleScheduledCheck, 'Every 30 minutes']],
-    ['cron_list', 'Listed schedules', {}, [exampleScheduledCheck, 'Every 30 minutes']],
-    ['cron_update', 'Paused schedule', {schedule_id: exampleScheduleId, paused: true}, [exampleScheduledCheck]],
-    ['cron_run', 'Queued schedule run', {schedule_id: exampleScheduleId}, [exampleScheduledCheck]],
-    ['cron_runs', 'Listed schedule runs', {schedule_id: exampleScheduleId}, ['12:30 PM IST · Check completed']],
-    ['cron_remove', 'Removed schedule', {schedule_id: exampleScheduleId}, ['done']],
     ['trigger_add', 'Added trigger', {kind: 'app_event', repositories: ['agentsfleet/linkwarden'], events: ['pull_request']},
       ['Wake on a pull request event from agentsfleet/linkwarden.']],
     ['trigger_list', 'Listed triggers', {}, ['Pull request events · agentsfleet/linkwarden']],
@@ -7649,9 +7596,9 @@ function catalogExampleRow([name, , input, output, result], walkthrough = false)
   const target = {
     file_read: input.path, file_edit: input.path, file_write: input.path, image: input.path, ls: input.path,
     web_search: input.query, web_fetch: input.url, browser: input.target, task_start: input.title,
-    schedule: input.message, cron_add: input.message,
+    schedule: input.prompt,
     list_mcp_resources: input.server, list_mcp_resource_templates: input.server,
-  }[name] ?? input.schedule_id;
+  }[name];
   const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
   return chatToolCall('tool-case-' + name, name, {
     screenshot: walkthrough === true && name === 'screenshot' ? exampleDomainScreenshot : undefined,
@@ -7772,12 +7719,6 @@ const walkthroughAnswers = {
   schedule: 'The reminder is set for December 5 at 12:30 PM in Kolkata.',
   current_time: 'The runner reported 07:00 UTC on December 5, 2026.',
   sleep: 'One second elapsed before the next check.',
-  cron_add: 'The recurring check will run every 30 minutes in the Asia/Kolkata time zone.',
-  cron_list: 'One recurring check watches Linkwarden pull request #11 every 30 minutes.',
-  cron_update: 'I paused the recurring check for the review.',
-  cron_run: 'A single run is queued.',
-  cron_runs: 'The latest check completed at 12:30 PM in Kolkata.',
-  cron_remove: 'I removed the test schedule.',
   trigger_add: 'Pull request events in agentsfleet/linkwarden can now wake this fleet.',
   trigger_list: 'The active subscription listens for pull request events in agentsfleet/linkwarden.',
   trigger_remove: 'I removed the test subscription for pull request events.',

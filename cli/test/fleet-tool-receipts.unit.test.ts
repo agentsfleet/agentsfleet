@@ -79,20 +79,21 @@ it.each([
   expect(toolReceipt(name, args, output, PLAIN)).toBeUndefined();
 });
 
-const scheduled = {schedule_id: "wake-1", fleet_id: "fleet-1", cron: "0 9 9 12 *", timezone: "UTC", message: "Check the Linkwarden title",
-  status: "active", description: "At 9 AM UTC", run_state: "scheduled",
-  next_run_at: "2026-12-09T09:00:00Z", created_at: "2026-12-08T09:00:00Z", updated_at: "2026-12-08T09:00:00Z"};
+const PROMPT = "Check the Linkwarden title";
+const armed = {timer_id: "wake-1", fire_at: "2026-12-09T09:00:00Z"};
+const scheduled = {...armed, timer_type: "cron", prompt: PROMPT, cancel_condition: "never", cron_expression: "0 9 9 12 *", timezone: "UTC",
+  exact_timing: false, fired_count: 0, daemon: false, created_at: "2026-12-08T09:00:00Z"};
 const trigger = {id: "trigger-1", kind: "app_event", source: "github", repositories: ["agentsfleet/linkwarden"],
   events: ["pull_request"], created_at: scheduled.created_at};
 const turn = {turn_id: "turn-7", status: "processed", created_at: scheduled.created_at, response_excerpt: "Done"};
 
 it("formats set, list, remove and empty receipts through live completion and saved turn history", () => {
   const calls = [
-    {name: "schedule", arguments: {message: scheduled.message}, output_head: JSON.stringify(scheduled)},
-    {name: "cron_list", arguments: {}, output_head: JSON.stringify({schedules: [scheduled]})},
-    {name: "cron_remove", arguments: {schedule_id: scheduled.schedule_id}, output_head: "done"},
-    {name: "cron_list", arguments: {}, output_head: '{"schedules":[]}'},
-  ].map((call, index) => ({...call, call_id: String(index), ...OK}));
+    {arguments: {cron_expression: scheduled.cron_expression, prompt: PROMPT}, output_head: JSON.stringify(armed)},
+    {arguments: {action: "list"}, output_head: JSON.stringify({timers: [scheduled]})},
+    {arguments: {action: "cancel", timer_id: armed.timer_id}, output_head: "done"},
+    {arguments: {action: "list"}, output_head: '{"timers":[]}'},
+  ].map((call, index) => ({...call, name: "schedule", call_id: String(index), ...OK}));
   const saved: string[] = [], live: string[] = [];
   new ToolActivityPrinter(line => saved.push(line)).history({calls});
   const printer = new ToolActivityPrinter(line => live.push(line));
@@ -101,25 +102,13 @@ it("formats set, list, remove and empty receipts through live completion and sav
     printer.frame(COMPLETE, call);
   }
   expect(live.filter(line => line.includes("succeeded"))).toEqual(saved);
-  for (const [index, label] of ["Scheduled · Next run: 2026-12-09T09:00:00Z", scheduled.message, "Schedule removed · wake-1", "No schedules"].entries())
+  const next = `  Scheduled · Next run: ${armed.fire_at}\n  ${PROMPT}\n  wake-1`;
+  for (const [index, label] of [next, next, "  Schedule removed · wake-1", "  No schedules"].entries())
     expect(saved[index]).toContain(label);
   expect(saved.join("\n")).not.toContain("{");
 });
 
 it.each([
-  ["cron_add", {...scheduled, run_state: "next_run_unavailable", next_run_at: null}, "Next run unavailable"],
-  ["cron_update", {...scheduled, status: "paused", run_state: "paused", next_run_at: null}, "Paused"],
-  ["cron_remove", {...scheduled, run_state: "retired"}, "Status unavailable"],
-] as const)("keeps %s in its recorded state without promising another run", (name, value, state) => {
-  const lines = toolReceipt(name, {}, JSON.stringify(value), PLAIN)?.join("\n");
-  expect(lines).toContain(state);
-  expect(lines).not.toContain("Next run:");
-});
-
-it.each([
-  ["cron_run", {turn_id: "turn-7"}, "Queued schedule run · turn-7"],
-  ["cron_runs", {items: [turn]}, "turn-7 · processed"],
-  ["cron_runs", {items: []}, "No schedule runs"],
   ["trigger_add", trigger, "app_event · github · agentsfleet/linkwarden, pull_request"],
   ["trigger_list", {items: [trigger]}, "trigger-1"],
   ["trigger_list", {items: []}, "No triggers"],
@@ -131,12 +120,13 @@ it.each([
 });
 
 it("keeps unrecognized and truncated receipts as evidence and neutralizes terminal controls in validated fields", () => {
-  expect(toolReceipt("cron_remove", undefined, "done", PLAIN, "done")).toBeUndefined();
+  expect(toolReceipt("schedule", {action: "cancel"}, "done", PLAIN, "done")).toBeUndefined();
+  expect(toolReceipt("schedule", {action: "cancel"}, "done", PLAIN)).toEqual(["  Schedule removed"]);
   expect(toolReceipt("trigger_remove", {}, "done", PLAIN)).toEqual(["  Trigger removed"]);
   expect(toolReceipt("fleet_activity", {fleet_id: "fleet-1"}, '{"items":[]}', PLAIN)).toEqual(["  No recent turns"]);
-  for (const [name, raw] of [["cron_list", "[]"], ["cron_list", "{}"], ["cron_list", '{"schedules":[{}]}'],
-    ["cron_run", "{}"], ["cron_runs", '{"items":[null]}'], ["trigger_add", "{}"], ["schedule", "done"]] as const) {
+  for (const [name, raw] of [["schedule", "[]"], ["schedule", "{}"], ["schedule", '{"timers":[{}]}'], ["schedule", "done"],
+    ["schedule", JSON.stringify({...armed, fire_at: "soon"})], ["fleet_activity", '{"items":[null]}'], ["trigger_add", "{}"], ["trigger_remove", "{}"]] as const) {
     expect(toolReceipt(name, undefined, raw, PLAIN)).toBeUndefined();
   }
-  expect(toolReceipt("schedule", {}, JSON.stringify({...scheduled, message: "Check \x1b[2Jtitle"}), PLAIN)?.join("\n")).toContain("Check title");
+  expect(toolReceipt("schedule", {prompt: "Check \x1b[2Jtitle"}, JSON.stringify(armed), PLAIN)?.join("\n")).toContain("Check title");
 });

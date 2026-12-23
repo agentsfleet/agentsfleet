@@ -4,7 +4,7 @@ import { useToolCallElapsed } from "@assistant-ui/react";
 import { formatMs } from "@/lib/utils";
 import type { ReactNode } from "react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
-import { OutputPanel, cn } from "@agentsfleet/design-system";
+import { OutputPanel, Time, cn } from "@agentsfleet/design-system";
 import { CompactToolResult, compactResult, resourceList } from "./CompactToolResult";
 import { ToolCallBody, ToolPreviewCopy } from "./FleetToolCallBody";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
@@ -53,7 +53,7 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
     </div>;
   } else if (schedule && state !== CELL_STATE.RUNNING) {
     body = <>
-      <p className="font-sans wrap-anywhere">{schedule.description}</p>
+      <p className="font-sans wrap-anywhere">Next run <Time value={schedule.fireAt} format="compact" /></p>
       <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
     </>;
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {

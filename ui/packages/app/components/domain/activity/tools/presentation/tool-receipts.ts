@@ -1,8 +1,11 @@
-import { ScheduleSchema } from "@/lib/api/schedule-types";
+import { z } from "zod";
+import { Instant } from "@/lib/api/decode";
 import { TOOL_NAME } from "./tool-call-shape";
 import type { ToolResult } from "../../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
+// What the daemon answers a new timer or recurring schedule with (`af_wire::schedule_verb::TimerCreated`).
+const TimerCreatedSchema = z.object({timer_id: z.string(), fire_at: Instant});
 // Guffbolt's process output ends with this line when a session was returned.
 const OPEN_SESSION = /(?:^|\n)Process running with session ID (\d+)\r?\n?$/;
 const HTTP_STATUS = /^(?:\[upstream_status\] )?Status: ([1-5]\d{2})(?: [^\r\n]*)?\r?\n/;
@@ -42,12 +45,12 @@ function withoutReceipt(outcome: ToolResult, edge: Partial<ToolResult>): ToolRes
   return {...outcome, ...edge, outputLineCount: count === undefined ? count : Math.max(0, count - 1)};
 }
 
-/** A successful request can return a schedule still awaiting registration or removal. */
-export function scheduleReceipt(name: string, outcome: ToolResult | undefined) {
-  if (name !== TOOL_NAME.SCHEDULE && name !== TOOL_NAME.CRON_ADD && name !== TOOL_NAME.CRON_UPDATE && name !== TOOL_NAME.CRON_REMOVE) return;
-  if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.outputTail !== undefined || !outcome.outputHead?.startsWith("{")) return;
+/** When a schedule the call set first fires. A list, a cancel and a clipped answer stay as recorded. */
+export function scheduleReceipt(name: string, outcome: ToolResult | undefined): {fireAt: string; raw: string} | undefined {
+  if (name !== TOOL_NAME.SCHEDULE) return undefined;
+  if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.outputTail !== undefined || !outcome.outputHead?.startsWith("{")) return undefined;
   try {
-    const result = ScheduleSchema.safeParse(JSON.parse(outcome.outputHead));
-    return result.success ? {...result.data, raw: outcome.outputHead} : undefined;
+    const result = TimerCreatedSchema.safeParse(JSON.parse(outcome.outputHead));
+    return result.success ? {fireAt: result.data.fire_at, raw: outcome.outputHead} : undefined;
   } catch {return undefined;}
 }

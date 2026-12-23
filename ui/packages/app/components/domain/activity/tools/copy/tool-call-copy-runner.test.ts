@@ -53,11 +53,10 @@ describe("runner tool copy", () => {
       [TOOL_NAME.MANAGE_PROCESS, { session_id: 3 }, "Waiting for terminal 3", "Waited for terminal 3"],
       [TOOL_NAME.DELEGATE, { task: "Summarise the logs" }, "Delegating Summarise the logs", "Delegated Summarise the logs"],
       [TOOL_NAME.SPAWN, { task: "Watch the queue" }, "Starting agent Watch the queue", "Started agent Watch the queue"],
-      [TOOL_NAME.SCHEDULE, { at: "2026-10-05T09:00:00Z", message: "Check the deploy" }, "Scheduling Check the deploy at 2026-10-05T09:00:00Z", "Scheduled Check the deploy at 2026-10-05T09:00:00Z"],
-      [TOOL_NAME.CRON_ADD, { cron: "0 9 * * *", message: "Morning report" }, "Adding schedule 0 9 * * * Morning report", "Added schedule 0 9 * * * Morning report"],
-      [TOOL_NAME.CRON_UPDATE, { schedule_id: "sch_1", cron: "0 10 * * *" }, "Updating schedule sch_1", "Updated schedule sch_1"],
-      [TOOL_NAME.CRON_REMOVE, { job_id: 4 }, "Removing schedule 4", "Removed schedule 4"],
-      [TOOL_NAME.CRON_RUN, { id: "sch_1" }, "Running schedule sch_1", "Ran schedule sch_1"],
+      [TOOL_NAME.SCHEDULE, { duration_seconds: 120, prompt: "Check the deploy" }, "Scheduling a follow-up Check the deploy", "Scheduled a follow-up Check the deploy"],
+      [TOOL_NAME.SCHEDULE, { action: "create", cron_expression: "0 9 * * *", prompt: "Morning report" }, "Scheduling a follow-up Morning report", "Scheduled a follow-up Morning report"],
+      [TOOL_NAME.SCHEDULE, { action: "list" }, "Listing schedules", "Listed schedules"],
+      [TOOL_NAME.SCHEDULE, { action: "cancel", timer_id: "timer-1" }, "Removing schedule timer-1", "Removed schedule timer-1"],
       [TOOL_NAME.MESSAGE, { text: "On it" }, "Sending message On it", "Sent message On it"],
       [TOOL_NAME.MESSAGE, { content: "On it" }, "Sending message On it", "Sent message On it"],
       [TOOL_NAME.UPDATE_PLAN, { plan: [] }, "Updating plan", "Updated plan"],
@@ -69,15 +68,14 @@ describe("runner tool copy", () => {
       [TOOL_NAME.BROWSER, { action: "read", find: "reserved" }, "Reading reserved", "Read reserved"],
       [TOOL_NAME.BROWSER, { target: "e3" }, "Browsing e3", "Browsed e3"],
       [TOOL_NAME.MANAGE_PROCESS, { chars: "q" }, 'Writing to terminal: "q"', 'Wrote to terminal: "q"'],
-      [TOOL_NAME.SCHEDULE, { message: "Check" }, "Scheduling Check", "Scheduled Check"],
-      [TOOL_NAME.CRON_ADD, { cron: "0 9 * * *" }, "Adding schedule 0 9 * * *", "Added schedule 0 9 * * *"],
+      [TOOL_NAME.SCHEDULE, { duration_seconds: 120 }, "Scheduling a follow-up", "Scheduled a follow-up"],
+      [TOOL_NAME.SCHEDULE, { action: "cancel" }, "Removing schedule", "Removed schedule"],
     ];
     for (const [name, args, running, done] of cases) {
       expect([name, header(name, args, CELL_STATE.RUNNING)]).toEqual([name, running]);
       expect([name, header(name, args, CELL_STATE.SUCCEEDED)]).toEqual([name, done]);
     }
     // Argument names it does not know: the arguments as they came, never a guess.
-    expect(header(TOOL_NAME.CRON_REMOVE, { name: "nightly" }, CELL_STATE.SUCCEEDED)).toBe('Removed schedule ({"name":"nightly"})');
     expect(header(TOOL_NAME.MESSAGE, { body: "x" }, CELL_STATE.SUCCEEDED)).toBe('Sent message ({"body":"x"})');
     // Arguments the runner dropped whole read as not recorded.
     expect(header(TOOL_NAME.GIT, undefined, CELL_STATE.SUCCEEDED)).toBe(`Ran ${ARGS_NOT_RECORDED}`);
