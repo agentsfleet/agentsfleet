@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use afd_db::login::LOCK_TIMEOUT;
 use afd_db::test_util::TestDatabase;
 use afd_db::test_util::shared_table::change;
 use sqlx::{Connection as _, PgConnection};
@@ -67,7 +68,11 @@ async fn a_change_that_waits_for_a_held_table_lets_later_writes_through() {
 
     // What the API role allows a statement, so a write that waits longer fails
     // here as it fails in the lane.
-    run(&mut writer, "SET lock_timeout = '2000ms'").await;
+    sqlx::query("SELECT set_config('lock_timeout', $1, false)")
+        .bind(LOCK_TIMEOUT)
+        .execute(&mut writer)
+        .await
+        .expect("the writer waits as the API role does");
     let written = sqlx::query(WRITE).execute(&mut writer).await;
 
     assert!(written.is_ok(), "{written:?}");

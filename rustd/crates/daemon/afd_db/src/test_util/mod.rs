@@ -66,8 +66,9 @@ mod turn_seed;
 pub mod refusal;
 mod rows;
 mod runner;
-// Statements a test's window sent, from `pg_stat_statements`.
+// A change to a table the whole lane shares, which gives way to its writers.
 pub mod shared_table;
+// Statements a test's window sent, from `pg_stat_statements`.
 pub mod statements;
 mod unreachable;
 
