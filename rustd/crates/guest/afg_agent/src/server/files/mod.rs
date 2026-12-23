@@ -85,9 +85,8 @@ impl Workspace {
         })
     }
 
-    /// Only the Linux version can refuse every link on the path, even one
-    /// inside the workspace, as it opens the file. Every other host refuses
-    /// once the path itself is judged.
+    /// The guest agent runs on Linux alone. Another host only builds and tests
+    /// this crate, so it judges the path and then refuses every file.
     #[cfg(not(target_os = "linux"))]
     pub(super) fn artifact(&self, path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
         self.inside(path)?;
