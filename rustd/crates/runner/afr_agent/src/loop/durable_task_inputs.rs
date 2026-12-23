@@ -10,21 +10,31 @@ use af_wire::durable_task::{
 use super::durable_task::{COMPLETED, GOAL_BLOCKED, GOAL_UNCERTAIN, WAITING};
 use super::{Ending, Harness};
 
-/// What the call that asked reads when a stop came before the person was asked.
-const UNASKED: &str = "[interrupted] the run was stopped before the person was asked this";
+/// What `ask_user` reads when a stop came before the person was asked.
+const UNASKED: &str = "[interrupted] The run stopped before anyone saw this question. Ask it \
+                       again if you still need the answer.";
+/// What an access request reads when a stop came while the run waited on it:
+/// the call itself put it to a person, and a stop leaves it as it stands.
+const UNDECIDED: &str = "[interrupted] The run stopped while it waited on this access request. \
+                         Check whether it was granted before you ask again.";
 
 impl Harness<'_, '_> {
     /// Settles the question a cut step asked, which the loop keeps when its
     /// budget or its stop ends it first. Out of time, the run ends on the
     /// question, so the person is asked it. Stopped, nobody is asked, and a
     /// question left waiting would take the task's next input as its answer,
-    /// so the call reads here that it was never put.
+    /// so the call reads here that it has none.
     pub(super) fn settle_question(&mut self, ending: Ending) -> Ending {
         if !matches!(ending, Ending::Stopped) {
             return ending;
         }
         if self.stop.is_cancelled() {
-            self.driver.resume(&mut self.transcript, UNASKED);
+            let unanswered = if self.asks_the_person() {
+                UNASKED
+            } else {
+                UNDECIDED
+            };
+            self.driver.resume(&mut self.transcript, unanswered);
             return ending;
         }
         self.driver

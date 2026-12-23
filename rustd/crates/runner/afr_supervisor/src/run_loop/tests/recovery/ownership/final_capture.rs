@@ -204,6 +204,31 @@ async fn a_final_capture_it_cannot_prove_blocks_the_durable_task_without_native_
     Ok(())
 }
 
+/// The person is asked the run's own question though its last save failed: an
+/// earlier save may wait on it, and takes whatever they reply as its answer.
+#[tokio::test]
+async fn a_waiting_run_whose_last_save_fails_still_asks_its_own_question() -> Result<()> {
+    let fixture = Fixture::new(|_| None)?;
+    let root = tempfile::tempdir()?;
+    let (_, sandbox) = sandbox(root.path(), Parking::QuiescenceUnproved).await?;
+    let mut ending = ending(&fixture)?;
+    if let Ending::Ran { output, .. } = &mut ending {
+        output.result.outcome = ResultOutcome::Waiting;
+        output.result.content = "Ship to prod?".into();
+    }
+
+    fixture
+        .run()?
+        .capture_final(sandbox.as_ref(), Some(&owner()), &mut ending)
+        .await;
+
+    let output = report(&ending)?;
+    assert!(output.recovery.is_none(), "the save failed");
+    assert_eq!(output.result.outcome, ResultOutcome::Waiting);
+    assert_eq!(output.result.content, "Ship to prod?");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_final_capture_saves_nothing_for_an_ending_without_history() -> Result<()> {
     let mut fixture = Fixture::new(|_| None)?;

@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use afr_tools::catalog::{ASK_USER, UPDATE_PLAN};
+use afr_tools::ToolContext;
+use afr_tools::catalog::{ASK_USER, REQUEST_ACCESS, UPDATE_PLAN};
+use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use tokio_util::sync::CancellationToken;
 
 use super::recovery::{first_messages, user_text_count};
@@ -14,18 +16,39 @@ use super::*;
 const QUESTION: &str = "Ship to prod?";
 const ASKING: &str = "ask-prod";
 
-/// One step that asks, then makes a call that never answers.
-fn asks_then_hangs() -> Script {
-    let question = serde_json::json!({ "question": QUESTION });
-    Script::new([vec![
-        call(ASKING, ASK_USER.name(), question),
-        call("hangs", UPDATE_PLAN.name(), serde_json::json!({})),
-        ended(false),
-    ]])
+/// `request_access` as it answers once a person has been asked.
+#[derive(Debug)]
+struct AccessAsked(serde_json::Value);
+
+impl Describe for AccessAsked {
+    fn spec(&self) -> ToolSpec<'_> {
+        ToolSpec {
+            name: REQUEST_ACCESS.name(),
+            description: "",
+            parameters: &self.0,
+        }
+    }
 }
 
-/// Runs that step until its budget runs out, or until `stopped_after`.
-async fn cut_short(stopped_after: Option<Duration>) -> crate::Result<crate::RunOutput> {
+impl<'call, 'run> Tool<ToolContext<'call, 'run>> for AccessAsked {
+    fn call<'a>(
+        &'a self,
+        _arguments: &'a serde_json::Value,
+        _cx: ToolContext<'call, 'run>,
+    ) -> ToolFuture<'a>
+    where
+        ToolContext<'call, 'run>: 'a,
+    {
+        Box::pin(std::future::ready(ToolOutput::asks("May I use it?")))
+    }
+}
+
+/// Runs one step that calls `asking`, then a tool that never answers, until
+/// its budget runs out, or until `stopped_after`.
+async fn cut_short(
+    asking: &str,
+    stopped_after: Option<Duration>,
+) -> crate::Result<crate::RunOutput> {
     let stop = CancellationToken::new();
     let stopping = async {
         if let Some(wait) = stopped_after {
@@ -33,16 +56,43 @@ async fn cut_short(stopped_after: Option<Duration>) -> crate::Result<crate::RunO
             stop.cancel();
         }
     };
-    let tools = [ASK_USER.name(), UPDATE_PLAN.name()];
-    let (script, native) = (asks_then_hangs(), receipts());
-    let hanging = vec![Canned::boxed(&UPDATE_PLAN, "")];
-    let running = execute_until(&stop, hanging, &script, &native, (None, &tools, None));
+    let question = serde_json::json!({ "question": QUESTION });
+    let script = Script::new([vec![
+        call(ASKING, asking, question),
+        call("hangs", UPDATE_PLAN.name(), serde_json::json!({})),
+        ended(false),
+    ]]);
+    let (tools, native) = ([asking, UPDATE_PLAN.name()], receipts());
+    let mut canned = vec![Canned::boxed(&UPDATE_PLAN, "")];
+    if asking == REQUEST_ACCESS.name() {
+        canned.push(Box::new(AccessAsked(serde_json::json!({"type": "object"}))));
+    }
+    let running = execute_until(&stop, canned, &script, &native, (None, &tools, None));
     tokio::join!(running, stopping).0
+}
+
+/// What call [`ASKING`] reads in the run that takes up `saved` with an input
+/// waiting, and every message that run sends first.
+async fn resumed(
+    saved: &crate::DurableTaskRecovery,
+) -> crate::Result<(Vec<guffbolt::Part>, Vec<guffbolt::Message>)> {
+    let mut native = receipts();
+    native.inputs = vec![accepted(ITEM, 1)];
+    let script = Script::new([vec![say("Tests kept."), ended(false)]]);
+    execute_with_tools(&script, &native, Some(saved), &[ASK_USER.name()], None).await?;
+    let messages = first_messages(&script)?;
+    let read = messages.iter().find_map(|message| match message {
+        guffbolt::Message::ToolResult { call_id, parts } if call_id == ASKING => {
+            Some(parts.clone())
+        }
+        _other => None,
+    });
+    Ok((read.unwrap_or_default(), messages))
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_run_out_of_time_after_it_asked_ends_on_the_question() -> crate::Result<()> {
-    let output = cut_short(None).await?;
+    let output = cut_short(ASK_USER.name(), None).await?;
 
     assert!(
         matches!(output.result.outcome, crate::ResultOutcome::Waiting),
@@ -59,36 +109,45 @@ async fn a_run_out_of_time_after_it_asked_ends_on_the_question() -> crate::Resul
 
 #[tokio::test(start_paused = true)]
 async fn an_input_after_a_stop_never_answers_a_question_nobody_was_asked() -> crate::Result<()> {
-    let output = cut_short(Some(Duration::from_secs(1))).await?;
+    let output = cut_short(ASK_USER.name(), Some(Duration::from_secs(1))).await?;
     assert!(matches!(
         output.result.outcome,
         crate::ResultOutcome::Failed(_)
     ));
     let saved = output.recovery.ok_or_else(crate::decision::unavailable)?;
 
-    let mut native = receipts();
-    native.inputs = vec![accepted(ITEM, 1)];
-    let resumed = Script::new([vec![say("Tests kept."), ended(false)]]);
-    let tools = [ASK_USER.name()];
-    execute_with_tools(&resumed, &native, Some(&saved), &tools, None).await?;
+    let (read, messages) = resumed(&saved).await?;
 
-    let messages = first_messages(&resumed)?;
-    let asked = messages.iter().find_map(|message| match message {
-        guffbolt::Message::ToolResult { call_id, parts } if call_id == ASKING => Some(parts),
-        _other => None,
-    });
     assert_eq!(
-        asked.map(Vec::as_slice),
-        Some(
-            &[guffbolt::Part::text(
-                "[interrupted] the run was stopped before the person was asked this"
-            )][..]
-        )
+        read,
+        [guffbolt::Part::text(
+            "[interrupted] The run stopped before anyone saw this question. Ask it again if you \
+             still need the answer."
+        )]
     );
     let steered = "Preserve the existing tests";
     assert!(
         user_text_count(&messages, steered) > 0,
         "the input reads as an input: {messages:?}"
+    );
+    Ok(())
+}
+
+/// An access request is put to a person by the call itself, so a stop after
+/// it never says that nobody saw it.
+#[tokio::test(start_paused = true)]
+async fn an_access_request_a_stop_cut_short_is_not_said_to_be_unseen() -> crate::Result<()> {
+    let output = cut_short(REQUEST_ACCESS.name(), Some(Duration::from_secs(1))).await?;
+    let saved = output.recovery.ok_or_else(crate::decision::unavailable)?;
+
+    let (read, _messages) = resumed(&saved).await?;
+
+    assert_eq!(
+        read,
+        [guffbolt::Part::text(
+            "[interrupted] The run stopped while it waited on this access request. Check whether \
+             it was granted before you ask again."
+        )]
     );
     Ok(())
 }

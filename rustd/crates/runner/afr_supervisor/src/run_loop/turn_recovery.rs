@@ -6,7 +6,7 @@ use std::panic::AssertUnwindSafe;
 use afr_engine::Sandbox;
 use futures_util::FutureExt as _;
 
-use super::recovery::prove_quiescent;
+use super::quiesce::prove_quiescent;
 use super::{Run, build::Build, recovery::State};
 use crate::{
     Result, error,
