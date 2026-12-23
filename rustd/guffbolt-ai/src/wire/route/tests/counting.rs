@@ -1,6 +1,6 @@
 //! Every route estimates its own encoded wire from its length, and sends nothing to do so.
 use super::*;
-use crate::wire::stream::{StreamTurn, TurnControl};
+use crate::wire::stream::StreamTurn;
 use crate::wire::transport::{HttpTransport, Sender, Sent};
 use futures_util::{StreamExt as _, stream};
 use rig_core::{
@@ -153,8 +153,7 @@ fn counted_stream_uses_the_requests_explicit_model_override() {
             "private-credential",
             HttpTransport::new(Arc::<Physical>::clone(&physical)),
         );
-        let turn = StreamTurn::open_counted(&route, &model, request, count, TurnControl::default())
-            .unwrap();
+        let turn = StreamTurn::open_counted(&route, &model, request, count, None).unwrap();
         drop(turn);
         assert!(physical.requests.lock().unwrap().is_empty());
     }

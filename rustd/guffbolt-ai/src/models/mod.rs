@@ -14,6 +14,8 @@
 
 mod provider;
 
+use std::sync::OnceLock;
+
 pub(crate) use self::provider::Catalog;
 pub use self::provider::{Provider, Spec};
 
@@ -24,7 +26,8 @@ use crate::{Error, Result, error::ErrorKind};
 #[derive(Debug, Default)]
 pub struct Models {
     providers: Vec<Provider>,
-    transport: Option<Reqwest>,
+    /// One client for every model, built by the first connect that needs it.
+    transport: OnceLock<Reqwest>,
 }
 
 impl Models {
@@ -33,7 +36,7 @@ impl Models {
     pub const fn new() -> Self {
         Self {
             providers: Vec::new(),
-            transport: None,
+            transport: OnceLock::new(),
         }
     }
 
@@ -60,7 +63,7 @@ impl Models {
     /// provider's key on the origin configured for it.
     #[must_use]
     pub fn with_client(mut self, client: reqwest::Client) -> Self {
-        self.transport = Some(Reqwest::with_client(client));
+        self.transport = OnceLock::from(Reqwest::with_client(client));
         self
     }
 
@@ -95,7 +98,7 @@ impl Models {
     /// As [`get`](Self::get); or the row or the transport cannot be built.
     pub fn connect_with_key(&self, provider: &str, id: &str, key: &str) -> Result<Connected> {
         let provider = self.provider(provider)?;
-        provider.connect(&provider.spec(id)?, key, self.transport.as_ref())
+        provider.connect(&provider.spec(id)?, key, self.transport()?)
     }
 
     /// [`connect`](Self::connect), its key looked up through `read`. The
@@ -105,13 +108,22 @@ impl Models {
         &self,
         provider: &str,
         id: &str,
-        read: impl FnOnce(&'static str) -> Option<String>,
+        read: impl FnOnce(&str) -> Option<String>,
     ) -> Result<Connected> {
         let provider = self.provider(provider)?;
         let spec = provider.spec(id)?;
         let key = provider.key();
-        let key = key.resolve(read(key.variable))?;
-        provider.connect(&spec, &key, self.transport.as_ref())
+        let key = key.resolve(read(&key.variable))?;
+        provider.connect(&spec, &key, self.transport()?)
+    }
+
+    /// The collection's transport, sharing one connection pool.
+    fn transport(&self) -> Result<Reqwest> {
+        if let Some(held) = self.transport.get() {
+            return Ok(held.clone());
+        }
+        let built = Reqwest::new().map_err(Error::client)?;
+        Ok(self.transport.get_or_init(|| built).clone())
     }
 
     fn provider(&self, id: &str) -> Result<&Provider> {

@@ -110,7 +110,9 @@ impl Reading {
                     && self.attempt < connected.retry.openings()
                     && reopens(&failure) =>
             {
+                let wait = connected.retry.before_reopening(self.attempt);
                 connected.reopened(self.attempt, *failure);
+                tokio::time::sleep(wait).await;
                 Step::Continue(Pass::Opening(self.attempt + 1))
             }
             Some(failure) => {
@@ -155,13 +157,14 @@ fn chunk(event: StreamEvent) -> Option<Chunk> {
     }
 }
 
-/// Whether a failure mid-stream may pass on a second opening: one the
-/// provider sent after its reply began, with no status of its own. A reply
-/// the transport ended at its bound is not one: the next would be as long.
-/// Nor is a destination the embedder's guard refused: it is refused the same
-/// way again.
+/// Whether a failure mid-stream may pass on a second opening: a reply cut
+/// short, or an error the provider sent inside one, such as an overload. A
+/// refused send is not one: it alone kept its headers, and it was already sent
+/// as often as it may be. Nor is a reply the transport ended at its bound,
+/// since the next would be as long, or a destination the embedder's guard
+/// refused, since it is refused the same way again.
 fn reopens(failure: &ProviderError) -> bool {
-    failure.provider_response().is_none()
+    failure.provider_response_headers().is_none()
         && failure.is_retryable()
         && !crate::error::oversize(failure)
         && !crate::error::refused(failure)
@@ -171,10 +174,15 @@ fn reopens(failure: &ProviderError) -> bool {
 /// The end carries the turn's own message as its replay; one that will not
 /// encode fails the turn after its spend is sent, never drops the record.
 fn ending(api: Api, response: CompletionResponse) -> Ending {
-    let cut = !matches!(
-        response.finish_reason(),
-        Some(FinishReason::Stop | FinishReason::ToolCalls)
-    );
+    // A turn can stop to call tools with one of its calls unfinished. rig
+    // records it as failed and leaves it, and every result answering it, out
+    // of the next request, so none of its calls may run.
+    let failed = response.stop().is_failure();
+    let cut = failed
+        || !matches!(
+            response.finish_reason(),
+            Some(FinishReason::Stop | FinishReason::ToolCalls)
+        );
     let spent = usage::spent(api, &response.usage, &response.raw);
     let message = response.head().with_content(response.choice);
     let end = serde_json::to_value(&message)

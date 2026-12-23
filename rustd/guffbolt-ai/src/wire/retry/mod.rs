@@ -1,10 +1,11 @@
 //! Bounded retry of one turn's request, before any of its stream is read.
 //!
 //! `backon` runs the loop; what is decided here is which answers are worth
-//! another send and how long to wait. A 429 or a 5xx is retried, honouring
-//! `Retry-After` in either of its forms, and so is a send that was not
-//! answered, unless the embedder's guard refused its destination: that is
-//! refused the same way every time. A 4xx is a refusal no retry changes.
+//! another send and how long to wait. rig reads both from the refusal: a rate
+//! limit or a server fault is retried, a spent quota and any other refusal is
+//! not, and the wait is the one its headers or its body names. A send that was
+//! not answered is retried too, unless the embedder's guard refused its
+//! destination: that is refused the same way every time.
 //! Nothing is retried once a stream has started, since its chunks have
 //! already gone out live. A wait the provider asks for past the wait ceiling
 //! is not waited: the run would spend its time asleep, so the turn ends with
@@ -18,13 +19,16 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use backon::{ExponentialBuilder, Retryable as _};
+use backon::{BackoffBuilder as _, ExponentialBuilder, Retryable as _};
 use bytes::Bytes;
-use http::header::{HeaderMap, RETRY_AFTER};
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use http::header::HeaderMap;
 use http::{Response, StatusCode};
+use rig_core::error::{ErrorReport, ProviderError};
 
 use super::observe::Observer;
-use super::transport::{Body, SendError, Sender, Sent};
+use super::stream::READ_TIMEOUT;
+use super::transport::{Body, SendError, Sender, Sent, within};
 
 /// Three sends of one request, and three openings of one turn. A default, as
 /// each number here is: [`Retry`] sets another.
@@ -104,6 +108,23 @@ impl Retry {
         self.openings
     }
 
+    /// The wait before a turn whose opening `attempt` failed, from 1, is
+    /// opened again: what a send that failed as often would wait.
+    pub(crate) fn before_reopening(self, attempt: usize) -> Duration {
+        let mut waits = self.backoffs(self.openings).build();
+        let wait = waits.nth(attempt.saturating_sub(1)).unwrap_or_default();
+        wait.min(self.longest_backoff())
+    }
+
+    /// The waits between `tries` tries, each about twice the last.
+    fn backoffs(self, tries: usize) -> ExponentialBuilder {
+        ExponentialBuilder::default()
+            .with_min_delay(self.backoff)
+            .with_max_delay(self.longest_backoff())
+            .with_max_times(tries.saturating_sub(1))
+            .with_jitter()
+    }
+
     /// The longest the backoff grows: the wait ceiling, or the first backoff
     /// when that was set longer.
     fn longest_backoff(self) -> Duration {
@@ -138,6 +159,8 @@ pub(crate) struct Retried {
     inner: Arc<dyn Sender>,
     retry: Retry,
     observer: Option<Arc<dyn Observer>>,
+    idle: Duration,
+    bound: Option<usize>,
 }
 
 impl Retried {
@@ -150,22 +173,53 @@ impl Retried {
             inner,
             retry,
             observer,
+            idle: READ_TIMEOUT,
+            bound: None,
         }
+    }
+
+    /// The same sender, failing a send the provider leaves in silence for
+    /// `idle`, and reading no more than about `bound` bytes of a refusal.
+    #[must_use]
+    pub(crate) const fn within(mut self, idle: Duration, bound: Option<usize>) -> Self {
+        self.idle = idle;
+        self.bound = bound;
+        self
     }
 }
 
 impl Sender for Retried {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
-        if self.retry.attempts <= 1 {
-            return self.inner.send(request);
-        }
         let inner = Arc::clone(&self.inner);
         let observer = self.observer.clone();
-        let retry = self.retry;
+        let (retry, idle, bound) = (self.retry, self.idle, self.bound);
         Box::pin(async move {
             let (parts, body) = request.into_parts();
-            let build = || http::Request::from_parts(parts.clone(), body.clone());
-            send(&*inner, build, observer.as_deref(), retry).await
+            let mut attempt = 0;
+            let sent = (async || {
+                let request = http::Request::from_parts(parts.clone(), body.clone());
+                match within(idle, inner.send(request)).await {
+                    Ok(response) if response.status().is_success() => Ok(response),
+                    Ok(refusal) => Err(Unanswered::refused(refusal, idle, bound).await),
+                    Err(failure) => Err(Unanswered::Transport(failure)),
+                }
+            })
+            .retry(retry.backoffs(retry.attempts))
+            .when(Unanswered::retryable)
+            .adjust(|failure, delay| retry.wait(failure, delay))
+            .notify(|unanswered, wait| {
+                attempt += 1;
+                let status = unanswered.status();
+                if let Some(observer) = &observer {
+                    observer.retrying(Retrying {
+                        attempt,
+                        status,
+                        wait,
+                    });
+                }
+            })
+            .await;
+            sent.or_else(Unanswered::into_answer)
         })
     }
 }
@@ -177,6 +231,8 @@ enum Unanswered {
         /// Boxed: a refusal is the rare arm, and the retry loop moves this
         /// value on every attempt.
         response: Box<Response<Body>>,
+        /// Whether the refusal reads as one another send may pass.
+        retryable: bool,
         retry_after: Option<Duration>,
     },
     /// The send never got a status.
@@ -184,13 +240,34 @@ enum Unanswered {
 }
 
 impl Unanswered {
-    /// Whether another send could be answered differently.
-    fn retryable(&self) -> bool {
-        match self {
-            Self::Status { response, .. } => {
-                let status = response.status();
-                status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+    /// `response`, a refusal, read for what it says of sending again. It is
+    /// handed on whole: what was read of its body, then the rest.
+    async fn refused(response: Response<Body>, idle: Duration, bound: Option<usize>) -> Self {
+        let (parts, mut body) = response.into_parts();
+        let (mut text, mut read) = (Vec::new(), Vec::new());
+        while bound.is_none_or(|bound| text.len() <= bound)
+            && let Some(chunk) = within(idle, body.try_next()).await.transpose()
+        {
+            let cut = chunk.is_err();
+            text.extend(chunk.iter().flatten());
+            read.push(chunk);
+            if cut {
+                break;
             }
+        }
+        let report = report(parts.status, &parts.headers, &text);
+        let body = stream::iter(read).chain(body).boxed();
+        Self::Status {
+            retryable: report.is_retryable(),
+            retry_after: asked(&report),
+            response: Box::new(Response::from_parts(parts, body)),
+        }
+    }
+
+    /// Whether another send could be answered differently.
+    const fn retryable(&self) -> bool {
+        match self {
+            Self::Status { retryable, .. } => *retryable,
             Self::Transport(failure) => failure.is_unanswered(),
         }
     }
@@ -223,72 +300,27 @@ impl Unanswered {
     }
 }
 
-/// Sends the request `build` makes until it is answered, refused, or out of
-/// attempts. `observer` hears of each retry before its wait.
-///
-/// # Errors
-/// The last transport failure, for a send that never got a status.
-async fn send(
-    inner: &dyn Sender,
-    build: impl Fn() -> http::Request<Bytes> + Sync,
-    observer: Option<&dyn Observer>,
-    settings: Retry,
-) -> Result<Response<Body>, SendError> {
-    let policy = ExponentialBuilder::default()
-        .with_min_delay(settings.backoff)
-        .with_max_delay(settings.longest_backoff())
-        .with_max_times(settings.attempts.saturating_sub(1))
-        .with_jitter();
-    let mut attempt = 0;
-    let sent = (async || answered(inner.send(build()).await))
-        .retry(policy)
-        .when(Unanswered::retryable)
-        .adjust(|failure, delay| settings.wait(failure, delay))
-        .notify(|unanswered, wait| {
-            attempt += 1;
-            let status = unanswered.status();
-            if let Some(observer) = observer {
-                observer.retrying(Retrying {
-                    attempt,
-                    status,
-                    wait,
-                });
-            }
-        })
-        .await;
-    sent.or_else(Unanswered::into_answer)
+/// A refusal as rig reads it.
+fn report(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> ErrorReport {
+    ProviderError::from_http_response(status, String::from_utf8_lossy(body))
+        .with_response_headers(Some(headers.clone()))
+        .report()
 }
 
-/// One send's result as an answer, or why it was not one.
-fn answered(sent: Result<Response<Body>, SendError>) -> Result<Response<Body>, Unanswered> {
-    let response = sent.map_err(Unanswered::Transport)?;
-    if response.status().is_success() {
-        return Ok(response);
-    }
-    let retry_after = retry_after(response.headers());
-    Err(Unanswered::Status {
-        response: Box::new(response),
-        retry_after,
-    })
-}
-
-/// The wait a response's `Retry-After` names: whole seconds, or an HTTP date
-/// from now. A value in neither form names none.
-#[must_use]
+/// The wait `report` asks for, from now.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the HTTP date parses to a SystemTime and the wait is a Duration between two SystemTimes; this crate links no agentsfleet clock"
+    reason = "an HTTP date is a SystemTime and the wait is the time left until it; this crate links no agentsfleet clock"
 )]
+fn asked(report: &ErrorReport) -> Option<Duration> {
+    report.retry_after(SystemTime::now())
+}
+
+/// The wait a response's headers name: `retry-after-ms`, or `Retry-After` in
+/// seconds or as an HTTP date. A value in no such form names none.
+#[must_use]
 pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
-    let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
-    value
-        .parse::<u64>()
-        .map(Duration::from_secs)
-        .ok()
-        .or_else(|| {
-            let at = httpdate::parse_http_date(value).ok()?;
-            Some(at.duration_since(SystemTime::now()).unwrap_or_default())
-        })
+    asked(&report(StatusCode::TOO_MANY_REQUESTS, headers, b""))
 }
 
 #[cfg(test)]

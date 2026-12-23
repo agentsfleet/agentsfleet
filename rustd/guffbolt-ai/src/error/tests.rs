@@ -16,11 +16,7 @@ fn through_rig(source: impl std::error::Error + Send + Sync + 'static) -> Provid
 
 #[test]
 fn provider_failures_keep_their_classification_and_size_identity() {
-    for kind in [
-        ErrorKind::ReplyTooLarge,
-        ErrorKind::StreamDeadline,
-        ErrorKind::StreamCancelled,
-    ] {
+    for kind in [ErrorKind::ReplyTooLarge, ErrorKind::StreamDeadline] {
         let size_failure = matches!(kind, ErrorKind::ReplyTooLarge);
         let error = Error::from(kind);
         assert!(!error.is_invalid_request());
@@ -122,10 +118,6 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
     }
     assert_eq!(
         Error::from(ErrorKind::StreamDeadline).failure(),
-        Some(Failure::Lost)
-    );
-    assert_eq!(
-        Error::from(ErrorKind::StreamCancelled).failure(),
         Some(Failure::Lost)
     );
 }
@@ -232,7 +224,6 @@ fn wire_kinds(json_err: fn() -> serde_json::Error) -> Vec<ErrorKind> {
         ErrorKind::OutputLimit,
         ErrorKind::ReplyTooLarge,
         ErrorKind::StreamDeadline,
-        ErrorKind::StreamCancelled,
         ErrorKind::Multipart,
         ErrorKind::ContextLimit,
         ErrorKind::Provider {
@@ -276,7 +267,9 @@ fn with_reqwest_kinds(
             provider: "p".into(),
             model: "m".into(),
         },
-        ErrorKind::MissingKey { variable: "KEY" },
+        ErrorKind::MissingKey {
+            variable: "KEY".into(),
+        },
         ErrorKind::Catalog {
             provider: "p".into(),
             source: std::sync::Arc::new(json_err()),

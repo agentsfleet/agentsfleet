@@ -11,7 +11,7 @@ async fn debug_rendering_excludes_private_request_and_response_content() {
     let wire = format!("{TEXT}{USAGE}{STOP}");
     let (turn, _) = open(
         Box::pin(stream::once(async move { Ok(Bytes::from(wire)) })),
-        TurnControl::default(),
+        None,
     );
     let pending = format!("{turn:?}");
     let result = format!("{:?}", turn.finish().await);
@@ -30,7 +30,7 @@ async fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
     let wire = format!("{TEXT}{USAGE}{STOP}");
     let (turn, _) = open(
         Box::pin(stream::once(async move { Ok(Bytes::from(wire)) })),
-        observing(&captured),
+        Some(observing(&captured)),
     );
     assert!(turn.finish().await.failure.is_none());
     let seen = captured.seen();
@@ -71,15 +71,11 @@ async fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
 async fn deadline_has_exactly_one_failed_terminal() {
     let captured = Recorder::new();
     let (_tx, body) = channel();
-    let control = TurnControl {
-        deadline: Some(Instant::now() + DEADLINE),
-        ..observing(&captured)
-    };
-    let (turn, _) = open(body, control);
+    let (turn, _) = open_within(DEADLINE, body, Some(observing(&captured)));
     let result = tokio::time::timeout(Duration::from_secs(2), turn.finish())
         .await
         .unwrap();
-    assert_eq!(result.cause, Some(FailureCause::Deadline));
+    assert_eq!(result.cause(), Some(FailureCause::Deadline));
     let failed = only(captured.ended());
     assert_eq!(failed.cause.map(FailureCause::as_str), Some("deadline"));
     assert_eq!(failed.elapsed, DEADLINE);
@@ -89,8 +85,7 @@ async fn deadline_has_exactly_one_failed_terminal() {
 #[tokio::test]
 async fn dropping_an_unfinished_turn_emits_one_cancelled_terminal() {
     let captured = Recorder::new();
-    let (turn, physical) = open(Box::pin(stream::pending()), observing(&captured));
-    assert!(format!("{:?}", observing(&captured)).contains("TurnControl"));
+    let (turn, physical) = open(Box::pin(stream::pending()), Some(observing(&captured)));
     drop(turn);
     assert_eq!(
         captured
@@ -151,7 +146,7 @@ async fn observer_excludes_recovery_and_preserves_the_provider_terminal() {
 async fn dropping_a_failed_stream_keeps_its_original_outcome() {
     let captured = Recorder::new();
     let body = stream::once(async { Err(reset("fixture transport interruption")) });
-    let (mut turn, _) = open(Box::pin(body), observing(&captured));
+    let (mut turn, _) = open(Box::pin(body), Some(observing(&captured)));
     assert!(matches!(
         turn.next().await,
         Some(Err(FailureCause::Provider))
@@ -170,7 +165,7 @@ async fn a_call_without_text_has_no_first_token_sample() {
     let wire = format!("{USAGE}{STOP}");
     let (turn, _) = open(
         Box::pin(stream::once(async move { Ok(Bytes::from(wire)) })),
-        observing(&captured),
+        Some(observing(&captured)),
     );
     assert!(turn.finish().await.failure.is_none());
     let ended = only(captured.ended());
@@ -184,7 +179,7 @@ async fn dropping_after_eof_preserves_the_completed_terminal() {
     let wire = format!("{TEXT}{USAGE}{STOP}");
     let (mut turn, _) = open(
         Box::pin(stream::once(async move { Ok(Bytes::from(wire)) })),
-        observing(&captured),
+        Some(observing(&captured)),
     );
     while turn.next().await.is_some() {}
     tokio::time::advance(Duration::from_secs(2)).await;

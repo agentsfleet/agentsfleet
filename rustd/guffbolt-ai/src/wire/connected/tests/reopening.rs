@@ -1,0 +1,167 @@
+//! What a turn does with a provider that is busy, slow or out of quota: when
+//! it sends or opens again, how long it waits, and when it gives up.
+
+use std::collections::VecDeque;
+
+use super::*;
+
+/// A chat completion that answers `Hi`.
+const ANSWER: &str = concat!(
+    "data: {\"id\":\"r\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n",
+    "data: {\"id\":\"r\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: [DONE]\n\n",
+);
+/// An overload a provider sends as the first event of a reply it began.
+const OVERLOADED: &str = "data: {\"error\":{\"code\":\"server_error\",\"message\":\"busy\"}}\n\n";
+/// A line a provider sends to show it is still there.
+const KEEP_ALIVE: &str = ": keep-alive\n\n";
+
+/// A provider answering each send with the next of its replies.
+struct Replies(Mutex<VecDeque<http::Response<Body>>>);
+
+impl Sender for Replies {
+    fn send(&self, _: http::Request<Bytes>) -> Sent {
+        let reply = self.0.lock().unwrap().pop_front().unwrap();
+        Box::pin(async move { Ok(reply) })
+    }
+}
+
+/// A reply of `status` whose body is `text`, at once.
+fn reply(status: u16, text: &'static str) -> http::Response<Body> {
+    let body = stream::iter([Ok(Bytes::from_static(text.as_bytes()))]);
+    http::Response::builder()
+        .status(status)
+        .header(http::header::CONTENT_TYPE, "text/event-stream")
+        .body(body.boxed())
+        .unwrap()
+}
+
+/// A chat model whose provider answers with `replies` in turn, and the replies
+/// still unsent.
+fn answering(replies: Vec<http::Response<Body>>) -> (Connected, Arc<Replies>) {
+    let provider = Arc::new(Replies(Mutex::new(replies.into())));
+    let route = Route::new(Api::Chat, "https://busy.example/v1", None, 37, 128_000).unwrap();
+    let model = Connected::new(route, MODEL, KEY, Arc::clone(&provider));
+    (model, provider)
+}
+
+/// What a turn that may be repeated answers on `model`, and how long it took.
+async fn timed(model: &Connected) -> (Vec<crate::Result<Chunk>>, Duration) {
+    let started = tokio::time::Instant::now();
+    let messages = [Message::user("hello")];
+    let asked = Request {
+        single_attempt: false,
+        ..request(&messages)
+    };
+    let chunks = model.stream(asked).collect().await;
+    (chunks, started.elapsed())
+}
+
+// Value: an overload told inside a reply passes as one told by a status does,
+// and the provider is given the same time to recover.
+#[tokio::test(start_paused = true)]
+async fn an_overload_inside_a_reply_is_opened_again_after_a_wait() {
+    let (model, left) = answering(vec![
+        reply(200, OVERLOADED),
+        reply(200, OVERLOADED),
+        reply(200, ANSWER),
+    ]);
+
+    let (chunks, took) = timed(&model).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    assert!(left.0.lock().unwrap().is_empty());
+    let least = Duration::from_secs(1 + 2);
+    assert!(took >= least && took <= 2 * least, "{took:?}");
+}
+
+// Value: a refusal was already sent as often as it may be, so the turn is not
+// opened again on top of that.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_out_of_sends_is_not_opened_again() {
+    let (model, left) = answering((0..4).map(|_| reply(503, "")).collect());
+
+    let (chunks, _took) = timed(&model).await;
+
+    assert_eq!(failure(chunks).status(), Some(503));
+    assert_eq!(left.0.lock().unwrap().len(), 1, "three sends of the four");
+}
+
+// Value: a provider that shows it is still there is not silent, however long
+// its model thinks.
+#[tokio::test(start_paused = true)]
+async fn a_provider_that_keeps_the_line_alive_is_not_cut_as_silent() {
+    let lines = [KEEP_ALIVE, KEEP_ALIVE, KEEP_ALIVE, ANSWER];
+    let slow = stream::iter(lines).then(async |line| {
+        tokio::time::sleep(Duration::from_secs(200)).await;
+        Ok(Bytes::from_static(line.as_bytes()))
+    });
+    let (model, _left) = answering(vec![reply(200, "").map(|_| slow.boxed())]);
+
+    let (chunks, took) = timed(&model).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    assert_eq!(took, Duration::from_secs(800));
+}
+
+// Value: the wait a provider asks for is not its silence, so an idle deadline
+// shorter than that wait does not end the turn during it.
+#[tokio::test(start_paused = true)]
+async fn a_wait_between_sends_takes_nothing_from_the_idle_deadline() {
+    let mut limited = reply(429, "");
+    let asked = http::HeaderValue::from_static("45");
+    limited
+        .headers_mut()
+        .insert(http::header::RETRY_AFTER, asked);
+    let (model, _left) = answering(vec![limited, reply(200, ANSWER)]);
+    let idle = crate::wire::Timeouts::DEFAULT.with_stream_idle(Duration::from_secs(30));
+
+    let (chunks, took) = timed(&model.with_timeouts(idle)).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    assert_eq!(took, Duration::from_secs(45));
+}
+
+// Value: Gemini names its wait in the refusal's body and in no header.
+#[tokio::test(start_paused = true)]
+async fn a_wait_named_only_in_the_refusals_body_is_honoured() {
+    let limited =
+        r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"34s"}]}}"#;
+    let (model, _left) = answering(vec![reply(429, limited), reply(200, ANSWER)]);
+
+    let (chunks, took) = timed(&model).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    assert_eq!(took, Duration::from_secs(34));
+}
+
+// Value: a spent quota answers 429 as a busy provider does, and no wait
+// refills it. What the refusal said still reaches the caller.
+#[tokio::test(start_paused = true)]
+async fn a_spent_quota_is_not_sent_again_and_keeps_its_name() {
+    let spent = r#"{"error":{"code":"insufficient_quota","message":"no credit"}}"#;
+    let (model, left) = answering(vec![reply(429, spent), reply(200, ANSWER)]);
+
+    let (chunks, _took) = timed(&model).await;
+
+    let refused = failure(chunks);
+    assert_eq!(refused.status(), Some(429));
+    assert_eq!(
+        refused.provider_code().as_deref(),
+        Some("insufficient_quota")
+    );
+    assert_eq!(left.0.lock().unwrap().len(), 1, "not sent again");
+}
+
+// Value: a refusal whose body never ends is read no further than the
+// embedder's bound, so it still ends the turn, with its status.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_past_the_reply_bound_is_read_no_further() {
+    let flood = stream::repeat_with(|| Ok(Bytes::from_static(&[b' '; 1024])));
+    let endless = |status| reply(status, "").map(|_| flood.clone().boxed());
+    let (model, _left) = answering((0..3).map(|_| endless(503)).collect());
+
+    let (chunks, _took) = timed(&model.with_reply_bound(64 * 1024)).await;
+
+    assert_eq!(failure(chunks).status(), Some(503));
+}

@@ -19,15 +19,6 @@ fn every_text_is_two_utf8_bytes_a_token_rounded_up() {
 }
 
 #[test]
-fn native_routes_advertise_tool_support_through_the_sdk() {
-    for api in [InferenceApi::Gemini, InferenceApi::Ollama] {
-        let value = settings(api);
-        let route = routed(&value, 128_000).unwrap();
-        assert!(route.supports_tools("configured-model"), "{api:?}");
-    }
-}
-
-#[test]
 fn native_request_encoders_keep_the_explicit_output_allowance() {
     for (api, field) in [
         (InferenceApi::Messages, "/max_tokens"),
@@ -57,18 +48,12 @@ fn native_request_encoders_keep_the_explicit_output_allowance() {
 fn context_admission_reserves_complete_input_before_output() {
     let value = settings(InferenceApi::Chat);
     let route = routed(&value, 128_000).unwrap();
-    let request = route
-        .bound_output(
-            "unknown-tokenizer",
-            CompletionRequest::new(Message::user("hello")),
-        )
-        .unwrap();
+    let small = CompletionRequest::new(Message::user("hello"));
+    let request = bounded(&route, "unknown-tokenizer", small).unwrap();
     assert_eq!(request.max_tokens, Some(37));
     let route = routed(&value, 100).unwrap();
     let request = CompletionRequest::new(Message::user("large prompt ".repeat(100)));
-    let refusal = route
-        .bound_output("unknown-tokenizer", request)
-        .unwrap_err();
+    let refusal = bounded(&route, "unknown-tokenizer", request).unwrap_err();
     assert!(refusal.is_invalid_request());
     assert!(!refusal.is_reply_too_large());
     assert!(refusal.to_string().contains("context"));
@@ -94,10 +79,10 @@ fn unrecognized_providers_reserve_input_before_the_remaining_output() {
         let text = std::str::from_utf8(body.body()).unwrap();
         let input = u32::try_from(input_tokens(text)).unwrap();
         let route = routed(&value, input + 7).unwrap();
-        let bounded = route.bound_output(model, request.clone()).unwrap();
-        assert_eq!(bounded.max_tokens, Some(7));
+        let clipped = bounded(&route, model, request.clone()).unwrap();
+        assert_eq!(clipped.max_tokens, Some(7));
         let route = routed(&value, input).unwrap();
-        let refusal = route.bound_output(model, request).unwrap_err();
+        let refusal = bounded(&route, model, request).unwrap_err();
         assert!(refusal.is_invalid_request());
         assert!(refusal.to_string().contains("context"));
     }
@@ -110,7 +95,6 @@ fn an_owned_route_keeps_validated_routing_after_its_input_is_dropped() {
         routed(&value, 128_000).unwrap()
     };
     assert_eq!(route.base_url(), "https://inference.example/custom/v1");
-    assert!(route.supports_tools("configured-model"));
     let encoded = route
         .encode(
             "configured-model",

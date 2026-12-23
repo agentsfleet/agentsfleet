@@ -88,3 +88,40 @@ async fn a_turn_stopped_at_its_output_limit_or_for_an_unknown_reason_is_cut() {
         assert_eq!(cut(&chunks), Some(true), "{reason}: {chunks:?}");
     }
 }
+
+// Value: a turn can stop to call tools with one call unfinished. The wire
+// library leaves that turn and every result answering it out of the next
+// request, so the call that did finish must not run: the model would not see
+// that it did, and could ask for it again.
+#[tokio::test]
+async fn a_turn_that_left_a_call_unfinished_is_cut_though_another_finished() {
+    let opened = |index: u8, id: &str| {
+        json!({"type": "content_block_start", "index": index, "content_block":
+            {"type": "tool_use", "id": id, "name": "lookup", "input": {}}})
+    };
+    let argued = |index: u8, json: &str| {
+        json!({"type": "content_block_delta", "index": index,
+            "delta": {"type": "input_json_delta", "partial_json": json}})
+    };
+    let events = [
+        json!({"type": "message_start", "message": {"id": "m", "type": "message",
+            "role": "assistant", "model": MODEL, "content": [],
+            "usage": {"input_tokens": 3, "output_tokens": 1}}}),
+        opened(0, "call_1"),
+        argued(0, "{\"x\":1}"),
+        json!({"type": "content_block_stop", "index": 0}),
+        opened(1, "call_2"),
+        argued(1, "{\"x\":"),
+        json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"},
+            "usage": {"output_tokens": 2}}),
+        json!({"type": "message_stop"}),
+    ];
+    let route = Route::new(Api::Messages, "https://model.example/v1", None, 256, 8192).unwrap();
+    let events = events.iter().map(Value::to_string).collect();
+    let model = Connected::new(route, MODEL, KEY, events::Events(events));
+    let messages = [Message::user("look up the result")];
+
+    let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
+
+    assert_eq!(cut(&chunks), Some(true), "{chunks:?}");
+}

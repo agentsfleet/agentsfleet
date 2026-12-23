@@ -28,7 +28,7 @@ use super::observe::Observer;
 use super::request;
 use super::retry::{Retried, Retry};
 use super::route::Route;
-use super::stream::{StreamTurn, TurnControl};
+use super::stream::StreamTurn;
 use super::timeouts::Timeouts;
 use super::transport::{HttpTransport, Sender};
 use crate::{Chunk, Error, Inputs, Model, Request, Result};
@@ -141,11 +141,6 @@ impl Connected {
     /// or rig could not start the reply.
     fn open(&self, request: &Request<'_>) -> Result<StreamTurn> {
         let built = request::request(&self.route, self.inputs, request)?;
-        let control = TurnControl {
-            timeouts: self.timeouts,
-            observer: self.observer.clone(),
-            ..TurnControl::default()
-        };
         let count = self.route.input_count(request.model, &built)?;
         let built = self.route.bound_counted_output(built, &count)?;
         // A send that was answered with a fault, or that timed out on its
@@ -155,10 +150,14 @@ impl Connected {
         } else {
             self.retry
         };
-        let retried = Retried::new(Arc::clone(&self.transport), retry, self.observer.clone());
-        let streaming = HttpTransport::new(Arc::new(retried)).with_bound(self.reply_bound);
+        let (idle, bound) = (self.timeouts.stream_idle(), self.reply_bound);
+        let retried = Retried::new(Arc::clone(&self.transport), retry, self.observer.clone())
+            .within(idle, bound);
+        let streaming = HttpTransport::new(Arc::new(retried))
+            .with_idle(idle)
+            .with_bound(bound);
         let model = self.route.model(&self.model, &self.key.0, streaming);
-        StreamTurn::open_counted(&self.route, &model, built, count, control)
+        StreamTurn::open_counted(&self.route, &model, built, count, self.observer.clone())
     }
 
     /// `request` for the model this was connected to. A loop's request may

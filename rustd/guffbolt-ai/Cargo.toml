@@ -28,12 +28,10 @@ wire = [
     "dep:base64",
     "dep:hex",
     "dep:http",
-    "dep:httpdate",
     "dep:aws-lc-rs",
     "dep:rig-core",
     "dep:thiserror",
     "dep:tokio",
-    "dep:tokio-util",
     "dep:url",
 ]
 # The default transport: a `reqwest` client that follows no redirect.
@@ -97,8 +95,6 @@ hex = { workspace = true, optional = true }
 # The request a send takes and the response it answers: the transport seam
 # speaks `http`, never rig's own types.
 http = { workspace = true, optional = true }
-# `Retry-After` in its HTTP-date form.
-httpdate = { workspace = true, optional = true }
 # Every wire: the request rig builds, the stream it decodes, the calls it
 # assembles and the reasoning it carries back. Pinned exactly in the
 # workspace: rig's minors break their API.
@@ -108,10 +104,8 @@ rig-core = { workspace = true, optional = true }
 aws-lc-rs = { workspace = true, optional = true }
 # The wire failures' kinds.
 thiserror = { workspace = true, optional = true }
-# The idle deadline a turn is read under.
+# The idle deadline a turn is read under, and the wait before it is reopened.
 tokio = { workspace = true, optional = true, features = ["time"] }
-# The token a turn's reader is cancelled by.
-tokio-util = { workspace = true, optional = true }
 # A route's base URL, and the host it names.
 url = { workspace = true, optional = true }
 
@@ -127,6 +121,8 @@ tokio-rustls = { workspace = true, optional = true }
 # The fake provider: a real listener, so a status, a header and a streamed
 # body are proven on the socket rather than assumed by a mock.
 axum.workspace = true
+# `Retry-After` in its HTTP-date form, as a provider writes it.
+httpdate.workspace = true
 # Rig's scripted stream exercises unmodeled items and retained terminal failures.
 rig-core = { workspace = true, features = ["test-utils"] }
 # The levels the log filter's suite asks it about.

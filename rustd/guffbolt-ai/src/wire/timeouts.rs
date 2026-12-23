@@ -1,5 +1,5 @@
-//! The deadlines a turn is read under. A caller's own cancellation and an
-//! earlier deadline of its own still win.
+//! The deadline a turn is read under. A caller with an earlier one of its own
+//! drops the turn.
 //!
 //! There is no connect deadline here: the transport owns its connection, and
 //! the default one, `transport::Reqwest::new`, gives a connection 30 s to
@@ -29,6 +29,8 @@ impl Timeouts {
     };
 
     /// The same timeouts, a provider silent for `stream_idle` ending its turn.
+    /// Any byte it sends counts, a keep-alive included, and a wait between two
+    /// sends does not.
     #[must_use]
     pub const fn with_stream_idle(mut self, stream_idle: Duration) -> Self {
         self.stream_idle = stream_idle;

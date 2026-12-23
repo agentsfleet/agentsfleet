@@ -79,8 +79,8 @@ pub(crate) enum ErrorKind {
     ReplyTooLarge,
     #[error("the model provider response deadline expired")]
     StreamDeadline,
-    #[error("the model turn was cancelled")]
-    StreamCancelled,
+    #[error("the model {}", if *.cut { "reached its output limit before it answered" } else { "answered nothing" })]
+    Silent { cut: bool },
     #[error("the model transport does not upload multipart bodies")]
     Multipart,
     #[error("complete inference input exhausts the model context window")]
@@ -118,7 +118,7 @@ pub(crate) enum ErrorKind {
     /// The variable the provider's key is read from is unset or empty.
     #[cfg(feature = "reqwest")]
     #[error("the provider's key is missing: set {variable}")]
-    MissingKey { variable: &'static str },
+    MissingKey { variable: String },
     /// A compiled-in catalogue file is not the rows it should hold.
     #[cfg(feature = "reqwest")]
     #[error("the model catalogue of provider {provider} cannot be read")]
@@ -162,6 +162,14 @@ fn status(failure: &ProviderError) -> Option<u16> {
 impl Error {
     pub(crate) fn kind(&self) -> &ErrorKind {
         &self.0
+    }
+
+    /// The model said nothing and called nothing; `cut` when it reached its
+    /// output limit first. For a conversation over this crate's models, whose
+    /// loop asks it to name that failure.
+    #[must_use]
+    pub fn silent(cut: bool) -> Self {
+        Self::from(ErrorKind::Silent { cut })
     }
 
     /// The provider, or the transport under it, failed the turn.
@@ -284,7 +292,7 @@ impl Error {
                     _ => Failure::Unread,
                 })
             }
-            ErrorKind::StreamDeadline | ErrorKind::StreamCancelled => Some(Failure::Lost),
+            ErrorKind::StreamDeadline => Some(Failure::Lost),
             _ => None,
         }
     }
@@ -326,7 +334,7 @@ impl Error {
 }
 
 mod impls;
-pub(crate) use self::impls::{is_bound, is_refusal, oversize, refused, walks};
+pub(crate) use self::impls::{expired, is_bound, is_refusal, oversize, refused, walks};
 
 #[cfg(test)]
 mod tests;

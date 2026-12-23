@@ -25,6 +25,7 @@ mod endings;
 mod events;
 mod inputs;
 mod model_id;
+mod reopening;
 mod results;
 mod single_attempt;
 
@@ -137,7 +138,7 @@ fn request(messages: &[Message]) -> Request<'_> {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn configured_opening_budget_stops_truncated_unpaid_generations() {
     for openings in [1, 2] {
         let (turns, physical, recorder) = turns_with_stream(Generation::Truncated);

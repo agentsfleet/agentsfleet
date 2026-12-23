@@ -1,5 +1,6 @@
 //! Catalogue-wide admission proofs over the local byte estimate.
 
+use super::bounded;
 use super::{CompletionRequest, InferenceApi, Message, ModelInference, routed, settings};
 use rig_core::completion::{ToolAnnotations, ToolDefinition};
 use rig_core::message::ToolName;
@@ -183,8 +184,8 @@ fn supported_models_reserve_complete_requests_before_output() {
             let input = u32::try_from(route.measure_input(&model, &body).unwrap()).unwrap();
             assert!(input > 0, "{model}");
             let route = routed(&settings, input + REMAINING).unwrap();
-            let bounded = route.bound_output(&model, body).unwrap();
-            assert_eq!(bounded.max_tokens, Some(u64::from(REMAINING)), "{model}");
+            let clipped = bounded(&route, &model, body).unwrap();
+            assert_eq!(clipped.max_tokens, Some(u64::from(REMAINING)), "{model}");
         }
     }
 }
@@ -197,7 +198,7 @@ fn every_supported_route_refuses_input_that_leaves_no_output() {
         let input = u32::try_from(route.measure_input(&model, &body).unwrap()).unwrap();
         for window in [input, input - 1] {
             let route = routed(&settings, window).unwrap();
-            let error = route.bound_output(&model, body.clone()).unwrap_err();
+            let error = bounded(&route, &model, body.clone()).unwrap_err();
             assert!(error.is_invalid_request(), "{model}");
             assert!(error.to_string().contains("context"), "{model}");
         }

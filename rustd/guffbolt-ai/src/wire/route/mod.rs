@@ -167,13 +167,6 @@ impl Route {
         &self.settings
     }
 
-    /// Whether the selected wire can carry tool calls for `model`.
-    #[must_use]
-    pub fn supports_tools(&self, model: &str) -> bool {
-        self.inspect_replay(model, |target| target.accepts(model).tools)
-            .unwrap_or(false)
-    }
-
     /// The input kinds the selected wire can carry for `model`.
     #[must_use]
     pub fn inputs(&self, model: &str) -> Inputs {

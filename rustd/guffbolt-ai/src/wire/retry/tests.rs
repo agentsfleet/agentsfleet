@@ -16,7 +16,7 @@ use futures_util::StreamExt as _;
 use http::StatusCode;
 use http::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
-use super::{Retried, Retry, Unanswered, retry_after};
+use super::{Retried, Retry, Unanswered, report, retry_after};
 use crate::wire::recorder::{Recorder, Seen, Unwritten};
 use crate::wire::transport::{Body, SendError, Sender, Sent};
 
@@ -30,6 +30,7 @@ fn status(code: StatusCode, retry_after: Option<Duration>) -> Unanswered {
     let answer = http::Response::builder().status(code).body(body).unwrap();
     Unanswered::Status {
         response: Box::new(answer),
+        retryable: report(code, &HeaderMap::new(), b"").is_retryable(),
         retry_after,
     }
 }
@@ -138,6 +139,9 @@ fn should_read_retry_after_as_seconds_or_as_a_date() {
     assert_eq!(retry_after(&header(&past)), Some(Duration::ZERO));
     assert_eq!(retry_after(&header("soon")), None);
     assert_eq!(retry_after(&HeaderMap::new()), None);
+    let mut exact = header("9");
+    exact.insert("retry-after-ms", HeaderValue::from_static("1500"));
+    assert_eq!(retry_after(&exact), Some(Duration::from_millis(1500)));
 }
 
 #[test]
