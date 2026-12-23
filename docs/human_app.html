@@ -2425,10 +2425,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .delivered-row small { font-size: inherit; color: var(--muted); }
 .delivered-row[data-tone="attention"] small { color: var(--amber); }
 .delivered-row[data-tone="failed"] small { color: var(--fleet-failure); }
-.delivered-row [data-retry-file] { color: var(--aurora); font-weight: 550; min-height: 32px; }
+.delivered-row :is([data-retry-file], [data-cancel-file]) { color: var(--aurora); font-weight: 550; min-height: 32px; }
 @media (pointer: coarse) {
   .delivered-row { padding-block: var(--s1); }
-  .delivered-row [data-retry-file] { min-height: 44px; }
+  .delivered-row :is([data-retry-file], [data-cancel-file]) { min-height: 44px; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -5374,11 +5374,12 @@ function pendingFile(name, message, tone = '', action = '') {
 }
 function deliveryOutcomes(view) {
   const answer = 'Both title tests passed.';
+  const cancel = appState.lifecycle[view] === 'archived' ? '' : '<button data-cancel-file aria-label="Cancel delivery of test-logs.zip">Cancel</button>';
   const retry = appState.lifecycle[view] === 'archived' ? '' : '<button data-retry-file aria-label="Retry delivery of title-tests.csv">Retry</button>';
   return deliveredTurn(view, 'chat-files', 'Send the title test results, logs and earlier reports.', answer,
     `<p>${answer}</p>
     ${pendingFile('summary.json', 'Preparing…')}
-    ${pendingFile('test-logs.zip', 'Uploading · 60%')}
+    ${pendingFile('test-logs.zip', '60%', '', cancel)}
     ${pendingFile('title-tests.csv', 'Interrupted', 'attention', retry)}
     ${pendingFile('previous-run.log', 'Expired. Ask for a new copy.')}
     ${pendingFile('review-notes.md', 'Ask the workspace owner for access.', 'attention')}
@@ -8468,6 +8469,13 @@ document.addEventListener('click', e=>{
       service.focus({preventScroll:true});
       service.scrollIntoView({block:'center'});
     }
+    return;
+  }
+  if (b.hasAttribute('data-cancel-file')) {
+    const row = b.closest('.delivered-row');
+    $('small', row).textContent = 'Cancelled';
+    $('[role="status"]', b.closest('.delivered-turn')).textContent = 'Delivery of test-logs.zip cancelled.';
+    b.remove();
     return;
   }
   if (b.hasAttribute('data-retry-file')) {
