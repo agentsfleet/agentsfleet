@@ -190,7 +190,7 @@ impl RunService {
         } else {
             Access::Write
         };
-        let extra_repo = event_repository(&acquired.request_json);
+        let extra_repo = event_repository(&acquired.actor, &acquired.request_json);
         let repository_binding = github_available
             .then(|| checkout_repos.github_binding(extra_repo.as_deref(), access))
             .flatten();

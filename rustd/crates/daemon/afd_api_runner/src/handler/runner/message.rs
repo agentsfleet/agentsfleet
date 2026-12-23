@@ -146,17 +146,19 @@ async fn deliver_message<D: RunnerPlane>(
     item: Effect<'_>,
 ) -> Result<Response, Refusal> {
     let deadline = tokio::time::Instant::now() + MESSAGE_DELIVERY_DEADLINE;
+    // Authorize and check fleet access restrictions before touching the
+    // workspace Slack bot token or calling Slack channel lookup APIs.
+    let mut interim = services
+        .runs()
+        .message(runner_id, standing.run_id.clone(), request, target)
+        .await
+        .map_err(refused)?;
     let resolved_channel =
         resolve_destination(services, &standing.workspace_id, target, deadline).await?;
     let claimed = match effect::claimed(services, standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
-    let mut interim = services
-        .runs()
-        .message(runner_id, standing.run_id.clone(), request, target)
-        .await
-        .map_err(refused)?;
     if let Some(channel_id) = resolved_channel {
         interim.destination = channel_id;
     }

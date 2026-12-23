@@ -108,6 +108,7 @@ impl Ingress {
             .bind(FleetStatus::Active.as_str())
             .bind(TriggerKind::AppEvent.as_str())
             .bind(provider)
+            .bind(afd_api_wire::access::namespace::VAULT)
             .fetch_all(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_SUBSCRIBERS))?;
@@ -152,6 +153,7 @@ impl Ingress {
             .bind(FleetStatus::Active.as_str())
             .bind(&trigger_types[..])
             .bind(provider)
+            .bind(afd_api_wire::access::namespace::VAULT)
             .fetch_all(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_SUBSCRIBERS))?;

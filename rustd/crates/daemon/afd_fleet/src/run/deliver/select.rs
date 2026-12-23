@@ -215,7 +215,7 @@ pub(super) fn filter_enabled_mcp(
 
 #[derive(serde::Deserialize)]
 struct EventRepoEnvelope<'a> {
-    #[serde(borrow, default)]
+    #[serde(borrow, default, alias = "repo")]
     repository: Option<EventRepoField<'a>>,
 }
 
@@ -231,10 +231,16 @@ enum EventRepoField<'a> {
 }
 
 const MAX_EVENT_REPOSITORY_BYTES: usize = 256;
+const ACTOR_GITHUB_APP: &str = "github-app";
+const ACTOR_GITHUB_WEBHOOK: &str = "webhook:github";
 
-/// Extracts a validated GitHub `owner/name` repository from an incoming webhook
-/// or event body so the runner clones the event's repository automatically.
-pub(super) fn event_repository(request_json: &str) -> Option<String> {
+/// Extracts a validated GitHub `owner/name` repository from an incoming GitHub
+/// App or GitHub webhook event body so the runner clones the event's repository
+/// automatically without letting unrelated webhooks inject arbitrary repos.
+pub(super) fn event_repository(actor: &str, request_json: &str) -> Option<String> {
+    if actor != ACTOR_GITHUB_APP && actor != ACTOR_GITHUB_WEBHOOK {
+        return None;
+    }
     let parsed: EventRepoEnvelope<'_> = serde_json::from_str(request_json).ok()?;
     let raw = match parsed.repository? {
         EventRepoField::Name(name) => name,

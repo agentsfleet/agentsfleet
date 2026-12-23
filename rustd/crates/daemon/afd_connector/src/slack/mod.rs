@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 mod answered;
 mod channels;
-mod ephemeral;
 mod replies;
 
 pub use self::answered::{
@@ -20,7 +19,6 @@ pub use self::answered::{
 pub use self::channels::{
     ChannelLookupError, ChannelTarget, InvalidChannelTarget, resolve_channel,
 };
-pub use self::ephemeral::post_ephemeral;
 pub use self::replies::{Message, READ_DEADLINE, Replies, Unavailable, replies};
 
 /// The Slack Web API root, which every Slack method this daemon calls hangs

@@ -274,16 +274,26 @@ async fn restricted_pushover_refuses_notify_and_omits_delivery_readiness() {
     fixtures.restrict_vault(&ready.fleet, "pushover").await;
 
     let payload = super::access::delivered(&fixtures, &ready).await;
-    let tools = payload["policy"]["tools"]
-        .as_array()
+    let tools = payload
+        .pointer("/policy/tools")
+        .and_then(serde_json::Value::as_array)
         .expect("policy tools array");
     assert!(
         !tools.iter().any(|tool| tool.as_str() == Some("notify")),
         "restricted pushover must not offer notify tool: {tools:?}"
     );
 
-    let run_id = Uuid7::parse(payload["run_id"].as_str().expect("run id")).expect("uuid");
-    let fence = payload["fencing_token"].as_u64().expect("fence");
+    let run_id = Uuid7::parse(
+        payload
+            .get("run_id")
+            .and_then(serde_json::Value::as_str)
+            .expect("run id"),
+    )
+    .expect("uuid");
+    let fence = payload
+        .get("fencing_token")
+        .and_then(serde_json::Value::as_u64)
+        .expect("fence");
     let notifier = FakeNotifier::replying(vec![Ok(())]);
     let mut plane = fixtures.plane();
     plane.runs = plane
@@ -307,6 +317,6 @@ async fn restricted_pushover_refuses_notify_and_omits_delivery_readiness() {
         .await
         .expect_err("restricted pushover must refuse notify");
     assert_eq!(err.code(), error_code::ACCESS_RESTRICTED);
-    assert!(notifier.sent().is_empty());
+    assert_eq!(notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }

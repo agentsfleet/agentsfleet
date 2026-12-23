@@ -214,15 +214,6 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         thread: &Thread,
     ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send;
 
-    /// Sends a best-effort Slack ephemeral hint to `user` in `channel`.
-    fn post_slack_ephemeral(
-        &self,
-        token: &SecretString,
-        channel: &str,
-        user: &str,
-        text: &str,
-    ) -> impl Future<Output = ()> + Send;
-
     /// Returns the workspace remote HTTP MCP server store and live prober.
     fn mcp(&self) -> McpServers;
 }

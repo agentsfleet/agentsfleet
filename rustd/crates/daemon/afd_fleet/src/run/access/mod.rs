@@ -45,6 +45,9 @@ pub struct AccessAsked {
 
 /// What one request names, once verified against workspace state.
 struct Asked {
+    /// Resource name in `fleet.access_restrictions` (usually the requested name,
+    /// or the backing `secret_name` when an enabled MCP server is vault-restricted).
+    target_name: String,
     kind: ResourceKind,
     /// Canonical destination hosts this secret or connected app signs in to.
     hosts: Vec<String>,
@@ -77,7 +80,7 @@ impl RunService {
                 &standing.workspace_id,
                 &standing.fleet_id,
                 Wanted {
-                    name,
+                    name: &asked.target_name,
                     kind: asked.kind,
                     turn: &standing.turn_id,
                     call: request.call_number.map(|number| (&standing.run_id, number)),

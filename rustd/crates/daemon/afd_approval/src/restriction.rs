@@ -46,6 +46,8 @@ pub enum RestrictOutcome {
     Created(RestrictionRow),
     /// An identical restriction already existed; returned as-is.
     AlreadyRestricted(RestrictionRow),
+    /// The fleet is archived and cannot be modified.
+    FleetArchived,
     /// The workspace holds no fleet by that identifier.
     FleetAbsent,
 }
@@ -167,10 +169,14 @@ impl AccessRestrictions {
             .bind(workspace)
             .bind(namespace)
             .bind(name)
+            .bind(afd_state::FleetStatus::Archived.as_str())
             .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESTRICT))?;
         tx.commit().await.map_err(error::query(CONTEXT_RESTRICT))?;
+        if row.fleet_archived {
+            return Ok(RestrictOutcome::FleetArchived);
+        }
         Ok(match row.into_row() {
             Some((item, true)) => RestrictOutcome::Created(item),
             Some((item, false)) => RestrictOutcome::AlreadyRestricted(item),

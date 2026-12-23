@@ -86,36 +86,7 @@ pub(super) async fn admit<D: IngressPlane>(
         return Ok(Outcome::Dropped(reason));
     }
 
-    let subscribers = if asked.channel.is_direct_message() {
-        services
-            .ingress()
-            .workspace_active_fleets(&workspace)
-            .await
-            .map_err(Refusal::at(EVENT_MENTION))?
-    } else {
-        let channel_subs = services
-            .ingress()
-            .mention_subscribers(&workspace, provider.id(), &asked.channel)
-            .await
-            .map_err(Refusal::at(EVENT_MENTION))?;
-        if channel_subs.iter().any(|sub| sub.runnable) {
-            channel_subs
-        } else {
-            let active = services
-                .ingress()
-                .workspace_active_fleets(&workspace)
-                .await
-                .map_err(Refusal::at(EVENT_MENTION))?;
-            if active.is_empty() {
-                channel_subs
-            } else {
-                let mut combined = channel_subs;
-                combined.extend(active);
-                combined
-            }
-        }
-    };
-
+    let subscribers = resolve_subscribers(services, &workspace, provider, asked).await?;
     let routed = route(&subscribers, without_bot_mention(&asked.text));
     let verdict = routed.verdict();
     let (fleet, message) = match routed {
@@ -140,6 +111,35 @@ pub(super) async fn admit<D: IngressPlane>(
         },
     )
     .await
+}
+
+async fn resolve_subscribers<D: IngressPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    provider: Provider,
+    asked: &Asked,
+) -> Result<Vec<afd_ingress::slack::Subscriber>, Refusal> {
+    if asked.channel.is_direct_message() {
+        return services
+            .ingress()
+            .workspace_active_fleets(workspace)
+            .await
+            .map_err(Refusal::at(EVENT_MENTION));
+    }
+    let mut channel_subs = services
+        .ingress()
+        .mention_subscribers(workspace, provider.id(), &asked.channel)
+        .await
+        .map_err(Refusal::at(EVENT_MENTION))?;
+    if !channel_subs.iter().any(|sub| sub.runnable) {
+        let active = services
+            .ingress()
+            .workspace_active_fleets(workspace)
+            .await
+            .map_err(Refusal::at(EVENT_MENTION))?;
+        channel_subs.extend(active);
+    }
+    Ok(channel_subs)
 }
 
 /// The drop reason for a mention `user` made, judged against the bot the

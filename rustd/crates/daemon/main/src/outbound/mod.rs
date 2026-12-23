@@ -42,6 +42,54 @@ struct BrokerTokens {
     broker: Option<Arc<Broker>>,
 }
 
+impl BrokerTokens {
+    async fn check_restriction(
+        &self,
+        fleet: Option<&Uuid7>,
+        provider: Provider,
+    ) -> Option<TokenLookup> {
+        let fleet_id = fleet?;
+        match self
+            .restrictions
+            .is_vault_restricted(fleet_id, provider.id())
+            .await
+        {
+            Ok(true) => Some(TokenLookup::Permanent("fleet_access_restricted")),
+            Ok(false) => None,
+            Err(_) => Some(TokenLookup::Retryable("fleet_restriction_check_failed")),
+        }
+    }
+
+    async fn rotate_refresh_if_returned(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+        posted: Option<&str>,
+        replacement: Option<&str>,
+    ) {
+        let (Some(posted), Some(replacement)) = (posted, replacement) else {
+            return;
+        };
+        if let Err(error) = afd_credential::secrets::rotate_refresh_token(
+            &self.vault,
+            workspace,
+            provider.grant_key(),
+            posted,
+            replacement,
+        )
+        .await
+        {
+            let Logged { error_code, reason } = error.logged();
+            let (workspace_id, provider, event) = (
+                workspace.as_str(),
+                provider.id(),
+                "outbound_refresh_rotation_failed",
+            );
+            tracing::warn!(event, workspace_id, error_code, reason, provider);
+        }
+    }
+}
+
 impl TokenSource for BrokerTokens {
     async fn resolve(
         &self,
@@ -49,16 +97,8 @@ impl TokenSource for BrokerTokens {
         fleet: Option<&Uuid7>,
         provider: Provider,
     ) -> TokenLookup {
-        if let Some(fleet_id) = fleet {
-            match self
-                .restrictions
-                .is_vault_restricted(fleet_id, provider.id())
-                .await
-            {
-                Ok(true) => return TokenLookup::Permanent("fleet_access_restricted"),
-                Ok(false) => {}
-                Err(_) => return TokenLookup::Retryable("fleet_restriction_check_failed"),
-            }
+        if let Some(refused) = self.check_restriction(fleet, provider).await {
+            return refused;
         }
 
         let handle = match self.grants.grant_handle(workspace, provider).await {
@@ -94,26 +134,13 @@ impl TokenSource for BrokerTokens {
             .await
         {
             Outcome::Ok(minted) => {
-                if let (Some(posted), Some(replacement)) = (
-                    handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
-                    minted.rotated_refresh_token.as_deref(),
-                ) && let Err(error) = afd_credential::secrets::rotate_refresh_token(
-                    &self.vault,
+                self.rotate_refresh_if_returned(
                     workspace,
-                    provider.grant_key(),
-                    posted,
-                    replacement,
+                    provider,
+                    handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
+                    minted.rotated_refresh_token.as_deref().map(String::as_str),
                 )
-                .await
-                {
-                    let Logged { error_code, reason } = error.logged();
-                    let (workspace_id, provider, event) = (
-                        workspace.as_str(),
-                        provider.id(),
-                        "outbound_refresh_rotation_failed",
-                    );
-                    tracing::warn!(event, workspace_id, error_code, reason, provider);
-                }
+                .await;
                 TokenLookup::Ready(OutboundAuth {
                     token: SecretString::new((*minted.token).clone()),
                     cloud_id,

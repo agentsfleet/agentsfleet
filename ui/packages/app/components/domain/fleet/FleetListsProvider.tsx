@@ -93,38 +93,48 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       return requestErrorMessage(cause);
     }
   }, [workspace, fleet, setSchedules, setTriggers, setRepositories, setPinned]);
-  const toggleAccess = useCallback(async (action: AccessToggle): Promise<string | null> => {
-    try {
-      const {signal} = owner.current;
-      if (action.kind === "restrict") {
-        const created = await restrictAccess(workspace, fleet, {namespace: action.entry.namespace, name: action.entry.name}, signal);
-        signal.throwIfAborted();
-        setAccess(current => replace(current, row => sameEntry(row, action.entry), {
-          ...action.entry,
-          status: ACCESS_STATUS.restricted,
-          restriction_id: created.id,
-          restricted_at: created.created_at,
-        }));
-        return null;
-      }
-      if (!action.entry.restriction_id) return "This resource is not restricted.";
-      await allowAccess(workspace, fleet, action.entry.restriction_id, signal);
-      signal.throwIfAborted();
-      setAccess(current => replace(current, row => sameEntry(row, action.entry), {
-        ...action.entry,
-        status: ACCESS_STATUS.allowed,
-        restriction_id: null,
-        pending_gate_id: null,
-        restricted_at: null,
-      }));
-      return null;
-    } catch (cause) {
-      return requestErrorMessage(cause);
-    }
-  }, [workspace, fleet, setAccess]);
+  const toggleAccess = useCallback(
+    (action: AccessToggle) => applyAccessToggle(workspace, fleet, action, owner.current.signal, setAccess),
+    [workspace, fleet, setAccess],
+  );
   const value = useMemo(() => ({schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess}),
     [schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess]);
   return <Context value={value}>{children}</Context>;
+}
+
+async function applyAccessToggle(
+  workspace: string,
+  fleet: string,
+  action: AccessToggle,
+  signal: AbortSignal,
+  setAccess: (change: Change<FleetAccessEntry>) => void,
+): Promise<string | null> {
+  try {
+    if (action.kind === "restrict") {
+      const created = await restrictAccess(workspace, fleet, {namespace: action.entry.namespace, name: action.entry.name}, signal);
+      signal.throwIfAborted();
+      setAccess(current => replace(current, row => sameEntry(row, action.entry), {
+        ...action.entry,
+        status: ACCESS_STATUS.restricted,
+        restriction_id: created.id,
+        restricted_at: created.created_at,
+      }));
+      return null;
+    }
+    if (!action.entry.restriction_id) return "This resource is not restricted.";
+    await allowAccess(workspace, fleet, action.entry.restriction_id, signal);
+    signal.throwIfAborted();
+    setAccess(current => replace(current, row => sameEntry(row, action.entry), {
+      ...action.entry,
+      status: ACCESS_STATUS.allowed,
+      restriction_id: null,
+      pending_gate_id: null,
+      restricted_at: null,
+    }));
+    return null;
+  } catch (cause) {
+    return requestErrorMessage(cause);
+  }
 }
 
 type Change<T> = (resource: ListResource<T>) => ListResource<T>;

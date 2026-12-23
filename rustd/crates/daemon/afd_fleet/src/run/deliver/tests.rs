@@ -332,25 +332,32 @@ fn should_not_deliver_the_pushover_connection() {
 }
 
 #[test]
-fn event_repository_accepts_strict_github_owner_name_and_rejects_malformed_values() {
+fn event_repository_accepts_github_digests_and_rejects_non_github_or_malformed() {
     assert_eq!(
-        super::event_repository(r#"{"repository":"acme/widgets"}"#).as_deref(),
+        super::event_repository("github-app", r#"{"repo":"acme/widgets"}"#).as_deref(),
         Some("acme/widgets")
     );
     assert_eq!(
-        super::event_repository(r#"{"repository":{"full_name":"acme/widgets.rs"}}"#).as_deref(),
+        super::event_repository(
+            "webhook:github",
+            r#"{"repository":{"full_name":"acme/widgets.rs"}}"#
+        )
+        .as_deref(),
         Some("acme/widgets.rs")
     );
+    assert_eq!(
+        super::event_repository("webhook:stripe", r#"{"repository":"gitlab-org/svc"}"#),
+        None
+    );
     for bad in [
-        r#"{"repository":"https://github.com/acme/widgets"}"#,
-        r#"{"repository":"acme/sub/widgets"}"#,
-        r#"{"repository":"../widgets"}"#,
-        r#"{"repository":"acme/.."}"#,
-        r#"{"repository":"acme/bad repo"}"#,
-        r#"{"repository":"noslash"}"#,
+        r#"{"repo":"https://github.com/acme/widgets"}"#,
+        r#"{"repo":"acme/sub/widgets"}"#,
+        r#"{"repo":"../widgets"}"#,
+        r#"{"repo":"acme/bad repo"}"#,
+        r#"{"repo":"noslash"}"#,
     ] {
-        assert_eq!(super::event_repository(bad), None, "must reject {bad}");
+        assert_eq!(super::event_repository("github-app", bad), None);
     }
-    let long = format!(r#"{{"repository":"acme/{}"}}"#, "a".repeat(260));
-    assert_eq!(super::event_repository(&long), None, "must reject >256B");
+    let long = format!(r#"{{"repo":"acme/{}"}}"#, "a".repeat(260));
+    assert_eq!(super::event_repository("github-app", &long), None);
 }

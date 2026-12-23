@@ -192,43 +192,39 @@ async fn assert_restriction_edge_cases(
         .status(),
         StatusCode::NO_CONTENT
     );
-    assert_eq!(
-        send(person, Method::POST, &url, Some(SESSION), r#"{"name":" "}"#)
-            .await
-            .status(),
-        StatusCode::BAD_REQUEST
-    );
+    let bad_req = send(person, Method::POST, &url, Some(SESSION), r#"{"name":" "}"#).await;
+    assert_eq!(bad_req.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(bad_req).await["error_code"], "UZ-REQ-001");
     let absent = afd_db::test_util::mint_id();
     let absent_url = format!("{}/access-restrictions", f.fleet(absent.as_str()));
-    assert_eq!(
-        send(person, Method::POST, &absent_url, Some(SESSION), &gh)
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        send(
-            &f.router(),
-            Method::DELETE,
-            &format!("{absent_url}/{restriction}"),
-            Some(&f.token),
-            ""
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
-    );
+    let post_absent = send(person, Method::POST, &absent_url, Some(SESSION), &gh).await;
+    assert_eq!(post_absent.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_body(post_absent).await["error_code"], "UZ-AGT-009");
+    let del_absent = send(
+        &f.router(),
+        Method::DELETE,
+        &format!("{absent_url}/{restriction}"),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(del_absent.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_body(del_absent).await["error_code"], "UZ-AGT-009");
     sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
         .bind(fleet)
         .execute(&mut *f.db.acquire().await.expect("conn"))
         .await
         .expect("archive fleet");
-    assert_eq!(
-        send(&f.router(), Method::DELETE, restore, Some(&f.token), "")
-            .await
-            .status(),
-        StatusCode::CONFLICT
-    );
+    let post_archived = send(person, Method::POST, &url, Some(SESSION), &gh).await;
+    assert_eq!(post_archived.status(), StatusCode::CONFLICT);
+    let post_archived_body = json_body(post_archived).await;
+    assert_eq!(post_archived_body["error_code"], "UZ-AGT-020");
+    assert_eq!(post_archived_body["current_state"], "archived");
+    let del_archived = send(&f.router(), Method::DELETE, restore, Some(&f.token), "").await;
+    assert_eq!(del_archived.status(), StatusCode::CONFLICT);
+    let del_archived_body = json_body(del_archived).await;
+    assert_eq!(del_archived_body["error_code"], "UZ-AGT-020");
+    assert_eq!(del_archived_body["current_state"], "archived");
 }
 
 /// Checkout repositories can be added, listed, and removed without approval cards.
@@ -284,52 +280,33 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
         .status(),
         StatusCode::NO_CONTENT
     );
-    // Invalid body -> 400; absent fleet -> 404 across GET/POST/DELETE.
-    assert_eq!(
-        send(
-            &router,
-            Method::POST,
-            &repos,
-            Some(&f.token),
-            r#"{"provider":"github","repository":"bad/path/extra"}"#
-        )
-        .await
-        .status(),
-        StatusCode::BAD_REQUEST
-    );
+    // Invalid body -> 400 UZ-REQ-001; absent fleet -> 404 UZ-AGT-009 across GET/POST/DELETE.
+    let bad_repo = send(
+        &router,
+        Method::POST,
+        &repos,
+        Some(&f.token),
+        r#"{"provider":"github","repository":"bad/path/extra"}"#,
+    )
+    .await;
+    assert_eq!(bad_repo.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(bad_repo).await["error_code"], "UZ-REQ-001");
     let absent = format!(
         "{}/repositories",
         f.fleet(afd_db::test_util::mint_id().as_str())
     );
-    assert_eq!(
-        send(&router, Method::GET, &absent, Some(&f.token), "")
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        send(
-            &router,
+    for (method, path, body) in [
+        (Method::GET, absent.as_str(), ""),
+        (
             Method::POST,
-            &absent,
-            Some(&f.token),
-            r#"{"provider":"github","repository":"acme/widget"}"#
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        send(
-            &router,
-            Method::DELETE,
-            &format!("{absent}/{repo_id}"),
-            Some(&f.token),
-            ""
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
-    );
+            absent.as_str(),
+            r#"{"provider":"github","repository":"acme/widget"}"#,
+        ),
+        (Method::DELETE, &format!("{absent}/{repo_id}"), ""),
+    ] {
+        let resp = send(&router, method, path, Some(&f.token), body).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(json_body(resp).await["error_code"], "UZ-AGT-009");
+    }
     f.cleanup().await;
 }

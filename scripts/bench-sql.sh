@@ -179,8 +179,8 @@ SELECT uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}', 'bench-key-' || g, 'value-' ||
 FROM generate_series(1, 50) g;
 
 INSERT INTO fleet.access_restrictions
-  (id, fleet_id, resource_namespace, resource_name, actor, created_at)
-VALUES ('${RESTRICTION_1}', '${FLEET_1}', 'vault', 'github', 'user:bench', now());
+  (id, fleet_id, resource_namespace, resource_name, created_at)
+VALUES ('${RESTRICTION_1}', '${FLEET_1}', 'vault', 'github', now());
 
 INSERT INTO fleet.approvals
   (id, fleet_id, workspace_id, turn_id, resource_namespace, resource_name, call_run_id, call_number, action_id,

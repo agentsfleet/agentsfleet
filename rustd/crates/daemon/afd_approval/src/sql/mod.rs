@@ -121,6 +121,12 @@ pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql")
 /// `$8` archived fleet status.
 pub(crate) const RESOLVE_GATE: &str = include_str!("resolve_gate.sql");
 
+/// Locks the fleet (`FOR KEY SHARE`) and chat thread (`FOR NO KEY UPDATE`) of
+/// an open gate in canonical `fleet -> threads` order so [`RESOLVE_GATE`] takes
+/// a fresh `READ COMMITTED` snapshot after any concurrent archive or card raise.
+/// `$1` action, `$2` fleet filter (NULL disables).
+pub(crate) const LOCK_GATE_FLEET_THREAD: &str = include_str!("lock_gate_fleet_thread.sql");
+
 /// Locks a fleet (`FOR KEY SHARE`) and its chat thread (`FOR NO KEY UPDATE`) in
 /// canonical `fleet -> threads` order so subsequent statements in the same
 /// transaction read a fresh `READ COMMITTED` snapshot after any racing writer

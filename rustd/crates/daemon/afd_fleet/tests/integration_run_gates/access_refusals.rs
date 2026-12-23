@@ -178,3 +178,79 @@ async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overl
     );
     fixtures.cleanup().await;
 }
+
+/// Enabled MCP server backed by a differently-named vault secret raises a
+/// restore card targeting that secret when vault-restricted, and restricting a
+/// provider also blocks `trigger_add` for that provider.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restricted_mcp_secret_and_app_event_trigger_enforce_restrictions() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    let keyed_mcp = afd_db::test_util::mint_id();
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+         (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'kb-mcp', 'KB MCP', 'https://kb.example.test', 'bearer_secret', 'kb-api-key', true, '{}'::jsonb, 1, now(), now())",
+    )
+    .bind(&keyed_mcp)
+    .bind(&live.workspace)
+    .execute(&mut *conn)
+    .await
+    .expect("insert keyed mcp server");
+    drop(conn);
+    fixtures
+        .restrict_vault(&live.ready.fleet, "kb-api-key")
+        .await;
+    let raised_secret = live
+        .ask(&fixtures, "kb-mcp")
+        .await
+        .expect("vault-restricted mcp secret raises restore card");
+    let Requested::Raised { gate, .. } = raised_secret else {
+        unreachable!("expected restore card for kb-mcp backing secret: {raised_secret:?}");
+    };
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    assert_eq!(
+        live.ask(&fixtures, "kb-mcp")
+            .await
+            .expect("kb-mcp covered once backing secret restriction is lifted"),
+        Requested::Covered
+    );
+
+    fixtures.connect_github(&live.workspace).await;
+    fixtures.restrict_vault(&live.ready.fleet, GITHUB).await;
+    let fence = live
+        .payload
+        .get("fencing_token")
+        .and_then(serde_json::Value::as_u64)
+        .expect("fence");
+    let plane = fixtures.plane();
+    let standing = plane
+        .standing(&live.ready.runner, live.run_id(), fence)
+        .await
+        .expect("live standing");
+    let item_id = afd_db::test_util::mint_id();
+    let trigger_req = af_wire::trigger_verb::TriggerAddRequest {
+        fencing_token: fence,
+        item_id: std::borrow::Cow::Borrowed(item_id.as_str()),
+        call_number: 1,
+        kind: af_wire::trigger_verb::TriggerKind::AppEvent,
+        source: Some(std::borrow::Cow::Borrowed(GITHUB)),
+        events: Some(vec![std::borrow::Cow::Borrowed("pull_request")]),
+        repositories: Some(vec![std::borrow::Cow::Borrowed("acme/widget")]),
+        channel: None,
+        secret_name: None,
+        verifier: None,
+    };
+    let guard = afd_fleet::run::write_fence::WriteFence::new(
+        live.ready.runner.clone(),
+        live.run_id(),
+        fence,
+    );
+    let trig_err = plane
+        .add_trigger(&standing, &item_id, &trigger_req, &guard)
+        .await
+        .expect_err("restricted provider must refuse trigger_add");
+    assert_eq!(trig_err.code(), error_code::ACCESS_RESTRICTED);
+    fixtures.cleanup().await;
+}

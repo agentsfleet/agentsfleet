@@ -28,6 +28,7 @@ impl StoredRestriction {
 
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct InsertedRestriction {
+    pub(crate) fleet_archived: bool,
     pub(crate) id: Option<Uuid7>,
     pub(crate) resource_namespace: Option<String>,
     pub(crate) resource_name: Option<String>,

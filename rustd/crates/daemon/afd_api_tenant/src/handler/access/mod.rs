@@ -71,6 +71,7 @@ pub(crate) struct AccessRestrictionPath {
         (status = 200, description = afd_http::openapi::OK, body = AccessRestrictionResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
     ),
@@ -116,6 +117,11 @@ pub(crate) async fn create_restriction<D: TenantPlane>(
         RestrictOutcome::AlreadyRestricted(row) => {
             Ok((StatusCode::OK, Json(shown_restriction(&row))).into_response())
         }
+        RestrictOutcome::FleetArchived => Err(Refusal::conflict(
+            error_code::AGENTSFLEET_ARCHIVED,
+            DETAIL_FLEET_ARCHIVED,
+            afd_state::FleetStatus::Archived.as_str(),
+        )),
         RestrictOutcome::FleetAbsent => Err(fleet_not_found()),
     }
 }
@@ -178,9 +184,10 @@ pub(crate) async fn restore_restriction<D: TenantPlane>(
         }
         // Idempotent DELETE: absent restriction on an existing active fleet returns 204.
         RestoreOutcome::RestrictionAbsent => Ok(StatusCode::NO_CONTENT.into_response()),
-        RestoreOutcome::FleetArchived => Err(Refusal::coded(
+        RestoreOutcome::FleetArchived => Err(Refusal::conflict(
             error_code::AGENTSFLEET_ARCHIVED,
             DETAIL_FLEET_ARCHIVED,
+            afd_state::FleetStatus::Archived.as_str(),
         )),
         RestoreOutcome::FleetAbsent => Err(fleet_not_found()),
     }

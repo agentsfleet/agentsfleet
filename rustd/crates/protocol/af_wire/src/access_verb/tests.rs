@@ -43,7 +43,7 @@ fn a_numbered_request_uses_the_saved_call_bounds() {
 }
 
 #[test]
-fn legacy_scope_or_unknown_keys_are_refused() {
+fn scope_or_unknown_keys_are_refused() {
     for body in [
         r#"{"fencing_token": 3, "name": "github", "scope": {"repositories": ["org/app"], "access": "read"}}"#,
         r#"{"fencing_token": 3, "name": "sentry", "typo": "sentry.io"}"#,

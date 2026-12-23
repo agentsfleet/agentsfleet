@@ -136,12 +136,6 @@ pub const GH_MINT_FAILED: ErrorCode = ErrorCode::declare("UZ-GH-002");
 /// `fleet.access_restrictions` for the requested service.
 pub const ACCESS_RESTRICTED: ErrorCode = ErrorCode::declare("UZ-ACCESS-001");
 
-/// The restriction identifier does not match an active restriction on this fleet.
-///
-/// A 404 where [`ACCESS_RESTRICTED`] is a 403: tells an operator that the
-/// restriction row they aimed to remove is absent or already lifted.
-pub const ACCESS_RESTRICTION_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-ACCESS-002");
-
 /// A connector's OAuth exchange was rejected.
 ///
 /// The refresh-grant connectors' answer to BOTH a dead refresh token and a

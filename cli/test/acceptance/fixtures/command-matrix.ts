@@ -133,12 +133,10 @@ export const REQUIRES_IDENTIFIER: ReadonlyArray<RequiresIdentifierRow> = [
   // client-side before dialling. A syntactically valid unknown key answers
   // UZ-APIKEY-003 (ERR_APIKEY_NOT_FOUND).
   { args: ["api-keys", "delete"], expectedErrorCode: "UZ-APIKEY-003", argName: "api_key_id", apiHits: true, validatesClient: true, idKind: "api_key" },
-  // grant delete also requires --fleet <id>, so the generic single-ID matrix
-  // cannot exercise the SERVER probe without a live fleet fixture. The
-  // client-side half needs no fixture and was being skipped for no reason:
-  // `grant delete not-a-uuid` answers INVALID_ARGUMENT without dialling.
-  { args: ["fleet", "access", "allow"], expectedErrorCode: "UZ-ACCESS-002", argName: "restriction_id", apiHits: false, validatesClient: true },
-  { args: ["fleet", "repos", "remove"], expectedErrorCode: "UZ-AGT-034", argName: "repository_id", apiHits: false, validatesClient: true },
+  // access allow and repos remove also require --fleet <id>, so the generic
+  // single-ID matrix exercises client-side UUID validation without dialling.
+  { args: ["fleet", "access", "allow"], argName: "restriction_id", apiHits: false, validatesClient: true },
+  { args: ["fleet", "repos", "remove"], argName: "repository_id", apiHits: false, validatesClient: true },
 ];
 
 export interface RequiresPositionalArgRow {

@@ -201,15 +201,6 @@ pub(super) const INTEGRATION: &[Problem] = &[
         user_message: None,
     },
     Problem {
-        code: error_code::ACCESS_RESTRICTION_NOT_FOUND,
-        status: 404,
-        title: "Access restriction not found",
-        hint: "No access restriction with that id exists for this fleet, or it was already removed. List current access with `GET /v1/workspaces/{ws}/fleets/{id}/access`.",
-        user_message: Some(
-            "We couldn't find that access restriction. It may have already been removed — refresh the list.",
-        ),
-    },
-    Problem {
         code: error_code::CONNECTOR_NOT_CONFIGURED,
         status: 503,
         title: "Connector not configured",

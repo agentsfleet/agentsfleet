@@ -70,20 +70,7 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         .iter()
         .map(|(name, stored)| (name.clone(), stored.clone()))
         .collect();
-    let mintable: Vec<Mintable<'_>> = inputs
-        .declared
-        .mintable()
-        .iter()
-        .map(|granted| Mintable {
-            name: granted.name.as_ref().into(),
-            integration: granted.integration.as_ref().into(),
-            allowed_hosts: granted
-                .allowed_hosts
-                .iter()
-                .map(|host| host.as_ref().into())
-                .collect(),
-        })
-        .collect();
+    let mintable = build_mintable(inputs.declared);
     let repair_branch = (!inputs.durable_task)
         .then_some(inputs.repair_branch)
         .flatten();
@@ -115,6 +102,22 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
             windows: inputs.windows,
         }),
     })
+}
+
+fn build_mintable(declared: &Declared) -> Vec<Mintable<'_>> {
+    declared
+        .mintable()
+        .iter()
+        .map(|granted| Mintable {
+            name: granted.name.as_ref().into(),
+            integration: granted.integration.as_ref().into(),
+            allowed_hosts: granted
+                .allowed_hosts
+                .iter()
+                .map(|host| host.as_ref().into())
+                .collect(),
+        })
+        .collect()
 }
 
 #[cfg(test)]

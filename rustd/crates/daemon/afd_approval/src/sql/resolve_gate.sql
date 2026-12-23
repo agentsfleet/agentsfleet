@@ -14,6 +14,7 @@ WITH fleet AS MATERIALIZED (
   WHERE f.id IN (SELECT g.fleet_id FROM fleet.approvals g
                   WHERE g.action_id = $4 AND g.resolved_at IS NULL
                     AND (g.fleet_id = $5 OR $5 IS NULL))
+    AND f.status <> $8
   ORDER BY f.id
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (

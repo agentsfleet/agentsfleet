@@ -35,13 +35,4 @@ pub(super) const FLEET_ACCESS: &[Problem] = &[
             "Reconnect Slack in Integrations so fleets can resolve channel names automatically.",
         ),
     },
-    Problem {
-        code: error_code::FLEET_REPOSITORY_NOT_FOUND,
-        status: 404,
-        title: "Fleet repository not found",
-        hint: "No configured repository with that id exists for this fleet. List configured repositories with `GET /v1/workspaces/{ws}/fleets/{id}/repositories`.",
-        user_message: Some(
-            "We couldn't find that repository on this fleet. Refresh the list and try again.",
-        ),
-    },
 ];

@@ -2,6 +2,7 @@
 
 use af_core::id::Uuid7;
 use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, status};
+use sqlx::Acquire as _;
 
 use super::super::row::{StoredLoss, StoredWin};
 use super::super::{Inbox, Resolution, Resolved};
@@ -26,6 +27,16 @@ impl Inbox {
         };
         let (action, scope) = (&action, scope.as_ref());
         let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_RESOLVE))?;
+        let _locked: bool = sqlx::query_scalar(sql::LOCK_GATE_FLEET_THREAD)
+            .bind(action)
+            .bind(scope)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESOLVE))?;
 
         let won = sqlx::query_as::<_, StoredWin>(sql::RESOLVE_GATE)
             .bind(outcome.as_str())
@@ -36,9 +47,10 @@ impl Inbox {
             .bind(status::APPROVED)
             .bind(GATE_TYPE_ACCESS_RESTORE)
             .bind(afd_state::FleetStatus::Archived.as_str())
-            .fetch_optional(&mut *connection)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESOLVE))?;
+        tx.commit().await.map_err(error::query(CONTEXT_RESOLVE))?;
 
         if let Some(row) = won {
             drop(connection);

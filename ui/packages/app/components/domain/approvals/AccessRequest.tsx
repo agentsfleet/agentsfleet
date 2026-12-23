@@ -3,12 +3,6 @@
 import type { SummaryApproval } from "./use-fleet-approval";
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
 
-function evidenceHosts(evidence: Record<string, unknown> | undefined): string[] {
-  const raw = evidence?.hosts;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is string => typeof item === "string" && item.length > 0);
-}
-
 /** Details for a pending access-restore request on a restricted workspace resource. */
 export function AccessRequest({gate}: {gate: SummaryApproval}) {
   const name = typeof gate.evidence?.service === "string" ? gate.evidence.service : null;
@@ -21,4 +15,10 @@ export function AccessRequest({gate}: {gate: SummaryApproval}) {
       <DescriptionDetails className="wrap-anywhere font-mono">{hosts.join(", ")}</DescriptionDetails>
     </div> : null}
   </DescriptionList>;
+}
+
+function evidenceHosts(evidence: Record<string, unknown> | undefined): string[] {
+  const raw = evidence?.hosts;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string" && item.length > 0);
 }

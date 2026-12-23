@@ -131,7 +131,7 @@ A person lists rows with `agentsfleet fleet triggers list` and removes one with 
 Each add or remove writes the operator log `trigger_changed`.
 
 The daemon matches `fleet.triggers` within the destination `workspace_id`.
-A trigger can deliver an event even when the service is restricted on that fleet.
+A trigger stops delivering events while that service is restricted on the fleet.
 
 ### Talking to it
 

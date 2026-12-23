@@ -92,10 +92,15 @@ fn merge_entries(
             )
         })
         .collect();
+    let vault_restrictions: HashMap<&str, &RestrictionRow> = restrictions
+        .iter()
+        .filter(|row| row.resource_namespace == namespace::VAULT)
+        .map(|row| (row.resource_name.as_str(), row))
+        .collect();
     let mut items: Vec<AccessEntry<'static>> = Vec::new();
 
     append_vault_entries(vault_entries, &mut by_key, &mut items);
-    append_mcp_entries(mcp_servers, &mut by_key, &mut items);
+    append_mcp_entries(mcp_servers, &vault_restrictions, &mut by_key, &mut items);
     append_unmatched_restrictions(by_key.into_values(), &mut items);
 
     items.sort_by(|a, b| {
@@ -156,6 +161,7 @@ fn append_vault_entries<'a>(
 
 fn append_mcp_entries<'a>(
     mcp_servers: &'a [McpServerRecord],
+    vault_restrictions: &HashMap<&'a str, &'a RestrictionRow>,
     by_key: &mut HashMap<(&'a str, &'a str), &'a RestrictionRow>,
     items: &mut Vec<AccessEntry<'static>>,
 ) {
@@ -164,7 +170,13 @@ fn append_mcp_entries<'a>(
             continue;
         }
         let key = (namespace::MCP, server.slug.as_str());
-        let restriction = by_key.remove(&key);
+        let direct = by_key.remove(&key);
+        let secret_restriction = server.secret_name.as_deref().and_then(|secret_name| {
+            by_key
+                .remove(&(namespace::VAULT, secret_name))
+                .or_else(|| vault_restrictions.get(secret_name).copied())
+        });
+        let restriction = direct.or(secret_restriction);
         let label = if server.display_name.is_empty() {
             server.slug.as_str()
         } else {

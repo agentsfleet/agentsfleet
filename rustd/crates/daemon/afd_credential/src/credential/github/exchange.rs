@@ -87,32 +87,7 @@ pub(super) async fn request_token(
     };
 
     if let Err(overreach) = granted.verify(access, &installed) {
-        let error_code = af_core::error_code::GH_MINT_FAILED.as_str();
-        let granted_count = granted.permissions.len();
-        let event = &"github_mint_overreach";
-        let message = format_args!(
-            "discarding a GitHub token whose permissions exceed the installation or run mode"
-        );
-        if let Some(requested_count) = request.permissions().map(std::collections::BTreeMap::len) {
-            tracing::warn!(
-                message,
-                error_code,
-                ?overreach,
-                ?access,
-                granted_count,
-                requested_count,
-                event
-            );
-        } else {
-            tracing::warn!(
-                message,
-                error_code,
-                ?overreach,
-                ?access,
-                granted_count,
-                event
-            );
-        }
+        log_overreach(overreach, access, granted.permissions.len(), &request);
         return Outcome::MintFailed(Retry::Permanent);
     }
 
@@ -131,6 +106,39 @@ pub(super) async fn request_token(
         expires_at,
         rotated_refresh_token: None,
     })
+}
+
+fn log_overreach(
+    overreach: super::Overreach,
+    access: GithubAccess,
+    granted_count: usize,
+    request: &TokenRequest,
+) {
+    let error_code = af_core::error_code::GH_MINT_FAILED.as_str();
+    let event = &"github_mint_overreach";
+    let message = format_args!(
+        "discarding a GitHub token whose permissions exceed the installation or run mode"
+    );
+    if let Some(requested_count) = request.permissions().map(std::collections::BTreeMap::len) {
+        tracing::warn!(
+            message,
+            error_code,
+            ?overreach,
+            ?access,
+            granted_count,
+            requested_count,
+            event
+        );
+    } else {
+        tracing::warn!(
+            message,
+            error_code,
+            ?overreach,
+            ?access,
+            granted_count,
+            event
+        );
+    }
 }
 
 async fn mint_token(

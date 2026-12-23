@@ -144,3 +144,19 @@ fn merge_entries_combines_apps_secrets_mcp_and_unmatched_restrictions() {
         ]
     );
 }
+
+#[test]
+fn mcp_entry_reflects_vault_restriction_on_backing_secret() {
+    let mut keyed_mcp = mcp(4, "kb", "KB MCP", true);
+    keyed_mcp.secret_name = Some("kb-secret".to_owned());
+    let items = merge_entries(
+        &[],
+        &[keyed_mcp],
+        &[restriction(namespace::VAULT, "kb-secret", None)],
+    );
+    let summary: Vec<(&str, &str)> = items
+        .iter()
+        .map(|entry| (entry.name.as_ref(), entry.status.as_ref()))
+        .collect();
+    assert_eq!(summary, vec![("kb", status::RESTRICTED)]);
+}
