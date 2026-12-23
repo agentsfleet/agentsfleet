@@ -5,7 +5,7 @@
 import type { PrimeFleet } from "./prime-fleets";
 import * as crypto from "node:crypto";
 import { z } from "zod";
-import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO } from "./grants";
+import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO } from "./access";
 
 export interface ForgedWebhookCase {
   readonly provider: string;

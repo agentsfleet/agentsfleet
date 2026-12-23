@@ -132,9 +132,8 @@ pub const DETAIL_CONNECTOR_MINT_FAILED: &str = "Connector token refresh failed";
 pub const DETAIL_MESSAGE_NO_CHANNEL: &str =
     "This event came from no thread, so there is nowhere to post; say it in the answer instead";
 
-/// The mint refusal when no approved grant covers the fleet and integration.
-pub const DETAIL_GRANT_REQUIRED: &str =
-    "No approved integration grant for this fleet and integration";
+/// The refusal when an active access restriction blocks this fleet from using the resource.
+pub const DETAIL_ACCESS_RESTRICTED: &str = "Access to this resource is restricted for this fleet";
 
 /// The refusal when file upload storage is unconfigured or unreachable.
 pub const DETAIL_UPLOAD_STORAGE_UNAVAILABLE: &str =

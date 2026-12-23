@@ -1,5 +1,3 @@
-import { Suspense } from "react";
-import { FleetMcpAccess } from "./components/FleetMcpAccess";
 import { claims, requireCredential } from "@/lib/auth/credential";
 import { expandScopes, SCOPE } from "@/lib/auth/scopes";
 import { notFound, redirect } from "next/navigation";
@@ -52,14 +50,21 @@ export default async function FleetDetailPage({
   const viewer = typeof sessionClaims?.sub === "string" ? sessionClaims.sub : null;
   // afd_auth::scope::parse_claim separates a session token's scopes on literal spaces.
   const scopes = expandScopes(typeof sessionClaims?.scopes === "string" ? sessionClaims.scopes.split(" ") : []);
-  const {schedules, triggers, grants, ...fields} = fleetResult.fleet;
+  const {schedules, triggers, access_restrictions, repositories, ...fields} = fleetResult.fleet;
   // The fleet detail includes these lists, but each list has its own read permission.
+  const canReadAccess = Boolean(viewer && scopes.has(SCOPE.ACCESS_READ));
   const lists = {
     schedules: viewer && scopes.has(SCOPE.SCHEDULE_READ) ? schedules : undefined,
     triggers: viewer && scopes.has(SCOPE.FLEET_READ) ? triggers : undefined,
-    grants: viewer && scopes.has(SCOPE.GRANT_READ) ? grants : undefined,
+    repositories: viewer && scopes.has(SCOPE.FLEET_READ) ? repositories : undefined,
   };
-  const fleet = {...fields, schedules: lists.schedules ?? [], triggers: lists.triggers ?? [], grants: lists.grants ?? []};
+  const fleet = {
+    ...fields,
+    schedules: lists.schedules ?? [],
+    triggers: lists.triggers ?? [],
+    access_restrictions: canReadAccess ? access_restrictions : [],
+    repositories: lists.repositories ?? [],
+  };
   const {content, latestRun, models} = await loadChatView(workspaceId, fleet, viewData, viewer);
   return <div data-fleet-workspace className="flex h-full min-h-0 flex-1 flex-col overflow-clip">
     <FleetViewedTracker fleetId={fleet.id} status={fleet.status} />
@@ -102,7 +107,7 @@ async function loadChatView(
       fleetId={fleet.id}
       schedules={fleet.schedules}
       senderLabel={fleet.name}
-      lists={<><Suspense fallback={<FleetListSectionsDynamic workspace={workspaceId} />}><FleetMcpAccess workspace={workspaceId} /></Suspense><FleetNetworkSectionDynamic /></>}
+      lists={<><FleetListSectionsDynamic workspace={workspaceId} /><FleetNetworkSectionDynamic /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}
       initial={turns}
       historyCursor={threadResult?.next_cursor ?? null}

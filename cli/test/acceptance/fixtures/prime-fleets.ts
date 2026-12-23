@@ -35,7 +35,6 @@ const PrimeFleetSchema = Schema.Struct({
   asks_for: Schema.Array(Schema.Struct({
     kind: text,
     name: text,
-    scope: Schema.optionalKey(Schema.Struct({ access: text })),
   })),
   wakes_on: Schema.Array(WakeSchema),
   steers: texts,

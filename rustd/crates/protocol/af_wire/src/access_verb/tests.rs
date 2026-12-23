@@ -5,28 +5,17 @@
 
 use garde::Validate as _;
 
-use super::{AccessRequest, AccessRequested};
+use super::{AccessOutcome, AccessRequest, AccessRequested};
 
 #[test]
-fn a_github_request_reads_its_scope() {
-    let request: AccessRequest<'_> = serde_json::from_str(
-        r#"{"fencing_token": 3, "name": "github",
-            "scope": {"repositories": ["org/app"], "access": "read"}}"#,
-    )
-    .expect("a scoped request");
+fn a_named_request_holds_its_bounds() {
+    let request: AccessRequest<'_> =
+        serde_json::from_str(r#"{"fencing_token": 3, "name": "github"}"#).expect("a named request");
 
     assert_eq!(request.name.as_ref(), "github");
     request
         .validate()
-        .expect("a scoped request holds its bounds");
-    assert_eq!(
-        request
-            .scope
-            .as_ref()
-            .and_then(|scope| scope.get("access"))
-            .and_then(serde_json::Value::as_str),
-        Some("read")
-    );
+        .expect("a named request holds its bounds");
 }
 
 #[test]
@@ -36,7 +25,6 @@ fn an_empty_or_nul_name_is_refused() {
             fencing_token: 1,
             call_number: None,
             name: name.into(),
-            scope: None,
         };
         assert!(request.validate().is_err(), "{name:?}");
     }
@@ -55,10 +43,9 @@ fn a_numbered_request_uses_the_saved_call_bounds() {
 }
 
 #[test]
-fn a_scope_that_is_not_an_object_or_an_unknown_key_is_refused() {
+fn legacy_scope_or_unknown_keys_are_refused() {
     for body in [
-        r#"{"fencing_token": 3, "name": "github", "scope": ["org/app"]}"#,
-        r#"{"fencing_token": 3, "name": "github", "scope": "org/app"}"#,
+        r#"{"fencing_token": 3, "name": "github", "scope": {"repositories": ["org/app"], "access": "read"}}"#,
         r#"{"fencing_token": 3, "name": "sentry", "typo": "sentry.io"}"#,
         r#"{"fencing_token": 3, "host": "docs.example"}"#,
         r#"{"name": "sentry"}"#,
@@ -71,9 +58,11 @@ fn a_scope_that_is_not_an_object_or_an_unknown_key_is_refused() {
 }
 
 #[test]
-fn a_covered_request_carries_no_card() {
+fn a_covered_request_carries_no_card_or_restriction() {
     let covered: AccessRequested<'_> =
-        serde_json::from_str(r#"{"state":"covered","grant_id": "g", "gate_id": null}"#)
+        serde_json::from_str(r#"{"state":"covered","restriction_id":null,"gate_id":null}"#)
             .expect("covered");
+    assert_eq!(covered.state, AccessOutcome::Covered);
+    assert!(covered.restriction_id.is_none());
     assert!(covered.gate_id.is_none());
 }

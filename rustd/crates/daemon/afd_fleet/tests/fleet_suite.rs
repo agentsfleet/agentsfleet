@@ -43,10 +43,10 @@ mod tenant_runners;
 #[path = "support/view_heartbeat.rs"]
 mod view_heartbeat;
 
+#[path = "integration_access_policy.rs"]
+mod integration_access_policy;
 #[path = "integration_activity_publish.rs"]
 mod integration_activity_publish;
-#[path = "integration_approved_grants.rs"]
-mod integration_approved_grants;
 #[path = "integration_assignment_delivery.rs"]
 mod integration_assignment_delivery;
 mod integration_credential_mint;
@@ -54,8 +54,6 @@ mod integration_credential_mint;
 mod integration_effect_items;
 #[path = "integration_effect_replacement.rs"]
 mod integration_effect_replacement;
-#[path = "integration_gate_grants.rs"]
-mod integration_gate_grants;
 #[path = "integration_issue_host.rs"]
 mod integration_issue_host;
 #[path = "integration_item_retention.rs"]

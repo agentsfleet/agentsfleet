@@ -16,10 +16,8 @@ use afd_turns::Turns;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::access::Live;
-use super::access_consent::{ask_connected, connected_priya, deliver_next, run_identity};
+use super::access::{Live, answer, deliver_next, raised, run_identity};
 use super::*;
-use crate::grants::GITHUB;
 use crate::report_seed::SLICE_MS;
 
 /// How long the test waits for a ring that a working wake delivers at once.
@@ -103,18 +101,12 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_waiting_report_rings_the_fleets_wake() {
     let fixtures = Fixtures::create().await;
-    let live = connected_priya(&fixtures).await;
+    let live = Live::issue(&fixtures).await;
     let (run, fence) = run_identity(&live.payload);
-    let approved = ask_connected(
-        &fixtures,
-        &live.ready.runner,
-        run.clone(),
-        fence,
-        GITHUB,
-        Some(json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})),
-    )
-    .await;
-    assert!(approved.approved_by_connection);
+    // Raising and approving a restore card while Run 1 still holds the thread
+    // admits the continuation turn before Run 1 settles as Waiting.
+    let gate = raised(&fixtures, &live).await;
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
 
     // A namespace of its own, so only this test's report reaches this wake.
     let namespace = format!("waiting-{}", afd_db::test_util::mint_id());

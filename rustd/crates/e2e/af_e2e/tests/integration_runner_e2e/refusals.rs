@@ -48,12 +48,12 @@ pub(super) async fn assert_credential_and_duplicate_refusals(
         &json!({"run_id": run_id, "fencing_token": fence, "integration": "anthropic", "scope": null}),
     )
     .await;
-    assert_eq!(mint.status().as_u16(), 403);
+    assert_eq!(mint.status().as_u16(), 404);
     assert_eq!(
         field(&json(mint).await, "error_code"),
-        &json!("UZ-GRANT-001"),
-        "a run mints only what a person approved for its fleet, and nobody approved \
-         a provider credential, so it is refused before the vault is opened"
+        &json!("UZ-CRED-001"),
+        "a run mints only workspace-connected integrations, and this workspace has \
+         no connection for anthropic, so it is refused with CRED_INTEGRATION_NOT_CONNECTED"
     );
 
     scene.native_session().await.capacity(2);

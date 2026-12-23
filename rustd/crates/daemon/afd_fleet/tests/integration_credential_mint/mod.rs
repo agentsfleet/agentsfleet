@@ -72,12 +72,6 @@ const CONNECTOR_GITHUB: &str = "github";
 /// A refresh connector, whose handle may name an accounts server.
 const CONNECTOR_ZOHO: &str = "zoho";
 
-/// The grant status a mint is admitted under.
-const STATUS_APPROVED: &str = "approved";
-
-/// The stored status of a grant a person denied or took back.
-const STATUS_REVOKED: &str = "revoked";
-
 /// The token a static handle carries, distinct per workspace so a
 /// wrong-workspace resolution is caught by VALUE and not merely by absence.
 const OWNER_TOKEN: &str = "ghp_owner_workspace_token";
@@ -235,37 +229,26 @@ async fn seed_handle(fixtures: &Fixtures, workspace: &Uuid7, name: &str, handle:
     .expect("the vault row must insert");
 }
 
-/// Writes an approved integration grant for `fleet`.
-async fn seed_grant(fixtures: &Fixtures, fleet: &Uuid7, service: &str, status: &str) {
-    seed_scoped_grant(fixtures, fleet, service, status, None).await;
+/// Explicitly blocks `service` on `fleet` via `fleet.access_restrictions`.
+async fn seed_restriction(fixtures: &Fixtures, fleet: &Uuid7, service: &str) {
+    fixtures.restrict_vault(fleet, service).await;
 }
 
-/// [`seed_grant`] carrying `scope`, the JSON an approved GitHub grant stores.
-async fn seed_scoped_grant(
-    fixtures: &Fixtures,
-    fleet: &Uuid7,
-    service: &str,
-    status: &str,
-    scope: Option<&str>,
-) {
+/// Removes any active `fleet.access_restrictions` row for `service` on `fleet`.
+async fn clear_restriction(fixtures: &Fixtures, fleet: &Uuid7, service: &str) {
     let mut connection = fixtures
         .database
         .acquire()
         .await
         .expect("a pooled connection");
     sqlx::query(
-        "INSERT INTO connector.integration_grants
-           (id, fleet_id, service, grant_type, status, scope, requested_reason, created_at, updated_at)
-         VALUES ($1, $2, $3, $5, $4, $6::jsonb, 'fixture', now(), now())
-         ON CONFLICT (fleet_id, grant_type, service) DO UPDATE SET status = EXCLUDED.status",
+        "DELETE FROM fleet.access_restrictions \
+         WHERE fleet_id = $1 AND resource_namespace = $2 AND resource_name = $3",
     )
-    .bind(mint_id())
     .bind(fleet)
+    .bind(afd_api_wire::access::namespace::VAULT)
     .bind(service)
-    .bind(status)
-    .bind(afd_api_wire::grant::grant_type::INTEGRATION)
-    .bind(scope)
     .execute(&mut *connection)
     .await
-    .expect("the grant row must insert");
+    .expect("the restriction deletes");
 }

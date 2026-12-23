@@ -2,7 +2,6 @@
 
 mod select;
 
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 use af_core::id::Uuid7;
@@ -10,11 +9,12 @@ use af_core::repair;
 use af_core::turn::label;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::run::RunPayload;
+use afd_connector::Provider;
 use afd_vault::SecretSummary;
 use jiff::Timestamp;
 
 use crate::error::Result;
-use crate::policy::approved::Approved;
+use crate::policy::access::{CheckoutRepositories, Restrictions};
 use crate::policy::{Network, build};
 use crate::run::AssignedRun;
 use crate::run::answer::EVENT_ASSIGNED;
@@ -25,8 +25,8 @@ pub(in crate::run) use self::select::hosted_mcp_allowed;
 use self::select::{build_mcp_policies, build_workspace_capabilities, collect_credential_names};
 
 struct PreparedDelivery {
-    approved: Approved,
     declared: afd_credential::secrets::Declared,
+    repository_binding: Option<RepositoryBinding>,
     enabled_mcp: Vec<afd_connector::mcp::EnabledMcpServer>,
     notify: build::NotifyReadiness,
     capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
@@ -51,21 +51,21 @@ impl RunService {
             package_domains: checked.installed.package_domains,
         };
         let PreparedDelivery {
-            approved,
             declared,
+            repository_binding,
             enabled_mcp,
             notify,
             capabilities,
         } = self.prepare_delivery(&checked.acquired, network).await?;
         let mcp_policies = build_mcp_policies(&enabled_mcp);
-        let branch = self.repair_branch_for(&checked.acquired, &approved);
+        let branch = Self::repair_branch_for(&checked.acquired, repository_binding.as_ref());
         let Some(mut policy) = self
             .assemble_policy(
                 runner_id,
                 &checked,
                 network,
-                &approved,
                 &declared,
+                repository_binding.as_ref(),
                 &mcp_policies,
                 notify,
                 branch.as_deref(),
@@ -78,7 +78,7 @@ impl RunService {
             crate::subagent::policy::narrow_policy(&mut policy, spec);
         }
         if !self
-            .refresh_durable_task_head(&checked.acquired, &approved, now)
+            .refresh_durable_task_head(&checked.acquired, now)
             .await?
         {
             return Ok(Step::Stop);
@@ -97,15 +97,14 @@ impl RunService {
         .await
     }
 
-    fn repair_branch_for(&self, acquired: &Acquired, approved: &Approved) -> Option<String> {
+    fn repair_branch_for(
+        acquired: &Acquired,
+        binding: Option<&RepositoryBinding>,
+    ) -> Option<String> {
         if acquired.opened.head == crate::run::envelope::HeadKind::DurableTask {
             return None;
         }
-        let binding = approved
-            .repository_binding_with(self.broker.connectors())
-            .ok()
-            .flatten();
-        Self::repair_branch(acquired.turn_id.as_str(), binding.as_ref())
+        Self::repair_branch(acquired.turn_id.as_str(), binding)
     }
 
     #[expect(
@@ -117,8 +116,8 @@ impl RunService {
         runner_id: &Uuid7,
         checked: &'a CheckedFleetWork,
         network: Network,
-        approved: &'a Approved,
         declared: &'a afd_credential::secrets::Declared,
+        repository_binding: Option<&'a RepositoryBinding>,
         mcp_servers: &'a [af_wire::policy::McpServerPolicy<'a>],
         notify: build::NotifyReadiness,
         repair_branch: Option<&'a str>,
@@ -127,8 +126,8 @@ impl RunService {
             checked.acquired.opened.head == crate::run::envelope::HeadKind::DurableTask;
         match build::assemble(build::Inputs {
             network,
-            approved,
             declared,
+            repository_binding,
             provider: &checked.resolved,
             repair_branch,
             windows: self.runs.limits().tool_windows,
@@ -157,12 +156,11 @@ impl RunService {
         acquired: &Acquired,
         network: Network,
     ) -> Result<PreparedDelivery> {
-        let (approved, revoked, enabled_mcp, vault_entries) =
-            self.read_grants_and_mcp(acquired).await?;
+        let (restrictions, checkout_repos, enabled_mcp, vault_entries) =
+            self.read_access_and_mcp(acquired).await?;
         let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
         let credential_names = collect_credential_names(
-            &approved,
-            &revoked,
+            &restrictions,
             &enabled_mcp,
             &vault_entries,
             self.broker.connectors(),
@@ -175,15 +173,35 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        let approved =
-            approved.with_workspace_defaults(&revoked, &declared, self.broker.connectors());
+        let github_available = declared
+            .mintable()
+            .iter()
+            .any(|entry| entry.integration.as_ref() == "github");
+        let read_only = acquired.durable_task_id.is_some()
+            || acquired
+                .subagent_spec
+                .as_ref()
+                .is_some_and(|spec| spec.read_only);
+        let access = if read_only {
+            Access::Read
+        } else {
+            Access::Write
+        };
+        let extra_repo = event_repository(&acquired.request_json);
+        let repository_binding = github_available
+            .then(|| checkout_repos.github_binding(extra_repo.as_deref(), access))
+            .flatten();
         let capabilities = build_workspace_capabilities(&declared, &enabled_mcp, network);
-        let (pushover_connected, notify_configured) = self
-            .notify_readiness(&acquired.workspace_id, &vault_entries)
-            .await?;
+        let (pushover_connected, notify_configured) =
+            if restrictions.is_vault_restricted(Provider::Pushover.grant_key()) {
+                (false, false)
+            } else {
+                self.notify_readiness(&acquired.workspace_id, &vault_entries)
+                    .await?
+            };
         Ok(PreparedDelivery {
-            approved,
             declared,
+            repository_binding,
             enabled_mcp,
             notify: build::NotifyReadiness {
                 pushover_connected,
@@ -193,12 +211,7 @@ impl RunService {
         })
     }
 
-    async fn refresh_durable_task_head(
-        &self,
-        acquired: &Acquired,
-        approved: &Approved,
-        now: Timestamp,
-    ) -> Result<bool> {
+    async fn refresh_durable_task_head(&self, acquired: &Acquired, now: Timestamp) -> Result<bool> {
         let (Some(durable_task_id), Some(owner)) = (
             acquired.durable_task_id.as_ref(),
             self.durable_task_reports.as_ref(),
@@ -210,7 +223,7 @@ impl RunService {
             workspace_id: acquired.workspace_id.clone(),
         };
         if owner
-            .refresh_head(scope.clone(), durable_task_id.clone(), approved)
+            .refresh_head(scope.clone(), durable_task_id.clone())
             .await?
             == crate::durable_task::HeadRefresh::Unavailable
         {
@@ -222,18 +235,19 @@ impl RunService {
         Ok(true)
     }
 
-    async fn read_grants_and_mcp(
+    async fn read_access_and_mcp(
         &self,
         acquired: &Acquired,
     ) -> Result<(
-        Approved,
-        BTreeSet<String>,
+        Restrictions,
+        CheckoutRepositories,
         Vec<afd_connector::mcp::EnabledMcpServer>,
         Vec<SecretSummary>,
     )> {
         let mut connection = self.runs.pool().acquire().await?;
-        let approved = Approved::read_on(&mut connection, &acquired.fleet_id).await?;
-        let revoked = Approved::read_revoked_on(&mut connection, &acquired.fleet_id).await?;
+        let restrictions = Restrictions::read_on(&mut connection, &acquired.fleet_id).await?;
+        let checkout_repos =
+            CheckoutRepositories::read_on(&mut connection, &acquired.fleet_id).await?;
         let mut enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
             &mut connection,
             &acquired.workspace_id,
@@ -243,7 +257,7 @@ impl RunService {
         drop(connection);
         select::filter_enabled_mcp(
             &mut enabled_mcp,
-            &revoked,
+            &restrictions,
             self.runs.workspace_mcp.is_some(),
         );
         if let Some(directory) = &self.runs.workspace_mcp {
@@ -254,7 +268,7 @@ impl RunService {
         let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
             .list(&acquired.workspace_id)
             .await?;
-        Ok((approved, revoked, enabled_mcp, vault_entries))
+        Ok((restrictions, checkout_repos, enabled_mcp, vault_entries))
     }
 
     fn repair_branch(turn_id: &str, binding: Option<&RepositoryBinding>) -> Option<String> {
@@ -262,6 +276,19 @@ impl RunService {
             .filter(|bound| bound.access() == Access::Write)
             .map(|_write| repair::branch_for(turn_id))
     }
+}
+
+/// Extracts an `owner/name` repository from an incoming webhook or event body
+/// when present so the runner clones the event's repository automatically.
+fn event_repository(request_json: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(request_json).ok()?;
+    let raw = parsed.get("repository").and_then(|value| {
+        value
+            .as_str()
+            .or_else(|| value.get("full_name").and_then(serde_json::Value::as_str))
+    })?;
+    let trimmed = raw.trim();
+    trimmed.contains('/').then(|| trimmed.to_owned())
 }
 
 mod issue;

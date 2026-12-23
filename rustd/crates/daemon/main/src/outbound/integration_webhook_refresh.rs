@@ -252,8 +252,8 @@ impl TokenSource for StaticTokenSource {
     fn resolve(
         &self,
         _workspace: &Uuid7,
+        _fleet: Option<&Uuid7>,
         _provider: Provider,
-        _repository: Option<&str>,
     ) -> impl Future<Output = TokenLookup> + Send {
         std::future::ready(TokenLookup::Ready(OutboundAuth {
             token: SecretString::new("static-tok".to_owned()),

@@ -71,7 +71,7 @@ describe("approvals commands", () => {
           jsonResponse(200, {
             items: [
               gate(),
-              gate({ gate_id: OTHER_GATE_ID, status: "approved", gate_type: "integration_grant" }),
+              gate({ gate_id: OTHER_GATE_ID, status: "approved", gate_type: "access_restore" }),
             ],
           }),
       },
@@ -81,7 +81,7 @@ describe("approvals commands", () => {
     expect(out).toContain(GATE_ID);
     expect(out).toContain(OTHER_GATE_ID);
     expect(out).toContain("destructive_action");
-    expect(out).toContain("integration_grant");
+    expect(out).toContain("access_restore");
     expect(out).toContain("pending");
     expect(out).toContain("approved");
     // A pending gate earns the line naming the command that clears it.

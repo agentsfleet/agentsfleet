@@ -150,13 +150,26 @@ export const wsApprovalDecisionPath = (
   decision: string,
 ): string => `${wsApprovalPath(wsId, gateId)}/${enc(decision)}`;
 
-// Workspace-scoped integration grant routes (per fleet).
-export const wsGrantsListPath = (wsId: string, fleetId: string): string =>
-  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/integration-grants`;
+// Workspace-scoped per-fleet effective access, opt-out restrictions, and checkout repositories.
+export const wsFleetAccessPath = (wsId: string, fleetId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/access`;
 
-export const wsGrantPath = (
+export const wsFleetAccessRestrictionsPath = (wsId: string, fleetId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/access-restrictions`;
+
+export const wsFleetAccessRestrictionPath = (
   wsId: string,
   fleetId: string,
-  grantId: string,
+  restrictionId: string,
 ): string =>
-  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/integration-grants/${enc(grantId)}`;
+  `${wsFleetAccessRestrictionsPath(wsId, fleetId)}/${enc(restrictionId)}`;
+
+export const wsFleetRepositoriesPath = (wsId: string, fleetId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/repositories`;
+
+export const wsFleetRepositoryPath = (
+  wsId: string,
+  fleetId: string,
+  repositoryId: string,
+): string =>
+  `${wsFleetRepositoriesPath(wsId, fleetId)}/${enc(repositoryId)}`;

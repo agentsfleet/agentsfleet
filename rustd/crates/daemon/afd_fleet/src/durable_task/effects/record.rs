@@ -87,8 +87,6 @@ pub(super) async fn issue<'a>(
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
-    let binding = crate::run::Runs::approved_binding_on(&mut tx, &owned.current.fleet_id).await?;
-    effect.target()?.within(binding.as_ref())?;
     super::super::Github::hold_authority(&mut tx, &owned.scope, effect.target()?.installation_id)
         .await?;
     let updated = sqlx::query(include_str!("sql/issue.sql"))

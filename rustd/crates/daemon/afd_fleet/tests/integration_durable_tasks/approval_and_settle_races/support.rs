@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_wire::report::Outcome;
-use afd_approval::{Decision, GrantKind, Inbox, IntegrationGrants, Requested, Resolution, Wanted};
+use afd_approval::{
+    AccessRestrictions, Decision, Inbox, Requested, Resolution, ResourceKind, Wanted,
+};
 use afd_fleet::run::{Committed, Terminal, Verdict};
 use sqlx::pool::PoolConnection;
 
@@ -117,24 +119,26 @@ pub(super) async fn approval_action_for_held_turn(case: &Case) -> Uuid7 {
 }
 
 pub(super) async fn raise_secret_card(case: &Case, name: &str) -> Uuid7 {
-    let grants = IntegrationGrants::new(case.held.fixtures.database.clone(), Entropy::new());
-    let raised = grants
-        .request(
+    case.held
+        .fixtures
+        .restrict_vault(&case.scope.fleet_id, name)
+        .await;
+    let restrictions = AccessRestrictions::new(case.held.fixtures.database.clone(), Entropy::new());
+    let raised = restrictions
+        .request_restore(
             &case.scope.workspace_id,
             &case.scope.fleet_id,
             Wanted {
                 name,
-                kind: GrantKind::Secret,
-                scope: None,
+                kind: ResourceKind::Secret,
                 hosts: &[],
                 turn: &case.held.turn_id,
                 call: None,
-                connection_consent: false,
             },
             case.held.now,
         )
         .await
-        .expect("raise grant card");
+        .expect("raise restore card");
     let Requested::Raised { action, .. } = raised else {
         unreachable!("expected Raised, got {raised:?}");
     };

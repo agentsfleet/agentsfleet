@@ -158,6 +158,11 @@ const RETIRED_AUTH_SESSION_ROUTES: usize = 4;
 /// Retired `/v1/cli-credentials` and `/v1/cli-credentials/{id}` — CLI uses pure OIDC tokens.
 const RETIRED_CLI_CREDENTIAL_ROUTES: usize = 2;
 
+/// Retired `/integration-grants` and `/integration-grants/{grant_id}` (2 routes)
+/// and added `/access`, `/access-restrictions`, `/access-restrictions/{access_restriction_id}`,
+/// `/repositories`, and `/repositories/{repository_id}` (5 routes, net +3).
+const ACCESS_AND_REPOSITORY_ADDITIONS: usize = 3;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -178,6 +183,7 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + RUN_TIMER_ADDITIONS
     + SUBAGENT_ADDITIONS
     + MCP_SERVER_ADDITIONS
+    + ACCESS_AND_REPOSITORY_ADDITIONS
     - RETIRED_WEBHOOK_ROUTES
     - RETIRED_RUNNER_HTTP_ROUTES
     - RETIRED_CATALOGUE_ROUTES

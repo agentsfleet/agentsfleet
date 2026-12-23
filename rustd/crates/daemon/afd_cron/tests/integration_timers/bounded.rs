@@ -336,3 +336,60 @@ async fn assert_once_schedule_inbox(fixture: &TimerFixture, schedule_id: &Uuid7)
         .expect("count remaining schedules");
     assert_eq!(remaining, 0, "once schedule retired after firing");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_max_iterations_fleet_schedule_retires_when_exhausted() {
+    let _serial = DISPATCHER_SERIAL.lock().await;
+    let fixture = TimerFixture::seed().await;
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let schedules = Schedules::new(fixture.database.clone(), Entropy::new()).with_bus(bus.clone());
+    let created = schedules
+        .create(
+            &fixture.workspace,
+            NewSchedule {
+                fleet: &fixture.fleet,
+                source: Source::Fleet,
+                cron: "* * * * *",
+                timezone: "UTC",
+                message: "single capped fleet wake",
+                once: false,
+                exact_timing: true,
+                max_iterations: Some(1),
+                daemon: false,
+            },
+            af_core::clock::now(),
+        )
+        .await
+        .expect("create capped fleet schedule")
+        .expect("accepted");
+    sqlx::query(
+        "UPDATE loops.timers SET fire_at = statement_timestamp() - interval '1 second' \
+         WHERE schedule_id = $1 AND fired_at IS NULL",
+    )
+    .bind(&created.schedule_id)
+    .execute(&mut *fixture.database.acquire().await.expect("db conn"))
+    .await
+    .expect("backdate capped fleet schedule timer");
+
+    let turns = Turns::for_tests(fixture.database.clone(), bus);
+    let dispatcher = TimerDispatcher::new(
+        fixture.database.clone(),
+        Arc::new(TurnTimerHandler::new(turns)),
+    );
+    assert_eq!(
+        dispatcher
+            .claim_and_dispatch_once()
+            .await
+            .expect("fire capped schedule once"),
+        1
+    );
+    let listed = schedules
+        .list_in_workspace(&fixture.workspace, &fixture.fleet)
+        .await
+        .expect("list fleet schedules");
+    assert!(
+        listed.is_empty(),
+        "exhausted max_iterations=1 schedule must retire instead of remaining scheduled: {listed:?}"
+    );
+    fixture.cleanup().await;
+}

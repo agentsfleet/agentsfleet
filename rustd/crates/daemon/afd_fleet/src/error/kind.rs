@@ -282,8 +282,8 @@ pub(crate) enum ErrorKind {
     #[error("the connector's token exchange produced no credential")]
     ConnectorMintFailed,
 
-    #[error("the fleet holds no approved grant for that integration")]
-    GrantRequired,
+    #[error("access to that resource is restricted on this fleet")]
+    AccessRestricted,
 
     #[error("the fleet's memory could not be read or written")]
     Memory {

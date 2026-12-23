@@ -50,10 +50,7 @@ async fn a_retried_notice_is_owed_again() {
     fixture.seed().await;
     for fleet in ["responder", "triage"] {
         fixture
-            .fleet(
-                &document(fleet, CHANNEL, Some("read")),
-                FleetStatus::Active.as_str(),
-            )
+            .fleet(&document(fleet, CHANNEL), FleetStatus::Active.as_str())
             .await;
     }
     let router = fixture.router();

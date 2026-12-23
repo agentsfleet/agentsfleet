@@ -1,24 +1,18 @@
-//! Which fleets may read each workspace secret, from the policy a run enforces.
-//!
-//! A fleet reads a secret only once a person approved its grant:
-//! `afd_credential::secrets::declared` resolves the approved names and nothing
-//! else. This read projects the same grants, so "available to" is never
-//! inferred from a request, a trigger or a name that merely looks related.
+//! Which runnable fleets in a workspace explicitly restricted each vault secret
+//! or connected app, read directly from `fleet.access_restrictions`.
 
 use std::collections::BTreeMap;
 
 use af_core::id::Uuid7;
-use afd_api_wire::grant::status::APPROVED;
-
-use crate::error::{self, Result};
+use afd_api_wire::access::namespace;
 use afd_state::FleetStatus;
 
+use crate::error::{self, Result};
 use crate::{Fleets, sql};
 
-/// What the access read was doing, for the operator's log line.
-const CONTEXT_ACCESS: &str = "read secret access by fleet";
+const CONTEXT_ACCESS: &str = "read secret access restrictions by fleet";
 
-/// One fleet a secret is available to.
+/// One fleet that explicitly restricted a workspace secret or app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretFleet {
     /// The fleet's identifier.
@@ -27,8 +21,8 @@ pub struct SecretFleet {
     pub name: String,
 }
 
-/// Secret name to the runnable fleets approved to read it, each list ordered by
-/// name. A secret no runnable fleet holds has no entry.
+/// Secret/app name to the active fleets that restricted it, ordered by name.
+/// Unrestricted secrets have no entry.
 pub type SecretAccess = BTreeMap<String, Vec<SecretFleet>>;
 
 #[derive(sqlx::FromRow)]
@@ -39,35 +33,33 @@ struct Row {
 }
 
 impl Fleets {
-    /// Every secret name runnable fleets in `workspace` hold an approved grant
-    /// for, with those fleets.
+    /// Every vault resource name that active fleets in `workspace` explicitly
+    /// restricted, mapped to those fleets.
     ///
-    /// One statement for the whole workspace, never one per secret or fleet.
+    /// One statement for the whole workspace (`O(restrictions)`).
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
-    pub async fn secret_access(&self, workspace: &Uuid7) -> Result<SecretAccess> {
+    pub async fn secret_restrictions(&self, workspace: &Uuid7) -> Result<SecretAccess> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<Row> = sqlx::query_as(sql::SELECT_SECRET_ACCESS)
             .bind(workspace)
             .bind(FleetStatus::Active.as_str())
-            .bind(APPROVED)
-            .bind(afd_api_wire::grant::grant_type::SECRET)
-            .bind(afd_api_wire::grant::grant_type::INTEGRATION)
+            .bind(namespace::VAULT)
             .fetch_all(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_ACCESS))?;
         Ok(rows
             .into_iter()
-            .fold(SecretAccess::new(), |mut access, row| {
-                access
+            .fold(SecretAccess::new(), |mut restricted, row| {
+                restricted
                     .entry(row.secret_name)
                     .or_default()
                     .push(SecretFleet {
                         id: row.fleet_id,
                         name: row.fleet_name,
                     });
-                access
+                restricted
             }))
     }
 }

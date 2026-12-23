@@ -1,28 +1,51 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { FleetGrant, FleetTrigger, NativeFleetDetail } from "@/lib/api/fleet-detail";
+import type { FleetAccessEntry, FleetRepository, FleetTrigger, NativeFleetDetail } from "@/lib/api/fleet-detail";
 import type { PinnedMemory } from "@/lib/api/fleet-client";
 import type { Schedule } from "@/lib/api/schedule-types";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { forgetPinnedMemory, readGrants, readPinnedMemory, readSchedules, readTriggers, removeTrigger, revokeGrant } from "@/lib/api/fleet-client";
+import {
+  allowAccess,
+  forgetPinnedMemory,
+  readAccess,
+  readPinnedMemory,
+  readRepositories,
+  readSchedules,
+  readTriggers,
+  removeRepository,
+  removeTrigger,
+  restrictAccess,
+} from "@/lib/api/fleet-client";
+import { ACCESS_STATUS } from "@/lib/api/fleet-detail";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
 export type ListResource<T> = {kind: "loading"} | {kind: "ready"; items: readonly T[]} | {kind: "failed"; message: string};
-export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "triggers" | "grants">>;
-export type Removal = {kind: "schedule"; schedule: Schedule} | {kind: "trigger"; trigger: FleetTrigger}
-  | {kind: "grant"; grant: FleetGrant} | {kind: "memory"; memory: PinnedMemory};
+export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "triggers" | "repositories">> & {
+  access?: readonly FleetAccessEntry[];
+};
+export type Removal =
+  | {kind: "schedule"; schedule: Schedule}
+  | {kind: "trigger"; trigger: FleetTrigger}
+  | {kind: "repository"; repository: FleetRepository}
+  | {kind: "memory"; memory: PinnedMemory};
+export type AccessToggle =
+  | {kind: "restrict"; entry: FleetAccessEntry}
+  | {kind: "allow"; entry: FleetAccessEntry};
 export type FleetLists = {
   schedules: ListResource<Schedule>;
   triggers: ListResource<FleetTrigger>;
-  grants: ListResource<FleetGrant>;
+  access: ListResource<FleetAccessEntry>;
+  repositories: ListResource<FleetRepository>;
   pinned: ListResource<PinnedMemory>;
-  /** Reads all four lists again, cancelling a read still out. */
+  /** Reads all lists again, cancelling a read still out. */
   reload: () => void;
   /** Resolves with the refusal's sentence, or null once the row is gone. */
   remove: (removal: Removal) => Promise<string | null>;
+  /** Restricts or restores one workspace resource on this fleet. */
+  toggleAccess: (action: AccessToggle) => Promise<string | null>;
 };
 
 const LOADING = {kind: "loading"} as const;
@@ -30,16 +53,18 @@ const Context = createContext<FleetLists | null>(null);
 
 export const useFleetLists = () => useContext(Context);
 
-/** Opens with the lists on the fleet detail. Pinned memory lives on its own route; a reload reads all four. */
+/** Opens with the lists on the fleet detail. Effective access and pinned memory live on their own routes; a reload reads all five. */
 export function FleetListsProvider({workspace, fleet, initial, children}: {workspace: string; fleet: string; initial?: FleetListSeed; children: ReactNode}) {
   const [schedules, loadSchedules, setSchedules] = useFleetList(initial?.schedules);
   const [triggers, loadTriggers, setTriggers] = useFleetList(initial?.triggers);
-  const [grants, loadGrants, setGrants] = useFleetList(initial?.grants);
+  const [access, loadAccess, setAccess] = useFleetList(initial?.access);
+  const [repositories, loadRepositories, setRepositories] = useFleetList(initial?.repositories);
   const [pinned, loadPinned, setPinned] = useFleetList<PinnedMemory>();
   const [revision, setRevision] = useState(0);
   const readScheduleList = revision > 0 || initial?.schedules === undefined;
   const readTriggerList = revision > 0 || initial?.triggers === undefined;
-  const readGrantList = revision > 0 || initial?.grants === undefined;
+  const readAccessList = revision > 0 || initial?.access === undefined;
+  const readRepositoryList = revision > 0 || initial?.repositories === undefined;
   const owner = useRef(new AbortController());
   useEffect(() => {
     const controller = new AbortController();
@@ -51,40 +76,76 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     const {signal} = controller;
     if (readScheduleList) void loadSchedules(readSchedules(workspace, fleet, signal), signal);
     if (readTriggerList) void loadTriggers(readTriggers(workspace, fleet, signal), signal);
-    if (readGrantList) void loadGrants(readGrants(workspace, fleet, signal), signal);
+    if (readAccessList) void loadAccess(readAccess(workspace, fleet, signal), signal);
+    if (readRepositoryList) void loadRepositories(readRepositories(workspace, fleet, signal), signal);
     void loadPinned(readPinnedMemory(workspace, fleet, signal), signal);
     return () => controller.abort();
-  }, [workspace, fleet, revision, readScheduleList, readTriggerList, readGrantList, loadSchedules, loadTriggers, loadGrants, loadPinned]);
+  }, [workspace, fleet, revision, readScheduleList, readTriggerList, readAccessList, readRepositoryList, loadSchedules, loadTriggers, loadAccess, loadRepositories, loadPinned]);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   const remove = useCallback(async (removal: Removal): Promise<string | null> => {
     try {
       const {signal} = owner.current;
       const left = await removeRemotely(workspace, fleet, removal, signal);
       signal.throwIfAborted();
-      dropRow(removal, left, {setSchedules, setTriggers, setGrants, setPinned});
+      dropRow(removal, left, {setSchedules, setTriggers, setRepositories, setPinned});
       return null;
     } catch (cause) {
       return requestErrorMessage(cause);
     }
-  }, [workspace, fleet, setSchedules, setTriggers, setGrants, setPinned]);
-  const value = useMemo(() => ({schedules, triggers, grants, pinned, reload, remove}),
-    [schedules, triggers, grants, pinned, reload, remove]);
+  }, [workspace, fleet, setSchedules, setTriggers, setRepositories, setPinned]);
+  const toggleAccess = useCallback(async (action: AccessToggle): Promise<string | null> => {
+    try {
+      const {signal} = owner.current;
+      if (action.kind === "restrict") {
+        const created = await restrictAccess(workspace, fleet, {namespace: action.entry.namespace, name: action.entry.name}, signal);
+        signal.throwIfAborted();
+        setAccess(current => replace(current, row => sameEntry(row, action.entry), {
+          ...action.entry,
+          status: ACCESS_STATUS.restricted,
+          restriction_id: created.id,
+          restricted_at: created.created_at,
+        }));
+        return null;
+      }
+      if (!action.entry.restriction_id) return "This resource is not restricted.";
+      await allowAccess(workspace, fleet, action.entry.restriction_id, signal);
+      signal.throwIfAborted();
+      setAccess(current => replace(current, row => sameEntry(row, action.entry), {
+        ...action.entry,
+        status: ACCESS_STATUS.allowed,
+        restriction_id: null,
+        pending_gate_id: null,
+        restricted_at: null,
+      }));
+      return null;
+    } catch (cause) {
+      return requestErrorMessage(cause);
+    }
+  }, [workspace, fleet, setAccess]);
+  const value = useMemo(() => ({schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess}),
+    [schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess]);
   return <Context value={value}>{children}</Context>;
 }
 
 type Change<T> = (resource: ListResource<T>) => ListResource<T>;
 
 type Setters = {
-  setSchedules: (change: Change<Schedule>) => void; setTriggers: (change: Change<FleetTrigger>) => void;
-  setGrants: (change: Change<FleetGrant>) => void; setPinned: (change: Change<PinnedMemory>) => void;
+  setSchedules: (change: Change<Schedule>) => void;
+  setTriggers: (change: Change<FleetTrigger>) => void;
+  setRepositories: (change: Change<FleetRepository>) => void;
+  setPinned: (change: Change<PinnedMemory>) => void;
 };
+
+function sameEntry(a: FleetAccessEntry, b: FleetAccessEntry): boolean {
+  return a.namespace === b.namespace && a.name === b.name;
+}
 
 // A 200 from a schedule's delete is a removal the scheduler has yet to confirm, answered with the row; only a 204 means it is gone.
 async function removeRemotely(workspace: string, fleet: string, removal: Removal, signal: AbortSignal): Promise<Schedule | null> {
   switch (removal.kind) {
     case "schedule": return deleteSchedule(workspace, removal.schedule, signal);
     case "trigger": await removeTrigger(workspace, fleet, removal.trigger.id, signal); return null;
-    case "grant": await revokeGrant(workspace, fleet, removal.grant.id, signal); return null;
+    case "repository": await removeRepository(workspace, fleet, removal.repository.id, signal); return null;
     case "memory": await forgetPinnedMemory(workspace, fleet, removal.memory.key, signal); return null;
   }
 }
@@ -93,7 +154,7 @@ function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void 
   switch (removal.kind) {
     case "schedule": lists.setSchedules(current => replace(current, row => row.schedule_id === removal.schedule.schedule_id, left)); break;
     case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, null)); break;
-    case "grant": lists.setGrants(current => replace(current, row => row.id === removal.grant.id, null)); break;
+    case "repository": lists.setRepositories(current => replace(current, row => row.id === removal.repository.id, null)); break;
     case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, null)); break;
   }
 }

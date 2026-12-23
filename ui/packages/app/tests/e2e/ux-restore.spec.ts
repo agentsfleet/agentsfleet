@@ -45,11 +45,11 @@ test("The tool examples fleet filters the original tool examples without losing 
   await expect(reference.locator(".large-file-example")).toBeVisible();
 });
 
-test("compact approval choices keep their tap targets and keyboard denial leaves access read only", async ({page, isMobile}) => {
+test("compact approval choices keep their tap targets and keyboard denial keeps access restricted", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
   const access = page.getByRole("region", {name: "Can access"});
-  await access.getByRole("button", {name: "Review write access request"}).click();
-  const request = page.getByRole("region", {name: "GitHub write access"});
+  await access.getByRole("button", {name: "Review access restore request"}).click();
+  const request = page.getByRole("region", {name: "Restore GitHub access"});
   await expect(request).toBeFocused();
   for (const name of ["Approve", "Deny"]) {
     const button = request.getByRole("button", {name, exact: true});
@@ -63,8 +63,8 @@ test("compact approval choices keep their tap targets and keyboard denial leaves
     expect(size.target).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
   }
   await page.keyboard.press("Enter");
-  await expect(request).toHaveText("GitHub write access denied");
+  await expect(request).toHaveText("GitHub access denied");
   await expect(request.getByRole("button")).toHaveCount(0);
   await expect(request).toBeFocused();
-  await expect(access).toContainText("agentsfleet/linkwarden · Read only");
+  await expect(access).toContainText("Restricted");
 });

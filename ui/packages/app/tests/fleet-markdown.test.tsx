@@ -83,6 +83,23 @@ describe("FleetMarkdown", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
   });
 
+  // GFM task lists keep `contains-task-list` / `task-list-item` so nested checklists
+  // do not get a redundant bullet beside the checkbox.
+  it("renders nested GFM task lists without list bullets and with styled checkboxes", () => {
+    const { container } = render(
+      <FleetMarkdown>{"1. Checklist\n   - [x] Done item\n   - [ ] Pending item"}</FleetMarkdown>,
+    );
+    const taskList = container.querySelector("ul.contains-task-list");
+    expect(taskList).toBeTruthy();
+    expect(taskList?.className).toContain("list-none");
+    expect(taskList?.className).not.toContain("list-disc");
+    expect(container.querySelectorAll("li.task-list-item")).toHaveLength(2);
+    const boxes = container.querySelectorAll("input.fleet-markdown-checkbox");
+    expect(boxes).toHaveLength(2);
+    expect((boxes[0] as HTMLInputElement).checked).toBe(true);
+    expect((boxes[1] as HTMLInputElement).checked).toBe(false);
+  });
+
   // react-markdown never parses raw HTML, which is the posture worth having
   // when the author is a model.
   it("does not execute HTML a model writes", () => {

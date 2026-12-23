@@ -1,43 +1,18 @@
-//! What a mint asks GitHub for: the reach a person approved on the fleet's
-//! grant, trimmed to what the installation can grant.
+//! What a GitHub App mint asks GitHub for: full installation reach for normal
+//! runs, or a read-only projection of the installation's permissions for
+//! read-only runs.
 
 use std::collections::BTreeMap;
 
-use af_fleet_runtime::config::{Access, RepositoryBinding};
 use serde::{Deserialize, Serialize};
 
-use super::{GithubPermission, Permission};
+use super::{GithubAccess, Permission};
 
-/// Read-only evidence a fleet inspects on a repository: CI runs, checks, and
-/// pull request metadata. Asked for at read wherever the installation holds
-/// them; a write binding upgrades `pull_requests` to write below.
-const EVIDENCE_READS: [GithubPermission; 3] = [
-    GithubPermission::Actions,
-    GithubPermission::Checks,
-    GithubPermission::PullRequests,
-];
+/// GitHub App permissions that only exist at `write` and return `422` if asked
+/// for at `read` (reading workflow files uses `contents: read`).
+const WRITE_ONLY_PERMISSIONS: [&str; 1] = ["workflows"];
 
-/// What a read binding's own work needs: the repository's files.
-const READ_REACH: [(GithubPermission, Permission); 1] =
-    [(GithubPermission::Contents, Permission::Read)];
-
-/// What a repair needs: the Git objects and ref it pushes, the Pull Request it
-/// opens or updates, and the workflow files it may change, which the fleet's
-/// owner granted with write access.
-const WRITE_REACH: [(GithubPermission, Permission); 3] = [
-    (GithubPermission::Contents, Permission::Write),
-    (GithubPermission::PullRequests, Permission::Write),
-    (GithubPermission::Workflows, Permission::Write),
-];
-
-/// The permissions an installation was granted, read before the token is
-/// asked for.
-///
-/// A token cannot carry a permission its App was never granted, and
-/// [`super::Granted::verify`] refuses one narrower than its request, so an
-/// evidence read the installation lacks would fail every mint rather than
-/// just the read. Kept as GitHub's own strings for the reason `Granted` keeps
-/// them: a map of names this daemon does not model still deserialises.
+/// The permissions an installation holds, read before requesting a token.
 #[derive(Debug, Deserialize)]
 pub struct Installed {
     #[serde(default)]
@@ -45,82 +20,52 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// Whether a read of `permission` can be granted.
-    ///
-    /// A level this daemon does not model is treated as not held: asking for
-    /// it risks the whole mint, and leaving it out costs one 403 the fleet can
-    /// report.
-    fn holds(&self, permission: GithubPermission) -> bool {
-        self.permissions
-            .get(permission.as_str())
-            .is_some_and(|level| *level != Permission::Unknown)
-    }
-}
-
-/// The body that narrows an installation token to one fleet's approved reach.
-///
-/// # Repositories go by BARE name, and that is GitHub's rule, not a choice
-///
-/// GitHub scopes an installation token by repository name WITHIN the
-/// installation's own account, so the owner never reaches the wire. A binding
-/// naming `acme/payments` is therefore sent as `payments`, and GitHub will
-/// happily grant `<installed-account>/payments` if a repository by that bare
-/// name exists there. It cannot cross a tenant — an installation belongs to one
-/// account — but it is a real mis-scope inside an operator's own installation,
-/// and nothing on the request side can prevent it.
-///
-/// That is why [`super::Granted::verify`] exists and why it checks the RESPONSE.
-#[derive(Debug, Serialize)]
-pub struct ScopedRequest {
-    /// Bare repository names, owner stripped.
-    repositories: Vec<String>,
-    /// Exactly the permissions this access level needs, and no others.
-    permissions: BTreeMap<GithubPermission, Permission>,
-}
-
-impl ScopedRequest {
-    /// The narrowest request that satisfies `binding` on this installation.
-    ///
-    /// The binding's own reach is asked for whether `installed` holds it or
-    /// not, so a repair the installation cannot make fails at the mint instead
-    /// of quietly narrowing. [`EVIDENCE_READS`] are asked for only where held:
-    /// a missing one leaves the fleet's read to answer 403, which the fleet
-    /// can report.
+    /// The installation's authorized permission map.
     #[must_use]
-    pub fn for_binding(binding: &RepositoryBinding, installed: &Installed) -> Self {
-        let reach: &[(GithubPermission, Permission)] = match binding.access() {
-            Access::Read => &READ_REACH,
-            Access::Write => &WRITE_REACH,
-        };
-        let permissions = EVIDENCE_READS
-            .into_iter()
-            .filter(|permission| installed.holds(*permission))
-            .map(|permission| (permission, Permission::Read))
-            .chain(reach.iter().copied())
-            .collect();
-        Self {
-            repositories: binding
-                .repositories()
-                .iter()
-                .map(|repository| bare_name(repository))
-                .collect(),
-            permissions,
-        }
-    }
-
-    /// What this request asked for, for the response to be checked against.
-    #[must_use]
-    pub const fn permissions(&self) -> &BTreeMap<GithubPermission, Permission> {
+    pub const fn permissions(&self) -> &BTreeMap<String, Permission> {
         &self.permissions
     }
 }
 
-/// The bare repository name GitHub scopes by, from a qualified `owner/name`.
+/// Request body posted to `POST /app/installations/{installation_id}/access_tokens`.
 ///
-/// Splits on the LAST separator: a repository name cannot contain one, so
-/// whatever follows it is the name even when an owner does something unusual.
-fn bare_name(qualified: &str) -> String {
-    qualified
-        .rsplit_once('/')
-        .map_or_else(|| qualified.to_owned(), |(_owner, name)| name.to_owned())
+/// - For [`GithubAccess::Full`], `permissions` is omitted (`{}`), granting the
+///   full authorized scope of the workspace's installation across every
+///   installed repository.
+/// - For [`GithubAccess::ReadOnly`], every readable permission held by the
+///   installation is requested explicitly at `read`.
+#[derive(Debug, Serialize)]
+pub struct TokenRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permissions: Option<BTreeMap<String, Permission>>,
+}
+
+impl TokenRequest {
+    /// Builds the GitHub token request body for `access` under `installed`.
+    #[must_use]
+    pub fn for_access(access: GithubAccess, installed: &Installed) -> Self {
+        match access {
+            GithubAccess::Full => Self { permissions: None },
+            GithubAccess::ReadOnly => {
+                let permissions = installed
+                    .permissions
+                    .iter()
+                    .filter(|(name, level)| {
+                        **level != Permission::Unknown
+                            && !WRITE_ONLY_PERMISSIONS.contains(&name.as_str())
+                    })
+                    .map(|(name, _)| (name.clone(), Permission::Read))
+                    .collect();
+                Self {
+                    permissions: Some(permissions),
+                }
+            }
+        }
+    }
+
+    /// The explicitly requested permissions map, when narrowed to read-only.
+    #[must_use]
+    pub const fn permissions(&self) -> Option<&BTreeMap<String, Permission>> {
+        self.permissions.as_ref()
+    }
 }

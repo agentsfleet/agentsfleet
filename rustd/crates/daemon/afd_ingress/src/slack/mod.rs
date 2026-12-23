@@ -1,15 +1,13 @@
-//! A chat mention's fleets: who in a workspace subscribed to the channel it
-//! arrived in.
+//! A chat mention's fleets: who in a workspace can answer a Slack mention or DM.
 //!
-//! The GitHub App read's sibling (`sql.rs` on `SELECT_APP_SUBSCRIBERS`): the
-//! statement selects the fleets whose `mention` row names THIS channel, and
-//! [`subscribed`] reads each one's status and approved GitHub reach, a pure
-//! function a test reaches with no datastore.
+//! Perplexity-style zero-friction routing: channel-pinned fleets answer when
+//! configured, and unconfigured channels fall back to active workspace fleets
+//! (excluding any fleet with an active `fleet.access_restrictions` row on
+//! `slack`).
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::trigger_verb::TriggerKind;
-use afd_api_wire::grant::status;
+use afd_api_wire::access::namespace;
 use afd_state::FleetStatus;
 
 use crate::error::{self, Result};
@@ -35,35 +33,29 @@ const CONTEXT_MENTION_SUBSCRIBERS: &str = "resolve mention subscribers";
 /// The statuses a subscriber can be read in.
 ///
 /// Archived fleets are read, not skipped: a person who addresses one by name
-/// is owed a notice saying so, and a fleet the read silently dropped would earn
-/// "no such fleet" instead.
+/// is owed a notice saying so.
 const READABLE: [FleetStatus; 2] = [FleetStatus::Active, FleetStatus::Archived];
 
-/// The grant a fleet's GitHub scope is approved under, as the policy build and
-/// the token mint name it.
-const SERVICE_GITHUB: &str = "github";
+/// Slack provider name checked against `fleet.access_restrictions`.
+const SERVICE_SLACK: &str = "slack";
 
-/// One fleet attached to a channel, as routing reads it.
+/// One fleet eligible to answer a Slack mention or DM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subscriber {
     /// The fleet.
     pub fleet: Uuid7,
     /// The name a person addresses it by.
     pub name: String,
-    /// Whether it can run now; an archived fleet earns a notice.
+    /// Whether it can run now; an archived fleet earns a notice when named.
     pub runnable: bool,
-    /// Whether it takes only mentions addressed to it by name. A fleet that
-    /// can write to a repository never receives an unaddressed mention.
-    pub addressed_only: bool,
 }
 
 impl Ingress {
-    /// The fleets in `workspace` whose `mention` row names `channel` on
-    /// `provider`, in fleet-id order.
+    /// The fleets in `workspace` whose `mention` row pins them to `channel` on
+    /// `provider`, in fleet-id order, excluding fleets restricted from `provider`.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer, a row this build cannot read,
-    /// and a stored GitHub scope the parser refuses.
+    /// Reports a datastore failure or unreadable stored fleet status.
     pub async fn mention_subscribers(
         &self,
         workspace: &Uuid7,
@@ -78,53 +70,36 @@ impl Ingress {
             .bind(TriggerKind::Mention.as_str())
             .bind(provider.to_ascii_lowercase())
             .bind(channel.as_str())
-            .bind(SERVICE_GITHUB)
-            .bind(status::APPROVED)
-            .bind(afd_api_wire::grant::grant_type::INTEGRATION)
+            .bind(namespace::VAULT)
             .fetch_all(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_MENTION_SUBSCRIBERS))?;
         drop(connection);
 
         rows.iter()
-            .map(|row| {
-                subscribed(
-                    row.fleet_id.clone(),
-                    &row.name,
-                    &row.status,
-                    row.github_scope.as_deref(),
-                )
-            })
+            .map(|row| subscribed(row.fleet_id.clone(), &row.name, &row.status))
             .collect()
     }
 
-    /// Active fleets in `workspace`, ordered by id, used for Slack direct
-    /// messages and unconfigured-channel hints (`M269_002` §3).
+    /// Active fleets in `workspace` not restricted from Slack, ordered by id.
+    /// Used for Slack direct messages and zero-config channel mentions.
     ///
     /// # Errors
-    /// Reports a datastore failure or unreadable stored status/scope.
+    /// Reports a datastore failure or unreadable stored fleet status.
     pub async fn workspace_active_fleets(&self, workspace: &Uuid7) -> Result<Vec<Subscriber>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<CandidateRow> = sqlx::query_as(sql::SELECT_WORKSPACE_ACTIVE_FLEETS)
             .bind(workspace)
             .bind(FleetStatus::Active.as_str())
-            .bind(SERVICE_GITHUB)
-            .bind(status::APPROVED)
-            .bind(afd_api_wire::grant::grant_type::INTEGRATION)
+            .bind(namespace::VAULT)
+            .bind(SERVICE_SLACK)
             .fetch_all(connection.as_mut())
             .await
             .map_err(error::query("resolve active workspace fleets"))?;
         drop(connection);
 
         rows.iter()
-            .map(|row| {
-                subscribed(
-                    row.fleet_id.clone(),
-                    &row.name,
-                    &row.status,
-                    row.github_scope.as_deref(),
-                )
-            })
+            .map(|row| subscribed(row.fleet_id.clone(), &row.name, &row.status))
             .collect()
     }
 
@@ -157,7 +132,7 @@ impl Ingress {
         sqlx::query_scalar(sql::SELECT_SLACK_PERSON_ALLOWED)
             .bind(workspace)
             .bind(&actor)
-            .bind("slack")
+            .bind(SERVICE_SLACK)
             .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
             .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_one(connection.as_mut())
@@ -166,44 +141,23 @@ impl Ingress {
     }
 }
 
-/// [`sql::SELECT_MENTION_CANDIDATES`]'s row: one fleet subscribed to the channel.
 #[derive(Debug, sqlx::FromRow)]
 struct CandidateRow {
-    /// The fleet.
     fleet_id: Uuid7,
-    /// Its saved name: the one the dashboard and the command line show.
     name: String,
-    /// The stored status word.
     status: String,
-    /// The GitHub scope a person approved for it, as JSON text, or `None`.
-    github_scope: Option<String>,
 }
 
-/// One subscribed fleet as routing reads it.
-///
-/// A fleet whose approved GitHub scope reaches write takes only mentions
-/// addressed to it by name: an unaddressed mention in a busy channel must not
-/// steer a fleet that can push to a repository.
+/// One candidate fleet as routing reads it.
 ///
 /// # Errors
-/// A status this build cannot name, and a stored scope the parser refuses —
-/// both this deployment's incidents rather than a sender's.
-pub(crate) fn subscribed(
-    fleet: Uuid7,
-    name: &str,
-    stored_status: &str,
-    github_scope: Option<&str>,
-) -> Result<Subscriber> {
+/// Refuses an unknown stored fleet status.
+pub(crate) fn subscribed(fleet: Uuid7, name: &str, stored_status: &str) -> Result<Subscriber> {
     let status = error::stored_status(stored_status)?;
-    let addressed_only = github_scope
-        .map(RepositoryBinding::parse)
-        .transpose()?
-        .is_some_and(|binding| binding.access() == Access::Write);
     Ok(Subscriber {
         fleet,
         name: name.to_owned(),
         runnable: status.is_runnable(),
-        addressed_only,
     })
 }
 

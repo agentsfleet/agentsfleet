@@ -231,7 +231,7 @@ pub(crate) async fn start() -> (String, Arc<MockClerkState>, tokio::task::JoinHa
                     Json(json!({
                         "id": sub,
                         "public_metadata": {
-                            "scopes": "secret:read secret:write fleet:read fleet:write grant:read grant:write"
+                            "scopes": "secret:read secret:write fleet:read fleet:write access:read access:write approval:resolve"
                         }
                     })),
                 )

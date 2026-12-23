@@ -1,4 +1,4 @@
-//! Access decisions replay the asking tool call from the full record or trace.
+//! Access restore decisions replay the asking tool call from the full record or trace.
 
 use af_wire::access_verb::{AccessRequest, waiting_for_access};
 use af_wire::fold::{FoldRequest, FoldedInput};
@@ -9,75 +9,13 @@ use afd_fleet::run::{Verdict, access::AccessAsked};
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use serde_json::{Value, json};
 
-use super::access::{Live, SENTRY, answer, holds_sentry};
-use super::access_consent::{
-    connected_priya, deliver_next, report_delivered, report_silent_waiting,
+use super::access::{
+    Live, SENTRY, answer, deliver_next, holds_sentry, report_delivered,
     report_silent_waiting_with_trace, run_identity,
 };
 use super::*;
-use crate::grants::GITHUB;
 
-// Value: protects=the connection can silently approve a GitHub request
-// and the resumed model still receives the exact requested scope;
-// fails_when=the full record's empty output drops the approved tool call;
-// seam=request_access, tool records, terminal report and assignment over Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_connection_access_replays_a_silent_tool_record() {
-    let fixtures = Fixtures::create().await;
-    let live = connected_priya(&fixtures).await;
-    let scope =
-        json!({"repositories": ["agentsfleet/linkwarden"], "access": "write", "base": "dev"});
-    let asked = ask_numbered_access(&fixtures, &live, 2, GITHUB, Some(&scope)).await;
-    assert!(asked.approved_by_connection);
-    let arguments = json!({"name": GITHUB, "scope": scope});
-    let earlier =
-        json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "read"}});
-    record_access_calls(
-        &fixtures,
-        &live,
-        live.ready.turn_id.as_str(),
-        &[(earlier, ""), (arguments.clone(), "")],
-    )
-    .await;
-    let _ = report_silent_waiting(&fixtures, &live).await;
-    let (_, resumed) = deliver_next(
-        &fixtures,
-        &live.ready,
-        "the connection's approval is selectable",
-        "the runner gets the connection's approval",
-    )
-    .await;
-    assert_replayed_access(&resumed, &arguments, "The access request was approved.");
-    fixtures.cleanup().await;
-}
-
-// Value: protects=the same scope survives when only the runner's saved trace
-// is available; fails_when=a zero-line trace without output_head is skipped;
-// seam=request_access, terminal trace and assignment over Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_connection_access_replays_a_silent_tool_trace() {
-    let fixtures = Fixtures::create().await;
-    let live = connected_priya(&fixtures).await;
-    let scope =
-        json!({"repositories": ["agentsfleet/linkwarden"], "access": "write", "base": "dev"});
-    let asked = ask_numbered_access(&fixtures, &live, 2, GITHUB, Some(&scope)).await;
-    assert!(asked.approved_by_connection);
-    let arguments = json!({"name": GITHUB, "scope": scope});
-    let (_, fence) = run_identity(&live.payload);
-    let trace = access_call_trace(fence, 2, &arguments, "");
-    let _ = report_silent_waiting_with_trace(&fixtures, &live, Some(&trace)).await;
-    let (_, resumed) = deliver_next(
-        &fixtures,
-        &live.ready,
-        "the connection's approval is selectable",
-        "the runner gets the connection's approval",
-    )
-    .await;
-    assert_replayed_access(&resumed, &arguments, "The access request was approved.");
-    fixtures.cleanup().await;
-}
-
-// Value: protects=a person approving or denying access to a secret answers
+// Value: protects=a person approving or denying access restoration answers
 // the call from the folded turn; fails_when=the assignment has an empty or
 // different tool call; seam=fold, request_access, decision and assignment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -101,22 +39,13 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
             &json!({"host": "sentry.io", "token": "fixture"}),
         )
         .await;
-    // Revocation makes this a fresh human decision even with workspace defaults.
-    afd_db::test_util::GrantSeed::new(
-        &live.ready.fleet,
-        SENTRY,
-        afd_api_wire::grant::grant_type::SECRET,
-        afd_api_wire::grant::status::REVOKED,
-    )
-    .revoked(fixtures.enrolled_at())
-    .insert(&mut *fixtures.database.acquire().await.expect("grant connection"))
-    .await
-    .expect("revoked secret grant");
+    // Restriction makes this a fresh human restore decision.
+    fixtures.restrict_vault(&live.ready.fleet, SENTRY).await;
     let (run, fence) = run_identity(&live.payload);
     let folded = fold_access_follow_up(&fixtures, &live, &run, fence).await;
-    let asked = ask_numbered_access(&fixtures, &live, 2, SENTRY, None).await;
+    let asked = ask_numbered_access(&fixtures, &live, 2, SENTRY).await;
     let Requested::Raised { gate, .. } = asked.requested else {
-        unreachable!("expected a card for the secret");
+        unreachable!("expected a restore card for the restricted secret");
     };
     let approved = decision == Decision::Approved;
     let waiting = Box::pin(report_folded_wait(
@@ -181,19 +110,17 @@ async fn ask_numbered_access(
     live: &Live,
     number: u64,
     name: &str,
-    scope: Option<&Value>,
 ) -> AccessAsked {
     let (run, fence) = run_identity(&live.payload);
     let request = garde::Unvalidated::new(AccessRequest {
         fencing_token: fence,
         call_number: Some(number),
         name: name.into(),
-        scope: scope.and_then(Value::as_object).cloned(),
     })
     .validate()
     .expect("numbered access request");
     fixtures
-        .plane_with_approvals()
+        .plane()
         .request_access(&live.ready.runner, run, &request, fixtures.enrolled_at())
         .await
         .expect("the access request is answered")
@@ -204,8 +131,6 @@ async fn resume_after_folded_reply(
     live: &Live,
     folded: &FoldedInput<'_>,
 ) -> Value {
-    // Waiting does not settle folded replies. The queued steer is older
-    // than the answer to the card, so it runs first on its own turn.
     let (turn, reopened) = deliver_next(
         fixtures,
         &live.ready,

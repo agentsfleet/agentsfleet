@@ -30,13 +30,12 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
     ) -> DurableTaskFuture<'a, Option<PreparedReport>>;
 
     /// Check a ready pull-request task's live head before issuing its next run.
-    fn refresh_head<'a>(
-        &'a self,
+    fn refresh_head(
+        &self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
-        approved: &'a crate::policy::approved::Approved,
-    ) -> DurableTaskFuture<'a, HeadRefresh> {
-        let _ = (scope, durable_task_id, approved);
+    ) -> DurableTaskFuture<'_, HeadRefresh> {
+        let _ = (scope, durable_task_id);
         Box::pin(async { Ok(HeadRefresh::Proceed) })
     }
 
@@ -99,15 +98,12 @@ impl DurableTaskReportOwner for DurableTasks {
         ))
     }
 
-    fn refresh_head<'a>(
-        &'a self,
+    fn refresh_head(
+        &self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
-        approved: &'a crate::policy::approved::Approved,
-    ) -> DurableTaskFuture<'a, HeadRefresh> {
-        Box::pin(
-            async move { super::head::refresh(self, &scope, &durable_task_id, approved).await },
-        )
+    ) -> DurableTaskFuture<'_, HeadRefresh> {
+        Box::pin(async move { super::head::refresh(self, &scope, &durable_task_id).await })
     }
 
     fn schedule_head_refresh_retry(

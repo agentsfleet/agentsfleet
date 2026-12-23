@@ -89,7 +89,6 @@ impl Exchanger for Rotating {
 async fn mint_rotating(fixtures: &Fixtures, handle: &str, during: During) -> (Bound, Minted) {
     let owner = bound(fixtures).await;
     seed_handle(fixtures, &owner.workspace, CONNECTOR_ZOHO, handle).await;
-    seed_grant(fixtures, &owner.fleet, CONNECTOR_ZOHO, STATUS_APPROVED).await;
     let vendor = Rotating {
         database: fixtures.database.clone(),
         workspace: owner.workspace.clone(),

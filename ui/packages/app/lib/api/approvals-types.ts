@@ -28,16 +28,18 @@ export const APPROVAL_STATUS = {
 
 // A `question` gate is a fleet run asking the person something; its
 // `proposed_action` holds the question, and it takes an answer, not approval.
-// An `integration_grant` gate is an access card: the fleet asked for a secret
-// or an integration or host, named by its evidence's `service`, and Approve or Deny
-// resumes the run that asked (`afd_approval::request::KIND_INTEGRATION_GRANT`).
+// An `access_restore` gate is an access restore card: the fleet asked to lift
+// a per-fleet restriction on a workspace secret, app, or MCP server named by
+// its evidence's `service`, and Approve or Deny resumes the run that asked
+// (`afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE`).
 export const APPROVAL_GATE_TYPE = {
   QUESTION: "question",
-  ACCESS: "integration_grant",
+  ACCESS: "access_restore",
 } as const;
 
-export type AccessGrantEvidence = {
+export type AccessRestoreEvidence = {
   service?: string;
+  namespace?: string;
   kind?: string;
   hosts?: readonly string[];
 };

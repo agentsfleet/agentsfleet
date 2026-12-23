@@ -194,7 +194,7 @@ async fn read_moved_head(
     target: &BoundPr,
 ) -> Option<(String, LiveHead)> {
     let github = tasks.dependencies.github.as_ref()?;
-    let session = github.read_session(run, &target.repository).await.ok()?;
+    let session = github.read_session(run).await.ok()?;
     match target.live_head(&session).await {
         Ok(Some(moved)) => Some((target.head.clone(), moved)),
         Ok(None) | Err(_) => None,
@@ -230,7 +230,7 @@ async fn read_dependency(
     target: &BoundPr,
 ) -> Option<(Snapshot, Option<Reader>)> {
     let github = tasks.dependencies.github.as_ref()?;
-    let session = match github.read_session(run, &target.repository).await {
+    let session = match github.read_session(run).await {
         Ok(session) => session,
         Err(fault) => {
             tracing::warn!(event = "dt_report_read_authority_refused", run_id = run.run_id.as_str(), error_code = %fault.code());
@@ -277,8 +277,6 @@ async fn snapshot(
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(query("read native report target"))?;
-        let binding = crate::run::Runs::approved_binding_on(&mut tx, &owned.scope.fleet_id).await?;
-        target.within(binding.as_ref())?;
         crate::durable_task::Github::hold_authority(&mut tx, &owned.scope, target.installation_id)
             .await?;
         Some(target.0)

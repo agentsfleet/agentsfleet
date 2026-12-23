@@ -3325,10 +3325,10 @@
     "/v1/runners/me/runs/{run_id}/access": {
       "post": {
         "tags": [
-          "Integration Grants"
+          "Access"
         ],
-        "summary": "Ask for a host, secret or integration",
-        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration or saved secret, the workspace's connection approves the card and answers 201 with state `approved` for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
+        "summary": "Ask to restore restricted access for a fleet",
+        "description": "Checks whether `name` (a workspace secret, connected app, or enabled MCP server) is restricted on the assigned fleet. If unrestricted, answers 200 with state `covered`. If restricted, raises one human `access_restore` approval card (201 `raised`) or returns the already-open card (200 `pending`), and the run waits for Approve or Deny. A nonexistent name answers `UZ-AGT-022`; an unconnected provider answers `UZ-AGT-023`.",
         "operationId": "runner_request_access",
         "parameters": [
           {
@@ -3353,7 +3353,7 @@
         },
         "responses": {
           "200": {
-            "description": "Covered, or a card is already open",
+            "description": "Already accessible (`covered`) or a restore card is already open (`pending`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3363,7 +3363,7 @@
             }
           },
           "201": {
-            "description": "A card was raised, or the workspace's connection approved the request",
+            "description": "An access-restore approval card was raised",
             "content": {
               "application/json": {
                 "schema": {
@@ -15272,6 +15272,389 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access": {
+      "get": {
+        "tags": [
+          "Access"
+        ],
+        "summary": "List effective workspace access for a fleet",
+        "description": "Returns all workspace connected apps, host-bound secrets, and enabled MCP servers available to this fleet by default, along with any explicit per-fleet restrictions and open access-restore approval cards. Requires `access:read`.",
+        "operationId": "list_fleet_access",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions": {
+      "post": {
+        "tags": [
+          "Access"
+        ],
+        "summary": "Restrict a workspace app, secret, or MCP server on a fleet",
+        "description": "Explicitly opts a fleet out of inheriting a workspace app, host-bound secret, or enabled MCP server. Idempotent: returns 201 when newly restricted and 200 when already restricted. Requires `access:write`.",
+        "operationId": "create_fleet_access_restriction",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccessRestrictionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRestrictionResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRestrictionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions/{access_restriction_id}": {
+      "delete": {
+        "tags": [
+          "Access"
+        ],
+        "summary": "Lift an access restriction on a fleet",
+        "description": "Removes a per-fleet access restriction so the fleet inherits workspace access again. If an `access_restore` approval card is open for this resource, atomically approves the card and resumes the waiting turn. Requires `approval:resolve`.",
+        "operationId": "delete_fleet_access_restriction",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "access_restriction_id",
+            "in": "path",
+            "description": "Access restriction identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks": {
       "get": {
         "tags": [
@@ -15719,242 +16102,6 @@
           },
           "429": {
             "description": "Durable task counter or request limit reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants": {
-      "get": {
-        "tags": [
-          "Integration Grants"
-        ],
-        "summary": "List integration grants for a fleet",
-        "description": "Returns pending, approved, and revoked grants, newest first. ",
-        "operationId": "list_integration_grants",
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "path",
-            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "fleet_id",
-            "in": "path",
-            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GrantsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants/{grant_id}": {
-      "delete": {
-        "tags": [
-          "Integration Grants"
-        ],
-        "summary": "Revoke an integration grant",
-        "description": "Revokes a grant. A live run keeps what it was issued; the fleet's next run and its next token mint do not hold it. Requires `grant:write`.",
-        "operationId": "revoke_integration_grant",
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "path",
-            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "fleet_id",
-            "in": "path",
-            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant_id",
-            "in": "path",
-            "description": "Grant identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No content"
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16637,6 +16784,377 @@
           },
           "413": {
             "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories": {
+      "get": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "List checkout repositories configured on a fleet",
+        "description": "Returns the provider-agnostic checkout repositories cloned for this fleet.",
+        "operationId": "list_fleet_repositories",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepositoriesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Configure a checkout repository on a fleet",
+        "description": "Attaches a Git repository (such as GitHub `owner/name` or GitLab `group/project`) for checkout at run start. Plain configuration with no approval card. Re-posting an existing `(provider, repository)` updates its `base_branch`.",
+        "operationId": "add_fleet_repository",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFleetRepositoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepository"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories/{repository_id}": {
+      "delete": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Remove a checkout repository from a fleet",
+        "description": "Removes a configured checkout repository row from a fleet.",
+        "operationId": "remove_fleet_repository",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "description": "Configured repository row identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20246,12 +20764,82 @@
           }
         }
       },
+      "AccessEntry": {
+        "type": "object",
+        "description": "One workspace resource as `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access`\nshows it for a fleet.",
+        "required": [
+          "namespace",
+          "resource_type",
+          "name",
+          "label",
+          "status"
+        ],
+        "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Canonical destination host for a host-bound static secret, or `null`.",
+            "x-stability": "stable"
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-friendly display label.",
+            "x-stability": "stable"
+          },
+          "name": {
+            "type": "string",
+            "description": "Resource key (`github`, `jira`, `sandbox-secret`, or MCP slug).",
+            "x-stability": "stable"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "`vault` or `mcp`, from [`namespace`].",
+            "x-stability": "stable"
+          },
+          "pending_gate_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Open `access_restore` approval gate id when the fleet asked to lift this\nrestriction, or `null`.",
+            "x-stability": "stable"
+          },
+          "resource_type": {
+            "type": "string",
+            "description": "`app`, `secret`, or `mcp`, from [`resource_type`].",
+            "x-stability": "stable"
+          },
+          "restricted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the restriction was created, or `null` when allowed.",
+            "x-stability": "stable"
+          },
+          "restriction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The active restriction row id when restricted, or `null` when allowed.",
+            "x-stability": "stable"
+          },
+          "status": {
+            "type": "string",
+            "description": "`allowed` or `restricted`, from [`status`].",
+            "x-stability": "stable"
+          }
+        }
+      },
       "AccessOutcome": {
         "type": "string",
-        "description": "Which run owns the decision card, or whether the grant already covers this request.",
+        "description": "What happened when the fleet asked for a workspace resource.",
         "enum": [
           "raised",
-          "approved",
           "pending",
           "covered"
         ]
@@ -20284,66 +20872,31 @@
               },
               "name": {
                 "type": "string",
-                "description": "The workspace vault key or connected integration, such as `sentry` or\n`github`."
-              },
-              "scope": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "description": "The GitHub scope, `{repositories, access, base? | bases?}`; required for\n`github` and refused for any other name. The daemon reads it through\n`af_fleet_runtime::config::RepositoryBinding::parse`."
+                "description": "The workspace app, secret, or MCP server name, such as `github` or `sentry`."
               }
             },
             "additionalProperties": false
           },
           {
-            "oneOf": [
-              {
-                "type": "object",
-                "required": [
-                  "name"
-                ],
-                "properties": {
-                  "evidence": {
-                    "type": "null"
-                  },
-                  "host": {
-                    "type": "null"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "required": [
-                  "host"
-                ],
-                "properties": {
-                  "host": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "null"
-                  },
-                  "scope": {
-                    "type": "null"
-                  }
-                }
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
               }
-            ]
+            }
           }
         ],
-        "description": "Provide one credential name or one host. Only host requests accept redirect evidence, and its to_host must match the requested host."
+        "description": "Provide one workspace secret, connected app, or enabled MCP server name."
       },
       "AccessRequested": {
         "type": "object",
         "description": "What an access request did.",
         "required": [
-          "state",
-          "grant_id"
+          "state"
         ],
         "properties": {
           "gate_id": {
@@ -20353,13 +20906,65 @@
             ],
             "description": "The card when observed. A concurrent pending request may not yet see its ID.\nRunners use `state` to decide whether this turn waits or continues."
           },
-          "grant_id": {
-            "type": "string",
-            "description": "The fleet's grant for the name."
+          "restriction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The active restriction row id when restricted, or `null` when covered."
           },
           "state": {
             "$ref": "#/components/schemas/AccessOutcome",
             "description": "What took place independent of whether the transaction saw the card ID."
+          }
+        }
+      },
+      "AccessResponse": {
+        "type": "object",
+        "description": "`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessEntry"
+            },
+            "description": "Every workspace app, host-bound secret, enabled MCP server, and active restriction."
+          }
+        }
+      },
+      "AccessRestrictionResponse": {
+        "type": "object",
+        "description": "Response from `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions`.",
+        "required": [
+          "id",
+          "namespace",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the restriction was recorded.",
+            "x-stability": "stable"
+          },
+          "id": {
+            "type": "string",
+            "description": "The restriction's `UUIDv7` identifier, used to remove it via `DELETE`.",
+            "x-stability": "stable"
+          },
+          "name": {
+            "type": "string",
+            "description": "The restricted resource name.",
+            "x-stability": "stable"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "`vault` or `mcp`.",
+            "x-stability": "stable"
           }
         }
       },
@@ -22799,6 +23404,24 @@
           "missed_heartbeats"
         ]
       },
+      "CreateAccessRestrictionRequest": {
+        "type": "object",
+        "description": "`POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions`.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Workspace resource name (`github`, `sandbox-secret`, MCP slug, etc.)."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Resource namespace (`vault` or `mcp`). Defaults to `vault` when omitted."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateFleetMultipart": {
         "type": "object",
         "description": "Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading\n`request` JSON part followed by zero or more `file` parts up to 20 MiB each.",
@@ -22817,6 +23440,31 @@
           "request": {
             "$ref": "#/components/schemas/CreateFleetRequest",
             "description": "Leading JSON part matching `CreateFleetRequest`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateFleetRepositoryRequest": {
+        "type": "object",
+        "description": "`POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories`.",
+        "required": [
+          "repository"
+        ],
+        "properties": {
+          "base_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional base branch to check out."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Git provider (`github`, `gitlab`). Defaults to `github` when omitted."
+          },
+          "repository": {
+            "type": "string",
+            "description": "Qualified repository path (`owner/name` or `group/subgroup/name`)."
           }
         },
         "additionalProperties": false
@@ -26151,6 +26799,63 @@
           }
         }
       },
+      "FleetRepositoriesResponse": {
+        "type": "object",
+        "description": "`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetRepository"
+            },
+            "description": "Configured checkout repositories for this fleet, oldest first."
+          }
+        }
+      },
+      "FleetRepository": {
+        "type": "object",
+        "description": "One configured checkout repository on a fleet.",
+        "required": [
+          "id",
+          "provider",
+          "repository",
+          "created_at"
+        ],
+        "properties": {
+          "base_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional base branch checked out on startup, or `null` for the default branch.",
+            "x-stability": "stable"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the repository was attached to the fleet.",
+            "x-stability": "stable"
+          },
+          "id": {
+            "type": "string",
+            "description": "The repository row's `UUIDv7` identifier.",
+            "x-stability": "stable"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Git provider (`github`, `gitlab`).",
+            "x-stability": "stable"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Qualified repository path (`owner/name` or `group/subgroup/name`).",
+            "x-stability": "stable"
+          }
+        }
+      },
       "FleetResponse": {
         "type": "object",
         "description": "Shared fleet resource, returned by create, read and every change.",
@@ -26164,7 +26869,8 @@
           "package_domains",
           "schedules",
           "triggers",
-          "grants",
+          "access_restrictions",
+          "repositories",
           "memory_access",
           "created_at",
           "updated_at",
@@ -26173,6 +26879,13 @@
           "pending_approvals"
         ],
         "properties": {
+          "access_restrictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRestrictionResponse"
+            },
+            "description": "Active per-fleet access restrictions (workspace apps, secrets, or MCP servers opted out)."
+          },
           "budget_used_nanos": {
             "$ref": "#/components/schemas/Nanos",
             "description": "Exact lifetime spend in nanos."
@@ -26189,13 +26902,6 @@
           "events_processed": {
             "type": "string",
             "description": "Exact lifetime event count."
-          },
-          "grants": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Grant"
-            },
-            "description": "The secrets and integrations it asked for, and where each stands."
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
@@ -26225,6 +26931,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Current unanswered approval gates."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetRepository"
+            },
+            "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
             "type": "array",
@@ -26264,7 +26977,8 @@
           "package_domains",
           "schedules",
           "triggers",
-          "grants",
+          "access_restrictions",
+          "repositories",
           "memory_access",
           "created_at",
           "updated_at",
@@ -26273,6 +26987,13 @@
           "pending_approvals"
         ],
         "properties": {
+          "access_restrictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRestrictionResponse"
+            },
+            "description": "Active per-fleet access restrictions (workspace apps, secrets, or MCP servers opted out)."
+          },
           "budget_used_nanos": {
             "$ref": "#/components/schemas/Nanos",
             "description": "Exact lifetime spend in nanos."
@@ -26289,13 +27010,6 @@
           "events_processed": {
             "type": "string",
             "description": "Exact lifetime event count."
-          },
-          "grants": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Grant"
-            },
-            "description": "The secrets and integrations it asked for, and where each stands."
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
@@ -26325,6 +27039,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Current unanswered approval gates."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetRepository"
+            },
+            "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
             "type": "array",
@@ -26686,72 +27407,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Grant": {
-        "type": "object",
-        "description": "One grant as the fleet's list shows it.",
-        "required": [
-          "id",
-          "kind",
-          "name",
-          "status"
-        ],
-        "properties": {
-          "approved_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "When a person or the workspace's connection approved it, or `null`."
-          },
-          "id": {
-            "type": "string",
-            "description": "The grant's own row id — what a revoke addresses it by."
-          },
-          "kind": {
-            "type": "string",
-            "description": "`secret` or `integration`, from [`grant_type`]."
-          },
-          "name": {
-            "type": "string",
-            "description": "The vault key or integration the fleet asked for."
-          },
-          "requested_scope": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "A wider GitHub scope asked for and not yet approved, or `null`."
-          },
-          "scope": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "The GitHub scope in force, `{repositories, access, base? | bases?}`, or `null`."
-          },
-          "status": {
-            "type": "string",
-            "description": "Where the decision stands, from [`status`]."
-          }
-        }
-      },
-      "GrantsResponse": {
-        "type": "object",
-        "description": "`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants`.",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Grant"
-            },
-            "description": "The fleet's grants, newest first."
-          }
-        }
       },
       "HostFacts": {
         "type": "object",
@@ -30421,16 +31076,6 @@
           "kind"
         ],
         "properties": {
-          "available_to": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/SecretFleet"
-            },
-            "description": "Fleets in this workspace holding an approved grant for this secret.\nPresent only when the caller may read fleets; an empty list means no\nfleet uses it."
-          },
           "base_url": {
             "type": [
               "string",
@@ -30465,6 +31110,16 @@
               "null"
             ],
             "description": "The provider label, for `provider_key` and `custom_endpoint`."
+          },
+          "restricted_fleets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SecretFleet"
+            },
+            "description": "Active fleets in this workspace that explicitly restricted this secret.\nPresent only when the caller may read fleets and the secret is inherited\nby default (host-bound `custom_secret` or `connection`); an empty list\nmeans every active fleet can use it."
           },
           "shape": {
             "type": [

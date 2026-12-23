@@ -50,7 +50,7 @@ impl Fleet {
                         .expect("unused vendor boundary"),
                 )),
             )),
-            grants: IntegrationGrants::new(database.clone(), Entropy::new()),
+            restrictions: AccessRestrictions::new(database.clone(), Entropy::new()),
             thread: Arc::new(afd_fleet::run::history::Conversations::new(database)),
         }
     }

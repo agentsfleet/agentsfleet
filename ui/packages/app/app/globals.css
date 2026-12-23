@@ -182,7 +182,31 @@ code, pre, kbd { font-family: var(--ff-mono); }
 }
 .fleet-markdown em { font-style: italic; font-synthesis: style; }
 .fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-md); }
-.fleet-markdown li > ul { list-style-type: circle; }
+.fleet-markdown li > ul:not(.contains-task-list) { list-style-type: circle; }
+.fleet-markdown ul.contains-task-list { list-style-type: none; padding-inline-start: 0; }
+.fleet-markdown li.task-list-item { list-style-type: none; }
+.fleet-markdown-checkbox {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  inline-size: 0.95em;
+  block-size: 0.95em;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: transparent;
+  vertical-align: -0.15em;
+}
+.fleet-markdown-checkbox:checked {
+  border-color: var(--pulse);
+  background: var(--pulse);
+}
+.fleet-markdown-checkbox:checked::before {
+  content: "";
+  inline-size: 0.55em;
+  block-size: 0.55em;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  background: var(--bg);
+}
 #fleet-approvals[aria-label="Question for you"] > h2 { color: var(--provider-amber); }
 .fleet-thread-log [aria-label="Question for you"] {
   padding: var(--sp-xl);

@@ -1,14 +1,11 @@
-//! What a request's statement answered, mapped to what the run does next, and
-//! the card a person reads.
-//!
-//! Nothing here needs a datastore: the mapping is a pure function of the row
-//! the statement returned, and the card copy of the wanted grant.
+//! Pure mapping from `request_restore.sql` output to [`Requested`] and card evidence.
 
 use af_core::id::Uuid7;
-use afd_api_wire::grant::grant_type;
+use afd_api_wire::access::{namespace, resource_type};
+use afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE;
 
 use super::ask::RequestRow;
-use super::{GrantKind, KIND_INTEGRATION_GRANT, Requested, Wanted};
+use super::{Requested, ResourceKind, Wanted};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
@@ -16,97 +13,86 @@ fn id(text: &str) -> Result<Uuid7, Box<dyn std::error::Error>> {
     Ok(Uuid7::parse(text)?)
 }
 
-const GRANT: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
+const RESTRICTION: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
 const CARD: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
 const OPEN: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 const ACTION: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
 
-fn asked(
-    asked: bool,
+fn row(
+    restriction: Option<&str>,
     raised: Option<&str>,
     open: Option<&str>,
 ) -> Result<RequestRow, Box<dyn std::error::Error>> {
     Ok(RequestRow {
-        grant_id: id(GRANT)?,
-        asked,
+        restriction_id: restriction.map(id).transpose()?,
         raised: raised.map(id).transpose()?,
         action: raised.map(|_| id(ACTION)).transpose()?,
         open: open.map(id).transpose()?,
-        open_action: None,
-        resolved_gate: None,
-        resolved_action: None,
-        reopened_revoked: false,
     })
 }
 
 #[test]
-fn a_raised_card_is_the_answer_whatever_else_was_open() -> Outcome {
-    let expected = Requested::Raised {
-        grant: id(GRANT)?,
-        gate: id(CARD)?,
-        action: id(ACTION)?,
-        reopened_revoked: false,
-    };
-    assert_eq!(asked(true, Some(CARD), None)?.outcome(), expected);
+fn unrestricted_resource_is_covered() -> Outcome {
+    let outcome = row(None, None, None)?.outcome();
+    assert_eq!(outcome, Requested::Covered);
+    assert_eq!(outcome.restriction(), None);
+    assert_eq!(outcome.gate(), None);
     Ok(())
 }
 
 #[test]
-fn an_open_card_stands_and_none_is_raised_beside_it() -> Outcome {
-    let expected = Requested::Pending {
-        grant: id(GRANT)?,
-        gate: Some(id(OPEN)?),
-        retry_action: None,
-    };
-    assert_eq!(asked(true, None, Some(OPEN))?.outcome(), expected);
-    assert_eq!(asked(false, None, Some(OPEN))?.outcome(), expected);
+fn restricted_resource_with_new_card_is_raised() -> Outcome {
+    let outcome = row(Some(RESTRICTION), Some(CARD), None)?.outcome();
+    assert_eq!(
+        outcome,
+        Requested::Raised {
+            restriction: id(RESTRICTION)?,
+            gate: id(CARD)?,
+            action: id(ACTION)?,
+        }
+    );
+    assert_eq!(outcome.restriction(), Some(&id(RESTRICTION)?));
+    assert_eq!(outcome.gate(), Some(&id(CARD)?));
     Ok(())
 }
 
-/// A request that asked and saw no card lost a race to one it could not see:
-/// it waits on that card rather than reporting the grant covered.
 #[test]
-fn an_ask_that_raised_nothing_waits_rather_than_continuing() -> Outcome {
-    let outcome = asked(true, None, None)?.outcome();
+fn restricted_resource_with_open_card_is_pending() -> Outcome {
+    let outcome = row(Some(RESTRICTION), None, Some(OPEN))?.outcome();
     assert_eq!(
         outcome,
         Requested::Pending {
-            grant: id(GRANT)?,
-            gate: None,
-            retry_action: None,
+            restriction: id(RESTRICTION)?,
+            gate: Some(id(OPEN)?),
         }
     );
-    assert_eq!(outcome.gate(), None);
+    assert_eq!(outcome.gate(), Some(&id(OPEN)?));
     Ok(())
 }
 
 #[test]
-fn a_request_that_asked_nothing_is_covered() -> Outcome {
-    let outcome = asked(false, None, None)?.outcome();
+fn restricted_resource_losing_race_waits_pending() -> Outcome {
+    let outcome = row(Some(RESTRICTION), None, None)?.outcome();
     assert_eq!(
         outcome,
-        Requested::Covered {
-            grant: id(GRANT)?,
-            approved_on_turn: None,
+        Requested::Pending {
+            restriction: id(RESTRICTION)?,
+            gate: None,
         }
     );
-    assert_eq!(outcome.grant(), &id(GRANT)?);
     assert_eq!(outcome.gate(), None);
     Ok(())
 }
 
 #[test]
-fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> Outcome {
-    let turn = id(GRANT)?;
-    let scope = r#"{"repositories":["org/app"],"access":"read"}"#;
+fn evidence_carries_service_namespace_kind_and_hosts() -> Outcome {
+    let turn = id(RESTRICTION)?;
     let evidence: serde_json::Value = serde_json::from_str(
         &Wanted {
             name: "github",
-            kind: GrantKind::Integration,
-            scope: Some(scope),
+            kind: ResourceKind::App,
             turn: &turn,
             call: None,
-            connection_consent: false,
             hosts: &["api.github.com", "uploads.github.com"],
         }
         .evidence(),
@@ -115,8 +101,8 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
         evidence,
         serde_json::json!({
             "service": "github",
-            "kind": "integration",
-            "scope": {"repositories": ["org/app"], "access": "read"},
+            "namespace": "vault",
+            "kind": "app",
             "hosts": ["api.github.com", "uploads.github.com"],
         })
     );
@@ -124,40 +110,52 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
 }
 
 #[test]
-fn a_secret_request_carries_no_scope() -> Outcome {
-    let turn = id(GRANT)?;
+fn mcp_resource_uses_mcp_namespace_and_omits_empty_hosts() -> Outcome {
+    let turn = id(RESTRICTION)?;
     let evidence: serde_json::Value = serde_json::from_str(
         &Wanted {
-            name: "sentry",
-            kind: GrantKind::Secret,
-            scope: None,
+            name: "notion-mcp",
+            kind: ResourceKind::Mcp,
             turn: &turn,
             call: None,
-            connection_consent: false,
-            hosts: &["sentry.io"],
+            hosts: &[],
         }
         .evidence(),
     )?;
-    assert_eq!(evidence.get("scope"), Some(&serde_json::Value::Null));
-    assert_eq!(evidence.get("service"), Some(&serde_json::json!("sentry")));
     assert_eq!(
-        evidence.get("hosts"),
-        Some(&serde_json::json!(["sentry.io"]))
+        evidence,
+        serde_json::json!({
+            "service": "notion-mcp",
+            "namespace": "mcp",
+            "kind": "mcp",
+        })
     );
     Ok(())
 }
 
 #[test]
-fn each_kind_spells_the_column_and_names_its_channel_on_the_card() {
-    assert_eq!(GrantKind::Secret.as_str(), grant_type::SECRET);
-    assert_eq!(GrantKind::Integration.as_str(), grant_type::INTEGRATION);
-    let (secret, _) = GrantKind::Secret.card("sentry");
-    let (integration, _) = GrantKind::Integration.card("github");
-    assert_eq!(secret, "use the workspace secret sentry");
-    assert_eq!(integration, "mint short-lived credentials for github");
+fn resource_kind_maps_namespaces_and_card_copy() {
+    assert_eq!(ResourceKind::Secret.namespace(), namespace::VAULT);
+    assert_eq!(ResourceKind::App.namespace(), namespace::VAULT);
+    assert_eq!(ResourceKind::Mcp.namespace(), namespace::MCP);
+    assert_eq!(ResourceKind::Secret.as_str(), resource_type::SECRET);
+    assert_eq!(ResourceKind::App.as_str(), resource_type::APP);
+    assert_eq!(ResourceKind::Mcp.as_str(), resource_type::MCP);
+    assert_eq!(
+        ResourceKind::Secret.card("sentry").0,
+        "restore access to the workspace secret sentry"
+    );
+    assert_eq!(
+        ResourceKind::App.card("github").0,
+        "restore access to github"
+    );
+    assert_eq!(
+        ResourceKind::Mcp.card("linear-mcp").0,
+        "restore access to MCP server linear-mcp"
+    );
 }
 
 #[test]
-fn the_card_type_is_the_one_the_resolve_binds() {
-    assert_eq!(KIND_INTEGRATION_GRANT, "integration_grant");
+fn card_type_constant_matches_wire() {
+    assert_eq!(GATE_TYPE_ACCESS_RESTORE, "access_restore");
 }

@@ -29,9 +29,32 @@ const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
-  ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
+  ul: ({ children, className }) => {
+    const isTaskList = className?.split(/\s+/).includes("contains-task-list") ?? false;
+    return (
+      <ul className={isTaskList ? "contains-task-list list-none space-y-md ps-0" : "list-disc space-y-md ps-[1.4em]"}>
+        {children}
+      </ul>
+    );
+  },
   ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
-  li: ({ children }) => <li className="space-y-xs leading-conversation">{children}</li>,
+  li: ({ children, className }) => {
+    const isTaskItem = className?.split(/\s+/).includes("task-list-item") ?? false;
+    return (
+      <li className={isTaskItem ? "task-list-item list-none space-y-xs leading-conversation" : "space-y-xs leading-conversation"}>
+        {children}
+      </li>
+    );
+  },
+  input: ({ type, checked, disabled, ...rest }) => (
+    <input
+      type={type}
+      checked={checked}
+      disabled={disabled}
+      className="fleet-markdown-checkbox mr-sm align-middle"
+      {...rest}
+    />
+  ),
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
   h1: ({ children }) => <Heading>{children}</Heading>,

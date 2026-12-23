@@ -1,5 +1,5 @@
-//! What a person approves for a fleet, and the network they open it to,
-//! written as the approval and the fleet patch leave them.
+//! Per-fleet checkout repositories, access restrictions, and network settings
+//! for integration fixtures.
 #![expect(
     clippy::expect_used,
     reason = "test support: an unmet precondition should fail the test loudly"
@@ -10,43 +10,66 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
-use afd_api_wire::grant::{grant_type, status};
-use afd_db::test_util::{GrantSeed, InstallSeed};
+use afd_api_wire::access::namespace;
+use afd_db::test_util::{AccessRestrictionSeed, FleetRepositorySeed, InstallSeed};
 use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::Value;
 
 use crate::support::Fixtures;
 
-/// The service a GitHub grant is stored under.
+/// The vault key for GitHub connections.
 pub(crate) const GITHUB: &str = "github";
 
 /// The provider an installation row names for GitHub.
 const PROVIDER_GITHUB: &str = "github";
 
 impl Fixtures {
-    /// Approves `fleet`'s GitHub grant at `scope`, the JSON an access request
-    /// carries.
-    pub(crate) async fn approve_github(&self, fleet: &Uuid7, scope: &Value) {
-        let scope = scope.to_string();
-        self.approve(fleet, GITHUB, grant_type::INTEGRATION, Some(&scope))
-            .await;
-    }
-
-    /// Approves `fleet`'s grant of the workspace secret `name`.
-    pub(crate) async fn approve_secret(&self, fleet: &Uuid7, name: &str) {
-        self.approve(fleet, name, grant_type::SECRET, None).await;
-    }
-
-    async fn approve(&self, fleet: &Uuid7, service: &str, of: &str, scope: Option<&str>) {
-        let mut connection = self.database.acquire().await.expect("grant connection");
+    /// Configures a checkout repository on `fleet`.
+    pub(crate) async fn add_repository(
+        &self,
+        fleet: &Uuid7,
+        provider: &str,
+        repository: &str,
+        base_branch: Option<&str>,
+    ) {
+        let mut connection = self.database.acquire().await.expect("repo connection");
         let mut seed =
-            GrantSeed::new(fleet, service, of, status::APPROVED).approved(af_core::clock::now());
-        if let Some(scope) = scope {
-            seed = seed.scope(scope);
+            FleetRepositorySeed::new(fleet, provider, repository).at(af_core::clock::now());
+        if let Some(branch) = base_branch {
+            seed = seed.base_branch(branch);
         }
         seed.insert(&mut *connection)
             .await
-            .expect("the approved grant inserts");
+            .expect("the fleet repository inserts");
+    }
+
+    /// Explicitly restricts a vault resource (secret or connected app) on `fleet`.
+    pub(crate) async fn restrict_vault(&self, fleet: &Uuid7, name: &str) -> Uuid7 {
+        let mut connection = self
+            .database
+            .acquire()
+            .await
+            .expect("restriction connection");
+        AccessRestrictionSeed::new(fleet, namespace::VAULT, name)
+            .at(af_core::clock::now())
+            .insert(&mut *connection)
+            .await
+            .expect("the vault access restriction inserts")
+    }
+
+    /// Explicitly restricts an MCP server slug on `fleet`.
+    #[expect(dead_code, reason = "helper for MCP restriction fixtures")]
+    pub(crate) async fn restrict_mcp(&self, fleet: &Uuid7, slug: &str) -> Uuid7 {
+        let mut connection = self
+            .database
+            .acquire()
+            .await
+            .expect("restriction connection");
+        AccessRestrictionSeed::new(fleet, namespace::MCP, slug)
+            .at(af_core::clock::now())
+            .insert(&mut *connection)
+            .await
+            .expect("the MCP access restriction inserts")
     }
 
     /// Opens or closes `fleet`'s network, as a person's patch does.

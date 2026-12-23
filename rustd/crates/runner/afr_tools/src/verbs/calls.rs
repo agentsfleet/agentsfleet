@@ -108,15 +108,12 @@ pub enum TriggerCall<'a> {
 /// What one access request did, as `agentsfleetd` answered it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessAnswer {
-    /// A card now waits on a person for this run's turn: the run ends
+    /// A restore card now waits on a person for this run's turn: the run ends
     /// waiting, and the person's Approve or Deny resumes it.
     Asked,
-    /// The workspace's own connection already approved the request: the run
-    /// ends waiting with no prompt to a person and resumes with the new access.
-    Approved,
-    /// The fleet's approved grant already covers the request.
+    /// The resource is already available to this fleet (not restricted).
     Covered,
-    /// An earlier request's card for the same name still waits on a person.
+    /// An earlier restore card for the same resource still waits on a person.
     Pending,
 }
 

@@ -30,7 +30,6 @@ use crate::harness;
 
 use af_core::error_code;
 use af_webhook::Scheme;
-use afd_api_wire::grant::status as grant;
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -98,8 +97,8 @@ async fn an_approved_callback_resolves_the_gate_and_continues_the_run() {
         by, BY_SLACK_WEBHOOK,
         "the audit column names the door, not the person Slack showed"
     );
-    // An approved card hands the fleet the access it asked for.
-    assert_eq!(fixture.grant_status(&fixture.fleet).await, grant::APPROVED);
+    // An approved restore card lifts the fleet's access restriction.
+    assert!(!fixture.is_restricted(&fixture.fleet).await);
     assert_eq!(
         fixture.continuations(&fixture.event).await,
         1,
@@ -158,10 +157,9 @@ async fn a_denial_resolves_the_gate_and_resumes_the_run_without_the_access() {
 
     let (state, _by) = fixture.gate_state(&fixture.gate).await;
     assert_eq!(state, "denied");
-    assert_eq!(
-        fixture.grant_status(&fixture.fleet).await,
-        grant::REVOKED,
-        "a denied card leaves the fleet without the access it asked for"
+    assert!(
+        fixture.is_restricted(&fixture.fleet).await,
+        "a denied restore card leaves the access restriction in place"
     );
     assert_eq!(
         fixture.continuations(&fixture.event).await,
@@ -232,9 +230,9 @@ async fn both_doors_leave_the_same_row() {
         "one gate's state cannot depend on which door answered it"
     );
     assert_eq!(
-        fixture.grant_status(&fixture.fleet).await,
-        fixture.grant_status(&fixture.other_fleet).await,
-        "nor can the access it hands the fleet"
+        fixture.is_restricted(&fixture.fleet).await,
+        fixture.is_restricted(&fixture.other_fleet).await,
+        "nor can the restored access state"
     );
     assert_eq!(slack_by, BY_SLACK_WEBHOOK);
     assert_eq!(

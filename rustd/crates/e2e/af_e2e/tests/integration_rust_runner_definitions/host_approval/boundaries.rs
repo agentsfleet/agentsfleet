@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_egress::testing::upstream::Lookups;
 use af_providers::web::{Exa, Parallel};
-use afd_db::test_util::{GrantSeed, WorkspaceSeed, mint_id};
+use afd_db::test_util::{WorkspaceSeed, mint_id};
 use agentsfleetd::{
     preflight::PLATFORM_ADMIN_WORKSPACE_KNOB, serve::boot_with_web_clients, supervisor::Supervisor,
 };
@@ -185,12 +185,6 @@ async fn seed_posture(scene: &Scenario, admin: &af_core::id::Uuid7, public: bool
             .execute(&mut *connection)
             .await
             .expect("public egress update");
-    } else {
-        GrantSeed::new(&scene.fleet, ORIGIN, "host", "approved")
-            .approved(scene.seeded_at)
-            .insert(&mut *connection)
-            .await
-            .expect("historical host grant");
     }
 }
 

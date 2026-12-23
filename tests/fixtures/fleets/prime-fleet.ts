@@ -7,8 +7,7 @@ const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
 
 const Text = z.string().min(1);
 const Access = z.strictObject({
-  kind: z.enum(["secret", "integration"]), name: Text,
-  scope: z.strictObject({access: z.enum(["read", "write"])}).optional(),
+  kind: z.enum(["secret", "app", "mcp"]), name: Text,
 });
 const Wake = z.discriminatedUnion("kind", [
   z.strictObject({kind: z.literal("schedule"), cron: Text}),

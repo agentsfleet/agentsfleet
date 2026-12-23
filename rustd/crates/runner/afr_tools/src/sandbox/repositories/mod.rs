@@ -32,6 +32,14 @@ pub struct Checkout<'p> {
     pub base: Option<&'p str>,
 }
 
+/// Whether `policy` offers at least one tool that executes inside a sandbox.
+#[must_use]
+pub fn uses_sandbox(policy: &ExecutionPolicy<'_>) -> bool {
+    policy.tools.iter().any(|tool| {
+        catalog::published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox)
+    })
+}
+
 /// The repositories a run under `policy` gets checked out: every bound one
 /// when an offered tool runs in the sandbox, where it works in the workspace,
 /// and none for a run that starts no sandbox.
@@ -41,9 +49,7 @@ pub struct Checkout<'p> {
 /// names that would land in one directory: the run is refused rather than
 /// cloned somewhere else.
 pub fn checkouts<'p>(policy: &'p ExecutionPolicy<'_>) -> Result<Vec<Checkout<'p>>> {
-    let in_sandbox = policy.tools.iter().any(|tool| {
-        catalog::published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox)
-    });
+    let in_sandbox = uses_sandbox(policy);
     let Some(binding) = policy.repository_binding.as_ref().filter(|_| in_sandbox) else {
         return Ok(Vec::new());
     };
@@ -69,8 +75,12 @@ fn sharing_a_directory<'p>(found: &[Checkout<'p>]) -> Option<(&'p str, &'p str)>
     })
 }
 
-/// `repository` at `base`, split into its owner and name.
-fn checkout<'p>(repository: &'p str, base: Option<&'p str>) -> Result<Checkout<'p>> {
+/// `repository` at `base`, split into its validated owner and name.
+///
+/// # Errors
+/// Returns [`error::invalid_repository`] when `repository` is not `owner/name`
+/// of plain path segments.
+pub fn checkout<'p>(repository: &'p str, base: Option<&'p str>) -> Result<Checkout<'p>> {
     let (owner, name) = repository
         .split_once(OWNER_SEPARATOR)
         .filter(|(owner, name)| segment(owner) && segment(name))

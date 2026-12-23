@@ -28,3 +28,6 @@ pub const FLEET_CHANNEL_INVALID: ErrorCode = ErrorCode::declare("UZ-AGT-032");
 /// A 409: reconnecting Slack in Integrations grants channel lookup, or the
 /// caller may pass a canonical channel ID directly.
 pub const FLEET_SLACK_RECONNECT_REQUIRED: ErrorCode = ErrorCode::declare("UZ-AGT-033");
+
+/// No configured checkout repository matches that identifier on this fleet (404).
+pub const FLEET_REPOSITORY_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-AGT-034");

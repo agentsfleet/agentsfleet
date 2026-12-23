@@ -8,8 +8,11 @@ import {
   wsFleetTurnsStreamPath,
   wsSecretsPath,
   wsSecretPath,
-  wsGrantsListPath,
-  wsGrantPath,
+  wsFleetAccessPath,
+  wsFleetAccessRestrictionsPath,
+  wsFleetAccessRestrictionPath,
+  wsFleetRepositoriesPath,
+  wsFleetRepositoryPath,
 } from "../src/lib/api-paths.ts";
 
 // ── api-paths.ts (URL-encoding guard) ───────────────────────────────────
@@ -34,10 +37,19 @@ test("path helpers URL-encode workspace id and fleet id components", () => {
   expect(wsSecretPath(ws, "github_token")).toBe(
     "/v1/workspaces/ws%2Fwith%20slash/secrets/github_token",
   );
-  expect(wsGrantsListPath(ws, z)).toBe(
-    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/integration-grants",
+  expect(wsFleetAccessPath(ws, z)).toBe(
+    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/access",
   );
-  expect(wsGrantPath(ws, z, "grant_x")).toBe(
-    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/integration-grants/grant_x",
+  expect(wsFleetAccessRestrictionsPath(ws, z)).toBe(
+    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/access-restrictions",
+  );
+  expect(wsFleetAccessRestrictionPath(ws, z, "rest_x")).toBe(
+    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/access-restrictions/rest_x",
+  );
+  expect(wsFleetRepositoriesPath(ws, z)).toBe(
+    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/repositories",
+  );
+  expect(wsFleetRepositoryPath(ws, z, "repo_x")).toBe(
+    "/v1/workspaces/ws%2Fwith%20slash/fleets/agt%20spaces/repositories/repo_x",
   );
 });

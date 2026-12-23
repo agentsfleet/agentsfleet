@@ -57,7 +57,8 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
     return {...activity, label, note};
   }
   if (name === TOOL_NAME.REQUEST_ACCESS && outcome?.status === CELL_STATE.SUCCEEDED && typeof args?.name === "string"
-    && outcome.outputHead === `${args.name} is already approved for this fleet, and this run holds it.`) {
+    && (outcome.outputHead === `${args.name} is already available to this fleet, and this run holds it.`
+      || outcome.outputHead === `${args.name} is already approved for this fleet, and this run holds it.`)) {
     return {...activity, kind: "approved-access"};
   }
   if (name === TOOL_NAME.RUN_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)

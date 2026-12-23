@@ -91,7 +91,10 @@ impl Fixtures {
                     af_wire::durable_task::CheckpointCipher::default(),
                 ),
             ),
-            grants: afd_approval::IntegrationGrants::new(self.database.clone(), Entropy::new()),
+            restrictions: afd_approval::AccessRestrictions::new(
+                self.database.clone(),
+                Entropy::new(),
+            ),
             runs: self.runs(),
             accounts: Accounts::new(self.database.clone()),
             biller: Arc::new(LedgerBiller::new(self.database.clone())),
@@ -126,18 +129,6 @@ impl Fixtures {
         RunService {
             durable_task_reports: None,
             runs: self.runs_with_dead_bus(),
-            ..self.plane()
-        }
-    }
-
-    /// The same plane with `afd_approval::Inbox` wired onto `Runs`, matching
-    /// production `agentsfleetd` so connected integrations auto-approve.
-    pub(crate) fn plane_with_approvals(&self) -> RunService {
-        let turns =
-            afd_turns::Turns::new(self.database.clone(), self.bus().clone(), Entropy::new());
-        let inbox = afd_approval::Inbox::new(self.database.clone(), self.bus().clone(), turns);
-        RunService {
-            runs: self.runs().with_approvals(inbox),
             ..self.plane()
         }
     }

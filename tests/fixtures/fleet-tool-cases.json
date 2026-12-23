@@ -253,10 +253,10 @@
     {
       "name": "request_access",
       "fleetName": "Repository write approval",
-      "prompt": "Request scoped write access to agentsfleet/linkwarden before publishing the fix.",
+      "prompt": "Request access to restore restricted GitHub access for this fleet.",
       "label": "Requested access",
-      "arguments": {"name": "github", "scope": {"base": "dev", "access": "write", "repositories": ["agentsfleet/linkwarden"]}},
-      "output": ["GitHub · agentsfleet/linkwarden · Read and write"]
+      "arguments": {"name": "github"},
+      "output": ["Access restored for github."]
     },
     {
       "name": "schedule",
@@ -536,10 +536,10 @@
       "name": "request_access",
       "caseId": "restore-access",
       "fleetName": "Restore write permission",
-      "prompt": "Review the write access recorded for Linkwarden PR 11.",
+      "prompt": "Review the workspace GitHub access recorded for Linkwarden PR 11.",
       "label": "Requested access",
-      "arguments": {"name": "github", "scope": {"base": "dev", "access": "write", "repositories": ["agentsfleet/linkwarden"]}},
-      "output": ["github is already approved for this fleet, and this run holds it."],
+      "arguments": {"name": "github"},
+      "output": ["github is already available to this fleet, and this run holds it."],
       "status": "succeeded"
     },
     {

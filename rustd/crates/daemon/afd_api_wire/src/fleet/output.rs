@@ -30,8 +30,10 @@ pub struct FleetResponse<'a, S = Value> {
     pub schedules: Vec<S>,
     /// What else may wake it, as its rows hold them.
     pub triggers: Vec<super::Trigger<'a>>,
-    /// The secrets and integrations it asked for, and where each stands.
-    pub grants: Vec<crate::grant::Grant<'a>>,
+    /// Active per-fleet access restrictions (workspace apps, secrets, or MCP servers opted out).
+    pub access_restrictions: Vec<crate::access::AccessRestrictionResponse<'a>>,
+    /// Checkout repositories configured on this fleet.
+    pub repositories: Vec<crate::access::FleetRepository<'a>>,
     /// Current independent shared-memory permissions.
     pub memory_access: super::MemoryAccess,
     /// Creation timestamp, such as `2026-10-24T05:00:00.000Z`.

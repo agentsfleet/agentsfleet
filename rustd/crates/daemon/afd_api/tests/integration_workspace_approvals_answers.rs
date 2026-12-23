@@ -46,8 +46,10 @@ async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none
         .await;
     let router = fixture.signed_in().await;
     let tool = fixture.gate.as_str().to_owned();
-    // A setup card and a runless gate hang from no turn, and are no question either.
-    let card = fixture.seed_gate("integration_grant", 4).await;
+    // A restore card and a runless gate hang from no turn, and are no question either.
+    let card = fixture
+        .seed_gate(afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE, 4)
+        .await;
     let runless = fixture.seed_gate("tool", 5).await;
     let gate_id = |gate: &str| af_core::id::Uuid7::parse(gate).expect("a seeded gate id");
     sqlx::query("UPDATE fleet.approvals SET turn_id = NULL WHERE id IN ($1, $2)")

@@ -97,20 +97,6 @@ async fn seed_mint_fence_scope(
     .await
     .expect("fleet");
 
-    sqlx::query(
-        "INSERT INTO connector.integration_grants \
-         (id, fleet_id, service, grant_type, status, scope, requested_reason, approved_at, \
-          created_at, updated_at) \
-         VALUES ($1, $2, 'github', 'integration', 'approved', $3::jsonb, 'fixture', \
-                 now(), now(), now())",
-    )
-    .bind(mint_id())
-    .bind(&fleet)
-    .bind(r#"{"repositories":["agentsfleet/probe"],"access":"read"}"#)
-    .execute(&mut *conn)
-    .await
-    .expect("seed approved github grant");
-
     let external_account_id = format!("{}", u64::from(std::process::id()) * 10_000 + 4242);
     let handle_json =
         format!(r#"{{"integration":"github","installation_id":{external_account_id}}}"#);
@@ -276,7 +262,7 @@ async fn build_mint_run_service(
             Arc::new(Registry::default()),
             Arc::clone(exchanger) as Arc<dyn Exchanger>,
         )),
-        grants: afd_approval::IntegrationGrants::new(database.clone(), Entropy::new()),
+        restrictions: afd_approval::AccessRestrictions::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(
             database.clone(),
         )),

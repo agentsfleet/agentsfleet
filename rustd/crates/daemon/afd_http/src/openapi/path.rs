@@ -216,16 +216,28 @@ pub struct Memory {
     pub key: String,
 }
 
-/// One integration grant a fleet holds.
+/// One access restriction on a fleet.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Path)]
-pub struct Grant {
+pub struct AccessRestriction {
     /// Workspace identifier (version 7 universally unique identifier, or UUID).
     pub workspace_id: String,
     /// Fleet identifier (version 7 universally unique identifier, or UUID).
     pub fleet_id: String,
-    /// Grant identifier (version 7 universally unique identifier, or UUID).
-    pub grant_id: String,
+    /// Access restriction identifier (version 7 universally unique identifier, or UUID).
+    pub access_restriction_id: String,
+}
+
+/// One configured checkout repository on a fleet.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct FleetRepository {
+    /// Workspace identifier (version 7 universally unique identifier, or UUID).
+    pub workspace_id: String,
+    /// Fleet identifier (version 7 universally unique identifier, or UUID).
+    pub fleet_id: String,
+    /// Configured repository row identifier (version 7 universally unique identifier, or UUID).
+    pub repository_id: String,
 }
 
 /// One secret in a workspace, addressed by the name it was stored under.

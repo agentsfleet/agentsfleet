@@ -73,18 +73,10 @@ async fn a_refused_access_request_returns_its_kind_and_sentence() {
 }
 
 /// A card raised for this turn ends the run waiting on the person, and the
-/// request leaves with the name and scope as the model gave them.
+/// request leaves with the name as the model gave it.
 #[tokio::test]
 async fn a_raised_card_ends_the_run_waiting_on_the_person() {
-    let scope = serde_json::Map::from_iter([
-        ("repositories".to_owned(), json!(["org/app"])),
-        ("access".to_owned(), json!("read")),
-    ]);
-    let (output, asked) = requested(
-        Ok(AccessAnswer::Asked),
-        json!({"name": "github", "scope": scope}),
-    )
-    .await;
+    let (output, asked) = requested(Ok(AccessAnswer::Asked), json!({"name": "github"})).await;
 
     assert_eq!(
         output.asks.as_deref(),
@@ -97,28 +89,19 @@ async fn a_raised_card_ends_the_run_waiting_on_the_person() {
             fencing_token: 0,
             call_number: Some(1),
             name: "github".into(),
-            scope: Some(scope.clone()),
         })]
     );
-
-    let (approved, _asked) = requested(
-        Ok(AccessAnswer::Approved),
-        json!({"name": "github", "scope": scope}),
-    )
-    .await;
-    assert_eq!(approved.asks.as_deref(), Some(""));
-    assert_eq!(approved.error_code, None);
 }
 
-/// An approved grant, or a card an earlier request raised, lets the run go
-/// on: neither asks the person again.
+/// An already-available resource, or a card an earlier request raised, lets
+/// the run go on: neither asks the person again.
 #[tokio::test]
 async fn a_covered_or_pending_request_lets_the_run_go_on() {
     let (covered, _asked) = requested(Ok(AccessAnswer::Covered), json!({"name": "sentry"})).await;
     assert_eq!(covered.asks, None);
     assert_eq!(
         covered.text,
-        "sentry is already approved for this fleet, and this run holds it."
+        "sentry is already available to this fleet, and this run holds it."
     );
 
     let (pending, _asked) = requested(Ok(AccessAnswer::Pending), json!({"name": "sentry"})).await;
@@ -130,8 +113,8 @@ async fn a_covered_or_pending_request_lets_the_run_go_on() {
     );
 }
 
-/// A name the wire's bounds refuse, an argument the tool does not take, or a
-/// scope that is not an object never leaves the runner.
+/// A name the wire's bounds refuse, or an argument the tool does not take,
+/// never leaves the runner.
 #[tokio::test]
 async fn a_request_no_daemon_would_read_is_refused_here() {
     for arguments in [
@@ -139,7 +122,7 @@ async fn a_request_no_daemon_would_read_is_refused_here() {
         json!({"name": "sen\u{0}try"}),
         json!({"name": "sentry", "host": "sentry.io"}),
         json!({"host": "docs.example"}),
-        json!({"name": "github", "scope": ["org/app"]}),
+        json!({"name": "github", "scope": {"repositories": ["org/app"], "access": "read"}}),
         json!({}),
     ] {
         let (output, asked) = requested(Ok(AccessAnswer::Asked), arguments.clone()).await;
@@ -154,9 +137,9 @@ async fn a_request_no_daemon_would_read_is_refused_here() {
     }
 }
 
-/// A name the run's policy already carries is answered here: the daemon is
-/// not asked, no card is raised and the turn goes on. A scope still goes to
-/// the daemon, which decides whether it widens what the run holds.
+/// A name the run's policy already carries (including connected apps like
+/// `github`) is answered here: the daemon is not asked, no card is raised and
+/// the turn goes on.
 #[tokio::test]
 async fn a_name_the_run_already_holds_is_answered_without_asking() {
     let fixture = RunFixture::new();
@@ -173,9 +156,22 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     assert_eq!(held.asks, None);
     assert_eq!(
         held.text,
-        "grafana is already approved for this fleet, and this run holds it."
+        "grafana is already available to this fleet, and this run holds it."
     );
     assert!(verbs.asked().is_empty(), "the daemon was not asked");
+
+    let held_github = call(
+        &*Typed::boxed(RequestAccess),
+        &run,
+        json!({"name": "github"}),
+    )
+    .await;
+    assert_eq!(held_github.asks, None);
+    assert_eq!(
+        held_github.text,
+        "github is already available to this fleet, and this run holds it."
+    );
+    assert!(verbs.asked().is_empty(), "github is held directly");
 
     let wrong_case = call(
         &*Typed::boxed(RequestAccess),
@@ -185,25 +181,4 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     .await;
     assert!(wrong_case.asks.is_some(), "wrong case goes to the daemon");
     assert_eq!(verbs.asked().len(), 1);
-
-    let scopeless_github = call(
-        &*Typed::boxed(RequestAccess),
-        &run,
-        json!({"name": "github"}),
-    )
-    .await;
-    assert!(
-        scopeless_github.asks.is_some(),
-        "scoped connectors without a scope still go to the daemon"
-    );
-    assert_eq!(verbs.asked().len(), 2);
-
-    let scoped = call(
-        &*Typed::boxed(RequestAccess),
-        &run,
-        json!({"name": "github", "scope": {"repositories": ["org/app"], "access": "read"}}),
-    )
-    .await;
-    assert!(scoped.asks.is_some(), "a scope is the daemon's to decide");
-    assert_eq!(verbs.asked().len(), 3);
 }

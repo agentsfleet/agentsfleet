@@ -41,6 +41,7 @@ pub(super) async fn workspace_source()
         Entropy::new(),
     );
     let source = BrokerTokens {
+        restrictions: AccessRestrictions::new(database.clone(), Entropy::new()),
         grants: Grants::new(vault.clone(), database, Entropy::new()),
         vault,
         broker: None,
@@ -86,9 +87,7 @@ async fn outbound_reply_persists_replacement_before_returning()
         rotated_refresh_token: Some(String::from("replacement").into()),
     })));
     assert!(matches!(
-        source
-            .resolve(&workspace, Provider::Jira, Some("acme/demo"))
-            .await,
+        source.resolve(&workspace, None, Provider::Jira).await,
         TokenLookup::Ready(_)
     ));
     let saved = source
@@ -107,7 +106,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
 -> Result<(), Box<dyn std::error::Error>> {
     let (workspace, mut source, mut cleanup) = workspace_source().await?;
     assert!(matches!(
-        source.resolve(&workspace, Provider::Linear, None).await,
+        source.resolve(&workspace, None, Provider::Linear).await,
         TokenLookup::Permanent("connector_grant_missing")
     ));
     grant(
@@ -118,7 +117,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     )
     .await?;
     assert!(matches!(
-        source.resolve(&workspace, Provider::Linear, None).await,
+        source.resolve(&workspace, None, Provider::Linear).await,
         TokenLookup::Permanent("connector_broker_unavailable")
     ));
     for (outcome, reason) in [
@@ -131,7 +130,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
         (Outcome::UnknownIntegration, "connector_unknown_integration"),
     ] {
         source.broker = Some(broker(outcome));
-        let reply = source.resolve(&workspace, Provider::Linear, None).await;
+        let reply = source.resolve(&workspace, None, Provider::Linear).await;
         assert!(
             matches!(reply, TokenLookup::Permanent(actual) if actual == reason),
             "{reply:?}"
@@ -139,12 +138,12 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     }
     source.broker = Some(broker(Outcome::MintFailed(Retry::Transient)));
     assert!(matches!(
-        source.resolve(&workspace, Provider::Linear, None).await,
+        source.resolve(&workspace, None, Provider::Linear).await,
         TokenLookup::Retryable("connector_mint_retry")
     ));
     grant(&source, &workspace, Provider::Zoho,
         r#"{"integration":"zoho","access_token":"direct","org_id":"my-org","api_domain":"https://desk.zoho.eu"}"#).await?;
-    let TokenLookup::Ready(auth) = source.resolve(&workspace, Provider::Zoho, None).await else {
+    let TokenLookup::Ready(auth) = source.resolve(&workspace, None, Provider::Zoho).await else {
         return Err("a direct regional grant requires no exchange".into());
     };
     assert_eq!(auth.token.expose(), "direct");
@@ -164,17 +163,19 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
         Entropy::new(),
     );
     let dead_grants = BrokerTokens {
+        restrictions: AccessRestrictions::new(dead_db.clone(), Entropy::new()),
         grants: Grants::new(dead_vault.clone(), dead_db, Entropy::new()),
         vault: dead_vault.clone(),
         broker: None,
     };
     assert!(matches!(
         dead_grants
-            .resolve(&workspace, Provider::Linear, None)
+            .resolve(&workspace, None, Provider::Linear)
             .await,
         TokenLookup::Retryable("connector_grant_load_failed")
     ));
     let mut split = BrokerTokens {
+        restrictions: source.restrictions,
         grants: source.grants,
         vault: dead_vault,
         broker: Some(broker(Outcome::Ok(Minted {
@@ -184,7 +185,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
         }))),
     };
     assert!(matches!(
-        split.resolve(&workspace, Provider::Linear, None).await,
+        split.resolve(&workspace, None, Provider::Linear).await,
         TokenLookup::Ready(_)
     ));
     let _ = &mut split;

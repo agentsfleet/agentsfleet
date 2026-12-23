@@ -122,17 +122,13 @@ impl<'p> Lookup<'p> {
         Self { by_host }
     }
 
-    /// Whether this run holds a scopeless sign-in named `name`.
-    ///
-    /// Repository-scoped connectors (`github`) are excluded so a scopeless
-    /// `request_access` still reaches the daemon for scope validation.
+    /// Whether this run holds a sign-in named `name` (either a static
+    /// host-bound secret or a workspace-connected app such as `github`).
     pub(crate) fn holds(&self, name: &str) -> bool {
         self.by_host.values().flatten().any(|held| match held {
-            HostSignIn::Static { name: held, .. } => *held == name,
-            HostSignIn::Mintable {
-                name: held,
-                integration,
-            } => *held == name && *integration != "github",
+            HostSignIn::Static { name: held, .. } | HostSignIn::Mintable { name: held, .. } => {
+                *held == name
+            }
         })
     }
 

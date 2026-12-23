@@ -33,21 +33,15 @@ mod tail_watch;
 )]
 mod lane;
 
-#[path = "support/grant_lane.rs"]
-mod grant_lane;
+#[path = "support/access_lane.rs"]
+mod access_lane;
 
+#[path = "integration_access_restore.rs"]
+mod integration_access_restore;
+#[path = "integration_access_restrictions.rs"]
+mod integration_access_restrictions;
 #[path = "integration_gate_kinds.rs"]
 mod integration_gate_kinds;
-#[path = "integration_grant_answer.rs"]
-mod integration_grant_answer;
-#[path = "integration_grant_card_uniqueness.rs"]
-mod integration_grant_card_uniqueness;
-#[path = "integration_grant_forgery.rs"]
-mod integration_grant_forgery;
-#[path = "integration_grant_request.rs"]
-mod integration_grant_request;
-#[path = "integration_grants.rs"]
-mod integration_grants;
 #[path = "integration_inbox.rs"]
 mod integration_inbox;
 #[path = "integration_inbox_continuation.rs"]

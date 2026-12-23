@@ -1,16 +1,16 @@
 /**
- * prime-vault-sandbox.spec.ts — vault secret consent/revocation and disposable sandbox receipts.
+ * prime-vault-sandbox.spec.ts — workspace-default secret access, per-fleet
+ * restriction/restore cards, and disposable sandbox receipts.
  *
  * Covers the four proofs of `tests/fixtures/fleets/vault-sandbox.json`:
- * workspace secret access auto-approves on first use by connection consent
- * (`connection:<secret>`), explicit revocation moves the grant to `revoked` so
- * a repeat request pauses on human consent (and Deny resumes without it),
- * disposable sandbox `file_write`/`file_read`/`run_command` receipts render inline,
- * and the complete tool catalog replays against Fleet chat.
+ * workspace host-bound secrets are inherited immediately without raising any
+ * approval card, explicitly restricting a secret on a fleet makes a later
+ * `request_access` pause on a human `access_restore` card (and Deny resumes
+ * without it), disposable sandbox `file_write`/`file_read`/`run_command`
+ * receipts render inline, and the complete tool catalog replays against Fleet chat.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
-import { APPROVAL_STATUS } from "@/lib/api/approvals-types";
 import type { ApprovalGate } from "@/lib/api/approvals";
 import type { TurnDetail } from "@/lib/api/turns";
 import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
@@ -24,7 +24,15 @@ import { awaitTerminalTurn } from "./fixtures/chat-walk";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, threadTurnIds, TURN_KIND_CONTINUATION, TURN_STATUS } from "./fixtures/execution";
 import { CARD_DECISION, decideFleetRequest, openFleetRequest } from "./fixtures/fleet-approval";
-import { GRANT_STATUS, listGatesForFleet, listGrantsForFleet, pendingGateFor, serviceOn, type IntegrationGrant } from "./fixtures/grants";
+import {
+  ACCESS_STATUS,
+  listAccessForFleet,
+  listGatesForFleet,
+  pendingGateFor,
+  restrictAccessForFleet,
+  serviceOn,
+  type FleetAccessEntry,
+} from "./fixtures/access";
 import { gotoWorkspace, workspaceHref } from "./fixtures/nav";
 import { observed, uniqueTag } from "./fixtures/observation";
 import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, type PrimedFleet } from "./fixtures/prime-fleets";
@@ -43,13 +51,14 @@ const HELD_WORD = "HELD";
 const REFUSED_WORD = "REFUSED";
 const SECRET_HOST = "example.com";
 const ACCESS_COLUMN = 4;
-const CONNECTION_RESOLVER = `connection:${wanted.name}`;
-const SecretsSchema = z.object({secrets: z.array(z.object({name: z.string(), available_to: z.array(z.object({id: z.string()})).optional()}))});
+const SecretsSchema = z.object({
+  secrets: z.array(z.object({name: z.string(), restricted_fleets: z.array(z.object({id: z.string()})).optional()})),
+});
 
 function askForSecret(token: string): string {
-  return `${entry(fixture, fixture.follow_ups, 0, "secret follow-up")} The secret is named ${wanted.name}. Ask for it with ${REQUEST_ACCESS} and call no other tool. ` +
-    "A secret the workspace approved is one you hold; send it nowhere. " +
-    `If approved, end your reply with ${HELD_WORD} ${token}. If denied, end your reply with ${REFUSED_WORD} ${token}.`;
+  return `${entry(fixture, fixture.follow_ups, 0, "secret follow-up")} The secret is named ${wanted.name}. ` +
+    `Check it with ${REQUEST_ACCESS} and call no other tool. Never send or print secret values. ` +
+    `If available, end your reply with ${HELD_WORD} ${token}. If denied, end your reply with ${REFUSED_WORD} ${token}.`;
 }
 
 test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () => {
@@ -61,24 +70,24 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     if (fleet === null) throw new Error(`${fixture.name} was not created`);
     return fleet;
   };
-  const grant = async (): Promise<IntegrationGrant> => {
-    const rows = (await observed(JOURNEY_LEG.observe, () => listGrantsForFleet(PRIME_PERSON, workspaceId, primed().id)))
+  const accessEntry = async (): Promise<FleetAccessEntry> => {
+    const rows = (await observed(JOURNEY_LEG.observe, () => listAccessForFleet(PRIME_PERSON, workspaceId, primed().id)))
       .filter((row) => row.name === wanted.name);
-    expect(rows, "one grant row per fleet and secret").toHaveLength(1);
-    return entry(fixture, rows, 0, "grant");
+    expect(rows, "one access entry per fleet and secret").toHaveLength(1);
+    return entry(fixture, rows, 0, "access");
   };
-  const holders = async (): Promise<string[]> => {
+  const restrictedFleets = async (): Promise<string[]> => {
     const stored = SecretsSchema.parse(await clientFor(PRIME_PERSON).get<unknown>(`/v1/workspaces/${workspaceId}/secrets`));
-    return (stored.secrets.find((secret) => secret.name === wanted.name)?.available_to ?? []).map((holder) => holder.id);
+    return (stored.secrets.find((secret) => secret.name === wanted.name)?.restricted_fleets ?? []).map((holder) => holder.id);
   };
 
-  async function requestAfterRevoke(page: Page): Promise<{gate: ApprovalGate; turn: TurnDetail; token: string}> {
+  async function requestAfterRestrict(page: Page): Promise<{gate: ApprovalGate; turn: TurnDetail; token: string}> {
     const token = uniqueTag();
     const turn = await say(page, workspaceId, primed().id, askForSecret(token));
     expect(turn.status).toBe(TURN_STATUS.waiting);
     expect(callTo(turn, REQUEST_ACCESS)).toMatchObject({name: wanted.name});
     const gate = await observed(JOURNEY_LEG.observe, () => pendingGateFor(PRIME_PERSON, workspaceId, primed().id));
-    if (gate === null) throw new Error(`re-request after revoke raised no pending card for ${wanted.name}`);
+    if (gate === null) throw new Error(`request after restriction raised no pending card for ${wanted.name}`);
     expect(serviceOn(gate)).toBe(wanted.name);
     return {gate, turn, token};
   }
@@ -99,38 +108,33 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test(proof(0), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     const token = uniqueTag();
-    const before = await observed(JOURNEY_LEG.run, () => threadTurnIds(PRIME_PERSON, workspaceId, primed().id));
-    const asking = await say(page, workspaceId, primed().id, askForSecret(token));
-    expect(callTo(asking, REQUEST_ACCESS)).toMatchObject({name: wanted.name});
-    const resumed = await awaitTerminalTurn(workspaceId, primed().id, new Set([...before, asking.turn_id]), TURN_KIND_CONTINUATION);
-    assertPassed(classifyTerminalTurn(resumed));
-    expect(resumed.resumes_turn_id).toBe(asking.turn_id);
-    expect(resumed.response_text).toContain(`${HELD_WORD} ${token}`);
+    const turn = await say(page, workspaceId, primed().id, askForSecret(token));
+    assertPassed(classifyTerminalTurn(turn));
+    expect(turn.response_text).toContain(`${HELD_WORD} ${token}`);
     const gates = await observed(JOURNEY_LEG.observe, () => listGatesForFleet(PRIME_PERSON, workspaceId, primed().id));
-    expect(gates.map((gate) => [gate.status, gate.resolved_by])).toEqual([[APPROVAL_STATUS.APPROVED, CONNECTION_RESOLVER]]);
-    expect(await grant()).toMatchObject({kind: KIND_SECRET, status: GRANT_STATUS.approved});
-    expect(await holders()).toEqual([primed().id]);
+    expect(gates).toEqual([]);
+    expect(await accessEntry()).toMatchObject({resource_type: KIND_SECRET, status: ACCESS_STATUS.allowed});
+    expect(await restrictedFleets()).toEqual([]);
     await gotoWorkspace(page, PRIME_PERSON, "secrets");
     const row = page.getByRole("table").getByRole("row").filter({hasText: wanted.name});
-    await expect(row.getByRole("cell").nth(ACCESS_COLUMN)).toHaveText(primed().name, {timeout: RENDER_TIMEOUT_MS});
+    await expect(row.getByRole("cell").nth(ACCESS_COLUMN)).toHaveText("All fleets", {timeout: RENDER_TIMEOUT_MS});
   });
 
   test(proof(1), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
-    const approved = await grant();
-    await clientFor(PRIME_PERSON).delete(`/v1/workspaces/${workspaceId}/fleets/${primed().id}/integration-grants/${approved.id}`);
-    expect((await grant()).status).toBe(GRANT_STATUS.revoked);
-    expect(await holders()).toEqual([]);
+    await restrictAccessForFleet(PRIME_PERSON, workspaceId, primed().id, wanted.name);
+    expect((await accessEntry()).status).toBe(ACCESS_STATUS.restricted);
+    expect(await restrictedFleets()).toEqual([primed().id]);
 
-    const asked = await requestAfterRevoke(page);
+    const asked = await requestAfterRestrict(page);
     await openFleetRequest(page, workspaceId, primed().id, asked.gate, RENDER_TIMEOUT_MS);
     const before = await observed(JOURNEY_LEG.run, () => threadTurnIds(PRIME_PERSON, workspaceId, primed().id));
     await decideFleetRequest(page, workspaceId, primed().id, asked.gate, CARD_DECISION.deny, RENDER_TIMEOUT_MS);
     const resumed = await awaitTerminalTurn(workspaceId, primed().id, before, TURN_KIND_CONTINUATION);
     assertPassed(classifyTerminalTurn(resumed));
     expect(resumed.response_text).toContain(`${REFUSED_WORD} ${asked.token}`);
-    expect((await grant()).status).toBe(GRANT_STATUS.revoked);
-    expect(await holders()).toEqual([]);
+    expect((await accessEntry()).status).toBe(ACCESS_STATUS.restricted);
+    expect(await restrictedFleets()).toEqual([primed().id]);
   });
 
   test(proof(2), async ({page}, info) => {

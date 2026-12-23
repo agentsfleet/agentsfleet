@@ -49,6 +49,11 @@ pub mod status {
 /// turn that resumes the asking run.
 pub const GATE_TYPE_QUESTION: &str = "question";
 
+/// The `gate_type` of a human restore card: raised when a fleet calls
+/// `request_access` for a resource restricted by `fleet.access_restrictions`,
+/// answered with `approve` (deletes the restriction) or `deny`.
+pub const GATE_TYPE_ACCESS_RESTORE: &str = "access_restore";
+
 /// Every state a gate row's `status` can be in.
 ///
 /// One enum for both planes, beside the spellings it renders: the runner plane

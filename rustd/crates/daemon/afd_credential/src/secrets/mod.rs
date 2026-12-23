@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{Result, credential_missing, vault_data_invalid};
 
-pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Scope, Supply};
+pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Supply};
 
 const EVENT_CREDENTIAL_NOT_FOUND: &str = "credential_not_found";
 const FIELD_ACCESS_TOKEN: &str = "access_token";

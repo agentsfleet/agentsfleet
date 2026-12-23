@@ -1,10 +1,9 @@
-//! The runner's access verb: a fleet asking for one secret or integration,
-//! which a person approves once on a card in its chat.
+//! The runner's access verb: a fleet asking a person to restore access to a
+//! workspace app, secret, or MCP server that was explicitly restricted on it.
 //!
-//! The fleet is the run's, proved by the daemon from the path's `run_id`. A
-//! request the fleet's approved grant already covers answers at once; any
-//! other sets the grant pending and raises a card carrying the asking turn,
-//! and the run ends waiting for the person's answer.
+//! Workspace apps and host-bound secrets are inherited by default. A run only
+//! calls this verb when access was explicitly restricted on the fleet; the
+//! daemon raises a human restore card and the run waits for Approve or Deny.
 
 use std::borrow::Cow;
 
@@ -36,33 +35,22 @@ pub struct AccessRequest<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[garde(inner(range(min = CALL_NUMBER_MIN, max = CALL_NUMBER_MAX)))]
     pub call_number: Option<u64>,
-    /// The workspace vault key or connected integration, such as `sentry` or
-    /// `github`.
+    /// The workspace app, secret, or MCP server name, such as `github` or `sentry`.
     #[serde(borrow)]
     #[garde(length(bytes, min = 1), custom(nul_free))]
     pub name: Cow<'a, str>,
-    /// The GitHub scope, `{repositories, access, base? | bases?}`; required for
-    /// `github` and refused for any other name. The daemon reads it through
-    /// `af_fleet_runtime::config::RepositoryBinding::parse`.
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
-    #[serde(default)]
-    #[garde(skip)]
-    pub scope: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// Which run owns the decision card, or whether the grant already covers this request.
+/// What happened when the fleet asked for a workspace resource.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessOutcome {
-    /// This turn raised a new card and waits on a person.
+    /// This turn raised a new restore card and waits on a person.
     Raised,
-    /// The workspace's connection approved this request; the run ends waiting
-    /// and resumes at once with the access.
-    Approved,
-    /// Another turn raised the pending card.
+    /// Another turn already raised an open restore card for this restriction.
     Pending,
-    /// An approved grant already covers this request.
+    /// The fleet is not restricted from this resource; workspace access covers it.
     Covered,
 }
 
@@ -72,9 +60,9 @@ pub enum AccessOutcome {
 pub struct AccessRequested<'a> {
     /// What took place independent of whether the transaction saw the card ID.
     pub state: AccessOutcome,
-    /// The fleet's grant for the name.
+    /// The active restriction row id when restricted, or `null` when covered.
     #[serde(borrow)]
-    pub grant_id: Cow<'a, str>,
+    pub restriction_id: Option<Cow<'a, str>>,
     /// The card when observed. A concurrent pending request may not yet see its ID.
     /// Runners use `state` to decide whether this turn waits or continues.
     #[serde(borrow)]

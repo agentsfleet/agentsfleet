@@ -11,7 +11,8 @@ export const WORKSPACE_ID = "0192a3b4-c5d6-7e8f-9012-345678901230";
 export const FLEET_ID = "0192a3b4-c5d6-7e8f-9012-345678901234";
 export const GATE_ID = "0192a3b4-c5d6-7e8f-9012-345678901235";
 export const SCHEDULE_ID = "0192a3b4-c5d6-7e8f-9012-345678901236";
-export const GRANT_ID = "0192a3b4-c5d6-7e8f-9012-345678901237";
+export const RESTRICTION_ID = "0192a3b4-c5d6-7e8f-9012-345678901237";
+export const REPOSITORY_ID = "0192a3b4-c5d6-7e8f-9012-34567890123b";
 export const API_KEY_ID = "0192a3b4-c5d6-7e8f-9012-345678901238";
 export const TRIGGER_ID = "0192a3b4-c5d6-7e8f-9012-345678901239";
 export const INVITE_ID = "0192a3b4-c5d6-7e8f-9012-34567890123a";
@@ -49,8 +50,12 @@ export const COMMAND_PARITY: ReadonlyArray<ParityRow> = [
   { argv: ["fleet", "schedule", "delete", FLEET_ID, SCHEDULE_ID], calls: [`DELETE ${FLEET}/schedules/${SCHEDULE_ID}`] },
   { argv: ["fleet", "memory", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/memories`] },
   { argv: ["fleet", "memory", "search", "--fleet", FLEET_ID, "release"], calls: [`GET ${FLEET}/memories`] },
-  { argv: ["fleet", "grants", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/integration-grants`] },
-  { argv: ["fleet", "grants", "revoke", GRANT_ID, "--fleet", FLEET_ID], calls: [`DELETE ${FLEET}/integration-grants/${GRANT_ID}`] },
+  { argv: ["fleet", "access", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/access`] },
+  { argv: ["fleet", "access", "restrict", "github", "--fleet", FLEET_ID], calls: [`POST ${FLEET}/access-restrictions`] },
+  { argv: ["fleet", "access", "allow", RESTRICTION_ID, "--fleet", FLEET_ID], calls: [`DELETE ${FLEET}/access-restrictions/${RESTRICTION_ID}`] },
+  { argv: ["fleet", "repos", "list", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/repositories`] },
+  { argv: ["fleet", "repos", "add", "acme/widget", "--fleet", FLEET_ID], calls: [`POST ${FLEET}/repositories`] },
+  { argv: ["fleet", "repos", "remove", REPOSITORY_ID, "--fleet", FLEET_ID], calls: [`DELETE ${FLEET}/repositories/${REPOSITORY_ID}`] },
   { argv: ["models", "list"], calls: [`GET /v1/models`] },
   { argv: ["models", "list", "--provider", "anthropic"], calls: [`GET /v1/models`] },
   { argv: ["models", "current"], calls: [`GET /v1/tenants/me/provider`] },

@@ -20,7 +20,7 @@ import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { signInAs } from "./fixtures/auth";
 import { clientFor, FixtureHttpError } from "./fixtures/api-client";
 import { FIXTURE_KEY } from "./fixtures/constants";
-import { CONNECTOR_SERVICE_SLACK, ensureConnectorHandle, GRANT_CREDENTIAL_NAME, SLACK_HANDLE, SLACK_TEAM_NAME } from "./fixtures/grants";
+import { CONNECTOR_CREDENTIAL_NAME, CONNECTOR_SERVICE_SLACK, ensureConnectorHandle, SLACK_HANDLE, SLACK_TEAM_NAME } from "./fixtures/access";
 import { ensureSecondWorkspace } from "./fixtures/seed";
 import { workspaceHref } from "./fixtures/nav";
 
@@ -46,7 +46,7 @@ test.describe("connect an app", () => {
 
   test.afterAll(async () => {
     if (!workspaceId) return;
-    await clientFor(FIXTURE_KEY.regular).delete(`/v1/workspaces/${workspaceId}/secrets/${GRANT_CREDENTIAL_NAME}`).catch(() => undefined);
+    await clientFor(FIXTURE_KEY.regular).delete(`/v1/workspaces/${workspaceId}/secrets/${CONNECTOR_CREDENTIAL_NAME}`).catch(() => undefined);
   });
 
   test("a connected app is disconnected from its row, reconnected through consent, and a failed callback explains itself", async ({ page, baseURL }) => {
@@ -62,7 +62,7 @@ test.describe("connect an app", () => {
     await expect(row).toContainText("Not connected");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const stored = await clientFor(FIXTURE_KEY.regular).get<{ secrets: { name: string }[] }>(`/v1/workspaces/${workspaceId}/secrets`);
-    expect(stored.secrets.map(secret => secret.name)).not.toContain(GRANT_CREDENTIAL_NAME);
+    expect(stored.secrets.map(secret => secret.name)).not.toContain(CONNECTOR_CREDENTIAL_NAME);
 
     // Connect leaves for the provider's consent screen with this dashboard's callback.
     await page.route(PROVIDER_CONSENT, route => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Provider consent</title>" }));

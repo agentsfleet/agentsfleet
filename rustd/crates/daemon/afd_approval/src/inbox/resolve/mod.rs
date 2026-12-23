@@ -1,12 +1,9 @@
 //! Resolve an approval gate and deliver its answer to the turn that asked.
-//! A retried decision repairs a missing continuation and preserves the
-//! attribution of the person who resolved the gate.
 
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
-use afd_api_wire::approval::status;
-use afd_api_wire::grant::status as grant_status;
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, status};
 use afd_api_wire::tail::{FleetCounters, TailFrame};
 use tracing::Instrument as _;
 
@@ -14,61 +11,35 @@ use super::announce::Answer;
 use super::row::StoredWin;
 use super::{Inbox, Resolution, Resolved};
 use crate::decision::Decision;
-use crate::request::KIND_INTEGRATION_GRANT;
 use crate::{Result, error};
-
-/// The grant spellings the resolve's second arm writes.
-///
-/// Read from the shared vocabulary, never spelled here: [`crate::grant`] writes
-/// the same column and the runner plane reads it, so a local copy of either
-/// word is a row one writer produces that a reader stops matching.
-const GRANT_APPROVED: &str = grant_status::APPROVED;
-
-const GRANT_REVOKED: &str = grant_status::REVOKED;
 
 pub(super) const CONTEXT_RESOLVE: &str = "gate.inbox.resolve";
 
 const CONTEXT_CONTINUE: &str = "gate.inbox.continuation";
 
-/// The actor a continuation event records.
-///
-/// `continuation:<the turn that waited>`, so the history of a run reads
-/// forward: the waiting row says what was asked, and this one says what
-/// answered it. A reader following the chain never has to join back through
-/// the gate table.
 const CONTINUATION_ACTOR_PREFIX: &str = "continuation:";
 
-/// The answer a run that asked for access reads when a person approved it.
 const ACCESS_APPROVED: &str = "approved";
 
-/// The answer a run that asked for access reads when a person denied it.
 const ACCESS_DENIED: &str = "denied";
 
 /// What answers the run a resolved gate kept waiting.
-///
-/// Both arms write the answer turn a question's answer writes, so the waiting
-/// run resumes its checkpoint whichever card it asked on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Continues {
     /// An answered question: the answer is the gate's detail.
     Answer,
-    /// An access card a person approved or denied: the answer says which, and
-    /// the resumed run's policy holds the grant only when it was approved.
+    /// An access-restore card a person approved or denied.
     Access {
-        /// Whether the person approved the access.
+        /// Whether the person approved restoring access.
         approved: bool,
     },
 }
 
 impl Continues {
-    /// What a gate of `gate_type` resolved to `status` continues, if anything.
-    ///
-    /// A denied question continues nothing: the person declined to answer,
-    /// and the run that asked stays where it stopped.
     pub(super) fn of(status: &str, gate_type: &str) -> Option<Self> {
         if status == status::ANSWERED {
             Some(Self::Answer)
-        } else if gate_type != KIND_INTEGRATION_GRANT {
+        } else if gate_type != GATE_TYPE_ACCESS_RESTORE {
             None
         } else if status == status::APPROVED {
             Some(Self::Access { approved: true })
@@ -79,8 +50,6 @@ impl Continues {
         }
     }
 
-    /// The answer turn's body, for the gate `resolved` that kept `turn_id`
-    /// waiting.
     fn body(self, resolved: &Resolved, turn_id: &Uuid7) -> serde_json::Value {
         let message = match self {
             Self::Answer => Cow::Borrowed(resolved.detail.as_str()),
@@ -98,22 +67,10 @@ impl Continues {
 pub(super) const ANSWER_PRODUCER: afd_turns::Producer = afd_turns::Producer::QuestionAnswer;
 
 impl Inbox {
-    /// Answers one gate, atomically, and lands the answer turn its waiting
-    /// run is owed.
-    ///
-    /// `fleet` narrows the decision to a fleet the caller proved from a trusted
-    /// source. It must be `Some` wherever the action id and the fleet come from
-    /// the SAME untrusted payload: without it, an actor holding a signature for
-    /// one fleet could answer another's gate by guessing an action id.
-    ///
-    /// There is no "resolve to pending" arm to refuse: [`Decision`] cannot
-    /// express it, so the statement needs no guard and no caller can ask.
-    ///
-    /// The answer is stamped on the database clock; nothing here reads one.
+    /// Answers one gate, atomically, and lands the answer turn its waiting run is owed.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer, and a queue that would not
-    /// take the answer turn.
+    /// Reports a datastore or queue failure.
     pub async fn resolve(
         &self,
         action: &str,
@@ -123,7 +80,7 @@ impl Inbox {
         fleet: Option<&str>,
     ) -> Result<Resolution> {
         let outcome_name = outcome.as_str();
-        self.resolve_inner(action, outcome, by, detail, fleet, false)
+        self.resolve_inner(action, outcome, by, detail, fleet)
             .instrument(tracing::info_span!(
                 "approval.resolve",
                 outcome = outcome_name
@@ -131,20 +88,15 @@ impl Inbox {
             .await
     }
 
-    /// What winning the race owes: the answer turn a waiting run is owed,
-    /// and the announcement every answer does.
-    ///
-    /// The announcement runs whatever the answer turn did. The row moved
-    /// when the statement returned it, so a watcher owed the answer is owed
-    /// it even when the run could not be resumed — the count on the frame
-    /// is the one the statement read, and an error from the answer turn is
-    /// reported after the tail has heard.
+    /// Completes continuation admission and live-tail announcement for a gate
+    /// resolved atomically by `AccessRestrictions::restore`.
+    pub(crate) async fn complete_won(&self, row: StoredWin) -> Result<Resolved> {
+        self.won(row).await
+    }
+
     async fn won(&self, row: StoredWin) -> Result<Resolved> {
         let pending_approvals = row.pending_approvals;
         let mut resolved = Resolved::from(row.resolution);
-        // The answer turn is part of RESOLVING, not something a caller
-        // remembers to do afterwards: an answer that landed without one is a
-        // run a person answered and nothing resumed.
         let (continuation, continued_counters) = if let Some(continues) =
             Continues::of(&resolved.status, &resolved.gate_type)
             && let Some(turn_id) = resolved.turn_id.clone()
@@ -177,21 +129,6 @@ impl Inbox {
         Ok(resolved)
     }
 
-    /// Lands the answer turn that resumes the run a gate kept waiting.
-    ///
-    /// The waiting row is NEVER reopened. This is a new turn carrying
-    /// `resumes_turn_id`, so the history keeps both the run that asked and
-    /// the run that followed from the answer — reopening the first would
-    /// erase the fact that a person was ever asked.
-    ///
-    /// Idempotent on the gate's ACTION: the turn is keyed by it, and
-    /// the row insert carries the `turn_id` conflict arm, so a
-    /// retried resolve continues the run exactly once.
-    ///
-    /// The row is announced on the fleet's tail as `turn_received` when it
-    /// lands here, and only here: the run verb announces the rows it
-    /// writes, and this one is already there when the runner pulls it, so a
-    /// watcher would otherwise never see the continued run open.
     async fn continue_from(
         &self,
         resolved: &Resolved,
@@ -206,17 +143,12 @@ impl Inbox {
             .turns
             .admit(afd_turns::IncomingTurn {
                 producer: ANSWER_PRODUCER,
-                // The gate's ACTION, which a retried resolve repeats: two
-                // people answering one gate, or one person's retry, continue
-                // the run exactly once.
                 key: afd_turns::Key::Repeated(resolved.action_id.as_str()),
                 fleet: &resolved.fleet_id,
                 workspace: &resolved.workspace_id,
                 actor: actor.as_str(),
                 event_type: af_wire::turn::TurnKind::Continuation,
                 request_json: &request_json,
-                // The run that waited answers where it would have: a thread
-                // that asked before the gate still gets the answer after it.
                 reply: afd_turns::Reply::Inherit { turn_id },
                 sender_id: None,
             })
@@ -225,18 +157,12 @@ impl Inbox {
         let (inserted, counters) = self
             .insert_continuation(resolved, &admitted.stored.id, &actor, turn_id, body)
             .await?;
-        // Once, on the write that landed the row: a retried resolve finds it
-        // already there and announces nothing, as the run verb does.
         if inserted {
             let frame = TailFrame::TurnReceived {
                 turn_id: Cow::Borrowed(admitted.stored.id.as_str()),
                 actor: Cow::Borrowed(&actor),
                 event_type: Cow::Borrowed(kind),
-                // The turn's own instant, which the ledger stamped and
-                // a thread page keys this event on.
                 created_at: admitted.stored.created_at,
-                // A continuation carries no typed words: a person's message
-                // is announced on its own turn.
                 message: None,
                 message_trimmed: false,
                 counters,
@@ -249,11 +175,6 @@ impl Inbox {
         Ok((Some(admitted.stored.id), counters))
     }
 
-    /// Inserts the continuation row the turn keyed, answering whether
-    /// THIS call landed it and, when it did, the fleet's counters after it.
-    ///
-    /// Counters are read after the row landed, on the same connection: the
-    /// trigger's write is visible there and no second acquire is paid.
     async fn insert_continuation(
         &self,
         resolved: &Resolved,
@@ -286,8 +207,6 @@ impl Inbox {
     }
 }
 
-/// What the continuation insert answers, by name: whether this call wrote
-/// the row.
 #[derive(Debug, sqlx::FromRow)]
 struct Landed {
     inserted: bool,

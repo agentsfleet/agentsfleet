@@ -1,4 +1,5 @@
-//! Native GitHub access shares the run's grants, binding and credential mint.
+//! Native GitHub access shares workspace installation authority, per-fleet
+//! restrictions, and run-mode credential minting.
 
 #[cfg(test)]
 mod double;
@@ -9,11 +10,14 @@ pub(in crate::durable_task) mod status;
 mod tree;
 mod types;
 
-use super::DurableTaskRun;
-use crate::{Result, run::RunService};
+use std::borrow::Cow;
+
 use af_core::clock;
 use af_wire::credentials::MintCredentialRequest;
-use std::borrow::Cow;
+use afd_api_wire::access::namespace;
+
+use super::DurableTaskRun;
+use crate::{Result, policy::access::is_restricted_on, run::RunService};
 
 pub(in crate::durable_task) use http::{Reader, Session};
 pub(in crate::durable_task) use preflight::LiveHead;
@@ -34,13 +38,7 @@ impl Github {
         scope: &super::DurableTaskScope,
         installation: u64,
     ) -> Result<()> {
-        if !crate::policy::approved::hold_approved_on(
-            connection,
-            &scope.fleet_id,
-            "github",
-            afd_api_wire::grant::grant_type::INTEGRATION,
-        )
-        .await?
+        if is_restricted_on(connection, &scope.fleet_id, namespace::VAULT, "github").await?
             || !crate::run::Runs::hold_install_on(
                 connection,
                 &scope.workspace_id,
@@ -52,6 +50,7 @@ impl Github {
         }
         Ok(())
     }
+
     /// Reuses the daemon's guarded client and current credential plane.
     #[must_use]
     pub const fn new(plane: RunService, client: reqwest::Client) -> Self {
@@ -59,7 +58,7 @@ impl Github {
     }
 
     pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<Session<'_>> {
-        self.session_with(run, None).await
+        self.session_with(run, false).await
     }
 
     /// A read session from a credential an earlier read kept.
@@ -67,43 +66,33 @@ impl Github {
         Session::resumed(&self.client, reader)
     }
 
-    pub(super) async fn read_session(
-        &self,
-        run: DurableTaskRun<'_>,
-        repository: &str,
-    ) -> Result<Session<'_>> {
-        self.session_with(run, Some(repository)).await
+    pub(super) async fn read_session(&self, run: DurableTaskRun<'_>) -> Result<Session<'_>> {
+        self.session_with(run, true).await
     }
 
-    /// Mints a read-only GitHub session for a `ready` task before run issuance.
+    /// Mints a read-only GitHub session for a `ready` or `waiting` task.
     pub(super) async fn read_session_for_scope(
         &self,
         scope: &super::DurableTaskScope,
-        approved: &crate::policy::approved::Approved,
-        repository: &str,
     ) -> Result<Session<'_>> {
         let credential = self
             .plane
-            .mint_durable_task_reader_for_scope(scope, approved, repository, clock::now())
+            .mint_durable_task_reader_for_scope(scope, clock::now())
             .await?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;
         Ok(Session::new(&self.client, credential, installation, true))
     }
 
-    async fn session_with(
-        &self,
-        run: DurableTaskRun<'_>,
-        repository: Option<&str>,
-    ) -> Result<Session<'_>> {
+    async fn session_with(&self, run: DurableTaskRun<'_>, read_only: bool) -> Result<Session<'_>> {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
             fencing_token: run.fencing_token,
             integration: Cow::Borrowed("github"),
             scope: None,
         };
-        let credential = if let Some(repository) = repository {
+        let credential = if read_only {
             self.plane
-                .mint_durable_task_reader(run.runner_id, &request, clock::now(), repository)
+                .mint_durable_task_reader(run.runner_id, &request, clock::now())
                 .await?
         } else {
             self.plane
@@ -121,7 +110,7 @@ impl Github {
             &self.client,
             credential,
             installation,
-            repository.is_some(),
+            read_only,
         ))
     }
 

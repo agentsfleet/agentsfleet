@@ -16,8 +16,9 @@ use af_core::id::Uuid7;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    DefaultSeed, FleetSeed, GrantSeed, ModelSeed, OwnedRows, RunnerPolicy, RunnerSeed, SEEDED_AT,
-    TenantSeed, TestDatabase, UserSeed, WalletSeed, WorkspaceSeed, mint_id,
+    AccessRestrictionSeed, DefaultSeed, FleetRepositorySeed, FleetSeed, ModelSeed, OwnedRows,
+    RunnerPolicy, RunnerSeed, SEEDED_AT, TenantSeed, TestDatabase, UserSeed, WalletSeed,
+    WorkspaceSeed, mint_id,
 };
 
 /// The balance the wallet case seeds.
@@ -182,12 +183,8 @@ async fn a_claimed_default_names_the_priced_row_and_both_are_removable() {
 /// The status the seeded fleet and runner both hold.
 const ACTIVE: &str = "active";
 
-/// The status a revoked grant holds.
-const REVOKED: &str = "revoked";
-
-/// The grant kind a seeded integration grant takes, as
-/// `afd_api_wire::grant::grant_type::INTEGRATION` spells it.
-const INTEGRATION: &str = "integration";
+/// The resource namespace for vault-backed apps and secrets.
+const VAULT: &str = "vault";
 
 /// Why the seeded runner may not take work, as the column holds it.
 const DEGRADED: &str = "seed fixture: cgroup controller missing";
@@ -199,8 +196,8 @@ const POLICY: RunnerPolicy<'static> = RunnerPolicy {
 };
 
 /// The optional builders a suite reaches for write the column each one names:
-/// a revoked grant carries its revocation, a degraded runner its reason, and a
-/// back-dated person the instant it was handed rather than the database's.
+/// a restriction records its actor and timestamp, a repository its base branch,
+/// a degraded runner its reason, and a back-dated person the instant handed to it.
 #[tokio::test]
 async fn the_optional_builders_write_the_column_they_name() {
     let scene = Scene::seed().await;
@@ -208,9 +205,10 @@ async fn the_optional_builders_write_the_column_they_name() {
     let mut owned = OwnedRows::new(&TestDatabase::shared());
     owned.record("DELETE FROM runner.runners WHERE id = $1", &runner);
     owned.record(
-        "DELETE FROM connector.integration_grants WHERE fleet_id = $1",
+        "DELETE FROM fleet.access_restrictions WHERE fleet_id = $1",
         &fleet,
     );
+    owned.record("DELETE FROM fleet.repositories WHERE fleet_id = $1", &fleet);
     owned.record("DELETE FROM identity.users WHERE id = $1", &user);
     owned.record("DELETE FROM fleet.fleets WHERE id = $1", &fleet);
     let mut connection = scene.database.acquire().await.expect("a connection");
@@ -218,11 +216,18 @@ async fn the_optional_builders_write_the_column_they_name() {
         .insert(&mut *connection)
         .await
         .expect("the fleet seed");
-    let grant = GrantSeed::new(&fleet, &scene.provider, INTEGRATION, REVOKED)
-        .revoked(SEEDED_AT)
+    let restriction = AccessRestrictionSeed::new(&fleet, VAULT, &scene.provider)
+        .actor("user_seed")
+        .at(SEEDED_AT)
         .insert(&mut *connection)
         .await
-        .expect("the grant seed");
+        .expect("the restriction seed");
+    let repo = FleetRepositorySeed::new(&fleet, "github", "agentsfleet/linkwarden")
+        .base_branch("main")
+        .at(SEEDED_AT)
+        .insert(&mut *connection)
+        .await
+        .expect("the repository seed");
     UserSeed::new(&user, &scene.tenant, user.as_str(), "seed@example.test")
         .at(SEEDED_AT)
         .insert(&mut *connection)
@@ -234,12 +239,18 @@ async fn the_optional_builders_write_the_column_they_name() {
         .await
         .expect("the runner seed");
 
-    let revoked: Option<jiff_sqlx::Timestamp> =
-        sqlx::query_scalar("SELECT revoked_at FROM connector.integration_grants WHERE id = $1")
-            .bind(&grant)
+    let (restricted_actor, restricted_at): (String, jiff_sqlx::Timestamp) =
+        sqlx::query_as("SELECT actor, created_at FROM fleet.access_restrictions WHERE id = $1")
+            .bind(&restriction)
             .fetch_one(&mut *connection)
             .await
-            .expect("the grant reads back");
+            .expect("the restriction reads back");
+    let base_branch: Option<String> =
+        sqlx::query_scalar("SELECT base_branch FROM fleet.repositories WHERE id = $1")
+            .bind(&repo)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the repository reads back");
     let joined: jiff_sqlx::Timestamp =
         sqlx::query_scalar("SELECT created_at FROM identity.users WHERE id = $1")
             .bind(&user)
@@ -254,7 +265,9 @@ async fn the_optional_builders_write_the_column_they_name() {
             .expect("the runner reads back");
     drop(connection);
 
-    assert_eq!(revoked.map(jiff_sqlx::Timestamp::to_jiff), Some(SEEDED_AT));
+    assert_eq!(restricted_actor, "user_seed");
+    assert_eq!(restricted_at.to_jiff(), SEEDED_AT);
+    assert_eq!(base_branch.as_deref(), Some("main"));
     assert_eq!(joined.to_jiff(), SEEDED_AT);
     assert_eq!(reason.as_deref(), Some(DEGRADED));
     owned.finish().await.expect("the seeded rows remove");

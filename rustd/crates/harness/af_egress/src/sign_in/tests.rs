@@ -107,10 +107,10 @@ fn a_run_holds_the_names_its_policy_signs_in_with() {
 
     assert!(lookup.holds("grafana"));
     assert!(lookup.holds("linear"));
-    assert!(!lookup.holds("GRAFANA"), "vault names are exact");
     assert!(
-        !lookup.holds("github"),
-        "scoped connectors still ask the daemon"
+        lookup.holds("github"),
+        "workspace-inherited connectors are held immediately"
     );
+    assert!(!lookup.holds("GRAFANA"), "vault names are exact");
     assert!(!lookup.holds("sentry"));
 }

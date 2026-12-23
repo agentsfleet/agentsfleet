@@ -78,12 +78,13 @@ pub struct SecretSummary<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     pub shape: Option<&'static str>,
-    /// Fleets in this workspace holding an approved grant for this secret.
-    /// Present only when the caller may read fleets; an empty list means no
-    /// fleet uses it.
+    /// Active fleets in this workspace that explicitly restricted this secret.
+    /// Present only when the caller may read fleets and the secret is inherited
+    /// by default (host-bound `custom_secret` or `connection`); an empty list
+    /// means every active fleet can use it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
-    pub available_to: Option<Vec<SecretFleet<'a>>>,
+    pub restricted_fleets: Option<Vec<SecretFleet<'a>>>,
 }
 
 /// One fleet a secret is available to.
@@ -145,7 +146,7 @@ mod tests {
                 base_url: None,
                 host: Some(Cow::Borrowed("api.stripe.com")),
                 shape: Some("token"),
-                available_to: None,
+                restricted_fleets: None,
             }],
         })
         .expect("the response serializes");
@@ -166,7 +167,7 @@ mod tests {
             base_url: Some(Cow::Borrowed("https://gw.example.com/v1")),
             host: None,
             shape: None,
-            available_to: None,
+            restricted_fleets: None,
         })
         .expect("the row serializes");
 
@@ -177,30 +178,30 @@ mod tests {
     }
 
     #[test]
-    fn available_to_is_absent_when_unserved_and_a_list_when_recorded() {
-        let row = |available_to| SecretSummary {
+    fn restricted_fleets_is_absent_when_unserved_and_a_list_when_recorded() {
+        let row = |restricted_fleets| SecretSummary {
             name: Cow::Borrowed("stripe"),
             created_at: jiff::Timestamp::constant(1, 0),
             kind: "custom_secret",
             provider: None,
             base_url: None,
-            host: None,
+            host: Some(Cow::Borrowed("api.stripe.com")),
             shape: Some("token"),
-            available_to,
+            restricted_fleets,
         };
         let none = serde_json::to_string(&row(Some(Vec::new()))).expect("the row serializes");
-        assert!(none.ends_with(r#""available_to":[]}"#), "{none}");
+        assert!(none.ends_with(r#""restricted_fleets":[]}"#), "{none}");
         let named = serde_json::to_string(&row(Some(vec![SecretFleet {
             id: Cow::Borrowed("01924f4e-0000-7000-8000-00000000c4a1"),
             name: Cow::Borrowed("Payment alerts"),
         }])))
         .expect("the row serializes");
         assert!(
-            named.ends_with(r#""available_to":[{"id":"01924f4e-0000-7000-8000-00000000c4a1","name":"Payment alerts"}]}"#),
+            named.ends_with(r#""restricted_fleets":[{"id":"01924f4e-0000-7000-8000-00000000c4a1","name":"Payment alerts"}]}"#),
             "{named}"
         );
         let unserved = serde_json::to_string(&row(None)).expect("the row serializes");
-        assert!(!unserved.contains("available_to"), "{unserved}");
+        assert!(!unserved.contains("restricted_fleets"), "{unserved}");
     }
 
     #[test]

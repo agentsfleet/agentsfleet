@@ -9,8 +9,7 @@
 use af_core::id::Uuid7;
 use std::time::Duration;
 
-use afd_api_wire::approval::GATE_TYPE_QUESTION;
-use afd_approval::KIND_INTEGRATION_GRANT;
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION};
 use afd_db::test_util::{SEEDED_TURN, TurnFacts, TurnSeed};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
@@ -61,7 +60,7 @@ impl Lane {
     /// in the past and the race tests need one that has not arrived.
     pub(crate) async fn seed_gate(&self, window: Window) -> Uuid7 {
         let action = mint();
-        self.seed_row(&action, window, NOW, KIND_INTEGRATION_GRANT)
+        self.seed_row(&action, window, NOW, GATE_TYPE_ACCESS_RESTORE)
             .await;
         action
     }
@@ -90,7 +89,7 @@ impl Lane {
     /// comparison and therefore needs several rows sharing one.
     pub(crate) async fn seed_gate_at(&self, created_at: Timestamp, window: Window) -> Uuid7 {
         let action = mint();
-        self.seed_row(&action, window, created_at, KIND_INTEGRATION_GRANT)
+        self.seed_row(&action, window, created_at, GATE_TYPE_ACCESS_RESTORE)
             .await;
         action
     }
@@ -214,11 +213,11 @@ impl Lane {
             "INSERT INTO fleet.approvals
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
                 approval_type, summary, evidence, impact, expires_at,
-                status, detail, connection_consent, created_at, updated_at, turn_id)
+                status, detail, created_at, updated_at, turn_id)
              VALUES ($1, $2, $3, $4, 'fixture', 'fixture',
-                     $5, 'use the workspace secret fixture', '{}'::jsonb, '',
+                     $5, 'restore access to the workspace secret fixture', '{}'::jsonb, '',
                      CASE WHEN $6 THEN now() - $7::interval ELSE now() + $7::interval END,
-                     $8, '', false, $9, $9, $10)",
+                     $8, '', $9, $9, $10)",
         )
         .bind(mint())
         .bind(&self.fleet)

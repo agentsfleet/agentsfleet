@@ -54,7 +54,7 @@ async fn with_responder(fixture: Fixture) -> (Fixture, axum::Router) {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;

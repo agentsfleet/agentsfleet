@@ -150,7 +150,7 @@ The `read < write < admin` ladder is stored as data. Holding a higher scope sati
 | `schedule:read` / `schedule:write` | view hosted schedules / create, update, delete, and explicitly sync hosted schedules |
 | `secret:read` / `secret:write` | list workspace secrets / store, rotate, delete them (+ tenant LLM provider config) |
 | `apikey:read` / `apikey:write` / `apikey:admin` | list tenant api-keys / create, and revoke (`PATCH /v1/api-keys/{id}`) / delete a revoked key (`DELETE /v1/api-keys/{id}`) |
-| `grant:read` / `grant:write` | list integration grants / revoke them |
+| `access:read` / `access:write` | list a fleet's effective workspace access and restrictions / restrict a resource on a fleet (`POST …/access-restrictions`); lifting a restriction via `DELETE …/access-restrictions/{id}` requires `approval:resolve` |
 | `connector:read` / `connector:write` | read connector status and the catalogue / start, complete, or disconnect a connector — gates the generic `{provider}` connector routes (every registry provider: Slack OAuth, GitHub App install, …); see §"OAuth connectors: a separate surface (M106, generalized by the M108 registry)" |
 | `model:read` / `model:admin` | read the priced model catalogue / create+update+delete catalogue rows |
 | `platform-key:read` / `platform-key:admin` | read the platform default key/model / set+delete it |
@@ -197,7 +197,7 @@ See §"CLI and API key credentials: resolved from Clerk" below for the resolver'
 
 | Constant | Scopes | Why it exists in code |
 |---|---|---|
-| `TENANT_OWNER_GRANT` | `fleet:admin`, `schedule:write`, `secret:write`, `apikey:admin`, `grant:write`, `connector:write`, `billing:read`, `workspace:admin`, `approval:resolve` | WRITTEN once into a new owner's `public_metadata.scopes` at signup, rendered space-delimited by `signup_owner_claim()` (`rustd/crates/daemon/afd_auth/src/scope.rs`). The writeback runs from the ingress plane's identity-events handler (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/identity_route.rs`), not the tenant one. A seed, not an authority: the provider owns the value from that instant, and an operator's edit wins permanently. No platform or cross-tenant scope, and no `runner:tenant`, so an account registers a runner only after a platform admin grants it that scope |
+| `TENANT_OWNER_GRANT` | `fleet:admin`, `schedule:write`, `secret:write`, `apikey:admin`, `access:write`, `connector:write`, `billing:read`, `workspace:admin`, `approval:resolve` | WRITTEN once into a new owner's `public_metadata.scopes` at signup, rendered space-delimited by `signup_owner_claim()` (`rustd/crates/daemon/afd_auth/src/scope.rs`). The writeback runs from the ingress plane's identity-events handler (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/identity_route.rs`), not the tenant one. A seed, not an authority: the provider owns the value from that instant, and an operator's edit wins permanently. No platform or cross-tenant scope, and no `runner:tenant`, so an account registers a runner only after a platform admin grants it that scope |
 | `RUNNER_SCOPES` | `runner:self` | DERIVED for every `agt_r` runner principal by `Principal::scopes` (`rustd/crates/daemon/afd_auth/src/principal.rs`), never stored on it — the one credential class with no identity at the provider to resolve against, because it names a machine, not a person |
 
 **Approving follows the person, not the credential class (M160_002 §6, Indy's call, Aug 13, 2026)**. An earlier revision authored a machine grant in code (the owner set minus `approval:resolve`). This kept a Fleet holding an `agt_t` key from approving the gate guarding its own next action.
@@ -212,7 +212,7 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 |---|---|
 | platform operator (almost no one) | `runner:register`, `runner:write`, `stream:read`, `model:admin`, `platform-key:admin`, `workspace:any` |
 | tenant that runs its own hosts (granted per account) | `runner:tenant` |
-| read-only collaborator | `fleet:read`, `schedule:read`, `grant:read`, `connector:read`, `billing:read`, `approval:read` |
+| read-only collaborator | `fleet:read`, `schedule:read`, `access:read`, `connector:read`, `billing:read`, `approval:read` |
 
 ### CLI and API key credentials: resolved from Clerk
 
@@ -1053,11 +1053,12 @@ There is no upload or import route.
 | Action | Required scope | Additional boundary |
 |---|---|---|
 | Create a fleet or send it a message | `fleet:write` | Current membership |
-| Approve or deny an access card | `approval:resolve` | Current membership; the workspace's connection approves a connected integration's card |
-| List or revoke a fleet's grants | `grant:read`, `grant:write` | Current membership |
+| Approve or deny an approval card, or lift an access restriction (`DELETE …/access-restrictions/{id}`) | `approval:resolve` | Current membership |
+| List or add a fleet's access restrictions | `access:read`, `access:write` | Current membership |
+| List, add, or remove a fleet's checkout repositories | `fleet:read`, `fleet:write` | Current membership |
 
 The route scopes live in `afd_http/src/route/{workspace,fleet}.rs`.
-A run's secret values resolve at run time inside `agentsfleetd` from the fleet's approved grants, and ride the runner run envelope described above.
+A run inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers minus any active rows in `fleet.access_restrictions`, and secret values ride the runner run envelope described above.
 Each static secret is sent only to its own `host` field, whichever fleet uses it.
 
 The fleet's model key rides each run, as before.
@@ -1461,29 +1462,27 @@ The GitHub private key signs outbound App identity, the webhook secret verifies 
 
 Datadog, Grafana and Fly are not connectors and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
 
-### Integration-grant gate on every mint (restores M102_001 Invariant 3)
+### Access-restriction gate on every mint
 
-A runner mint requires the requested credential in both its issued setup and the fleet's current setup.
-An added credential becomes available on a new assignment, and removing one withdraws the current run's mint authority.
+A runner mint requires the requested credential to be in the run's issued policy and **not** blocked by an active row in `fleet.access_restrictions` (`resource_namespace = 'vault'`).
+Adding a restriction withdraws mint authority on the fleet's next mint and next run; lifting a restriction restores inheritance on the next run.
 
 An unreadable setup or missing issued revision withholds the mint. [Scope lookup](../rustd/crates/daemon/afd_fleet/src/run/scope.rs)
 
 A committed cancellation marker prevents subsequent mint requests, including requests from a run whose deadline remains in the future.
 The vendor exchange retains its existing allowance for a request already in flight during cancellation. [Mint query](../rustd/crates/daemon/afd_fleet/src/run/sql/run/select_run_scope_for_mint.sql)
 
-A connected integration alone does not authorize a fleet to use it. Every `POST /v1/runners/me/credentials/mint` requires the run's **fleet** to hold an `approved` row in `connector.integration_grants` for the requested integration. The mint reads that row via the single enforcement module `rustd/crates/daemon/afd_gate/src/gate/grants.rs` **before** the vault handle is loaded.
+Every `POST /v1/runners/me/credentials/mint` checks `fleet.access_restrictions` **before** loading the vault handle. A restricted integration never touches handle bytes and answers 403 `UZ-ACCESS-001` with no token and no upstream call. The same restriction check runs at run-issue and outbound daemon replies.
 
-An ungranted request never touches handle bytes. The refusal is 403 `UZ-GRANT-001`, with no token and no upstream call. The same predicate gates run-issue.
+The classifier emits an `ExecutionPolicy.mintable` entry for every connected workspace integration not restricted on that fleet. A restricted connector credential is omitted from BOTH `mintable` and `secrets_map` (a static fallthrough would leak the raw handle to the child). GitHub mints at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
 
-The classifier emits an `ExecutionPolicy.mintable` entry only for approved integrations. An ungranted connector credential is omitted from BOTH `mintable` and `secrets_map` (a static fallthrough would leak the raw handle to the child). A grant revoked mid-run bites on the fleet's next mint.
+Restriction-read DB failures fail closed at mint (500, no token). They also refuse the run at issue (delivery stays leasable). The broker itself stays policy-free, because it mints and the boundary authorizes.
 
-Grant-read DB failures fail closed at mint (500, no token). They also refuse the run at issue (delivery stays leasable). The broker itself stays grant-free, because it mints and the boundary authorizes.
+Host-bound static secrets (custom secrets with a `host` field) are inherited workspace-wide unless listed in `fleet.access_restrictions` (`resource_namespace = 'vault'`).
 
-Static pasted secrets (no `integration` field) are not gated.
+**The handle is held to what the workspace connected (`rustd/crates/daemon/afd_fleet/src/run/mint/admission.rs`)**. A handle is bytes the workspace wrote, and the generic secrets route accepts any name and any body. So after the vault read and before the exchange, the mint checks two facts the workspace did not write.
 
-**The handle is held to what the workspace connected (`rustd/crates/daemon/afd_fleet/src/run/mint/claim.rs`)**. A handle is bytes the workspace wrote, and the generic secrets route accepts any name and any body. So after the vault read and before the exchange, the mint checks two facts the workspace did not write.
-
-First, an on-demand handle must sit under its own connector's name. The grant gate ran against the requested name, so a GitHub handle filed as `mything` would otherwise mint as an ungranted connector (`UZ-CRED-001`). Second, a GitHub handle's `installation_id` must have a `connector.installs` row for **this** workspace.
+First, an on-demand handle must sit under its own connector's name (`UZ-CRED-001`). Second, a GitHub handle's `installation_id` must have a `connector.installs` row for **this** workspace.
 
 An installation id is a short integer, not a secret. The platform App's key signs for every installation the App is on. The routing row is written only after the provider proves the connecting person's access.
 

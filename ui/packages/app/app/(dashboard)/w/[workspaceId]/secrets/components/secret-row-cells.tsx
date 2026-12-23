@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@agentsfleet/design-system";
 import { SecretValueMask } from "@/components/domain/shared/secrets/SecretValueMask";
 import type { Secret } from "@/lib/api/secrets";
-import { fleetAccessOf, SECRET_KIND } from "@/lib/api/secrets-types";
+import { restrictedFleetsOf, SECRET_KIND } from "@/lib/api/secrets-types";
 import { providerLabel } from "@/lib/api/model-library-types";
 
 type Props = {secret: Secret; pending: boolean; protectedFromDelete: boolean; onEdit: (name: string) => void; onDelete: (name: string) => void};
@@ -42,20 +42,20 @@ export function SecretHostCell({secret}: {secret: Secret}) {
 const ACCESS_UNAVAILABLE = "Access details unavailable";
 const VISIBLE_FLEETS = 2;
 
-/** Recorded fleet access: names for a few, a count beyond that, and an explicit unavailable state. */
+/** Recorded fleet access: all fleets unless explicit restrictions opt specific fleets out. */
 export function SecretAccessCell({secret}: {secret: Secret}) {
-  const fleets = fleetAccessOf(secret);
-  if (fleets === null) return <span className="text-text-dim">{ACCESS_UNAVAILABLE}</span>;
-  if (fleets.length === 0) return <span className="text-text-dim">No access approved</span>;
-  const more = fleets.length - VISIBLE_FLEETS;
-  return <span className="break-words">{fleets.slice(0, VISIBLE_FLEETS).map(fleet => fleet.name).join(", ")}{more > 0 ? ` +${more} more` : ""}</span>;
+  const restricted = restrictedFleetsOf(secret);
+  if (restricted === null) return <span className="text-text-dim">{ACCESS_UNAVAILABLE}</span>;
+  if (restricted.length === 0) return <span>All fleets</span>;
+  const more = restricted.length - VISIBLE_FLEETS;
+  return <span className="break-words text-text-dim">All except {restricted.slice(0, VISIBLE_FLEETS).map(fleet => fleet.name).join(", ")}{more > 0 ? ` +${more} more` : ""}</span>;
 }
 
 function accessSentence(secret: Secret): string {
-  const fleets = fleetAccessOf(secret);
-  if (fleets === null) return "Fleet access details are not available here.";
-  if (fleets.length === 0) return "No active fleet is approved to use it.";
-  return `Available to ${fleets.map(fleet => fleet.name).join(", ")}.`;
+  const restricted = restrictedFleetsOf(secret);
+  if (restricted === null) return "Fleet access details are not available here.";
+  if (restricted.length === 0) return "Available to all fleets in this workspace.";
+  return `Restricted on ${restricted.map(fleet => fleet.name).join(", ")}. Available to all other fleets.`;
 }
 
 export function SecretActions({secret, pending, protectedFromDelete, onEdit, onDelete}: Props) {

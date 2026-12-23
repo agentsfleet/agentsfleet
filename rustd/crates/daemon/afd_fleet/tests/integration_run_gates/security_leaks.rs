@@ -14,7 +14,8 @@ use std::borrow::Cow;
 use af_core::error_code;
 use af_wire::credentials::MintCredentialRequest;
 use af_wire::trigger_verb::{TriggerAddRequest, TriggerKind};
-use afd_db::test_util::{GrantSeed, mint_id};
+use afd_api_wire::access::namespace;
+use afd_db::test_util::{AccessRestrictionSeed, mint_id};
 use afd_fleet::run::write_fence::WriteFence;
 use afd_vault::Kind;
 use serde_json::{Value, json};
@@ -80,15 +81,14 @@ async fn seed_masking_fixtures(
     .execute(&mut *conn)
     .await
     .expect("seed hosted mcp server");
-    GrantSeed::new(
+    AccessRestrictionSeed::new(
         &scenario.live.ready.fleet,
+        namespace::VAULT,
         "deleted-legacy",
-        "secret",
-        "approved",
     )
     .insert(&mut *conn)
     .await
-    .expect("stale grant");
+    .expect("stale restriction");
     fixtures
         .store_secret_kind(
             ws,
@@ -220,7 +220,7 @@ async fn integration_mint_refuses_non_connection_rows_under_integration_names() 
         assert!(
             matches!(
                 err.code(),
-                error_code::CRED_INTEGRATION_NOT_CONNECTED | error_code::GRANT_NOT_FOUND
+                error_code::CRED_INTEGRATION_NOT_CONNECTED | error_code::ACCESS_RESTRICTED
             ),
             "unexpected code for `{integration}`: {}",
             err.code()

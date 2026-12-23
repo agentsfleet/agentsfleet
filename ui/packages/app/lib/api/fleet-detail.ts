@@ -5,8 +5,14 @@ import { ScheduleSchema } from "./schedule-types";
 
 /** A fleet's network: new fleets start public. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
-/** `afd_api_wire::grant::status`: a deny is stored as revoked. */
-export const GRANT_STATUS = {pending: "pending", approved: "approved", revoked: "revoked"} as const;
+/** `afd_api_wire::access::namespace`: vault shares apps and secrets; MCP servers use `mcp`. */
+export const ACCESS_NAMESPACE = {vault: "vault", mcp: "mcp"} as const;
+/** `afd_api_wire::access::resource_type`: workspace resource categories. */
+export const ACCESS_RESOURCE_TYPE = {app: "app", secret: "secret", mcp: "mcp"} as const;
+/** `afd_api_wire::access::status`: effective per-fleet state for a workspace resource. */
+export const ACCESS_STATUS = {allowed: "allowed", restricted: "restricted"} as const;
+/** `afd_api_wire::access::provider`: supported Git checkout providers. */
+export const REPOSITORY_PROVIDER = {github: "github", gitlab: "gitlab"} as const;
 export const TRIGGER_KIND = {webhook: "webhook", appEvent: "app_event", mention: "mention"} as const;
 
 const DecimalSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
@@ -20,13 +26,33 @@ export const TriggerSchema = z.object({
   events: z.array(z.string()).nullish(), repositories: z.array(z.string()).nullish(),
   channel: z.string().nullish(), url: z.url().nullish(), created_at: Instant,
 });
-/** One credential a person approved, or was asked for (`GET F/integration-grants`). */
-export const GrantSchema = z.object({
-  id: z.uuidv7(), kind: z.string().optional(), name: z.string().min(1), status: z.string(),
-  scope: z.unknown().optional(), requested_scope: z.unknown().optional(), approved_at: Instant.nullish(),
+/** One workspace resource as `GET F/access` projects it for a fleet. */
+export const AccessEntrySchema = z.object({
+  restriction_id: z.uuidv7().nullable(),
+  namespace: z.string().min(1),
+  resource_type: z.string().min(1),
+  name: z.string().min(1),
+  label: z.string().min(1),
+  host: z.string().nullable(),
+  status: z.enum([ACCESS_STATUS.allowed, ACCESS_STATUS.restricted]),
+  pending_gate_id: z.uuidv7().nullable(),
+  restricted_at: Instant.nullable(),
 });
-/** The GitHub scope a grant carries: which repositories, and how far. */
-const GithubScopeSchema = z.object({repositories: z.array(z.string().min(1)).min(1), access: z.enum(["read", "write"])});
+/** One active per-fleet access restriction (`fleet.access_restrictions`). */
+export const AccessRestrictionSchema = z.object({
+  id: z.uuidv7(),
+  namespace: z.string().min(1),
+  name: z.string().min(1),
+  created_at: Instant,
+});
+/** One checkout repository configured on a fleet (`GET F/repositories`). */
+export const FleetRepositorySchema = z.object({
+  id: z.uuidv7(),
+  provider: z.string().min(1),
+  repository: z.string().min(1),
+  base_branch: z.string().nullable(),
+  created_at: Instant,
+});
 
 export const FleetSummarySchema = z.object({
   id: z.string(), name: z.string(), status: z.string(),
@@ -39,7 +65,10 @@ export const FleetListSchema = z.object({
 export const FleetDetailSchema = z.object({
   id: z.uuidv7(), name: z.string(), status: z.string(), etag: z.string(),
   model_ref: z.string().min(1), http_egress: z.enum([HTTP_EGRESS.restricted, HTTP_EGRESS.public]), package_domains: z.boolean(),
-  schedules: z.array(ScheduleSchema), triggers: z.array(TriggerSchema), grants: z.array(GrantSchema),
+  schedules: z.array(ScheduleSchema),
+  triggers: z.array(TriggerSchema),
+  access_restrictions: z.array(AccessRestrictionSchema),
+  repositories: z.array(FleetRepositorySchema),
   memory_access: z.object({read: z.boolean(), publish: z.boolean()}),
   created_at: Instant, updated_at: Instant,
   events_processed: DecimalSchema, budget_used_nanos: nanosSchema,
@@ -49,16 +78,7 @@ export const FleetDetailSchema = z.object({
 export type NativeFleetSummary = z.infer<typeof FleetSummarySchema>;
 export type NativeFleetDetail = z.infer<typeof FleetDetailSchema>;
 export type FleetTrigger = z.infer<typeof TriggerSchema>;
-export type FleetGrant = z.infer<typeof GrantSchema>;
+export type FleetAccessEntry = z.infer<typeof AccessEntrySchema>;
+export type FleetAccessRestriction = z.infer<typeof AccessRestrictionSchema>;
+export type FleetRepository = z.infer<typeof FleetRepositorySchema>;
 export type HttpEgress = NativeFleetDetail["http_egress"];
-export type GithubScope = z.infer<typeof GithubScopeSchema>;
-
-/** A GitHub scope, or null when the value names no repositories or reach. */
-export function githubScope(value: unknown): GithubScope | null {
-  const parsed = GithubScopeSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-export function githubGrantScope(grant: FleetGrant): GithubScope | null {
-  return (grant.kind === "integration" || grant.kind === undefined) ? githubScope(grant.scope) : null;
-}

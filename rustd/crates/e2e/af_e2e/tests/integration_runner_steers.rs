@@ -225,13 +225,6 @@ async fn fleet_steer_body_reaches_the_target_turn() {
 async fn fleet_steer_masks_secret_values() {
     let mut supervisor = Supervisor::new();
     let crew = Crew::boot(&mut supervisor).await;
-    crate::e2e_seed::approve_secret(
-        &crew.run().booted,
-        &crew.run().fleet,
-        "grafana",
-        af_core::clock::now(),
-    )
-    .await;
     let secret = json!({"host": "grafana.example.test", "token": TOKEN}).to_string();
     seal(
         &crew.run().booted,

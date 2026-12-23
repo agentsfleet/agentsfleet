@@ -14,8 +14,8 @@ use afd_db::test_util::{PlatformDefault, TurnFacts, TurnSeed, mint_id};
 use afd_fleet::run::RunService;
 use jiff::Timestamp;
 
+use super::bind_probe;
 use super::seed::seed_provider_resolution;
-use super::{bind, read_bound};
 use crate::report_seed::{DEEP_POOL, SLICE, SLICE_MS};
 use crate::seed::{ACTOR, seeded_parts};
 use crate::support::Fixtures;
@@ -63,7 +63,7 @@ impl Chat {
     pub(super) async fn open() -> Self {
         let fixtures = Fixtures::create().await;
         let (fleet, workspace, tenant, [runner, spare]) = seeded_parts::<2>(&fixtures).await;
-        bind(&fixtures, &fleet, read_bound()).await;
+        bind_probe(&fixtures, &fleet).await;
         fixtures.seed_wallet(&tenant, DEEP_POOL).await;
         let default = seed_provider_resolution(&fixtures, &fleet).await;
         Self {

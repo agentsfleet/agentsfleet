@@ -115,8 +115,13 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
             Some(get(handler::turn::detail::<D>).patch(handler::turn::stop::fleet::<D>))
         }
         FleetRoute::Item => Some(get(handler::turn::tool_call::read::<D>)),
-        FleetRoute::Grants => Some(get(handler::grant::list::<D>)),
-        FleetRoute::Grant => Some(delete(handler::grant::revoke::<D>)),
+        FleetRoute::Access => Some(get(handler::access::list::<D>)),
+        FleetRoute::AccessRestrictions => Some(post(handler::access::create_restriction::<D>)),
+        FleetRoute::AccessRestriction => Some(delete(handler::access::restore_restriction::<D>)),
+        FleetRoute::Repositories => {
+            Some(get(handler::repository::list::<D>).post(handler::repository::add::<D>))
+        }
+        FleetRoute::Repository => Some(delete(handler::repository::remove::<D>)),
         FleetRoute::Triggers => Some(get(fleet::native::triggers::list::<D>)),
         FleetRoute::Trigger => Some(delete(fleet::native::triggers::remove::<D>)),
         FleetRoute::Memories => Some(get(fleet::memory::list::<D>)),

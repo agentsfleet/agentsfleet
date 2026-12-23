@@ -17,7 +17,7 @@ import { NEW_FLEET, newFleetTurn } from "./new-fleet-data";
 const LIVE = `/live/v1/workspaces/${WORKSPACE}`;
 const FLEET_LIST = `${LIVE}/fleets`;
 // `GET F/<list>`: the lists beside a fleet's chat. Empty unless a scenario names rows.
-const FLEET_CHILD = new RegExp(`^${LIVE}/fleets/([^/]+)/(schedules|triggers|integration-grants|memories|messages|turns/stream)$`);
+const FLEET_CHILD = new RegExp(`^${LIVE}/fleets/([^/]+)/(schedules|triggers|access|repositories|memories|messages|turns/stream)$`);
 const HEARTBEAT = 'event: heartbeat\ndata: {"kind":"heartbeat"}\n\n';
 
 type CreatedFleet = Awaited<ReturnType<typeof readSend>> & {name: string};

@@ -10,7 +10,7 @@ use af_core::error_code::{Coded, Logged};
 use af_core::id::Uuid7;
 use afr_engine::Sandbox;
 use afr_guest_client::Unavailable;
-use afr_tools::sandbox::{CREDENTIAL_GITHUB, Checkout, checkouts};
+use afr_tools::sandbox::{CREDENTIAL_GITHUB, Checkout, checkout, checkouts, uses_sandbox};
 use tokio_util::sync::CancellationToken;
 
 use super::Run;
@@ -59,13 +59,25 @@ impl Run<'_> {
                     head,
                     ..
                 } => {
-                    wanted.retain(|checkout| checkout.repository.eq_ignore_ascii_case(repository));
-                    let [checkout] = wanted.as_mut_slice() else {
+                    wanted.retain(|entry| entry.repository.eq_ignore_ascii_case(repository));
+                    if let [entry] = wanted.as_mut_slice() {
+                        entry.base = Some(branch.as_str());
+                    } else if uses_sandbox(&self.payload.policy)
+                        && self
+                            .payload
+                            .policy
+                            .mintable
+                            .iter()
+                            .any(|entry| entry.integration == CREDENTIAL_GITHUB)
+                    {
+                        let parsed = checkout(repository, Some(branch.as_str()))
+                            .map_err(|refusal| Box::new(self.unready(&refusal)))?;
+                        wanted = vec![parsed];
+                    } else {
                         return Err(Box::new(self.unready(&error::config(
                             "native task repository is outside checkout policy",
                         ))));
-                    };
-                    checkout.base = Some(branch.as_str());
+                    }
                     expected_head = Some(head.as_str());
                 }
             }

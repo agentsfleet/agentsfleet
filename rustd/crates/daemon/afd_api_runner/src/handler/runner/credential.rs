@@ -13,11 +13,11 @@
 //!
 //! # What this layer does not decide
 //!
-//! Any of it. The grant gate, the write gate, the exchange and the mapping from
-//! an outcome to a registry code all live in `afd_fleet`, where they can be
-//! proven without an HTTP server. This function supplies the identity, reads a
-//! body, and renders what comes back — which is the same division every verb on
-//! this plane keeps.
+//! Any of it. The restriction check, the run-mode narrowing, the exchange and
+//! the mapping from an outcome to a registry code all live in `afd_fleet`, where
+//! they can be proven without an HTTP server. This function supplies the identity,
+//! reads a body, and renders what comes back — which is the same division every
+//! verb on this plane keeps.
 
 use std::sync::Arc;
 

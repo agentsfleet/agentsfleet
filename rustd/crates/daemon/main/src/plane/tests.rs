@@ -166,7 +166,11 @@ async fn production_plane_maps_every_activity_and_admin_service_to_its_owned_sto
         IngressPlane::approvals(&plane),
         &plane.activity.approvals
     ));
-    assert!(same(TenantPlane::grants(&plane), &plane.activity.grants));
+    assert!(same(TenantPlane::access(&plane), &plane.activity.access));
+    assert!(same(
+        TenantPlane::repositories(&plane),
+        &plane.activity.repositories
+    ));
     assert!(same(TenantPlane::events(&plane), &plane.activity.events));
     assert!(same(RunnerPlane::events(&plane), &plane.activity.events));
     assert!(same(TenantPlane::live(&plane), &plane.live));

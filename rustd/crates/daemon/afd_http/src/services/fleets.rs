@@ -91,11 +91,11 @@ pub trait WorkspaceFleets: Send + Sync + std::fmt::Debug + 'static {
         fleets: &[String],
     ) -> impl Future<Output = FleetResult<BTreeMap<String, FleetCounters>>> + Send;
 
-    /// Which runnable fleets may read each of the workspace's secrets.
+    /// Which runnable fleets explicitly restricted each workspace vault secret or app.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
-    fn secret_access(
+    fn secret_restrictions(
         &self,
         workspace: &Uuid7,
     ) -> impl Future<Output = FleetResult<SecretAccess>> + Send;
@@ -143,10 +143,10 @@ impl WorkspaceFleets for afd_fleet_lifecycle::Fleets {
         Self::counters(self, workspace, fleets)
     }
 
-    fn secret_access(
+    fn secret_restrictions(
         &self,
         workspace: &Uuid7,
     ) -> impl Future<Output = FleetResult<SecretAccess>> + Send {
-        Self::secret_access(self, workspace)
+        Self::secret_restrictions(self, workspace)
     }
 }

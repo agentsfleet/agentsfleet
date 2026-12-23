@@ -5,12 +5,12 @@
 //! which provider it bills against. This module is where a fleet's row and the
 //! grants a person approved for it become that policy.
 //!
-//! [`approved`] reads the grants; [`catalog`] and [`context`] are the parts
-//! that have nothing to do with datastores — the tool list and the per-run
-//! context budget — so they live apart and are proven as pure functions over
-//! values a caller read somewhere else.
+//! [`access`] reads per-fleet restrictions and configured checkout repositories;
+//! [`catalog`] and [`context`] are the parts that have nothing to do with
+//! datastores — the tool list and the per-run context budget — so they live
+//! apart and are proven as pure functions over values a caller read somewhere else.
 
-pub mod approved;
+pub mod access;
 pub mod build;
 pub mod catalog;
 pub mod context;

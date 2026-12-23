@@ -43,12 +43,6 @@ pub trait CommentProtocol: Send + Sync + Clone + std::fmt::Debug + 'static {
     /// Whether a deserialized destination holds valid non-empty coordinates.
     fn validate_destination(dest: &Self::Destination) -> bool;
 
-    /// Optional provider scope passed to [`TokenSource::resolve`] (e.g. GitHub repo).
-    #[must_use]
-    fn token_scope(_dest: &Self::Destination) -> Option<&str> {
-        None
-    }
-
     /// Builds the HTTP request that fetches page `offset` (0-based) of thread
     /// comments for retry deduplication.
     ///
@@ -134,15 +128,11 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         Ok(dest)
     }
 
-    async fn resolve_auth(
-        &self,
-        job: &Outgoing,
-        dest: &P::Destination,
-    ) -> Result<OutboundAuth, Verdict> {
+    async fn resolve_auth(&self, job: &Outgoing) -> Result<OutboundAuth, Verdict> {
         let provider = P::PROVIDER.id();
         match self
             .tokens
-            .resolve(&job.workspace_id, P::PROVIDER, P::token_scope(dest))
+            .resolve(&job.workspace_id, Some(&job.fleet_id), P::PROVIDER)
             .await
         {
             TokenLookup::Ready(auth) => Ok(auth),
@@ -232,7 +222,7 @@ impl<P: CommentProtocol, T: TokenSource> Deliver for CommentPoster<P, T> {
             Ok(dest) => dest,
             Err(verdict) => return verdict,
         };
-        let auth = match self.resolve_auth(job, &dest).await {
+        let auth = match self.resolve_auth(job).await {
             Ok(auth) => auth,
             Err(verdict) => return verdict,
         };
@@ -244,7 +234,7 @@ impl<P: CommentProtocol, T: TokenSource> Deliver for CommentPoster<P, T> {
             Ok(dest) => dest,
             Err(verdict) => return verdict,
         };
-        let auth = match self.resolve_auth(job, &dest).await {
+        let auth = match self.resolve_auth(job).await {
             Ok(auth) => auth,
             Err(verdict) => return verdict,
         };

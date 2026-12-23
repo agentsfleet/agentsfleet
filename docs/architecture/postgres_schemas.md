@@ -106,8 +106,8 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ```
  identity.workspaces ◀── fleets
- fleet.fleets ◀── triggers, schedules, uploads, activity_counters (1:1), loops.threads,
-                  approvals ──▶ connector.integration_grants,
+ fleet.fleets ◀── triggers, schedules, uploads, access_restrictions, repositories,
+                  approvals, activity_counters (1:1), loops.threads,
                   tasks (1:1 with loops.threads via fk_tasks_thread) ◀── task_items, task_inputs, task_commits
 ```
 
@@ -117,7 +117,9 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `schedule` |
 | `uploads` | Uploaded conversation files pointing to `[checkpoint.storage]` objects | Composite `(fleet_id, workspace_id)` foreign key (`ON DELETE CASCADE`); delete trigger queues `runner.checkpoint_purges` |
-| `approvals` | A card waiting for a person (`approval_type`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
+| `access_restrictions` | Optional per-fleet opt-out from a workspace app, host-bound secret (`vault`), or MCP server (`mcp`) | Insert-and-delete only (`refuse-update` trigger); `UNIQUE (fleet_id, resource_namespace, resource_name)` |
+| `repositories` | Optional provider-agnostic checkout repositories attached to a fleet (`github`, `gitlab`) | Plain config (no permissions or cards); `UNIQUE (fleet_id, provider, lower(repository))` |
+| `approvals` | A card waiting for a person (`question` or `access_restore`, with `resource_namespace`/`resource_name` and `resolution` JSONB) | Append-only once resolved; partial unique index on open `(fleet_id, resource_namespace, resource_name)`; no `DELETE` grant |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `loops.active_turns` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
 | `tasks` | One durable objective, its limits, lifecycle, `reply` JSONB and `wait_state` JSONB | Attached 1:1 to a `loops.threads` row (`id = thread_id`, `fk_tasks_thread`, `thread_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |
@@ -180,7 +182,6 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | `installs` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a workspace, plus public display and routing `metadata` JSONB; credentials stay in the vault |
 | `person_links` | An OAuth-proved Slack person bound to a workspace member; cascades with the install |
 | `channels` | The Slack channel that owns a fleet's notices |
-| `integration_grants` | A fleet's request for one secret or integration and a person's answer; `UNIQUE (fleet_id, service)` |
 | `oauth_nonces` | A connect's single-use 256-bit state nonce, stored as a SHA-256 digest; spent by `DELETE … RETURNING` |
 | `mcp_servers` | Workspace Model Context Protocol (MCP) server definitions with `probe_status` JSONB |
 

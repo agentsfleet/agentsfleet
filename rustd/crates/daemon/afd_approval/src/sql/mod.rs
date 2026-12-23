@@ -1,5 +1,6 @@
 //! Every statement the gate half of this crate runs, and nothing else; the
-//! grant half's statements live in [`super::grant_sql`].
+//! access-restriction and repository statements live in
+//! [`super::restriction_sql`] and [`super::repository_sql`].
 //!
 //! A gate is PENDING while `resolved_at` is NULL — the schema's one marker
 //! (`afd_db/schema/20261108122600_fleet_approvals.sql`). Every statement that answers a
@@ -80,7 +81,8 @@ pub(crate) const SELECT_GATE_PAGE: &str = include_str!("select_gate_page.sql");
 /// unanswered gate past its deadline reads as.
 pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql");
 
-/// Resolves one gate, and any integration grant the decision implies.
+/// Resolves one gate, and lifts any access restriction an approved
+/// `access_restore` decision implies.
 ///
 /// Two things about it are load-bearing:
 ///
@@ -94,17 +96,16 @@ pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql")
 /// which is how the caller tells "I decided this" from "somebody already had".
 /// A read-then-write would let both believe they won.
 ///
-/// The `granted` arm is why the resolve is one statement rather than two: an
-/// integration gate that is approved must leave the grant approved in the SAME
-/// transaction, or a crash between them would leave a gate saying yes over a
-/// grant that never heard.
+/// The `lifted` arm is why the resolve is one statement rather than two: an
+/// `access_restore` card that is approved must delete the matching
+/// `fleet.access_restrictions` row in the SAME transaction, or a crash between
+/// them would leave a gate saying yes over a restriction that never cleared.
 ///
-/// The arm trusts `gate_type` and `evidence` because only daemon code writes
-/// them: [`super::grant_sql::REQUEST_GRANT`] is the one writer of the grant
-/// kind, and a run's question binds the fixed question type and no evidence.
-/// No fleet authors a card's type, so a card's turn is free to name
-/// the waiting run its answer resumes. Approve moves the asked scope into
-/// force; Deny revokes the grant, a wider ask included.
+/// The arm trusts `approval_type`, `resource_namespace`, and `resource_name`
+/// because only daemon code writes them:
+/// [`super::restriction_sql::REQUEST_RESTORE`] is the one writer of
+/// `access_restore`, and a run's question binds `question` with NULL resource
+/// columns. Deny leaves the restriction in place.
 ///
 /// The trailing count is how many of the fleet's gates still wait once this
 /// action is answered, read in the same statement so the frame announcing the
@@ -116,9 +117,8 @@ pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql")
 /// what makes the count the state after the answer.
 ///
 /// `$1` status, `$2` detail, `$3` resolver, `$4` action, `$5` fleet filter
-/// (empty disables), `$6` approved status, `$7` grant approved, `$8` grant
-/// revoked, `$9` grant gate type, `$10` the archived fleet status, `$11` the host grant kind. It answers
-/// the gate's type beside its attribution, which decides what continues.
+/// (empty disables), `$6` approved status, `$7` access-restore gate type,
+/// `$8` archived fleet status.
 pub(crate) const RESOLVE_GATE: &str = include_str!("resolve_gate.sql");
 
 /// The gate an action already holds, newest first.

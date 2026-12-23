@@ -184,6 +184,19 @@ impl RunService {
         request: &NotifyRequest<'_>,
     ) -> Result<NotifyDelivered> {
         let run_id = standing.run_id.as_str();
+        {
+            let mut connection = self.runs.pool().acquire().await?;
+            let restricted = crate::policy::access::is_restricted_on(
+                &mut connection,
+                &standing.fleet_id,
+                afd_api_wire::access::namespace::VAULT,
+                Provider::Pushover.grant_key(),
+            )
+            .await?;
+            if restricted {
+                return Err(crate::error::access_restricted());
+            }
+        }
         let Some(app_token) = self.pushover_app_token().await? else {
             log_refused(
                 run_id,

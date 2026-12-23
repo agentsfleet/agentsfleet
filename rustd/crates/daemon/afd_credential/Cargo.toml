@@ -41,8 +41,6 @@ af_secrets.workspace = true
 afd_vault.workspace = true
 # The Postgres pool every statement here runs on.
 afd_db.workspace = true
-# The GitHub scope a grant records and the token mint narrows to.
-af_fleet_runtime.workspace = true
 # Reuse the ingress parser for raw Svix signing secrets during inspection.
 af_webhook.workspace = true
 # The minted-credential shape the runner is answered with.
@@ -78,7 +76,6 @@ url.workspace = true
 test-util = [
     "af_core/test-util",
     "afd_db/test-util",
-    "af_fleet_runtime/test-util",
 ]
 
 [dev-dependencies]
@@ -87,9 +84,6 @@ test-util = [
 af_core = { workspace = true, features = ["test-util"] }
 # The unreachable pool a platform row fails to open against.
 afd_db = { workspace = true, features = ["test-util"] }
-# `RepositoryBinding::from_parts`, so the GitHub mint's cases build a binding
-# without a stored config document to parse.
-af_fleet_runtime = { workspace = true, features = ["test-util"] }
 # A loopback GitHub for the mint's two calls, so the token request's body is
 # read by a real HTTP server rather than searched for in socket bytes.
 axum.workspace = true

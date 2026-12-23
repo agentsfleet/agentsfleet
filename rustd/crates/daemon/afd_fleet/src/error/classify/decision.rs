@@ -65,7 +65,7 @@ impl Error {
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
             | ErrorKind::Notify { .. }
-            | ErrorKind::GrantRequired
+            | ErrorKind::AccessRestricted
             | ErrorKind::Memory { .. } => None,
         }
     }

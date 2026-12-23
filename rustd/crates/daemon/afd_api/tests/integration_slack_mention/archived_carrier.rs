@@ -20,7 +20,7 @@ async fn an_archived_fleets_notice_is_carried_by_an_active_one() {
         .await;
     let active = fixture
         .fleet(
-            &document("responder", CHANNEL, Some("write")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -50,11 +50,11 @@ async fn an_unaddressed_notice_never_binds_an_archived_fleet() {
     fixture
         .fleet(&owner_document(), FleetStatus::Archived.as_str())
         .await;
-    let addressed_only = fixture
-        .fleet(
-            &document("repairer", CHANNEL, Some("write")),
-            FleetStatus::Active.as_str(),
-        )
+    let first_active = fixture
+        .fleet(&document("repairer", CHANNEL), FleetStatus::Active.as_str())
+        .await;
+    fixture
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let body = mention(
         &fixture.team,
@@ -67,9 +67,9 @@ async fn an_unaddressed_notice_never_binds_an_archived_fleet() {
         StatusCode::OK
     );
     let notices = owed(&fixture).await;
-    assert_eq!(notices.len(), 1, "the address-it notice is owed");
+    assert_eq!(notices.len(), 1, "the ambiguity notice is owed");
     assert_eq!(notices[0].owner, "repairer");
-    assert_eq!(bound(&fixture).await.0, addressed_only);
+    assert_eq!(bound(&fixture).await.0, first_active);
     fixture.cleanup().await;
 }
 

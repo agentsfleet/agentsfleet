@@ -19,7 +19,6 @@ use afd_fleet::durable_task::{
     DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _,
     HEAD_REFRESH_MAX_RETRIES, HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
 };
-use afd_fleet::policy::approved::Approved;
 use afd_fleet::test_util::github::Server;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::json;
@@ -252,15 +251,9 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
     })])
     .await;
     let tasks = github_authority::tasks(&fixture, &server).await;
-    let approved = {
-        let mut conn = db.acquire().await.expect("conn");
-        Approved::read_on(&mut conn, &case.scope.fleet_id)
-            .await
-            .expect("approved grants")
-    };
     assert_eq!(
         tasks
-            .refresh_head(case.scope.clone(), pr_task_id.clone(), &approved)
+            .refresh_head(case.scope.clone(), pr_task_id.clone())
             .await
             .expect("refresh head call"),
         HeadRefresh::Unavailable

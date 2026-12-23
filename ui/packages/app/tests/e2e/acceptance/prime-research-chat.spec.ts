@@ -202,7 +202,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     const allowAll = page.getByRole("switch", {name: "Allow all public internet access"});
     if (!(await allowAll.isChecked())) await allowAll.click();
     await expect(allowAll).toBeChecked({timeout: RENDER_TIMEOUT_MS});
-    const question = `${entry(fixture, fixture.follow_ups, 1, "research question")} Search for "iana.org/help/example-domains RFC 2606 example domains", call web_search once, then call web_fetch once on the exact first URL returned by web_search, and answer from that page alone without fetching another URL.`;
+    const question = `${entry(fixture, fixture.follow_ups, 1, "research question")} Search for IANA example domains RFC 2606, call web_search once, then call web_fetch once on the exact first URL returned by web_search, and answer from that page alone without fetching another URL.`;
     const turn = await say(page, workspaceId, named.id, question);
     assertPassed(classifyTerminalTurn(turn));
     const web = (turn.tool_calls?.calls ?? []).filter((call) => call.name === "web_search" || call.name === "web_fetch");

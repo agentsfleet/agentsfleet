@@ -110,6 +110,56 @@ impl RepositoryBinding {
         &self.bases
     }
 
+    /// Builds a checkout binding from configured `(repository, base_branch)` rows
+    /// and a run-mode `Access` level. Returns `None` when `entries` is empty.
+    #[must_use]
+    pub fn from_configured(
+        entries: impl IntoIterator<Item = (String, Option<String>)>,
+        access: Access,
+    ) -> Option<Self> {
+        let mut repositories: Vec<Box<str>> = Vec::new();
+        let mut bases: BTreeMap<Box<str>, Box<str>> = BTreeMap::new();
+        for (repository, base_branch) in entries {
+            let trimmed = repository.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(existing) = repositories
+                .iter()
+                .find(|held| held.eq_ignore_ascii_case(trimmed))
+                .cloned()
+            {
+                if access == Access::Write
+                    && let Some(branch) = base_branch
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|b| !b.is_empty())
+                {
+                    bases.insert(existing, Box::from(branch));
+                }
+                continue;
+            }
+            let key: Box<str> = Box::from(trimmed);
+            if access == Access::Write
+                && let Some(branch) = base_branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|b| !b.is_empty())
+            {
+                bases.insert(key.clone(), Box::from(branch));
+            }
+            repositories.push(key);
+        }
+        if repositories.is_empty() {
+            return None;
+        }
+        Some(Self {
+            repositories: repositories.into_boxed_slice(),
+            access,
+            bases,
+        })
+    }
+
     /// Builds a binding directly from its parts.
     ///
     /// Behind `test-util` (`M-TEST-UTIL`): the production door is

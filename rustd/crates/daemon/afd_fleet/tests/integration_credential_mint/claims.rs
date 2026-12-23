@@ -92,11 +92,10 @@ async fn seed_install(fixtures: &Fixtures, workspace: &Uuid7, installation: &str
     .expect("the routing row must insert");
 }
 
-/// A fleet approved for `name`, whose workspace holds `handle` under it.
+/// A fleet whose workspace holds `handle` under `name` (inherited by default).
 async fn granted_with(fixtures: &Fixtures, name: &str, handle: &str) -> Bound {
     let owner = bound(fixtures).await;
     seed_handle(fixtures, &owner.workspace, name, handle).await;
-    seed_grant(fixtures, &owner.fleet, name, STATUS_APPROVED).await;
     owner
 }
 

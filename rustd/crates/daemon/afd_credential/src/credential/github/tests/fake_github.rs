@@ -1,18 +1,11 @@
-//! A loopback GitHub, answering the installation read and the token request
-//! each from a script.
-//!
-//! On axum rather than a raw socket, so each call is routed by a real HTTP
-//! server — a request to any other path is a 404 and fails the case — and the
-//! token request's body is recorded as parsed JSON. Shared by [`super::transport`]
-//! and [`super::signed`], which drive it unsigned and signed.
+//! A loopback GitHub answering the installation read and token request.
 #![expect(
     clippy::expect_used,
-    reason = "the loopback server and client are transport fixture preconditions"
+    reason = "loopback server and client are transport fixture preconditions"
 )]
 
 use std::sync::{Arc, Mutex};
 
-use af_fleet_runtime::config::RepositoryBinding;
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,39 +17,31 @@ use tokio::task::JoinHandle;
 use url::Url;
 use zeroize::Zeroizing;
 
+use super::super::GithubAccess;
 use super::super::api::AppApi;
 use super::super::exchange::request_token;
 use crate::credential::outcome::Outcome;
 
 pub(super) const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
-/// An hour past [`NOW`], the installation token's local ceiling.
 pub(super) const IN_AN_HOUR: Timestamp = Timestamp::constant(1_760_003_600, 0);
 pub(super) const INSTALLATION_ID: u64 = 42;
 const INSTALLATION: &str = "/app/installations/42";
 const ACCESS_TOKENS: &str = "/app/installations/42/access_tokens";
 const MEDIA_JSON: &str = "application/json";
 
-/// An installation holding every evidence read.
-pub(super) const HOLDS_EVERYTHING: &str =
-    r#"{"permissions":{"contents":"read","actions":"read","checks":"read","metadata":"read"}}"#;
-/// The platform App as registered today: no Checks permission.
+pub(super) const HOLDS_EVERYTHING: &str = r#"{"permissions":{"contents":"write","actions":"read","checks":"read","pull_requests":"write","workflows":"write","metadata":"read"}}"#;
 pub(super) const HOLDS_NO_CHECKS: &str = r#"{"permissions":{"contents":"read","actions":"read","deployments":"read","metadata":"read","pull_requests":"write"}}"#;
 
-/// One scripted answer: a status and its JSON body.
 pub(super) type Answer = (u16, &'static str);
 
 pub(super) const OK: u16 = 200;
 pub(super) const CREATED: u16 = 201;
-/// GitHub's answer when the installation is gone.
 pub(super) const GONE: &str = r#"{"message":"gone"}"#;
-/// GitHub's answer when it is briefly unavailable.
 pub(super) const LATER: &str = r#"{"message":"later"}"#;
 
-/// A loopback GitHub answering the installation read and the token request.
 pub(super) struct FakeGithub {
     pub(super) base: String,
     asked: Arc<Mutex<Vec<Value>>>,
-    /// The `Authorization` header of every call, in order.
     bearers: Arc<Mutex<Vec<String>>>,
     http: reqwest::Client,
     handle: JoinHandle<()>,
@@ -108,22 +93,24 @@ impl FakeGithub {
         }
     }
 
-    pub(super) async fn mint(&self) -> Outcome {
-        self.mint_for(crate::credential::github::INSTALLATION_TOKEN_TTL)
+    pub(super) async fn mint(&self, access: GithubAccess) -> Outcome {
+        self.mint_for(access, crate::credential::github::INSTALLATION_TOKEN_TTL)
             .await
     }
 
-    /// [`Self::mint`] under a deployment's own token lifetime.
-    pub(super) async fn mint_for(&self, token_ttl: std::time::Duration) -> Outcome {
+    pub(super) async fn mint_for(
+        &self,
+        access: GithubAccess,
+        token_ttl: std::time::Duration,
+    ) -> Outcome {
         let api = AppApi::new(
             &self.http,
             Url::parse(&self.base).expect("the loopback base is a URL"),
             Zeroizing::new(UNSIGNED.to_owned()),
         );
-        request_token(&api, INSTALLATION_ID, &binding(), NOW, token_ttl).await
+        request_token(&api, INSTALLATION_ID, access, NOW, token_ttl).await
     }
 
-    /// The `Authorization` header of every call, in order.
     pub(super) fn bearers(&self) -> Vec<String> {
         self.bearers
             .lock()
@@ -131,15 +118,11 @@ impl FakeGithub {
             .clone()
     }
 
-    /// The permissions of every token request, in order. Empty when the mint
-    /// stopped at the installation read.
-    pub(super) fn asked_permissions(&self) -> Vec<Value> {
+    pub(super) fn asked_bodies(&self) -> Vec<Value> {
         self.asked
             .lock()
             .expect("no test holds this lock across a panic")
-            .iter()
-            .map(|body| body["permissions"].clone())
-            .collect()
+            .clone()
     }
 }
 
@@ -149,8 +132,6 @@ impl Drop for FakeGithub {
     }
 }
 
-/// Mints against a loopback port nothing listens on: the request is never
-/// answered at all.
 pub(super) async fn mint_against_nothing() -> Outcome {
     let closed = std::net::TcpListener::bind(("127.0.0.1", 0))
         .expect("a loopback port binds")
@@ -165,17 +146,15 @@ pub(super) async fn mint_against_nothing() -> Outcome {
     request_token(
         &api,
         INSTALLATION_ID,
-        &binding(),
+        GithubAccess::ReadOnly,
         NOW,
         crate::credential::github::INSTALLATION_TOKEN_TTL,
     )
     .await
 }
 
-/// The bearer an unsigned fixture client presents.
 const UNSIGNED: &str = "unsigned";
 
-/// A client for the loopback GitHub each test stands up.
 #[expect(
     clippy::disallowed_methods,
     reason = "the client dials only the loopback GitHub each test stands up"
@@ -201,12 +180,4 @@ fn authorization(headers: &HeaderMap) -> String {
 fn reply((status, body): Answer) -> Response {
     let status = StatusCode::from_u16(status).expect("a scripted status is valid");
     (status, [(CONTENT_TYPE, MEDIA_JSON)], body).into_response()
-}
-
-pub(super) fn binding() -> RepositoryBinding {
-    RepositoryBinding::from_parts(
-        vec!["acme/widgets".into()],
-        af_fleet_runtime::config::Access::Read,
-        None,
-    )
 }

@@ -277,7 +277,6 @@ fn should_drop_cleanly_when_active_fleets_query_fails() {
         fleet: workspace(),
         name: "ops-helper".to_owned(),
         runnable: true,
-        addressed_only: false,
     }]))
     .unwrap_or_default();
     assert!(hint.contains("ops-helper"), "{hint}");

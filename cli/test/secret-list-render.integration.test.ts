@@ -81,7 +81,7 @@ describe("secret list rendering", () => {
               kind: "custom_endpoint",
               provider: "openai-compatible",
               base_url: "https://models.example.test/v1",
-              available_to: [{ id: WS_ID, name: "reviewer", value: "ghp_NESTED_VALUE" }],
+              restricted_fleets: [{ id: WS_ID, name: "reviewer", value: "ghp_NESTED_VALUE" }],
               value: "ghp_THIS_MUST_NEVER_PRINT",
               data: { token: "ghp_ALSO_NEVER" },
             },
@@ -105,7 +105,7 @@ describe("secret list rendering", () => {
           kind: "custom_endpoint",
           provider: "openai-compatible",
           base_url: "https://models.example.test/v1",
-          available_to: [{ id: WS_ID, name: "reviewer" }],
+          restricted_fleets: [{ id: WS_ID, name: "reviewer" }],
         }],
       });
     }

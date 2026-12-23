@@ -1,10 +1,13 @@
--- The gate's fleet and then its thread, before the gate: the order Stop and a decision's
--- issue statement take them. Stop locks the turn and then closes its gate, and this statement writes
--- the gate and then the fleet's turns, so without the thread the two could lock one gate
--- and one turn in opposite orders. The fleet comes first because fleet delete holds it
--- FOR UPDATE and then cascades to the gates and the thread: this waits there holding
--- nothing. An action id is not unique, so both read the set of fleets its open gates name,
--- within the caller's scope.
+-- Resolves one approval gate and, when an `access_restore` gate is approved, deletes the
+-- matching `fleet.access_restrictions` row in the same atomic statement.
+--
+-- Canonical lock order: fleet -> threads -> approvals -> access_restrictions.
+-- Matches `restore_restriction.sql` and `request_restore.sql`, which all serialize on
+-- `loops.threads` (`FOR NO KEY UPDATE`) before touching `fleet.approvals` or
+-- `fleet.access_restrictions` (immutable: no UPDATE grant).
+--
+-- $1 status · $2 detail · $3 resolver · $4 action_id · $5 fleet_id (optional)
+-- $6 approved_status · $7 access_restore_type · $8 archived_fleet_status
 WITH fleet AS MATERIALIZED (
   SELECT f.id
   FROM fleet.fleets f
@@ -14,27 +17,11 @@ WITH fleet AS MATERIALIZED (
   ORDER BY f.id
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  -- In id order, as the renewal batch takes threads, locking chat and task rows alike.
   SELECT s.id, s.fleet_id
   FROM loops.threads s
   WHERE s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
-), grant_lock AS MATERIALIZED (
-  -- Lock the grant row before updating the approval on every integration_grant
-  -- resolution so human answers and connection consent share request_grant.sql's
-  -- lock order (integration_grants -> approvals) and never deadlock, while
-  -- also letting connection consent observe a concurrent revocation under lock.
-  SELECT g.id, g.status
-  FROM connector.integration_grants g
-  JOIN fleet.approvals ag
-    ON ag.integration_grant_id = g.id
-  WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
-    AND (ag.fleet_id = $5 OR $5 IS NULL)
-    AND ag.fleet_id IN (SELECT fleet_id FROM thread)
-    AND ag.approval_type = $9
-  ORDER BY g.id
-  FOR UPDATE OF g
 ), resolved AS (
   UPDATE fleet.approvals
   SET status = $1, detail = $2,
@@ -51,32 +38,24 @@ WITH fleet AS MATERIALIZED (
     AND (fleet_id = $5 OR $5 IS NULL)
     AND fleet_id IN (SELECT fleet_id FROM thread)
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
-                     WHERE z.id = fleet.approvals.fleet_id AND z.status = $10)
-    -- An aggregate reads every `grant_lock` row, so the grant is locked before any approval is
-    -- written, whatever `$11` is.
-    AND (SELECT NOT $11 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
-  RETURNING id, action_id, workspace_id, fleet_id, integration_grant_id, status, resolved_at,
-            resolution, detail, approval_type, turn_id
-), granted AS (
-  -- A card's answer is what its grant becomes: Approve moves the asked scope into force,
-  -- Deny revokes, and either clears the ask.
-  UPDATE connector.integration_grants g
-  SET status          = CASE WHEN r.status = $6 THEN $7 ELSE $8 END,
-      scope           = CASE WHEN r.status = $6 THEN COALESCE(g.requested_scope, g.scope)
-                             ELSE g.scope END,
-      requested_scope = NULL,
-      approved_at     = CASE WHEN r.status = $6 THEN now() ELSE g.approved_at END,
-      revoked_at      = CASE WHEN r.status = $6 THEN NULL ELSE now() END,
-      updated_at      = now()
-  FROM resolved r
-  WHERE g.id = r.integration_grant_id
-    AND r.approval_type = $9
-  RETURNING g.id
+                     WHERE z.id = fleet.approvals.fleet_id AND z.status = $8)
+  RETURNING id, action_id, workspace_id, fleet_id, resource_namespace, resource_name,
+            status, resolved_at, resolution, detail, approval_type, turn_id
+), lifted AS (
+  DELETE FROM fleet.access_restrictions ar
+  USING resolved r
+  WHERE ar.fleet_id = r.fleet_id
+    AND ar.resource_namespace = r.resource_namespace
+    AND ar.resource_name = r.resource_name
+    AND r.status = $6
+    AND r.approval_type = $7
+  RETURNING ar.id
 )
 
 SELECT id AS gate_id, action_id, workspace_id,
        fleet_id, status, resolved_at, resolution, detail, turn_id, approval_type,
        (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = resolved.fleet_id AND g.resolved_at IS NULL
-           AND g.id NOT IN (SELECT id FROM resolved)) AS pending_approvals
+           AND g.id NOT IN (SELECT id FROM resolved)
+           AND (SELECT COUNT(*) FROM lifted) >= 0) AS pending_approvals
 FROM resolved

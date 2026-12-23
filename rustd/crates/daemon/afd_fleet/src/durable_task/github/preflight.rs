@@ -9,7 +9,6 @@ use crate::{
     Result,
     durable_task::{DurableTaskRefusal, DurableTaskRun},
 };
-use af_fleet_runtime::config::{Access, RepositoryBinding};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -55,21 +54,11 @@ impl Github {
     pub(in crate::durable_task) async fn prepare(
         &self,
         run: DurableTaskRun<'_>,
-        binding: Option<&RepositoryBinding>,
         repository: &str,
         number: u32,
     ) -> Result<BoundPr> {
-        let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
-        if binding.access() != Access::Write
-            || !binding
-                .repositories()
-                .iter()
-                .any(|allowed| allowed.eq_ignore_ascii_case(repository))
-        {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
-        }
         let url = format!("https://github.com/{repository}/pull/{number}");
-        let session = self.read_session(run, repository).await?;
+        let session = self.read_session(run).await?;
         let (owner, name) = repository
             .split_once('/')
             .ok_or(DurableTaskRefusal::InvalidTarget)?;
@@ -81,7 +70,17 @@ impl Github {
                 "pulls",
                 &number.to_string(),
             ])?)
-            .await?;
+            .await
+            .map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    crate::error::ErrorKind::DurableTaskRemoteStatus { status: 404 }
+                ) {
+                    DurableTaskRefusal::InvalidTarget.into()
+                } else {
+                    error
+                }
+            })?;
         // Any open pull request in a bound repository may be the target: the
         // workspace's installation is the consent. Its own base stands, so no
         // base is checked here.
@@ -137,24 +136,6 @@ fn check(pr: &PullRequest, repository: &str, base: Option<&str>) -> Result<()> {
 }
 
 impl BoundPr {
-    /// Whether the target still lies inside `binding`, the fleet's approved
-    /// GitHub scope as it stands now.
-    pub(in crate::durable_task) fn within(
-        &self,
-        binding: Option<&RepositoryBinding>,
-    ) -> Result<()> {
-        let binding = binding.ok_or(DurableTaskRefusal::InvalidTarget)?;
-        if binding.access() != Access::Write
-            || !binding
-                .repositories()
-                .iter()
-                .any(|repository| repository.eq_ignore_ascii_case(&self.repository))
-        {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
-        }
-        Ok(())
-    }
-
     async fn check_head(&self, session: &Session<'_>) -> Result<CheckedHead> {
         let (owner, name) = self
             .repository

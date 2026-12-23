@@ -1,19 +1,16 @@
-//! A run requesting access to a workspace secret or an integration.
+//! A run asking a human to restore access to a restricted workspace app,
+//! secret, or MCP server.
 //!
-//! The run must be live and hold its fleet at the fence it presents. The name
-//! is a workspace vault entry; its stored shape decides the grant's kind, as
-//! the run's policy routes it (`afd_credential::secrets`): an on-demand handle
-//! is an integration, anything else a secret. A GitHub request names the scope
-//! it wants, read by the one scope parser. A request the approved grant already
-//! covers answers at once; any other sets the grant pending with the asked
-//! scope and raises a card carrying the run's turn, and the run then ends
-//! waiting. The workspace's connection answers the card at once, unless a
-//! person revoked the grant; a person answers that one.
+//! Workspace apps, host-bound secrets, and enabled MCP servers are available
+//! automatically without cards. Calling `request_access(name)` on an
+//! unrestricted resource answers `Requested::Covered` immediately; calling it
+//! on a restricted resource raises at most one human `access_restore` approval
+//! card and ends the run waiting.
 
 use af_core::id::Uuid7;
 use af_secrets::FIELD_HOST;
 use af_wire::access_verb::AccessRequest;
-use afd_approval::{GrantKind, Requested, Wanted};
+use afd_approval::{Requested, ResourceKind, Wanted};
 use jiff::Timestamp;
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -35,39 +32,32 @@ pub(crate) const DETAIL_HOST_MISSING: &str = "this secret has no host and cannot
 /// Why a secret's host field was rejected.
 const DETAIL_HOST_UNREAD: &str = "the secret's host field names no host a request could reach";
 
-/// What an access request did, and the channel the grant reaches a run
-/// through, which the request's report names.
+/// What an access-restore request did.
 #[derive(Debug)]
 pub struct AccessAsked {
-    /// The fleet the run runs, which the grant is for.
+    /// The fleet the run runs.
     pub fleet: Uuid7,
-    /// What the request did: raised a card, found one open, or was covered.
+    /// What the request did: raised a card, found one open, or already covered.
     pub requested: Requested,
-    /// Whether the grant is a secret or an integration.
-    pub kind: GrantKind,
-    /// Whether the workspace's own connection already resolved the raised card.
-    pub approved_by_connection: bool,
+    /// Resource category (`secret`, `app`, or `mcp`).
+    pub kind: ResourceKind,
 }
 
-/// What one request asks for, once checked.
+/// What one request names, once verified against workspace state.
 struct Asked {
-    kind: GrantKind,
-    scope: Option<String>,
+    kind: ResourceKind,
     /// Canonical destination hosts this secret or connected app signs in to.
     hosts: Vec<String>,
 }
 
 impl RunService {
-    /// Asks for `request.name` on behalf of the run, or answers that the
-    /// approved grant already covers it.
+    /// Checks `request.name` against workspace state and `fleet.access_restrictions`:
+    /// - Unrestricted -> `Requested::Covered` (no card).
+    /// - Restricted -> raises (or finds open) one `access_restore` human card.
     ///
     /// # Errors
-    /// Refuses a run that is not this runner's live holder at the presented
-    /// fence; a name the vault does not hold (`UZ-AGT-022`); an integration
-    /// the workspace has not connected (`UZ-AGT-023`); a GitHub request with
-    /// no scope or one the parser refuses, and a scope on any other name; a
-    /// secret whose host no request could reach. Reports datastore failures.
-    /// Every refusal writes no grant and raises no card.
+    /// Refuses an unknown/stale run, a nonexistent secret/app/MCP slug, a
+    /// disconnected provider, or a host-less static secret.
     pub async fn request_access(
         &self,
         runner_id: &Uuid7,
@@ -78,95 +68,38 @@ impl RunService {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let (name, asked) = self.resolve_access_target(&standing, request).await?;
-        let connection_consent = self.runs.approvals().is_some();
+        let name = request.name.as_ref();
+        let asked = self.resolve_access_target(&standing, name).await?;
         let host_refs: Vec<&str> = asked.hosts.iter().map(String::as_str).collect();
         let requested = self
-            .grants
-            .request(
+            .restrictions
+            .request_restore(
                 &standing.workspace_id,
                 &standing.fleet_id,
                 Wanted {
                     name,
                     kind: asked.kind,
-                    scope: asked.scope.as_deref(),
                     turn: &standing.turn_id,
                     call: request.call_number.map(|number| (&standing.run_id, number)),
-                    connection_consent,
                     hosts: &host_refs,
                 },
                 now,
             )
             .await?;
-        let approved_by_connection = connection_consent
-            && self
-                .approve_by_connection(&standing, name, &requested)
-                .await?;
         Ok(AccessAsked {
             fleet: standing.fleet_id,
             requested,
             kind: asked.kind,
-            approved_by_connection,
         })
     }
 
-    async fn resolve_access_target<'a>(
-        &self,
-        standing: &Standing,
-        request: &'a AccessRequest<'a>,
-    ) -> Result<(&'a str, Asked)> {
-        let name = request.name.as_ref();
+    async fn resolve_access_target(&self, standing: &Standing, name: &str) -> Result<Asked> {
         let mut connection = self.runs.pool().acquire().await?;
-        let asked = self
-            .asked(&mut connection, standing, name, request.scope.as_ref())
-            .await?;
-        Ok((name, asked))
-    }
-
-    /// Answers the card a connected integration's request raised, as the
-    /// workspace's connection: the person consented when they connected it,
-    /// so asking them again adds nothing. The answer goes through
-    /// `Inbox::resolve_by_connection`, which re-checks under lock that no
-    /// person revoked the grant in the meantime and repairs any missing
-    /// continuation turn on a retry after a transient failure.
-    async fn approve_by_connection(
-        &self,
-        standing: &Standing,
-        name: &str,
-        requested: &Requested,
-    ) -> Result<bool> {
-        let Some(approvals) = self.runs.approvals() else {
-            return Ok(false);
-        };
-        let action = match requested {
-            Requested::Raised {
-                action,
-                reopened_revoked: false,
-                ..
-            }
-            | Requested::Pending {
-                retry_action: Some(action),
-                ..
-            } => action,
-            Requested::Covered {
-                approved_on_turn: Some(approval),
-                ..
-            } => &approval.action,
-            _ => return Ok(false),
-        };
-        let by = format!("connection:{name}");
-        let resolved = approvals
-            .resolve_by_connection(action.as_str(), &by, standing.fleet_id.as_str())
-            .await?;
-        let (event, fleet_id) = (&"access_approved_by_connection", standing.fleet_id.as_str());
-        tracing::info!(event, fleet_id, connection = name, resolved);
-        Ok(resolved)
+        self.asked(&mut connection, standing, name).await
     }
 }
 
-/// Requires a static `custom_secret` to carry a reachable canonical `host`
-/// before a fleet may ask for access to it. Host-less secrets can only serve
-/// MCP servers and cannot sign in to HTTP requests.
+/// Requires a static `custom_secret` to carry a reachable canonical `host`.
 fn readable_host(stored: &Value) -> Result<String> {
     let Some(raw) = stored.get(FIELD_HOST) else {
         return Err(rejected(DETAIL_HOST_MISSING));
@@ -179,7 +112,7 @@ fn readable_host(stored: &Value) -> Result<String> {
 /// Whether `workspace` connected `provider`, on the caller's connection.
 ///
 /// # Errors
-/// Reports a statement that would not run.
+/// Reports a datastore failure.
 pub(crate) async fn provider_connected(
     connection: &mut PgConnection,
     workspace: &Uuid7,

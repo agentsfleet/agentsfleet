@@ -73,7 +73,7 @@ pub(crate) fn plane() -> RunService {
             Arc::new(Registry::default()),
             Arc::new(Vendors::new(Platform::empty(), reqwest::Client::new())),
         )),
-        grants: afd_approval::IntegrationGrants::new(database(), Entropy::new()),
+        restrictions: afd_approval::AccessRestrictions::new(database(), Entropy::new()),
         thread: Arc::new(crate::run::history::Conversations::new(database())),
     }
 }

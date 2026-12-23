@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matchWorkspaceRoute } from "@/lib/api/workspace-proxy/path";
 import { CHAT_BODY_LIMIT_BYTES } from "@/lib/api/body-limits";
 import { PROXY_DETAIL, PROXY_REQUEST_ID_HEADER } from "@/lib/api/workspace-proxy/response";
-import { APP_ORIGIN, FLEET_ID, GRANT_ID, SCHEDULE_ID, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "./helpers/fleet-fixtures";
+import { APP_ORIGIN, FLEET_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE_ID, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "./helpers/fleet-fixtures";
 
 const {credential} = vi.hoisted(() => ({credential: vi.fn()}));
 vi.mock("@/lib/auth/credential", () => ({credential}));
@@ -134,11 +134,17 @@ describe("workspace route whitelist", () => {
     [["models"], METHOD.get], [["fleets"], METHOD.get], [["fleets"], METHOD.post],
     [["fleets", FLEET_ID], METHOD.get], [["fleets", FLEET_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules"], METHOD.get], [["fleets", FLEET_ID, "triggers"], METHOD.get],
-    [["fleets", FLEET_ID, "integration-grants"], METHOD.get], [["fleets", FLEET_ID, "memories"], METHOD.get],
+    [["fleets", FLEET_ID, "access"], METHOD.get],
+    [["fleets", FLEET_ID, "access-restrictions"], METHOD.post],
+    [["fleets", FLEET_ID, "repositories"], METHOD.get],
+    [["fleets", FLEET_ID, "repositories"], METHOD.post],
+    [["fleets", FLEET_ID, "memories"], METHOD.get],
     [["fleets", FLEET_ID, "turns", TURN_ID], METHOD.patch], [["fleets", FLEET_ID, "durable_tasks", TURN_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.get], [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.delete],
-    [["fleets", FLEET_ID, "triggers", TRIGGER_ID], METHOD.delete], [["fleets", FLEET_ID, "integration-grants", GRANT_ID], METHOD.delete],
+    [["fleets", FLEET_ID, "triggers", TRIGGER_ID], METHOD.delete],
+    [["fleets", FLEET_ID, "access-restrictions", RESTRICTION_ID], METHOD.delete],
+    [["fleets", FLEET_ID, "repositories", REPOSITORY_ID], METHOD.delete],
     [["fleets", FLEET_ID, "memories", "standing-guidance"], METHOD.delete], [["fleets", FLEET_ID, "memories", ".hidden"], METHOD.delete],
   ] as const;
   it.each(allowed)("matches %s %s", (path, method) => {expect(matchWorkspaceRoute(WORKSPACE, path, method)).toBeDefined();});
@@ -152,7 +158,11 @@ describe("workspace route whitelist", () => {
     [["fleets", FLEET_ID, "memories", ".."], METHOD.delete], [["fleets", FLEET_ID, "memories", ""], METHOD.delete],
     [["fleets", FLEET_ID, "memories", "standing-guidance"], METHOD.get],
     [["fleets", FLEET_ID, "triggers", "invalid"], METHOD.delete], [["fleets", FLEET_ID, "triggers", TRIGGER_ID], METHOD.get],
-    [["fleets", FLEET_ID, "integration-grants", GRANT_ID], METHOD.patch],
+    [["fleets", FLEET_ID, "integration-grants"], METHOD.get],
+    [["fleets", FLEET_ID, "integration-grants", RESTRICTION_ID], METHOD.delete],
+    [["fleets", FLEET_ID, "access-restrictions"], METHOD.get],
+    [["fleets", FLEET_ID, "access-restrictions", RESTRICTION_ID], METHOD.patch],
+    [["fleets", FLEET_ID, "repositories", REPOSITORY_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules", "invalid"], METHOD.get], [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.post],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.get],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.post],

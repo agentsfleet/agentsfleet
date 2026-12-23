@@ -1,13 +1,17 @@
--- Active fleets in a workspace, for direct-message routing and unconfigured-channel hints.
+-- Active fleets in a workspace eligible to answer Slack mentions and DMs,
+-- excluding any fleet with an active access restriction on Slack (`vault`, 'slack').
 --
--- $1 workspace · $2 active fleet status · $3 GitHub grant name · $4 approved status · $5 grant type
+-- $1 workspace · $2 active fleet status · $3 vault namespace · $4 provider
 SELECT f.id AS fleet_id,
        f.name,
-       f.status,
-       g.scope::text AS github_scope
+       f.status
 FROM fleet.fleets f
-LEFT JOIN connector.integration_grants g
-       ON g.fleet_id = f.id AND g.service = $3 AND g.status = $4 AND g.grant_type = $5
 WHERE f.workspace_id = $1
   AND f.status = $2
+  AND NOT EXISTS (
+      SELECT 1 FROM fleet.access_restrictions r
+       WHERE r.fleet_id = f.id
+         AND r.resource_namespace = $3
+         AND r.resource_name = $4
+  )
 ORDER BY f.id

@@ -1,7 +1,22 @@
-import { BASE, WEBHOOK, GITHUB, SENTRY, PENDING, PIN, calls, serve, lists, page, section, rowLabel } from "@/tests/helpers/fleet-lists-fixture";
+import {
+  BASE,
+  GITHUB_ACCESS,
+  NOTION_MCP,
+  PIN,
+  REPO,
+  RESTRICTED_GRAFANA,
+  SENTRY_ACCESS,
+  WEBHOOK,
+  calls,
+  lists,
+  page,
+  rowLabel,
+  section,
+  serve,
+} from "@/tests/helpers/fleet-lists-fixture";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { WORKSPACE, GRANT_ID, TRIGGER_ID, SCHEDULE, response } from "@/tests/helpers/fleet-fixtures";
+import { REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { useFleetLists } from "./FleetListsProvider";
 
@@ -15,7 +30,7 @@ const PROTO_TOSTRING_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000
 const MENTION = {id: "0199a801-1000-7000-8000-0000000000c3", kind: "mention", source: "slack", channel: "C42", created_at: "2026-11-24T10:00:00Z"};
 const MENTION_ANY = {...MENTION, id: "0199a801-1000-7000-8000-0000000000c4", channel: null};
 const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", source: "inbox", created_at: "2026-11-24T10:00:00Z"};
-const READ_ONLY = {...GITHUB, kind: undefined, id: "0199a801-1000-7000-8000-0000000000d2", name: "github", scope: {repositories: ["org/docs"], access: "read"}};
+const GITLAB_REPO = {id: "0199a801-1000-7000-8000-0000000000d2", provider: "gitlab", repository: "group/sub/project", base_branch: null, created_at: "2026-11-24T10:00:00Z"};
 
 describe("the fleet page's lists", () => {
   it("shows one editable wakeup alongside triggers in the dashboard Summary", async () => {
@@ -28,27 +43,36 @@ describe("the fleet page's lists", () => {
     await screen.findByText(PIN.content, rowLabel);
   });
 
-  it("shows enabled MCP access when the fleet has no approved grants", async () => {
-    lists({grants: []});
-    page(<FleetListSections mcpAccess={<span>Notion</span>} />);
-    expect(within(section("Can access")).getByText("Notion")).toBeTruthy();
-    expect(screen.queryByText("No approved access")).toBeNull();
+  it("shows enabled MCP servers with Restrict and Manage in Apps & tools link", async () => {
+    lists({access: [NOTION_MCP], repositories: []});
+    page(<FleetListSections workspace={WORKSPACE} />);
+    const access = within(section("Can access"));
+    expect(access.getByText("Notion")).toBeTruthy();
+    expect(access.getByText("MCP")).toBeTruthy();
+    expect(access.getByRole("button", {name: "Restrict access: Notion"})).toBeTruthy();
+    expect(access.getByRole("link", {name: "Manage in Apps & tools"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations`);
     await screen.findByText(PIN.content, rowLabel);
   });
 
-  it("renders the fleet detail's three lists immediately and reads only pinned memory", async () => {
+  it("renders the seeded lists immediately and reads only pinned memory", async () => {
     lists();
     page();
     expect(screen.getByText(SCHEDULE.description)).toBeTruthy();
     expect(screen.getByText("Webhook · sentry")).toBeTruthy();
-    expect(screen.getByRole("button", {name: "Revoke access: github"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Restrict access: GitHub"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Allow access: grafana"})).toBeTruthy();
+    expect(screen.getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
     await screen.findByText(PIN.content, rowLabel);
     expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories?limit=100`]);
   });
 
-  it("lists what wakes the fleet, what it can access and what it remembers, each with Remove", async () => {
-    lists({triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, PROTO_KEY_EVENT, PROTO_TOSTRING_EVENT, MENTION, MENTION_ANY, FUTURE], grants: [GITHUB, READ_ONLY, SENTRY, PENDING],
-      schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}]});
+  it("lists wakes, effective workspace access, repositories and memories with actions", async () => {
+    lists({
+      triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, PROTO_KEY_EVENT, PROTO_TOSTRING_EVENT, MENTION, MENTION_ANY, FUTURE],
+      access: [GITHUB_ACCESS, SENTRY_ACCESS, {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"}, NOTION_MCP],
+      repositories: [REPO, GITLAB_REPO],
+      schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}],
+    });
     page();
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
     const labels = (list: HTMLElement) => within(list).getAllByRole("listitem").map(row =>
@@ -61,38 +85,37 @@ describe("the fleet page's lists", () => {
     expect(screen.getByRole("button", {name: "Delete trigger: Linear · Issue, Comment"})).toBeTruthy();
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
-    expect(within(wakes).queryByText("Issue, Comment")).toBeNull();
-    expect(within(wakes).queryByText("Ticket_Add")).toBeNull();
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByRole("listitem")).toHaveLength(3);
-    for (const scope of ["org/app, org/web · Read and write", "org/docs · Read only"]) {
-      const label = within(access).getByTitle(scope, {exact: true});
-      expect(label.closest("details")).toBeNull();
-      expect(label.textContent).toBe(scope);
-    }
-    expect(within(access).getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
-    expect(within(access).queryByText("grafana")).toBeNull();
+    expect(within(access).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(access).getByText("GitHub")).toBeTruthy();
+    expect(within(access).getByText("Sends to sentry.io")).toBeTruthy();
+    expect(within(access).getByText("Restore requested")).toBeTruthy();
+    expect(within(access).getByText("Notion")).toBeTruthy();
+    const repos = await screen.findByRole("list", {name: "Repositories"});
+    expect(within(repos).getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
+    expect(within(repos).getByRole("link", {name: "group/sub/project"}).getAttribute("href")).toBe("https://gitlab.com/group/sub/project");
     expect(within(await screen.findByRole("list", {name: "Remembers"})).getByText(PIN.content, rowLabel)).toBeTruthy();
     expect(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
-    expect(screen.getByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Remove repository: org/app"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Remove pinned memory: evidence"})).toBeTruthy();
   });
 
-  it("shows a saved non-repository scope string without turning it into a link", () => {
-    const repositories = ["org/app", "../untrusted", "org/app"];
-    lists({grants: [{...GITHUB, scope: {repositories, access: "read"}}]});
+  it("shows a saved non-repository path without turning it into a link", () => {
+    lists({repositories: [{...REPO, repository: "../untrusted"}]});
     page();
-    const access = within(section("Can access"));
-    expect(access.getByTitle("org/app, ../untrusted · Read only").textContent).toBe("org/app, ../untrusted · Read only");
-    expect(access.getAllByRole("link")).toHaveLength(1);
+    const repos = within(section("Repositories"));
+    expect(repos.getByText("../untrusted")).toBeTruthy();
+    expect(repos.queryAllByRole("link")).toHaveLength(0);
   });
 
-  it("says what each empty list means", async () => {
-    lists({schedules: [], triggers: [], grants: [PENDING], pinned: []});
+  it("says what each empty list means and hides Repositories when empty", async () => {
+    lists({schedules: [], triggers: [], access: [], repositories: [], pinned: []});
     page();
     expect(await screen.findByText("Messages only")).toBeTruthy();
-    expect(await screen.findByText("No approved access")).toBeTruthy();
+    expect(await screen.findByText("No workspace access configured")).toBeTruthy();
+    expect(screen.queryByRole("region", {name: "Repositories"})).toBeNull();
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
   });
 
@@ -105,10 +128,9 @@ describe("the fleet page's lists", () => {
     fireEvent.click(name.closest("summary")!);
     expect(details.open).toBe(true);
     expect(details.textContent).toContain(`${WEBHOOK.url}\nissue.opened, issue.closed`);
-    expect(within(section("Wakes on")).getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
   });
 
-  it("shows a list that could not be read with a retry, and reads all four again", async () => {
+  it("shows a list that could not be read with a retry, and reads all lists again", async () => {
     lists();
     serve("GET", `${BASE}/triggers`, () => response({user_message: "Triggers are unavailable right now."}, 503));
     function Reload() {const lists = useFleetLists(); return <button onClick={lists?.reload}>Refresh</button>;}
@@ -124,7 +146,8 @@ describe("the fleet page's lists", () => {
     serve("GET", `${BASE}/schedules`, () => response({user_message: "Schedules are unavailable right now."}, 503));
     fireEvent.click(within(wakes).getByRole("button", {name: "Try again"}));
     expect(await within(wakes).findByText("Schedules are unavailable right now.")).toBeTruthy();
-    expect(calls.filter(call => call.path === `${BASE}/integration-grants`)).toHaveLength(2);
+    expect(calls.filter(call => call.path === `${BASE}/access`)).toHaveLength(2);
+    expect(calls.filter(call => call.path === `${BASE}/repositories`)).toHaveLength(2);
   });
 
   it("removing a pinned memory deletes it", async () => {
@@ -141,18 +164,36 @@ describe("the fleet page's lists", () => {
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
   });
 
-  it("removes a trigger and an approved grant with one delete each", async () => {
+  it("restricts an allowed resource, restores a restricted resource, and removes triggers and repositories", async () => {
+    const newRestrictionId = "0199a801-1000-7000-8000-0000000000f1";
     lists();
     serve("DELETE", `${BASE}/triggers/${TRIGGER_ID}`, () => response(null, 204));
-    serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, () => response(null, 204));
+    serve("POST", `${BASE}/access-restrictions`, () => response({id: newRestrictionId, namespace: "vault", name: "github", created_at: "2026-11-24T10:00:00Z"}, 201));
+    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, () => response(null, 204));
+    serve("DELETE", `${BASE}/repositories/${REPOSITORY_ID}`, () => response(null, 204));
     page();
     fireEvent.click(await screen.findByRole("button", {name: "Delete trigger: Webhook · sentry"}));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Delete trigger"}));
     await waitFor(() => expect(screen.queryByText("Webhook · sentry")).toBeNull());
-    fireEvent.click(screen.getByRole("button", {name: "Revoke access: github"}));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Revoke access"}));
-    await waitFor(() => expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull());
-    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([`${BASE}/triggers/${TRIGGER_ID}`, `${BASE}/integration-grants/${GRANT_ID}`]);
+
+    fireEvent.click(screen.getByRole("button", {name: "Restrict access: GitHub"}));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Restrict access"}));
+    await waitFor(() => expect(screen.getByRole("button", {name: "Allow access: GitHub"})).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", {name: "Allow access: grafana"}));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Allow access"}));
+    await waitFor(() => expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", {name: "Remove repository: org/app"}));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Remove repository"}));
+    await waitFor(() => expect(screen.queryByRole("region", {name: "Repositories"})).toBeNull());
+
+    expect(calls.filter(call => call.method !== "GET").map(call => [call.method, call.path])).toEqual([
+      ["DELETE", `${BASE}/triggers/${TRIGGER_ID}`],
+      ["POST", `${BASE}/access-restrictions`],
+      ["DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`],
+      ["DELETE", `${BASE}/repositories/${REPOSITORY_ID}`],
+    ]);
   });
 
   it.each([
@@ -170,18 +211,27 @@ describe("the fleet page's lists", () => {
     else expect(within(wakes).queryByText(SCHEDULE.description)).toBeNull();
   });
 
-  it("keeps a row and its dialog when the removal is refused, and cancels without a write", async () => {
+  it("keeps a row and its dialog when the restriction is refused, and cancels without a write", async () => {
     lists();
-    serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, () => response({user_message: "Only a signed-in person can remove access."}, 403));
+    serve("POST", `${BASE}/access-restrictions`, () => response({user_message: "Only a signed-in person can restrict access."}, 403));
     page();
-    fireEvent.click(await screen.findByRole("button", {name: "Revoke access: github"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Restrict access: GitHub"}));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", {name: "Revoke access"}));
+    fireEvent.click(within(dialog).getByRole("button", {name: "Restrict access"}));
     expect(await within(dialog).findByText(/doesn’t have access here/)).toBeTruthy();
-    expect(screen.getByRole("button", {name: "Revoke access: github", hidden: true})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Restrict access: GitHub", hidden: true})).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    fireEvent.click(screen.getByRole("button", {name: "Revoke access: github"}));
+    fireEvent.click(screen.getByRole("button", {name: "Restrict access: GitHub"}));
     expect(within(await screen.findByRole("alertdialog")).queryByText(/doesn’t have access here/)).toBeNull();
+  });
+
+  it("refuses restoring access when the restricted entry carries no restriction id", async () => {
+    lists({access: [{...RESTRICTED_GRAFANA, restriction_id: null}]});
+    page();
+    fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
+    expect(await within(dialog).findByText("This resource is not restricted.")).toBeTruthy();
   });
 });

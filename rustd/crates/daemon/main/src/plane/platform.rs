@@ -91,6 +91,7 @@ pub(super) fn interjector(
             vendor_client,
             slack_api_base,
         )
+        .with_restrictions(database.clone())
         .with_deadlines(deadlines),
     )
 }

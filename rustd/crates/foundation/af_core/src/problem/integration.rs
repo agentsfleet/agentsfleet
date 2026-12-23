@@ -193,20 +193,20 @@ pub(super) const INTEGRATION: &[Problem] = &[
         user_message: None,
     },
     Problem {
-        code: error_code::GRANT_NOT_FOUND,
+        code: error_code::ACCESS_RESTRICTED,
         status: 403,
-        title: "No integration grant for service",
-        hint: "This fleet has no approved grant for the target service. Check it with `GET /v1/workspaces/{ws}/fleets/{id}/integration-grants` and resolve its approval.",
+        title: "Fleet access restricted",
+        hint: "Access to this workspace app or secret is restricted on this fleet. Check `GET /v1/workspaces/{ws}/fleets/{id}/access` or approve its restore card.",
         // Runner-only mint and run gate.
         user_message: None,
     },
     Problem {
-        code: error_code::GRANT_REVOKE_NOT_FOUND,
+        code: error_code::ACCESS_RESTRICTION_NOT_FOUND,
         status: 404,
-        title: "Integration grant not found",
-        hint: "No grant with that id exists for this fleet, or it was already revoked. List current grants with `GET /v1/workspaces/{ws}/fleets/{id}/integration-grants`.",
+        title: "Access restriction not found",
+        hint: "No access restriction with that id exists for this fleet, or it was already removed. List current access with `GET /v1/workspaces/{ws}/fleets/{id}/access`.",
         user_message: Some(
-            "We couldn't find that grant request. It may have already been resolved — refresh the list.",
+            "We couldn't find that access restriction. It may have already been removed — refresh the list.",
         ),
     },
     Problem {

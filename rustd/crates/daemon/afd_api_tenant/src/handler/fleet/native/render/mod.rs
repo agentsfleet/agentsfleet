@@ -100,10 +100,15 @@ fn payload<'s, D: TenantPlane>(
             .iter()
             .map(|row| row.shown(services.deployment(), &saved.id))
             .collect(),
-        grants: saved
-            .grants
+        access_restrictions: saved
+            .access_restrictions
             .iter()
-            .map(crate::handler::grant::shown)
+            .map(crate::handler::access::shown_restriction)
+            .collect(),
+        repositories: saved
+            .repositories
+            .iter()
+            .map(crate::handler::repository::shown_repository)
             .collect(),
         memory_access: afd_api_wire::fleet::MemoryAccess {
             read: saved.memory_reads_workspace,

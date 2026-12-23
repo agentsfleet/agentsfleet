@@ -1,9 +1,5 @@
-//! Each notice kind's fixed text, and the key it is owed under.
-
-#![expect(
-    clippy::expect_used,
-    reason = "a test asserts by panicking; the restriction set is for the daemon"
-)]
+//! Each notice kind's fixed text.
+#![expect(clippy::expect_used, reason = "tests assert by panicking")]
 
 use af_core::id::Uuid7;
 
@@ -14,12 +10,9 @@ fn subscriber(name: &str, id: &str) -> Subscriber {
         fleet: Uuid7::parse(id).expect("a fleet id"),
         name: name.to_owned(),
         runnable: true,
-        addressed_only: false,
     }
 }
 
-/// Each of the four kinds renders fixed text that names the
-/// fleets it is about and the next step, and is owed under one key per event.
 #[test]
 fn each_notice_kind_owes_one_fixed_text() {
     let responder = subscriber("ci-responder", "0199a0b0-0000-7000-8000-000000000001");
@@ -38,12 +31,6 @@ fn each_notice_kind_owes_one_fixed_text() {
                 fleets: both.clone(),
             },
             "Start your message with the name",
-        ),
-        (
-            Notice::AddressIt {
-                fleets: both.clone(),
-            },
-            "answer only when named",
         ),
     ] {
         let text = notice_text(&notice);

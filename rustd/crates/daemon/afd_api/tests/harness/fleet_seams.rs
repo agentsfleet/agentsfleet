@@ -56,7 +56,12 @@ impl Fleet {
     /// Runs approval decisions over `database`, notifying through `bus`.
     pub(crate) fn with_approval_queue(mut self, database: Db, bus: afd_bus::Handle) -> Self {
         let ledger = fleet::turns(&database, &bus);
-        self.approvals = Inbox::new(database, bus, ledger);
+        let inbox = Inbox::new(database.clone(), bus, ledger);
+        self.access = FleetAccessStore::new(
+            AccessRestrictions::new(database, Entropy::new()),
+            inbox.clone(),
+        );
+        self.approvals = inbox;
         self
     }
 

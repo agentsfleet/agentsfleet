@@ -1,4 +1,4 @@
-/** Only the approved GitHub scope crosses into the chat; credentials never do. */
+/** Checkout repositories displayed in Summary when not already shown under Repositories. */
 export type FleetSources = {
   repositories: readonly string[];
   access: "read" | "write" | null;
@@ -7,6 +7,17 @@ export type FleetSources = {
 export function isGithubRepository(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)
     && !value.split("/").some(part => part === "." || part === "..");
+}
+
+export function isGitlabRepository(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/.test(value)
+    && !value.split("/").some(part => part === "." || part === "..");
+}
+
+export function repositoryHref(provider: string, repository: string): string | null {
+  if (provider === "github" && isGithubRepository(repository)) return `https://github.com/${repository}`;
+  if (provider === "gitlab" && isGitlabRepository(repository)) return `https://gitlab.com/${repository}`;
+  return null;
 }
 
 export function fleetSources(config: unknown): FleetSources {

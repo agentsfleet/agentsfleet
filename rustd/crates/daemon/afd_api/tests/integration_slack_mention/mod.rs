@@ -1,10 +1,10 @@
 //! A signed Slack mention, through the real route, to one turn.
 //!
 //! Every store the mention reads is live — the app bag behind the wall, the
-//! install row the team resolves through, the grant the bot's identity comes
-//! from, and fleet rows with their `mention` trigger rows and approved GitHub
-//! grants — so each case below is the path a production mention takes,
-//! stopped only at the queue, which the turns ledger defers past by design.
+//! install row the team resolves through, the connection secret the bot's
+//! identity comes from, and fleet rows with optional `mention` trigger rows —
+//! so each case below is the path a production mention takes, stopped only at
+//! the queue, which the turns ledger defers past by design.
 
 #![cfg(feature = "test-util")]
 #![expect(
@@ -49,35 +49,17 @@ fn path() -> String {
     format!("/v1/connectors/{}/events", PROVIDER.id())
 }
 
-/// A fleet a test seeds: its name, the channel its `mention` row names, and
-/// the GitHub reach a person approved for it, when one did.
+/// A fleet a test seeds: its name and the channel its `mention` row names.
 pub(super) struct Subscribed {
     name: String,
     channel: String,
-    access: Option<&'static str>,
 }
 
-impl Subscribed {
-    /// The approved GitHub scope, as the grant stores it, when one was approved.
-    fn scope(&self) -> Option<String> {
-        self.access.map(|access| {
-            let mut scope = serde_json::json!({"repositories": ["acme/widgets"], "access": access});
-            // A write binding opens a Pull Request, so it names a base.
-            if access == "write" {
-                scope["base"] = serde_json::json!("main");
-            }
-            scope.to_string()
-        })
-    }
-}
-
-/// A fleet named `name` subscribed to `channel`, approved to reach a
-/// repository with `access` when given.
-fn document(name: &str, channel: &str, access: Option<&'static str>) -> Subscribed {
+/// A fleet named `name` subscribed to `channel`.
+fn document(name: &str, channel: &str) -> Subscribed {
     Subscribed {
         name: name.to_owned(),
         channel: channel.to_owned(),
-        access,
     }
 }
 
@@ -151,7 +133,7 @@ async fn signed_mention_admits_one_event() {
     fixture.seed().await;
     let responder = fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -195,7 +177,7 @@ async fn an_apps_mention_admits_one_event() {
     fixture.seed().await;
     let responder = fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -258,7 +240,7 @@ async fn slack_retry_admits_nothing_new() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;

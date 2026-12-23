@@ -62,14 +62,14 @@ describe("readProblemDetails — the two refusal strings", () => {
 describe("rendered failure — which string reaches the terminal", () => {
   const WS_ID = "01900000-0000-7000-8000-00000067e210";
   const FLEET_ID = "01900000-0000-7000-8000-00000011b110";
-  const GRANT_ID = "01900000-0000-7000-8000-00000011b111";
-  const GRANT = `/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/integration-grants/${GRANT_ID}`;
+  const RESTRICTION_ID = "01900000-0000-7000-8000-00000011b111";
+  const RESTRICTION = `/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/access-restrictions/${RESTRICTION_ID}`;
 
   const scope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
     withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_err" }, fn);
 
   const refuseWith = (status: number, body: Record<string, unknown>): MockRoutes => ({
-    [`DELETE ${GRANT}`]: () => jsonResponse(status, body),
+    [`DELETE ${RESTRICTION}`]: () => jsonResponse(status, body),
   });
 
   const removeAndReadStderr = async (routes: MockRoutes): Promise<{ code: number; text: string }> => {
@@ -77,7 +77,7 @@ describe("rendered failure — which string reaches the terminal", () => {
     await withMockApi(routes, async (apiUrl) => {
       const out = bufferStream();
       const err = bufferStream();
-      const code = await runCli(["fleet", "grants", "revoke", GRANT_ID, "--fleet", FLEET_ID], {
+      const code = await runCli(["fleet", "access", "allow", RESTRICTION_ID, "--fleet", FLEET_ID], {
         stdout: out.stream,
         stderr: err.stream,
         env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),

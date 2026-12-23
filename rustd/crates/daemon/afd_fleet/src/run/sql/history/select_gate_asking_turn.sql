@@ -1,18 +1,17 @@
 -- The action is the parsed key of the trusted QuestionAnswer producer. The
 -- asking id must independently agree with the gate the action resolved; a
 -- chained continuation walks resumes_turn_id back to the originating turn
--- via indexed PK lookups across `loops.active_turns` and `loops.done_turns` so
--- the model keeps the original request without materializing full fleet history.
+-- via indexed PK lookups across `loops.active_turns` and `loops.done_turns`.
+-- $1 workspace · $2 fleet · $3 action_id · $4 asked_turn_id · $5 access_restore · $6 question
 WITH RECURSIVE gate AS MATERIALIZED (
     SELECT g.workspace_id, g.fleet_id, g.turn_id, g.summary,
            g.evidence->>'service' AS service,
            g.call_run_id,
            g.call_number,
-           g.approval_type = $5 AS access,
-           (g.connection_consent AND g.status = $6) AS permits_silent_call
+           g.approval_type = $5 AS access
       FROM fleet.approvals g
      WHERE g.workspace_id = $1 AND g.fleet_id = $2 AND g.action_id = $3 AND g.turn_id = $4
-       AND g.approval_type IN ($5, $7) AND g.resolved_at IS NOT NULL
+       AND g.approval_type IN ($5, $6) AND g.resolved_at IS NOT NULL
 ), lineage AS (
     SELECT t.id, t.resumes_turn_id, 0 AS depth
       FROM gate g
@@ -53,7 +52,7 @@ SELECT origin.sequence, origin.actor, origin.kind,
        CASE WHEN g.access THEN COALESCE(origin.answer_text, g.summary)
             ELSE g.summary END AS answer,
        g.turn_id AS call_turn_id,
-       g.access, g.service, g.call_run_id, g.call_number, g.permits_silent_call
+       g.access, g.service, g.call_run_id, g.call_number
   FROM gate g
   CROSS JOIN root_id r
   JOIN LATERAL (

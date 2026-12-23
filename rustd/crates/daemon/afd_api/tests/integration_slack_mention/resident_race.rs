@@ -29,7 +29,7 @@ async fn a_bind_that_waited_on_a_concurrent_binding_answers_it() {
         .await;
     let loser = fixture
         .fleet(
-            &document("latecomer", OTHER_CHANNEL, None),
+            &document("latecomer", OTHER_CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;

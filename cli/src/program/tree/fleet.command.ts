@@ -22,7 +22,7 @@ import { turnShowEffectFromArgs } from "../../commands/fleet/turn-show.ts";
 import { steerEffectFromArgs } from "../../commands/fleet/steer.ts";
 import { triggerDeleteEffect, triggersListEffect } from "../../commands/fleet/triggers.ts";
 import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../../commands/fleet/settings.ts";
-import { approvalsCommand, grantsCommand } from "./access.command.ts";
+import { accessCommand, approvalsCommand, reposCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
 import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, turnIdArgument, VERB, workspaceFlag } from "./flags.ts";
@@ -214,6 +214,7 @@ export const fleetCommand = () => Command.make("fleet").pipe(
     approvalsCommand(),
     scheduleCommand(),
     memoryCommand(),
-    grantsCommand(),
+    accessCommand(),
+    reposCommand(),
   ]),
 );

@@ -31,7 +31,9 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
   const [picked, setPicked] = useState<{id: string; revision: number} | null>(null);
   useEffect(() => {
     const preference = window.matchMedia(SELECTION_MOTION);
-    const clear = () => setPicked(null);
+    const clear = () => {
+      if (!preference.matches) setPicked(null);
+    };
     preference.addEventListener("change", clear);
     return () => preference.removeEventListener("change", clear);
   }, []);

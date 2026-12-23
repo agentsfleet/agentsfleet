@@ -151,9 +151,9 @@ pub struct Resolved {
 
 /// Resolver attribution stored in `fleet.approvals.resolution`.
 #[derive(Debug, serde::Deserialize)]
-struct GateResolution {
-    by: String,
-    by_name: Option<String>,
+pub(crate) struct GateResolution {
+    pub(crate) by: String,
+    pub(crate) by_name: Option<String>,
 }
 
 /// One inbox row as the page and the by-id read return it.
@@ -211,18 +211,18 @@ impl From<StoredGate> for GateRow {
 
 /// The attribution a resolved gate reports, as both resolve reads return it.
 #[derive(Debug, sqlx::FromRow)]
-pub(super) struct StoredResolution {
-    gate_id: Uuid7,
-    action_id: Uuid7,
-    workspace_id: Uuid7,
-    fleet_id: Uuid7,
-    status: String,
+pub(crate) struct StoredResolution {
+    pub(crate) gate_id: Uuid7,
+    pub(crate) action_id: Uuid7,
+    pub(crate) workspace_id: Uuid7,
+    pub(crate) fleet_id: Uuid7,
+    pub(crate) status: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    resolved_at: Timestamp,
-    resolution: Option<sqlx::types::Json<GateResolution>>,
-    detail: String,
-    turn_id: Option<Uuid7>,
-    approval_type: String,
+    pub(crate) resolved_at: Timestamp,
+    pub(crate) resolution: Option<sqlx::types::Json<GateResolution>>,
+    pub(crate) detail: String,
+    pub(crate) turn_id: Option<Uuid7>,
+    pub(crate) approval_type: String,
 }
 
 impl From<StoredResolution> for Resolved {
@@ -255,8 +255,8 @@ pub(super) struct StoredLoss {
 /// What the winning resolve returns: the attribution, and how many of the
 /// fleet's gates still wait once it landed.
 #[derive(Debug, sqlx::FromRow)]
-pub(super) struct StoredWin {
+pub(crate) struct StoredWin {
     #[sqlx(flatten)]
-    pub(super) resolution: StoredResolution,
-    pub(super) pending_approvals: i64,
+    pub(crate) resolution: StoredResolution,
+    pub(crate) pending_approvals: i64,
 }

@@ -1,6 +1,5 @@
 //! Live pull-request head refresh for ready tasks and moved-head target updates.
 
-use crate::policy::approved::Approved;
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskState;
 use sqlx::{PgConnection, types::Json};
@@ -34,7 +33,6 @@ pub(super) async fn refresh(
     tasks: &DurableTasks,
     scope: &DurableTaskScope,
     durable_task_id: &Uuid7,
-    approved: &Approved,
 ) -> Result<HeadRefresh> {
     let Some(github) = tasks.dependencies.github.as_ref() else {
         return Ok(HeadRefresh::Proceed);
@@ -42,14 +40,7 @@ pub(super) async fn refresh(
     let Some(target) = ready_pr_target(tasks, scope, durable_task_id).await? else {
         return Ok(HeadRefresh::Proceed);
     };
-    let binding = approved.repository_binding().ok().flatten();
-    if target.within(binding.as_ref()).is_err() {
-        return Ok(HeadRefresh::Proceed);
-    }
-    let session = match github
-        .read_session_for_scope(scope, approved, &target.repository)
-        .await
-    {
+    let session = match github.read_session_for_scope(scope).await {
         Ok(session) => session,
         Err(fault) if is_target_refusal(&fault) => return Ok(HeadRefresh::Proceed),
         Err(fault) => {

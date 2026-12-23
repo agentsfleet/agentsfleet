@@ -59,10 +59,6 @@ impl CommentProtocol for GitHubProtocol {
         !repo.contains('/') && is_safe_segment(owner) && is_safe_segment(repo) && dest.number > 0
     }
 
-    fn token_scope(dest: &Self::Destination) -> Option<&str> {
-        Some(&dest.repository)
-    }
-
     fn build_check_page(
         &self,
         http: &reqwest::Client,

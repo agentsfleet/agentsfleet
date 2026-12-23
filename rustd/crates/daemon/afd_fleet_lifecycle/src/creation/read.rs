@@ -61,14 +61,19 @@ impl Creations {
                 afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
             (row, triggers)
         };
-        // Read after the fleet's connection went back: the grant store takes
-        // its own, and a request holds one at a time.
-        let grants = self
-            .grants
-            .page(access.workspace, fleet)
+        // Read after the fleet's connection went back: the access stores take
+        // their own, and a request holds one at a time.
+        let access_restrictions = self
+            .restrictions
+            .list(access.workspace, fleet)
             .await?
             .ok_or(ErrorKind::NotFound)?;
-        project(row, triggers, grants)
+        let repositories = self
+            .repositories
+            .list(access.workspace, fleet)
+            .await?
+            .ok_or(ErrorKind::NotFound)?;
+        project(row, triggers, access_restrictions, repositories)
     }
 }
 
@@ -107,7 +112,8 @@ pub(super) async fn stored(
 pub(super) fn project(
     row: Stored,
     triggers: Vec<afd_ingress::trigger::TriggerRow>,
-    grants: Vec<afd_approval::GrantRow>,
+    access_restrictions: Vec<afd_approval::RestrictionRow>,
+    repositories: Vec<afd_approval::RepositoryRow>,
 ) -> Result<SavedFleet> {
     let http_egress = match row.egress()? {
         HttpEgress::Restricted => af_wire::policy::HttpEgress::Restricted,
@@ -122,7 +128,8 @@ pub(super) fn project(
         http_egress,
         package_domains: row.package_domains,
         triggers,
-        grants,
+        access_restrictions,
+        repositories,
         memory_reads_workspace: row.memory_reads_workspace,
         memory_publishes_workspace: row.memory_publishes_workspace,
         created_at: row.created_at,

@@ -12,8 +12,8 @@
 use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
-use afd_api_tenant::services::TenantPlane;
-use afd_approval::{Inbox, IntegrationGrants};
+use afd_api_tenant::services::{FleetAccessStore, TenantPlane};
+use afd_approval::{FleetRepositories, Inbox};
 use afd_auth::mock::{MockCapabilities, MockVerifier};
 use afd_billing::tenant::Billing;
 use afd_connector::Connectors;
@@ -65,7 +65,8 @@ impl TenantPlane for Fleet {
     type Fleets = Fleets;
     type Secrets = SecretVault;
     type Approvals = Inbox;
-    type Grants = IntegrationGrants;
+    type Access = FleetAccessStore;
+    type Repositories = FleetRepositories;
     type Memories = Memories;
     type Schedules = SchedulePlane;
     type Ingress = HarnessIngress;
@@ -123,8 +124,12 @@ impl TenantPlane for Fleet {
         &self.approvals
     }
 
-    fn grants(&self) -> &Self::Grants {
-        &self.grants
+    fn access(&self) -> &Self::Access {
+        &self.access
+    }
+
+    fn repositories(&self) -> &Self::Repositories {
+        &self.repositories
     }
 
     fn memories(&self) -> &Self::Memories {

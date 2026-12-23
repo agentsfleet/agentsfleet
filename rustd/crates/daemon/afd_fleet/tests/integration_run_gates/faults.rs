@@ -144,7 +144,7 @@ async fn should_write_no_run_when_another_runner_won_the_assignment_mid_pass() {
     let fixtures = Fixtures::create().await;
     let (fleet, workspace, tenant, [runner, rival]) = seeded_parts::<2>(&fixtures).await;
     let seeded = ready_in(&fixtures, &workspace, runner, fleet, tenant).await;
-    bind(&fixtures, &seeded.fleet, read_bound()).await;
+    bind_probe(&fixtures, &seeded.fleet).await;
     let _default = seed_provider_resolution(&fixtures, &seeded.fleet).await;
     let assigned = assign(&fixtures, &seeded).await;
     let thread = Row::Thread(&assigned.fleet_id);
@@ -184,7 +184,7 @@ async fn should_write_no_run_when_the_pass_outlived_its_assignment() {
     // its lapse rather than write a run another runner may soon hold.
     let fixtures = Fixtures::create().await;
     let seeded = ready(&fixtures).await;
-    bind(&fixtures, &seeded.fleet, read_bound()).await;
+    bind_probe(&fixtures, &seeded.fleet).await;
     let _default = seed_provider_resolution(&fixtures, &seeded.fleet).await;
     let mut assigned = assign(&fixtures, &seeded).await;
     assigned.held_until = jiff::Timestamp::UNIX_EPOCH;

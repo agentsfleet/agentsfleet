@@ -91,10 +91,10 @@ scopes! {
     ApikeyWrite => "apikey:write",
     /// Revoke a tenant api-key.
     ApikeyAdmin => "apikey:admin",
-    /// List integration grants.
-    GrantRead => "grant:read",
-    /// Revoke integration grants.
-    GrantWrite => "grant:write",
+    /// List a fleet's effective workspace access and restrictions.
+    AccessRead => "access:read",
+    /// Restrict workspace access on a fleet.
+    AccessWrite => "access:write",
     /// Read connector status.
     ConnectorRead => "connector:read",
     /// Start a connector connect flow.
@@ -181,7 +181,7 @@ const HIERARCHY: [(Scope, &[Scope]); 12] = [
     (Scope::SecretWrite, &[Scope::SecretRead]),
     (Scope::ApikeyAdmin, &[Scope::ApikeyWrite, Scope::ApikeyRead]),
     (Scope::ApikeyWrite, &[Scope::ApikeyRead]),
-    (Scope::GrantWrite, &[Scope::GrantRead]),
+    (Scope::AccessWrite, &[Scope::AccessRead]),
     (Scope::ConnectorWrite, &[Scope::ConnectorRead]),
     (Scope::ModelAdmin, &[Scope::ModelRead]),
     (Scope::PlatformKeyAdmin, &[Scope::PlatformKeyRead]),
@@ -300,7 +300,7 @@ pub const TENANT_OWNER_GRANT: [Scope; 9] = [
     Scope::ScheduleWrite,
     Scope::SecretWrite,
     Scope::ApikeyAdmin,
-    Scope::GrantWrite,
+    Scope::AccessWrite,
     Scope::ConnectorWrite,
     Scope::BillingRead,
     Scope::WorkspaceAdmin,

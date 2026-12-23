@@ -163,7 +163,7 @@ async fn accepted(
     assert_eq!(replay.items, accepted.items);
     assert_eq!(
         case.counts().await,
-        (1, 1, 3),
-        "the task and its staged continuation"
+        (1, 1, 4),
+        "held turn, github access_saved receipt, steer source, and staged continuation"
     );
 }

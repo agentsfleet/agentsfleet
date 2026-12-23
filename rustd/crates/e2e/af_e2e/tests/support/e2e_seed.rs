@@ -43,7 +43,7 @@ use jiff::Timestamp;
 
 use crate::e2e::{MODEL, PROVIDER};
 use afd_db::test_util::{
-    DefaultSeed, FleetSeed, GrantSeed, ModelSeed, PlatformDefault, TenantSeed, WorkspaceSeed,
+    DefaultSeed, FleetSeed, ModelSeed, PlatformDefault, TenantSeed, WorkspaceSeed,
 };
 use jiff_sqlx::ToSqlx as _;
 
@@ -260,27 +260,6 @@ async fn write_model(booted: &Booted, cap: i32, inference: &str, now: Timestamp)
         .insert(&mut *connection)
         .await
         .expect("the catalogue seed must scene");
-}
-
-/// Leaves `fleet` holding the workspace secret `name`, as a person's approval
-/// of its access card does.
-pub(crate) async fn approve_secret(booted: &Booted, fleet: &Uuid7, name: &str, now: Timestamp) {
-    let mut connection = booted
-        .database
-        .acquire()
-        .await
-        .expect("a pooled connection");
-    GrantSeed::new(
-        fleet,
-        name,
-        afd_approval::GrantKind::Secret.as_str(),
-        "approved",
-    )
-    .approved(now)
-    .at(now)
-    .insert(&mut *connection)
-    .await
-    .expect("the approved secret grant inserts");
 }
 
 /// Shrinks the scenario model's context window to `cap` tokens, its output

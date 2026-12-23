@@ -22,7 +22,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
 | What does it start with? | A name, a model and a conversation. It starts without its own grants, triggers or schedules. |
-| How does it get access? | The run inherits eligible workspace connections and static secrets. GitHub also needs a repository grant. |
+| How does it get access? | Every fleet automatically inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers unless explicitly restricted per fleet. |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |
@@ -35,7 +35,8 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Model | `fleet.fleets.tenant_model_id` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
 | Thread | `loops.threads`, whose ID is the fleet's | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
-| Grants | `connector.integration_grants` | Auto-approved on first request for connected workspace integrations and stored secrets; explicit per-fleet revoke requires human re-approval ([Access](#access)) |
+| Access restrictions | `fleet.access_restrictions` | Empty by default; optional per-fleet opt-out of a workspace app, host-bound secret, or MCP server ([Access](#access)) |
+| Repositories | `fleet.repositories` | Optional provider-agnostic checkout list (`github`, `gitlab`) and base branch ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` and `loops.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
 | Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Allow all** (`public`). A person or an API key with `fleet:write` can switch to **Restrict** or **Packages**. See [network access](runner_execution.md#network-egress). |
@@ -56,66 +57,40 @@ The [command-line guide](https://docs.agentsfleet.net/cli) lists the flags.
 
 ### Access
 
-Each run inherits the workspace's connected services and static secrets unless someone revoked access for that fleet. GitHub is the exception. Its grant must name the repositories and the access level.
+Every fleet inherits its workspace's connected apps (GitHub, Slack, Jira, Linear, Zoho, Pushover), host-bound secrets, and enabled Model Context Protocol (MCP) servers automatically on Turn 1 — with zero approval cards and zero `request_access` hops.
 
-When the workspace has reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`. The section lists `sign_ins` as `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`. Secret values never appear in this list.
+When the workspace has reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`: `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`. Secret values never appear in this list.
 
-A question or a pending access request can pause the run. Revoking access on one fleet leaves the others unchanged.
+GitHub runs mint short-lived tokens at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks. Optional checkout repositories live in `fleet.repositories` as plain configuration (supporting `github` today and `gitlab` next) with no approval cards.
 
-For a repository, the fleet calls `request_access` with `name` and `scope`.
-For a website, it asks for a hostname with `host`. It can also ask to restore access that someone revoked.
+A person can explicitly opt one fleet out of any workspace app, host-bound secret, or MCP server via **Restrict** under **Can access** (`POST F/access-restrictions` or `agentsfleet fleet access restrict`). Restricting one fleet leaves every other fleet unchanged, and a live run keeps credentials it already received; the restriction applies on the next mint and next run.
+
+Only if a fleet needs a resource that was explicitly restricted on it does the fleet call `request_access({name})`:
 
 ```text
 Run                     agentsfleetd                         Person
  |-- request_access ------>|                                    |
- |   {name, scope?}        | is it a vault secret, host or      |
- |                         | connected provider?                |
- |<-- [kind] sentence -----| refused: no row, no card           |
- |<-- covered -------------| already covered: no card           |
- |<-- approved ------------| connected integration or stored    |
- |   run ends waiting      | secret (not revoked):              |
- |                         | connection resolves card & resumes |
- |                         | else (revoked):                    |
- |                         | grant pending + one card --------->|
+ |   {name}                | is it restricted on this fleet?    |
+ |<-- [kind] sentence -----| refused (not connected / unknown)  |
+ |<-- covered -------------| not restricted: already available  |
+ |                         | restricted: one access_restore     |
+ |                         | card raised ---------------------->|
  |   run ends waiting      |<------------- Approve or Deny -----|
- |                         | grant approved or revoked,         |
- |                         | answer turn written                |
- |<== new run resumes, holding the credential or knowing no ====|
+ |                         | Approve deletes restriction &      |
+ |                         | resumes; Deny keeps restriction    |
+ |<== new run resumes, holding the resource or knowing no ======|
 ```
 
-**What the daemon checks.** The request names either a credential or a web host.
+**Who decides.** Deciding through the API (`POST …/approvals/{id}/approve|deny`) or lifting a restriction directly (`DELETE F/access-restrictions/{id}` / **Allow** under **Can access**) requires `approval:resolve`. Lifting a restriction directly atomically approves any open `access_restore` card for that resource and resumes the waiting turn.
 
-- A credential must match a workspace secret or a connected provider. A secret can go only to its approved host.
-- For `github`, specify the repositories and read or write access. You can pin a base branch with `base` or set `bases` per repository.
-- For web access, supply the hostname and matching evidence. Leave out the scheme and path.
-
-If the daemon refuses the request, the tool receives a reason in the form `[kind] sentence`.
-The run continues. The daemon creates no card, and a repeat request for a pending grant creates no duplicate.
-
-**Who approves.** A workspace connection can cover a stored secret or a connected service.
-That approval applies whenever no person revoked the grant.
-
-A wider GitHub grant keeps existing write access and pinned branches when it adds repositories.
-If someone revoked access, the daemon sets the grant to `pending`.
-A person sees one card in **Summary** with the new scope in `requested_scope`.
-
-The card stays usable during a refresh. The turn enters `waiting`, so later messages can still run.
-
-Deciding through the API needs `approval:resolve`.
-For Slack callbacks, the daemon verifies the signature.
-
-- **Approve** copies `requested_scope` into `scope`.
-- **Deny** marks the grant `revoked`. Another request will need a person’s decision.
+- **Approve** deletes the `fleet.access_restrictions` row so future runs inherit the resource again.
+- **Deny** leaves the restriction in place; a later `request_access` raises a fresh card.
 
 Either answer starts a [new turn](data_flow.md#waiting-on-a-person) to continue the work.
 
-**What changes after a revocation.** Use `agentsfleet fleet grants revoke` or choose **Remove** under **Can access**.
-Revocation takes effect on the next mint and the next run, while a live run keeps credentials it already received.
+The daemon records `fleet_access_changed` for each request, approval, denial, restriction, and restoration. See [product analytics](product_analytics.md).
 
-The daemon records `fleet_access_changed` for each request, approval, denial and revocation. See [product analytics](product_analytics.md).
-
-The [policy for each run](capabilities.md#the-runs-policy) combines workspace access with the fleet’s grants.
-GitHub grants identify repositories. The runner gets secret names and the hosts allowed to receive each secret.
+The [policy for each run](capabilities.md#the-runs-policy) combines workspace connections, host-bound secrets, and enabled MCP servers minus `fleet.access_restrictions`, plus configured checkout repositories from `fleet.repositories`.
 
 ### Wakes on
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_approval::IntegrationGrants;
+use afd_approval::AccessRestrictions;
 use afd_billing::Accounts;
 use afd_credential::provider::Providers;
 use afd_fleet::run::history::Conversations;
@@ -46,8 +46,7 @@ pub(super) fn run_plane(
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(keys),
         runs: Runs::new(database.clone(), bus.clone(), Entropy::new()),
-        // The same surface the activity group's `grants` holds, over the same table.
-        grants: IntegrationGrants::new(database.clone(), Entropy::new()),
+        restrictions: AccessRestrictions::new(database.clone(), Entropy::new()),
         accounts: Accounts::new(database.clone()),
         biller,
         memories: Memories::new(database.clone(), Entropy::new())

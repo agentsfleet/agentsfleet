@@ -62,20 +62,20 @@ async fn an_unknown_gate_and_an_unknown_fleet_are_each_absent() {
         Some(error_code::APPROVAL_NOT_FOUND.as_str())
     );
 
-    let grant = afd_db::test_util::mint_id();
-    let revoked = send(
+    let restriction = afd_db::test_util::mint_id();
+    let restored = send(
         &router,
         Method::DELETE,
-        &format!("/v1/workspaces/{workspace}/fleets/{nowhere}/integration-grants/{grant}"),
+        &format!("/v1/workspaces/{workspace}/fleets/{nowhere}/access-restrictions/{restriction}"),
         Some(SESSION),
         "",
     )
     .await;
-    let status = revoked.status();
-    let revoked = json_body(revoked).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{revoked}");
+    let status = restored.status();
+    let restored = json_body(restored).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{restored}");
     assert_eq!(
-        revoked.get("error_code").and_then(Value::as_str),
+        restored.get("error_code").and_then(Value::as_str),
         Some(error_code::AGENTSFLEET_NOT_FOUND.as_str())
     );
     fixture.cleanup().await;

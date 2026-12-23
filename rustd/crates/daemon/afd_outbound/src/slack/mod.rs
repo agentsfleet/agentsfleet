@@ -140,10 +140,16 @@ struct Message<'a> {
     metadata: Stamp<'a>,
 }
 
+const REASON_ACCESS_RESTRICTED: &str = "fleet_access_restricted";
+const NAMESPACE_VAULT: &str = "vault";
+
+const CHECK_FLEET_RESTRICTED: &str = include_str!("sql/check_fleet_restricted.sql");
+
 /// Posts a fleet's answer to Slack.
 #[derive(Debug, Clone)]
 pub struct SlackPoster {
     grants: Grants,
+    database: Option<afd_db::Db>,
     http: reqwest::Client,
     api_base: String,
     deadlines: Deadlines,
@@ -180,10 +186,18 @@ impl SlackPoster {
     pub fn new(grants: Grants, http: reqwest::Client, api_base: String) -> Self {
         Self {
             grants,
+            database: None,
             http,
             api_base,
             deadlines: Deadlines::default(),
         }
+    }
+
+    /// Enables per-fleet `fleet.access_restrictions` enforcement before posting.
+    #[must_use]
+    pub fn with_restrictions(mut self, database: afd_db::Db) -> Self {
+        self.database = Some(database);
+        self
     }
 
     /// This poster under a deployment's own deadlines.
@@ -201,6 +215,24 @@ impl SlackPoster {
     async fn inputs(&self, job: &Outgoing, part: Option<&Part>) -> Result<Inputs, Verdict> {
         let destination = destination(job)?;
         let workspace = &job.workspace_id;
+
+        if let Some(database) = &self.database {
+            let restricted = match database.acquire().await {
+                Ok(mut conn) => sqlx::query_scalar::<_, bool>(CHECK_FLEET_RESTRICTED)
+                    .bind(&job.fleet_id)
+                    .bind(NAMESPACE_VAULT)
+                    .bind(Provider::Slack.id())
+                    .fetch_one(conn.as_mut())
+                    .await
+                    .map_err(|_query_err| {
+                        failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable)
+                    })?,
+                Err(_) => return Err(failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable)),
+            };
+            if restricted {
+                return Err(failed(job, REASON_ACCESS_RESTRICTED, Verdict::Permanent));
+            }
+        }
 
         // No handle, no token in it, or one that will not open: disconnected,
         // uninstalled, malformed, or sealed under another key. Retryable, so a

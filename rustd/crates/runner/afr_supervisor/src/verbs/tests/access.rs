@@ -23,7 +23,6 @@ fn sentry() -> AccessRequest<'static> {
         fencing_token: 0,
         call_number: None,
         name: Cow::Borrowed("sentry"),
-        scope: None,
     }
 }
 
@@ -48,35 +47,26 @@ async fn requested(answer: fn() -> Answer) -> (Result<AccessAnswer, Unanswered>,
     (answered, crate::test_support::drain(&mut calls).len())
 }
 
-/// A 201 raised a card for this run's turn, so the run ends waiting on it.
+/// A 201 raised a restore card for this run's turn, so the run ends waiting on it.
 #[tokio::test]
 async fn a_created_request_is_a_card_the_run_waits_on() {
     let (answered, sent) = requested(|| {
         Answer::Created(Bytes::from_static(
-            br#"{"state":"raised","grant_id":"g","gate_id":"c"}"#,
+            br#"{"state":"raised","restriction_id":"r","gate_id":"c"}"#,
         ))
     })
     .await;
     assert_eq!(answered, Ok(AccessAnswer::Asked));
     assert_eq!(sent, 1);
-
-    let (approved, sent) = requested(|| {
-        Answer::Created(Bytes::from_static(
-            br#"{"state":"approved","grant_id":"g","gate_id":"c"}"#,
-        ))
-    })
-    .await;
-    assert_eq!(approved, Ok(AccessAnswer::Approved));
-    assert_eq!(sent, 1);
 }
 
-/// A 200 naming no card is the approved grant covering the request; one
-/// naming a card is an earlier request still waiting on a person.
+/// A 200 naming no card means the resource is already available; one naming
+/// `pending` is an earlier restore card still waiting on a person.
 #[tokio::test]
-async fn a_200_is_a_covering_grant_or_a_pending_card() {
+async fn a_200_is_a_covering_access_or_a_pending_card() {
     let (covered, _sent) = requested(|| {
         Answer::Reply(Bytes::from_static(
-            br#"{"state":"covered","grant_id":"g","gate_id":null}"#,
+            br#"{"state":"covered","restriction_id":null,"gate_id":null}"#,
         ))
     })
     .await;
@@ -84,7 +74,7 @@ async fn a_200_is_a_covering_grant_or_a_pending_card() {
 
     let (pending, _sent) = requested(|| {
         Answer::Reply(Bytes::from_static(
-            br#"{"state":"pending","grant_id":"g","gate_id":null}"#,
+            br#"{"state":"pending","restriction_id":"r","gate_id":null}"#,
         ))
     })
     .await;
@@ -95,7 +85,7 @@ async fn a_200_is_a_covering_grant_or_a_pending_card() {
 async fn a_new_card_without_an_id_cannot_suspend_a_run() {
     let (answered, sent) = requested(|| {
         Answer::Created(Bytes::from_static(
-            br#"{"state":"raised","grant_id":"g","gate_id":null}"#,
+            br#"{"state":"raised","restriction_id":"r","gate_id":null}"#,
         ))
     })
     .await;

@@ -14,8 +14,8 @@
 //! the boot sequence. An accessor two planes share returns the same field in
 //! each block.
 
-use afd_api_tenant::services::TenantPlane;
-use afd_approval::{Inbox, IntegrationGrants};
+use afd_api_tenant::services::{FleetAccessStore, TenantPlane};
+use afd_approval::{FleetRepositories, Inbox};
 use afd_billing::tenant::Billing;
 use afd_credential::provider::Providers;
 use afd_fleet::run::RunService;
@@ -70,7 +70,8 @@ impl TenantPlane for ServingPlane {
     type Fleets = Fleets;
     type Secrets = SecretVault;
     type Approvals = Inbox;
-    type Grants = IntegrationGrants;
+    type Access = FleetAccessStore;
+    type Repositories = FleetRepositories;
     type Memories = Memories;
     type Schedules = SchedulePlane;
     type Ingress = afd_ingress::Ingress;
@@ -126,8 +127,12 @@ impl TenantPlane for ServingPlane {
         &self.activity.approvals
     }
 
-    fn grants(&self) -> &Self::Grants {
-        &self.activity.grants
+    fn access(&self) -> &Self::Access {
+        &self.activity.access
+    }
+
+    fn repositories(&self) -> &Self::Repositories {
+        &self.activity.repositories
     }
 
     /// The store the run plane already holds. ONE `Memories` in this process:
