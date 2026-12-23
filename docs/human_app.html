@@ -295,7 +295,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   gap: var(--s2); margin: 0; padding: 0; border: 0; background: none;
   font: inherit; color: var(--secondary); overflow-wrap: anywhere;
 }
-.file-chip > i { flex: none; width: 16px; height: 16px; }
+a.file-chip { display: inline-flex; vertical-align: middle; gap: 6px; }
+.file-chip > i { align-self: center; flex: none; width: 16px; height: 16px; }
 .file-chip bdi { min-width: 0; line-break: anywhere; }
 .file-chip + p { margin-top: var(--s2); }
 a.file-chip { color: var(--aurora); text-decoration: none; min-height: 32px; font-weight: 550; }
@@ -2245,7 +2246,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 }
 .summary .summary-resource > i { margin-block-start: calc((var(--access-control) - 16px) / 2); }
 .summary-resource > details > .summary-row { min-height: var(--access-control); }
-.summary .mcp-access-link { gap: 6px; margin-inline-start: 24px; text-decoration: none; font-size: 12px; }
+.summary .mcp-access-link { gap: 6px; text-decoration: none; font-size: 12px; }
 .mcp-access-link:hover { text-decoration: underline; }
 .mcp-access-link i { width: 14px; height: 14px; }
 @media (min-width:681px) and (max-height:490px) {
