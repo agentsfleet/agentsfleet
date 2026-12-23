@@ -24,8 +24,6 @@ pub struct MintScope {
     pub workspace_id: Uuid7,
     /// Whose restrictions are checked.
     pub fleet_id: Uuid7,
-    /// The turn the run serves.
-    pub turn_id: Box<str>,
     /// Whether this run stays read-only on GitHub (durable task, read-only
     /// subagent, or any child below one).
     pub read_only: bool,
@@ -37,7 +35,6 @@ pub struct MintScope {
 struct MintScopeRow {
     workspace_id: Uuid7,
     fleet_id: Uuid7,
-    turn_id: Uuid7,
     read_only: bool,
     run_fence: i64,
     live_fence: i64,
@@ -76,15 +73,13 @@ impl Runs {
         if !row.live {
             return Ok(None);
         }
-        let (workspace_id, fleet_id, turn_id, read_only) =
-            (row.workspace_id, row.fleet_id, row.turn_id, row.read_only);
+        let (workspace_id, fleet_id, read_only) = (row.workspace_id, row.fleet_id, row.read_only);
         let restrictions = Restrictions::read_on(&mut connection, &fleet_id).await?;
         Ok(Some(MintScope {
             workspace_id,
             fleet_id,
-            turn_id: turn_id.into(),
             read_only,
-            vault_restrictions: restrictions.vault().clone(),
+            vault_restrictions: restrictions.into_vault(),
         }))
     }
 

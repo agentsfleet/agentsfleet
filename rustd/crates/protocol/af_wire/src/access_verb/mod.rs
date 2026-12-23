@@ -37,7 +37,7 @@ pub struct AccessRequest<'a> {
     pub call_number: Option<u64>,
     /// The workspace app, secret, or MCP server name, such as `github` or `sentry`.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1), custom(nul_free))]
+    #[garde(length(bytes, min = 1, max = 128), custom(nul_free))]
     pub name: Cow<'a, str>,
 }
 

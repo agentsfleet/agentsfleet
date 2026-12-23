@@ -80,11 +80,12 @@ export const accessListEffectFromArgs = Effect.fn("access.list")(function* (
   const http = yield* HttpClient;
   const workspaceId = yield* requireWorkspaceId;
   const token = yield* resolveAuthToken;
-  const fleetId = yield* requireValue(
+  const fleetIdRaw = yield* requireValue(
     fleetIdFlag ?? fleetIdPositional,
     FLEET_REQUIRED,
     ACCESS_LIST_USAGE,
   );
+  const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, ACCESS_LIST_USAGE);
 
   const res = yield* http.request<AccessListResponse>({
     path: wsFleetAccessPath(workspaceId, fleetId),
@@ -113,9 +114,6 @@ export const accessListEffectFromArgs = Effect.fn("access.list")(function* (
   );
 });
 
-const restrictedNotice = (name: string, id: string): string =>
-  `Restricted ${name} (${id}). This takes effect from the fleet's next run; a run in progress keeps what it was issued.`;
-
 export const accessRestrictEffectFromArgs = Effect.fn("access.restrict")(function* (
   fleetIdFlag: string | undefined,
   namePositional: string | undefined,
@@ -143,9 +141,6 @@ export const accessRestrictEffectFromArgs = Effect.fn("access.restrict")(functio
 
   yield* output.success(restrictedNotice(name, created.id ?? ""), { ...created });
 });
-
-const restoredNotice = (restrictionId: string): string =>
-  `Access restriction ${restrictionId} removed. Workspace access is restored from the fleet's next run; a run in progress keeps what it was issued.`;
 
 export const accessAllowEffectFromArgs = Effect.fn("access.allow")(function* (
   fleetIdFlag: string | undefined,
@@ -180,3 +175,9 @@ export const accessAllowEffectFromArgs = Effect.fn("access.allow")(function* (
 
   yield* output.success(restoredNotice(restrictionId), { deleted: true, id: restrictionId });
 });
+
+const restrictedNotice = (name: string, id: string): string =>
+  `Restricted ${name} (${id}). This takes effect from the fleet's next run; a run in progress keeps what it was issued.`;
+
+const restoredNotice = (restrictionId: string): string =>
+  `Access restriction ${restrictionId} removed. Workspace access is restored from the fleet's next run; a run in progress keeps what it was issued.`;

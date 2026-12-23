@@ -1,6 +1,8 @@
 //! Delivery policy tests: branches, kind-based credential filtering, restrictions, and MCP.
 #![expect(clippy::expect_used, reason = "tests assert preconditions loudly")]
 
+use std::collections::BTreeSet;
+
 use super::RunService;
 use af_core::repair;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
@@ -130,7 +132,13 @@ fn should_never_deliver_a_platform_key() {
         ),
     ];
     assert_eq!(
-        super::collect_credential_names(&Restrictions::none(), &[], &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &Restrictions::none(),
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["manual-token"]
     );
 }
@@ -158,14 +166,26 @@ fn should_deliver_all_unrestricted_workspace_apps_including_github_and_host_boun
         summary("github", Classified::Connection),
     ];
     assert_eq!(
-        super::collect_credential_names(&Restrictions::none(), &[], &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &Restrictions::none(),
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["stripe", "linear", "github"]
     );
 
     // Restricting `github` or `stripe` removes only that resource on that fleet.
     let restricted = Restrictions::from_parts(["github"], std::iter::empty::<&str>());
     assert_eq!(
-        super::collect_credential_names(&restricted, &[], &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &restricted,
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["stripe", "linear"]
     );
 }
@@ -211,11 +231,18 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
         ),
         summary("notion-mcp", Classified::Connection),
     ];
+    let hosted_mcp = super::hosted_mcp_allowed(&enabled);
     assert_eq!(
-        super::collect_credential_names(&restrictions, &enabled, &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &restrictions,
+            &enabled,
+            &hosted_mcp,
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["docs-token", "notion-mcp"]
     );
-    assert!(super::hosted_mcp_allowed(&enabled).contains("notion-mcp"));
+    assert!(hosted_mcp.contains("notion-mcp"));
 
     let declared = afd_credential::secrets::Declared::default();
     let public_net = crate::policy::Network {
@@ -292,9 +319,36 @@ fn should_not_deliver_the_pushover_connection() {
             },
         ),
     ];
-    let names =
-        super::collect_credential_names(&Restrictions::none(), &[], &entries, &Registry::SHIPPED);
+    let names = super::collect_credential_names(
+        &Restrictions::none(),
+        &[],
+        &BTreeSet::new(),
+        &entries,
+        &Registry::SHIPPED,
+    );
     assert_eq!(names, ["api-token"]);
     assert!(!names.contains(&"pushover"));
     assert!(!names.contains(&"app-pushover"));
+}
+
+#[test]
+fn event_repository_accepts_strict_github_owner_name_and_rejects_malformed_values() {
+    assert_eq!(
+        super::event_repository(r#"{"repository":"acme/widgets"}"#).as_deref(),
+        Some("acme/widgets")
+    );
+    assert_eq!(
+        super::event_repository(r#"{"repository":{"full_name":"acme/widgets.rs"}}"#).as_deref(),
+        Some("acme/widgets.rs")
+    );
+    for bad in [
+        r#"{"repository":"https://github.com/acme/widgets"}"#,
+        r#"{"repository":"acme/sub/widgets"}"#,
+        r#"{"repository":"../widgets"}"#,
+        r#"{"repository":"acme/.."}"#,
+        r#"{"repository":"acme/bad repo"}"#,
+        r#"{"repository":"noslash"}"#,
+    ] {
+        assert_eq!(super::event_repository(bad), None, "must reject {bad}");
+    }
 }

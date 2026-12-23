@@ -35,7 +35,6 @@ fn row(
 fn unrestricted_resource_is_covered() -> Outcome {
     let outcome = row(None, None, None)?.outcome();
     assert_eq!(outcome, Requested::Covered);
-    assert_eq!(outcome.restriction(), None);
     assert_eq!(outcome.gate(), None);
     Ok(())
 }
@@ -51,7 +50,6 @@ fn restricted_resource_with_new_card_is_raised() -> Outcome {
             action: id(ACTION)?,
         }
     );
-    assert_eq!(outcome.restriction(), Some(&id(RESTRICTION)?));
     assert_eq!(outcome.gate(), Some(&id(CARD)?));
     Ok(())
 }

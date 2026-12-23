@@ -98,6 +98,8 @@ describe("FleetMarkdown", () => {
     expect(boxes).toHaveLength(2);
     expect((boxes[0] as HTMLInputElement).checked).toBe(true);
     expect((boxes[1] as HTMLInputElement).checked).toBe(false);
+    expect(boxes[0]?.getAttribute("node")).toBeNull();
+    expect(boxes[1]?.getAttribute("node")).toBeNull();
   });
 
   // react-markdown never parses raw HTML, which is the posture worth having

@@ -174,20 +174,20 @@ async fn a_fleet_id_that_is_not_an_identifier_is_refused_at_the_door() {
     }
 }
 
-/// Malformed restriction or repository ids read as absent (404), not malformed.
+/// Malformed restriction or repository ids are refused at the door with 400.
 #[tokio::test]
-async fn malformed_item_ids_read_as_absent() {
+async fn malformed_item_ids_are_refused_as_invalid_request() {
     let bad_restriction = authorised(
         Method::DELETE,
         &format!("{}/not-a-uuid", restrictions_path()),
         "",
     )
     .await;
-    assert_eq!(bad_restriction.status(), StatusCode::NOT_FOUND);
+    assert_eq!(bad_restriction.status(), StatusCode::BAD_REQUEST);
     let doc = harness::json_body(bad_restriction).await;
     assert_eq!(
         doc.get("error_code").and_then(Value::as_str),
-        Some(error_code::ACCESS_RESTRICTION_NOT_FOUND.as_str())
+        Some(error_code::INVALID_REQUEST.as_str())
     );
 
     let bad_repo = authorised(
@@ -196,11 +196,11 @@ async fn malformed_item_ids_read_as_absent() {
         "",
     )
     .await;
-    assert_eq!(bad_repo.status(), StatusCode::NOT_FOUND);
+    assert_eq!(bad_repo.status(), StatusCode::BAD_REQUEST);
     let doc = harness::json_body(bad_repo).await;
     assert_eq!(
         doc.get("error_code").and_then(Value::as_str),
-        Some(error_code::FLEET_REPOSITORY_NOT_FOUND.as_str())
+        Some(error_code::INVALID_REQUEST.as_str())
     );
 }
 

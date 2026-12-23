@@ -16,7 +16,7 @@ WITH fleet AS MATERIALIZED (
 ), thread AS MATERIALIZED (
     SELECT s.id, s.fleet_id
     FROM loops.threads s
-    WHERE s.fleet_id IN (SELECT id FROM fleet)
+    WHERE s.id IN (SELECT id FROM fleet) AND s.fleet_id IN (SELECT id FROM fleet)
     ORDER BY s.id
     FOR NO KEY UPDATE OF s
 ), locked AS MATERIALIZED (
@@ -25,9 +25,9 @@ WITH fleet AS MATERIALIZED (
     WHERE r.fleet_id = $1
       AND r.resource_namespace = $2
       AND r.resource_name = $3
-      AND (SELECT COUNT(*) FROM thread) >= 0
+      AND EXISTS (SELECT 1 FROM thread)
 ), open_card AS MATERIALIZED (
-    SELECT g.id, g.action_id
+    SELECT g.id
     FROM fleet.approvals g
     WHERE g.fleet_id = $1
       AND g.resource_namespace = $2

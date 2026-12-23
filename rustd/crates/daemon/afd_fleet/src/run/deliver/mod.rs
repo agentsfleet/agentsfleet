@@ -22,7 +22,9 @@ use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
 pub(in crate::run) use self::select::hosted_mcp_allowed;
-use self::select::{build_mcp_policies, build_workspace_capabilities, collect_credential_names};
+use self::select::{
+    build_mcp_policies, build_workspace_capabilities, collect_credential_names, event_repository,
+};
 
 struct PreparedDelivery {
     declared: afd_credential::secrets::Declared,
@@ -162,10 +164,11 @@ impl RunService {
         let credential_names = collect_credential_names(
             &restrictions,
             &enabled_mcp,
+            &hosted_mcp,
             &vault_entries,
             self.broker.connectors(),
         );
-        let declared = afd_credential::secrets::declared_with_mcp(
+        let declared = afd_credential::secrets::declared_workspace_defaults(
             &self.vault,
             &acquired.workspace_id,
             &credential_names,
@@ -276,19 +279,6 @@ impl RunService {
             .filter(|bound| bound.access() == Access::Write)
             .map(|_write| repair::branch_for(turn_id))
     }
-}
-
-/// Extracts an `owner/name` repository from an incoming webhook or event body
-/// when present so the runner clones the event's repository automatically.
-fn event_repository(request_json: &str) -> Option<String> {
-    let parsed: serde_json::Value = serde_json::from_str(request_json).ok()?;
-    let raw = parsed.get("repository").and_then(|value| {
-        value
-            .as_str()
-            .or_else(|| value.get("full_name").and_then(serde_json::Value::as_str))
-    })?;
-    let trimmed = raw.trim();
-    trimmed.contains('/').then(|| trimmed.to_owned())
 }
 
 mod issue;

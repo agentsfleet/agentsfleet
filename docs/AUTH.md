@@ -1058,7 +1058,8 @@ There is no upload or import route.
 | List, add, or remove a fleet's checkout repositories | `fleet:read`, `fleet:write` | Current membership |
 
 The route scopes live in `afd_http/src/route/{workspace,fleet}.rs`.
-A run inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers minus any active rows in `fleet.access_restrictions`, and secret values ride the runner run envelope described above.
+A run inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers minus active `fleet.access_restrictions` rows.
+Secret values ride the runner run envelope described above.
 Each static secret is sent only to its own `host` field, whichever fleet uses it.
 
 The fleet's model key rides each run, as before.
@@ -1458,14 +1459,18 @@ The provider app is **one per connector, shared across every tenant**. Its secre
 
 The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_secret}`. `app-github` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`.
 
-The GitHub private key signs outbound App identity, the webhook secret verifies deliveries, and the client credentials exchange user-authorization codes. The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear). `app-pushover` holds `{token, subscription_code}` (`platform_key`).
+The GitHub private key signs outbound App identity, and the webhook secret verifies deliveries.
+The client credentials exchange user-authorization codes.
+The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear).
+`app-pushover` holds `{token, subscription_code}` (`platform_key`).
 
 Datadog, Grafana and Fly are not connectors and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
 
 ### Access-restriction gate on every mint
 
-A runner mint requires the requested credential to be in the run's issued policy and **not** blocked by an active row in `fleet.access_restrictions` (`resource_namespace = 'vault'`).
-Adding a restriction withdraws mint authority on the fleet's next mint and next run; lifting a restriction restores inheritance on the next run.
+A runner mint requires the requested credential in the issued policy and absent from `fleet.access_restrictions` (`resource_namespace = 'vault'`).
+Adding a restriction withdraws mint authority on the next mint and run.
+Lifting a restriction restores inheritance on the next run.
 
 An unreadable setup or missing issued revision withholds the mint. [Scope lookup](../rustd/crates/daemon/afd_fleet/src/run/scope.rs)
 
@@ -1516,12 +1521,12 @@ Order is load-bearing:
 
    Only `pull_request` and `workflow_run` bodies are read past that envelope, so a malformed one answers `UZ-WH-002`. Any other kind is classified as unsupported. The delivery header is diagnostic only.
 4. Resolve `(provider=github, external_account_id=installation.id) → workspace_id` through `connector.installs`. An unknown installation is acknowledged and dropped without revealing whether another workspace owns it.
-5. Select only active fleets in that workspace with an approved GitHub integration grant and a matching GitHub trigger. The trigger's explicit `repositories` must contain `repository.full_name`, and its `events` must admit the incoming event. Missing `repositories` means no App delivery; it remains valid for the manual fleet-addressed route.
+5. Select active fleets in that workspace without a `github` restriction and with a matching GitHub trigger. The trigger's explicit `repositories` must contain `repository.full_name`, and its `events` must admit the incoming event. Missing `repositories` means no App delivery; it remains valid for the manual fleet-addressed route.
 6. Hash the authenticated request body and write one queued turn per fleet in `loops.active_turns`, keyed by fleet and body digest. The ledger's unique `(producer, producer_key)` index turns a redelivery into a no-op (`rustd/crates/daemon/afd_ingress/src/deliver.rs`). The committed turn stays queued until a run takes it; wake notifications are best effort ([turn flow](architecture/data_flow.md)).
 
    Changing the unsigned delivery header cannot bypass replay protection. Every matching fleet gets a turn.
 
-Pull Request events and completed failed `workflow_run` events are normalized into the ordinary webhook event envelope. Receiving the event does not disclose credentials. A later GitHub API tool call still crosses the runner-token mint boundary and rechecks the fleet's approved integration grant.
+Pull Request events and completed failed `workflow_run` events are normalized into the ordinary webhook event envelope. Receiving the event does not disclose credentials. A later GitHub API tool call still crosses the runner-token mint boundary and rechecks `fleet.access_restrictions`.
 
 Terminal `deployment_status` deliveries are acknowledged and dropped as unsupported, recording nothing.
 Repair evidence has neither a reader nor writer in this daemon.
@@ -1549,7 +1554,7 @@ Keep the credential owner and routing key straight:
 | Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/connectors/{provider}/events` (`POST` delivery; `GET` liveness validation probe for Zoho Desk only) |
 | Secret / Key | workspace `<source>.webhook_secret` | system `app-github.webhook_secret` | Slack & Linear: system `app-<provider>.signing_secret` (`HMAC`); Jira OAuth 2.0: system `app-jira.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
 | Scope | one workspace/fleet URL | one platform App, every tenant | Slack/Linear/Jira: platform App across tenants; Zoho Desk: per-workspace `connector.installs` (`org_id`, `webhook_id`, `api_domain`) |
-| Routing | fleet identifier in URL | installation → workspace → repository/event/grant fleets | account/team → workspace → channel-resident or `app_event`-subscribed fleets |
+| Routing | fleet identifier in URL | installation → workspace → unrestricted matching fleets | account/team → workspace → channel-resident, active-fallback, or `app_event`-subscribed fleets |
 
 A workspace that connected the `@agentsfleet` Slack app stores a `slack` handle carrying `bot_token`, **not** a `webhook_secret`. Inbound verification is implemented via composable `InboundWebhookVerifier` traits (`PlatformHmacVerifier`, `BearerHs256JwtVerifier`, `RegionalJwksJwtVerifier`) in `afd_api_ingress/src/handler/webhook/verifier.rs`.
 

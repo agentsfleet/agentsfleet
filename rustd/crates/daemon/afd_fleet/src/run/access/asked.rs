@@ -36,11 +36,29 @@ impl RunService {
             afd_connector::mcp::McpServers::list_enabled_on(connection, &standing.workspace_id)
                 .await
                 .map_err(query("list enabled workspace mcp servers"))?;
-        if enabled_mcp.iter().any(|server| server.slug == name) {
-            return Ok(Asked {
-                kind: ResourceKind::Mcp,
-                hosts: Vec::new(),
-            });
+        let mcp_matches = enabled_mcp.iter().any(|server| server.slug == name);
+        if mcp_matches {
+            let mcp_restricted = crate::policy::access::is_restricted_on(
+                connection,
+                &standing.fleet_id,
+                afd_api_wire::access::namespace::MCP,
+                name,
+            )
+            .await?;
+            let vault_restricted = !mcp_restricted
+                && crate::policy::access::is_restricted_on(
+                    connection,
+                    &standing.fleet_id,
+                    afd_api_wire::access::namespace::VAULT,
+                    name,
+                )
+                .await?;
+            if !vault_restricted {
+                return Ok(Asked {
+                    kind: ResourceKind::Mcp,
+                    hosts: Vec::new(),
+                });
+            }
         }
 
         let Some(opened) = self
@@ -48,6 +66,12 @@ impl RunService {
             .find_on_with_kind(connection, &standing.workspace_id, name)
             .await?
         else {
+            if mcp_matches {
+                return Ok(Asked {
+                    kind: ResourceKind::Mcp,
+                    hosts: Vec::new(),
+                });
+            }
             return Err(
                 if connectors.resolve(name).is_some() || Provider::parse(name).is_some() {
                     FleetRefusal::ProviderNotConnected.into()
@@ -80,9 +104,13 @@ impl RunService {
                         kind: ResourceKind::App,
                         hosts,
                     })
-                } else if Provider::parse(name).is_some() {
+                } else if Provider::parse(name)
+                    .is_some_and(|provider| provider.mcp_resource().is_none())
+                {
                     // Daemon-managed workspace apps (e.g. slack, pushover) can
                     // also be restricted per fleet and restored via approval card.
+                    // Hosted MCP connections (notion-mcp, sentry-mcp) belong in
+                    // the `mcp` namespace when enabled, never `vault` App.
                     Ok(Asked {
                         kind: ResourceKind::App,
                         hosts: Vec::new(),

@@ -55,6 +55,7 @@ pub(in crate::run) fn hosted_mcp_allowed(
 pub(super) fn collect_credential_names<'a>(
     restrictions: &Restrictions,
     enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    hosted_mcp: &BTreeSet<&str>,
     vault_entries: &'a [SecretSummary],
     connectors: &dyn Connectors,
 ) -> Vec<&'a str> {
@@ -62,11 +63,10 @@ pub(super) fn collect_credential_names<'a>(
         .iter()
         .map(|entry| (entry.name.as_str(), entry))
         .collect();
-    let hosted_mcp = hosted_mcp_allowed(enabled_mcp);
 
     let mut names: Vec<&'a str> = Vec::new();
     push_workspace_defaults(&mut names, vault_entries, restrictions, connectors);
-    push_mcp_names(&mut names, enabled_mcp, &by_name, &hosted_mcp);
+    push_mcp_names(&mut names, enabled_mcp, &by_name, hosted_mcp);
     names
 }
 
@@ -211,6 +211,50 @@ pub(super) fn filter_enabled_mcp(
             })
         });
     }
+}
+
+#[derive(serde::Deserialize)]
+struct EventRepoEnvelope<'a> {
+    #[serde(borrow, default)]
+    repository: Option<EventRepoField<'a>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum EventRepoField<'a> {
+    #[serde(borrow)]
+    Name(Cow<'a, str>),
+    Object {
+        #[serde(borrow, default)]
+        full_name: Option<Cow<'a, str>>,
+    },
+}
+
+const MAX_EVENT_REPOSITORY_BYTES: usize = 256;
+
+/// Extracts a validated GitHub `owner/name` repository from an incoming webhook
+/// or event body so the runner clones the event's repository automatically.
+pub(super) fn event_repository(request_json: &str) -> Option<String> {
+    let parsed: EventRepoEnvelope<'_> = serde_json::from_str(request_json).ok()?;
+    let raw = match parsed.repository? {
+        EventRepoField::Name(name) => name,
+        EventRepoField::Object { full_name } => full_name?,
+    };
+    let trimmed = raw.trim();
+    if trimmed.len() > MAX_EVENT_REPOSITORY_BYTES {
+        return None;
+    }
+    let (owner, name) = trimmed.split_once('/')?;
+    (valid_github_segment(owner) && valid_github_segment(name)).then(|| trimmed.to_owned())
+}
+
+fn valid_github_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
 }
 
 #[cfg(test)]

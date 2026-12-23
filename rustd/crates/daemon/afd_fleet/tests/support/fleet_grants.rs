@@ -57,21 +57,6 @@ impl Fixtures {
             .expect("the vault access restriction inserts")
     }
 
-    /// Explicitly restricts an MCP server slug on `fleet`.
-    #[expect(dead_code, reason = "helper for MCP restriction fixtures")]
-    pub(crate) async fn restrict_mcp(&self, fleet: &Uuid7, slug: &str) -> Uuid7 {
-        let mut connection = self
-            .database
-            .acquire()
-            .await
-            .expect("restriction connection");
-        AccessRestrictionSeed::new(fleet, namespace::MCP, slug)
-            .at(af_core::clock::now())
-            .insert(&mut *connection)
-            .await
-            .expect("the MCP access restriction inserts")
-    }
-
     /// Opens or closes `fleet`'s network, as a person's patch does.
     pub(crate) async fn set_network(
         &self,

@@ -79,7 +79,6 @@ impl RunService {
         let mint_scope = crate::run::scope::MintScope {
             workspace_id: scope.workspace_id.clone(),
             fleet_id: scope.fleet_id.clone(),
-            turn_id: Box::from(""),
             read_only: true,
             vault_restrictions: std::collections::BTreeSet::new(),
         };

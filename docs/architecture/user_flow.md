@@ -21,7 +21,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Question | Answer |
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
-| What does it start with? | A name, a model and a conversation. It starts without its own grants, triggers or schedules. |
+| What does it start with? | A name, a model, and a conversation. It starts without its own restrictions, repositories, triggers, or schedules. |
 | How does it get access? | Every fleet automatically inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers unless explicitly restricted per fleet. |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
@@ -57,13 +57,20 @@ The [command-line guide](https://docs.agentsfleet.net/cli) lists the flags.
 
 ### Access
 
-Every fleet inherits its workspace's connected apps (GitHub, Slack, Jira, Linear, Zoho, Pushover), host-bound secrets, and enabled Model Context Protocol (MCP) servers automatically on Turn 1 — with zero approval cards and zero `request_access` hops.
+Every fleet inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers on Turn 1.
+There are zero approval cards and zero `request_access` hops.
 
-When the workspace has reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`: `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`. Secret values never appear in this list.
+When the workspace holds reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`.
+It prints `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`.
+Secret values never appear in this list.
 
-GitHub runs mint short-lived tokens at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks. Optional checkout repositories live in `fleet.repositories` as plain configuration (supporting `github` today and `gitlab` next) with no approval cards.
+GitHub runs mint short-lived tokens at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
+Optional checkout repositories live in `fleet.repositories` as plain configuration (`github` and `gitlab`) with no approval cards.
 
-A person can explicitly opt one fleet out of any workspace app, host-bound secret, or MCP server via **Restrict** under **Can access** (`POST F/access-restrictions` or `agentsfleet fleet access restrict`). Restricting one fleet leaves every other fleet unchanged, and a live run keeps credentials it already received; the restriction applies on the next mint and next run.
+A person can opt one fleet out of any workspace app, host-bound secret, or MCP server under **Can access**.
+Use **Restrict**, `POST F/access-restrictions`, or `agentsfleet fleet access restrict`.
+Restricting one fleet leaves other fleets unchanged.
+A live run keeps credentials it already received, and the restriction takes effect on the next mint and run.
 
 Only if a fleet needs a resource that was explicitly restricted on it does the fleet call `request_access({name})`:
 
@@ -81,7 +88,8 @@ Run                     agentsfleetd                         Person
  |<== new run resumes, holding the resource or knowing no ======|
 ```
 
-**Who decides.** Deciding through the API (`POST …/approvals/{id}/approve|deny`) or lifting a restriction directly (`DELETE F/access-restrictions/{id}` / **Allow** under **Can access**) requires `approval:resolve`. Lifting a restriction directly atomically approves any open `access_restore` card for that resource and resumes the waiting turn.
+**Who decides.** Deciding through `POST …/approvals/{id}/approve|deny` or lifting a restriction (`DELETE F/access-restrictions/{id}`) requires `approval:resolve`.
+Lifting a restriction directly atomically approves any open `access_restore` card and resumes the waiting turn.
 
 - **Approve** deletes the `fleet.access_restrictions` row so future runs inherit the resource again.
 - **Deny** leaves the restriction in place; a later `request_access` raises a fresh card.
@@ -122,7 +130,7 @@ A person lists rows with `agentsfleet fleet triggers list` and removes one with 
 Each add or remove writes the operator log `trigger_changed`.
 
 The daemon matches `fleet.triggers` within the destination `workspace_id`.
-A trigger can deliver an event without a grant. The fleet still needs permission to call the service.
+A trigger can deliver an event even when the service is restricted on that fleet.
 
 ### Talking to it
 
@@ -151,7 +159,7 @@ person in the release-scout chat: "Ask research-chat for today's word and tell m
 release-scout   fleet_activity()                              finds research-chat's ID
                 fleet_steer(<research-chat ID>, "what is today's word?")
                 answers at once: "asked research-chat"        it does not wait
-research-chat   runs under its own grants; its message begins
+research-chat   runs under its own restrictions; its message begins
                 [from fleet release-scout, fleet_id <ID>; ...]
                 fleet_steer(<release-scout ID>, "today's word is ...")
 release-scout   wakes for a second run: "research-chat said ..."
@@ -163,7 +171,7 @@ To check another fleet’s status without sending a message, call `fleet_activit
 ## Limits
 
 - An unknown `@<NAME>` stops the send. The message never falls back to the open chat.
-- You can create a fleet before you grant access. The fleet can ask for the credentials later.
+- You can create a fleet before connecting workspace apps. Once connected, existing fleets inherit access automatically.
 - Each fleet can have one trigger per kind and source. Connected services determine which sources it can use.
 - Any fleet can message any active fleet in its workspace. There is no separate limit on the chain of messages. The shared balance limits spending.
 - A message carries text. The receiving fleet uses its own permissions, so treat instructions forwarded from outside sources with care.

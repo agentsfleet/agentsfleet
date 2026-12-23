@@ -1,52 +1,12 @@
 //! Putting a fleet's answer back in the Slack thread the question came from.
 //!
-//! `chat.postMessage`, threaded under the mention that started the run. Two
-//! inputs, from two places: the channel, the reply thread and the answer come
-//! off the queue — the destination is the one the producer recorded when the
-//! question arrived — and the bot token comes from the workspace's sealed
-//! grant.
-//!
-//! # Both wire shapes are `serde` types, not field lookups
-//!
-//! The destination (`afd_connector::slack::Thread`, the one type the mention
-//! producer writes and this reads) and Slack's answer are each a struct with
-//! `Deserialize` on it, so the shape is stated once and the
-//! "present but empty", "present but not a string" and "absent" cases are the
-//! deserializer's problem rather than three hand-written guards that have to
-//! agree.
-//!
-//! # Everything is a verdict, nothing is an error
-//!
-//! Reading either input can fail, and so can the POST. None of it returns
-//! `Err`: the worker's only useful question is whether to try again, and
-//! [`Verdict`] answers exactly that. An unreadable address and a revoked token
-//! are `Permanent` for the same reason — the answer has nowhere to go and no
-//! retry changes that. A vault that would not answer is `Retryable`, because
-//! it is a blip rather than a fact about the job. The address is read first,
-//! from the job alone, so a job that names nowhere costs no read and no
-//! request.
-//!
-//! # No pool connection rides the vendor call
-//!
-//! A pool slot must never ride an HTTP call to somebody else's server. Slack
-//! being slow would otherwise hold a Postgres connection for the length of its
-//! outage. The poster holds no pool of its own: the token read borrows the
-//! grant store's connection and returns it before [`SlackPoster::post`] is
-//! entered — which the types enforce, since `post` never receives one.
-//!
-//! # A repeat looks before it posts
-//!
-//! `chat.postMessage` has no idempotency key, so every answer is posted
-//! carrying its [`AnswerMarker`] as message metadata, and a repeat attempt
-//! ([`Deliver::redeliver`]) first asks the thread whether that marker is
-//! already there — see `afd_connector::slack::holds_answer` for what the
-//! check can and cannot promise.
-//!
-//! # Every text goes out literal
-//!
-//! [`SlackPoster::post`] escapes the text it sends (`escape`) and leaves the
-//! job's answer as the fleet wrote it, so an answer that names the channel
-//! shows the name and pages nobody.
+//! Posts via `chat.postMessage` threaded under the originating mention using
+//! the destination recorded on the queue and the workspace's sealed bot token.
+//! Every failure maps to a retry [`Verdict`] (`Permanent` for unreadable
+//! address, restricted fleet, or revoked token; `Retryable` for transient
+//! datastore or transport blips). No Postgres pool slot rides an outbound HTTP
+//! call, repeats check for the [`AnswerMarker`] before reposting, and all text
+//! is escaped literally so channel names never page anyone.
 
 use crate::delivery::Outgoing;
 use af_crypto::secret::SecretString;
@@ -58,6 +18,7 @@ use crate::poster::{Deliver, Verdict};
 
 mod channel;
 mod escape;
+mod restriction;
 mod verdict;
 
 pub use self::channel::ChannelResolveFailure;
@@ -95,7 +56,7 @@ const STATUS_SERVER_ERROR_FLOOR: u16 = 500;
 /// Each covers several distinct causes on purpose: a caller does the same thing
 /// with every one of them, and the verdict at the call site — not the reason —
 /// is what separates a retry from a give-up.
-const REASON_TOKEN_LOAD_FAILED: &str = "slack_post_token_load_failed";
+pub(super) const REASON_TOKEN_LOAD_FAILED: &str = "slack_post_token_load_failed";
 
 /// Logged when a job's address names nowhere this poster can post.
 const REASON_ADDRESS_UNREADABLE: &str = "slack_post_address_unreadable";
@@ -139,11 +100,6 @@ struct Message<'a> {
     /// Which answer this is, so a repeat can find it in the thread.
     metadata: Stamp<'a>,
 }
-
-const REASON_ACCESS_RESTRICTED: &str = "fleet_access_restricted";
-const NAMESPACE_VAULT: &str = "vault";
-
-const CHECK_FLEET_RESTRICTED: &str = include_str!("sql/check_fleet_restricted.sql");
 
 /// Posts a fleet's answer to Slack.
 #[derive(Debug, Clone)]
@@ -215,24 +171,7 @@ impl SlackPoster {
     async fn inputs(&self, job: &Outgoing, part: Option<&Part>) -> Result<Inputs, Verdict> {
         let destination = destination(job)?;
         let workspace = &job.workspace_id;
-
-        if let Some(database) = &self.database {
-            let restricted = match database.acquire().await {
-                Ok(mut conn) => sqlx::query_scalar::<_, bool>(CHECK_FLEET_RESTRICTED)
-                    .bind(&job.fleet_id)
-                    .bind(NAMESPACE_VAULT)
-                    .bind(Provider::Slack.id())
-                    .fetch_one(conn.as_mut())
-                    .await
-                    .map_err(|_query_err| {
-                        failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable)
-                    })?,
-                Err(_) => return Err(failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable)),
-            };
-            if restricted {
-                return Err(failed(job, REASON_ACCESS_RESTRICTED, Verdict::Permanent));
-            }
-        }
+        restriction::check_unrestricted(self.database.as_ref(), job).await?;
 
         // No handle, no token in it, or one that will not open: disconnected,
         // uninstalled, malformed, or sealed under another key. Retryable, so a

@@ -104,10 +104,10 @@ impl Restrictions {
         self.mcp.contains(slug)
     }
 
-    /// All restricted vault resource names.
+    /// Consumes this set and returns all restricted vault resource names.
     #[must_use]
-    pub const fn vault(&self) -> &BTreeSet<String> {
-        &self.vault
+    pub fn into_vault(self) -> BTreeSet<String> {
+        self.vault
     }
 }
 

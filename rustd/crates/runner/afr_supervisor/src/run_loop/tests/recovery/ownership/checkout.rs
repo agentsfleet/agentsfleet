@@ -98,3 +98,42 @@ async fn a_pull_request_outside_the_checkout_policy_ends_the_run_at_startup() ->
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_pull_request_checks_out_via_mintable_github_and_refuses_invalid_path() -> Result<()> {
+    let mut fixture = Fixture::new(|_| None)?;
+    fixture.run.policy.tools = vec![afr_tools::catalog::GIT.name().into()];
+    fixture.run.policy.repository_binding = None;
+    fixture.run.policy.mintable = vec![af_wire::policy::Mintable {
+        name: afr_tools::sandbox::CREDENTIAL_GITHUB.into(),
+        integration: afr_tools::sandbox::CREDENTIAL_GITHUB.into(),
+        allowed_hosts: vec!["api.github.com".into()],
+    }];
+
+    target(&mut fixture, pull_request("acme/elsewhere"))?;
+    let run = fixture.run()?;
+    let plan = run
+        .plan(Some(&fixture.prepared))
+        .map_err(|_ending| error::config("mintable github should allow ExistingPr checkout"))?
+        .ok_or_else(|| error::config("mintable github should plan a checkout"))?;
+    let planned: Vec<_> = plan
+        .wanted
+        .iter()
+        .map(|checkout| (checkout.repository, checkout.base))
+        .collect();
+    assert_eq!(planned, [("acme/elsewhere", Some("repair"))]);
+
+    target(&mut fixture, pull_request("../escape"))?;
+    let run = fixture.run()?;
+    let Err(ending) = run.plan(Some(&fixture.prepared)) else {
+        return Err(error::config("invalid repository path must be refused"));
+    };
+    assert!(matches!(
+        *ending,
+        Ending::Failed {
+            detail: "a bound repository could not be checked out into the workspace",
+            ..
+        }
+    ));
+    Ok(())
+}

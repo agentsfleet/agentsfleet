@@ -81,7 +81,7 @@ pub(crate) enum ErrorKind {
         source: afd_turns::Error,
     },
 
-    #[error("the fleet's grants could not be read")]
+    #[error("the fleet's access restrictions could not be read")]
     Approval {
         #[source]
         source: afd_approval::Error,

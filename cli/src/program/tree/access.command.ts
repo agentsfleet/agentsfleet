@@ -1,7 +1,7 @@
 // The access groups: what you may reach, and who approved it.
 //
-// `api-keys` and `connections` sit at the root; `approvals` and `grants`
-// belong to a fleet, so `fleet.command.ts` nests them. Each leaf declares
+// `api-keys` and `connections` sit at the root; `approvals`, `access`, and
+// `repos` belong to a fleet, so `fleet.command.ts` nests them. Each leaf declares
 // its flags from the shared vocabulary and hands the parsed config straight to
 // the command Effect — there is no frame, no options bag and no bridge between
 // the two, because the parser already produced the values the Effect asks for.
@@ -37,23 +37,25 @@ import {
   reposRemoveEffectFromArgs,
 } from "../../commands/access/repos.ts";
 import {
-  accessNamespaceFlag,
-  accessResourceNameArgument,
   apiKeyIdArgument,
   fleetFlag,
   gateIdArgument,
   keyNameFlag,
   opt,
   providerArgument,
+  sortFlag,
+  VERB,
+  workspaceFlag,
+} from "./flags.ts";
+import {
+  accessNamespaceFlag,
+  accessResourceNameArgument,
   repositoryBaseFlag,
   repositoryIdArgument,
   repositoryPathArgument,
   repositoryProviderFlag,
   restrictionIdArgument,
-  sortFlag,
-  VERB,
-  workspaceFlag,
-} from "./flags.ts";
+} from "./access-flags.ts";
 
 /** An optional flag as the command Effects spell it. */
 

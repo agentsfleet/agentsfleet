@@ -12,10 +12,11 @@ CREATE TABLE fleet.repositories (
     provider    TEXT NOT NULL,
     repository  TEXT NOT NULL,
     base_branch TEXT,
-    created_at  TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT uq_fleet_repositories_fleet_provider_repository
-        UNIQUE (fleet_id, provider, repository)
+    created_at  TIMESTAMPTZ(3) NOT NULL
 );
+
+CREATE UNIQUE INDEX uq_fleet_repositories_fleet_provider_repository
+    ON fleet.repositories (fleet_id, provider, lower(repository));
 
 CREATE FUNCTION fleet.repositories_refuse_update() RETURNS trigger AS $$
 BEGIN

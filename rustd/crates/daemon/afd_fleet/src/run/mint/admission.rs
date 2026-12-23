@@ -132,7 +132,7 @@ impl RunService {
                 tracing::warn!(
                     message,
                     event,
-                    workspace_id,
+                    workspace_id, // log-id-allowed: tenant triage for failed refresh rotation
                     integration,
                     error_code,
                     reason
@@ -149,7 +149,13 @@ fn refused(scope: &MintScope, integration: &str, refusal: crate::Error) -> crate
         &EVENT_HANDLE_REFUSED,
         format_args!("a stored handle names a connection its workspace does not hold"),
     );
-    tracing::warn!(message, event, error_code, workspace_id, integration);
+    tracing::warn!(
+        message,
+        event,
+        error_code,
+        workspace_id, // log-id-allowed: tenant triage for unowned connector handle
+        integration
+    );
     refusal
 }
 

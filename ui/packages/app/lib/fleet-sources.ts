@@ -1,3 +1,5 @@
+import { REPOSITORY_PROVIDER } from "@/lib/api/fleet-detail";
+
 /** Checkout repositories displayed in Summary when not already shown under Repositories. */
 export type FleetSources = {
   repositories: readonly string[];
@@ -15,8 +17,8 @@ export function isGitlabRepository(value: unknown): value is string {
 }
 
 export function repositoryHref(provider: string, repository: string): string | null {
-  if (provider === "github" && isGithubRepository(repository)) return `https://github.com/${repository}`;
-  if (provider === "gitlab" && isGitlabRepository(repository)) return `https://gitlab.com/${repository}`;
+  if (provider === REPOSITORY_PROVIDER.github && isGithubRepository(repository)) return `https://github.com/${repository}`;
+  if (provider === REPOSITORY_PROVIDER.gitlab && isGitlabRepository(repository)) return `https://gitlab.com/${repository}`;
   return null;
 }
 

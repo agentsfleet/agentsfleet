@@ -148,7 +148,8 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 | **Remembers** | pinned entries from `GET F/memories` | remove sends `DELETE F/memories/{key}` |
 
 The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
-If you explicitly restrict a resource on a fleet and `request_access` later asks to [restore it](user_flow.md#access), the chat shows an access-restore card with **Approve** and **Deny**.
+If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).
+The chat then shows an access-restore card with **Approve** and **Deny**.
 A 403 response leaves the card open with the error message.
 
 The [approval reader](../../ui/packages/app/components/domain/approvals/use-fleet-approval.ts) checks the workspace approvals API for pending requests.

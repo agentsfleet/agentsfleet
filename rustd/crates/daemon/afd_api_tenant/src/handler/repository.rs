@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
+use af_validate::Sentences;
 use afd_api_wire::access::{
-    CreateFleetRepositoryRequest, FleetRepositoriesResponse, FleetRepository, provider,
+    CreateFleetRepositoryRequest, FleetRepositoriesResponse, FleetRepository,
 };
 use afd_approval::{AddRepositoryOutcome, RemoveRepositoryOutcome, RepositoryRow};
 use afd_http::handler::read_strict_body;
@@ -15,7 +16,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
-use garde::Validate as _;
+use garde::Unvalidated;
 use http::StatusCode;
 use serde::Deserialize;
 
@@ -29,10 +30,20 @@ const EVENT_ADD: &str = "fleet_repository_add_failed";
 const EVENT_REMOVE: &str = "fleet_repository_remove_failed";
 
 const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
-const DETAIL_REPOSITORY_NOT_FOUND: &str = "Fleet repository not found";
-const DETAIL_MALFORMED_BODY: &str = "Request body is not valid JSON";
+const DETAIL_REPOSITORY_ID_INVALID: &str = "repository_id must be a valid UUIDv7";
+const DETAIL_MALFORMED_BODY: &str =
+    "Request body must be valid JSON with provider (github or gitlab) and repository";
 const DETAIL_INVALID_REPOSITORY: &str =
-    "provider must be github or gitlab and repository must be owner/name";
+    "repository must be owner/name for github or group/project for gitlab";
+const DETAIL_INVALID_BASE_BRANCH: &str = "base_branch must be a valid Git branch name";
+
+const ADD_SENTENCES: Sentences = Sentences::new(
+    &[
+        ("repository", DETAIL_INVALID_REPOSITORY),
+        ("base_branch", DETAIL_INVALID_BASE_BRANCH),
+    ],
+    DETAIL_INVALID_REPOSITORY,
+);
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct FleetRepositoryPath {
@@ -103,19 +114,12 @@ pub(crate) async fn add<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
-    let request: CreateFleetRepositoryRequest<'_> =
+    let parsed: CreateFleetRepositoryRequest<'_> =
         read_strict_body(&body).map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_BODY))?;
-    request
+    let request = Unvalidated::new(parsed)
         .validate()
-        .map_err(|_invalid| Refusal::malformed(DETAIL_INVALID_REPOSITORY))?;
-    let provider_name = request.provider.as_ref();
-    if provider_name != provider::GITHUB && provider_name != provider::GITLAB {
-        return Err(Refusal::malformed(DETAIL_INVALID_REPOSITORY));
-    }
+        .map_err(|report| Refusal::malformed(ADD_SENTENCES.pick(&report)))?;
     let repo = request.repository.trim();
-    if !valid_repository_path(repo) {
-        return Err(Refusal::malformed(DETAIL_INVALID_REPOSITORY));
-    }
     let base_branch = request
         .base_branch
         .as_deref()
@@ -127,7 +131,7 @@ pub(crate) async fn add<D: TenantPlane>(
         .add_repository(
             &owned.workspace,
             &fleet,
-            provider_name,
+            request.provider.as_str(),
             repo,
             base_branch,
             services.now(),
@@ -150,7 +154,7 @@ pub(crate) async fn add<D: TenantPlane>(
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "remove_fleet_repository",
     summary = "Remove a checkout repository from a fleet",
-    description = "Removes a configured checkout repository row from a fleet.",
+    description = "Removes a configured checkout repository row from a fleet. Repeating the delete returns 204.",
     params(afd_http::openapi::path::FleetRepository),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
@@ -168,15 +172,18 @@ pub(crate) async fn remove<D: TenantPlane>(
     }): Path<FleetRepositoryPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
-    let repo_id = parse_repository_id(&repository_id)?;
+    let repo_id = Uuid7::parse(&repository_id)
+        .map_err(|_invalid| Refusal::malformed(DETAIL_REPOSITORY_ID_INVALID))?;
     let outcome = services
         .repositories()
         .remove_repository(&owned.workspace, &fleet, &repo_id)
         .await
         .map_err(Refusal::at(EVENT_REMOVE))?;
     match outcome {
-        RemoveRepositoryOutcome::Removed => Ok(StatusCode::NO_CONTENT.into_response()),
-        RemoveRepositoryOutcome::RepositoryAbsent => Err(repository_not_found()),
+        // Idempotent DELETE: absent repository on an existing fleet returns 204.
+        RemoveRepositoryOutcome::Removed | RemoveRepositoryOutcome::RepositoryAbsent => {
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
         RemoveRepositoryOutcome::FleetAbsent => Err(fleet_not_found()),
     }
 }
@@ -191,29 +198,6 @@ pub(crate) fn shown_repository(row: &RepositoryRow) -> FleetRepository<'_> {
     }
 }
 
-fn valid_repository_path(repo: &str) -> bool {
-    let mut parts = repo.split('/');
-    let Some(first) = parts.next() else {
-        return false;
-    };
-    let rest: Vec<&str> = parts.collect();
-    !rest.is_empty()
-        && std::iter::once(first).chain(rest).all(|seg| {
-            !seg.is_empty() && seg != "." && seg != ".." && !seg.contains(char::is_whitespace)
-        })
-}
-
-fn parse_repository_id(raw: &str) -> Result<Uuid7, Refusal> {
-    Uuid7::parse(raw).map_err(|_invalid_id| repository_not_found())
-}
-
 fn fleet_not_found() -> Refusal {
     Refusal::coded(error_code::AGENTSFLEET_NOT_FOUND, DETAIL_FLEET_NOT_FOUND)
-}
-
-fn repository_not_found() -> Refusal {
-    Refusal::coded(
-        error_code::FLEET_REPOSITORY_NOT_FOUND,
-        DETAIL_REPOSITORY_NOT_FOUND,
-    )
 }

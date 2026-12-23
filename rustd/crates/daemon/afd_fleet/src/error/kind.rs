@@ -155,7 +155,7 @@ pub(crate) enum ErrorKind {
         source: afd_runner::Error,
     },
 
-    #[error("the grant store could not answer for the runner plane")]
+    #[error("the access restriction store could not answer for the runner plane")]
     Approval {
         #[source]
         source: afd_approval::Error,

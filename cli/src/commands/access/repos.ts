@@ -65,7 +65,8 @@ export const reposListEffectFromArgs = Effect.fn("repos.list")(function* (
   const http = yield* HttpClient;
   const workspaceId = yield* requireWorkspaceId;
   const token = yield* resolveAuthToken;
-  const fleetId = yield* requireValue(fleetIdFlag, FLEET_REQUIRED, REPOS_LIST_USAGE);
+  const fleetIdRaw = yield* requireValue(fleetIdFlag, FLEET_REQUIRED, REPOS_LIST_USAGE);
+  const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, REPOS_LIST_USAGE);
 
   const res = yield* http.request<FleetRepositoriesResponse>({
     path: wsFleetRepositoriesPath(workspaceId, fleetId),

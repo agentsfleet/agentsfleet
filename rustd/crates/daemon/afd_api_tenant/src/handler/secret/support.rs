@@ -55,7 +55,9 @@ pub(super) fn summary<'a>(
         shape: held.shape_str(),
         restricted_fleets: access
             .filter(|_| {
-                matches!(held.kind(), Some(Kind::Connection))
+                let is_non_mcp_connection = matches!(held.kind(), Some(Kind::Connection))
+                    && Provider::parse(&held.name).is_none_or(|p| p.mcp_resource().is_none());
+                is_non_mcp_connection
                     || (held.kind() == Some(Kind::CustomSecret) && held.host().is_some())
             })
             .map(|access| {

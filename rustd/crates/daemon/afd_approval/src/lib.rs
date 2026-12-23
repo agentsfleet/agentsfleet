@@ -17,6 +17,7 @@ mod repository;
 mod repository_sql;
 mod request;
 mod restriction;
+mod restriction_rows;
 mod restriction_sql;
 mod sql;
 

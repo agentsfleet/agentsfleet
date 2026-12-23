@@ -19,7 +19,7 @@ WITH fleet AS MATERIALIZED (
 ), thread AS MATERIALIZED (
   SELECT s.id, s.fleet_id
   FROM loops.threads s
-  WHERE s.fleet_id IN (SELECT id FROM fleet)
+  WHERE s.id IN (SELECT id FROM fleet) AND s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
 ), resolved AS (

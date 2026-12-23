@@ -1,12 +1,23 @@
--- Idempotently inserts an access restriction without UPDATE (table is append-only).
+-- Idempotently inserts an access restriction without UPDATE (table is append-only),
+-- serializing on canonical `fleet -> threads` order so concurrent restrict/restore
+-- calls never observe an inconsistent CTE snapshot.
 -- $1 id · $2 fleet_id · $3 workspace_id · $4 resource_namespace · $5 resource_name · $6 actor
 WITH owner AS MATERIALIZED (
-    SELECT id FROM fleet.fleets WHERE id = $2 AND workspace_id = $3
+    SELECT id FROM fleet.fleets
+    WHERE id = $2 AND workspace_id = $3
+    ORDER BY id
+    FOR KEY SHARE
+), thread AS MATERIALIZED (
+    SELECT id FROM loops.threads
+    WHERE id IN (SELECT id FROM owner) AND fleet_id IN (SELECT id FROM owner)
+    ORDER BY id
+    FOR NO KEY UPDATE
 ), inserted AS (
     INSERT INTO fleet.access_restrictions
         (id, fleet_id, resource_namespace, resource_name, actor, created_at)
     SELECT $1, o.id, $4, $5, $6, now()
     FROM owner o
+    WHERE EXISTS (SELECT 1 FROM thread)
     ON CONFLICT (fleet_id, resource_namespace, resource_name) DO NOTHING
     RETURNING id, resource_namespace, resource_name, actor, created_at, true AS created
 ), existing AS (

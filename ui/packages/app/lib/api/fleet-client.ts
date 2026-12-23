@@ -36,7 +36,6 @@ export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
 export type FleetChange = {name: string} | {model_ref: string} | {http_egress: HttpEgress} | {package_domains: boolean};
 export type PinnedMemory = z.infer<typeof MemoryEntrySchema>;
 export type CreateRestriction = {namespace?: string; name: string};
-export type CreateRepository = {provider?: string; repository: string; base_branch?: string};
 
 // The answer names a whole fleet; the page reads that fleet itself, so only
 // its id is held here and a field the page does not need cannot fail a create.
@@ -104,10 +103,6 @@ export async function allowAccess(workspace: string, fleet: string, restrictionI
 
 export async function readRepositories(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetRepository[]> {
   return (await liveRequest({path: livePath(workspace, fleet, "repositories")}, RepositoriesSchema, signal)).items;
-}
-
-export async function addRepository(workspace: string, fleet: string, body: CreateRepository, signal: AbortSignal): Promise<FleetRepository> {
-  return liveRequest({path: livePath(workspace, fleet, "repositories"), method: REQUEST_METHOD.post, body}, FleetRepositorySchema, signal);
 }
 
 export async function removeRepository(workspace: string, fleet: string, id: string, signal: AbortSignal): Promise<void> {

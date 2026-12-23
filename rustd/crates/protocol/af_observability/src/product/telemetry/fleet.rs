@@ -80,7 +80,7 @@ pub enum FleetStep {
     AccessChanged {
         /// The fleet whose access changed.
         fleet_id: Uuid7,
-        /// `vault` or `mcp`, as `fleet.access_restrictions.resource_namespace` spells it.
+        /// `app`, `secret`, or `mcp`, matching `afd_api_wire::access::resource_type`.
         kind: &'static str,
         /// What happened to it.
         change: AccessChange,

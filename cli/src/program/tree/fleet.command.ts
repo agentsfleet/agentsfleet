@@ -1,6 +1,6 @@
 // The fleet group: every verb that starts, reads, steers, changes or ends one
 // fleet, and the fleet-scoped resources (triggers, approvals, schedules,
-// memory, grants) nested under it.
+// memory, access, repos) nested under it.
 //
 // `fleet create` starts a fleet from its first message and returns at once;
 // `fleet steer` talks to it, a prompt when no message is given.

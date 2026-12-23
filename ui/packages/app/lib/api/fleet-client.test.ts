@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { addRepository, allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
+import { allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
 
 const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const signal = () => new AbortController().signal;
@@ -90,27 +90,23 @@ describe("the lists beside a fleet's chat", () => {
     stub(response({items: [], total: 0, next_cursor: "same"}), response({items: [], total: 0, next_cursor: "same"}));
     await expect(readPinnedMemory(WORKSPACE, FLEET_ID, signal())).rejects.toThrow("repeated page cursor");
   });
-  it("restricts and restores access, manages repositories, removes triggers and forgets pinned entries", async () => {
+  it("restricts and restores access, removes repositories and triggers, and forgets pinned entries", async () => {
     const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "sentry", created_at: "2026-11-24T10:00:00Z"};
-    const repo = {id: REPOSITORY_ID, provider: "gitlab", repository: "group/app", base_branch: "develop", created_at: "2026-11-24T10:00:00Z"};
     const calls = stub(
       response(restriction, 201),
       response(null, 204),
-      response(repo, 201),
       response(null, 204),
       response(null, 204),
       response(null, 204),
     );
     expect(await restrictAccess(WORKSPACE, FLEET_ID, {namespace: "vault", name: "sentry"}, signal())).toEqual(restriction);
     await allowAccess(WORKSPACE, FLEET_ID, RESTRICTION_ID, signal());
-    expect(await addRepository(WORKSPACE, FLEET_ID, {provider: "gitlab", repository: "group/app", base_branch: "develop"}, signal())).toEqual(repo);
     await removeRepository(WORKSPACE, FLEET_ID, REPOSITORY_ID, signal());
     await removeTrigger(WORKSPACE, FLEET_ID, TRIGGER_ID, signal());
     await forgetPinnedMemory(WORKSPACE, FLEET_ID, "links/evidence ✓", signal());
     expect(calls.map(call => [call.init.method, call.path])).toEqual([
       ["POST", `${BASE}/${FLEET_ID}/access-restrictions`],
       ["DELETE", `${BASE}/${FLEET_ID}/access-restrictions/${RESTRICTION_ID}`],
-      ["POST", `${BASE}/${FLEET_ID}/repositories`],
       ["DELETE", `${BASE}/${FLEET_ID}/repositories/${REPOSITORY_ID}`],
       ["DELETE", `${BASE}/${FLEET_ID}/triggers/${TRIGGER_ID}`],
       ["DELETE", `${BASE}/${FLEET_ID}/memories/${encodeURIComponent("links/evidence ✓")}`],

@@ -55,53 +55,6 @@ type Row = {
 
 type DialogCopy = {title: string; description: string; confirm: string; intent: "default" | "destructive"};
 
-function dialogFor(action: PendingAction): DialogCopy {
-  switch (action.kind) {
-    case "schedule":
-      return {
-        title: "Delete this schedule?",
-        description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.",
-        confirm: "Delete schedule",
-        intent: "destructive",
-      };
-    case "trigger":
-      return {
-        title: "Delete this trigger?",
-        description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.",
-        confirm: "Delete trigger",
-        intent: "destructive",
-      };
-    case "repository":
-      return {
-        title: "Remove this repository?",
-        description: "Future runs will no longer check out this repository automatically.",
-        confirm: "Remove repository",
-        intent: "destructive",
-      };
-    case "memory":
-      return {
-        title: "Remove this pinned memory?",
-        description: "Future work will continue without this note.",
-        confirm: "Remove",
-        intent: "destructive",
-      };
-    case "restrict":
-      return {
-        title: "Restrict this access?",
-        description: `Work already in progress keeps access. Future runs of this fleet will not use ${action.entry.label}.`,
-        confirm: "Restrict access",
-        intent: "destructive",
-      };
-    case "allow":
-      return {
-        title: "Allow this access?",
-        description: `Future runs of this fleet can use ${action.entry.label} again. Any open restore request for it will be approved.`,
-        confirm: "Allow access",
-        intent: "default",
-      };
-  }
-}
-
 const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, repository: TrashIcon, memory: XIcon};
 const APP_EVENT_PROVIDERS = new Map<string, string>([
   ["linear", "Linear"],
@@ -154,6 +107,53 @@ export function FleetListSections({workspace}: {workspace?: string}) {
       description={dialog.description} confirmLabel={dialog.confirm} intent={dialog.intent} errorMessage={error}
       onConfirm={pending ? () => confirm(pending) : undefined} />
   </>;
+}
+
+function dialogFor(action: PendingAction): DialogCopy {
+  switch (action.kind) {
+    case "schedule":
+      return {
+        title: "Delete this schedule?",
+        description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.",
+        confirm: "Delete schedule",
+        intent: "destructive",
+      };
+    case "trigger":
+      return {
+        title: "Delete this trigger?",
+        description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.",
+        confirm: "Delete trigger",
+        intent: "destructive",
+      };
+    case "repository":
+      return {
+        title: "Remove this repository?",
+        description: "Future runs will no longer check out this repository automatically.",
+        confirm: "Remove repository",
+        intent: "destructive",
+      };
+    case "memory":
+      return {
+        title: "Remove this pinned memory?",
+        description: "Future work will continue without this note.",
+        confirm: "Remove",
+        intent: "destructive",
+      };
+    case "restrict":
+      return {
+        title: "Restrict this access?",
+        description: `Work already in progress keeps access. Future runs of this fleet will not use ${action.entry.label}.`,
+        confirm: "Restrict access",
+        intent: "destructive",
+      };
+    case "allow":
+      return {
+        title: "Allow this access?",
+        description: `Future runs of this fleet can use ${action.entry.label} again. Any open restore request for it will be approved.`,
+        confirm: "Allow access",
+        intent: "default",
+      };
+  }
 }
 
 function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null}: {
@@ -241,7 +241,7 @@ function accessRow(entry: FleetAccessEntry): Row {
     label: entry.label,
     inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
       <span className={cn("min-w-0 flex-1 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
-      {badge ? <small className="w-8 shrink-0 rounded-[5px] border border-border py-px text-center text-[10px] font-bold leading-eyebrow tracking-[.025em] text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
+      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-[10px] font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
       {status ? <span className="shrink-0 text-eyebrow text-muted-foreground">{status}</span> : null}
     </span>,
     action,

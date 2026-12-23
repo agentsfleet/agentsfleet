@@ -40,6 +40,8 @@ mod access_lane;
 mod integration_access_restore;
 #[path = "integration_access_restrictions.rs"]
 mod integration_access_restrictions;
+#[path = "integration_fleet_repositories.rs"]
+mod integration_fleet_repositories;
 #[path = "integration_gate_kinds.rs"]
 mod integration_gate_kinds;
 #[path = "integration_inbox.rs"]

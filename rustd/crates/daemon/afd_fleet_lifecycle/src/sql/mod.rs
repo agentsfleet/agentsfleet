@@ -78,10 +78,10 @@ pub(crate) const LOCK_FLEET_THREADS: &str = include_str!("lock_fleet_threads.sql
 /// live one would name a fleet that no longer exists, and goes here.
 pub(crate) const DELETE_ACTIVE_RUNS: &str = include_str!("delete_active_runs.sql");
 
-/// Which runnable fleets may read each secret, from their approved grants.
+/// Active fleets explicitly restricted from a workspace vault resource.
 ///
-/// `$1` workspace · `$2` the runnable status · `$3` the approved grant status.
-/// One row per secret name and fleet, ordered by name.
+/// `$1` workspace · `$2` the active status · `$3` the vault namespace.
+/// One row per restricted vault resource name and fleet, ordered by name.
 pub(crate) const SELECT_SECRET_ACCESS: &str = include_str!("select_secret_access.sql");
 
 /// Every fleet identifier in one workspace.

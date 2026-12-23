@@ -3,7 +3,7 @@
 //! `afd_outbound` knows what a delivery IS and how a failed one ends; this file
 //! knows that this daemon runs one, and what it is built over. All five
 //! connectors (`Slack`, `GitHub`, `Linear`, `Jira`, `Zoho`) are wired with
-//! concrete posters (`M269_002` §2) and honor per-fleet `fleet.access_restrictions`.
+//! concrete posters and honor per-fleet `fleet.access_restrictions`.
 
 use std::sync::Arc;
 

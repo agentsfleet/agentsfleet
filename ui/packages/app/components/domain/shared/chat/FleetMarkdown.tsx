@@ -46,13 +46,12 @@ const COMPONENTS = {
       </li>
     );
   },
-  input: ({ type, checked, disabled, ...rest }) => (
+  input: ({ type, checked, disabled }) => (
     <input
       type={type}
       checked={checked}
       disabled={disabled}
       className="fleet-markdown-checkbox mr-sm align-middle"
-      {...rest}
     />
   ),
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,

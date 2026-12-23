@@ -13,7 +13,7 @@ use afd_db::Db;
 use jiff::Timestamp;
 
 use crate::inbox::Inbox;
-use crate::inbox::row::{StoredResolution, StoredWin};
+use crate::restriction_rows::{InsertedRestriction, RestoredRow, StoredRestriction};
 use crate::restriction_sql;
 use crate::{Result, error};
 
@@ -63,6 +63,8 @@ pub enum RestoreOutcome {
     },
     /// No such restriction on that fleet (absent or already removed).
     RestrictionAbsent,
+    /// The fleet is archived and cannot be modified.
+    FleetArchived,
     /// The workspace holds no fleet by that identifier.
     FleetAbsent,
 }
@@ -177,14 +179,36 @@ impl AccessRestrictions {
                 .fetch_all(&mut *connection)
                 .await
                 .map_err(error::query(CONTEXT_RESTRICT))?;
-        Ok(listed
+        if listed.is_empty() {
+            return Ok(RestrictOutcome::FleetAbsent);
+        }
+        if let Some(existing) = listed
             .into_iter()
             .filter_map(StoredRestriction::into_row)
             .find(|item| item.resource_namespace == namespace && item.resource_name == name)
-            .map_or(
-                RestrictOutcome::FleetAbsent,
-                RestrictOutcome::AlreadyRestricted,
-            ))
+        {
+            return Ok(RestrictOutcome::AlreadyRestricted(existing));
+        }
+        // The fleet exists and the competing restriction vanished before our re-read;
+        // retry the insert once so a live fleet never masquerades as 404.
+        let retried = sqlx::query_as::<_, InsertedRestriction>(restriction_sql::INSERT_RESTRICTION)
+            .bind(&id)
+            .bind(fleet)
+            .bind(workspace)
+            .bind(namespace)
+            .bind(name)
+            .bind(actor)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        if !retried.fleet_exists {
+            return Ok(RestrictOutcome::FleetAbsent);
+        }
+        Ok(match retried.into_row() {
+            Some((item, true)) => RestrictOutcome::Created(item),
+            Some((item, false)) => RestrictOutcome::AlreadyRestricted(item),
+            None => RestrictOutcome::FleetAbsent,
+        })
     }
 
     /// Removes `restriction` on `fleet`, atomically resolving any open
@@ -219,6 +243,9 @@ impl AccessRestrictions {
         if !row.fleet_exists {
             return Ok(RestoreOutcome::FleetAbsent);
         }
+        if row.fleet_archived {
+            return Ok(RestoreOutcome::FleetArchived);
+        }
         let (Some(resource_namespace), Some(resource_name)) =
             (row.deleted_namespace.take(), row.deleted_name.take())
         else {
@@ -230,96 +257,6 @@ impl AccessRestrictions {
         Ok(RestoreOutcome::Restored {
             resource_namespace,
             resource_name,
-        })
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct StoredRestriction {
-    id: Option<Uuid7>,
-    resource_namespace: Option<String>,
-    resource_name: Option<String>,
-    actor: Option<String>,
-    created_at: Option<jiff_sqlx::Timestamp>,
-    pending_gate_id: Option<Uuid7>,
-}
-
-impl StoredRestriction {
-    fn into_row(self) -> Option<RestrictionRow> {
-        Some(RestrictionRow {
-            id: self.id?.into(),
-            resource_namespace: self.resource_namespace?,
-            resource_name: self.resource_name?,
-            actor: self.actor?,
-            created_at: self.created_at?.to_jiff(),
-            pending_gate_id: self.pending_gate_id.map(Into::into),
-        })
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct InsertedRestriction {
-    fleet_exists: bool,
-    id: Option<Uuid7>,
-    resource_namespace: Option<String>,
-    resource_name: Option<String>,
-    actor: Option<String>,
-    created_at: Option<jiff_sqlx::Timestamp>,
-    created: Option<bool>,
-}
-
-impl InsertedRestriction {
-    fn into_row(self) -> Option<(RestrictionRow, bool)> {
-        Some((
-            RestrictionRow {
-                id: self.id?.into(),
-                resource_namespace: self.resource_namespace?,
-                resource_name: self.resource_name?,
-                actor: self.actor?,
-                created_at: self.created_at?.to_jiff(),
-                pending_gate_id: None,
-            },
-            self.created?,
-        ))
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct RestoredRow {
-    fleet_exists: bool,
-    deleted_id: Option<Uuid7>,
-    deleted_namespace: Option<String>,
-    deleted_name: Option<String>,
-    gate_id: Option<Uuid7>,
-    action_id: Option<Uuid7>,
-    workspace_id: Option<Uuid7>,
-    fleet_id: Option<Uuid7>,
-    status: Option<String>,
-    resolved_at: Option<jiff_sqlx::Timestamp>,
-    resolution: Option<sqlx::types::Json<crate::inbox::row::GateResolution>>,
-    detail: Option<String>,
-    turn_id: Option<Uuid7>,
-    approval_type: Option<String>,
-    pending_approvals: Option<i64>,
-}
-
-impl RestoredRow {
-    fn into_win(self) -> Option<StoredWin> {
-        let _ = self.deleted_id?;
-        Some(StoredWin {
-            resolution: StoredResolution {
-                gate_id: self.gate_id?,
-                action_id: self.action_id?,
-                workspace_id: self.workspace_id?,
-                fleet_id: self.fleet_id?,
-                status: self.status?,
-                resolved_at: self.resolved_at?.to_jiff(),
-                resolution: self.resolution,
-                detail: self.detail?,
-                turn_id: self.turn_id,
-                approval_type: self.approval_type?,
-            },
-            pending_approvals: self.pending_approvals?,
         })
     }
 }

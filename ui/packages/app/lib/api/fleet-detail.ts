@@ -5,8 +5,6 @@ import { ScheduleSchema } from "./schedule-types";
 
 /** A fleet's network: new fleets start public. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
-/** `afd_api_wire::access::namespace`: vault shares apps and secrets; MCP servers use `mcp`. */
-export const ACCESS_NAMESPACE = {vault: "vault", mcp: "mcp"} as const;
 /** `afd_api_wire::access::resource_type`: workspace resource categories. */
 export const ACCESS_RESOURCE_TYPE = {app: "app", secret: "secret", mcp: "mcp"} as const;
 /** `afd_api_wire::access::status`: effective per-fleet state for a workspace resource. */

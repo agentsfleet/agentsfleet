@@ -15542,7 +15542,7 @@
           "Access"
         ],
         "summary": "Lift an access restriction on a fleet",
-        "description": "Removes a per-fleet access restriction so the fleet inherits workspace access again. If an `access_restore` approval card is open for this resource, atomically approves the card and resumes the waiting turn. Requires `approval:resolve`.",
+        "description": "Removes a per-fleet access restriction so the fleet inherits workspace access again. Repeating the delete returns 204. If an `access_restore` approval card is open for this resource, atomically approves the card and resumes the waiting turn. Requires `approval:resolve`.",
         "operationId": "delete_fleet_access_restriction",
         "parameters": [
           {
@@ -15609,6 +15609,16 @@
           },
           "404": {
             "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17088,7 +17098,7 @@
           "Fleets"
         ],
         "summary": "Remove a checkout repository from a fleet",
-        "description": "Removes a configured checkout repository row from a fleet.",
+        "description": "Removes a configured checkout repository row from a fleet. Repeating the delete returns 204.",
         "operationId": "remove_fleet_repository",
         "parameters": [
           {
@@ -20835,6 +20845,14 @@
           }
         }
       },
+      "AccessNamespace": {
+        "type": "string",
+        "description": "Resource namespace accepted on `POST .../access-restrictions`.",
+        "enum": [
+          "vault",
+          "mcp"
+        ]
+      },
       "AccessOutcome": {
         "type": "string",
         "description": "What happened when the fleet asked for a workspace resource.",
@@ -23416,7 +23434,7 @@
             "description": "Workspace resource name (`github`, `sandbox-secret`, MCP slug, etc.)."
           },
           "namespace": {
-            "type": "string",
+            "$ref": "#/components/schemas/AccessNamespace",
             "description": "Resource namespace (`vault` or `mcp`). Defaults to `vault` when omitted."
           }
         },
@@ -23459,12 +23477,12 @@
             "description": "Optional base branch to check out."
           },
           "provider": {
-            "type": "string",
+            "$ref": "#/components/schemas/GitProvider",
             "description": "Git provider (`github`, `gitlab`). Defaults to `github` when omitted."
           },
           "repository": {
             "type": "string",
-            "description": "Qualified repository path (`owner/name` or `group/subgroup/name`)."
+            "description": "Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab)."
           }
         },
         "additionalProperties": false
@@ -27374,6 +27392,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "GitProvider": {
+        "type": "string",
+        "description": "Supported Git providers accepted on `POST .../repositories`.",
+        "enum": [
+          "github",
+          "gitlab"
+        ]
       },
       "GoalDecisionPolicy": {
         "type": "object",

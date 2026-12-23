@@ -27,7 +27,9 @@ pub(super) async fn owe<D: IngressPlane>(
     subscribers: &[Subscriber],
 ) -> Result<Outcome, Refusal> {
     let owner = owner(services, provider, workspace, asked, subscribers).await?;
-    let Some(owner) = owner.filter(|owner| owner.status != FleetStatus::Archived) else {
+    let Some(owner) =
+        owner.filter(|owner| owner.status != FleetStatus::Archived && !owner.restricted)
+    else {
         return Ok(Outcome::Dropped(REASON_NO_ACTIVE_CARRIER));
     };
     let address = address(&asked.thread())?;
@@ -73,8 +75,15 @@ async fn owner<D: IngressPlane>(
         .notice_owner(workspace, provider.id(), &asked.team_id, &asked.channel)
         .await
         .map_err(Refusal::at(EVENT_MENTION))?;
-    if existing.is_some() {
-        return Ok(existing);
+    if let Some(existing) = existing {
+        if existing.status == FleetStatus::Archived || !existing.restricted {
+            return Ok(Some(existing));
+        }
+        return Ok(carrier(subscribers).map(|candidate| NoticeOwner {
+            fleet: candidate.fleet.clone(),
+            status: FleetStatus::Active,
+            restricted: false,
+        }));
     }
     let Some(candidate) = carrier(subscribers) else {
         return Ok(None);

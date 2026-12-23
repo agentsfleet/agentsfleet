@@ -79,7 +79,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
 | `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
-| `connector` | Outside accounts, channel bindings, fleet-to-service grants |
+| `connector` | Outside accounts, channel bindings, person links, and remote MCP servers |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
 | `billing` | The wallet and every charge against it |
 | `vault` | Encrypted secrets |
@@ -226,7 +226,8 @@ The API switches to that role inside the transaction.
 ### Deletion matrix
 
 - **User.** Goes: memberships; Clerk revokes their OIDC refresh tokens and user-scoped `ak_` API keys at the identity provider. Stays: usage events.
-- **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, grants, channels, memory, active runs, tasks and checkpoints, queuing bucket removal in `runner.checkpoint_purges`.
+- **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, access restrictions, repositories, channels, memory, active runs, tasks, and checkpoints.
+  It also queues bucket removal in `runner.checkpoint_purges`.
   Keeps usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
 - **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage events, task and commit receipts, retry receipts, checkpoint purges.

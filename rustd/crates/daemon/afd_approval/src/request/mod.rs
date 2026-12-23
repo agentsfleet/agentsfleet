@@ -7,11 +7,10 @@ use af_core::id::Uuid7;
 use af_core::timing::DAY;
 use afd_api_wire::access::{namespace, resource_type};
 use jiff::Timestamp;
-use sqlx::Acquire as _;
 use tracing::Instrument as _;
 
+use crate::Result;
 use crate::restriction::AccessRestrictions;
-use crate::{Result, error};
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_REQUEST: &str = "access_restriction.request_restore";
@@ -140,17 +139,6 @@ pub enum Requested {
 }
 
 impl Requested {
-    /// The active restriction id when restricted, or `None` when covered.
-    #[must_use]
-    pub const fn restriction(&self) -> Option<&Uuid7> {
-        match self {
-            Self::Raised { restriction, .. } | Self::Pending { restriction, .. } => {
-                Some(restriction)
-            }
-            Self::Covered => None,
-        }
-    }
-
     /// The open card, when one is known.
     #[must_use]
     pub const fn gate(&self) -> Option<&Uuid7> {
@@ -178,17 +166,9 @@ impl AccessRestrictions {
         let kind = wanted.kind.as_str();
         async {
             let mut connection = self.database().acquire().await?;
-            let mut transaction = connection
-                .begin()
-                .await
-                .map_err(error::query(CONTEXT_REQUEST))?;
             let outcome = self
-                .request_restore_on(&mut transaction, workspace, fleet, &wanted, now)
+                .request_restore_on(&mut connection, workspace, fleet, &wanted, now)
                 .await?;
-            transaction
-                .commit()
-                .await
-                .map_err(error::query(CONTEXT_REQUEST))?;
             report(&outcome, fleet, &wanted);
             Ok(outcome)
         }

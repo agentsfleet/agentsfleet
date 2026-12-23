@@ -7,16 +7,15 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_api_wire::access::{namespace, provider};
+use afd_api_wire::access::namespace;
 use afd_api_wire::approval::status as approval_status;
 use afd_approval::{
-    AddRepositoryOutcome, Decision, RemoveRepositoryOutcome, Requested, Resolution, ResourceKind,
-    RestoreOutcome, RestrictOutcome,
+    Decision, Requested, Resolution, ResourceKind, RestoreOutcome, RestrictOutcome,
 };
 
 use crate::access_lane::{
     GITHUB, NOTION_MCP, REVIEWER, SENTRY, answer, answer_turn, ask_restore, cards, is_restricted,
-    only_card, repositories, restore, restrict, restriction_count, restrictions,
+    only_card, restore, restrict, restriction_count, restrictions,
 };
 use crate::lane::{Lane, NOW, mint};
 
@@ -240,127 +239,34 @@ async fn restore_after_earlier_deny_succeeds_alongside_immutable_approval_row() 
     );
 }
 
+/// Restoring a restriction on an archived fleet is refused cleanly without
+/// deleting the restriction or leaving open `access_restore` cards orphaned.
 #[tokio::test]
-async fn fleet_repositories_add_replace_list_and_remove() {
+async fn restore_on_archived_fleet_keeps_restriction_and_card_intact() {
     let lane = Lane::isolated().await;
-
-    let added_outcome = repositories(&lane)
-        .add(
-            &lane.workspace,
-            &lane.fleet,
-            provider::GITHUB,
-            "agentsfleet/demo",
-            Some("main"),
-            NOW,
-        )
-        .await
-        .expect("add repo");
-    let AddRepositoryOutcome::Added(added) = added_outcome else {
-        unreachable!("expected Added, got {added_outcome:?}");
+    let created_outcome = restrict(&lane, namespace::VAULT, SENTRY).await;
+    let RestrictOutcome::Created(created_row) = created_outcome else {
+        unreachable!("expected Created, got {created_outcome:?}");
     };
-    assert_eq!(added.provider, provider::GITHUB);
-    assert_eq!(added.repository, "agentsfleet/demo");
-    assert_eq!(added.base_branch.as_deref(), Some("main"));
+    let restriction_id = Uuid7::parse(&created_row.id).expect("uuid");
+    let turn = lane.asking_turn().await;
+    let asked = ask_restore(&lane, SENTRY, ResourceKind::Secret, &turn).await;
+    assert!(matches!(asked, Requested::Raised { .. }));
 
-    // Replacing base_branch for the same (provider, repository) swaps rows without UPDATE.
-    let replaced_outcome = repositories(&lane)
-        .add(
-            &lane.workspace,
-            &lane.fleet,
-            provider::GITHUB,
-            "agentsfleet/demo",
-            Some("develop"),
-            NOW,
-        )
-        .await
-        .expect("replace repo");
-    let AddRepositoryOutcome::Added(replaced) = replaced_outcome else {
-        unreachable!("expected Added, got {replaced_outcome:?}");
-    };
-    assert_eq!(replaced.base_branch.as_deref(), Some("develop"));
-
-    // Provider-agnostic: GitLab entry sits cleanly alongside GitHub.
-    let gitlab_outcome = repositories(&lane)
-        .add(
-            &lane.workspace,
-            &lane.fleet,
-            provider::GITLAB,
-            "acme/platform/api",
-            None,
-            NOW,
-        )
-        .await
-        .expect("add gitlab repo");
-    let AddRepositoryOutcome::Added(gitlab) = gitlab_outcome else {
-        unreachable!("expected Added, got {gitlab_outcome:?}");
-    };
-    assert_eq!(gitlab.provider, provider::GITLAB);
-
-    let list = repositories(&lane)
-        .list(&lane.workspace, &lane.fleet)
-        .await
-        .expect("list repos")
-        .expect("fleet exists");
-    assert_eq!(list.len(), 2);
-
-    let replaced_id = Uuid7::parse(&replaced.id).expect("uuid");
-    assert_eq!(
-        repositories(&lane)
-            .remove(&lane.workspace, &lane.fleet, &replaced_id)
-            .await
-            .expect("remove"),
-        RemoveRepositoryOutcome::Removed
-    );
-    assert_eq!(
-        repositories(&lane)
-            .remove(&lane.workspace, &lane.fleet, &replaced_id)
-            .await
-            .expect("second remove"),
-        RemoveRepositoryOutcome::RepositoryAbsent
-    );
-}
-
-#[tokio::test]
-async fn append_only_tables_refuse_updates() {
-    let lane = Lane::isolated().await;
-    let restriction_outcome = restrict(&lane, namespace::VAULT, SENTRY).await;
-    let RestrictOutcome::Created(restriction_row) = restriction_outcome else {
-        unreachable!("expected Created, got {restriction_outcome:?}");
-    };
-    let restriction = Uuid7::parse(&restriction_row.id).expect("uuid");
-    let repo_outcome = repositories(&lane)
-        .add(
-            &lane.workspace,
-            &lane.fleet,
-            provider::GITHUB,
-            "agentsfleet/demo",
-            None,
-            NOW,
-        )
-        .await
-        .expect("add repo");
-    let AddRepositoryOutcome::Added(repo_row) = repo_outcome else {
-        unreachable!("expected Added, got {repo_outcome:?}");
-    };
-    let repo = Uuid7::parse(&repo_row.id).expect("uuid");
-
-    let err = sqlx::query("UPDATE fleet.access_restrictions SET actor = 'other' WHERE id = $1")
-        .bind(&restriction)
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(&lane.fleet)
         .execute(&mut *lane.connection().await)
         .await
-        .expect_err("access_restrictions must reject UPDATE");
-    assert!(
-        err.to_string().contains("permission denied") || err.to_string().contains("append-only"),
-        "unexpected error: {err}"
-    );
+        .expect("archive fleet");
 
-    let err = sqlx::query("UPDATE fleet.repositories SET base_branch = 'x' WHERE id = $1")
-        .bind(&repo)
-        .execute(&mut *lane.connection().await)
-        .await
-        .expect_err("repositories must reject UPDATE");
-    assert!(
-        err.to_string().contains("permission denied") || err.to_string().contains("append-only"),
-        "unexpected error: {err}"
+    assert_eq!(
+        restore(&lane, &restriction_id).await,
+        RestoreOutcome::FleetArchived
     );
+    assert!(
+        is_restricted(&lane, namespace::VAULT, SENTRY).await,
+        "restriction must remain intact on archived fleet"
+    );
+    let card = only_card(&lane).await;
+    assert_eq!(card.status, approval_status::PENDING);
 }

@@ -58,7 +58,6 @@ fn every_kind_names_its_setting_in_the_crates_own_spelling() {
         ("invalid trigger set", Some("triggers")),
         ("unverifiable webhook source", Some("triggers")),
         ("invalid signature config", Some("triggers")),
-        ("invalid repository binding", Some("repositories")),
         ("invalid field type", None),
         ("out of bounds", None),
     ];

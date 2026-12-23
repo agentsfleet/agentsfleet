@@ -15,14 +15,14 @@ WITH owner AS MATERIALIZED (
 ), thread AS MATERIALIZED (
     SELECT s.id, s.fleet_id
     FROM loops.threads s
-    WHERE s.fleet_id IN (SELECT id FROM owner)
+    WHERE s.id IN (SELECT id FROM owner) AND s.fleet_id IN (SELECT id FROM owner)
     ORDER BY s.id
     FOR NO KEY UPDATE OF s
 ), deleted AS (
     DELETE FROM fleet.access_restrictions ar
     WHERE ar.id = $1
-      AND ar.fleet_id IN (SELECT id FROM owner)
-      AND (SELECT COUNT(*) FROM thread) >= 0
+      AND ar.fleet_id IN (SELECT id FROM owner WHERE status <> $7)
+      AND EXISTS (SELECT 1 FROM thread)
     RETURNING ar.id, ar.fleet_id, ar.resource_namespace, ar.resource_name
 ), resolved AS (
     UPDATE fleet.approvals
@@ -45,9 +45,6 @@ WITH owner AS MATERIALIZED (
       AND fleet.approvals.resource_name = d.resource_name
       AND fleet.approvals.approval_type = $6
       AND fleet.approvals.resolved_at IS NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM owner o WHERE o.id = fleet.approvals.fleet_id AND o.status = $7
-      )
     RETURNING fleet.approvals.id AS gate_id, fleet.approvals.action_id,
               fleet.approvals.workspace_id, fleet.approvals.fleet_id,
               fleet.approvals.status, fleet.approvals.resolved_at,
@@ -55,6 +52,7 @@ WITH owner AS MATERIALIZED (
               fleet.approvals.turn_id, fleet.approvals.approval_type
 )
 SELECT EXISTS (SELECT 1 FROM owner) AS fleet_exists,
+       EXISTS (SELECT 1 FROM owner WHERE status = $7) AS fleet_archived,
        d.id AS deleted_id,
        d.resource_namespace AS deleted_namespace,
        d.resource_name AS deleted_name,

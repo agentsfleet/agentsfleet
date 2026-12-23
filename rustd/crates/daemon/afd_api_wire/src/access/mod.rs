@@ -101,23 +101,69 @@ pub struct AccessResponse<'a> {
     pub items: Vec<AccessEntry<'a>>,
 }
 
+/// Resource namespace accepted on `POST .../access-restrictions`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessNamespace {
+    /// Connected workspace apps and static vault secrets (`vault.secrets.key_name`).
+    #[default]
+    Vault,
+    /// Remote workspace MCP servers (`connector.mcp_servers.slug`).
+    Mcp,
+}
+
+impl AccessNamespace {
+    /// Stored column spelling (`vault` or `mcp`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Vault => namespace::VAULT,
+            Self::Mcp => namespace::MCP,
+        }
+    }
+}
+
+/// Supported Git providers accepted on `POST .../repositories`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitProvider {
+    /// GitHub (`owner/name`).
+    #[default]
+    Github,
+    /// GitLab (`group/project` or nested subgroup path).
+    Gitlab,
+}
+
+impl GitProvider {
+    /// Stored column spelling (`github` or `gitlab`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Github => provider::GITHUB,
+            Self::Gitlab => provider::GITLAB,
+        }
+    }
+}
+
 /// `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreateAccessRestrictionRequest<'a> {
     /// Resource namespace (`vault` or `mcp`). Defaults to `vault` when omitted.
-    #[serde(borrow, default = "default_vault_namespace")]
-    #[garde(length(bytes, min = 1, max = 32), custom(nul_free))]
-    pub namespace: Cow<'a, str>,
+    #[serde(default)]
+    #[garde(skip)]
+    pub namespace: AccessNamespace,
     /// Workspace resource name (`github`, `sandbox-secret`, MCP slug, etc.).
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = 128), custom(nul_free))]
+    #[garde(
+        length(bytes, min = 1, max = 128),
+        custom(nul_free),
+        custom(valid_resource_name)
+    )]
     pub name: Cow<'a, str>,
-}
-
-const fn default_vault_namespace<'a>() -> Cow<'a, str> {
-    Cow::Borrowed(namespace::VAULT)
 }
 
 /// Response from `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions`.
@@ -175,83 +221,109 @@ pub struct FleetRepositoriesResponse<'a> {
 #[serde(deny_unknown_fields)]
 pub struct CreateFleetRepositoryRequest<'a> {
     /// Git provider (`github`, `gitlab`). Defaults to `github` when omitted.
-    #[serde(borrow, default = "default_github_provider")]
-    #[garde(length(bytes, min = 1, max = 32), custom(nul_free))]
-    pub provider: Cow<'a, str>,
-    /// Qualified repository path (`owner/name` or `group/subgroup/name`).
+    #[serde(default)]
+    #[garde(skip)]
+    pub provider: GitProvider,
+    /// Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab).
     #[serde(borrow)]
-    #[garde(length(bytes, min = 3, max = 256), custom(nul_free))]
+    #[garde(
+        length(bytes, min = 3, max = 256),
+        custom(nul_free),
+        custom(valid_repository_for(&self.provider))
+    )]
     pub repository: Cow<'a, str>,
     /// Optional base branch to check out.
     #[serde(borrow, default)]
-    #[garde(inner(length(bytes, min = 1, max = 256), custom(nul_free)))]
+    #[garde(inner(
+        length(bytes, min = 1, max = 256),
+        custom(nul_free),
+        custom(valid_base_branch)
+    ))]
     pub base_branch: Option<Cow<'a, str>>,
 }
 
-const fn default_github_provider<'a>() -> Cow<'a, str> {
-    Cow::Borrowed(provider::GITHUB)
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature requires &()"
+)]
+fn valid_resource_name(value: &str, (): &()) -> garde::Result {
+    if value.trim().is_empty()
+        || value
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        Err(garde::Error::new("invalid resource name"))
+    } else {
+        Ok(())
+    }
+}
+
+fn valid_repository_for(provider: &GitProvider) -> impl FnOnce(&str, &()) -> garde::Result + '_ {
+    move |value: &str, ()| {
+        let trimmed = value.trim();
+        let valid = match provider {
+            GitProvider::Github => trimmed
+                .split_once('/')
+                .is_some_and(|(owner, name)| is_repo_segment(owner) && is_repo_segment(name)),
+            GitProvider::Gitlab => {
+                let mut parts = trimmed.split('/');
+                let first = parts.next().is_some_and(is_repo_segment);
+                let mut count = 0usize;
+                let rest_ok = parts.all(|seg| {
+                    count += 1;
+                    is_repo_segment(seg)
+                });
+                first && count >= 1 && rest_ok
+            }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(garde::Error::new("invalid repository path"))
+        }
+    }
+}
+
+fn is_repo_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature requires &()"
+)]
+fn valid_base_branch(value: &str, (): &()) -> garde::Result {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let lock_ext = std::path::Path::new(trimmed)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"));
+    let bad = trimmed.starts_with('-')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.ends_with('.')
+        || lock_ext
+        || trimmed.contains("..")
+        || trimmed.contains("@{")
+        || trimmed.contains("//")
+        || trimmed.chars().any(|ch| {
+            ch.is_control()
+                || ch.is_whitespace()
+                || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        });
+    if bad {
+        Err(garde::Error::new("invalid base branch"))
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
-    use std::borrow::Cow;
-
-    use super::{
-        AccessEntry, AccessResponse, CreateAccessRestrictionRequest, CreateFleetRepositoryRequest,
-        namespace, provider, resource_type, status,
-    };
-
-    #[test]
-    fn vocabularies_match_exact_stored_spellings() {
-        assert_eq!(namespace::VAULT, "vault");
-        assert_eq!(namespace::MCP, "mcp");
-        assert_eq!(resource_type::APP, "app");
-        assert_eq!(resource_type::SECRET, "secret");
-        assert_eq!(resource_type::MCP, "mcp");
-        assert_eq!(status::ALLOWED, "allowed");
-        assert_eq!(status::RESTRICTED, "restricted");
-        assert_eq!(provider::GITHUB, "github");
-        assert_eq!(provider::GITLAB, "gitlab");
-    }
-
-    #[test]
-    fn allowed_access_entry_emits_explicit_nulls() {
-        let body = serde_json::to_string(&AccessResponse {
-            items: vec![AccessEntry {
-                restriction_id: None,
-                namespace: Cow::Borrowed(namespace::VAULT),
-                resource_type: Cow::Borrowed(resource_type::APP),
-                name: Cow::Borrowed("github"),
-                label: Cow::Borrowed("GitHub"),
-                host: None,
-                status: Cow::Borrowed(status::ALLOWED),
-                pending_gate_id: None,
-                restricted_at: None,
-            }],
-        })
-        .expect("access response serializes");
-        assert_eq!(
-            body,
-            r#"{"items":[{"restriction_id":null,"namespace":"vault","resource_type":"app","name":"github","label":"GitHub","host":null,"status":"allowed","pending_gate_id":null,"restricted_at":null}]}"#
-        );
-    }
-
-    #[test]
-    fn restriction_and_repository_requests_apply_defaults() {
-        let restriction: CreateAccessRestrictionRequest<'_> =
-            serde_json::from_str(r#"{"name":"sandbox-secret"}"#).expect("parses");
-        assert_eq!(restriction.namespace, namespace::VAULT);
-        assert_eq!(restriction.name, "sandbox-secret");
-
-        let repo: CreateFleetRepositoryRequest<'_> =
-            serde_json::from_str(r#"{"repository":"agentsfleet/linkwarden"}"#).expect("parses");
-        assert_eq!(repo.provider, provider::GITHUB);
-        assert_eq!(repo.repository, "agentsfleet/linkwarden");
-        assert!(repo.base_branch.is_none());
-    }
-}
+mod tests;

@@ -89,11 +89,9 @@ struct Bound {
     fleet: Uuid7,
     /// The workspace the vault is opened in.
     workspace: Uuid7,
-    /// The event the run is issued against.
-    event: Uuid7,
 }
 
-/// Seeds a fleet with one runner holding one live run, and no grant.
+/// Seeds a fleet with one runner holding one live run, and no restrictions.
 async fn bound(fixtures: &Fixtures) -> Bound {
     let Seeded { runners, fleet, .. } = seeded::<1>(fixtures).await;
     let workspace = workspace_of(fixtures, &fleet).await;
@@ -105,7 +103,6 @@ async fn bound(fixtures: &Fixtures) -> Bound {
         run,
         fleet,
         workspace,
-        event,
     }
 }
 

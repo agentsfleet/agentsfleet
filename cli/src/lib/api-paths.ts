@@ -1,6 +1,6 @@
 // All fleet-scoped paths are workspace-scoped. Identity (workspace_id,
-// fleet_id, grant_id) goes in the URL path; query params are reserved
-// for pagination (starting_after, limit) and search.
+// fleet_id, restriction_id, repository_id) goes in the URL path; query params
+// are reserved for pagination (starting_after, limit) and search.
 
 export const WORKSPACES_PATH = "/v1/workspaces/";
 

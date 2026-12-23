@@ -86,25 +86,33 @@ pub(super) async fn request_token(
         Err(failure) => return failure.into(),
     };
 
-    let requested = request.permissions();
     if let Err(overreach) = granted.verify(access, &installed) {
         let error_code = af_core::error_code::GH_MINT_FAILED.as_str();
-        let (granted, event, message) = (
-            &granted.permissions,
-            &"github_mint_overreach",
-            format_args!(
-                "discarding a GitHub token whose permissions exceed the installation or run mode"
-            ),
+        let granted_count = granted.permissions.len();
+        let event = &"github_mint_overreach";
+        let message = format_args!(
+            "discarding a GitHub token whose permissions exceed the installation or run mode"
         );
-        tracing::warn!(
-            message,
-            error_code,
-            ?overreach,
-            ?access,
-            ?granted,
-            ?requested,
-            event
-        );
+        if let Some(requested_count) = request.permissions().map(std::collections::BTreeMap::len) {
+            tracing::warn!(
+                message,
+                error_code,
+                ?overreach,
+                ?access,
+                granted_count,
+                requested_count,
+                event
+            );
+        } else {
+            tracing::warn!(
+                message,
+                error_code,
+                ?overreach,
+                ?access,
+                granted_count,
+                event
+            );
+        }
         return Outcome::MintFailed(Retry::Permanent);
     }
 

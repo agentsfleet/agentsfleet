@@ -76,8 +76,8 @@ impl Ingress {
             .map_err(error::query(CONTEXT_MENTION_SUBSCRIBERS))?;
         drop(connection);
 
-        rows.iter()
-            .map(|row| subscribed(row.fleet_id.clone(), &row.name, &row.status))
+        rows.into_iter()
+            .map(|row| subscribed(row.fleet_id, row.name, &row.status))
             .collect()
     }
 
@@ -98,8 +98,8 @@ impl Ingress {
             .map_err(error::query("resolve active workspace fleets"))?;
         drop(connection);
 
-        rows.iter()
-            .map(|row| subscribed(row.fleet_id.clone(), &row.name, &row.status))
+        rows.into_iter()
+            .map(|row| subscribed(row.fleet_id, row.name, &row.status))
             .collect()
     }
 
@@ -152,11 +152,15 @@ struct CandidateRow {
 ///
 /// # Errors
 /// Refuses an unknown stored fleet status.
-pub(crate) fn subscribed(fleet: Uuid7, name: &str, stored_status: &str) -> Result<Subscriber> {
+pub(crate) fn subscribed(
+    fleet: Uuid7,
+    name: impl Into<String>,
+    stored_status: &str,
+) -> Result<Subscriber> {
     let status = error::stored_status(stored_status)?;
     Ok(Subscriber {
         fleet,
-        name: name.to_owned(),
+        name: name.into(),
         runnable: status.is_runnable(),
     })
 }

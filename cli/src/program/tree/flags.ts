@@ -2,7 +2,7 @@
 //
 // One declaration per thing a person can type, because the same flag appears
 // on many commands and the wording of its refusal is part of the interface.
-// `--fleet <id>` is declared once here and reused by `grant list`, `logs`,
+// `--fleet <id>` is declared once here and reused by `access list`, `logs`,
 // `memory list` and the rest, rather than each command re-deriving what a
 // Fleet id is and what to say when it is not one.
 //
@@ -23,8 +23,6 @@ import {
   SECRET_WRITABLE_KINDS,
 } from "../../constants/custom-endpoint.ts";
 import { API_KEY_SORTS } from "../../constants/api-key.ts";
-import { ACCESS_NAMESPACES } from "../../commands/access/access.ts";
-import { REPOSITORY_PROVIDERS } from "../../commands/access/repos.ts";
 import { eventTime } from "../../lib/event-time.ts";
 import { readFleetAddress } from "../../lib/fleet-address.ts";
 
@@ -317,25 +315,6 @@ export const emailArgument = Argument.String("email").pipe(
 export const inviteArgument = Argument.String("invite").pipe(
   Argument.withDescription("The invite link, or its invite ID"),
 );
-export const restrictionIdArgument = idArgument("restriction_id", "Restriction ID from `agentsfleet fleet access list`");
-export const accessResourceNameArgument = Argument.String("name").pipe(
-  Argument.withDescription("Workspace app, secret, or MCP server slug to restrict"),
-);
-export const accessNamespaceFlag = Flag.Literals("namespace", ACCESS_NAMESPACES).pipe(
-  Flag.withDescription("Resource namespace: vault (connected apps and secrets) or mcp (MCP servers)"),
-  Flag.withMetavar("<vault|mcp>"),
-  Flag.optional,
-);
-export const repositoryIdArgument = idArgument("repository_id", "Repository ID from `agentsfleet fleet repos list`");
-export const repositoryPathArgument = Argument.String("repository").pipe(
-  Argument.withDescription("Repository path, such as owner/name"),
-);
-export const repositoryProviderFlag = Flag.Literals("provider", REPOSITORY_PROVIDERS).pipe(
-  Flag.withDescription("Git provider (default: github)"),
-  Flag.withMetavar("<github|gitlab>"),
-  Flag.optional,
-);
-export const repositoryBaseFlag = textFlag("base", "Base branch to check out (default: repository default branch)", METAVAR.name);
 export const scheduleIdArgument = idArgument("schedule_id", "Schedule ID");
 export const turnIdArgument = idArgument("turn_id", "Turn ID");
 

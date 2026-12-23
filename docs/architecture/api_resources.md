@@ -67,7 +67,7 @@ Content-Type: application/json
     "model_ref": "<varies>",
     "http_egress": "public",
     "package_domains": false,
-    "schedules": [], "triggers": [], "grants": [],
+    "schedules": [], "triggers": [], "access_restrictions": [], "repositories": [],
     …
   },
   "accepted": {"turn_id": "<varies>", "disposition": "started"},
@@ -115,7 +115,7 @@ The runner receives the run and its text in one frame of at most 32 MiB.
 
 ### Types
 
-`public/openapi.json` lists all fields and allowed values for `Fleet`, `Grant`, `Trigger` and `Schedule`.
+`public/openapi.json` lists all fields and allowed values for `Fleet`, `AccessEntry`, `FleetRepository`, `Trigger`, and `Schedule`.
 
 New fleets start with public internet access enabled.
 The daemon sets `http_egress` to `public` and `package_domains` to `false`.
@@ -128,8 +128,8 @@ If the name is taken, the daemon returns `409 UZ-AGT-006` without saving changes
 The dashboard and CLI use `GET W/fleets?name=<name>` to resolve `@name`.
 The search returns one matching fleet, even if archived, or an empty list.
 
-The daemon records a denied request as a `revoked` grant.
-Only GitHub grants set `scope`.
+Per-fleet access opt-outs live in `fleet.access_restrictions`.
+Checkout repositories live in `fleet.repositories` with no approval cards.
 
 Webhook triggers use `/v1/webhooks/{fleet_id}/{source}` as their `url`.
 A schedule has a `next_run_at` value only when its `run_state` is `scheduled`.
@@ -154,7 +154,7 @@ A model change writes one `model_changed` turn.
 An archived fleet refuses the edit with `409 UZ-AGT-020`.
 
 To keep the fleet's history, set `status` to `archived`.
-`DELETE F` permanently deletes a fleet in any state, including its turns, runs, approvals, grants, keys and memory.
+`DELETE F` permanently deletes a fleet in any state, including its turns, runs, approvals, restrictions, repositories, triggers, and memory.
 Deletion requires `fleet:admin` and `If-Match`.
 
 A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
@@ -171,7 +171,8 @@ Omitting the key creates a new message on every request.
 `PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
 After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-`POST F/access-restrictions` opts a fleet out of one workspace app, host-bound secret, or MCP server; `DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
+`POST F/access-restrictions` opts a fleet out of one workspace app, host-bound secret, or MCP server.
+`DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
 A live run [keeps the access it already has](./user_flow.md#access).
 `GET F/repositories`, `POST F/repositories`, and `DELETE F/repositories/{id}` manage plain checkout repositories (`github`, `gitlab`).
 
@@ -226,7 +227,7 @@ A stale tag on a fleet edit returns `412 UZ-FLEET-002`.
 
 - [User flow](./user_flow.md) explains what a fleet does.
 - [Data flow](./data_flow.md) covers fleet creation and recovery.
-- [Connectors](./connectors.md) explains grants and triggers.
+- [Connectors](./connectors.md) explains connected apps and triggers.
 - [Durable tasks](./durable_tasks.md) covers task verbs and reads.
 - [Runner protocol](./runner_protocol.md) describes the runner connection.
 - [`../AUTH.md`](../AUTH.md) covers scopes and tokens.

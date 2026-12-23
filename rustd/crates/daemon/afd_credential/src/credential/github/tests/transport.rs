@@ -74,7 +74,7 @@ async fn a_read_only_mint_discards_any_writable_token() {
         .try_into()
         .expect("exactly one overreach warning");
     assert_eq!(warning.level, Level::WARN);
-    for name in ["overreach", "granted", "requested"] {
+    for name in ["overreach", "granted_count", "requested_count"] {
         assert!(warning.field(name).is_some(), "{name} in {warning:?}");
     }
     assert!(
