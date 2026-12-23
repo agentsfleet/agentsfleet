@@ -24,7 +24,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::changes::{Change, report};
-use super::{Answer, failed, inside, settled, too_long, whole};
+use super::{Answer, failed, inside, moved, settled, too_long, whole};
 use crate::tool::ToolOutput;
 use crate::tools::env::Env;
 use crate::tools::{Context, Handler, code};
@@ -269,11 +269,9 @@ async fn land(env: &dyn Env, planned: &Planned<'_>) -> Result<(), ToolOutput> {
             // Planning held each spelling under the cap; two spellings of one
             // file, a link and its target, can still cross it together here.
             fits(env, moved_to.unwrap_or(path), &updated.contents)?;
-            write(env, moved_to.unwrap_or(path), &updated.contents).await?;
-            if moved_to.is_some() {
-                delete(env, path).await
-            } else {
-                Ok(())
+            match moved_to {
+                Some(to) => moved::land(env, path, to, &now, &updated.contents).await,
+                None => write(env, path, &updated.contents).await,
             }
         }
     }

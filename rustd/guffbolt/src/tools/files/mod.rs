@@ -28,6 +28,7 @@ pub mod changes;
 pub mod edit;
 pub mod image;
 pub mod listing;
+mod moved;
 pub mod read;
 
 pub use self::apply_patch::ApplyPatch;
