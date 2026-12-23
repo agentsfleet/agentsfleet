@@ -229,6 +229,8 @@ pub(crate) struct Harness<'s, 'run> {
     turn_checkpoint: Option<af_wire::run::TurnResume>,
     /// The last save, while it publishes after the run resumed.
     publication: Option<(crate::Publication, crate::engine::RecoveryWitness)>,
+    /// The servers the run's end stopped; empty until then.
+    stopped_daemons: Vec<crate::engine::StoppedDaemon>,
     /// Whether a save found no checkpoint storage: no later boundary saves.
     unconfigured: bool,
     /// Whether the daemon's assignment already answered this loop's next fold ask:

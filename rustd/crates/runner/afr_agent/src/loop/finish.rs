@@ -199,11 +199,13 @@ impl Harness<'_, '_> {
     /// Kills every process a session still holds, so none outlives the run
     /// whatever becomes of its sandbox, and logs how many there were. A call
     /// the run stopped mid-yield left its process registered, so it is
-    /// closed here too.
-    async fn close_sessions(&self) {
+    /// closed here too. The servers among them are kept for the saves that
+    /// follow, which can no longer read them from the sessions.
+    async fn close_sessions(&mut self) {
         let Some(agent) = self.shared.agent.peek() else {
             return;
         };
+        self.stopped_daemons = self.running_daemons();
         let sessions = self
             .shared
             .run
