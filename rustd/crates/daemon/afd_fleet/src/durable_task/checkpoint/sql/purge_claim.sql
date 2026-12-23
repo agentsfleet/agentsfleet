@@ -2,7 +2,7 @@
 WITH expired AS (
     SELECT b.id FROM fleet.artifacts a JOIN fleet.artifact_blocks b ON b.artifact_id = a.id
     WHERE a.stored_at IS NULL AND LEAST(a.cancelled_at, a.expires_at) <= statement_timestamp()
-    ORDER BY LEAST(a.cancelled_at, a.expires_at) LIMIT $1 FOR UPDATE OF b SKIP LOCKED
+    ORDER BY LEAST(a.cancelled_at, a.expires_at) LIMIT $1 FOR UPDATE OF a SKIP LOCKED
 ), discarded AS (
     DELETE FROM fleet.artifact_blocks b USING expired WHERE b.id = expired.id
 ), due AS MATERIALIZED (
