@@ -32,6 +32,7 @@ async fn a_notice_is_owed_when_the_run_answered_nothing() {
         // No task disposition: the run's completion stays unverified, so the
         // task blocks and its notice is the answer.
         let report = af_wire::report::ReportRequest {
+            artifacts: Vec::new(),
             response_text: std::borrow::Cow::Borrowed(""),
             ..request(case, None)
         };

@@ -282,7 +282,8 @@
   color: var(--text-muted);
   font: inherit;
 }
-.upload-chip > svg { flex: none; width: 16px; height: 16px; }
+.upload-chip:not(.upload-draft) { vertical-align: middle; gap: 6px; }
+.upload-chip > svg { display: block; align-self: center; flex: none; width: 16px; height: 16px; }
 a.upload-chip { min-height: 32px; color: var(--aurora); font-weight: 550; text-decoration: none; }
 a.upload-chip:is(:hover, :focus-visible) bdi { text-decoration: underline; text-underline-offset: 3px; }
 a.upload-chip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

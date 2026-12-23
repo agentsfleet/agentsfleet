@@ -169,9 +169,9 @@ impl ControlPlane {
     }
 
     /// Retry the identical encoded snapshot after an ambiguous network failure.
-    pub(crate) async fn publish_artifact(&self, run_id: &Uuid7, body: Bytes) -> Result<()> {
+    pub(crate) async fn publish_artifact(&self, run_id: &Uuid7, body: Bytes) -> Result<Body> {
         let path = run_path(run_id, paths::RUN_ARTIFACTS_SUFFIX);
-        self.send(Verb::Artifacts, path, Some(body)).await.map(drop)
+        self.send(Verb::Artifacts, path, Some(body)).await
     }
 
     /// Posts one body of finished calls' full records, already encoded.

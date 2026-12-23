@@ -7,9 +7,26 @@ executable: false
 
 # File delivery concurrency
 
+## Background delivery
+
+An automated runner test stalls the file endpoint, finishes a second chat on the same fleet, then restarts the worker and checks that it sends only the remaining bytes. The runner still has to seal local snapshots before releasing the guest. The wait for remote storage happens separately.
+
+The following loopback rerun used the same harness and delay rules described below with one block per file. Three repetitions per case produced these median batch times in seconds. The adaptive column uses the runner window with its default starting width of two. Compilers and browser tests shared this host, so small differences and the high variance in the healthy cases warrant a repeat on production-like hardware.
+
+| Batch | Response | 1 | 2 | 4 | 8 | Adaptive |
+|---|---|---:|---:|---:|---:|---:|
+| 100 × 64 KiB | Healthy | 0.223 | 0.243 | 0.510 | 0.598 | 0.402 |
+| 100 × 64 KiB | Delayed | 5.697 | 2.766 | 1.807 | 1.729 | 2.923 |
+| 24 × 1 MiB | Healthy | 0.486 | 0.403 | 2.443 | 1.239 | 0.966 |
+| 24 × 1 MiB | Delayed | 2.972 | 2.496 | 1.428 | 1.651 | 1.426 |
+
+No single width won all four cases. The worker retains the configurable starting width, then adjusts by observed throughput and congestion. In-flight memory scales with block size and active jobs. These measurements exclude remote storage and multi-block verification.
+
+## Historical baseline
+
 On this host, four concurrent requests gave the best median for 100 one-mebibyte files with no injected delay. Eight won the same comparison when the server delayed requests and failed one first attempt in ten. At 16, small files on the delayed connection finished sooner, but larger files could take longer and used more concurrent buffers.
 
-## Method
+## Original whole-file comparison
 
 A Python 3.11+ harness using aiohttp 3.14.4 ran a loopback client and server in one process in the Linux development environment. A Rust compilation shared the host for part of this run. The data covers the cost of scheduling, transferring, saving and checking file bytes locally. It excludes sandbox reads, the production runner, database latency, TLS and Cloudflare R2. Rerun against a representative deployment before tuning a fleet.
 

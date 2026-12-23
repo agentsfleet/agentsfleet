@@ -484,8 +484,9 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 
 ## Limits
 
-A completed chat may [deliver files](../designs/workspace-file-delivery.md) before releasing the guest.
-Each file must fit the 8 MiB guest read.
+A completed chat can [stage files](../designs/workspace-file-delivery.md) before releasing the guest.
+The runner reads one mebibyte at a time and records the manifest in its completion report.
+A separate worker transfers the sealed files after settlement and resumes from the last verified block after restart.
 
 The runner uses its configured file concurrency and retries each transfer independently.
 Delivery does not alter the answer outcome.

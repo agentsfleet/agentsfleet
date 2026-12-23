@@ -1,6 +1,6 @@
 import type { TurnRow } from "@/lib/api/turns";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
-import { ACTOR, TURN_STATUS } from "./turn-summary";
+import { ACTOR, THREAD_STATUS, TURN_STATUS } from "./turn-summary";
 
 // The figures the chat's metrics strip shows, and the builders every side
 // derives them with: the server's first render (from the thread page it
@@ -68,9 +68,10 @@ export function buildRunSummary(
   // The newest stored row: a waiting message leads a thread's first page, and
   // it is not the fleet's latest run.
   const newest = rows?.items.find((row) => row.actor !== ACTOR.CONFIG_RELOAD && SERVER_STATUSES.has(row.status));
+  const waiting = newest?.status === TURN_STATUS.FLEET_ERROR && rows?.items[0]?.status === THREAD_STATUS.QUEUED;
   return {
     status,
-    latest: newest === undefined ? null : figuresOfRow(newest),
+    latest: waiting || newest === undefined ? null : figuresOfRow(newest),
     latestAvailable: rows !== null,
     pendingApprovals,
   };
@@ -105,6 +106,9 @@ export function latestServerTurn(turns: readonly FleetTurn[]): FleetTurn | undef
     if (turn.actor === ACTOR.CONFIG_RELOAD || !SERVER_STATUSES.has(turn.status)) continue;
     if (newest === undefined || isNewer(turn, newest)) newest = turn;
   }
+  // Keep a previous failure in its own reply while a newer message waits for a runner.
+  if (newest?.status === TURN_STATUS.FLEET_ERROR && turns.some(turn =>
+    turn.status === "optimistic" || (turn.status === THREAD_STATUS.QUEUED && isNewer(turn, newest)))) return undefined;
   return newest;
 }
 

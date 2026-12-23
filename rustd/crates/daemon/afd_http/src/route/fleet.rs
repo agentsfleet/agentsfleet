@@ -102,12 +102,11 @@ impl FleetRoute {
             | Self::TurnsStream
             | Self::Item
             | Self::UploadDownload
-            | Self::ArtifactDownload
             | Self::Memories
             | Self::Grants
             | Self::Triggers
             | Self::Subagents => &[Verb::Get],
-            Self::DurableTask | Self::Turn => &[Verb::Get, Verb::Patch],
+            Self::DurableTask | Self::Turn | Self::ArtifactDownload => &[Verb::Get, Verb::Patch],
             Self::Memory | Self::Grant | Self::Trigger => &[Verb::Delete],
             Self::MemoryAccess => &[Verb::Patch],
             Self::Messages | Self::Schedules => &[Verb::Get, Verb::Post],
@@ -194,14 +193,15 @@ impl FleetRoute {
             Self::Memory | Self::MemoryAccess | Self::Trigger => Scopes::Always(FLEET_WRITE),
             // Stopping a turn is steering the fleet, so it takes the write
             // scope its messages take.
-            Self::Messages | Self::DurableTask | Self::Turn => Scopes::rw(FLEET_READ, FLEET_WRITE),
+            Self::Messages | Self::DurableTask | Self::Turn | Self::ArtifactDownload => {
+                Scopes::rw(FLEET_READ, FLEET_WRITE)
+            }
             Self::Schedules | Self::Schedule => Scopes::rw(SCHEDULE_READ, SCHEDULE_WRITE),
             Self::DurableTasks
             | Self::Turns
             | Self::TurnsStream
             | Self::Item
             | Self::UploadDownload
-            | Self::ArtifactDownload
             | Self::Memories
             | Self::Triggers
             | Self::Subagents => Scopes::Always(FLEET_READ),

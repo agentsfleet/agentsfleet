@@ -14,6 +14,9 @@ describe("fleet-stream-registry — optimistic mutations", () => {
     const server = { ...temp, uploads: undefined, id: "real", text: "server trigger", status: "received" as const };
     const reconciled = reconcileRows([temp, server], "temp", "real");
     expect(reconciled.turns).toHaveLength(1);
+    const waiting = reconcileRows([temp, {...server, status:"queued"}], "temp", "real");
+    expect(waiting.alreadyComplete).toBe(false);
+    expect(waiting.turns[0]).toMatchObject({status:"queued", uploads});
     expect(reconcileRows([temp, {...server, uploads: []}], "temp", "real").turns[0]?.uploads).toEqual([]);
     expect(reconciled.turns[0]).toMatchObject({ text: "server trigger", uploads, submittedAtMs: temp.submittedAtMs });
   });

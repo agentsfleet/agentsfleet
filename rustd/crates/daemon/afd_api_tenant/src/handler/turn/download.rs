@@ -74,7 +74,12 @@ pub(crate) async fn read<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT))?
         .ok_or_else(missing)?;
-    Ok(serve(upload.name.as_deref(), &request, bytes))
+    Ok(serve(
+        upload.name.as_deref(),
+        &request,
+        bytes.len(),
+        |start, end| axum::body::Body::from(bytes.slice(start..end)),
+    ))
 }
 
 /// Download a generated file without disclosing a bucket URL to the reader.
@@ -107,18 +112,89 @@ pub(crate) async fn generated<D: TenantPlane>(
     let fleet = parse_fleet(&path.fleet)?;
     let turn = Uuid7::parse(&path.turn).map_err(|_text| missing())?;
     let id = Uuid7::parse(&path.artifact).map_err(|_text| missing())?;
-    let (upload, bytes) = services
+    let reader = services
         .uploads()
         .artifact(&owned.workspace, &fleet, &turn, &id)
         .await
         .map_err(Refusal::at(EVENT))?
         .ok_or_else(missing)?;
-    Ok(serve(upload.name.as_deref(), &request, bytes))
+    let name = reader.reference.rsplit('/').next().map(str::to_owned);
+    let start = request
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| range(raw, reader.size))
+        .map_or(0, |(start, _)| start);
+    // Verify the first block before sending a success status. A corrupt later
+    // block aborts the stream, so the browser cannot save a complete response.
+    let first = reader.chunk(start).await.map_err(Refusal::at(EVENT))?;
+    Ok(serve(
+        name.as_deref(),
+        &request,
+        reader.size,
+        move |offset, end| {
+            let stream = futures_util::stream::try_unfold(
+                (reader, offset, Some(first)),
+                async move |(reader, at, first)| {
+                    if at >= end {
+                        return Ok::<_, afd_fleet::Error>(None);
+                    }
+                    let mut block = match first {
+                        Some(data) => data,
+                        None => reader.chunk(at).await?,
+                    };
+                    block.truncate(end - at);
+                    let next = at + block.len();
+                    Ok(Some((block, (reader, next, None))))
+                },
+            );
+            axum::body::Body::from_stream(stream)
+        },
+    ))
 }
 
-fn serve(name: Option<&str>, request: &http::HeaderMap, bytes: axum::body::Bytes) -> Response {
+/// Pause no other transfers or turns when the owner changes this file.
+#[cfg_attr(feature="openapi",utoipa::path(
+    patch,path="/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download",
+    tag=afd_http::openapi::tag::FLEETS,operation_id="control_fleet_turn_artifact",
+    summary="Cancel or retry one generated file",
+    params(afd_http::openapi::path::Turn,("artifact_id"=String,Path)),
+    request_body=af_wire::artifact::Control,
+    responses((status=204,description=afd_http::openapi::NO_CONTENT),
+    (status=400,description=afd_http::openapi::BAD_REQUEST),
+    (status=404,description=afd_http::openapi::NOT_FOUND),afd_http::openapi::GuardedFailures,)
+))]
+pub(crate) async fn control<D: TenantPlane>(
+    State(services): State<Arc<D>>,
+    WorkspaceContext(owned): WorkspaceContext,
+    Path(path): Path<ArtifactPath>,
+    body: axum::body::Bytes,
+) -> Result<Response, Refusal> {
+    let fleet = parse_fleet(&path.fleet)?;
+    let turn = Uuid7::parse(&path.turn).map_err(|_text| missing())?;
+    let id = Uuid7::parse(&path.artifact).map_err(|_text| missing())?;
+    let Ok(action) = serde_json::from_slice::<af_wire::artifact::Control>(&body) else {
+        return Ok(afd_http::handler::malformed(
+            "Invalid generated file action",
+        ));
+    };
+    if !services
+        .uploads()
+        .control_artifact(&owned.workspace, &fleet, &turn, &id, action)
+        .await
+        .map_err(Refusal::at(EVENT))?
+    {
+        return Err(missing());
+    }
+    Ok(http::StatusCode::NO_CONTENT.into_response())
+}
+
+fn serve(
+    name: Option<&str>,
+    request: &http::HeaderMap,
+    length: usize,
+    body: impl FnOnce(usize, usize) -> axum::body::Body,
+) -> Response {
     use http::StatusCode;
-    let length = bytes.len();
     let mut status = StatusCode::OK;
     let mut headers = vec![
         (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
@@ -130,7 +206,7 @@ fn serve(name: Option<&str>, request: &http::HeaderMap, bytes: axum::body::Bytes
         (header::CACHE_CONTROL, "private, no-store".to_owned()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
     ];
-    let body = if let Some(raw) = request.get(header::RANGE) {
+    let (start, end) = if let Some(raw) = request.get(header::RANGE) {
         let Some((start, end)) = raw
             .to_str()
             .ok()
@@ -151,12 +227,12 @@ fn serve(name: Option<&str>, request: &http::HeaderMap, bytes: axum::body::Bytes
             header::CONTENT_RANGE,
             format!("bytes {start}-{end}/{length}"),
         ));
-        bytes.slice(start..=end)
+        (start, end + 1)
     } else {
-        bytes
+        (0, length)
     };
-    headers.push((header::CONTENT_LENGTH, body.len().to_string()));
-    let mut response = (status, body).into_response();
+    headers.push((header::CONTENT_LENGTH, (end - start).to_string()));
+    let mut response = (status, body(start, end)).into_response();
     for (key, value) in headers {
         if let Ok(parsed) = http::HeaderValue::try_from(value) {
             response.headers_mut().insert(key, parsed);

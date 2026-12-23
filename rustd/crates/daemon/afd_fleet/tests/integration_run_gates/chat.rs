@@ -189,6 +189,7 @@ impl Chat {
         now: Timestamp,
     ) {
         let request = ReportRequest {
+            artifacts: Vec::new(),
             folded_through_sequence: None,
             durable_task: None,
             run_id: Cow::Borrowed(run.run_id.as_str()),

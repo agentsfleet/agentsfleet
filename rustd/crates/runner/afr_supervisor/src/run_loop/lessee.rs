@@ -30,6 +30,7 @@ pub(crate) struct Lessee {
     pub(crate) mirrors: Mirrors,
     /// Where files wait on the host on their way into or out of a sandbox.
     pub(crate) staging: crate::staging::Staging,
+    pub(crate) deliveries: tokio::sync::Notify,
     /// What every sandbox enforces.
     pub(crate) limits: Limits,
     /// How long a resumed parked sandbox's guest agent has to answer.

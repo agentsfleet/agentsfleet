@@ -1,39 +1,117 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, use, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { artifactPath, ArtifactSchema, type Artifact } from "@/lib/api/turn-download";
+import { readTurnDetailRoute, TURN_DETAIL_TIMEOUT_MS } from "@/lib/streaming/fleet-stream-detail-reader";
 import { FileIcon } from "../../conversation/composer/UploadAttachments";
 import { useFleetScope } from "../../conversation/stream/FleetScope";
 
-const Files = createContext<{turnId: string; byPath: Map<string, Artifact>} | null>(null);
+type Bindings = Map<string, Artifact>;
+type Change = (file: Artifact, action: "cancel" | "retry" | "check") => void;
+const Files = createContext<{turnId: string; byPath: Bindings; change: Change} | null>(null);
 
-/** The rendered answer and its bindings are taken from the same saved turn. */
-export function ReplyFiles({turnId, files, children}: {turnId: string; files: unknown; children: ReactNode}) {
-  const value = useMemo(() => {
-    if (!Array.isArray(files) || !files.length) return null;
-    const byPath = new Map<string, Artifact>();
-    for (const item of files) {
-      const parsed = ArtifactSchema.safeParse(item);
-      if (parsed.success) byPath.set(parsed.data.reference, parsed.data);
+const EMPTY: Bindings = new Map();
+
+function bindings(files: unknown) {
+  if (!Array.isArray(files) || !files.length) return EMPTY;
+  const byPath: Bindings = new Map();
+  for (const item of files) {
+    const parsed = ArtifactSchema.safeParse(item);
+    if (parsed.success) byPath.set(parsed.data.reference, parsed.data);
+  }
+  return byPath;
+}
+
+type Props = {turnId: string; files: unknown; children: ReactNode};
+
+export function ReplyFiles(props: Props) {
+  const scope = useFleetScope();
+  return <TurnFiles key={scope?.workspaceId + "/" + scope?.fleetId + "/" + props.turnId} {...props} />;
+}
+
+// One abortable read for the whole answer. Neither file actions nor status
+// reads enter the serial Server Action queue used by other parts of the app.
+function TurnFiles({turnId, files, children}: Props) {
+  const scope = useFleetScope();
+  const original = useMemo(() => bindings(files), [files]);
+  const [snapshot, update] = useState<{source: Bindings; data: Bindings; check?: boolean}>();
+  const current = snapshot?.source === original ? snapshot : undefined;
+  const byPath = current?.data ?? original;
+  useEffect(() => {
+    if (!scope || !byPath.size || (!current?.check && !Array.from(byPath.values()).some(file =>
+      file.progress?.state === "uploading" || file.progress?.state === "preparing"))) return;
+    const owner = new AbortController();
+    async function refresh() {
+      if (!scope) return;
+      const result = await readTurnDetailRoute(scope.workspaceId, scope.fleetId, turnId, owner.signal);
+      if (owner.signal.aborted) return;
+      if (result.ok && result.data.turn_id === turnId) {
+        update({source:original, data:bindings(result.data.artifacts)});
+      } else if (!result.ok && (result.status === 401 || result.status === 403 || result.status === 404)) {
+        update({source:original, data:EMPTY});
+      } else {
+        timer = setTimeout(() => void refresh(), TURN_DETAIL_TIMEOUT_MS);
+      }
     }
-    return {turnId, byPath};
-  }, [files, turnId]);
+    let timer = setTimeout(() => void refresh(), 1000);
+    return () => { owner.abort(); clearTimeout(timer); };
+  }, [scope, turnId, byPath, current, original]);
+  const value = useMemo(() => {
+    const change: Change = (file, action) => update(previous => {
+      const data = previous?.source === original ? previous.data : original;
+      if (action === "check") return {source:original, data, check:true};
+      const next = new Map(data);
+      next.set(file.reference, {...file, progress: {state: action === "cancel" ? "cancelled" : "uploading",
+        received_bytes: file.progress?.received_bytes ?? 0}});
+      return {source:original, data:next};
+    });
+    return byPath.size ? {turnId, byPath, change} : null;
+  }, [turnId, original, byPath]);
   return <Files value={value}>{children}</Files>;
+}
+
+function Pending({file, name, path, change}: {file: Artifact; name: string; path: string; change: Change}) {
+  const scope = useFleetScope();
+  const [busy, start] = useTransition();
+  const [failed, setFailed] = useState(false);
+  const state = file.progress?.state;
+  const interrupted = state === "interrupted";
+  const action = interrupted ? "retry" : "cancel";
+  const label = interrupted ? "Retry" : "Cancel";
+  const status = state === "cancelled" ? "Cancelled" : state === "expired" ? "Expired. Ask for a new copy." :
+    interrupted ? "Interrupted" : file.progress?.received_bytes && file.size_bytes ?
+      Math.min(99, Math.floor(file.progress.received_bytes * 100 / file.size_bytes)) + "%" : "Preparing…";
+  function submit() {
+    start(async () => {
+      try {
+        const res = await fetch("/live" + path, {method: "PATCH", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(action), redirect: "error", signal: AbortSignal.timeout(TURN_DETAIL_TIMEOUT_MS)});
+        setFailed(!res.ok);
+        change(file, res.ok ? action : "check");
+      } catch { setFailed(true); change(file, "check"); }
+    });
+  }
+  return <span className="upload-chip"><FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
+    <span className="text-label text-muted-foreground">{failed ? "Try again" : status}</span>
+    {!scope?.archived && state !== "cancelled" && state !== "expired" &&
+      <button type="button" className="min-h-8 pointer-coarse:min-h-11 text-(--aurora)" disabled={busy}
+        aria-label={label + " delivery of " + name} onClick={submit}>{label}</button>}
+  </span>;
 }
 
 export function ReplyFile({href, children}: {href: string; children: ReactNode}) {
   const scope = useFleetScope();
-  const saved = useContext(Files);
+  const saved = use(Files);
   // Markdown percent-encodes non-ASCII filenames. Keep escaped separators inert.
   let reference: string;
   try {reference = decodeURI(href);} catch {return <span>{children}</span>;}
   const file = saved?.byPath.get(reference);
   const path = scope && saved && file ? artifactPath({...scope, turnId: saved.turnId, artifactId: file.id}) : null;
   const name = reference.split("/").at(-1);
-  if (!path || !file || !name) return <span>{children}</span>;
-  return <a className="upload-chip" href={`/live${path}`} download aria-label={`${file.available ? "Save as…" : "Retry download"} ${name}`}>
+  if (!path || !file || !name || !saved) return <span>{children}</span>;
+  if (!file.available) return <Pending key={file.progress?.state} file={file} name={name} path={path} change={saved.change} />;
+  return <a className="upload-chip" href={`/live${path}`} download aria-label={`Save as… ${name}`}>
     <FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
-    {file.available ? <span className="file-save" aria-hidden="true">Save as…</span>
-      : <span className="text-label text-(--provider-amber)">Retry</span>}
+    <span className="file-save" aria-hidden="true">Save as…</span>
   </a>;
 }

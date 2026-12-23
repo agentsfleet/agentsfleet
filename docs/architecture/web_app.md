@@ -176,6 +176,9 @@ A guest path in Markdown carries no download authority.
 
 When an answer links into `/workspace/`, the stream loads its saved turn once.
 Only an exact match in that answer’s `artifacts` array enables the same filename control.
+While files are pending, the thread refreshes progress with one abortable read per reply.
+**Cancel** and **Retry** act inline. A ready filename saves directly.
+The proxy limits time to response headers and streams the body until completion or disconnect.
 
 Markdown image destinations use the control too. The browser never fetches a guest path.
 Reopening the conversation uses the bindings on the history page.

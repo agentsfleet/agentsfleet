@@ -20,10 +20,11 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsC
     "data-error": catalogError ? `${catalogError.code}:${catalogError.status ?? "none"}` : "",
   }),
 }));
-import { ConnectorStatus } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/connector-status";
+import Page from "@/app/(dashboard)/w/[workspaceId]/integrations/page";
 import { ApiError } from "@/lib/api/errors";
 
 const WORKSPACE = "ws_1";
+const load = () => Page({params: Promise.resolve({workspaceId: WORKSPACE})});
 const CATALOG = [{ id: "jira", connected: true, label: "Support Jira" }, { id: "slack", connected: false, label: null }];
 beforeEach(() => {
   vi.resetAllMocks();
@@ -33,7 +34,7 @@ beforeEach(() => {
 
 describe("workspace connector loading", () => {
   it("uses one workspace request for every card, status and label", async () => {
-    const markup = renderToStaticMarkup(await ConnectorStatus({ workspaceId: WORKSPACE }));
+    const markup = renderToStaticMarkup((await load()).props.children[0]);
     expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
     expect(markup).toContain("Support Jira");
     expect(markup).toContain("slack");
@@ -42,7 +43,7 @@ describe("workspace connector loading", () => {
 
   it.each([new Error("unavailable"), new ApiError("unavailable", 503, "UZ-INTERNAL-003")])("shows a retryable load failure, never invented connection data: %s", async error => {
     getCatalog.mockRejectedValueOnce(error);
-    const markup = renderToStaticMarkup(await ConnectorStatus({ workspaceId: WORKSPACE }));
+    const markup = renderToStaticMarkup((await load()).props.children[0]);
     expect(markup).toContain('data-catalog="[]"');
     expect(markup).toContain(error instanceof ApiError ? "UZ-INTERNAL-003:503" : "UZ-UNKNOWN:none");
     expect(getCatalog).toHaveBeenCalledOnce();
@@ -50,7 +51,7 @@ describe("workspace connector loading", () => {
 
   it("does not request workspace data without a session", async () => {
     auth.mockResolvedValue({ getToken: vi.fn().mockResolvedValue(null) });
-    await expect(ConnectorStatus({ workspaceId: WORKSPACE })).rejects.toThrow("redirect:/sign-in");
+    await expect(load()).rejects.toThrow("redirect:/sign-in");
     expect(getCatalog).not.toHaveBeenCalled();
   });
 
@@ -64,10 +65,11 @@ describe("workspace connector loading", () => {
       listMcpServers.mockRejectedValue(new Error("list unavailable"));
       listSecrets.mockRejectedValue(new Error("vault unavailable"));
     }
-    const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/integrations/page");
-    const shell = await Page({params: Promise.resolve({workspaceId: WORKSPACE})});
+    const shell = await load();
     expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
-    const markup = renderToStaticMarkup(await ConnectorStatus(shell.props.children.props));
+    const [apps, boundary] = shell.props.children;
+    const tools = boundary.props.children;
+    const markup = renderToStaticMarkup(apps) + renderToStaticMarkup(await tools.type(tools.props));
     expect(getCatalog).toHaveBeenCalledTimes(1);
     const wrapper = document.createElement("div");
     wrapper.innerHTML = markup;
@@ -76,14 +78,18 @@ describe("workspace connector loading", () => {
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
-  it.each([new Error("catalog unavailable"), new ApiError("catalog unavailable", 503, "UZ-INTERNAL-003")])("propagates parallel catalog failures from IntegrationsPage: %s", async error => {
-    getCatalog.mockRejectedValueOnce(error);
-    listMcpServers.mockResolvedValue({items: []});
-    listSecrets.mockResolvedValue({secrets: []});
-    const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/integrations/page");
-    const shell = await Page({params: Promise.resolve({workspaceId: WORKSPACE})});
-    const markup = renderToStaticMarkup(await ConnectorStatus(shell.props.children.props));
-    expect(markup).toContain('data-catalog="[]"');
-    expect(markup).toContain(error instanceof ApiError ? "UZ-INTERNAL-003:503" : "UZ-UNKNOWN:none");
+  it.each(["jira", "linear", "zoho"])("shows %s before unrelated server and vault reads finish", async provider => {
+    getCatalog.mockResolvedValueOnce([{id:provider, connected:true, label:"Connected"}]);
+    const delayed = Promise.withResolvers<never>();
+    listMcpServers.mockReturnValueOnce(delayed.promise);
+    listSecrets.mockReturnValueOnce(delayed.promise);
+    try {
+      const shell = await load();
+      expect(renderToStaticMarkup(shell.props.children[0])).toContain("Connected");
+      expect(listMcpServers).toHaveBeenCalledOnce();
+      expect(listSecrets).toHaveBeenCalledOnce();
+    } finally {
+      delayed.reject(new Error("unavailable"));
+    }
   });
 });

@@ -3,6 +3,7 @@
 import { createContext, memo, useContext, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
 import { useAuiState } from "@assistant-ui/react";
+import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -33,25 +34,12 @@ function workspaceRef(path: string | undefined) {
   return !!path && /^\/workspace(?:[/?#]|$|%2f)/i.test(path);
 }
 
-// Replace guest image nodes after resolving reference-style Markdown. Leave ordinary
-// images to the renderer, including its URL safety checks and alt text handling.
-type MarkdownNode = {type: string; tagName?: string; properties?: Record<string, unknown>; children?: MarkdownNode[]; value?: string};
-function inertWorkspaceImages() {
-  function visit(node: MarkdownNode) {
-    const src = node.properties?.src;
-    if (node.tagName === "img" && typeof src === "string" && workspaceRef(src)) {
-      node.tagName = "a";
-      const alt = node.properties?.alt;
-      node.children = [{type: "text", value: typeof alt === "string" && alt ? alt : "Image"}];
-      node.properties = {href: src};
-    }
-    node.children?.forEach(visit);
-  }
-  return visit;
-}
-const HTML_PLUGINS = [inertWorkspaceImages];
-
+// Resolve only image nodes after reference lookup and URL filtering.
+// Keep untrusted URLs out of the server-side image optimizer.
 const COMPONENTS = {
+  img: ({src, alt, title}) => typeof src === "string" && src && !workspaceRef(src)
+    ? <Image src={src} alt={alt ?? ""} title={title} loading="lazy" unoptimized width={800} height={450} className="h-auto w-auto max-w-full" />
+    : <span>{alt || "Image"}</span>,
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
   ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
@@ -98,10 +86,10 @@ const COMPONENTS = {
       <table className="w-full text-conversation">{children}</table>
     </div>
   ),
-  th: ({ children }) => (
-    <th className="border border-border px-sm py-xs text-left font-medium">{children}</th>
+  th: ({ children, style }) => (
+    <th style={style} className="border border-border px-sm py-xs text-left font-medium">{children}</th>
   ),
-  td: ({ children }) => <td className="border border-border px-sm py-xs">{children}</td>,
+  td: ({ children, style }) => <td style={style} className="border border-border px-sm py-xs">{children}</td>,
 } satisfies Components;
 const EXTERNAL_COMPONENTS = {
   ...COMPONENTS,
@@ -131,6 +119,8 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
 }
 
 const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
+  img: props => typeof props.src === "string" && workspaceRef(props.src)
+    ? <ReplyFile href={props.src}>{props.alt || "Image"}</ReplyFile> : COMPONENTS.img(props),
   a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : COMPONENTS.a(props),
   p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
@@ -139,7 +129,7 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: 
   const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
   const running = useAuiState(state => state.message.status?.type === "running");
   return <Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
-    rehypePlugins={HTML_PLUGINS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
+    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
 });
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
@@ -148,7 +138,7 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} rehypePlugins={HTML_PLUGINS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>

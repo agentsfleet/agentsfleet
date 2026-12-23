@@ -51,6 +51,7 @@ pub(crate) fn report<'a>(
     memory: Vec<MemoryDelta<'a>>,
 ) -> ReportRequest<'a> {
     ReportRequest {
+        artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,
         run_id: Cow::Borrowed(held.issued.run_id.as_str()),

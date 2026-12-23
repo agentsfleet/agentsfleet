@@ -20,7 +20,7 @@ export async function FleetMcpAccess({workspace}: {workspace: string}) {
         <small className="w-8 shrink-0 rounded-[5px] border border-border py-px text-center text-[10px] font-bold leading-eyebrow tracking-[.025em] text-muted-foreground pointer-coarse:w-11">MCP</small>
       </li>)}
     </ul>
-    <Link className="ml-6 flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
+    <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
       href={workspacePath(workspace,"integrations")}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
   </>} />;
 }

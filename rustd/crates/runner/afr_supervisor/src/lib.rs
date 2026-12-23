@@ -269,6 +269,7 @@ async fn serve_from_with(
         resolver: Box::new(SystemResolver),
         agent,
         mirrors: Mirrors::new(home.mirrors(), origin),
+        deliveries: tokio::sync::Notify::new(),
         staging: home.staging(),
         limits,
         park_resume_timeout,
@@ -278,13 +279,16 @@ async fn serve_from_with(
         whoami: Whoami::default(),
         recovery,
     });
-    Box::pin(serve_composed(
-        lessee,
+    let serving = serve_composed(
+        Arc::clone(&lessee),
         downlink,
         assignments,
         (&probe, &sandboxes),
-    ))
-    .await
+    );
+    tokio::select! {
+        result = Box::pin(serving) => result,
+        never = Box::pin(run_loop::delivery::worker::serve(&lessee)) => match never {},
+    }
 }
 
 async fn serve_composed(

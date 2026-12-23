@@ -1,5 +1,6 @@
-UPDATE fleet.artifacts f
-SET stored_at = COALESCE(f.stored_at, now()), updated_at = now()
-FROM loops.runs r JOIN loops.threads t ON t.active_run_id = r.id AND t.id = r.thread_id
-WHERE f.id = $1 AND r.id = f.run_id AND r.fencing_token = f.run_fence
-  AND t.fencing_token = f.run_fence AND r.settled_at IS NULL AND r.cancel_requested_at IS NULL
+-- Compare and advance only the exact verified prefix. Retirement cascades to blocks.
+UPDATE fleet.artifacts
+SET received_bytes = $3, updated_at = now(),
+    stored_at = CASE WHEN size_bytes = $3 THEN now() END
+WHERE id = $1 AND received_bytes = $2 AND stored_at IS NULL
+    AND interrupted_at IS NULL AND cancelled_at IS NULL AND expires_at > now()

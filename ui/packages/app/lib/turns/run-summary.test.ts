@@ -88,6 +88,16 @@ describe("buildRunSummary", () => {
     expect(buildRunSummary(STATUS_ACTIVE, { items: [waiting] }, 0).latest).toBeNull();
   });
 
+  it("keeps the last failure out of the current status while a new file is queued", () => {
+    const failed = fleetTurn({status:"fleet_error"});
+    const waiting = fleetTurn({id:"evt_2", status:"queued", uploads:[{id:"upload",name:"file",size_bytes:1,media_type:"text/plain"}]});
+    expect(latestFigures([failed, {...waiting, status:"optimistic"}])).toBeNull();
+    expect(latestFigures([failed, waiting])).toBeNull();
+    expect(buildRunSummary(STATUS_ACTIVE, {items: [row({status:"queued"}), row({status:"fleet_error"})]}, 0).latest).toBeNull();
+    expect(latestFigures([failed, {...waiting, status:"received"}])?.status).toBe("received");
+    expect(latestFigures([failed, {...waiting, status:"fleet_error"}])?.status).toBe("fleet_error");
+  });
+
   it("a failed read is unavailable, an empty read is empty — never the same thing", () => {
     expect(buildRunSummary(STATUS_ACTIVE, null, 0)).toEqual({
       status: STATUS_ACTIVE,

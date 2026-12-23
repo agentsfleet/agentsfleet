@@ -5,7 +5,7 @@ use af_secrets::{RunCredentials, Scrub};
 use af_wire::policy::ExecutionPolicy;
 use afr_guest_client::GuestAgent;
 use std::fmt::Write as _;
-use std::io::Write;
+use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 use zeroize::Zeroizing;
 
 const KEY: &str = "PRIVATE KEY-----";
@@ -48,15 +48,15 @@ pub(super) struct Snapshot {
     pub(super) sha256: String,
 }
 
-pub(super) fn screenshot(
+pub(super) async fn screenshot(
     filter: &Filter,
     bytes: &[u8],
-    dest: &mut (impl Write + Send),
+    dest: &mut (impl AsyncWrite + Unpin + Send),
 ) -> Option<Snapshot> {
     if bytes.len() > af_wire::artifact::MAX_BYTES || !filter.accepts(bytes) {
         return None;
     }
-    dest.write_all(bytes).ok()?;
+    dest.write_all(bytes).await.ok()?;
     Some(Snapshot {
         size: u64::try_from(bytes.len()).ok()?,
         sha256: af_core::etag::sha256_hex(bytes),
@@ -68,7 +68,7 @@ pub(super) async fn copy(
     path: &str,
     expected: Option<&[u8]>,
     filter: &Filter,
-    dest: &mut (impl Write + Send),
+    dest: &mut (impl AsyncWrite + Unpin + Send),
     capacity: u64,
 ) -> Option<Snapshot> {
     let mut version: Option<ArtifactVersion> = None;
@@ -106,7 +106,7 @@ pub(super) async fn copy(
         let consumed = tail.len().saturating_sub(filter.overlap);
         tail.drain(..consumed);
         digest.update(&block.content);
-        dest.write_all(&block.content).ok()?;
+        dest.write_all(&block.content).await.ok()?;
         offset = end;
         if offset == size {
             break;
@@ -140,13 +140,19 @@ mod tests {
         policy.secrets_map = None;
         policy.api_key = "left\0right".into();
         assert!(Filter::new(&policy).is_none());
-        let mut sink = std::io::sink();
+        let mut sink = tokio::io::sink();
         let png = b"\x89PNG\0\0\x01";
         let mut picture = Vec::new();
-        let captured = super::screenshot(&filter, png, &mut picture).ok_or("image")?;
+        let captured = super::screenshot(&filter, png, &mut picture)
+            .await
+            .ok_or("image")?;
         assert_eq!(picture, png);
         assert_eq!(captured.sha256, af_core::etag::sha256_hex(png));
-        assert!(super::screenshot(&filter, b"\0PRIVATE KEY-----", &mut sink).is_none());
+        assert!(
+            super::screenshot(&filter, b"\0PRIVATE KEY-----", &mut sink)
+                .await
+                .is_none()
+        );
         let output = copy(&guest, "report-large", None, &filter, &mut sink, u64::MAX)
             .await
             .ok_or("read")?;

@@ -82,6 +82,17 @@ describe("FleetMarkdown", () => {
     expect(container.querySelector("div.overflow-x-auto")).toBeTruthy();
   });
 
+  it("respects GFM column alignment, list starts, tasks and reference images", () => {
+    const {container} = render(<FleetMarkdown>{"|Left|Right|\n|:--|--:|\n|a|2|\n\n9. Nine\n\n- [x] Done\n\n![note][local] ![plot](https://example.org/plot.png)\n\n[local]: /workspace/note.png"}</FleetMarkdown>);
+    expect(container.querySelector<HTMLTableCellElement>("th:last-child")?.style.textAlign).toBe("right");
+    expect(container.querySelector<HTMLTableCellElement>("td:first-child")?.style.textAlign).toBe("left");
+    expect(container.querySelector("ol")?.start).toBe(9);
+    expect(container.querySelector("input")?.checked).toBe(true);
+    expect(container.querySelector("img")?.loading).toBe("lazy");
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByText("note")).toBeTruthy();
+  });
+
   // The author is a model, so every link leaves the dashboard and cannot reach
   // back through window.opener.
   it("opens links away from the dashboard", () => {

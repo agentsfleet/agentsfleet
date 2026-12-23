@@ -101,79 +101,189 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
     );
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
     let calls = rig.calls();
-    let report = position(&calls, Verb::Report).unwrap();
+    assert_eq!(position(&calls, Verb::Artifacts), None);
+    let answer = reported(&calls);
     let mut slots = Vec::new();
-    for (i, call) in calls
-        .iter()
-        .enumerate()
-        .filter(|(_, call)| call.verb == Verb::Artifacts)
-    {
-        assert!(i < report);
-        let body: af_wire::artifact::Publish =
-            serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+    for value in answer["artifacts"].as_array().unwrap() {
+        let body: af_wire::artifact::Manifest = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(
             format!("{body:?}"),
-            format!("Publish {{ slot: {}, .. }}", body.slot)
+            format!("Manifest {{ slot: {}, .. }}", body.slot)
         );
         assert_eq!(body.call_number, body.slot + 1);
         assert_eq!(
             body.reference,
             format!("/workspace/report-{}.csv", body.call_number)
         );
-        assert_eq!(body.data, "aGVsbG8=");
-        assert_eq!(body.fencing_token, 504);
+        assert_eq!(body.size_bytes, 5);
+        assert!(value.get("data").is_none());
         assert_eq!(body.sha256, af_core::etag::sha256_hex(b"hello"));
         slots.push(body.slot);
     }
     slots.sort_unstable();
     assert_eq!(slots, (0..12).collect::<Vec<_>>());
-    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
-}
-
-#[tokio::test(start_paused = true)]
-async fn generated_file_success_publishes_only_verified_files() {
-    let mut rig = Rig::new(
-        daemon(|call| (call.verb == Verb::Artifacts).then(|| Answer::Reply(bytes::Bytes::new()))),
-        FakeEngine::default(),
-        FakeAgent::new(Behaviour::Delivery),
-    );
-    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
-    let calls = rig.calls();
+    assert_eq!(answer[OUTCOME], PROCESSED);
+    worker::drain(&rig.lessee).await.unwrap();
     assert_eq!(
-        calls
+        rig.calls()
             .iter()
             .filter(|call| call.verb == Verb::Artifacts)
             .count(),
         12
     );
-    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
+    worker::drain(&rig.lessee).await.unwrap();
+    assert_eq!(position(&rig.calls(), Verb::Artifacts), None);
+}
+
+use crate::run_loop::delivery::worker;
+use af_wire::artifact::{Action, Progress, State, Transfer};
+
+fn transfer(call: &Call) -> (Transfer, &[u8]) {
+    let bytes = call.body.as_ref().unwrap();
+    let pos = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let input: Transfer = serde_json::from_slice(&bytes[..pos]).unwrap();
+    assert_eq!(input.fencing_token, 504);
+    (input, &bytes[pos + 1..])
+}
+
+fn progress(state: State, received_bytes: u64) -> Answer {
+    Answer::Reply(
+        serde_json::to_vec(&Progress {
+            state,
+            received_bytes,
+        })
+        .unwrap()
+        .into(),
+    )
+}
+
+#[tokio::test]
+async fn generated_file_stalled_bucket_never_holds_the_next_chat_and_resumes_after_restart() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let stalled = Arc::new(AtomicBool::new(true));
+    let gate = stalled.clone();
+    let mut rig = Rig::new(
+        daemon(move |call| {
+            if call.verb != Verb::Artifacts {
+                return None;
+            }
+            if gate.load(Ordering::SeqCst) {
+                return Some(Answer::Stall);
+            }
+            let (input, bytes) = transfer(call);
+            Some(match input.action {
+                Action::Probe => progress(State::Uploading, 2),
+                Action::Append(offset) => {
+                    assert_eq!(offset, 2);
+                    assert_eq!(bytes, b"llo");
+                    progress(State::Ready, 5)
+                }
+                Action::Interrupt => progress(State::Interrupted, 2),
+            })
+        }),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Delivery),
+    );
+    worker::drain(&rig.lessee).await.unwrap();
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    assert_eq!(reported(&rig.calls())[OUTCOME], PROCESSED);
+    let owner = Arc::clone(&rig.lessee);
+    {
+        let background = worker::serve(&owner);
+        tokio::pin!(background);
+        tokio::select! {
+            never=&mut background=>match never {},
+            ()=async{
+                while position(&rig.calls(),Verb::Artifacts).is_none(){tokio::task::yield_now().await;}
+                let next="01953547-5555-7777-8888-222222222222";
+                rig.run(&payload(next,FLEET_ID)).await.unwrap();
+                assert_eq!(reported(&rig.calls())[OUTCOME],PROCESSED);
+            }=>{},
+        }
+    }
+    stalled.store(false, Ordering::SeqCst);
+    worker::drain(&owner).await.unwrap();
+    assert!(
+        rig.calls()
+            .iter()
+            .filter(|c| c.verb == Verb::Artifacts)
+            .count()
+            >= 24
+    );
+    worker::drain(&owner).await.unwrap();
+    assert_eq!(position(&rig.calls(), Verb::Artifacts), None);
 }
 
 #[tokio::test(start_paused = true)]
 async fn generated_file_retries_the_same_bytes_while_other_files_finish() {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    let raced = AtomicUsize::new(0);
     let attempts = AtomicUsize::new(0);
     let mut rig = Rig::new(
         daemon(move |call| {
             if call.verb != Verb::Artifacts {
                 return None;
             }
-            let input: af_wire::artifact::Publish =
-                serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
-            if input.slot == 0 && attempts.fetch_add(1, Ordering::SeqCst) < 2 {
-                return Some(Answer::Fail(error::unavailable(Verb::Artifacts, 503)));
-            }
-            Some(Answer::Reply(bytes::Bytes::new()))
+            let (input, data) = transfer(call);
+            Some(match input.action {
+                Action::Probe if input.slot == 1 => progress(State::Cancelled, 0),
+                Action::Probe if input.slot == 2 => progress(State::Preparing, 0),
+                Action::Probe if input.slot == 3 => progress(State::Expired, 0),
+                Action::Probe if input.slot == 5 && raced.load(Ordering::SeqCst) != 0 => {
+                    progress(State::Uploading, 2)
+                }
+                Action::Probe if input.slot == 6 => progress(State::Interrupted, 0),
+                Action::Probe if input.slot == 7 => {
+                    Answer::Fail(error::refused(Verb::Artifacts, 409, None))
+                }
+                Action::Append(0) if input.slot == 5 => {
+                    raced.fetch_add(1, Ordering::SeqCst);
+                    Answer::Fail(error::refused(Verb::Artifacts, 409, None))
+                }
+                Action::Append(2) if input.slot == 5 => {
+                    assert_eq!(data, b"llo");
+                    progress(State::Ready, 5)
+                }
+                Action::Probe => progress(State::Uploading, 0),
+                Action::Interrupt => progress(State::Interrupted, 0),
+                Action::Append(_) => {
+                    assert_eq!(data, b"hello");
+                    if input.slot == 4
+                        || (input.slot == 0 && attempts.fetch_add(1, Ordering::SeqCst) < 2)
+                    {
+                        return Some(Answer::Fail(error::unavailable(Verb::Artifacts, 503)));
+                    }
+                    progress(State::Ready, 5)
+                }
+            })
         }),
         FakeEngine::default(),
         FakeAgent::new(Behaviour::Delivery),
     );
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    worker::drain(&rig.lessee).await.unwrap();
     let calls = rig.calls();
-    let mut sent = calls.iter().filter(|call| call.verb == Verb::Artifacts);
-    let first = sent.next().unwrap();
-    let next = sent.next().unwrap();
-    assert_ne!(first.body, next.body);
-    assert_eq!(sent.filter(|call| call.body == first.body).count(), 2);
+    let sent = calls
+        .iter()
+        .filter(|call| call.verb == Verb::Artifacts)
+        .map(transfer)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sent.iter()
+            .filter(|(job, _)| job.slot == 0 && matches!(job.action, Action::Append(0)))
+            .count(),
+        3
+    );
+    assert!(
+        sent.iter()
+            .any(|(job, _)| job.slot == 4 && matches!(job.action, Action::Interrupt))
+    );
+    assert!(
+        sent.iter()
+            .any(|(job, _)| job.slot == 5 && matches!(job.action, Action::Append(2)))
+    );
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
 }

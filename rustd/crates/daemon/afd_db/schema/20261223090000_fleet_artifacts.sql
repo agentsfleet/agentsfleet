@@ -10,11 +10,13 @@ CREATE TABLE fleet.artifacts (
     slot BIGINT NOT NULL CHECK (slot >= 0),
     call_number BIGINT NOT NULL CHECK (call_number > 0),
     reference TEXT NOT NULL CHECK (octet_length(reference) BETWEEN 12 AND 1024),
-    media_type TEXT NOT NULL,
-    size_bytes BIGINT NOT NULL CHECK (size_bytes BETWEEN 0 AND 8388608),
-    -- Publish validates lowercase hexadecimal and verifies the digest against the bytes.
+    size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+    -- The manifest validates lowercase hexadecimal and verifies the digest against the bytes.
     sha256 TEXT NOT NULL CHECK (octet_length(sha256) = 64),
-    bucket_reference TEXT NOT NULL,
+    received_bytes BIGINT NOT NULL DEFAULT 0 CHECK (received_bytes BETWEEN 0 AND size_bytes),
+    interrupted_at TIMESTAMPTZ(3),
+    cancelled_at TIMESTAMPTZ(3),
+    expires_at TIMESTAMPTZ(3) NOT NULL,
     stored_at TIMESTAMPTZ(3),
     created_at TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
@@ -25,6 +27,8 @@ CREATE TABLE fleet.artifacts (
 );
 
 CREATE INDEX idx_artifacts_fleet_workspace_turn ON fleet.artifacts (fleet_id, workspace_id, turn_id);
+
+CREATE INDEX idx_artifacts_expiry ON fleet.artifacts (LEAST(cancelled_at, expires_at)) WHERE stored_at IS NULL;
 
 -- A turn moves between two ledgers. Only the terminal row authorizes reads.
 -- Retire superseded reservations when the winning run settles.
@@ -45,9 +49,5 @@ CREATE TRIGGER trg_artifacts_settle AFTER INSERT ON loops.done_turns
 CREATE TRIGGER trg_artifacts_retire AFTER DELETE ON loops.done_turns
     REFERENCING OLD TABLE AS affected
     FOR EACH STATEMENT EXECUTE FUNCTION fleet.artifacts_retire();
-
--- Reuse the private object purge queue, including fleet and workspace cascades.
-CREATE TRIGGER trg_artifacts_record_purge BEFORE DELETE ON fleet.artifacts
-    FOR EACH ROW EXECUTE FUNCTION fleet.uploads_record_purge();
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON fleet.artifacts TO api_runtime;

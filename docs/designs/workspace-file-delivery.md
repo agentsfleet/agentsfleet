@@ -51,7 +51,7 @@ The discovery baseline is `3421893bfa`. The [prototype](../human_app.html#review
 | Reads | Stream through the daemon for fresh permission checks. | Direct signed links reduce bandwidth but remain usable until they expire after access changes. |
 | Lifetime | Retain files with their turn, including read-only archives. Delete them with the parent. | A shorter window reduces storage cost and leaves more expired links. |
 
-Guest reads use one-mebibyte blocks and check the file identity across reads. Each published file still has to fit the 8 MiB runner upload envelope. Incoming uploads retain their 20 MiB limit.
+Guest reads use one-mebibyte blocks and check the file identity across reads. The runner can transfer files larger than 8 MiB without holding a whole file in memory. Incoming uploads retain their 20 MiB limit.
 
 ## What a person sees
 
@@ -97,25 +97,13 @@ For production, a sent upload must belong to the visible turn and have a confirm
 
 ## Records and recovery
 
-The runner encodes verified blocks incrementally and retains the encoded request for retries. The authenticated runner sends one bounded JSON envelope with base64 data to `POST /v1/runners/me/runs/{run_id}/artifacts`.
-The daemon checks the lease, locks the current run and reserves a slot in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql).
-Each reservation binds a turn, fence, reference, slot, producing call and digest.
+The runner seals private local snapshots before releasing the guest. The completion report carries a manifest of references, sizes, digests and producing calls. The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql) under the reporting fence. Neither a storage request nor an upload retry holds the chat open.
 
-A create-only write uses a new object ID in the existing private bucket.
-The daemon reads the object back and verifies it before marking the reservation stored.
+After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory. Each one-mebibyte block has its own create-only object. The daemon verifies each block and checks the full digest before making the download available. A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
 
-An identical retry reuses the reservation. A conflicting version cannot replace it.
+Only the winning, settled answer exposes its file bindings. The daemon batches these lookups with the turn page. Generated files stay separate from future guest inputs.
 
-Only the winning, settled answer exposes its file bindings.
-The daemon batches these lookups with the turn page. Generated objects stay separate from future guest inputs.
-
-Deletion schedules removal through the existing object purge queue.
-
-A lost confirmation can leave a **Retry** link.
-Retry reads the reserved object and checks its digest again.
-
-If no copy reached storage, the user must ask the fleet to regenerate it.
-A later turn gets its own version, even if it uses the same filename.
+If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** retires unfinished blocks. Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue.
 
 ## Reader API
 

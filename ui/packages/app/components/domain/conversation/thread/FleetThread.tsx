@@ -101,7 +101,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
     subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.lists, props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
     <RetryHistory value={retries.outcomes}><AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
-      <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId}>
+      <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId} archived={props.archived}>
         <SenderLabelProvider senderLabel={props.senderLabel}>
           <SenderNamesProvider names={names}>
             <FleetThreadPanel>
