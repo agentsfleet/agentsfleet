@@ -25,11 +25,9 @@ const VERBS = {
   WRITE_TO: { running: "Writing to", done: "Wrote to" },
   DELEGATE: { running: "Delegating", done: "Delegated" },
   SPAWN: { running: "Starting agent", done: "Started agent" },
-  SCHEDULE: { running: "Scheduling", done: "Scheduled" },
-  ADD_SCHEDULE: { running: "Adding schedule", done: "Added schedule" },
-  UPDATE_SCHEDULE: { running: "Updating schedule", done: "Updated schedule" },
+  SCHEDULE: { running: "Scheduling a follow-up", done: "Scheduled a follow-up" },
+  LIST_SCHEDULES: { running: "Listing schedules", done: "Listed schedules" },
   REMOVE_SCHEDULE: { running: "Removing schedule", done: "Removed schedule" },
-  RUN_SCHEDULE: { running: "Running schedule", done: "Ran schedule" },
   MESSAGE: { running: "Sending message", done: "Sent message" },
 } as const satisfies Record<string, Verbs>;
 
@@ -49,16 +47,13 @@ const ARG = {
   SESSION: "session_id",
   CHARS: "chars",
   TASK: "task",
-  AT: "at",
+  PROMPT: "prompt",
+  TIMER: "timer_id",
 } as const;
 
-// The spellings a schedule's id, expression and message go by: the runner
-// verbs' bodies, and the names the earlier runner's tools used.
-const SCHEDULE_ID = ["schedule_id", "id", "job_id"] as const;
-const CRON_EXPRESSION = ["cron", "expression"] as const;
-const SCHEDULE_MESSAGE = ["message", "command", "prompt"] as const;
 const MESSAGE_TEXT = ["text", "content", "message"] as const;
 
+const SCHEDULE_ACTION = { LIST: "list", CANCEL: "cancel" } as const;
 const BROWSER_ACTION = { CLICK: "click", TYPE: "type", READ: "read", SCROLL: "scroll" } as const;
 const PAGE = "page";
 const TERMINAL = "terminal";
@@ -80,10 +75,6 @@ export const RUNNER_COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = ne
   [TOOL_NAME.DELEGATE, (args) => plainCopy(VERBS.DELEGATE, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SPAWN, (args) => plainCopy(VERBS.SPAWN, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SCHEDULE, scheduleCopy],
-  [TOOL_NAME.CRON_ADD, (args) => named(VERBS.ADD_SCHEDULE, args, [firstString(args, CRON_EXPRESSION), messageOf(args)])],
-  [TOOL_NAME.CRON_UPDATE, (args) => named(VERBS.UPDATE_SCHEDULE, args, [scheduleId(args)])],
-  [TOOL_NAME.CRON_REMOVE, (args) => named(VERBS.REMOVE_SCHEDULE, args, [scheduleId(args)])],
-  [TOOL_NAME.CRON_RUN, (args) => named(VERBS.RUN_SCHEDULE, args, [scheduleId(args)])],
   [TOOL_NAME.MESSAGE, (args) => named(VERBS.MESSAGE, args, [textOf(args)])],
 ]);
 
@@ -164,10 +155,17 @@ function keysOf(chars: string): string {
   return mayBeClipped(chars) ? `${quoted}${CLIP_MARK}` : quoted;
 }
 
+// One tool sets, lists and cancels: its action says which, and a call that
+// names none sets.
 function scheduleCopy(args: ToolArgs): ToolCopy {
-  const message = messageOf(args);
-  const at = scalarArg(args, ARG.AT);
-  return named(VERBS.SCHEDULE, args, [message, at === undefined ? undefined : `at ${at}`]);
+  switch (stringArg(args, ARG.ACTION)) {
+    case SCHEDULE_ACTION.LIST:
+      return plainCopy(VERBS.LIST_SCHEDULES, "");
+    case SCHEDULE_ACTION.CANCEL:
+      return plainCopy(VERBS.REMOVE_SCHEDULE, stringArg(args, ARG.TIMER) ?? "");
+    default:
+      return plainCopy(VERBS.SCHEDULE, firstLine(stringArg(args, ARG.PROMPT) ?? ""));
+  }
 }
 
 /** Verbs and the parts a cell knows how to name; with none of them present,
@@ -175,19 +173,6 @@ function scheduleCopy(args: ToolArgs): ToolCopy {
 function named(verbs: Verbs, args: ToolArgs, parts: readonly (string | undefined)[]): ToolCopy {
   const known = parts.filter((part) => part !== undefined && part.length > 0);
   return plainCopy(verbs, known.length > 0 ? known.join(SEPARATOR) : compactArgs(args));
-}
-
-function scheduleId(args: ToolArgs): string | undefined {
-  for (const key of SCHEDULE_ID) {
-    const id = scalarArg(args, key);
-    if (id !== undefined) return id;
-  }
-  return undefined;
-}
-
-function messageOf(args: ToolArgs): string | undefined {
-  const message = firstString(args, SCHEDULE_MESSAGE);
-  return message === undefined ? undefined : firstLine(message);
 }
 
 function textOf(args: ToolArgs): string | undefined {

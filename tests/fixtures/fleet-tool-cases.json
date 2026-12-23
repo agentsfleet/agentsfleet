@@ -263,56 +263,8 @@
       "fleetName": "One-time pull request check",
       "prompt": "Remind me to check Linkwarden PR 11 at the agreed time.",
       "label": "Scheduled a follow-up",
-      "arguments": {"at": "2026-12-05T12:30:00+05:30", "message": "Check Linkwarden pull request #11."},
+      "arguments": {"duration_seconds": 1800, "prompt": "Check Linkwarden pull request #11."},
       "output": ["Dec 5, 12:30 PM IST (07:00 UTC)"]
-    },
-    {
-      "name": "cron_add",
-      "fleetName": "Half-hourly PR watch",
-      "prompt": "Check Linkwarden PR 11 every thirty minutes in Asia/Kolkata.",
-      "label": "Added schedule",
-      "arguments": {"cron": "0,30 * * * *", "timezone": "Asia/Kolkata", "message": "Check Linkwarden pull request #11."},
-      "output": ["Check Linkwarden pull request #11.", "Every 30 minutes"]
-    },
-    {
-      "name": "cron_list",
-      "fleetName": "Schedule review",
-      "prompt": "Which recurring pull request checks are configured?",
-      "label": "Listed schedules",
-      "arguments": {},
-      "output": ["Check Linkwarden pull request #11.", "Every 30 minutes"]
-    },
-    {
-      "name": "cron_update",
-      "fleetName": "Pause the PR watch",
-      "prompt": "Pause the recurring Linkwarden check while I review the fix.",
-      "label": "Paused schedule",
-      "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002", "paused": true},
-      "output": ["Check Linkwarden pull request #11."]
-    },
-    {
-      "name": "cron_run",
-      "fleetName": "Run the PR watch now",
-      "prompt": "Run the scheduled Linkwarden check once now.",
-      "label": "Queued schedule run",
-      "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
-      "output": ["Check Linkwarden pull request #11."]
-    },
-    {
-      "name": "cron_runs",
-      "fleetName": "Schedule history",
-      "prompt": "When did the scheduled pull request check last run?",
-      "label": "Listed schedule runs",
-      "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
-      "output": ["12:30 PM IST · Check completed"]
-    },
-    {
-      "name": "cron_remove",
-      "fleetName": "Retire the PR watch",
-      "prompt": "Remove the test schedule now that the review is complete.",
-      "label": "Removed schedule",
-      "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
-      "output": ["done"]
     },
     {
       "name": "trigger_add",
@@ -608,12 +560,12 @@
       "changes": [{"path": "CAUSE.md", "added": 2, "removed": 0}]
     },
     {
-      "name": "cron_list",
+      "name": "schedule",
       "caseId": "restore-schedule",
       "fleetName": "Restored schedules",
       "prompt": "Which pull request checks remained scheduled after recovery?",
       "label": "Listed schedules",
-      "arguments": {},
+      "arguments": {"action": "list"},
       "output": ["Pull request check · Every 30 minutes"],
       "status": "succeeded"
     },

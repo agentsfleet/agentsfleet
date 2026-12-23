@@ -30,7 +30,13 @@ it("prefers the actual HTTP status receipt over a repeated status line in the ou
   expect(httpReceipt(undefined)).toBeUndefined();
 });
 
-it("preserves unrecognized and clipped schedule output as literal evidence", () => {
-  for (const outputHead of ["{bad", "{}"]) expect(scheduleReceipt("cron_add", {status: "succeeded", outputHead})).toBeUndefined();
-  expect(scheduleReceipt("cron_update", {status: "failed", outputHead: "{}"})).toBeUndefined();
+it("reads when a schedule first fires and preserves every other schedule answer as literal evidence", () => {
+  const outputHead = '{"timer_id":"timer-1","fire_at":"2026-12-09T09:00:00Z"}';
+  expect(scheduleReceipt("schedule", {status: "succeeded", outputHead})).toEqual({fireAt: "2026-12-09T09:00:00Z", raw: outputHead});
+  for (const other of ["{bad", "{}", '{"timers":[]}', '{"timer_id":"timer-1","fire_at":"soon"}', "done"])
+    expect(scheduleReceipt("schedule", {status: "succeeded", outputHead: other})).toBeUndefined();
+  expect(scheduleReceipt("schedule", {status: "succeeded", outputHead, outputTail: "…"})).toBeUndefined();
+  expect(scheduleReceipt("schedule", {status: "failed", outputHead})).toBeUndefined();
+  expect(scheduleReceipt("schedule", undefined)).toBeUndefined();
+  expect(scheduleReceipt("trigger_add", {status: "succeeded", outputHead})).toBeUndefined();
 });

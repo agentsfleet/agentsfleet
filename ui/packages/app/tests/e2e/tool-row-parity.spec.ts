@@ -200,7 +200,7 @@ test("long command targets remain readable with reduced motion", async ({page, c
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(chatProbe + "?alignment=1&toolCases=catalog");
   await page.getByRole("button", {name: /^Tool activity:/}).click();
-  for (const name of ["http_request", "cron_update", "cron_run", "cron_runs", "cron_remove"]) {
+  for (const name of ["http_request", "schedule"]) {
     const row = page.locator(`li[data-tool="${name}"] button`).first();
     const label = row.locator(".overflow-label");
     const distance = await label.evaluate(n => n.scrollWidth - n.clientWidth);

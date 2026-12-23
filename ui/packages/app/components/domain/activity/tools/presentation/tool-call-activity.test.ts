@@ -40,11 +40,9 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.MEMORY_FORGET, {key: "finding"}, "Forgetting memory", "Forgot memory", "finding"],
     [TOOL_NAME.MEMORY_RECALL, {query: "finding"}, "Recalling memory", "Recalled memory", "finding"],
     [TOOL_NAME.MEMORY_LIST, {}, "Listing memories", "Listed memories", ""],
-    [TOOL_NAME.CRON_LIST, {}, "Listing schedules", "Listed schedules", ""],
-    [TOOL_NAME.CRON_RUNS, {}, "Listing schedule runs", "Listed schedule runs", ""],
-    [TOOL_NAME.CRON_UPDATE, {paused: true}, "Pausing schedule", "Paused schedule", ""],
-    [TOOL_NAME.CRON_UPDATE, {paused: false}, "Resuming schedule", "Resumed schedule", ""],
-    [TOOL_NAME.CRON_UPDATE, {}, "Updating schedule", "Updated schedule", ""],
+    [TOOL_NAME.SCHEDULE, {duration_seconds: 120, prompt: "Check the deploy\nthen report"}, "Scheduling a follow-up", "Scheduled a follow-up", "Check the deploy…"],
+    [TOOL_NAME.SCHEDULE, {action: "list"}, "Listing schedules", "Listed schedules", ""],
+    [TOOL_NAME.SCHEDULE, {action: "cancel", timer_id: "timer-1"}, "Removing schedule", "Removed schedule", "timer-1"],
     [TOOL_NAME.MANAGE_PROCESS, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", "session 27"],
     [TOOL_NAME.MANAGE_PROCESS, {session_id: 27}, "Reading session output", "Read session output", "session 27"],
     [TOOL_NAME.MANAGE_PROCESS, {action: "send_input", process_id: 31, input: "y\n"}, "Sending session input", "Sent session input", "session 31"],
@@ -81,6 +79,10 @@ describe("recorded tool activity", () => {
   ] satisfies [string, ToolArgs, string, string, string][])("names the actual action %#", (name, args, running, done, target) => {
     expect(toolActivity(name, args, RUNNING)).toMatchObject({label: running, target, state: RUNNING});
     expect(toolActivity(name, args, SUCCESS)).toMatchObject({label: done, target, state: SUCCESS});
+  });
+
+  it("says when a schedule call kept no arguments instead of guessing which action it took", () => {
+    expect(toolActivity(TOOL_NAME.SCHEDULE, undefined, SUCCESS)).toMatchObject({kind: "schedule", target: ARGS_NOT_RECORDED});
   });
 
   it("distinguishes failed, interrupted and unconfirmed requests from completed effects", () => {

@@ -26,7 +26,6 @@
     "name": "Schedule release checks",
     "sections": [
       {"name": "Watch a release", "cases": ["scheduled", "tool-schedule", "tool-current_time", "tool-sleep"]},
-      {"name": "Manage recurring checks", "cases": ["tool-cron_add", "tool-cron_list", "tool-cron_update", "tool-cron_run", "tool-cron_runs", "tool-cron_remove"]},
       {"name": "Manage event subscriptions", "cases": ["tool-trigger_add", "tool-trigger_list", "tool-trigger_remove"]}
     ]
   },
