@@ -11,6 +11,8 @@ export const DOCUMENT = URL_ROOT + "/docs/human_app.html";
 
 export async function mount(page: Page, file: string) {
   const paths = new Set([
+    "/docs/ux-assets/iana-reserved-domains.png",
+    "/docs/ux-assets/domain-review.zip",
     "/docs/designs/fonts/commit-mono-400.woff2",
     "/docs/designs/fonts/commit-mono-500.woff2",
     "/ui/packages/website/public/illustrations/manrope.woff2",

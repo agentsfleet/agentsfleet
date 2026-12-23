@@ -11,8 +11,8 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `9df002bb72703f8edc4c0e14df0d86dfed0bf1a9`
-- **Pinned SHA-256:** `963f0e6154df5680b39eb3e3634f68bb5a75c2a1abdb10ed1e690a337dcb8821`
+- **Reference file:** `docs/human_app.html` at commit `05b5350895490d311376afd0f72946d7852b6f85`
+- **Pinned SHA-256:** `f9ba96cc851855a0d9489a63972e7be6deea98ff668b4ae2689463a1f02015fd`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 
@@ -99,3 +99,11 @@ bun run --bun tsrs --project .agents/skills/aft-ui-audit/tsconfig.json --noEmit
 ```
 
 See [the review brief](references/review.md) for independent review instructions.
+
+## Conversation file evidence
+
+The reference checks download the PNG, ZIP, sent binary sample, retried CSV and both versions of a text file. Compare bytes with the local fixtures. Run both themes with mouse, keyboard and touch. These checks prove only reference behavior.
+
+For live acceptance, use the [file delivery matrix](../../../docs/designs/workspace-file-delivery.md#implementation-order-and-proof). Record the creating tool call, turn and immutable object identifiers, expected digest, saved digest and archive entries. Repeat in another authorized session after shutdown, restore and overwrite. Verify cross-fleet denial, revocation, expiry, deletion and interrupted retry without duplicating completed files. Use the existing prime research chat acceptance test for a sent PDF after reload. Never use a synthetic download as live proof. Keep real contents and credentials out of reports.
+
+Record PASS only for observed matches, FAIL for mismatches, BLOCKED for missing prerequisites and UNVERIFIED for absent evidence.
