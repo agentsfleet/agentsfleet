@@ -8,6 +8,7 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
+use af_core::test_util::trace::{Capture, CapturedEvent};
 use axum::Router;
 use axum::body::Bytes;
 use axum::response::IntoResponse as _;
@@ -87,20 +88,31 @@ async fn a_tool_stops_when_its_app_hangs_up() {
     assert!(stopped.expect("the tool stops").is_err());
 }
 
-/// Neither is the app's to put right, and neither is worded by what failed.
+/// Neither is the app's to put right. It is told no more than that, and an
+/// operator finds the cause in one line.
 #[tokio::test]
 async fn an_answer_that_cannot_be_read_is_our_fault() {
     let broken = || {
         let failed = futures_util::stream::iter([Err::<Bytes, _>(std::io::Error::other("cut"))]);
         Body::from_stream(failed)
     };
-    for route in [get(async || vec![0xff_u8]), get(async move || broken())] {
+    let capture = Capture::install();
+    for (route, cause) in [
+        (get(async || vec![0xff_u8]), "invalid utf-8"),
+        (get(async move || broken()), "cut"),
+    ] {
         let answered = json_of(listed(route).await).await;
         assert_eq!(
             answered.pointer("/error"),
             Some(&json!({ "code": -32603, "message": "The answer could not be read" })),
             "{answered}"
         );
+        let ours =
+            |event: &CapturedEvent| event.field("event") == Some("mcp_tool_answer_unreadable");
+        let event = capture.events().into_iter().rfind(ours).expect("a line");
+        assert_eq!(event.field("error_code"), Some("UZ-INTERNAL-003"));
+        let reason = event.field("reason").expect("a cause");
+        assert!(reason.contains(cause), "{reason}");
     }
 }
 

@@ -174,7 +174,8 @@ mod tests {
         Ok(exports)
     }
 
-    /// An app's own words reach no log, whatever level an operator asks for.
+    /// The library repeats what an app sent below its errors, so none of that is
+    /// logged, whatever level an operator asks for.
     #[test]
     fn the_mcp_library_logs_its_errors_alone() {
         let filter = super::log_filter(LevelFilter::TRACE);
