@@ -174,6 +174,12 @@ The **Save as…** hint appears on hover and keyboard focus and stays visible on
 The server resolves the session for every request and streams the verified response.
 A guest path in Markdown carries no download authority.
 
+When an answer links into `/workspace/`, the stream loads its saved turn once.
+Only an exact match in that answer’s `artifacts` array enables the same filename control.
+
+Markdown image destinations use the control too. The browser never fetches a guest path.
+Reopening the conversation uses the bindings on the history page.
+
 A scheduled wake-up offers **Run details** in place.
 Opening it fetches the recorded result.
 

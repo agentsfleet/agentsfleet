@@ -142,6 +142,20 @@ impl GuestAgent for Client {
         })
     }
 
+    async fn read_artifact(&self, path: &str, max_bytes: u64) -> Result<FileContent> {
+        let params = ReadParams {
+            path: Cow::Borrowed(path),
+            max_bytes,
+        };
+        let read: ReadResult = self
+            .fetch(af_guest_wire::protocol::METHOD_READ_ARTIFACT, &params)
+            .await?;
+        Ok(FileContent {
+            data: read.content,
+            truncated: read.truncated,
+        })
+    }
+
     async fn write_file(&self, path: &str, data: Bytes) -> Result<()> {
         self.mark_used();
         self.order(

@@ -88,3 +88,30 @@ async fn a_run_with_no_calls_posts_no_records_and_no_trace() {
     assert_eq!(position(&calls, Verb::Items), None);
     assert!(reported(&calls).get(TRACE_FIELD).is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refusal() {
+    let mut rig = Rig::new(
+        daemon(|call| {
+            (call.verb == Verb::Artifacts)
+                .then(|| Answer::Fail(error::refused(Verb::Artifacts, 409, None)))
+        }),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Delivery),
+    );
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let calls = rig.calls();
+    let pos = position(&calls, Verb::Artifacts).unwrap();
+    assert!(pos < position(&calls, Verb::Report).unwrap());
+    assert_eq!(
+        calls.iter().filter(|c| c.verb == Verb::Artifacts).count(),
+        1
+    );
+    let body: af_wire::artifact::Publish =
+        serde_json::from_slice(calls[pos].body.as_ref().unwrap()).unwrap();
+    assert_eq!(body.reference, "/workspace/report.csv");
+    assert_eq!(body.data, "aGVsbG8=");
+    assert_eq!(body.fencing_token, 504);
+    assert_eq!(body.sha256, af_core::etag::sha256_hex(b"hello"));
+    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
+}

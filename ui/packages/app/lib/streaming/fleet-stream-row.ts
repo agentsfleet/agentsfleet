@@ -176,6 +176,7 @@ export type FleetTurn = {
    * before the 202 is checked against (`HeldTurns`). */
   sentAs?: string;
   uploads?: readonly TurnUpload[];
+  artifacts?: TurnDetail["artifacts"];
   /**
    * The run's figures, as the daemon reported them: tokens spent, wall time,
    * and the summed telemetry cost. Absent on a row the browser assembled from
@@ -224,6 +225,7 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
   const trace = readSavedTrace(bodies.tool_calls, Date.parse(row.created_at));
   return {
     uploads: bodies.uploads,
+    artifacts: bodies.artifacts,
     id: row.turn_id,
     role: roleFor(row.actor),
     actor: row.actor,

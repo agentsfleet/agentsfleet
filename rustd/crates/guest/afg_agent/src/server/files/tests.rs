@@ -270,3 +270,38 @@ fn a_write_reports_a_parent_name_the_filesystem_cannot_create() {
         "no file or overlong directory was created"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn artifact_export_refuses_links_special_files_and_truncation() {
+    let (root, workspace) = fixture();
+    let path = root.path().join("workspace");
+    workspace.write("docs/a.bin", b"abc").unwrap();
+    assert_eq!(
+        workspace.artifact("docs/a.bin", 3).unwrap().content,
+        b"abc".as_slice()
+    );
+    assert_eq!(
+        workspace.artifact("docs/a.bin", 2).unwrap_err().rpc_code(),
+        PATH_REFUSED_CODE
+    );
+    symlink("docs", path.join("link")).unwrap();
+    symlink("docs/a.bin", path.join("single")).unwrap();
+    for name in [
+        "link/a.bin",
+        "single",
+        "docs",
+        "../outside/secret",
+        "/etc/passwd",
+    ] {
+        assert_eq!(
+            workspace.artifact(name, 20).unwrap_err().rpc_code(),
+            PATH_REFUSED_CODE
+        );
+    }
+    std::fs::hard_link(path.join("docs/a.bin"), path.join("hard")).unwrap();
+    assert_eq!(
+        workspace.artifact("hard", 10).unwrap_err().rpc_code(),
+        PATH_REFUSED_CODE
+    );
+}

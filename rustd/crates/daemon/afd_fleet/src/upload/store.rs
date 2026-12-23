@@ -293,7 +293,7 @@ impl Uploads {
         Ok(marked.is_some())
     }
 
-    async fn record_orphan_purge(
+    pub(super) async fn record_orphan_purge(
         &self,
         workspace_id: &Uuid7,
         upload_id: &Uuid7,

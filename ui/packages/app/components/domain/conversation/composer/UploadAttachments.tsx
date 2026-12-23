@@ -50,7 +50,7 @@ export function MessageUploadAttachments({uploads, turnId}: {uploads: readonly T
   })}</div> : null;
 }
 
-function FileIcon({name}: {name: string}) {
+export function FileIcon({name}: {name: string}) {
   if (/\.(png|jpe?g|webp)$/i.test(name)) return <ImagesIcon aria-hidden="true" />;
   if (/\.zip$/i.test(name)) return <PackageIcon aria-hidden="true" />;
   if (/\.(py|ts)$/i.test(name)) return <CodeIcon aria-hidden="true" />;

@@ -40,6 +40,56 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    /// Open the whole path in one kernel operation. A regular sandbox read
+    /// may follow links inside the workspace, a published output may not.
+    #[cfg(target_os = "linux")]
+    pub(super) fn artifact(&self, path: &str, limit: u64) -> Result<ReadResult> {
+        use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+        use std::os::unix::fs::MetadataExt as _;
+        if path.starts_with('/') || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) {
+            return Err(error::path_refused());
+        }
+        let flags = ResolveFlags::BENEATH
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_XDEV;
+        let descriptor = openat2(
+            &self.dir,
+            self.inside(path)?,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+            flags,
+        )
+        .map_err(|_refused| error::path_refused())?;
+        let file = std::fs::File::from(descriptor);
+        let before = file.metadata()?;
+        if !before.is_file() || before.nlink() != 1 || before.len() > limit {
+            return Err(error::path_refused());
+        }
+        let mut bytes = Vec::new();
+        let size = (&file)
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        let after = file.metadata()?;
+        if after.nlink() != 1
+            || before.len() != after.len()
+            || before.ctime() != after.ctime()
+            || before.ctime_nsec() != after.ctime_nsec()
+            || u64::try_from(size).ok() != Some(before.len())
+        {
+            return Err(error::path_refused());
+        }
+        Ok(ReadResult {
+            content: bytes.into(),
+            truncated: false,
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn artifact(&self, _path: &str, _limit: u64) -> Result<ReadResult> {
+        Err(error::path_refused())
+    }
+
     /// Opens `root` as the workspace.
     pub(super) fn open(root: &Path) -> Result<Self> {
         Ok(Self {

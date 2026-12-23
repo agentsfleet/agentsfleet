@@ -223,3 +223,33 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
   const nav = page.getByRole("navigation", {name: isMobile ? "Expanded navigation" : "Primary"});
   await expect(nav.getByRole("link", {name: renamed, exact: true})).toHaveAttribute("href", `/w/${WORKSPACE}/fleets/${NEW_FLEET.id}`);
 });
+
+test("an answer saves only the verified generated file from its recorded turn", async ({page, chatProbe, isMobile}) => {
+  await page.goto(`${chatProbe}?newFleet=1`);
+  const input = page.getByRole("textbox", {name: "What would you like your fleet to do?"});
+  await input.fill("Prepare the domains report.");
+  await input.press("Enter");
+  const chat = page.getByRole("log", {name: "Chat"});
+  const link = chat.getByRole("link", {name: "Save as… domains.csv"});
+  await expect(link).toBeVisible();
+  await expect(chat.getByText("Private", {exact: true})).toBeVisible();
+  await expect(chat.getByRole("link", {name: "Private"})).toHaveCount(0);
+  if (!isMobile) {
+    await link.hover();
+    await expect(link.locator(".file-save")).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await link.focus();
+  } else {
+    await page.setViewportSize({width: 320, height: 844});
+  }
+  await expect(link.locator(".file-save")).toHaveCSS("opacity", "1");
+  const [saved] = await Promise.all([page.waitForEvent("download"), isMobile ? link.tap() : link.press("Enter")]);
+  expect(saved.suggestedFilename()).toBe("domains.csv");
+  await expect(chat.locator('img[src*="workspace/"]')).toHaveCount(0);
+  const screenshot = chat.getByRole("link", {name: "Save as… screenshot.png"});
+  const [image] = await Promise.all([page.waitForEvent("download"), screenshot.click()]);
+  expect(image.suggestedFilename()).toBe("screenshot.png");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+  expect(readFileSync(await image.path())).toEqual(png);
+  expect(readFileSync(await saved.path(), "utf8")).toBe("Domain,Reserved\nexample.com,true\n");
+});

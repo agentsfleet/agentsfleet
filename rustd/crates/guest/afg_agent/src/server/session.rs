@@ -196,6 +196,16 @@ impl Session {
                     .and_then(|query| self.process_status(query.process_id));
                 self.answer(id, status);
             }
+            af_guest_wire::protocol::METHOD_READ_ARTIFACT => {
+                let most = self.sizes.max_read_bytes;
+                self.on_files(
+                    id,
+                    params(request),
+                    move |workspace, read: ReadParams<'static>| {
+                        workspace.artifact(&read.path, read.max_bytes.min(most))
+                    },
+                );
+            }
             METHOD_READ_FILE => {
                 let most = self.sizes.max_read_bytes;
                 self.on_files(

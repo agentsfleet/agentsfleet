@@ -55,6 +55,8 @@ pub const RUNNER_CREDENTIALS_MINT: &str = concatcp!(RUNNER_SELF, "/credentials/m
 /// A bare segment rather than a joined constant: `run_id` is a path parameter,
 /// so the full path is `{RUNNER_RUNS}/{run_id}/{RUN_ITEMS_SUFFIX}`.
 pub const RUN_ITEMS_SUFFIX: &str = "items";
+/// Run-scoped immutable delivery.
+pub const RUN_ARTIFACTS_SUFFIX: &str = "artifacts";
 
 /// Trailing segment of the per-run schedules sub-resource: the schedules of
 /// the fleet the run runs. See [`RUN_ITEMS_SUFFIX`] for why it is a
@@ -119,6 +121,8 @@ pub const RUN_MEMORY_RECALL: &str = concatcp!(RUN_MEMORY, "/", RUNNER_MEMORY_REC
 
 /// `POST` — finished calls' full records for a held run.
 pub const RUN_ITEMS: &str = concatcp!(RUN, RUN_ITEMS_SUFFIX);
+/// Upload a generated file before settlement.
+pub const RUN_ARTIFACTS: &str = concatcp!(RUN, RUN_ARTIFACTS_SUFFIX);
 
 /// `GET`/`POST` — the held fleet's schedules.
 pub const RUN_SCHEDULES: &str = concatcp!(RUN, RUN_SCHEDULES_SUFFIX);

@@ -9,6 +9,8 @@ export const SIDEBAR_FLEETS = [
   {name: "Tool walkthrough", home: "tool-audit"},
 ] as const;
 
+export type FileEvidence = {turnId: string; artifactId: string; sizeBytes: number; sha256: string};
+
 export type Mode = "inventory" | "reference" | "fixtures" | "workspace";
 export type VerificationLayer = "reference" | "visual-replay" | "react-render" | "live-execution";
 export type Status = "PASS" | "FAIL" | "BLOCKED" | "UNVERIFIED" | "MANUAL";
@@ -23,7 +25,7 @@ export type Options = {
   widths: number[];
   target?: string;
   baseline?: string;
-  cases?: Record<string, {id: string; selector: string}>;
+  cases?: Record<string, {id: string; selector: string; files?: FileEvidence[]}>;
   motion: boolean;
   skipCoreChecks?: boolean;
 };

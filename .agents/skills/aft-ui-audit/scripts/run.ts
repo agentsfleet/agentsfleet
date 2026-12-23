@@ -9,6 +9,16 @@ import {differences, FIXED_TIME} from "./model";
 import {report} from "./report";
 import {workflows} from "./workflows";
 
+export const recordedCase = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  selector: z.string().min(1),
+  files: z.array(z.object({
+    turnId: z.uuidv7(), artifactId: z.uuidv7(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    sizeBytes: z.number().int().min(0).max(8 * 1024 * 1024),
+  }).strict()).min(1).max(8).optional(),
+});
+
 export const DEV_APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const ROOT = resolve(import.meta.dirname, "../../../..");
 const DIR = resolve(ROOT, ".tmp/aft-ui-audit");
@@ -80,7 +90,7 @@ function config(v: ParsedFlags): Options {
   const {mode, target} = resolveMode(v, process.env.AFT_UI_AUDIT_WORKSPACE);
   if (v.map && mode !== "workspace") throw new Error("--map requires live workspace mode (--workspace or --target)");
   const cases = v.map
-    ? z.record(z.string(), z.object({id: z.string().regex(/^[\w-]+$/), selector: z.string().min(1)})).parse(json(v.map))
+    ? z.record(z.string(), recordedCase).parse(json(v.map))
     : undefined;
   const reference = resolve(v.reference ?? join(ROOT, "docs/human_app.html"));
   const manifest = inventory(reference);

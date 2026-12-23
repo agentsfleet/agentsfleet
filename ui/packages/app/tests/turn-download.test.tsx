@@ -76,3 +76,20 @@ it("refuses redirects, inline content and upstream failures", async () => {
     .mockResolvedValueOnce(new Response("unsafe")).mockRejectedValueOnce(new Error("offline")));
   for (let i = 0; i < 3; i++) expect((await get()).status).toBe(502);
 });
+
+it("forwards one range to the generated version with fresh session authorization", async () => {
+  const {GET: generated} = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
+  token.mockResolvedValue("session");
+  const upstream = vi.fn().mockResolvedValueOnce(new Response("ab", {status: 206, headers: {
+    "Content-Disposition": 'attachment; filename="report.csv"', "Content-Range": "bytes 0-1/5", "Accept-Ranges": "bytes",
+  }}));
+  vi.stubGlobal("fetch", upstream);
+  const part = await generated(new Request(request, {headers: {Range: "bytes=0-1"}}), {
+    params: Promise.resolve({...scope, turnId, artifactId: uploadId}),
+  });
+  expect(part.status).toBe(206);
+  expect(part.headers.get("Content-Range")).toBe("bytes 0-1/5");
+  expect(await part.text()).toBe("ab");
+  expect(upstream).toHaveBeenCalledWith("https://api.example.test" + route.replace("/uploads/", "/artifacts/"),
+    expect.objectContaining({headers: {Authorization: "Bearer session", Range: "bytes=0-1"}}));
+});

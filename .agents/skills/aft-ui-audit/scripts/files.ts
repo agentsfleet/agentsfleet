@@ -3,7 +3,7 @@ import {deepStrictEqual, equal, ok} from "node:assert/strict";
 import {withHumanAppDownloads} from "../../../../tests/fixtures/human-app-downloads";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {coreResult, message, recordError, type Options, type Result} from "./model";
+import {coreResult, message, recordError, type FileEvidence, type Options, type Result} from "./model";
 import {load} from "./reference";
 
 async function save(page: Page, link: Locator, name: string, touch: boolean) {
@@ -72,5 +72,38 @@ async function matrix(browser: Browser, options: Options, emit: (r: Result) => v
       await page.close();
     }
     emit(row);
+  }
+}
+
+// Compare against the authorized recording, never a digest supplied by the page.
+// Fetch only the constructed same-origin attachment URL. Do not persist user bytes.
+export async function verifyRecordedFiles(scope: Locator, workspace: string, fleet: string, files: FileEvidence[]) {
+  for (const file of files) {
+    const path = `/live/v1/workspaces/${workspace}/fleets/${fleet}/turns/${file.turnId}/artifacts/${file.artifactId}/download`;
+    const link = scope.locator(`a.upload-chip[download][href="${path}"]`);
+    await link.waitFor({state: "visible"});
+    const matches = await link.evaluate(async (node, {path, file}) => {
+      if (!(node instanceof HTMLAnchorElement) || node.href !== location.origin + path) return false;
+      const result = await fetch(location.origin + path, {mode: "same-origin", redirect: "error", cache: "no-store"});
+      if (result.status !== 200 || !result.headers.get("content-disposition")?.startsWith("attachment;") ||
+          !result.headers.get("cache-control")?.includes("no-store") || !result.body) return false;
+      const reader = result.body.getReader();
+      const bytes = new Uint8Array(file.sizeBytes);
+      let offset = 0;
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (offset + chunk.value.length > bytes.length) {
+          await reader.cancel();
+          return false;
+        }
+        bytes.set(chunk.value, offset);
+        offset += chunk.value.length;
+      }
+      if (offset !== bytes.length) return false;
+      const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      return Array.from(sum, byte => byte.toString(16).padStart(2, "0")).join("") === file.sha256;
+    }, {path, file});
+    ok(matches, "Recorded attachment headers, byte length or digest differed");
   }
 }

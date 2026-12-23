@@ -5,16 +5,16 @@ verified: 2026-12-23
 executable: false
 ---
 
-# Workspace file delivery proposal
+# Workspace file delivery
 
 Indy approved **Save as…** and private storage for sent uploads and generated files.
 Each download checks current access to the turn.
 
-Each delivered file should keep the bytes the assistant shared, even after a later turn overwrites the path.
+Each delivered file keeps the bytes the assistant shared, even after a later turn overwrites the path.
 
 ```text
 File created in /workspace → guest file reader ┐
-                                               ├→ runner → private R2 object
+                                               ├→ runner → daemon → private R2 object
 Screenshot from a tool → original image bytes ┘      │             │
                                                     ↓             ↓
                               turn in Postgres ← daemon verifies bytes
@@ -24,13 +24,9 @@ Screenshot from a tool → original image bytes ┘      │             │
 
 ## Implementation status
 
-The branch implements [downloads of sent uploads](../architecture/api_resources.md).
-The daemon verifies the entire input against its recorded digest within the existing 20 MiB upload limit.
-
-The web proxy streams the response.
-Range support, generated outputs and recovery remain design work.
-
-The examples below are local fixtures.
+[Sent uploads and generated files](../architecture/api_resources.md) use the same authorized attachment response.
+The daemon verifies size and SHA-256 before returning bytes, including single-range reads.
+The web proxy streams the response with private cache controls.
 
 ## Discovery baseline
 
@@ -50,12 +46,12 @@ The discovery baseline is `3421893bfa`. The [prototype](../human_app.html#review
 
 | Choice | Recommendation | Alternative and cost |
 |---|---|---|
-| Selection | Match complete assistant references to verified new outputs. Support explicit selection for other files. | Require explicit registration for every file. This adds a step to ordinary Markdown replies. |
+| Selection | Match complete assistant references to verified new outputs. Leave unmatched links inactive. | Require explicit registration for every file. This adds a step to ordinary Markdown replies. |
 | Storage | Copy each selected version once to a private, immutable object. | Pin and reconstruct checkpoint files. That couples downloads to recovery keys, chains and cleanup, and misses pathless images. |
 | Reads | Stream through the daemon for fresh permission checks. | Direct signed links reduce bandwidth but remain usable until they expire after access changes. |
 | Lifetime | Retain files with their turn, including read-only archives. Delete them with the parent. | A shorter window reduces storage cost and leaves more expired links. |
 
-Use workspace settings and provider limits for generated files. The existing 20 MiB limit applies only to incoming uploads.
+Each reply has eight output slots. Each file must fit the guest read limit of 8 MiB. The existing 20 MiB limit applies only to incoming uploads.
 
 ## What a person sees
 
@@ -78,146 +74,65 @@ An interrupted transfer offers **Retry** when the original bytes are recoverable
 The [interactive example](../human_app.html#files-delivered) keeps selected files in the current page. Reloading clears those local samples.
 For production, a sent upload must belong to the visible turn and have a confirmed storage record before the filename becomes a link.
 
-## How delivery would work
+## How delivery works
 
-1. The runner records a successful producing tool call, its turn, output slot, file identity, length and digest outside the guest.
-   A model cannot create evidence by printing a path. An edit to a pre-existing file does not make it a new output.
-2. Parse completed Markdown link and image nodes only in assistant replies.
+1. The [runner](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/mod.rs) selects complete inline Markdown link and image destinations in a finished chat answer.
+   It ignores plain paths, code examples, repeated paths and partial links.
 
-   Ignore code examples, partial tokens and user or integration text.
-   Match paths exactly against eligible records.
+   An eligible tool must have succeeded on the same turn.
+2. A `file_write` must match the path and the exact bytes in its scrubbed arguments.
+   For shell output, a successful `run_command` must name the run and basename and the file must be under `outputs/{run_id}/`.
 
-   Keep unverified paths inert and preserve the original reply.
+   The runner tells the model which directory to use.
+3. The [guest](../../rustd/crates/guest/afg_agent/src/server/files/mod.rs) opens an ordinary file beneath the workspace without following links or crossing mounts.
+   It refuses hard links, truncation and changes during the read.
 
-3. For existing files without proof of creation, require a direct user request naming the specific file.
+   A requested screenshot linked as `/workspace/screenshot.png` uses the latest browser capture before the browser closes.
+4. The runner skips exact copies of sent inputs, unsafe destinations, private key markers and bytes changed by policy scrubbing.
 
-   Do not prompt again.
-   Check provenance and bind the selection to the observed digest.
+   A shell command can transform inputs. These checks cannot detect every transformed secret or inspect compressed archive contents.
+5. The runner posts at most two snapshots at once and bounds the delivery stage to 45 seconds.
 
-   Reject substitutions.
-
-4. Keep pathless screenshot bytes by call and media index.
-
-   Deliver only selected captures from a user-requested task.
-   Keep other screenshots private.
-
-   Never walk the whole workspace to find candidates.
-5. Before the runner releases the guest, use the existing virtual socket for a single regular file.
-   Open from the workspace directory handle without following links. Read once into private staging while checking the digest.
-6. The daemon derives workspace, fleet and turn from the current run and checks the runner’s lease.
-   Reserve storage atomically and issue a short-lived, create-only write for the expected object, length and digest.
-7. Stream staged bytes with backpressure.
-
-   The daemon verifies the stored object, type, length and digest before marking it available.
-   Commit the state and turn event together.
-
-   The bus only wakes readers.
-
-8. Merge updates by identifier and revision.
-
-   On reconnect, fetch the current turn and discard stale events.
-   Repeated references share one stored version.
-
-   Keep prose links inline and avoid duplicate download lists.
+   Failure leaves the answer intact. Retries reuse the same bytes and slot.
 
 ## Records and recovery
 
-Use a separate proposed `fleet.artifacts` table. Generate opaque `Uuid7` keys with `af_core::id`.
-Check the parent relationship in Postgres using the full workspace, fleet and turn scope.
+The authenticated runner sends one bounded JSON envelope with base64 data to `POST /v1/runners/me/runs/{run_id}/artifacts`.
+The daemon checks the lease, locks the current run and reserves a slot in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql).
+Each reservation binds a turn, fence, reference, slot, producing call and digest.
 
-| Proposed typed fields | Meaning |
-|---|---|
-| `artifact_id`, `workspace_id`, `fleet_id`, `turn_id`, `run_id` | Server-owned identity and origin |
-| `tool_call_id`, `output_index`, `source_kind`, `reference` | Producing call, media or file slot and safe link binding within this turn |
-| `filename`, `content_type`, `size_bytes`, `sha256` | Safe display name, verified type, byte count and Secure Hash Algorithm 256-bit digest |
-| `status`, `revision`, `created_at`, optional `expires_at`, `failure_code` | Typed state, change order, time and safe recovery reason |
-| Private bucket reference, object identifier, lease and reservation | Server-only storage and transfer details |
+A create-only write uses a new object ID in the existing private bucket.
+The daemon reads the object back and verifies it before marking the reservation stored.
 
-```text
-registering → uploading → available → expired or deleted
-                  ↓
-             interrupted → uploading (same bytes only)
-                  ↓
-                failed
-```
+An identical retry reuses the reservation. A conflicting version cannot replace it.
 
-Deduplicate on the scoped turn, producing call and output slot.
-An identical replay returns the same identifier.
+Only the winning, settled answer exposes its file bindings.
+The daemon batches these lookups with the turn page. Generated objects stay separate from future guest inputs.
 
-Reject a digest mismatch.
-A new turn gets a new identifier even for the same filename.
+Deletion schedules removal through the existing object purge queue.
 
-A lost acknowledgement triggers verification of the original object.
-Retry only from verified staged bytes or an identical recoverable copy.
+A lost confirmation can leave a **Retry** link.
+Retry reads the reserved object and checks its digest again.
 
-If the runner loses the only copy, mark delivery failed and offer regeneration as a new version.
-Keep the turn result independent of every file state.
+If no copy reached storage, the user must ask the fleet to regenerate it.
+A later turn gets its own version, even if it uses the same filename.
 
-Cancellation blocks new writes under the old lease.
-Preserve confirmed files and reconcile unconfirmed objects before cleanup.
+## Reader API
 
-Revocation, expiry or deletion blocks reads immediately.
-Queue object deletion in the same transaction and retry cleanup through the purge worker.
+The turn's `artifacts` array contains an opaque ID, the matching reference, the byte count, SHA-256 and availability.
 
-Recheck abandoned reservations after write authority lapses so a late upload cannot leave an orphan.
+The browser matches the saved answer and the exact destination before creating a link.
+It never requests a guest path.
 
-## Proposed API
+Use `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download`.
 
-Use the [workspace and runner route families](../architecture/api_resources.md) and [separate authentication planes](../AUTH.md).
-Let `F` mean `/v1/workspaces/{workspace_id}/fleets/{fleet_id}` and `R` mean `/v1/runners/me/runs/{run_id}`.
-
-| Request | Result |
-|---|---|
-| `POST R/artifacts` | Check the current run and reserve an immutable version. Return scoped upload instructions only to that runner. |
-| `POST R/artifacts/{artifact_id}/complete` | Verify bytes and finalize once. Reject stale leases and conflicting descriptors. |
-| `GET F/turns/{turn_id}` | Include public file records and reference bindings in `TurnDetail` for replay. |
-| `GET F/artifacts/{artifact_id}` | Return current public metadata after checking access to the source turn. |
-| `GET F/artifacts/{artifact_id}/download` | Stream the verified object as an attachment. |
-| `GET F/turns/{turn_id}/uploads/{upload_id}/download` | Check the turn’s upload list and storage record. Stream through the same authorized download handler. |
-| `POST F/artifacts/{artifact_id}/retry` | Check write access and recoverability. Retry the delivery without running the turn again. |
-
-Honor `Idempotency-Key` on side effects.
-Reject anonymous reads with 401.
-
-Conceal foreign and missing objects with the same 404.
-Return 409 for a pending transfer and 410 for a known expired file only after authorization.
-
-Use typed responses and registered problem codes.
-Never send bucket keys, signed storage links or credentials to readers.
-
-Web links use the same-origin `/live/v1/…` proxy with the current session.
-Forward request cancellation and stream the response without buffering the file.
-
-Set verified `Content-Type`, `Content-Length`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
-Set `Content-Disposition: attachment` with a sanitized fallback name and encoded `filename*` for downloads.
-
-Support a single byte range with fresh access checks, 206 and `Content-Range`.
-Return 416 for unsatisfiable ranges.
-
-The browser decides where to save the file and whether to ask for a destination.
-
-## Threats and negative tests
-
-| Threat | Required check |
-|---|---|
-| Forged reference or injected tool instructions | Reject unverified Markdown, stale tool evidence and unrelated screenshots. Test quoted paths, duplicates and split stream tokens. |
-| Filesystem escape or substitution | Reject traversal, encoded separators, symbolic and hard links, mount crossings, devices, directories and concurrent swaps. Compare the approved digest before release. |
-| Secret disclosure | Exclude runtime paths, uploads, repository internals, credentials and secret-bearing sources. Test renamed copies and embedded known secrets. Withhold opaque archives when provenance is uncertain. |
-| Foreign or revoked access | Recheck `fleet:read`, membership and visibility on every read, including ranges. Test swapped parent IDs, removed members, revoked sessions and runner tokens. |
-| Active content | Reject header injection and mismatched file signatures. Serve active or unknown content as an attachment with `application/octet-stream`. Never render supplied markup inside the app. |
-| Loss, corruption or overload | Test partial reads, digest mismatch, quota races, stalled readers, duplicate completion, restart, cancellation, expiry during upload and deletion during retry. |
-
-Audit registration, access, refusal, retry and deletion by scoped identifiers, actor, reason and byte count.
-Exclude contents, raw paths, filenames, tokens and signed URLs from logs.
+The server checks current access, owner IDs and the settled turn on each request.
+The response has attachment disposition, a safe filename, a generic binary type, private no-store caching and content sniffing disabled.
 
 ## Implementation order and proof
 
-1. Obtain Indy’s design and visual decisions. Record them in the architecture pages and reviewed milestone spec before changing production behavior.
-2. Add typed records, scoped queries, quota checks and purge handling. Check the data model against live Postgres and Rust row types.
-3. Connect guest reads, Guffbolt media, runner staging and lease checks. Test actual Firecracker shutdown, checkpoint restore and runner replacement.
-4. Add routes, inventory, typed responses, generated OpenAPI and clients. Coordinate the public documentation branch.
-5. After visual approval, bind shared React conversation components to the records. Preserve history, keyboard focus, responsive layout and both themes.
-6. Extend `aft-ui-audit` with a separate delivery matrix. Preserve every existing case and update the approved digest only after sign-off.
+Local tests exercise guest file checks, runner publication, daemon storage with Postgres and a bucket fixture, turn history and browser downloads separately.
+The [audit skill](../../.agents/skills/aft-ui-audit/SKILL.md) distinguishes these checks from live deployment verification.
 
 Test the same bytes before upload and after saving from the sent message. Check keyboard, mouse and touch, duplicate names and access revocation.
 Verify that failed sends preserve the draft and that removing a draft file prevents its upload.

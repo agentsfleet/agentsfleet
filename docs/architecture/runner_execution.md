@@ -484,6 +484,14 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 
 ## Limits
 
+A completed chat may [deliver files](../designs/workspace-file-delivery.md) before releasing the guest.
+The runner sends up to eight snapshots of at most 8 MiB each, two at a time, within 45 seconds.
+Delivery does not alter the answer outcome.
+
+Each transfer uses `POST /v1/runners/me/runs/{run_id}/artifacts` with the current fence.
+The daemon stores a verified copy separately from checkpoint data and from uploads loaded into later guests.
+
+
 - If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
 - The conversation records tool activity and sources from successful page reads.
 - The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. It confirms that the process stopped before final capture.

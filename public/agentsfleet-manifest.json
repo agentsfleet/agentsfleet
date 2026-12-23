@@ -56,6 +56,13 @@
       "actionClass": "safe"
     },
     {
+      "operationId": "download_fleet_turn_artifact",
+      "method": "GET",
+      "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download",
+      "description": "Save a verified file generated during a fleet turn.",
+      "actionClass": "safe"
+    },
+    {
       "operationId": "stream_fleet_turns",
       "method": "GET",
       "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream",
@@ -156,6 +163,7 @@
     "safe": [
       "list_fleet_turns",
       "download_fleet_turn_upload",
+      "download_fleet_turn_artifact",
       "stream_fleet_turns",
       "get_tenant_billing",
       "get_tenant_billing_charges",

@@ -21,6 +21,21 @@ beforeEach(() => {
 });
 
 describe("fleet stream durable final read", () => {
+  it("binds the verified files on an inline completion without a reconnect", async () => {
+    vi.useRealTimers();
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const answer = "[Report](/workspace/report.csv)";
+    const artifacts = [{id: "0199a801-1000-7000-8000-0000000000f3", reference: "/workspace/report.csv", available: true, sha256: "0".repeat(64), size_bytes: 5}];
+    const saved = row({turn_id: "evt_file", status: "processed", response_text: answer, artifacts});
+    getFleetTurnActionMock.mockResolvedValueOnce({ok: true, data: saved});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: saved.turn_id, status: "processed", actor: "fleet", created_at: saved.created_at, final_reply: answer});
+    await vi.waitFor(() => expect(getSnapshot(Z_A).turns[0]?.artifacts).toEqual(artifacts));
+    expect(getSnapshot(Z_A).turns[0]?.reply).toBe(answer);
+    expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
+    release();
+  });
+
   it.each(["received", "chunk", "completion"])("loads the saved request once for a failed steer starting with %s", async first => {
     vi.useRealTimers();
     const release = subscribe(WS, Z_A, [], () => {});

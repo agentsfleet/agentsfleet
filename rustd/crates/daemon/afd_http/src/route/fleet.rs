@@ -44,6 +44,8 @@ pub enum FleetRoute {
     Item,
     /// Save a stored input from one turn.
     UploadDownload,
+    /// Download one immutable result of a settled run.
+    ArtifactDownload,
     /// What the fleet remembers.
     Memories,
     /// One memory entry.
@@ -76,6 +78,7 @@ impl FleetRoute {
         Self::Turn,
         Self::Item,
         Self::UploadDownload,
+        Self::ArtifactDownload,
         Self::Memories,
         Self::Memory,
         Self::MemoryAccess,
@@ -99,6 +102,7 @@ impl FleetRoute {
             | Self::TurnsStream
             | Self::Item
             | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Grants
             | Self::Triggers
@@ -137,6 +141,7 @@ impl FleetRoute {
             | Self::Turn
             | Self::Item
             | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Memory
             | Self::MemoryAccess
@@ -161,6 +166,9 @@ impl FleetRoute {
             Self::TurnsStream => fleet_path!("/turns/stream"),
             Self::Turn => fleet_path!("/turns/{turn_id}"),
             Self::UploadDownload => fleet_path!("/turns/{turn_id}/uploads/{upload_id}/download"),
+            Self::ArtifactDownload => {
+                fleet_path!("/turns/{turn_id}/artifacts/{artifact_id}/download")
+            }
             Self::Item => fleet_path!("/turns/{turn_id}/items/{item_id}"),
             Self::Memories => fleet_path!("/memories"),
             Self::Memory => fleet_path!("/memories/{key}"),
@@ -193,6 +201,7 @@ impl FleetRoute {
             | Self::TurnsStream
             | Self::Item
             | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Triggers
             | Self::Subagents => Scopes::Always(FLEET_READ),

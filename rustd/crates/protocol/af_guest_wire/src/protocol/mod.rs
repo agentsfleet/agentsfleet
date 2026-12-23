@@ -50,6 +50,8 @@ pub const METHOD_WRITE: &str = "process/write";
 pub const METHOD_KILL: &str = "process/kill";
 /// `fs/read`: read a file.
 pub const METHOD_READ_FILE: &str = "fs/read";
+/// A delivery read must refuse links and mount crossings.
+pub const METHOD_READ_ARTIFACT: &str = "fs/artifact";
 /// `fs/write`: write a file.
 pub const METHOD_WRITE_FILE: &str = "fs/write";
 /// `fs/list`: list a directory.

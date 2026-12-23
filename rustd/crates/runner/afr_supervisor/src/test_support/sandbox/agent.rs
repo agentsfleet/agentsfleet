@@ -96,6 +96,14 @@ impl GuestAgent for FakeGuest {
         Ok(())
     }
 
+    async fn read_artifact(&self, path: &str, _: u64) -> af_guest_wire::Result<FileContent> {
+        assert_eq!(path, "report.csv");
+        Ok(FileContent {
+            data: Bytes::from_static(b"hello"),
+            truncated: false,
+        })
+    }
+
     async fn read_file(&self, _path: &str, _max_bytes: u64) -> af_guest_wire::Result<FileContent> {
         Ok(FileContent {
             data: Bytes::new(),

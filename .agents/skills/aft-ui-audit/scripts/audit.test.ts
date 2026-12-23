@@ -5,7 +5,7 @@ import {join, resolve} from "node:path";
 import {changes, inventory, parseGuffboltBuiltIns, select} from "./manifest";
 import {APPROVED_REFERENCE_SHA256, differences, result} from "./model";
 import {report} from "./report";
-import {DEV_APP_ORIGIN, resolveMode} from "./run";
+import {DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const html = join(root, "docs/human_app.html");
@@ -140,4 +140,14 @@ test("defaults to live dev target and supports explicit --workspace and --local 
   expect(resolveMode({local: true})).toEqual({mode: "fixtures"});
   expect(() => resolveMode({local: true, workspace: "01a29c10-0ee0-7d1d-9117-cf2129da7dce"})).toThrow("Select one mode");
   expect(() => resolveMode({local: true, map: "/tmp/map.json"})).toThrow("--map requires live workspace mode");
+});
+
+test("live file evidence requires bounded recorded identities and digest", () => {
+  const turnId = "0199a801-1000-7000-8000-0000000000f3";
+  const file = {turnId, artifactId: turnId, sha256: "0".repeat(64), sizeBytes: 0};
+  const mapping = {id: turnId, selector: ".turn", files: [file]};
+  expect(recordedCase.parse(mapping)).toEqual(mapping);
+  for (const change of [{artifactId: "../other"}, {sizeBytes: 8388609}, {sha256: "bad"}, {url: "https://example.org"}]) {
+    expect(recordedCase.safeParse({...mapping, files: [{...file, ...change}]}).success).toBe(false);
+  }
 });

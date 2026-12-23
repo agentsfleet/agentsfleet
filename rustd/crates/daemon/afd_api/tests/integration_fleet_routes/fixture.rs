@@ -248,7 +248,7 @@ async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, V
     (client, objects)
 }
 
-async fn start_upload_bucket(
+pub(super) async fn start_upload_bucket(
     db: &Db,
     workspace_id: &Uuid7,
 ) -> (

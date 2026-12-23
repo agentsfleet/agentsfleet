@@ -10,6 +10,8 @@ use super::RunPlane;
 /// The runner plane: a host speaking for itself, its runs' fenced verbs, and
 /// the native session it opens.
 pub trait RunnerPlane: Shared {
+    /// Private generated output storage.
+    fn artifact_store(&self) -> &afd_fleet::upload::Uploads;
     /// The runner control plane's store.
     fn runners(&self) -> &Runners;
 

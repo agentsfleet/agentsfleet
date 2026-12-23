@@ -113,6 +113,16 @@ Deployments without object storage reject files with `503 UZ-AGT-028` while stil
 `GET F/turns/{turn_id}/uploads/{upload_id}/download` requires current `fleet:read` access.
 Use the upload ID from the same turn.
 
+For generated files, the settled turn supplies an optional `artifacts` array.
+Each entry carries `id`, `reference`, `size_bytes`, `sha256` and `available`.
+
+Use `GET F/turns/{turn_id}/artifacts/{artifact_id}/download` with current `fleet:read` access.
+The reference matches a link in the answer. It is never a download parameter.
+
+Both endpoints accept a single byte range, returning 206 or 416.
+A retry of an unconfirmed file can only retrieve bytes matching the original digest.
+
+
 The daemon checks the turn, fleet and workspace before reading private storage.
 It verifies the byte length and SHA-256 digest before returning the attachment as `application/octet-stream`.
 

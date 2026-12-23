@@ -16,6 +16,15 @@ import { NEW_FLEET, newFleetTurn } from "./new-fleet-data";
 
 const LIVE = `/live/v1/workspaces/${WORKSPACE}`;
 const FLEET_LIST = `${LIVE}/fleets`;
+const artifactId = "0199a801-1000-7000-8000-0000000000f3";
+const report = "Domain,Reserved\nexample.com,true\n";
+const imageId = "0199a801-1000-7000-8000-0000000000f4";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+const generated = {
+  response_text: "[Report](/workspace/domains.csv) ![Capture](/workspace/screenshot.png) [Private](/workspace/private.txt)",
+  artifacts: [{id: imageId, reference: "/workspace/screenshot.png", available: true, size_bytes: png.length, sha256: "0".repeat(64)},
+    {id: artifactId, reference: "/workspace/domains.csv", available: true, size_bytes: report.length, sha256: "0".repeat(64)}],
+};
 // `GET F/<list>`: the lists beside a fleet's chat. Empty unless a scenario names rows.
 const FLEET_CHILD = new RegExp(`^${LIVE}/fleets/([^/]+)/(schedules|triggers|integration-grants|memories|messages|turns/stream)$`);
 const HEARTBEAT = 'event: heartbeat\ndata: {"kind":"heartbeat"}\n\n';
@@ -123,6 +132,18 @@ async function serveApi(
     return true;
   }
   const sent = ctx.created.get(NEW_FLEET.id);
+  if (request.method === "GET" && sent?.message === "Prepare the domains report." &&
+      url.pathname === `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/artifacts/${imageId}/download`) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="screenshot.png"'});
+    response.end(png);
+    return true;
+  }
+  if (request.method === "GET" && sent?.message === "Prepare the domains report." &&
+      url.pathname === `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/artifacts/${artifactId}/download`) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="domains.csv"'});
+    response.end(report);
+    return true;
+  }
   const saved = sent?.files.find(({id}) => url.pathname ===
     `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/uploads/${id}/download`);
   if (request.method === "GET" && saved) {
@@ -196,7 +217,7 @@ async function serveFleetChild(
     json({items: [researchTurn(SCHEDULE_TURN, source.searchParams.has("plain"))], total: null, next_cursor: null});
   } else if (child[2] === "messages") {
     const made = created.get(child[1] ?? "");
-    json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads}] : [], total: null, next_cursor: null});
+    json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads, ...(made.message === "Prepare the domains report." ? generated : {})}] : [], total: null, next_cursor: null});
   } else if (child[2] === "schedules") {
     json({schedules: source.searchParams.get("state") === "wake-up" ? [visualWakeup(Date.now())] : []});
   } else if (child[2] === "memories") {

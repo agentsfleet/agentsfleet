@@ -120,6 +120,8 @@ pub(crate) enum Behaviour {
     /// Answers as [`Behaviour::Answer`] does, with three calls' records and
     /// their trace.
     Calls,
+    /// Writes a linked CSV and leaves an unrelated link in the answer.
+    Delivery,
     /// Fails as an engine, before any sandbox-side call.
     Break,
     /// Never finishes on its own.
@@ -223,6 +225,18 @@ impl AgentEngine for FakeAgent {
         match self.behaviour {
             Behaviour::Answer | Behaviour::Talks => Ok(answer()),
             Behaviour::Calls => Ok(with_calls(3)),
+            Behaviour::Delivery => {
+                let mut output = with_calls(1);
+                output.result.content =
+                    "[report](/workspace/report.csv) [other](/workspace/unrelated.txt)".into();
+                for call in &mut output.records {
+                    call.turn_id = payload(RUN_ID, FLEET_ID).event.turn_id;
+                    call.tool = "file_write".into();
+                    call.arguments.insert("path".into(), "report.csv".into());
+                    call.arguments.insert("content".into(), "hello".into());
+                }
+                Ok(output)
+            }
             Behaviour::Break => {
                 Err(af_guest_wire::Error::from(std::io::Error::other("engine broke")).into())
             }

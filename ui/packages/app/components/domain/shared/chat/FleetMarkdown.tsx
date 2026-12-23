@@ -7,6 +7,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { MessageExpansion } from "./MessageExpansion";
+import { ReplyFile } from "./ReplyFiles";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
 
 /**
@@ -39,10 +40,10 @@ function inertWorkspaceImages() {
   function visit(node: MarkdownNode) {
     const src = node.properties?.src;
     if (node.tagName === "img" && typeof src === "string" && workspaceRef(src)) {
-      node.tagName = "span";
+      node.tagName = "a";
       const alt = node.properties?.alt;
       node.children = [{type: "text", value: typeof alt === "string" && alt ? alt : "Image"}];
-      node.properties = {};
+      node.properties = {href: src};
     }
     node.children?.forEach(visit);
   }
@@ -129,7 +130,9 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
   return <>{text.slice(0, arrival.from)}<span key={arrival.from} className="fleet-text-suffix">{text.slice(arrival.from)}</span></>;
 }
 
-const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
+const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
+  a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : COMPONENTS.a(props),
+  p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
 export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: {streaming: boolean}) {

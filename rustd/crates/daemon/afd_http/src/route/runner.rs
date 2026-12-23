@@ -64,6 +64,8 @@ pub enum RunnerRoute {
     MemoryRecall,
     /// Keeping each finished tool call's full arguments and output.
     Items,
+    /// Store a generated file under the current run fence.
+    Artifacts,
     /// The schedules of the fleet a held run runs: listing them, and a
     /// fleet creating its own.
     Schedules,
@@ -131,6 +133,7 @@ impl RunnerRoute {
         Self::MemoryCapture,
         Self::MemoryRecall,
         Self::Items,
+        Self::Artifacts,
         Self::Schedules,
         Self::Schedule,
         Self::ScheduleRuns,
@@ -186,6 +189,7 @@ impl RunnerRoute {
             | Self::MemoryCapture
             | Self::MemoryRecall
             | Self::Items
+            | Self::Artifacts
             | Self::DurableTaskDecisions
             | Self::DurableTaskBindings
             | Self::DurableTaskControl
@@ -234,6 +238,7 @@ impl RunnerRoute {
             Self::MemoryLoad | Self::MemoryCapture => paths::RUN_MEMORY,
             Self::MemoryRecall => paths::RUN_MEMORY_RECALL,
             Self::Items => paths::RUN_ITEMS,
+            Self::Artifacts => paths::RUN_ARTIFACTS,
             Self::Schedules => paths::RUN_SCHEDULES,
             Self::Schedule => paths::RUN_SCHEDULE,
             Self::ScheduleRuns => paths::RUN_SCHEDULE_RUNS,

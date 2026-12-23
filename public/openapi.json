@@ -3470,6 +3470,136 @@
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/artifacts": {
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Save one generated file under the active run lease",
+        "operationId": "runner_publish_artifact",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Publish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/durable_tasks/bindings": {
       "post": {
         "tags": [
@@ -10359,7 +10489,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v11"
+            "example": "agentsfleet.runner.v12"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -18245,6 +18375,160 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download": {
+      "get": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Download a file generated during a turn",
+        "operationId": "download_fleet_turn_artifact",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn_id",
+            "in": "path",
+            "description": "Turn identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "description": "Generated file identifier on this turn.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Single byte range",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Unsatisfiable byte range",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/items/{item_id}": {
       "get": {
         "tags": [
@@ -18436,6 +18720,16 @@
               }
             }
           },
+          "206": {
+            "description": "Single byte range",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request is invalid",
             "content": {
@@ -18468,6 +18762,16 @@
           },
           "404": {
             "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Unsatisfiable byte range",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20977,6 +21281,42 @@
             "description": "Where the next page resumes, or `null` on the last one."
           }
         }
+      },
+      "Artifact": {
+        "type": "object",
+        "description": "Reader-visible binding. No storage addresses or runner credentials.",
+        "required": [
+          "id",
+          "reference",
+          "size_bytes",
+          "sha256",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the bucket write has been verified."
+          },
+          "id": {
+            "type": "string",
+            "description": "Opaque identifier used only in the parent turn."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Exact link or image destination in this answer."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Digest of the original version."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified number of bytes.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "AssignedPolicy": {
         "type": "object",
@@ -29016,6 +29356,51 @@
           "self_managed"
         ]
       },
+      "Publish": {
+        "type": "object",
+        "description": "Runner-only transfer. Never serialize this body into a receipt, log or transcript.",
+        "required": [
+          "fencing_token",
+          "slot",
+          "call_number",
+          "reference",
+          "sha256",
+          "data"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Successful producing tool call on this run.",
+            "minimum": 0
+          },
+          "data": {
+            "type": "string",
+            "description": "Standard padded base64. Decode before enforcing the binary bound."
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The run's current lease.",
+            "minimum": 0
+          },
+          "reference": {
+            "type": "string",
+            "description": "Exact decoded workspace reference."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Digest of the bytes at the trust boundary."
+          },
+          "slot": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stable index in the final answer.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Readiness": {
         "type": "object",
         "description": "Whether this server can accept traffic. Both 200 and 503 responses include separate\ndatabase and event-queue checks.",
@@ -32420,6 +32805,13 @@
           "actor": {
             "type": "string",
             "description": "Who or what produced the turn."
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "description": "Immutable versions referenced in this answer."
           },
           "continued_by_turn_id": {
             "type": [

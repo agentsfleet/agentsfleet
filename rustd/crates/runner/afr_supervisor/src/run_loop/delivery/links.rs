@@ -1,0 +1,94 @@
+//! Conservative subset of completed inline Markdown links and images. Code,
+//! quotes, HTML and incomplete destinations never participate in selection.
+use af_wire::artifact;
+
+pub(super) fn references(answer: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut fence = None;
+    let mut code = 0;
+    for line in answer.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, count)) = fence {
+            if trimmed.chars().take_while(|c| *c == marker).count() >= count
+                && trimmed.trim_matches(marker).trim().is_empty()
+            {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("~~~") || trimmed.starts_with("```") {
+            if let Some(marker) = trimmed.chars().next() {
+                fence = Some((marker, trimmed.chars().take_while(|c| *c == marker).count()));
+            }
+            continue;
+        }
+        if line.starts_with("    ") || line.starts_with('\t') || trimmed.starts_with(['>', '<']) {
+            continue;
+        }
+        let mut line_rest = line;
+        while !line_rest.is_empty() {
+            let (part, ticks) = line_rest.split_at(line_rest.find('`').unwrap_or(line_rest.len()));
+            if code == 0 {
+                let mut rest = part;
+                while let Some((before, tail)) = rest.split_once("](") {
+                    rest = tail;
+                    let Some((prefix, _)) = before.rsplit_once('[') else {
+                        continue;
+                    };
+                    if prefix.ends_with('\\') {
+                        continue;
+                    }
+                    if !tail
+                        .trim_start()
+                        .trim_start_matches('<')
+                        .starts_with("/workspace/")
+                    {
+                        continue;
+                    }
+                    let Some((raw, next)) = tail.split_once(')') else {
+                        break;
+                    };
+                    rest = next;
+                    let raw = raw.trim();
+                    let dest = raw
+                        .strip_prefix('<')
+                        .and_then(|s| s.strip_suffix('>'))
+                        .unwrap_or(raw);
+                    if !dest.starts_with("/workspace/") {
+                        continue;
+                    }
+                    let decoded = dest.replace("%20", " ");
+                    if artifact::relative(&decoded).is_some() && !paths.contains(&decoded) {
+                        paths.push(decoded);
+                        if paths.len() >= usize::from(artifact::SLOTS) {
+                            return paths;
+                        }
+                    }
+                }
+            }
+            line_rest = ticks.trim_start_matches('`');
+            let count = ticks.len() - line_rest.len();
+            if count > 0 {
+                if code == 0 {
+                    code = count;
+                } else if code == count {
+                    code = 0;
+                }
+            }
+        }
+    }
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::references;
+    #[test]
+    fn only_complete_inline_destinations_are_selected_once() {
+        let reply = "``[example](/workspace/code) ` example``\n`[example](/workspace/code)`\n> [quoted](/workspace/quoted)\n~~~\n[code](/workspace/code)\n~~~\n![image](/workspace/screenshot.png) [a](/workspace/my%20notes.md) [again](</workspace/my notes.md>) [partial](/workspace/no";
+        assert_eq!(
+            references(reply),
+            ["/workspace/screenshot.png", "/workspace/my notes.md"]
+        );
+    }
+}
