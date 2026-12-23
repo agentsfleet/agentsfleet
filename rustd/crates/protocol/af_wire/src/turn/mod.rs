@@ -316,6 +316,9 @@ pub struct TurnDetail<'a> {
     /// Files uploaded with this turn, in part order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<TurnUpload>,
+    /// Immutable versions referenced in this answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<crate::artifact::Artifact>,
 }
 
 /// A page of one fleet's chat thread, bodies included (`total` stays `null`).

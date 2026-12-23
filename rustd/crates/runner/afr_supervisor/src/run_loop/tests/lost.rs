@@ -124,3 +124,28 @@ async fn an_unconfirmed_browser_process_ends_the_run_without_capturing_the_works
     );
     assert_eq!(position(&calls, Verb::Capture), None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn generated_file_skips_input_copies_and_missing_browser_captures() {
+    let mut rig = rig(healthy, FakeEngine::default(), Behaviour::Delivery);
+    Arc::get_mut(&mut rig.lessee).unwrap().engine = Box::new(BrowserEngine::default());
+    let mut assigned = crate::test_support::healthy().assigned;
+    assigned.network_policy = NetworkPolicy::AllowAll;
+    let mut run = payload(RUN_ID, FLEET_ID);
+    run.policy.network_policy.http_egress = HttpEgress::Public;
+    run.event.request_json = r#"{"message":"Send a screenshot"}"#.into();
+    run.uploads.push(af_wire::run::RunUpload {
+        id: "u-report".to_owned(),
+        name: Some("input.txt".to_owned()),
+        media_type: "text/plain".to_owned(),
+        size_bytes: 5,
+        sha256: af_core::etag::sha256_hex(b"hello"),
+        url: None,
+    });
+    rig.run_under(&run, &Egress::assigned(&assigned))
+        .await
+        .unwrap();
+    let calls = rig.calls();
+    assert_eq!(position(&calls, Verb::Artifacts), None);
+    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
+}

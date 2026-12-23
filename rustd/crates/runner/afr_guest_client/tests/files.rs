@@ -13,6 +13,52 @@ use crate::support::{
     refused_with, start,
 };
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn artifact_reads_are_complete_or_refused() {
+    let harness = start().await;
+    let bytes = Bytes::from_static(b"twelve bytes");
+    harness
+        .client
+        .write_file("notes.txt", bytes.clone())
+        .await
+        .unwrap();
+    let read = harness
+        .client
+        .read_artifact("notes.txt", 0, 6)
+        .await
+        .unwrap();
+    let last = harness
+        .client
+        .read_artifact("notes.txt", 6, 10)
+        .await
+        .unwrap();
+    assert_eq!(read.version, last.version);
+    assert_eq!(read.version.size, 12);
+    assert_eq!(read.content, bytes.slice(..6));
+    assert_eq!(last.content, bytes.slice(6..));
+    assert!(!format!("{read:?}").contains("twelve"));
+    harness
+        .client
+        .write_file("notes.txt", Bytes::from_static(b"changed"))
+        .await
+        .unwrap();
+    let changed = harness
+        .client
+        .read_artifact("notes.txt", 0, 10)
+        .await
+        .unwrap();
+    assert_ne!(read.version, changed.version);
+    for (path, offset) in [("notes.txt", 13), ("../escape", 0)] {
+        let refusal = harness
+            .client
+            .read_artifact(path, offset, 12)
+            .await
+            .unwrap_err();
+        assert!(refusal.is_path_refused(), "{refusal}");
+    }
+}
+
 #[tokio::test]
 async fn a_written_file_reads_back_and_lists() {
     let harness = start().await;

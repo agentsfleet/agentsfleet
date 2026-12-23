@@ -11,8 +11,8 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `9df002bb72703f8edc4c0e14df0d86dfed0bf1a9`
-- **Pinned SHA-256:** `963f0e6154df5680b39eb3e3634f68bb5a75c2a1abdb10ed1e690a337dcb8821`
+- **Reference file:** `docs/human_app.html` at commit `bb87868a876821a2e4eac1c37ad0bd858bb3bc31`
+- **Pinned SHA-256:** `fc7833c98f420c340c0752044fd8e27907fcb389010e5ae6f204762cc205435a`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 
@@ -99,3 +99,32 @@ bun run --bun tsrs --project .agents/skills/aft-ui-audit/tsconfig.json --noEmit
 ```
 
 See [the review brief](references/review.md) for independent review instructions.
+
+## Conversation file evidence
+
+The reference checks download the PNG, ZIP, sent binary sample, retried CSV and both versions of a text file.
+Compare bytes with the local fixtures.
+
+Run both themes with mouse, keyboard and touch.
+These checks prove only reference behavior.
+
+For live acceptance, use the [file delivery matrix](../../../docs/designs/workspace-file-delivery.md#implementation-order-and-proof).
+Record the creating tool call, turn and immutable object identifiers, expected digest, saved digest and archive entries.
+
+Repeat in another authorized session after shutdown, restore and overwrite.
+Verify cross-fleet denial, revocation, expiry, deletion and interrupted retry without duplicating completed files.
+
+Use the existing prime research chat acceptance test for a sent PDF and generated IANA screenshot after reload.
+For the PNG, verify the browser navigation and capture calls, the saved turn binding, PNG signature, byte count and SHA-256.
+
+For a recorded turn, supply an optional `files` array in its private map entry. Each file needs `turnId`, `artifactId`, `sizeBytes` and `sha256` from the authorized recording.
+The audit checks the exact link, attachment headers, byte length and digest again after reload without saving the bytes.
+
+Check the same filename control for image and text links. Unregistered workspace paths must stay inactive and never issue a request.
+Run the dry new-fleet cases separately for keyboard, hover and touch.
+
+Never use a synthetic download as live proof.
+
+Keep real contents and credentials out of reports.
+
+Record PASS only for observed matches, FAIL for mismatches, BLOCKED for missing prerequisites and UNVERIFIED for absent evidence.

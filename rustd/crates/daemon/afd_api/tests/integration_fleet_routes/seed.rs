@@ -174,8 +174,11 @@ async fn extra_model(
 
 /// Seeds an active runner + active run on `fleet`/`head_turn` so new messages
 /// see a live run in progress.
-pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) {
+pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) -> (String, Uuid7) {
+    use afd_auth::{credential::Presented, directory::Digest};
     let (runner, run_id) = (mint(), mint());
+    let token = format!("agt_r{}{}", mint(), mint()).replace('-', "");
+    let digest = Digest::of(&Presented::new(&token).expect("runner credential"));
     let mut conn = f.db.acquire().await.expect("conn");
     RunnerSeed::new(
         &runner,
@@ -185,11 +188,12 @@ pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) {
             network_policy: "deny_all_egress",
         },
     )
+    .token_hash(digest.as_str())
     .insert(&mut *conn)
     .await
     .expect("runner");
     sqlx::query(
-        "UPDATE loops.active_turns SET opened_at = now(), status = 'received' WHERE id = $1",
+        "UPDATE loops.active_turns SET run_fence = 1, opened_at = now(), status = 'received' WHERE id = $1",
     )
     .bind(head_turn)
     .execute(&mut *conn)
@@ -220,6 +224,7 @@ pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) {
     .execute(&mut *conn)
     .await
     .expect("thread");
+    (token, run_id)
 }
 
 pub(super) const BOUNDARY: &str = "AfTestBoundary77";

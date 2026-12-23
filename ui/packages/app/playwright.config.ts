@@ -41,6 +41,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/linkwarden-summary-narrow\.spec\.ts$/,
   /\/mcp-servers-integrations\.spec\.ts$/,
   /\/mobile-dashboard\.spec\.ts$/,
+  /\/new-fleet\.spec\.ts$/,
   /\/oauth-facade\.spec\.ts$/,
   /\/resource-settings\.spec\.ts$/,
   /\/smoke\.spec\.ts$/,

@@ -230,7 +230,11 @@ fn an_expanded_row_serves_its_stored_trace_or_null() {
         },
     );
     let rows = [with_uploads];
-    let served = super::page_with_uploads(&rows, 10, &map);
+    let files = super::TurnFiles {
+        uploads: map,
+        ..super::TurnFiles::default()
+    };
+    let served = super::page_with_uploads(&rows, 10, &files);
     assert_eq!(served.items[0].uploads.len(), 1);
     assert_eq!(served.items[0].uploads[0].name.as_deref(), Some("q3.pdf"));
 }

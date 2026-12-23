@@ -58,7 +58,9 @@ const DECOY_AT: jiff::Timestamp = jiff::Timestamp::constant(1_700_000_000, 0);
 /// Most events are steers and a quarter are fires of a few schedules per
 /// fleet, so the actor column has the spread a deployment's has: one value
 /// common and many rare, which is what an exact actor read is costed against.
-/// Every fleet runs model `$6` on network `$7`, the values a fresh fleet takes.
+/// Mark the synthetic history as already counted, as for turns opened in the
+/// active ledger. The index plans need all 100,000 rows, but do not read
+/// activity counters. Recounting every opening can exhaust the CI job.
 const SEED_SPREAD: &str = "
 WITH workspaces AS (
     INSERT INTO identity.workspaces (id, tenant_id, name, created_at)
@@ -83,7 +85,7 @@ WITH workspaces AS (
 )
 INSERT INTO loops.done_turns
   (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json,
-   resumes_turn_id, opened_at, settled_at, created_at)
+   resumes_turn_id, opened_at, settled_at, created_at, opening_counted)
 SELECT fleets.id, fleets.id, fleets.workspace_id, uuidv7(),
        CASE WHEN e % 4 = 0 THEN 'cron:' || fleets.id || ':' || (e % 8) ELSE 'steer:api' END,
        CASE WHEN e % 10 = 0 THEN 'continuation' WHEN e % 8 = 0 THEN 'activity' ELSE 'chat' END,
@@ -91,7 +93,7 @@ SELECT fleets.id, fleets.id, fleets.workspace_id, uuidv7(),
        CASE WHEN e % 10 = 0 THEN uuidv7() ELSE NULL END,
        $2::timestamptz + e * interval '1 millisecond',
        $2::timestamptz + e * interval '1 millisecond',
-       $2::timestamptz + e * interval '1 millisecond'
+       $2::timestamptz + e * interval '1 millisecond', TRUE
   FROM fleets, generate_series(1, $5) e";
 
 /// Refreshes the statistics every plan here is costed from, the dependency

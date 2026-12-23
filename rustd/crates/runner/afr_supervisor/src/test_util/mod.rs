@@ -105,6 +105,7 @@ impl Healthy {
                 // A context save names a version only its fixture knows.
                 | Verb::ContextSave
                 // The native opening is a stream, never an HTTP fixture route.
+                | Verb::Artifacts
                 | Verb::Open,
             ) => Value::Null,
             // A healthy daemon whose fleet has no saved context yet.
@@ -215,6 +216,7 @@ fn routed(method: &str, path: &str) -> Option<Verb> {
     match (path, held) {
         (RUNNER_SELF, _) => Some(Verb::Me),
         (_, Some(RUN_ITEMS_SUFFIX)) => Some(Verb::Items),
+        (_, Some(af_wire::paths::RUN_ARTIFACTS_SUFFIX)) => Some(Verb::Artifacts),
         (_, Some(suffix)) if suffix == memory_recall => Some(Verb::Recall),
         (_, Some(RUN_MEMORY_SUFFIX)) if method == GET => Some(Verb::Load),
         (_, Some(RUN_MEMORY_SUFFIX)) => Some(Verb::Capture),

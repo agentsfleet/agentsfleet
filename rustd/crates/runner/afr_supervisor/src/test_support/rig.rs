@@ -238,6 +238,7 @@ pub(crate) fn daemon(
         Verb::Capture,
         Verb::Recall,
         Verb::Items,
+        Verb::Artifacts,
         Verb::Me,
         Verb::Progress,
         Verb::Report,

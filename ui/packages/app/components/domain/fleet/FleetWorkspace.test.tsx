@@ -204,10 +204,20 @@ describe("the fleet's own fields", () => {
     const network = section("Network");
     const allow = within(network).getByRole("switch", {name: "Allow all public internet access"});
     expect(within(network).getByText("Public internet").closest("label")?.htmlFor).toBe(allow.id);
-    fireEvent.click(within(network).getByRole("button", {name: "About package downloads"}));
-    const help = await screen.findByRole("dialog", {name: "Package downloads"});
-    expect(help.textContent).toContain("Public internet access includes package downloads.");
-    fireEvent.click(within(help).getByRole("button", {name: "Done"}));
+    const trigger = within(network).getByRole("button", {name: "About package downloads"});
+    trigger.focus();
+    fireEvent.keyDown(trigger, {key: "Escape"});
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, {key: "Tab"});
+    const help = within(network).getByText(/Public internet already includes package downloads/);
+    expect(trigger.getAttribute("aria-controls")).toBe(help.id);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(help.hidden).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(trigger, {key: "Escape"});
+    expect(help.hidden).toBe(true);
+    expect(document.activeElement).toBe(trigger);
     expect(calls.some(call => call.method === "PATCH")).toBe(false);
   });
   it("a refused network toggle stays off", async () => {

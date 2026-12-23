@@ -132,6 +132,16 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([part(name, SUCCESS)], [0], false).label).toBe("Worked · 1 tool");
   });
 
+  it("names a single remote operation and its server without reading arguments", () => {
+    const call = Object.defineProperty(part("mcp__service-desk__list_issues", SUCCESS), "args", {
+      get() {throw new Error("The summary read the payload");},
+    });
+    expect(toolGroupActivity([call], [0], false).label).toBe("List issues · Service desk");
+    expect(toolGroupActivity([part("mcp__linear__get_issue", SUCCESS)], [0], false).label).toBe("Get issue · Linear");
+    expect(toolGroupActivity([part("mcp__sentry__list_projects", SUCCESS)], [0], false).label).toBe("List projects · Sentry");
+    expect(toolGroupActivity([part("mcp__docs__---", SUCCESS)], [0], false).label).toBe("Worked · 1 tool");
+  });
+
   it("summarizes completed work without reading the tools' arguments", () => {
     const recorded = Object.defineProperty(part(TOOL_NAME.FLEET_STEER, SUCCESS), "args", {
       get() {throw new Error("A collapsed work summary read a tool payload");},

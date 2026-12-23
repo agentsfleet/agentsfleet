@@ -8,6 +8,7 @@
  * Postgres semantic memory superseding and recall.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import * as path from "node:path";
@@ -17,7 +18,6 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
-import { formatUploadSize } from "@/lib/api/message-files";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
@@ -248,13 +248,19 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await page.reload();
     const chip = page.getByRole("log", {name: "Chat"}).locator(".upload-chip").filter({hasText: "q3.pdf"}).first();
     await expect(chip).toBeVisible({timeout: RENDER_TIMEOUT_MS});
-    await expect(chip.locator(".upload-size")).toHaveText(formatUploadSize(pdfBytes.byteLength));
+    await expect(chip).toHaveAccessibleName("Save as… q3.pdf");
+    await chip.focus();
+    await expect(chip.locator(".file-save")).toHaveCSS("opacity", "1");
+    const [saved] = await Promise.all([page.waitForEvent("download"), chip.press("Enter")]);
+    expect(saved.suggestedFilename()).toBe("q3.pdf");
+    expect(readFileSync(await saved.path())).toEqual(pdfBytes);
   });
 
   test(proof(6), async ({page}) => {
     if (named === null) throw new Error("first message made no fleet");
     await signInAs(page, PRIME_PERSON);
-    const browserTurn = await say(page, workspaceId, named.id, entry(fixture, fixture.follow_ups, 3, "browser question"));
+    const request = entry(fixture, fixture.follow_ups, 3, "browser question");
+    const browserTurn = await say(page, workspaceId, named.id, `${request} Give me the screenshot as a downloadable PNG.`);
     assertPassed(classifyTerminalTurn(browserTurn));
     const calls = browserTurn.tool_calls?.calls ?? [];
     const opened = calls.findIndex((call) => call.name === "browser_open" && call.status === "succeeded");
@@ -265,6 +271,17 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(shot).toBeGreaterThan(clicked);
     expect(calls[clicked]?.sources).toContainEqual({url: DESTINATION, title: TITLE});
     expect(browserTurn.response_text).toContain(TITLE);
+    const file = browserTurn.artifacts?.find(item => item.reference === "/workspace/screenshot.png");
+    if (!file?.available) throw new Error("The browser turn did not publish the requested PNG");
+    await page.reload();
+    const link = page.getByRole("log", {name: "Chat"}).getByRole("link", {name: "Save as… screenshot.png"});
+    await expect(link).toBeVisible({timeout: RENDER_TIMEOUT_MS});
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    expect(download.suggestedFilename()).toBe("screenshot.png");
+    const bytes = readFileSync(await download.path());
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(bytes.length).toBe(file.size_bytes);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
 
     assertPassed(classifyTerminalTurn(await say(page, workspaceId, named.id, entry(fixture, fixture.follow_ups, 4, "initial fact"))));
     assertPassed(classifyTerminalTurn(await say(page, workspaceId, named.id, entry(fixture, fixture.follow_ups, 5, "updated fact"))));

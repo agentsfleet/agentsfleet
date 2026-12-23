@@ -309,3 +309,7 @@ fn bound(network: Network<'_>) -> Bound {
         Network::Allowed(allowlist) => Bound::Allowed(allowlist.clone()),
     }
 }
+
+pub(crate) fn artifact_reader() -> impl afr_guest_client::GuestAgent {
+    FakeGuest::default()
+}

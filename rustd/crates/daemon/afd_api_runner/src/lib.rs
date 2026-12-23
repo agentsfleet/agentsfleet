@@ -69,6 +69,8 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::MemoryCapture => post(handler::runner::memory::capture::<D>)
             .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
         RunnerRoute::MemoryRecall => post(handler::runner::memory::recall::<D>),
+        RunnerRoute::Artifacts => post(handler::runner::artifact::handle::<D>)
+            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
         // A post of full tool records is bounded by the runner frame alone,
         // past axum's 2 MiB default: no field, event or post cap applies.
         RunnerRoute::Items => post(handler::runner::tool_call::handle::<D>)

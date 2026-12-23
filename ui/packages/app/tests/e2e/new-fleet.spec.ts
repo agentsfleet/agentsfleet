@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { NEW_FLEET } from "./fixtures/new-fleet-data";
@@ -100,7 +101,7 @@ test("the new fleet model picker reads its choices on first open", async ({page,
   expect(modelReads).toEqual(["GET"]);
 });
 
-test("a file alone creates a fleet and appears in the saved first turn", async ({page, chatProbe}) => {
+test("a file alone creates a fleet and appears in the saved first turn", async ({page, chatProbe, isMobile}) => {
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   await page.goto(`${chatProbe}?newFleet=1`);
   const form = page.getByRole("form", {name: "New fleet composer"});
@@ -136,7 +137,23 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   const requestPart = payload.get("request");
   if (!(requestPart instanceof Blob)) throw new Error("Expected captured request part");
   expect(JSON.parse(await requestPart.text())).toEqual({message: "", operation_id: expect.any(String)});
-  await expect(page.getByRole("log", {name: "Chat"}).getByText(file.name, {exact: true})).toBeVisible();
+  const chat = page.getByRole("log", {name: "Chat"});
+  await expect(chat.getByText(file.name, {exact: true})).toBeVisible();
+  const link = chat.getByRole("link", {name: `Save as… ${name}`});
+  const hint = link.locator(".file-save");
+  await expect(link).toBeVisible();
+  if (!isMobile) {
+    await page.mouse.move(0, 0);
+    await expect(hint).toHaveCSS("opacity", "0");
+    await link.hover();
+    await expect(hint).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await link.focus();
+  }
+  await expect(hint).toHaveCSS("opacity", "1");
+  const [saved] = await Promise.all([page.waitForEvent("download"), isMobile ? link.tap() : link.press("Enter")]);
+  expect(saved.suggestedFilename()).toBe(name);
+  expect(readFileSync(await saved.path())).toEqual(bytes);
 });
 
 test("a rename refreshes the fleet label and sidebar, and saved memories preserve an unsent message", async ({page, chatProbe, isMobile}) => {
@@ -205,4 +222,35 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
   if (isMobile) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
   const nav = page.getByRole("navigation", {name: isMobile ? "Expanded navigation" : "Primary"});
   await expect(nav.getByRole("link", {name: renamed, exact: true})).toHaveAttribute("href", `/w/${WORKSPACE}/fleets/${NEW_FLEET.id}`);
+});
+
+test("an answer saves only the verified generated file from its recorded turn", async ({page, chatProbe, isMobile}) => {
+  await page.goto(`${chatProbe}?newFleet=1`);
+  const input = page.getByRole("textbox", {name: "What would you like your fleet to do?"});
+  await input.fill("Prepare the domains report.");
+  await input.press("Enter");
+  const chat = page.getByRole("log", {name: "Chat"});
+  await expect(chat.getByRole("link", {name: /^Save as… output-/})).toHaveCount(10);
+  const link = chat.getByRole("link", {name: "Save as… domains.csv"});
+  await expect(link).toBeVisible();
+  await expect(chat.getByText("Private", {exact: true})).toBeVisible();
+  await expect(chat.getByRole("link", {name: "Private"})).toHaveCount(0);
+  if (!isMobile) {
+    await link.hover();
+    await expect(link.locator(".file-save")).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await link.focus();
+  } else {
+    await page.setViewportSize({width: 320, height: 844});
+  }
+  await expect(link.locator(".file-save")).toHaveCSS("opacity", "1");
+  const [saved] = await Promise.all([page.waitForEvent("download"), isMobile ? link.tap() : link.press("Enter")]);
+  expect(saved.suggestedFilename()).toBe("domains.csv");
+  await expect(chat.locator('img[src*="workspace/"]')).toHaveCount(0);
+  const screenshot = chat.getByRole("link", {name: "Save as… screenshot.png"});
+  const [image] = await Promise.all([page.waitForEvent("download"), screenshot.click()]);
+  expect(image.suggestedFilename()).toBe("screenshot.png");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+  expect(readFileSync(await image.path())).toEqual(png);
+  expect(readFileSync(await saved.path(), "utf8")).toBe("Domain,Reserved\nexample.com,true\n");
 });

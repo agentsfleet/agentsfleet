@@ -102,6 +102,47 @@ impl Uploads {
         rows.into_iter().map(row_to_stored).collect()
     }
 
+    /// Verify the upload belongs to this visible chat turn before reading its bytes.
+    ///
+    /// # Errors
+    /// Refuses unavailable storage, corrupt bytes and database failures.
+    pub async fn download(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        turn: &Uuid7,
+        id: &Uuid7,
+    ) -> Result<Option<(StoredUpload, Bytes)>> {
+        let row: Option<UploadRow> = sqlx::query_as(include_str!("sql/download.sql"))
+            .bind(workspace)
+            .bind(fleet)
+            .bind(turn)
+            .bind(id)
+            .bind(afd_turns::Producer::Steer.as_str())
+            .bind(af_wire::turn::TurnKind::Chat.as_str())
+            .fetch_optional(&mut *self.database.acquire().await?)
+            .await
+            .map_err(query("find a stored upload on its chat turn"))?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let unavailable = || Self::refused(UploadRefusal::StorageUnavailable, None);
+        let store = self
+            .storage
+            .as_ref()
+            .filter(|store| store.bucket_reference() == row.bucket_reference)
+            .ok_or_else(unavailable)?;
+        let upload = row_to_stored(row)?;
+        let bytes = store
+            .read_upload(workspace, &upload)
+            .await
+            .map_err(|error| {
+                Self::refused(UploadRefusal::StorageUnavailable, Some(Box::new(error)))
+            })?
+            .ok_or_else(unavailable)?;
+        Ok(Some((upload, Bytes::from(bytes))))
+    }
+
     /// Loads every stored upload belonging to `(workspace_id, fleet_id)`, in upload order.
     ///
     /// Used on checkpointed continuation runs so a fresh sandbox re-places earlier
@@ -252,7 +293,7 @@ impl Uploads {
         Ok(marked.is_some())
     }
 
-    async fn record_orphan_purge(
+    pub(super) async fn record_orphan_purge(
         &self,
         workspace_id: &Uuid7,
         upload_id: &Uuid7,

@@ -5,6 +5,7 @@ import {
   Alert,
   Button,
   ConfirmDialog,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Spinner,
   EmptyState,
   List,
   ListItem,
@@ -15,7 +16,7 @@ import { FileTextIcon } from "@phosphor-icons/react/ssr";
 import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { byInstant } from "@/lib/api/decode";
 import type { MemoryEntry } from "@/lib/types";
-import { forgetMemoryAction } from "../../actions";
+import { forgetMemoryAction, listFleetMemoriesAction } from "../../actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
@@ -132,4 +133,48 @@ function forgetMemoryDirectOrAction(workspaceId: string, fleetId: string, key: s
     { method: "DELETE" },
     () => forgetMemoryAction(workspaceId, fleetId, key),
   );
+}
+
+type MemoryState = {kind: "loading"} | {kind: "ready"; entries: MemoryEntry[]} | {kind: "error"; message: string};
+
+function MemoryBrowser({workspaceId, fleetId}: {workspaceId: string; fleetId: string}) {
+  const [state, setState] = useState<MemoryState>({kind: "loading"});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void listFleetMemoriesAction(workspaceId, fleetId).then(result => {
+      if (!current) return;
+      if (result.ok) setState({kind: "ready", entries: result.data.items});
+      else setState({kind: "error", message: presentErrorString({message: result.error, errorCode: result.errorCode, action: "load saved memories"})});
+    }).catch(() => {if (current) setState({kind: "error", message: "Saved memories could not be loaded."});});
+    return () => {current = false;};
+  }, [workspaceId, fleetId, attempt]);
+  if (state.kind === "loading") return <MemorySpinner />;
+  if (state.kind === "error") return <Alert variant="destructive">
+    {state.message}<Button variant="link" onClick={() => {setState({kind: "loading"}); setAttempt(value => value + 1);}}>Try again</Button>
+  </Alert>;
+  return <MemoryPanel workspaceId={workspaceId} fleetId={fleetId} entries={state.entries} />;
+}
+
+export function SavedMemoriesDialog({workspaceId, fleetId, onClose, restoreFocus}: {
+  workspaceId: string; fleetId: string; onClose: () => void; restoreFocus: () => void;
+}) {
+  return <Dialog open onOpenChange={onClose}>
+    <DialogContent className="ph-no-capture ph-no-record flex max-w-2xl flex-col overflow-hidden p-0"
+      onCloseAutoFocus={event => {event.preventDefault(); restoreFocus();}}>
+      <DialogHeader className="shrink-0 gap-md px-lg py-lg sm:px-2xl">
+        <DialogTitle>Saved memories</DialogTitle>
+        <DialogDescription>Memories this fleet can use in future work.</DialogDescription>
+      </DialogHeader>
+      <div className="min-h-0 overflow-y-auto px-lg pb-2xl sm:px-2xl">
+        <MemoryBrowser workspaceId={workspaceId} fleetId={fleetId} />
+      </div>
+    </DialogContent>
+  </Dialog>;
+}
+
+function MemorySpinner() {
+  return <div className="grid place-items-center rounded-control bg-background py-5xl">
+    <Spinner size="lg" srLabel="Loading saved memories" />
+  </div>;
 }

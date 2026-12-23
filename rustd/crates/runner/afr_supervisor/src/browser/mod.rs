@@ -28,11 +28,20 @@ pub(crate) struct RunBrowser<'run> {
     held: Mutex<Held<'run>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Held<'run> {
+    capture: Option<Bytes>,
     process: Option<Process>,
     session: Option<Session<'run>>,
     spawn_in_doubt: bool,
+}
+
+impl std::fmt::Debug for Held<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Held")
+            .field("has_capture", &self.capture.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'run> RunBrowser<'run> {
@@ -51,6 +60,11 @@ impl<'run> RunBrowser<'run> {
             run_id,
             held: Mutex::new(Held::default()),
         }
+    }
+
+    /// Only the latest requested screenshot can be linked from the final answer.
+    pub(crate) async fn capture(&self) -> Option<Bytes> {
+        self.held.lock().await.capture.take()
     }
 
     async fn agent(&self) -> Result<&dyn GuestAgent, Refusal> {
@@ -193,6 +207,11 @@ impl Browser for RunBrowser<'_> {
             let mut held = self.held.lock().await;
             let session = held.session.as_mut().ok_or_else(no_page)?;
             let result = session.screenshot(agent).await;
+            held.capture = result
+                .as_ref()
+                .ok()
+                .filter(|image| image.len() <= af_wire::artifact::MAX_BYTES)
+                .cloned();
             held.after(result)
         })
     }

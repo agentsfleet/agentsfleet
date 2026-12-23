@@ -4,12 +4,13 @@ import { useId } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, Label, Textarea } from "@agentsfleet/design-system";
 import type { ScheduleDetail, ScheduleEdit } from "@/lib/api/schedule-controls";
 
-export function WakeupEditor({schedule, pending, error, onClose, onReload, onSave}: {
+export function WakeupEditor({schedule, pending, error, onClose, restoreFocus, onReload, onSave}: {
+  restoreFocus: () => void;
   schedule: ScheduleDetail; pending: boolean; error: string | null; onClose: () => void; onReload: () => void; onSave: (edit: Partial<ScheduleEdit>) => void;
 }) {
   const id = useId();
   return <Dialog open onOpenChange={() => {if (!pending) onClose();}}>
-    <DialogContent closeDisabled={pending} className="ph-no-capture ph-no-record"><DialogHeader><DialogTitle>Edit wake-up</DialogTitle>
+    <DialogContent onCloseAutoFocus={event => {event.preventDefault(); restoreFocus();}} closeDisabled={pending} className="ph-no-capture ph-no-record"><DialogHeader><DialogTitle>Edit wake-up</DialogTitle>
       <DialogDescription>Change when this fleet wakes and what it should check.</DialogDescription></DialogHeader>
       <form key={schedule.etag} className="space-y-xl" onSubmit={event => {
         event.preventDefault(); const form = new FormData(event.currentTarget);

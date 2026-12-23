@@ -78,10 +78,8 @@ impl Routed {
     }
 }
 
-/// The runner protocol is v4 alone. A runner speaking v2, the
-/// revision that kept the daemon-side setup run, v3, which no runner shipped,
-/// or a version no daemon knows is refused at hello with `UZ-RUN-023`: it
-/// owns no connection, so it is assigned no run.
+/// Refuse older revisions and an unknown future version at hello, before
+/// the runner can acquire a connection or receive a run.
 #[tokio::test]
 async fn a_runner_on_another_protocol_version_is_refused() {
     let enrolled = Routed::create().await;
@@ -92,7 +90,8 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         "agentsfleet.runner.v8",
         "agentsfleet.runner.v9",
         "agentsfleet.runner.v10",
-        "agentsfleet.runner.v12",
+        "agentsfleet.runner.v11",
+        "agentsfleet.runner.v13",
     ] {
         let response = Session::opening(&router, &enrolled.token, version).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{version}");
