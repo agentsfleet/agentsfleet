@@ -81,7 +81,7 @@ fn a_change_to_any_network_field_files_another_key() {
 
 #[test]
 fn a_change_to_the_repository_binding_files_another_key() {
-    let changes: [Change; 4] = [
+    let changes: [Change; 6] = [
         |policy| policy.repository_binding = None,
         |policy| {
             let more = binding(
@@ -98,6 +98,21 @@ fn a_change_to_the_repository_binding_files_another_key() {
         |policy| {
             let other = binding(&[REPOSITORY], RepositoryAccess::Read, OTHER_BRANCH);
             policy.repository_binding = Some(other);
+        },
+        |policy| {
+            let mut gitlab = binding(&[REPOSITORY], RepositoryAccess::Read, BRANCH);
+            gitlab
+                .providers
+                .insert(Cow::Borrowed(REPOSITORY), Cow::Borrowed("gitlab"));
+            policy.repository_binding = Some(gitlab);
+        },
+        |policy| {
+            let mut custom_origin = binding(&[REPOSITORY], RepositoryAccess::Read, BRANCH);
+            custom_origin.origins.insert(
+                Cow::Borrowed(REPOSITORY),
+                Cow::Borrowed("https://git.acme.internal/"),
+            );
+            policy.repository_binding = Some(custom_origin);
         },
     ];
 

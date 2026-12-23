@@ -39,17 +39,19 @@ fn allow_all_posture_opens_public_egress() {
 
 #[test]
 fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
-    let binding = RepositoryBinding::from_configured(
+    let binding = RepositoryBinding::from_configured_with_origins(
         [
             (
                 "github".to_owned(),
                 "acme/payments".to_owned(),
                 Some("main".to_owned()),
+                None,
             ),
             (
                 "gitlab".to_owned(),
                 "acme/ledger".to_owned(),
                 Some("main".to_owned()),
+                Some("https://git.acme.internal/".to_owned()),
             ),
         ],
         Access::Write,
@@ -63,6 +65,11 @@ fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
     assert_eq!(carried.base_for("acme/ledger"), Some("main"));
     assert_eq!(carried.provider_for("acme/payments"), "github");
     assert_eq!(carried.provider_for("acme/ledger"), "gitlab");
+    assert_eq!(carried.origin_for("acme/payments"), None);
+    assert_eq!(
+        carried.origin_for("acme/ledger"),
+        Some("https://git.acme.internal/")
+    );
     assert_eq!(
         carried.repair_branch.as_deref(),
         Some("agentsfleet-repair/evt-1")

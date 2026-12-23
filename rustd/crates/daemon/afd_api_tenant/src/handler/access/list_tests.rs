@@ -191,3 +191,33 @@ fn dual_mcp_and_backing_secret_restrictions_both_remain_visible() {
         ]
     );
 }
+
+#[test]
+fn shared_backing_secret_restriction_marks_all_dependent_mcp_servers_restricted() {
+    let mut first = mcp(6, "kb-a", "KB A", true);
+    first.secret_name = Some("shared-kb".to_owned());
+    let mut second = mcp(7, "kb-b", "KB B", true);
+    second.secret_name = Some("shared-kb".to_owned());
+    let items = merge_entries(
+        &[],
+        &[first, second],
+        &[restriction(namespace::VAULT, "shared-kb", None)],
+    );
+    let summary: Vec<(&str, &str, Option<&str>)> = items
+        .iter()
+        .map(|entry| {
+            (
+                entry.name.as_ref(),
+                entry.status.as_ref(),
+                entry.restriction_id.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("kb-a", status::RESTRICTED, Some("res-vault-shared-kb")),
+            ("kb-b", status::RESTRICTED, Some("res-vault-shared-kb")),
+        ]
+    );
+}
