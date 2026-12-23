@@ -108,14 +108,6 @@ impl From<url::ParseError> for Error {
     }
 }
 
-impl From<Error> for ProviderError {
-    fn from(source: Error) -> Self {
-        // Retryable, as a transport's own failure was before rig split
-        // transient from permanent.
-        Self::from_transport_error(rig_core::http_client::Error::transient(source))
-    }
-}
-
 #[cfg(feature = "reqwest")]
 impl Error {
     /// An HTTP client failed to build the provider transport.

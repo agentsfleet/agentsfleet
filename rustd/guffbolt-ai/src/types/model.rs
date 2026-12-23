@@ -141,8 +141,9 @@ pub trait Model: Send + Sync + fmt::Debug {
     /// Why a step, or a measure, failed.
     type Error;
 
-    /// The input tokens `request` would cost, measured as the provider counts
-    /// them, so an embedder can fit its window before it sends.
+    /// The input tokens `request` would cost, as near as this model can tell
+    /// without sending it, so an embedder can fit its window first. A model
+    /// that can only estimate says so in its own docs.
     ///
     /// # Errors
     /// The request cannot be encoded for the provider.

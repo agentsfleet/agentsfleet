@@ -1,8 +1,10 @@
 //! What a wire fails with: one error type, written by hand because this crate
 //! stands alone, with its [`Result`] beside it.
 //!
-//! No failure carries an endpoint, a key, a prompt or a provider's message:
-//! a refusal names its status and nothing the provider wrote.
+//! No failure's own text carries an endpoint, a key, a prompt or a provider's
+//! message: a refusal names its status, and its debug form adds the provider's
+//! own name for the failure. Its source chain is not held to that: the
+//! failure under a refusal is the provider's reply, whole.
 
 use std::fmt;
 
@@ -14,6 +16,12 @@ pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 /// A wire call that failed, with the typed failure that caused it as its
 /// source.
+///
+/// Displayed, it holds nothing the provider wrote; its debug form adds
+/// [`Error::provider_code`] alone. Its [`source`](std::error::Error::source)
+/// chain is not redacted: under a refusal it holds the provider's whole reply,
+/// which may quote the conversation, so a reporter that prints the chain
+/// prints that too.
 pub struct Error(Box<ErrorKind>);
 
 /// How the provider, or the transport under it, failed a turn
