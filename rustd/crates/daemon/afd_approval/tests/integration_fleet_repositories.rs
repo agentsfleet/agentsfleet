@@ -166,10 +166,10 @@ async fn append_only_tables_refuse_updates() {
 
     let err =
         sqlx::query("UPDATE fleet.access_restrictions SET resource_name = 'other' WHERE id = $1")
-        .bind(&restriction)
-        .execute(&mut *lane.connection().await)
-        .await
-        .expect_err("access_restrictions must reject UPDATE");
+            .bind(&restriction)
+            .execute(&mut *lane.connection().await)
+            .await
+            .expect_err("access_restrictions must reject UPDATE");
     assert!(
         err.to_string().contains("permission denied") || err.to_string().contains("append-only"),
         "unexpected error: {err}"
