@@ -33,7 +33,13 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
       running={reply.running} paused={reply.held} step={progress.currentStep?.step} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <div className="text-text-dim"><FleetMarkdown external expandable preserveBreaks>{part.text}</FleetMarkdown></div>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;
-    case "text": return <ReplyText streaming={reply.running && !reply.held} />;
+    case "text": {
+      const streaming = reply.running && !reply.held;
+      return <>
+        <FleetReplyMarkdown length={part.text.length} running={reply.running} streaming={streaming} />
+        {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}
+      </>;
+    }
     case "indicator": {
       if (reply.held || reply.content.length > 0) return null;
       const label = reply.queued ? QUEUED_PROGRESS_LABEL : "Working";
@@ -52,10 +58,4 @@ function DefaultReplyContent({data}: {data: DefaultContent}) {
     {data.href ? <a href={data.href} target="_blank" rel="noreferrer noopener"
       className="break-words underline decoration-border-strong underline-offset-2 hover:decoration-foreground">{data.label}</a> : null}
   </div>;
-}
-
-/** Keep deferred Markdown parsing mounted through streaming and completion. */
-function ReplyText({streaming}: {streaming: boolean}) {
-  return <><FleetReplyMarkdown streaming={streaming} />
-    {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}</>;
 }

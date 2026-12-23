@@ -5,7 +5,7 @@ type Frame = {
   readonly start: boolean;
   readonly contiguous: boolean;
   readonly kind: unknown;
-  readonly text: string;
+  readonly text: unknown;
 };
 
 /** A gap ends provisional assembly. Only the purpose's durable reader can repair it. */
@@ -22,7 +22,7 @@ export class ReplyStream {
     if (this.#closed || this.needsFinalReply) return false;
     const {sequence, start, contiguous, kind, text} = frame;
     if (!Number.isSafeInteger(sequence) || sequence === undefined || sequence < 0
-      || !contiguous || (kind !== "answer" && kind !== "reasoning")
+      || typeof text !== "string" || !contiguous || (kind !== "answer" && kind !== "reasoning")
       || (this.#next === null ? !start || sequence !== 0 : start || sequence !== this.#next)) {
       this.markGap(); return false;
     }

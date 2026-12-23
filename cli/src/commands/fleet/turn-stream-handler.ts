@@ -12,7 +12,7 @@ import type { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import type { ActivityPrinter } from "./task-activity.ts";
 import type { ToolActivityPrinter } from "./tool-activity.ts";
 import { Effect, Redacted, Schema } from "effect";
-import { TURN_STATUS } from "../../constants/turn-status.ts";
+import { isTerminalTurnStatus, TURN_STATUS } from "../../constants/turn-status.ts";
 import { ServerError } from "../../errors/index.ts";
 import { wsFleetTurnPath } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
@@ -171,6 +171,7 @@ interface ChainState {
 }
 
 const checkHandshakeOrGap = (event: SseFrame, state: ChainState): "continue" | "skip" | "stop" => {
+  if (event.type === "access_revoked") return "stop";
   if (event.type === KIND_HELLO && !state.seenNonHello) {
     state.expectOpeningCatchup = true;
     return "skip";
@@ -208,12 +209,17 @@ const applyActiveFrame = (
   if (activity.frame(event.type, payload) || lifecycle.frame(event.type, payload) || tools.frame(event.type, payload)) {
     return { stop: false };
   }
-  if (event.type === KIND_CHUNK && payload["text_kind"] !== "reasoning" && isString(payload[FIELD_TEXT])) {
-    handlers.reply.chunk(payload[FIELD_TEXT]);
+  if (event.type === KIND_CHUNK) {
+    if (!state.attempt.inSequence(payload)) return { stop: true };
+    const kind = payload["text_kind"];
+    if ((kind === "answer" || kind === undefined) && isString(payload[FIELD_TEXT])) handlers.reply.chunk(payload[FIELD_TEXT]);
     return { stop: false };
   }
   if (event.type !== KIND_TURN_COMPLETE) return { stop: false };
-  const status = isString(payload[FIELD_STATUS]) ? payload[FIELD_STATUS] : "unknown";
+  const status = payload[FIELD_STATUS];
+  const reply = payload["final_reply"];
+  // End the live tail without claiming completion. The caller reads the saved turn.
+  if (!isString(status) || !isTerminalTurnStatus(status) || (reply != null && !isString(reply))) return { stop: true };
   const nextTurnId =
     status === TURN_STATUS.WAITING ? resolveNextTurnId(payload, state.activeTurnId, state.continuations) : undefined;
   if (nextTurnId && !state.seenTurns.has(nextTurnId)) {
@@ -232,7 +238,7 @@ const applyActiveFrame = (
     state.bufferedFrames.delete(nextTurnId);
     return replay ? { stop: false, replay } : { stop: false };
   }
-  handlers.reply.complete(payload["final_reply"]);
+  handlers.reply.complete(reply);
   onComplete({ status, turnId: state.activeTurnId });
   return { stop: true };
 };

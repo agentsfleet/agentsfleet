@@ -10,6 +10,8 @@ function structure(reply: Locator) {
 }
 
 test("streamed Markdown settles and reopens with the same structure and no automatic image requests", async ({page, chatProbe}, info) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", err => pageErrors.push(err.message));
   const answer = await readFile(new URL("../../../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
   const turn = "0199a801-1000-7000-8000-0000000000d7";
   const start = {actor: "steer:fixture-owner", event_type: "chat", message: "Review the release.", created_at: "2026-12-08T11:44:00.000Z"};
@@ -37,11 +39,18 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   }
   await expect(reply.locator("table")).toHaveCount(2);
   await expect(reply.locator("pre").last()).toContainText("viewport");
+  const heading = await reply.locator("h1").first().elementHandle();
   const live = await structure(reply);
+  const composer = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
+  await composer.fill("Follow up while the reply is running");
+  await expect(composer).toBeFocused();
+  expect(await structure(reply)).toEqual(live);
   complete = true;
   await send("turn_complete", {...row, final_reply: answer, pending_approvals: 0, fleet_status: "active"});
   await expect(page.getByRole("button", {name: "Show less", exact: true})).toBeVisible();
   expect(await structure(reply)).toEqual(live);
+  expect(await heading.evaluate(node => node.isConnected)).toBe(true);
+  await expect(composer).toHaveValue("Follow up while the reply is running");
   await page.reload();
   await page.getByRole("button", {name: "Show more", exact: true}).click();
   await expect(reply.locator("table")).toHaveCount(2);
@@ -55,6 +64,15 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await reply.locator("sup a").first().press("Enter");
   await expect(reply.locator(".footnotes li")).toBeInViewport();
   expect(images).toBe(0);
+  await expect(reply.locator("input[type=checkbox]")).toHaveCount(4);
+  await expect(reply.locator("li li input").first()).toBeDisabled();
+  await expect(reply.locator("a[href^='mailto:']")).toHaveText("test@example.org");
+  await expect(reply.locator("script,iframe,details,a[href^='javascript:'],a[href^='data:']")).toHaveCount(0);
+  await expect(reply.locator("pre").filter({hasText: "graph LR"})).toHaveCount(1);
+  const wide = reply.getByRole("region", {name: "Table", exact: true}).last();
+  await wide.press("ArrowRight");
+  await expect.poll(() => wide.evaluate(el => el.scrollWidth <= el.clientWidth || el.scrollLeft > 0)).toBe(true);
+  expect(pageErrors).toEqual([]);
   await reply.locator("h1").first().scrollIntoViewIfNeeded();
   await info.attach("markdown", {body: await page.screenshot({scale:"css", animations:"disabled"}), contentType:"image/png"});
 });

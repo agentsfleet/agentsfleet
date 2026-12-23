@@ -2,7 +2,6 @@
 
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
-import { useAuiState } from "@assistant-ui/react";
 import { Section } from "@agentsfleet/design-system";
 import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
@@ -139,13 +138,23 @@ const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
   p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
-export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: {streaming: boolean}) {
-  const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
-  const running = useAuiState(state => state.message.status?.type === "running");
+export function FleetReplyMarkdown({length, running, streaming}: {
+  length: number;
+  running: boolean;
+  streaming: boolean;
+}) {
   const scope = useId();
-  return <DocumentId value={scope}><Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
-    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming></DocumentId>;
-});
+  return (
+    <DocumentId value={scope}>
+      <Streaming value={streaming}>
+        <MessageExpansion length={length} running={running}>{display =>
+          <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS}
+            components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />
+        }</MessageExpansion>
+      </Streaming>
+    </DocumentId>
+  );
+}
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
   children: string; expandable?: boolean; preserveBreaks?: boolean; external?: boolean;

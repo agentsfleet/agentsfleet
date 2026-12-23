@@ -280,7 +280,8 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
         await Effect.runPromiseExit(
           steerWithEvents("boom", [
             { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status } },
-          ]).pipe(Effect.provide(makeLayer(makeRecorder()))),
+          ]).pipe(Effect.provide(makeLayer(makeRecorder(), <T>(input: HttpRequestInput) =>
+            (input.method === POST ? {turn_id: TURN_ID} : {turn_id: TURN_ID, status: TURN_STATUS.FLEET_ERROR}) as T))),
         ),
       );
       expect(failErr).toBeInstanceOf(ServerError);

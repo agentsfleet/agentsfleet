@@ -21,6 +21,7 @@ it("yields first text immediately and batches subsequent text at the shared cade
 it.each([
   {sequence: undefined}, {sequence: -1}, {sequence: 0.5}, {sequence: Number.MAX_SAFE_INTEGER + 1},
   {start: false}, {contiguous: false}, {kind: "unknown"},
+  {text: null}, {text: undefined}, {text: 42}, {text: ["hidden"]}, {text: {length: 1}},
 ])("requires an ordered, typed first frame (%j)", change => {
   const changed = vi.fn(); const stream = new ReplyStream(changed);
   expect(stream.write({...first, ...change})).toBe(false);
