@@ -51,6 +51,57 @@ async fn ls_refuses_a_path_it_cannot_list() {
     );
 }
 
+/// The model is told the root by its absolute path, so that path, with a
+/// trailing slash or without, names the working directory as `.` and `./` do.
+#[tokio::test]
+async fn ls_find_and_grep_take_the_root_by_its_own_path_or_by_a_dot() {
+    let desk = Desk::new();
+    desk.put("notes.txt", "hit\n");
+    desk.put("src/a.rs", "fn a() {}\n");
+    let tools = desk.tools(false);
+    let root = desk.env.root();
+
+    for path in [root, &format!("{root}/"), &format!("{root}/."), ".", "./"] {
+        let listed = call(&tools, "ls", json!({"path": path})).await;
+        let found = call(&tools, "find", json!({"pattern": "*.rs", "path": path})).await;
+        let grepped = call(&tools, "grep", json!({"pattern": "hit", "path": path})).await;
+
+        assert_eq!(listed.text, "notes.txt\nsrc/", "ls {path}");
+        assert_eq!(found.text, "src/a.rs", "find {path}");
+        assert_eq!(grepped.text, "notes.txt:1: hit", "grep {path}");
+    }
+}
+
+/// A path above the root is no spelling of it: each tool refuses one as it
+/// refuses any path that leaves the working directory.
+#[tokio::test]
+async fn ls_find_and_grep_refuse_a_path_above_the_root() {
+    let desk = Desk::new();
+    desk.put("notes.txt", "hit\n");
+    let tools = desk.tools(false);
+    let above = std::path::Path::new(desk.env.root())
+        .parent()
+        .and_then(std::path::Path::to_str)
+        .expect("the scratch directory has a parent");
+    let no_file = "[invalid_arguments] path must name a file in the working directory";
+    let leaves = format!("[path_not_allowed] {above} {LEAVES}");
+
+    for (path, refusal) in [
+        ("..", no_file),
+        ("./..", no_file),
+        ("/", no_file),
+        (above, leaves.as_str()),
+    ] {
+        let listed = call(&tools, "ls", json!({"path": path})).await;
+        let found = call(&tools, "find", json!({"pattern": "*", "path": path})).await;
+        let grepped = call(&tools, "grep", json!({"pattern": "hit", "path": path})).await;
+
+        assert_eq!(listed.text, refusal, "ls {path}");
+        assert_eq!(found.text, refusal, "find {path}");
+        assert_eq!(grepped.text, refusal, "grep {path}");
+    }
+}
+
 #[tokio::test]
 async fn find_matches_a_glob_below_the_path_and_skips_git_and_links() {
     let desk = Desk::new();

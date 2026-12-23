@@ -1,0 +1,98 @@
+//! A session killed to make room for another: the model waiting on its exit
+//! is told once, by whichever side recorded the exit.
+
+use std::sync::Arc;
+
+use guffbolt::tools::process::sessions::{ProcessEvent as SessionEvent, ProcessExitKind};
+
+use super::sessions::open_hanging;
+use super::*;
+
+/// Long enough, on the paused clock, for every other task to have run.
+const SETTLED: Duration = Duration::from_secs(1);
+
+#[tokio::test(start_paused = true)]
+async fn a_session_killed_to_make_room_queues_one_killed_exit_event() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+
+    let _slot = sessions.make_room(&fake).await;
+    let event = tokio::time::timeout(SETTLED, sessions.next_event()).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(*lock(&fake.killed), [1]);
+    assert!(
+        matches!(&event, Ok(SessionEvent::Exited {
+            process_id, command_line, daemon: false, exit_kind: ProcessExitKind::Killed, ..
+        }) if process_id.get() == 1 && command_line == "hang"),
+        "the killed command's exit is queued: {event:?}"
+    );
+    assert_eq!(sessions.drain_events(), [], "and only once");
+    let record = sessions.status(ProcessId::new(1), 0).expect("retained");
+    assert_eq!(record.exit_kind, Some(ProcessExitKind::Killed));
+}
+
+/// The environment says the command ended while its kill is still pending,
+/// so its watcher records the exit and queues the event; the registry, which
+/// finds the exit recorded, queues no second one.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_ends_while_it_is_killed_to_make_room_queues_one_exit_event() {
+    let observed = Arc::new(Notify::new());
+    let fake = Fake {
+        kill_observed: Some(Arc::clone(&observed)),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default().with_exit_observer(Arc::new(move |_daemon, _kind| {
+        observed.notify_one();
+    }));
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+
+    let _slot = sessions.make_room(&fake).await;
+    tokio::time::sleep(SETTLED).await;
+
+    let events = sessions.drain_events();
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::Exited {
+            process_id, exit_kind: ProcessExitKind::Killed, exit_code: Some(137),
+            ending: Ending::Signaled(9), ..
+        }] if process_id.get() == 1),
+        "{events:?}"
+    );
+}
+
+/// A command still in its call's own wait is read by that call, which
+/// answers how it ended: no event is queued beside the answer.
+#[tokio::test(start_paused = true)]
+async fn a_session_killed_to_make_room_before_it_backgrounded_queues_no_event() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    for _ in 0..SESSIONS_PER_RUN_MAX {
+        let slot = sessions.make_room(&fake).await;
+        let process = fake.spawn(&Spawn::program("hang")).await.expect("started");
+        sessions.register_starting(slot, process.id, "hang", false, fake.edge_bytes());
+    }
+
+    let _slot = sessions.make_room(&fake).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(*lock(&fake.killed), [1]);
+    assert_eq!(sessions.drain_events(), []);
+}
+
+/// A run that ends tells no model: the sessions it kills are recorded, and
+/// no event is queued for one the registry recorded itself.
+#[tokio::test(start_paused = true)]
+async fn a_run_end_close_queues_no_exit_event_for_a_session_it_kills() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, 2, false).await;
+
+    let closed = sessions.close_all(&fake).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(closed, 2);
+    assert_eq!(sessions.drain_events(), []);
+    let record = sessions.status(ProcessId::new(1), 0).expect("retained");
+    assert_eq!(record.exit_kind, Some(ProcessExitKind::Killed));
+}

@@ -42,6 +42,9 @@ pub const EVENT_COMPLETED: &str = "exec_session_completed";
 pub const EVENT_KILL_REFUSED: &str = "exec_session_kill_refused";
 
 /// The background processes a run keeps open across calls.
+///
+/// The loop never ends them: the embedder calls [`Sessions::close_all`] when
+/// the run ends, which kills every command still open.
 pub struct Sessions {
     book: Arc<Mutex<Book>>,
     max: usize,
@@ -170,7 +173,8 @@ impl Sessions {
         }
     }
 
-    /// Reserves capacity for one process, pruning an older unprotected one if full.
+    /// Reserves capacity for one process, pruning an older unprotected one if
+    /// full: a backgrounded one killed for it has its exit event queued.
     pub async fn make_room(&self, env: &dyn Env) -> Slot<'_> {
         let pruned = {
             let mut book = self.lock_book();

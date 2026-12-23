@@ -1,6 +1,7 @@
 //! Assemble file reads and directory listings from host filesystem results.
 
 use std::io;
+use std::path::Path;
 
 use bytes::Bytes;
 use futures_util::{Stream, TryStreamExt as _};
@@ -9,7 +10,21 @@ use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use super::failed;
 use crate::tools::env::error::Result;
-use crate::tools::env::{self, EntryKind, FileContent, Listing};
+use crate::tools::env::{self, EntryKind, EnvError, EnvErrorKind, FileContent, Listing};
+
+/// Refuses `path`, whose place on the host is `full`, when what is there is
+/// not a regular file: opening a named pipe waits for its other end, which
+/// may never come. A path with nothing there passes, since a write makes the
+/// file and a read's own open says it is missing.
+pub(super) async fn regular(full: &Path, path: &str) -> Result<()> {
+    match tokio::fs::metadata(full).await {
+        Ok(metadata) if !metadata.is_file() => Err(EnvError::new(
+            EnvErrorKind::Unavailable,
+            format!("{path} is not a regular file"),
+        )),
+        _regular_or_absent => Ok(()),
+    }
+}
 
 pub(super) async fn read(
     file: impl AsyncRead + Send + Unpin,
@@ -56,7 +71,6 @@ pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::env::EnvErrorKind;
 
     #[tokio::test]
     async fn a_failed_stat_returns_the_host_error_instead_of_file_content() {

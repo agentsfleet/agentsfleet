@@ -6,7 +6,7 @@ use super::*;
 use guffbolt::tools::process::sessions::{ProcessEvent as SessionEvent, ProcessExitKind};
 
 /// Opens `count` hanging background sessions on `fake`, ids 1 to `count`.
-async fn open_hanging(sessions: &Sessions, fake: &Fake, count: usize, daemon: bool) {
+pub(super) async fn open_hanging(sessions: &Sessions, fake: &Fake, count: usize, daemon: bool) {
     for _ in 0..count {
         let slot = sessions.make_room(fake).await;
         let process = fake

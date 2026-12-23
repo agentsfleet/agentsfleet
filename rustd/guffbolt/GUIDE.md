@@ -125,7 +125,7 @@ If two tools you added share a name, it returns `BuildError::DuplicateTool`.
 | Task | Backend to supply |
 | --- | --- |
 | Read files | `LocalEnv` for the working directory. Your app enforces isolation. |
-| Run or follow a command | `LocalEnv` and `Sessions` for `run_command` and `manage_process`. Poll `Sessions::has_pending_work` and `Sessions::next_event` for wake-ups. |
+| Run or follow a command | `LocalEnv` and `Sessions` for `run_command` and `manage_process`. Poll `Sessions::has_pending_work` and `Sessions::next_event` for wake-ups. Call `Sessions::close_all` when the run ends, so no background command outlives it. |
 | Check another build later | `LocalScheduler` for jobs on disk. Your app calls `due` to collect ready jobs. |
 | Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or Hypertext Transfer Protocol (HTTP). |
 

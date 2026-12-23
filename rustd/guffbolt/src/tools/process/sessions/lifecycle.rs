@@ -60,6 +60,24 @@ impl Sessions {
         let Some(entry) = self.lock_book().open.remove(&id) else {
             return;
         };
+        self.retire(id, entry, ending, exit_kind, true);
+    }
+
+    /// Moves `entry`, already taken from the open table, to the finished
+    /// history as `ending` and `exit_kind`, unless its watcher recorded an
+    /// exit first, which is then the one kept.
+    ///
+    /// Whichever side records the exit is the one that logs it, tells the
+    /// observer and queues the exit event, so a backgrounded process gets
+    /// each once. With `notify` unset, an exit recorded here queues no event.
+    fn retire(
+        &self,
+        id: ProcessId,
+        entry: SessionEntry,
+        ending: Ending,
+        exit_kind: ProcessExitKind,
+        notify: bool,
+    ) {
         let elapsed_ms = saturating_millis(entry.started_at.elapsed());
         let (ending, exit_kind, tail) = mark_recorded(&entry.state, ending, exit_kind);
         self.lock_book().insert_finished(
@@ -77,20 +95,22 @@ impl Sessions {
                 if let Some(observer) = &self.observer {
                     observer(entry.daemon, exit_kind);
                 }
-                push_event(
-                    &self.events,
-                    &self.event_notify,
-                    ProcessEvent::Exited {
-                        process_id: id,
-                        command_line: entry.command_line,
-                        daemon: entry.daemon,
-                        exit_kind,
-                        exit_code: ending.exit_code(),
-                        ending,
-                        elapsed_ms,
-                        output_tail: tail,
-                    },
-                );
+                if notify {
+                    push_event(
+                        &self.events,
+                        &self.event_notify,
+                        ProcessEvent::Exited {
+                            process_id: id,
+                            command_line: entry.command_line,
+                            daemon: entry.daemon,
+                            exit_kind,
+                            exit_code: ending.exit_code(),
+                            ending,
+                            elapsed_ms,
+                            output_tail: tail,
+                        },
+                    );
+                }
             }
         }
         entry.exit_done.notify_waiters();
@@ -139,28 +159,11 @@ impl Sessions {
         } else {
             ProcessExitKind::Killed
         };
-        let elapsed_ms = saturating_millis(entry.started_at.elapsed());
-        let (ending, exit_kind, tail) = mark_recorded(&entry.state, Ending::Interrupted, exit_kind);
-        // The watcher may have seen Ended while kill was pending. It can emit
-        // the event, but only the owner of the removed entry can retain it.
-        self.lock_book().insert_finished(
-            id,
-            entry.command_line,
-            entry.daemon,
-            elapsed_ms,
-            ending.exit_code(),
-            exit_kind,
-            entry.state,
-        );
-        if tail.is_some() {
-            completed(id, ending);
-            if entry.backgrounded
-                && let Some(observer) = &self.observer
-            {
-                observer(entry.daemon, exit_kind);
-            }
-        }
-        entry.exit_done.notify_waiters();
+        // The watcher may have seen Ended while kill was pending, and queued
+        // the event itself. Otherwise the exit is recorded here: a model
+        // waiting on a command killed to make room is told by the event,
+        // while `close_all` answers its caller the count and queues none.
+        self.retire(id, entry, Ending::Interrupted, exit_kind, !on_run_end);
         still_running
     }
 }

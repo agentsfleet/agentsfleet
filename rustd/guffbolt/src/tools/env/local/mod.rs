@@ -55,6 +55,28 @@ struct Running {
 }
 
 /// This host's processes and the files under one directory.
+///
+/// It confines the file calls and nothing a command does:
+///
+/// - **Files are held under the root.** A path is refused by name when it
+///   holds `..` or is absolute outside the root, and by link when the deepest
+///   part of it that exists resolves outside the root.
+/// - **A process starts with a cleared environment.** It gets a fixed search
+///   path, `/usr/local/bin:/usr/bin:/bin`, and the variables its [`Spawn`]
+///   names, which may replace that path. Nothing of the harness's own
+///   environment reaches it.
+/// - **A command is otherwise unconfined.** It runs as the user that runs the
+///   harness, so it can read, write and connect to whatever that user can,
+///   outside the root included. Use `LocalEnv` on a machine you would let the
+///   model use as that user, or implement [`Env`] over a sandbox.
+/// - **A process is tracked until it exits and its output closes**, or until
+///   two seconds after it exits when something it started still holds the
+///   output open. Until then a kill or its timeout kills it and, on a Unix
+///   host, every process then in its group. What it leaves running after
+///   that, such as a job it put in the background, is not tracked, and
+///   nothing here ends it.
+///
+/// Dropping a `LocalEnv` ends every process it still tracks, as a kill does.
 #[derive(Debug)]
 pub struct LocalEnv {
     root: PathBuf,
@@ -184,6 +206,17 @@ impl LocalEnv {
     }
 }
 
+impl Drop for LocalEnv {
+    /// A watcher outlives the environment that started its process, so each
+    /// is told to kill, as [`Env::kill`] tells it: none is left running with
+    /// no environment to name it to.
+    fn drop(&mut self) {
+        for running in self.running().values() {
+            running.kill.notify_one();
+        }
+    }
+}
+
 impl Env for LocalEnv {
     fn root(&self) -> &str {
         &self.shown
@@ -220,6 +253,7 @@ impl Env for LocalEnv {
     fn read_file<'a>(&'a self, path: &'a str, max_bytes: u64) -> EnvFuture<'a, FileContent> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
+            files::regular(&full, path).await?;
             let file = tokio::fs::File::open(&full).await.map_err(failed)?;
             let length = file.metadata().await.map(|metadata| metadata.len());
             files::read(file, length, max_bytes).await
@@ -229,6 +263,7 @@ impl Env for LocalEnv {
     fn write_file<'a>(&'a self, path: &'a str, data: Bytes) -> EnvFuture<'a, ()> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
+            files::regular(&full, path).await?;
             self.make_parent(&full).await?;
             tokio::fs::write(&full, &data).await.map_err(failed)
         })
