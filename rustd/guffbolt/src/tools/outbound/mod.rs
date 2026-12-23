@@ -18,6 +18,7 @@
 mod guard;
 mod local;
 mod local_sign_in;
+mod mask;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -33,6 +34,7 @@ use crate::tool::{ErrorCode, ToolOutput};
 pub use self::guard::SystemLookup;
 pub(crate) use self::guard::reachable;
 pub use self::local::{Allowlist, LocalOutbound};
+pub(crate) use self::mask::{credentials, masked};
 
 /// The most of a body a hook reads back; a longer one is cut and marked
 /// truncated.

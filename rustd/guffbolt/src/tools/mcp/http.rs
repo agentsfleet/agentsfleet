@@ -9,7 +9,7 @@ use rmcp::transport::{StreamableHttpClientTransport, Transport};
 use rmcp::{RoleClient, ServiceExt as _};
 
 use super::{CALL_TIMEOUT, McpError, Result, Server};
-use crate::tools::outbound::{Outbound, client, reachable};
+use crate::tools::outbound::{Outbound, client, credentials, reachable};
 
 /// What the outbound hook names an MCP connection's tool as.
 const TOOL: &str = "mcp";
@@ -41,6 +41,9 @@ impl Server {
         let lookup = outbound.lookup();
         let target = Url::parse(&admitted.url)?;
         reachable(&target, &*lookup).await?;
+        let carried = admitted.headers.iter();
+        let carried = carried.flat_map(|(_name, value)| credentials(value));
+        let carried: Vec<String> = carried.map(str::to_owned).collect();
         let mut headers = HashMap::new();
         for (name, value) in admitted.headers {
             let name = HeaderName::try_from(name)?;
@@ -54,6 +57,7 @@ impl Server {
         Ok(Self {
             name: name.into(),
             service,
+            credentials: carried,
         })
     }
 }

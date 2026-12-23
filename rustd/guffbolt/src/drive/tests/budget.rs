@@ -1,14 +1,14 @@
 //! What a budget that runs out leaves behind: the step it cut into, the calls
 //! that answered, the question one asked, and a model call heard to its end.
 
-use std::future::pending;
+use std::future::{pending, ready};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::extension::{Budget, Extension};
 use crate::step::{Ending, Waiting};
-use crate::tool::{Describe, Tool, ToolFuture};
+use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::transcript::CallRef;
 use crate::{DriveState, Plain};
 use guffbolt_ai::{Message, ToolSpec};
@@ -40,6 +40,35 @@ impl<'c> Tool<Lent<'c>> for Watch {
         Lent<'c>: 'a,
     {
         Box::pin(pending())
+    }
+}
+
+/// A tool the loop runs beside other reads.
+const READ: &str = "file_read";
+
+/// `file_read`: answers its call's id, or never when told to wait.
+#[derive(Debug)]
+struct Read(Value);
+
+impl Describe for Read {
+    fn spec(&self) -> ToolSpec<'_> {
+        ToolSpec {
+            name: READ,
+            description: "Reads a file.",
+            parameters: &self.0,
+        }
+    }
+}
+
+impl<'c> Tool<Lent<'c>> for Read {
+    fn call<'a>(&'a self, arguments: &'a Value, cx: Lent<'c>) -> ToolFuture<'a>
+    where
+        Lent<'c>: 'a,
+    {
+        if arguments.get("waits") == Some(&Value::Bool(true)) {
+            return Box::pin(pending());
+        }
+        Box::pin(ready(ToolOutput::succeeded(cx.call_id.as_str())))
     }
 }
 
@@ -145,5 +174,26 @@ async fn a_model_call_the_budget_cuts_short_is_heard_to_its_end() {
     assert_eq!(
         run.heard(),
         ["step 1 started", "step 1 stopped", "loop stopped after 1"]
+    );
+}
+
+/// A batch of reads the budget cuts short keeps what a stop would: the
+/// outputs before its first unfinished read. The observer heard those reads
+/// succeed, and the next run reads them.
+#[tokio::test(start_paused = true)]
+async fn a_budget_spent_in_a_batch_of_reads_keeps_those_before_the_first_unfinished() {
+    let quick = json!({ "waits": false });
+    let slow = json!({ "waits": true });
+    let reads = [quick.clone(), quick.clone(), slow, quick];
+    let mut run = Scripted::new([naming(reads.map(|read| (READ, read)))])
+        .offering(Box::new(Read(json!({ "type": "object" }))));
+
+    let ending = drive(&mut run, &mut Thirty::default(), &mut DriveState::default()).await;
+
+    assert!(matches!(ending, Ending::Stopped), "{ending:?}");
+    assert_eq!(
+        run.messages().get(2..),
+        Some(&[result("call-1-0"), result("call-1-1")][..]),
+        "the fourth read answered past the gap, so it is not kept"
     );
 }

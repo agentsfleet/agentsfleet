@@ -29,6 +29,7 @@ pub mod edit;
 pub mod image;
 pub mod listing;
 mod moved;
+mod overlay;
 pub mod read;
 
 pub use self::apply_patch::ApplyPatch;

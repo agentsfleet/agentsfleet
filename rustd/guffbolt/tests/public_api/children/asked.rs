@@ -3,23 +3,15 @@
 
 use super::*;
 
-/// A child has no person to ask. One interrupted in the step that asked
-/// takes its next task: the question reads as answered with that, once, and
-/// the turn goes to the model rather than waiting on it.
-#[tokio::test]
-async fn a_child_interrupted_after_it_asked_takes_its_next_task() {
-    let (agents, requests) = Agents::new(Caps { depth: 3, open: 3 });
-    let config = ToolsConfig::new(TOOLS.into_iter().chain(["ask_user"])).expect("eight names");
-    let tools = Tools::builder()
-        .with_agents(&agents)
-        .build(&config)
-        .expect("the run's children are given");
+/// A root that interrupts its child in the step that asked, then gives it
+/// another task. The child's step also waits on a grandchild that never ends.
+fn asking_child() -> Script {
     let spin = json!({"message": "spin", "fork_turns": "none", "tools": ["list_agents"]});
     let asked = vec![
         ("ask_user", json!({"question": "Ship it?"})),
         (WAIT_AGENT, json!({"target": 2, "timeout_ms": 600_000})),
     ];
-    let script = Script::default()
+    Script::default()
         .plays(
             ROOT,
             [
@@ -43,10 +35,23 @@ async fn a_child_interrupted_after_it_asked_takes_its_next_task() {
                 Play::Say("went on"),
             ],
         )
-        .plays(agent(2), [Play::Hang]);
+        .plays(agent(2), [Play::Hang])
+}
+
+/// A child has no person to ask. One interrupted in the step that asked
+/// takes its next task: the question reads as answered with that, once, and
+/// the turn goes to the model rather than waiting on it.
+#[tokio::test]
+async fn a_child_interrupted_after_it_asked_takes_its_next_task() {
+    let (agents, requests) = Agents::new(Caps { depth: 3, open: 3 });
+    let config = ToolsConfig::new(TOOLS.into_iter().chain(["ask_user"])).expect("eight names");
+    let tools = Tools::builder()
+        .with_agents(&agents)
+        .build(&config)
+        .expect("the run's children are given");
     let family = Family {
         agents: agents.clone(),
-        script,
+        script: asking_child(),
         tools: &tools,
     };
 

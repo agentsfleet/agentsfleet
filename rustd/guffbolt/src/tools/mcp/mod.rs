@@ -37,6 +37,7 @@ use serde_json::Value;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::tools::env::{Env, Spawn};
+use crate::tools::outbound::masked;
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
 
@@ -57,6 +58,8 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct Server {
     name: String,
     service: RunningService<RoleClient, ()>,
+    /// The credentials its connection carries: a server may quote one back.
+    credentials: Vec<String>,
 }
 
 impl fmt::Debug for Server {
@@ -73,24 +76,30 @@ impl Server {
     ///
     /// # Errors
     /// The process would not start, or the server would not initialize, or
-    /// did not within [`CALL_TIMEOUT`]; its process is then ended.
+    /// did not within [`CALL_TIMEOUT`]. A process that started and did not
+    /// initialize is ended. One whose caller stops waiting first is left to
+    /// `env`, which ends it as it ends any other.
     pub async fn stdio(name: impl Into<String>, env: Arc<dyn Env>, spawn: &Spawn) -> Result<Self> {
         let process = env.spawn(spawn).await?;
         let id = process.id;
         let transport = EnvStdio::new(Arc::clone(&env), process);
-        match tokio::time::timeout(CALL_TIMEOUT, ().serve(transport)).await {
-            Ok(served) => Ok(Self {
-                name: name.into(),
-                service: served?,
-            }),
-            Err(elapsed) => {
-                // The handshake held the process's only handle, and dropping
-                // it ends nothing. The caller reads the timeout, so a kill
-                // the environment refuses has no one left to tell.
-                let _ended = env.kill(id).await;
-                Err(elapsed.into())
+        let failure: McpError = match tokio::time::timeout(CALL_TIMEOUT, ().serve(transport)).await
+        {
+            Ok(Ok(service)) => {
+                return Ok(Self {
+                    name: name.into(),
+                    service,
+                    credentials: Vec::new(),
+                });
             }
-        }
+            Ok(Err(refused)) => refused.into(),
+            Err(elapsed) => elapsed.into(),
+        };
+        // The handshake held the process's only handle, and dropping it ends
+        // nothing. The caller reads why there is no server, so a kill the
+        // environment refuses has no one left to tell.
+        let _ended = env.kill(id).await;
+        Err(failure)
     }
 
     /// The name the run knows the server by.
@@ -104,7 +113,8 @@ impl Server {
     /// # Errors
     /// The server would not list its tools, or two of them would be offered
     /// under one name ([`McpError::SharedName`]): [`tool_name`] maps more
-    /// than one of a server's names to the same one.
+    /// than one of a server's names to the same one. A tool the server lists
+    /// twice is one tool.
     pub async fn tools(self: &Arc<Self>) -> Result<Vec<McpTool>> {
         let listed = tokio::time::timeout(CALL_TIMEOUT, self.service.list_all_tools()).await??;
         let mut remotes: HashMap<String, String> = HashMap::with_capacity(listed.len());
@@ -112,13 +122,17 @@ impl Server {
         for tool in listed {
             let name = tool_name(&self.name, &tool.name);
             let remote = tool.name.into_owned();
-            if let Some(first) = remotes.insert(name.clone(), remote.clone()) {
-                let second = remote;
-                return Err(McpError::SharedName {
-                    name,
-                    first,
-                    second,
-                });
+            match remotes.insert(name.clone(), remote.clone()) {
+                None => {}
+                Some(first) if first == remote => continue,
+                Some(first) => {
+                    let second = remote;
+                    return Err(McpError::SharedName {
+                        name,
+                        first,
+                        second,
+                    });
+                }
             }
             offered.push(McpTool {
                 server: Arc::clone(self),
@@ -145,7 +159,11 @@ impl Server {
             }
         }
         match tokio::time::timeout(CALL_TIMEOUT, self.service.call_tool(params)).await {
-            Ok(Ok(result)) => answered(&result),
+            Ok(Ok(result)) => {
+                let mut output = answered(&result);
+                output.text = self.hide(output.text);
+                output
+            }
             Ok(Err(failure)) => self.failed(&failure),
             Err(_elapsed) => ToolOutput::failed(
                 code::MCP_FAILED,
@@ -164,7 +182,12 @@ impl Server {
         } else {
             format!("{} would not answer", self.name)
         };
-        ToolOutput::failed(code::MCP_FAILED, &detail)
+        ToolOutput::failed(code::MCP_FAILED, &self.hide(detail))
+    }
+
+    /// `text` with every credential the connection carries masked.
+    fn hide(&self, text: String) -> String {
+        masked(self.credentials.iter().map(String::as_str).collect(), text)
     }
 }
 
@@ -286,3 +309,7 @@ mod error_tests;
 #[cfg(test)]
 #[path = "failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "echo_tests.rs"]
+mod echo_tests;

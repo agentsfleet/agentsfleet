@@ -26,7 +26,7 @@ use guffbolt_ai::Message;
 use self::event_wait::Next;
 use self::mark::{take_final_input, take_input};
 use self::sample::sample;
-use self::underway::{Left, Underway};
+use self::underway::Underway;
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
 pub const ANSWER_JOIN: &str = "\n\n";
@@ -54,7 +54,10 @@ const EVENT_ENDED: &str = "loop_ended";
 /// ([`crate::agents::Children::beside`]), every child's turn ended with its
 /// end recorded; a state still waiting ends it so again without a model
 /// call. A stop or the budget that comes after the question, in a later call
-/// of its step or in that wait, ends the loop stopped, the question kept.
+/// of its step or in that wait, ends the loop stopped, the question kept:
+/// nobody was asked it, so an embedder that saves such a run asks it then or
+/// answers it itself ([`DriveState::waiting`]), before an unrelated message
+/// can be taken for the answer.
 /// Whatever ends the loop, its observer hears the ending once.
 ///
 /// A stop or the budget that cuts a step's calls short keeps the step and
@@ -99,16 +102,14 @@ where
             underway: &mut underway,
             me,
         };
-        let ending = bounded(conversation, extension, state, looped, budget).await;
-        if let Bounded::Ended(ending) = ending {
-            ending
-        } else {
+        let ended = bounded(conversation, extension, state, looped, budget).await;
+        ended.unwrap_or_else(|| {
             underway.settle(conversation, state);
             extension.budget_spent(conversation);
             let event = EVENT_BUDGET_SPENT;
             tracing::debug!(event);
             Ending::Stopped
-        }
+        })
     };
     let (kind, event) = (ending.kind(), EVENT_ENDED);
     tracing::debug!(steps = begun, ending = kind, event);
@@ -124,34 +125,25 @@ struct Looped<'a> {
     me: Me,
 }
 
-/// Every step, under the extension's `budget`.
+/// Every step, under the extension's `budget`; `None` once it ran out, which
+/// drops the steps where they were.
 async fn bounded<C, E>(
     conversation: &mut C,
     extension: &mut E,
     state: &mut DriveState,
     looped: Looped<'_>,
     budget: Budget,
-) -> Bounded<C::Failure>
+) -> Option<Ending<C::Failure>>
 where
     C: Conversation + ?Sized,
     E: Extension<C>,
 {
     let steps = steps(conversation, extension, state, looped);
     match budget {
-        Budget::Unbounded => Bounded::Ended(steps.await),
-        Budget::Spent => Bounded::Ended(Ending::Stopped),
-        Budget::Within(limit) => tokio::time::timeout(limit, steps)
-            .await
-            .map_or(Bounded::Spent, Bounded::Ended),
+        Budget::Unbounded => Some(steps.await),
+        Budget::Spent => Some(Ending::Stopped),
+        Budget::Within(limit) => tokio::time::timeout(limit, steps).await.ok(),
     }
-}
-
-/// How the steps came to an end under their budget.
-enum Bounded<F> {
-    /// They ended on their own, or had no budget to start with.
-    Ended(Ending<F>),
-    /// The budget ran out and dropped them where they were.
-    Spent,
 }
 
 /// Every step, in order, until one ends the loop. Each step notes the newest
@@ -177,16 +169,9 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
         if let Some(ending) = extension.before_model(conversation, number, state).await {
             break ending;
         }
-        let window = match conversation.window().await {
-            Fitted::Ready(window) => window,
-            Fitted::Failed(failure) => break Ending::Failed(failure),
-            Fitted::Stopped => break Ending::Stopped,
-        };
-        conversation.transcript().begin_group();
-        let step = match sample(conversation, number, window).await {
-            Some(Ok(step)) => step,
-            Some(Err(failure)) => break Ending::Failed(failure),
-            None => break Ending::Stopped,
+        let step = match asked(conversation, number).await {
+            Ok(step) => step,
+            Err(ending) => break ending,
         };
         if let Some(ending) = extension.after_step(conversation, &step) {
             break ending;
@@ -206,20 +191,47 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
         underway.run(conversation, step, at).await;
         // Settled before the stop is read, so a question asked before the
         // stop is kept as one asked before the wait for its answer is.
-        let Left { asked, sleeping } = underway.settle(conversation, state);
-        if conversation.stop().is_cancelled() {
-            break Ending::Stopped;
-        }
-        if let Some(waiting) = asked {
-            break quieted(conversation, Ending::Waiting(waiting), me).await;
-        }
-        if let Some(sleeping) = sleeping {
-            break quieted(conversation, Ending::Sleeping(sleeping), me).await;
-        }
-        if let Some(ending) = extension.after_group(conversation).await {
+        let outcome = underway.settle(conversation, state);
+        if let Some(ending) = acted(conversation, extension, outcome, me).await {
             break ending;
         }
     }
+}
+
+/// What the model answers call `number`, sent the window fitted for it, or
+/// how the loop ends when it answers no step.
+async fn asked<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    number: u64,
+) -> Result<Step, Ending<C::Failure>> {
+    let window = match conversation.window().await {
+        Fitted::Ready(window) => window,
+        Fitted::Failed(failure) => return Err(Ending::Failed(failure)),
+        Fitted::Stopped => return Err(Ending::Stopped),
+    };
+    conversation.transcript().begin_group();
+    let read = sample(conversation, number, window).await;
+    read.map_or(Err(Ending::Stopped), |step| step.map_err(Ending::Failed))
+}
+
+/// How a step's calls end the loop, if they do: stopped, waiting on the
+/// question one asked, asleep on a timer one armed, or as the extension says.
+async fn acted<C: Conversation + ?Sized, E: Extension<C>>(
+    conversation: &mut C,
+    extension: &mut E,
+    outcome: call::CallsOutcome,
+    me: Me,
+) -> Option<Ending<C::Failure>> {
+    if conversation.stop().is_cancelled() {
+        return Some(Ending::Stopped);
+    }
+    if let Some(waiting) = outcome.asked {
+        return Some(quieted(conversation, Ending::Waiting(waiting), me).await);
+    }
+    if let Some(sleeping) = outcome.sleeping {
+        return Some(quieted(conversation, Ending::Sleeping(sleeping), me).await);
+    }
+    extension.after_group(conversation).await
 }
 
 /// Ends loop `me` with `ending` once the run's children are quiet

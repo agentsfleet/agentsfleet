@@ -19,6 +19,7 @@ mod apply_patch;
 mod apply_patch_moves;
 mod apply_patch_refusals;
 mod attachment;
+mod faulty_disk;
 mod grep;
 mod grep_binary;
 mod image;

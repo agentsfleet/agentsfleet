@@ -1,0 +1,168 @@
+//! Where the local scheduler keeps its timers: one file, under a directory one
+//! scheduler holds at a time.
+
+use std::fs;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::TimerCondition;
+use crate::tools::{Refusal, code};
+use crate::transcript::CallRef;
+
+/// The file timers are kept in, under the embedder's directory.
+const FILE: &str = "schedules.json";
+/// Where a write lands before it replaces the file, so a crash mid-write
+/// leaves the last whole one.
+const SCRATCH: &str = "schedules.json.partial";
+/// The file a scheduler keeps locked for as long as it lives.
+const LOCK: &str = "schedules.lock";
+/// What opening a directory another scheduler holds reads back.
+const HELD: &str = "another scheduler holds this directory's timers";
+
+/// One kept timer, as the file holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Kept {
+    pub(super) id: String,
+    pub(super) timer_type: String,
+    pub(super) prompt: String,
+    pub(super) fire_at: Timestamp,
+    pub(super) cancel_condition: TimerCondition,
+    pub(super) cancel_sender_id: Option<String>,
+    pub(super) cron_expression: Option<String>,
+    pub(super) timezone: Option<String>,
+    pub(super) exact_timing: bool,
+    pub(super) max_iterations: Option<u32>,
+    pub(super) fired_count: u32,
+    pub(super) persistent: bool,
+    /// The call that created it, so a retry of that call adds nothing.
+    pub(super) added_by: CallRef,
+}
+
+impl Kept {
+    /// What the model reads of it.
+    pub(super) fn view(&self) -> Value {
+        json!({
+            "timer_id": self.id,
+            "timer_type": self.timer_type,
+            "prompt": self.prompt,
+            "fire_at": self.fire_at.to_string(),
+            "cancel_condition": self.cancel_condition.as_str(),
+            "cancel_sender_id": self.cancel_sender_id,
+            "cron_expression": self.cron_expression,
+            "timezone": self.timezone,
+            "exact_timing": self.exact_timing,
+            "max_iterations": self.max_iterations,
+            "fired_count": self.fired_count,
+            "persistent": self.persistent,
+        })
+    }
+}
+
+/// Everything the file holds.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Book {
+    /// The number the next timer's id takes.
+    pub(super) next_id: u64,
+    pub(super) timers: Vec<Kept>,
+}
+
+/// The timers in memory, the directory their file is in, and its lock.
+#[derive(Debug)]
+pub(super) struct Store {
+    directory: PathBuf,
+    book: Mutex<Book>,
+    pub(super) lock: fs::File,
+}
+
+impl Store {
+    /// The timers kept under `directory`, whose lock this takes.
+    pub(super) fn open(directory: &Path) -> io::Result<Self> {
+        fs::create_dir_all(directory)?;
+        let lock = fs::File::create(directory.join(LOCK))?;
+        let locked = lock.try_lock();
+        if matches!(locked, Err(fs::TryLockError::WouldBlock)) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, HELD));
+        }
+        locked?;
+        let book = match fs::read(directory.join(FILE)) {
+            Ok(held) => serde_json::from_slice(&held).map_err(io::Error::other)?,
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => Book::default(),
+            Err(unreadable) => return Err(unreadable),
+        };
+        Ok(Self {
+            directory: directory.to_owned(),
+            book: Mutex::new(book),
+            lock,
+        })
+    }
+
+    /// The timers. Every change is one whole replacement, so a panicking
+    /// holder leaves them whole.
+    pub(super) fn held(&self) -> MutexGuard<'_, Book> {
+        self.book.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Writes `book` to the file, through a scratch file it then replaces.
+    ///
+    /// The scratch file is flushed to disk before it takes the file's name: a
+    /// rename alone can outlive a crash that the bytes it names did not.
+    pub(super) fn write(&self, book: &Book) -> io::Result<()> {
+        let written = serde_json::to_vec_pretty(book).map_err(io::Error::other)?;
+        let scratch = self.directory.join(SCRATCH);
+        let mut file = fs::File::create(&scratch)?;
+        file.write_all(&written)?;
+        file.sync_all()?;
+        fs::rename(scratch, self.directory.join(FILE))?;
+        // The file holds the change now, so a directory that will not flush
+        // is not a change unsaved: answering so would leave memory behind the
+        // disk. Only Unix opens a directory to flush it.
+        #[cfg(unix)]
+        let _unflushed = fs::File::open(&self.directory).and_then(|directory| directory.sync_all());
+        Ok(())
+    }
+
+    /// Applies `change` to a copy of the book, writes it, and keeps it; the
+    /// answer is what `change` answered. It waits for the disk, so it runs off
+    /// the runtime's thread, and once started it finishes even when the call
+    /// that asked for it is dropped.
+    pub(super) async fn changed(
+        self: Arc<Self>,
+        change: impl FnOnce(&mut Book) -> Result<String, Refusal> + Send + 'static,
+    ) -> Result<String, Refusal> {
+        let saving = tokio::task::spawn_blocking(move || {
+            let mut book = self.held();
+            let mut copy = Book {
+                next_id: book.next_id,
+                timers: book.timers.clone(),
+            };
+            let answer = change(&mut copy)?;
+            self.write(&copy).map_err(|failure| unsaved(&failure))?;
+            *book = copy;
+            drop(book);
+            Ok(answer)
+        });
+        saving
+            .await
+            .unwrap_or_else(|failure| Err(unsaved(&failure)))
+    }
+}
+
+impl Drop for Store {
+    /// Closing the file frees its lock only once every copy of the descriptor
+    /// is closed, and a process starting as this drops may hold one.
+    fn drop(&mut self) {
+        let _closing_frees_it = self.lock.unlock();
+    }
+}
+
+/// What a change that did not reach the file reads back.
+fn unsaved(failure: &dyn std::error::Error) -> Refusal {
+    Refusal::new(code::SCHEDULE_UNSAVED, failure.to_string())
+}

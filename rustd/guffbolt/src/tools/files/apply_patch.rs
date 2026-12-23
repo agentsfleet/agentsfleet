@@ -16,14 +16,14 @@
 //! landing re-reads a file whole, so a later hunk on a file an earlier one
 //! grew past the cap would leave the patch half landed.
 
-use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use bytes::Bytes;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::changes::{Change, report};
+use super::overlay::{Overlay, key};
 use super::{Answer, failed, inside, moved, settled, too_long, whole};
 use crate::tool::ToolOutput;
 use crate::tools::env::Env;
@@ -40,9 +40,6 @@ const UPDATED: &str = "Success. Updated the following files:";
 const ADDED: char = 'A';
 const MODIFIED: char = 'M';
 const DELETED: char = 'D';
-/// What a hunk on a path an earlier hunk moved away or deleted reads back
-/// after the path.
-const REMOVED_EARLIER: &str = "was moved or deleted earlier in this patch";
 
 /// `apply_patch`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -75,49 +72,6 @@ enum Planned<'hunk> {
         added: usize,
         removed: usize,
     },
-}
-
-/// What the hunks planned so far leave at each path they touched, by its
-/// spelling with `./` dropped: the text, or `None` where one moved the file
-/// away or deleted it. A later hunk on that path starts from here.
-#[derive(Debug, Default)]
-struct Overlay(BTreeMap<PathBuf, Option<String>>);
-
-impl Overlay {
-    /// The text at `path`: what an earlier hunk left, or the file itself.
-    async fn text(&self, env: &dyn Env, path: &str) -> Result<String, ToolOutput> {
-        match self.0.get(&key(path)) {
-            Some(Some(text)) => Ok(text.clone()),
-            Some(None) => Err(ToolOutput::failed(
-                code::FILE_NOT_FOUND,
-                &format!("{path} {REMOVED_EARLIER}"),
-            )),
-            None => whole(env, path).await,
-        }
-    }
-
-    /// Records what `path` holds once the hunk being planned lands.
-    fn leave(&mut self, path: &str, text: Option<String>) {
-        self.0.insert(key(path), text);
-    }
-
-    /// Records `path` updated to `text`, and moved to `moved_to` when the
-    /// hunk names a new path.
-    fn update(&mut self, path: &str, moved_to: Option<&str>, text: &str) {
-        if moved_to.is_some() {
-            self.leave(path, None);
-        }
-        self.leave(moved_to.unwrap_or(path), Some(text.to_owned()));
-    }
-}
-
-/// `path` as the overlay keys it: `src/a`, `./src/a` and `src/./a` are one
-/// file.
-fn key(path: &str) -> PathBuf {
-    Path::new(path)
-        .components()
-        .filter(|part| *part != Component::CurDir)
-        .collect()
 }
 
 impl Planned<'_> {
@@ -209,29 +163,44 @@ async fn plan<'hunk>(
             path,
             move_path,
             chunks,
-        } => {
-            let path = inside(env, named(path))?;
-            // A move to the path the file already has is an update: landing
-            // it as a move would delete what it just wrote.
-            let moved_to = move_path
-                .as_deref()
-                .map(named)
-                .map(|to| inside(env, to))
-                .transpose()?
-                .filter(|to| key(to) != key(path));
-            let original = overlay.text(env, path).await?;
-            let updated = grammar::updated(path, &original, chunks).map_err(invalid)?;
-            fits(env, moved_to.unwrap_or(path), &updated.contents)?;
-            overlay.update(path, moved_to, &updated.contents);
-            Ok(Planned::Update {
-                path,
-                moved_to,
-                chunks,
-                added: updated.added,
-                removed: updated.removed,
-            })
-        }
+        } => plan_update(env, overlay, path, move_path.as_deref(), chunks).await,
     }
+}
+
+/// An update hunk, checked as [`plan`] checks each: its chunks fit the file,
+/// its result fits one read, and its move, if it has one, loses no file.
+async fn plan_update<'hunk>(
+    env: &dyn Env,
+    overlay: &mut Overlay,
+    path: &'hunk Path,
+    move_path: Option<&'hunk Path>,
+    chunks: &'hunk [UpdateFileChunk],
+) -> Result<Planned<'hunk>, ToolOutput> {
+    let path = inside(env, named(path))?;
+    // A move to the path the file already has is an update: landing
+    // it as a move would delete what it just wrote.
+    let moved_to = move_path
+        .map(named)
+        .map(|to| inside(env, to))
+        .transpose()?
+        .filter(|to| key(to) != key(path));
+    let original = overlay.text(env, path).await?;
+    let updated = grammar::updated(path, &original, chunks).map_err(invalid)?;
+    fits(env, moved_to.unwrap_or(path), &updated.contents)?;
+    if let Some(to) = moved_to
+        && updated.contents == original
+        && overlay.holds(env, to, &original).await?
+    {
+        return Err(moved::may_be_one(path, to));
+    }
+    overlay.update(path, moved_to, &updated.contents);
+    Ok(Planned::Update {
+        path,
+        moved_to,
+        chunks,
+        added: updated.added,
+        removed: updated.removed,
+    })
 }
 
 /// A hunk's path as text; the patch was text, so it always is.

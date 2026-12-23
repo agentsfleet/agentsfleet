@@ -1,60 +1,7 @@
 //! The file tools over a disk that refuses every write.
 
+use super::faulty_disk::{FAILING, Faulty};
 use super::*;
-
-/// [`LocalEnv`] over the desk, whose every write, append and removal the
-/// disk refuses, as a full or read-only disk does once a file was read.
-#[derive(Debug)]
-struct ReadOnly(LocalEnv);
-
-/// What the refusing disk says.
-const READ_ONLY: &str = "the disk is read-only";
-
-/// The refusing disk's answer.
-fn refused<'a, T: Send + 'a>() -> EnvFuture<'a, T> {
-    Box::pin(std::future::ready(Err(EnvError::new(
-        EnvErrorKind::Unavailable,
-        READ_ONLY,
-    ))))
-}
-
-impl Env for ReadOnly {
-    fn root(&self) -> &str {
-        self.0.root()
-    }
-
-    fn spawn<'a>(&'a self, spawn: &'a Spawn) -> EnvFuture<'a, Process> {
-        self.0.spawn(spawn)
-    }
-
-    fn write(&self, process: ProcessId, data: bytes::Bytes) -> EnvFuture<'_, ()> {
-        self.0.write(process, data)
-    }
-
-    fn kill(&self, process: ProcessId) -> EnvFuture<'_, ()> {
-        self.0.kill(process)
-    }
-
-    fn read_file<'a>(&'a self, path: &'a str, max_bytes: u64) -> EnvFuture<'a, FileContent> {
-        self.0.read_file(path, max_bytes)
-    }
-
-    fn write_file<'a>(&'a self, _path: &'a str, _data: bytes::Bytes) -> EnvFuture<'a, ()> {
-        refused()
-    }
-
-    fn delete_file<'a>(&'a self, _path: &'a str) -> EnvFuture<'a, ()> {
-        refused()
-    }
-
-    fn list_dir<'a>(&'a self, path: &'a str) -> EnvFuture<'a, Listing> {
-        self.0.list_dir(path)
-    }
-
-    fn search<'a>(&'a self, search: &'a Search) -> EnvFuture<'a, Found> {
-        self.0.search(search)
-    }
-}
 
 /// An edit and a patch's removal the disk refuses each read the disk's
 /// refusal, and the file stays as it was.
@@ -62,7 +9,7 @@ impl Env for ReadOnly {
 async fn an_edit_or_a_removal_the_disk_refuses_reads_its_refusal() {
     let desk = Desk::new();
     desk.put("f.txt", "a\nb\n");
-    let env = ReadOnly(LocalEnv::new(desk.path("")).expect("the directory exists"));
+    let env = Faulty::over(&desk).refusing_changes();
     let config = ToolsConfig::new(["file_edit", "apply_patch"]).expect("two names");
     let tools = Tools::builder()
         .with_env(&env)
@@ -82,7 +29,7 @@ async fn an_edit_or_a_removal_the_disk_refuses_reads_its_refusal() {
     )
     .await;
 
-    let refusal = format!("[sandbox_unavailable] {READ_ONLY}");
+    let refusal = format!("[sandbox_unavailable] {FAILING}");
     assert_eq!(edited.text, refusal);
     assert_eq!(patched.text, refusal);
     assert_eq!(desk.text("f.txt").as_deref(), Some("a\nb\n"));

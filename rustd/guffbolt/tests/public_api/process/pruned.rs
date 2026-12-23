@@ -96,3 +96,21 @@ async fn a_run_end_close_queues_no_exit_event_for_a_session_it_kills() {
     let record = sessions.status(ProcessId::new(1), 0).expect("retained");
     assert_eq!(record.exit_kind, Some(ProcessExitKind::Killed));
 }
+
+/// A command the environment would not kill may still be running, so the
+/// model is not told it exited.
+#[tokio::test(start_paused = true)]
+async fn a_session_whose_kill_is_refused_queues_no_exit_event() {
+    let fake = Fake {
+        refuse_kill: Some(EnvErrorKind::Unavailable),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+
+    let _slot = sessions.make_room(&fake).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(*lock(&fake.killed), [1], "it was asked to");
+    assert_eq!(sessions.drain_events(), []);
+}

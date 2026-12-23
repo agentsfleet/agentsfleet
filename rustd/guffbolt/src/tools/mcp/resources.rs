@@ -15,10 +15,6 @@ use crate::tools::{Context, Handler, code};
 
 /// What a listing over no resource reads back.
 const NOTHING_LISTED: &str = "no server lists any";
-/// What stands in a listing for a server that did not answer it while
-/// another did, after its name and the code.
-const UNANSWERED: &str = "would not answer";
-
 /// The arguments naming which servers to list.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,9 +119,9 @@ impl ReadMcpResource {
 /// What a listing over `servers` reads: each item one line, in the servers'
 /// order, asked concurrently under [`CALL_TIMEOUT`].
 ///
-/// A server that did not answer while another did stands as one line naming
-/// it, so one server's failure never hides what the others hold. When none
-/// answered, the call fails as the first of them did.
+/// A server that failed while another answered stands as one line naming it
+/// and saying why, so one server's failure never hides what the others hold.
+/// When none answered, the call fails as the first of them did.
 async fn listing<'s, T, F, Fut>(servers: Vec<&'s Server>, fetch: F) -> ToolOutput
 where
     T: Serialize,
@@ -136,7 +132,10 @@ where
         let fut = fetch(server);
         async move {
             let answer = match tokio::time::timeout(CALL_TIMEOUT, fut).await {
-                Ok(Ok(items)) => Ok(items),
+                Ok(Ok(items)) => {
+                    let lines = items.iter().map(|item| line(server.name(), item));
+                    Ok(lines.map(|line| server.hide(line)).collect::<Vec<_>>())
+                }
                 Ok(Err(failure)) => Err(server.failed(&failure)),
                 Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
             };
@@ -148,10 +147,8 @@ where
     let mut lines = Vec::new();
     for (name, answer) in answers {
         match answer {
-            Ok(items) => lines.extend(items.iter().map(|item| line(name, item))),
-            Err(_failed) if answered => {
-                lines.push(format!("{name}: [{}] {UNANSWERED}", code::MCP_FAILED));
-            }
+            Ok(items) => lines.extend(items),
+            Err(failed) if answered => lines.push(format!("{name}: {}", failed.text)),
             Err(failed) => return failed,
         }
     }
@@ -209,7 +206,7 @@ impl Handler for ReadMcpResource {
         match tokio::time::timeout(CALL_TIMEOUT, server.service.read_resource(params)).await {
             Ok(Ok(read)) => {
                 let parts: Vec<String> = read.contents.iter().map(content).collect();
-                ToolOutput::succeeded(parts.join("\n"))
+                ToolOutput::succeeded(server.hide(parts.join("\n")))
             }
             Ok(Err(failure)) => server.failed(&failure),
             Err(elapsed) => ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string()),

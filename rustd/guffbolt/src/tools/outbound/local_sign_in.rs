@@ -5,10 +5,9 @@ use std::collections::BTreeMap;
 use reqwest::{Client, Method, Url};
 
 use super::guard;
+use super::mask::{credentials, masked};
 use super::{Refused, SignInChoice};
 use crate::tools::code;
-
-const MASKED: &str = "[masked]";
 
 /// The hosts a request may go to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,57 +48,18 @@ pub(super) fn canonical_host(raw: &str) -> String {
     raw.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
+/// `text` with every secret and every sign-in value masked.
 pub(super) fn mask_values(
     secrets: &BTreeMap<String, BTreeMap<String, String>>,
     sign_ins: &BTreeMap<String, Vec<(String, String)>>,
     text: String,
 ) -> String {
-    let mut values: Vec<&str> = secrets
-        .values()
-        .flat_map(BTreeMap::values)
+    let held = secrets.values().flat_map(BTreeMap::values);
+    let signed = sign_ins.values().flatten().map(|(_name, value)| value);
+    let values = held
         .map(String::as_str)
-        .collect();
-    for pairs in sign_ins.values() {
-        for (_name, value) in pairs {
-            values.push(value.as_str());
-            if let Some(rest) = value
-                .strip_prefix("Bearer ")
-                .or_else(|| value.strip_prefix("Basic "))
-            {
-                values.push(rest);
-            }
-        }
-    }
-    values.retain(|secret| !secret.is_empty());
-    if values.is_empty() {
-        return text;
-    }
-    values.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
-    values.dedup();
-    // Single-pass leftmost-longest scan so emitted `[masked]` sentinels are
-    // never rescanned and corrupted by shorter secrets (e.g. `"mask"`).
-    let mut out = String::new();
-    let mut cursor = 0;
-    let mut matched_any = false;
-    while let Some(rest) = text.get(cursor..)
-        && let Some(ch) = rest.chars().next()
-    {
-        if let Some(secret) = values.iter().find(|s| rest.starts_with(*s)) {
-            if !matched_any {
-                out.reserve(text.len());
-                out.push_str(text.get(..cursor).unwrap_or_default());
-                matched_any = true;
-            }
-            out.push_str(MASKED);
-            cursor += secret.len();
-        } else {
-            if matched_any {
-                out.push(ch);
-            }
-            cursor += ch.len_utf8();
-        }
-    }
-    if matched_any { out } else { text }
+        .chain(signed.flat_map(|value| credentials(value)));
+    masked(values.collect(), text)
 }
 
 pub(super) fn build_hop(

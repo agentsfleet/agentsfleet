@@ -117,20 +117,46 @@ async fn a_listing_reads_each_server_that_answered_and_names_each_that_did_not()
         (resources.error_code, resources.text.as_str()),
         (
             None,
-            "wiki: [mcp_failed] would not answer\n\
+            "wiki: [mcp_failed] Mcp error: -32603: resources/list broke\n\
              docs: {\"uri\":\"file:///guide.md\",\"name\":\"guide\"}\n\
-             tickets: [mcp_failed] would not answer"
+             tickets: [mcp_failed] deadline has elapsed"
         )
     );
     assert_eq!(
         (templates.error_code, templates.text.as_str()),
         (
             None,
-            "wiki: [mcp_failed] would not answer\n\
+            "wiki: [mcp_failed] Mcp error: -32603: resources/templates/list broke\n\
              docs: {\"uriTemplate\":\"file:///{path}\",\"name\":\"files\"}\n\
-             tickets: [mcp_failed] would not answer"
+             tickets: [mcp_failed] deadline has elapsed"
         )
     );
+}
+
+/// With no server answering, the call fails as the first server did,
+/// whichever failed soonest.
+#[tokio::test(start_paused = true)]
+async fn a_listing_no_server_answered_fails_as_the_first_server_did() {
+    let methods = vec!["resources/list"];
+    let silent = Arc::new(FakeEnv::serving(Behaviour {
+        silent: methods.clone(),
+        ..Behaviour::default()
+    }));
+    let failing = Arc::new(FakeEnv::serving(Behaviour {
+        failing: methods,
+        ..Behaviour::default()
+    }));
+    let servers = vec![
+        started_as(&silent, "tickets").await,
+        started_as(&failing, "wiki").await,
+    ];
+    let mut tools: Tools<ContextTool<'_>> = Tools::new(Vec::new());
+    tools.offer(Box::new(Typed::new(ListMcpResources::new(servers))));
+
+    let listed = dispatch(&tools, "list_mcp_resources", json!({})).await;
+
+    assert_eq!(listed.error_code, Some(code::MCP_FAILED));
+    assert_eq!(listed.text, "[mcp_failed] deadline has elapsed");
 }
 
 #[tokio::test(start_paused = true)]
@@ -213,6 +239,11 @@ async fn a_stdio_server_that_will_not_start_or_initialize_is_refused() {
         "{not_initialized:?}"
     );
     assert_eq!(lock(&unstartable.spawned).len(), 1);
+    assert_eq!(
+        *lock(&refusing.killed),
+        [0],
+        "a process that started and is no server is ended"
+    );
 }
 
 /// A program that starts and never answers the handshake is given up on

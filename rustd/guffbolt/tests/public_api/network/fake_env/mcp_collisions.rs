@@ -20,7 +20,7 @@ async fn two_tools_of_one_server_that_spell_one_name_refuse_the_listing() {
 
     assert_eq!(
         refused.to_string(),
-        "two of the server's tools share one name"
+        "the server's tools get.user and get_user would both be named mcp__docs__get_user"
     );
     assert_eq!(refused.error_class(), "shared_name");
     assert_eq!(refused.http_status(), None);
@@ -30,6 +30,17 @@ async fn two_tools_of_one_server_that_spell_one_name_refuse_the_listing() {
             if name == "mcp__docs__get_user" && first == "get.user" && second == "get_user"),
         "{refused:?}"
     );
+}
+
+/// One tool listed twice is one tool: a call by its name reaches it.
+#[tokio::test]
+async fn a_tool_the_server_lists_twice_is_offered_once() {
+    let server = listing("docs", &["stats", "stats"]).await;
+
+    let offered = server.tools().await.expect("no two tools share a name");
+
+    let names: Vec<&str> = offered.iter().map(guffbolt::Describe::name).collect();
+    assert_eq!(names, ["mcp__docs__stats"]);
 }
 
 #[tokio::test]

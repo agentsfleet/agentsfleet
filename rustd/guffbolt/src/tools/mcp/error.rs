@@ -165,7 +165,16 @@ impl fmt::Display for McpError {
             Self::Client(_) => f.write_str("the HTTP client would not build"),
             Self::Timeout(_) => write!(f, "the server did not answer within {CALL_TIMEOUT:?}"),
             Self::Service(_) => f.write_str("the server would not answer"),
-            Self::SharedName { .. } => f.write_str("two of the server's tools share one name"),
+            Self::SharedName {
+                name,
+                first,
+                second,
+            } => {
+                write!(
+                    f,
+                    "the server's tools {first} and {second} would both be named {name}"
+                )
+            }
         }
     }
 }

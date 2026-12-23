@@ -8,19 +8,12 @@
 use super::DriveState;
 use super::call::{CallsOutcome, Place, run_calls};
 use crate::conversation::Conversation;
-use crate::step::{Sleeping, Step, Waiting};
+use crate::step::Step;
 
 /// The step whose calls are running and what they answered so far; none
 /// between steps.
 #[derive(Default)]
 pub(super) struct Underway(Option<(Step, CallsOutcome)>);
-
-/// What a settled step's calls leave the loop to end on.
-#[derive(Default)]
-pub(super) struct Left {
-    pub(super) asked: Option<Waiting>,
-    pub(super) sleeping: Option<Sleeping>,
-}
 
 impl Underway {
     /// Runs the calls of `step`, at `at`, holding each answer here as it
@@ -35,23 +28,22 @@ impl Underway {
         run_calls(conversation, step, at, outcome).await;
     }
 
-    /// Keeps the step and its answers in the transcript, counts it, and
-    /// keeps the question it asked in `state`, whatever ended its calls.
-    /// Settles nothing when no step was running.
+    /// Keeps the step and its answers in the transcript, counts it, and keeps
+    /// the question it asked in `state`, whatever ended its calls. Answers
+    /// what the calls leave the loop to end on, and settles nothing when no
+    /// step was running.
     pub(super) fn settle<C: Conversation + ?Sized>(
         &mut self,
         conversation: &mut C,
         state: &mut DriveState,
-    ) -> Left {
-        let Some((step, outcome)) = self.0.take() else {
-            return Left::default();
+    ) -> CallsOutcome {
+        let Some((step, mut outcome)) = self.0.take() else {
+            return CallsOutcome::default();
         };
-        super::remember(conversation, step, outcome.results);
+        outcome.keep_answered(&step.calls);
+        super::remember(conversation, step, std::mem::take(&mut outcome.results));
         state.completed();
         state.waiting.clone_from(&outcome.asked);
-        Left {
-            asked: outcome.asked,
-            sleeping: outcome.sleeping,
-        }
+        outcome
     }
 }

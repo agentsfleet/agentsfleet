@@ -149,7 +149,12 @@ impl Sessions {
                 ProcessLifecycle::Finished { .. } => false,
             }
         };
-        if still_running && let Err(refused) = env.kill(id).await {
+        let refused = if still_running {
+            env.kill(id).await.err()
+        } else {
+            None
+        };
+        if let Some(refused) = &refused {
             let session_id = id.get();
             let (error_code, reason) = (refused.log_code(), refused.log_reason());
             tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
@@ -162,8 +167,11 @@ impl Sessions {
         // The watcher may have seen Ended while kill was pending, and queued
         // the event itself. Otherwise the exit is recorded here: a model
         // waiting on a command killed to make room is told by the event,
-        // while `close_all` answers its caller the count and queues none.
-        self.retire(id, entry, Ending::Interrupted, exit_kind, !on_run_end);
+        // while `close_all` answers its caller the count and queues none. A
+        // command whose kill was refused may still run, so no event says it
+        // exited.
+        let notify = !on_run_end && refused.is_none();
+        self.retire(id, entry, Ending::Interrupted, exit_kind, notify);
         still_running
     }
 }
