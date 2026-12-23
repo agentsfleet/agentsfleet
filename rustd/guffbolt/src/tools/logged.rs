@@ -3,20 +3,36 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
+use tracing_subscriber::registry::Registry;
 
 /// One log line: its level, and its fields by name.
 pub(crate) type Line = (Level, BTreeMap<String, String>);
 
-/// Every line the crate logs under this subscriber, in order.
-#[derive(Debug, Default)]
-pub(crate) struct Logged(Mutex<Vec<Line>>);
+/// Every line the crate logs under its [`Logged::subscriber`], in order.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Logged(Arc<Mutex<Vec<Line>>>);
 
 impl Logged {
+    /// The subscriber that keeps each line here.
+    ///
+    /// `tracing` asks once whether anyone wants a log line, when that line
+    /// first fires, and keeps the answer. A test with no subscriber could so
+    /// turn a line off for one that reads it on another thread. A registry
+    /// that hears the whole process, and keeps nothing, answers yes for all.
+    pub(crate) fn subscriber(&self) -> impl Subscriber + Send + Sync + 'static {
+        static LISTENING: Once = Once::new();
+        LISTENING.call_once(|| {
+            // One a test binary set already answers as well.
+            let _set = tracing::subscriber::set_global_default(Registry::default());
+        });
+        Registry::default().with(self.clone())
+    }
+
     /// The lines so far, forgetting them.
     pub(crate) fn take(&self) -> Vec<Line> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
@@ -29,29 +45,17 @@ pub(crate) fn warning<const N: usize>(fields: [(&str, &str); N]) -> Line {
     (Level::WARN, owned.into())
 }
 
-impl Subscriber for Logged {
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.is_event() && metadata.target().starts_with("guffbolt")
+impl<S: Subscriber> Layer<S> for Logged {
+    fn enabled(&self, metadata: &Metadata<'_>, _context: Context<'_, S>) -> bool {
+        metadata.target().starts_with("guffbolt")
     }
 
-    fn new_span(&self, _span: &Attributes<'_>) -> Id {
-        Id::from_u64(1)
-    }
-
-    fn record(&self, _span: &Id, _values: &Record<'_>) {}
-
-    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
+    fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
         let mut read = Reading::default();
         event.record(&mut read);
         let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         lines.push((*event.metadata().level(), read.0));
     }
-
-    fn enter(&self, _span: &Id) {}
-
-    fn exit(&self, _span: &Id) {}
 }
 
 #[derive(Default)]

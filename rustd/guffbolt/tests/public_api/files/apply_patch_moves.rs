@@ -187,3 +187,49 @@ async fn a_move_whose_old_name_cannot_be_read_back_leaves_both_and_says_so() {
     assert_eq!(desk.text("old.txt").as_deref(), Some("a\n"));
     assert_eq!(desk.text("new.txt").as_deref(), Some("b\n"));
 }
+
+/// The disk refuses the new name, so the old one is still the file.
+#[tokio::test]
+async fn a_move_the_disk_refuses_to_write_leaves_the_file_where_it_was() {
+    let desk = Desk::new();
+    desk.put("old.txt", "a\n");
+    let env = Faulty::over(&desk).refusing_changes();
+    let config = ToolsConfig::new(["apply_patch"]).expect("one name");
+    let tools = Tools::builder()
+        .with_env(&env)
+        .build(&config)
+        .expect("the environment is given");
+    let patch = wrapped("*** Update File: old.txt\n*** Move to: new.txt\n@@\n-a\n+b");
+
+    let refused = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+    assert_eq!(refused.text, "[sandbox_unavailable] the disk is failing");
+    assert_eq!(desk.text("old.txt").as_deref(), Some("a\n"));
+    assert_eq!(desk.text("new.txt"), None);
+}
+
+/// A move is planned against what the hunks before it leave: a name one of
+/// them fills with the same text is taken, and a name one of them frees is not.
+#[tokio::test]
+async fn a_move_is_checked_against_what_earlier_hunks_leave() {
+    let desk = Desk::new();
+    desk.put("old.txt", "a\n");
+    desk.put("freed.txt", "a\n");
+    let tools = desk.tools(false);
+    let moving = |first: &str, to: &str| {
+        let patch = format!("{first}\n*** Update File: old.txt\n*** Move to: {to}\n@@\n-a\n+a");
+        json!({"patch": wrapped(&patch)})
+    };
+
+    let filled = moving("*** Add File: filled.txt\n+a", "filled.txt");
+    let refused = call(&tools, "apply_patch", filled).await;
+    let freed = moving("*** Delete File: freed.txt", "freed.txt");
+    let moved = call(&tools, "apply_patch", freed).await;
+
+    let told = "[patch_invalid] Nothing was changed. \"filled.txt\" already has";
+    assert!(refused.text.starts_with(told), "{}", refused.text);
+    assert_eq!(desk.text("filled.txt"), None);
+    assert_eq!(moved.error_code, None, "{}", moved.text);
+    assert_eq!(desk.text("freed.txt").as_deref(), Some("a\n"));
+    assert_eq!(desk.text("old.txt"), None);
+}

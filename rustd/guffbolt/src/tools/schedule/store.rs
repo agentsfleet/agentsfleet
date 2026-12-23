@@ -193,14 +193,14 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let store = Store::open(directory.path())?;
         let allow = |mode| fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode));
-        let logged = Arc::new(Logged::default());
+        let logged = Logged::default();
         let book = Book {
             next_id: 7,
             timers: Vec::new(),
         };
 
         allow(0o300)?;
-        let saved = tracing::subscriber::with_default(Arc::clone(&logged), || store.write(&book));
+        let saved = tracing::subscriber::with_default(logged.subscriber(), || store.write(&book));
         let flushes = fs::File::open(directory.path()).is_ok();
         allow(0o700)?;
 

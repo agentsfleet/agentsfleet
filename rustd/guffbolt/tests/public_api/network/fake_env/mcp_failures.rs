@@ -298,11 +298,11 @@ async fn a_process_that_failed_the_handshake_and_will_not_end_is_warned_of() {
             ..Behaviour::default()
         })
     });
-    let logged = Arc::new(Logged::default());
+    let logged = Logged::default();
     let spawn = Spawn::program("docs-mcp");
 
     let refused = Server::stdio("docs", Arc::<FakeEnv>::clone(&env), &spawn)
-        .with_subscriber(Arc::clone(&logged))
+        .with_subscriber(logged.subscriber())
         .await
         .expect_err("no server");
 

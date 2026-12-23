@@ -111,9 +111,9 @@ async fn a_session_whose_kill_is_refused_stays_open_until_the_run_ends() {
     let sessions = Sessions::default();
     open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
 
-    let logged = Arc::new(Logged::default());
+    let logged = Logged::default();
     let making = sessions.make_room(&fake);
-    let slot = making.with_subscriber(Arc::clone(&logged)).await;
+    let slot = making.with_subscriber(logged.subscriber()).await;
     tokio::time::sleep(SETTLED).await;
 
     let kept = warning([

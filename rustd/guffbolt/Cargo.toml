@@ -133,6 +133,8 @@ rustls.workspace = true
 tokio-rustls.workspace = true
 # A directory `LocalScheduler` keeps its jobs in, gone when the case ends.
 tempfile.workspace = true
+# The layer that keeps what the crate logs, for a test to read back.
+tracing-subscriber.workspace = true
 # `start_paused`, so a budget runs out at once and a test never waits on it;
 # a socket a fake server listens on.
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

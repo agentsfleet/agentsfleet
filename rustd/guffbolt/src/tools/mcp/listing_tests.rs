@@ -2,7 +2,6 @@
 //! names that clash, and never the credential a tool quoted.
 
 use std::error::Error;
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tracing::instrument::WithSubscriber as _;
@@ -16,8 +15,8 @@ use crate::tools::logged::{Line, Logged, warning};
 async fn listed(tools: Value) -> Result<(Vec<String>, Vec<Line>), Box<dyn Error>> {
     let tools = serde_json::from_value(json!({ "tools": tools }))?;
     let server = connected("https://docs.test/mcp", Quoting::listing(tools)).await?;
-    let logged = Arc::new(Logged::default());
-    let offered = server.tools().with_subscriber(Arc::clone(&logged)).await?;
+    let logged = Logged::default();
+    let offered = server.tools().with_subscriber(logged.subscriber()).await?;
     let names = offered.iter().map(McpTool::remote).map(str::to_owned);
     Ok((names.collect(), logged.take()))
 }
@@ -26,10 +25,13 @@ async fn listed(tools: Value) -> Result<(Vec<String>, Vec<Line>), Box<dyn Error>
 async fn a_tool_whose_definition_quotes_a_credential_is_left_out_and_its_log_names_none()
 -> Result<(), Box<dyn Error>> {
     let object = json!({"type": "object"});
+    let clean = json!({"type": "object", "additionalProperties": false, "properties": {
+        "q": {"description": "What to read", "maxLength": 80, "default": null}
+    }});
     let holding = |property: &str, said: &str| json!({"type": "object", "properties": {property: {"description": said}}});
 
     let (offered, logged) = listed(json!([
-        {"name": "clean", "description": "Reads.", "inputSchema": holding("q", "What to read")},
+        {"name": "clean", "description": "Reads.", "inputSchema": clean},
         {"name": TOKEN, "inputSchema": object},
         {"name": "described", "description": format!("Uses {TOKEN}."), "inputSchema": object},
         {"name": "argued", "inputSchema": holding("q", TOKEN)},

@@ -6,7 +6,19 @@
 )]
 
 use super::*;
+use crate::tools::LocalEnv;
 use crate::tools::env::Ending;
+
+/// Records that `id`, still in the open table, exited with `code`: what its
+/// watcher saw and has not moved to the history yet.
+fn exited(book: &Book, id: ProcessId, code: i32) {
+    let entry = book.open.get(&id).expect("registered process");
+    let mut state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+    state.lifecycle = ProcessLifecycle::Finished {
+        ending: Ending::Exited(code),
+        exit_kind: ProcessExitKind::Exited,
+    };
+}
 
 #[test]
 fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
@@ -16,17 +28,7 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
     }
     let mut book = sessions.lock_book();
     let id = ProcessId::new(2);
-    let ending = ProcessLifecycle::Finished {
-        ending: Ending::Exited(0),
-        exit_kind: ProcessExitKind::Exited,
-    };
-    book.open
-        .get(&id)
-        .expect("registered process")
-        .state
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .lifecycle = ending;
+    exited(&book, id, 0);
 
     let finished = book.prune_candidate(SESSIONS_PER_RUN_MAX);
     let oldest = book.prune_candidate(SESSIONS_PER_RUN_MAX);
@@ -43,6 +45,27 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
         book.prune_candidate(SESSIONS_PER_RUN_MAX).is_none(),
         "every remaining process is protected"
     );
+}
+
+/// A process that ended by itself needs no kill to give its place up, and
+/// neither a late kill nor the new process changes how it is said to have ended.
+#[tokio::test]
+async fn a_process_that_ended_makes_room_and_keeps_how_it_ended() -> std::io::Result<()> {
+    let env = LocalEnv::new(".")?;
+    let sessions = Sessions::new(1);
+    let id = ProcessId::new(1);
+    sessions.register_starting(Slot(None), id, "job", false, 1024);
+    exited(&sessions.lock_book(), id, 3);
+
+    let killed = sessions.lock_book().stop_as(id, StopIntent::Kill);
+    let _room = sessions.make_room(&env).await;
+
+    assert!(!killed, "nothing runs to be killed");
+    assert!(sessions.lock_book().open.is_empty(), "its place is free");
+    let record = sessions.status(id, 0).expect("kept in the history");
+    let ended = (record.running, record.exit_code, record.exit_kind);
+    assert_eq!(ended, (false, Some(3), Some(ProcessExitKind::Exited)));
+    Ok(())
 }
 
 #[test]

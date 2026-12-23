@@ -182,8 +182,8 @@ mod tests {
         said(br#"{"jsonrpc":"2.0","id":1,"result":{"text":""#.to_vec());
         said(vec![b'x'; 2 * EDGE_BYTES]);
         said(b"\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n".to_vec());
-        let logged = Arc::new(Logged::default());
-        let _logging = tracing::subscriber::set_default(Arc::clone(&logged));
+        let logged = Logged::default();
+        let _logging = tracing::subscriber::set_default(logged.subscriber());
 
         let read = stdio.receive().await;
 
