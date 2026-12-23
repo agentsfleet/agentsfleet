@@ -3,13 +3,18 @@
 /// What stands where a credential was.
 const MASKED: &str = "[masked]";
 
-/// What a secret `value` holds that must not be read back: the whole of it,
-/// and its token alone when a scheme such as `Bearer` comes first, since a
-/// server may quote either. A value of more than two words is no scheme and
-/// its token.
+/// The schemes a header names before one opaque token, in any case.
+const SCHEMES: [&str; 5] = ["Bearer", "Basic", "Token", "DPoP", "Negotiate"];
+
+/// What a header's secret `value` holds that must not be read back: the whole
+/// of it, and its token alone when one of [`SCHEMES`] comes first, since a
+/// server may quote either.
 pub(crate) fn credentials(value: &str) -> impl Iterator<Item = &str> {
-    let token = value.split_once(' ').map(|(_scheme, token)| token);
-    std::iter::once(value).chain(token.filter(|token| !token.contains(' ')))
+    let token = value.split_once(' ').filter(|(scheme, _token)| {
+        let mut known = SCHEMES.iter();
+        known.any(|known| known.eq_ignore_ascii_case(scheme))
+    });
+    std::iter::once(value).chain(token.map(|(_scheme, token)| token))
 }
 
 /// `value` as JSON text spells it, when that is not how it reads: a server
@@ -20,7 +25,7 @@ fn escaped(value: &str) -> Option<String> {
     (inner != value).then(|| inner.to_owned())
 }
 
-/// `text` with each of `values` replaced by [`MASKED`], as it reads and as
+/// `text` with each of `secrets` replaced by [`MASKED`], as it reads and as
 /// JSON text spells it.
 pub(crate) fn masked(secrets: Vec<&str>, text: String) -> String {
     let spelled: Vec<String> = secrets.iter().filter_map(|value| escaped(value)).collect();
@@ -77,11 +82,11 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_of_several_words_is_masked_whole_and_not_by_its_last_ones() {
-        let value = "correct horse battery";
+    fn a_secret_of_two_words_that_names_no_scheme_is_masked_whole_alone() {
+        let value = "acme bot";
 
-        assert_eq!(hidden(value, "a horse battery"), "a horse battery");
-        assert_eq!(hidden(value, "is correct horse battery"), "is [masked]");
+        assert_eq!(hidden(value, "a bot for all"), "a bot for all");
+        assert_eq!(hidden(value, "sent acme bot"), "sent [masked]");
     }
 
     #[test]

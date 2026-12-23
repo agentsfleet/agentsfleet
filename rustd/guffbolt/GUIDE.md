@@ -165,7 +165,8 @@ If a config entry offers a name that two added tools share, the builder returns 
 | Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or Hypertext Transfer Protocol (HTTP). |
 
 `Server::tools` lists what an MCP server offers.
-Tools of one server that would share a name are left out and named in a warning, and its other tools stay.
+It leaves out tools of one server that would share a name, names them in a warning, and keeps the rest.
+
 Give a server's credential to `LocalOutbound::with_bearer` or `with_sign_in`, and the model reads `[masked]` wherever the server repeats it.
 Give a header that is no secret to `with_header`.
 
@@ -325,6 +326,7 @@ Pass the restored transcript and state back to `drive`.
 
 A stop or a spent budget can end the run after a call asked a question and before anyone saw it.
 `drive` then returns `Ending::Stopped`, and `state.waiting()` still holds the question.
+
 Show it to the person, or call `state.resume` with a note that nobody was asked.
 Otherwise the next message you pass to `state.resume` becomes the answer.
 

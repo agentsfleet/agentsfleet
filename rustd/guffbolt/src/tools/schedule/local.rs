@@ -44,7 +44,7 @@ pub struct Due {
 /// Timers kept in a file, fired when the embedder asks what is due.
 #[derive(Debug)]
 pub struct LocalScheduler {
-    pub(super) store: Arc<Store>,
+    store: Arc<Store>,
 }
 
 impl LocalScheduler {
@@ -122,9 +122,9 @@ impl Scheduler for LocalScheduler {
             if let Some(added) = book.timers.iter().find(|kept| kept.added_by == call) {
                 return Ok(added.view().to_string());
             }
-            let mut kept = drafted?;
+            let named = drafted?;
             book.next_id += 1;
-            kept.id = format!("timer-{}", book.next_id);
+            let kept = named(format!("timer-{}", book.next_id));
             let answer = kept.view().to_string();
             book.timers.push(kept);
             Ok(answer)
@@ -149,8 +149,11 @@ impl Scheduler for LocalScheduler {
     }
 }
 
-/// The timer `request` asks for, its id still to be given.
-fn draft(call: &CallRef, request: &TimerRequest<'_>) -> Result<Kept, Refusal> {
+/// The timer `request` asks for, once it is given its id.
+fn draft(
+    call: &CallRef,
+    request: &TimerRequest<'_>,
+) -> Result<impl FnOnce(String) -> Kept + use<>, Refusal> {
     let now = Timestamp::now();
     let (timer_type, fire_at, cron_expression, timezone) =
         match (request.duration_seconds, request.cron_expression) {
@@ -167,20 +170,25 @@ fn draft(call: &CallRef, request: &TimerRequest<'_>) -> Result<Kept, Refusal> {
             }
             _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),
         };
-    Ok(Kept {
-        id: String::new(),
+    let (prompt, added_by) = (request.prompt.to_owned(), call.clone());
+    let cancel_condition = request.timer_condition.unwrap_or(TimerCondition::Never);
+    let cancel_sender_id = request.cancel_sender_id.map(str::to_owned);
+    let (exact_timing, persistent) = (request.exact_timing, request.persistent);
+    let max_iterations = request.max_iterations;
+    Ok(move |id| Kept {
+        id,
         timer_type,
-        prompt: request.prompt.to_owned(),
+        prompt,
         fire_at,
-        cancel_condition: request.timer_condition.unwrap_or(TimerCondition::Never),
-        cancel_sender_id: request.cancel_sender_id.map(str::to_owned),
+        cancel_condition,
+        cancel_sender_id,
         cron_expression,
         timezone,
-        exact_timing: request.exact_timing,
-        max_iterations: request.max_iterations,
+        exact_timing,
+        max_iterations,
         fired_count: 0,
-        persistent: request.persistent,
-        added_by: call.clone(),
+        persistent,
+        added_by,
     })
 }
 
@@ -192,4 +200,54 @@ fn unknown(id: &str) -> Refusal {
 /// A refusal where the embedder reads an I/O failure.
 fn refused_io(refusal: Refusal) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, refusal.detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// Saving waits on the disk, or on another save. It waits on a thread of
+    /// its own, so a model still streams and a timer still fires meanwhile.
+    #[tokio::test]
+    async fn a_timer_being_saved_leaves_the_runtimes_thread_free() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let scheduler = LocalScheduler::open(directory.path())?;
+        let store = Arc::clone(&scheduler.store);
+        let (holding, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let saving = std::thread::spawn(move || {
+            let _book = store.held();
+            let _waiting = holding.send(());
+            // Long enough to see the case blocked, never long enough to hang it.
+            let _released = released.recv_timeout(Duration::from_secs(2));
+        });
+        held.recv().map_err(io::Error::other)?;
+
+        let call = CallRef {
+            step: 1,
+            index: 0,
+            call_id: "call-1".to_owned(),
+        };
+        let request = TimerRequest {
+            prompt: "check deploy",
+            duration_seconds: Some(60),
+            timer_condition: None,
+            cancel_sender_id: None,
+            cron_expression: None,
+            timezone: None,
+            exact_timing: false,
+            max_iterations: None,
+            persistent: false,
+        };
+        let mut creating = scheduler.create(&call, request);
+        let blocked = futures_util::FutureExt::now_or_never(creating.as_mut());
+
+        assert!(blocked.is_none(), "{blocked:?}");
+        drop(release);
+        assert!(saving.join().is_ok(), "the other save ends");
+        assert!(creating.await.is_ok(), "the timer is saved in its turn");
+        Ok(())
+    }
 }

@@ -50,8 +50,6 @@ async fn a_servers_error_fails_the_call_that_asked_as_mcp_failed() {
     }
 }
 
-/// A server that never answers fails each call once the call's time is up;
-/// the clock is paused, so the wait costs nothing.
 /// What a listing or a read that `server` never answered reads.
 fn unanswered(server: &str) -> String {
     format!(
@@ -60,6 +58,8 @@ fn unanswered(server: &str) -> String {
     )
 }
 
+/// A server that never answers fails each call once the call's time is up;
+/// the clock is paused, so the wait costs nothing.
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_fails_each_call_at_its_timeout() {
     let env = Arc::new(FakeEnv::serving(Behaviour {

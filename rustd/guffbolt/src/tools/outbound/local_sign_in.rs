@@ -58,15 +58,25 @@ pub(super) struct Carried {
     pub(super) secret: bool,
 }
 
-/// Every secret held, and every sign-in value.
-pub(super) fn secret_values<'a>(
-    secrets: &'a BTreeMap<String, BTreeMap<String, String>>,
-    sign_ins: &'a BTreeMap<String, Vec<Carried>>,
-) -> impl Iterator<Item = &'a str> {
-    let held = secrets.values().flat_map(BTreeMap::values);
-    let signed = sign_ins.values().flatten().filter(|header| header.secret);
+/// The secrets a connection to `url` carrying `headers` gives its server: its
+/// sign-in, and each secret held that the URL spells out. No other can come
+/// back from it, and one hidden for nothing would hide the server's own words.
+pub(super) fn carried_secrets(
+    secrets: &BTreeMap<String, BTreeMap<String, String>>,
+    headers: &[Carried],
+    url: &Url,
+) -> Vec<String> {
+    let in_url = |value: &&String| {
+        let mut queried = url.query_pairs();
+        !value.is_empty()
+            && (url.as_str().contains(value.as_str())
+                || queried.any(|(_name, held)| held == value.as_str()))
+    };
+    let held = secrets.values().flat_map(BTreeMap::values).filter(in_url);
+    let signed = headers.iter().filter(|header| header.secret);
     held.chain(signed.map(|header| &header.value))
-        .map(String::as_str)
+        .cloned()
+        .collect()
 }
 
 /// `text` with every secret and every sign-in value masked.
@@ -75,8 +85,10 @@ pub(super) fn mask_values(
     sign_ins: &BTreeMap<String, Vec<Carried>>,
     text: String,
 ) -> String {
-    let values = secret_values(secrets, sign_ins).flat_map(credentials);
-    masked(values.collect(), text)
+    let held = secrets.values().flat_map(BTreeMap::values);
+    let signed = sign_ins.values().flatten().filter(|header| header.secret);
+    let signed = signed.flat_map(|header| credentials(&header.value));
+    masked(held.map(String::as_str).chain(signed).collect(), text)
 }
 
 pub(super) fn build_hop(

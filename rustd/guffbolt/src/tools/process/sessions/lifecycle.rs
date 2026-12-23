@@ -124,11 +124,11 @@ impl Sessions {
     /// recorded so. One it refuses to kill may still run: it stays open and
     /// its exit is told when it comes.
     pub(super) async fn prune(&self, env: &dyn Env, id: ProcessId) {
+        let _asked = self.kill_asked(id);
         if let Err(refused) = env.kill(id).await
             && !refused.is_unknown_process()
         {
             kill_refused(id, &refused);
-            self.kill_failed(id);
             return;
         }
         let gone = self.lock_book().open.remove(&id);
@@ -144,16 +144,9 @@ impl Sessions {
         self.retire(id, entry, ending, exit_kind, true);
     }
 
-    /// Forgets that `id` was to be killed, once the environment refused to:
-    /// when it ends, it ended by itself. It counts as just used, so the next
-    /// process to need room asks for another's place first.
-    pub fn kill_failed(&self, id: ProcessId) {
-        let mut book = self.lock_book();
-        book.stop_as(id, StopIntent::None);
-        let used = book.used();
-        if let Some(entry) = book.open.get_mut(&id) {
-            entry.used = used;
-        }
+    /// Holds that `id` is being killed, until the kill is answered.
+    pub(in crate::tools::process) const fn kill_asked(&self, id: ProcessId) -> KillAsked<'_> {
+        KillAsked { sessions: self, id }
     }
 
     /// Kills every open session at run end and returns how many were running.
@@ -192,6 +185,27 @@ impl Sessions {
         }
         self.retire(id, entry, Ending::Interrupted, exit_kind, false);
         still_running
+    }
+}
+
+/// A kill asked of the environment. Dropped with the process still open, the
+/// kill was refused or nobody waited for its answer: the process may run on, so
+/// it takes its place back, and when it ends it ended by itself. It counts as
+/// just used, so the next to need room asks for another's place first.
+#[derive(Debug)]
+pub(in crate::tools::process) struct KillAsked<'a> {
+    sessions: &'a Sessions,
+    id: ProcessId,
+}
+
+impl Drop for KillAsked<'_> {
+    fn drop(&mut self) {
+        let mut book = self.sessions.lock_book();
+        book.stop_as(self.id, StopIntent::None);
+        let used = book.used();
+        if let Some(entry) = book.open.get_mut(&self.id) {
+            entry.used = used;
+        }
     }
 }
 

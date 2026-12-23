@@ -170,9 +170,10 @@ The value either one returns implements `Model`.
 
 A missing key fails `connect` with an error that names the variable.
 A call the provider refuses with a 429 or a 5xx status, or never answers, is sent up to three times.
+Set `Request::single_attempt` for a request that must be sent once.
+
 The first wait is one second, and a `Retry-After` longer than 60 seconds ends the call instead.
 A stream that says nothing for 300 seconds ends with an error.
-Set `Request::single_attempt` for a request that must be sent once.
 
 ```rust
 use guffbolt_ai::{Kind, Model as _, Models, providers};

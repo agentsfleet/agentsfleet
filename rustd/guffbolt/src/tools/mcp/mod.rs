@@ -287,3 +287,7 @@ mod failure_tests;
 #[cfg(test)]
 #[path = "echo_tests.rs"]
 mod echo_tests;
+
+#[cfg(test)]
+#[path = "listing_tests.rs"]
+mod listing_tests;

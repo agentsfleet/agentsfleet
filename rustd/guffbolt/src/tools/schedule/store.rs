@@ -78,7 +78,7 @@ pub(super) struct Book {
 pub(super) struct Store {
     directory: PathBuf,
     book: Mutex<Book>,
-    pub(super) lock: fs::File,
+    lock: fs::File,
 }
 
 impl Store {
@@ -165,4 +165,26 @@ impl Drop for Store {
 /// What a change that did not reach the file reads back.
 fn unsaved(failure: &dyn std::error::Error) -> Refusal {
     Refusal::new(code::SCHEDULE_UNSAVED, failure.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A process starting as the store drops can inherit the lock file. The
+    /// lock is given up all the same, so the directory opens again at once.
+    #[test]
+    fn a_dropped_stores_directory_opens_while_its_lock_file_is_still_open_elsewhere()
+    -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path())?;
+        let inherited = store.lock.try_clone()?;
+
+        drop(store);
+        let reopened = Store::open(directory.path());
+
+        assert!(reopened.is_ok(), "{reopened:?}");
+        drop(inherited);
+        Ok(())
+    }
 }

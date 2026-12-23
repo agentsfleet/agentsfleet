@@ -170,7 +170,8 @@ async fn a_session_gone_before_it_is_killed_queues_its_exit_event() {
 }
 
 /// A call dropped while it waits for a kill to be answered leaves the command
-/// in the table, so the run's end still ends it.
+/// in the table, so the run's end still ends it. Nobody heard that it ended, so
+/// it keeps its place, and the next call asks for another's.
 #[tokio::test(start_paused = true)]
 async fn a_call_dropped_while_it_makes_room_leaves_the_command_to_the_runs_end() {
     let fake = Fake {
@@ -188,4 +189,30 @@ async fn a_call_dropped_while_it_makes_room_leaves_the_command_to_the_runs_end()
     assert_eq!(*lock(&fake.killed), [1]);
     assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
     assert_eq!(sessions.list().len(), SESSIONS_PER_RUN_MAX);
+    let _dropped = tokio::time::timeout(waited, sessions.make_room(&fake)).await;
+    assert_eq!(*lock(&fake.killed), [1, 2]);
+}
+
+/// A command being killed has given its place up already, so a call that finds
+/// one more place free kills no second command.
+#[tokio::test(start_paused = true)]
+async fn a_place_freed_while_a_command_is_being_killed_needs_no_second_kill() {
+    let fake = Fake {
+        kill_observed: Some(Arc::new(Notify::new())),
+        leave_killed_open: true,
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+    let waited = Duration::from_millis(1);
+    let mut first = std::pin::pin!(sessions.make_room(&fake));
+    let pending = tokio::time::timeout(waited, first.as_mut()).await;
+    assert!(pending.is_err(), "the first kill is still pending");
+
+    fake.end(5, Ending::Exited(0));
+    let _ended = sessions.next_event().await;
+    let second = tokio::time::timeout(waited, sessions.make_room(&fake)).await;
+
+    assert!(second.is_ok(), "a place was free");
+    assert_eq!(*lock(&fake.killed), [1]);
 }

@@ -19,7 +19,7 @@ use reqwest::{Client, Method, Url};
 
 use super::guard::{self, SystemLookup};
 use super::local_sign_in::{
-    Carried, build_hop, canonical_host, mask_values, secret_values, sign_in_for, unreached,
+    Carried, build_hop, canonical_host, carried_secrets, mask_values, sign_in_for, unreached,
 };
 use super::{
     Admitted, Outbound, OutboundFuture, RESPONSE_MAX_BYTES, Redirects, Refused, Request, Response,
@@ -326,10 +326,10 @@ impl Outbound for LocalOutbound {
         let admitted = self.admitted(url).map(|url| {
             let bound = sign_in_for(&self.sign_ins, &url, &SignInChoice::Automatic);
             let pair = |header: &Carried| (header.name.clone(), header.value.clone());
-            let secrets = secret_values(&self.secrets, &self.sign_ins);
+            let headers = bound.unwrap_or_default();
             Admitted {
-                headers: bound.unwrap_or_default().iter().map(pair).collect(),
-                secrets: secrets.map(str::to_owned).collect(),
+                headers: headers.iter().map(pair).collect(),
+                secrets: carried_secrets(&self.secrets, headers, &url),
                 url: url.into(),
             }
         });

@@ -138,6 +138,24 @@ async fn local_outbound_carries_a_plain_header_and_masks_only_the_sign_in() {
     assert_eq!(masked, "[masked], readonly: true");
 }
 
+/// A server is given its own sign-in and the key in its address, so those are
+/// what it may quote back; another host's sign-in and a secret it never sees
+/// are not.
+#[tokio::test]
+async fn local_outbound_names_the_secrets_one_connection_carries() {
+    let outbound = LocalOutbound::resolving(Allowlist::Any, Arc::new(Fixed::default()))
+        .expect("the client builds")
+        .with_secret("docs", "key", "K3Y/+")
+        .with_secret("docs", "user", "ada")
+        .with_bearer("docs.test", "s3cret")
+        .with_bearer("other.test", "0ther");
+
+    let url = "https://docs.test/mcp?key=K3Y%2F%2B";
+    let admitted = outbound.connect("mcp", url).await.expect("it is admitted");
+
+    assert_eq!(admitted.secrets, ["K3Y/+", "Bearer s3cret"]);
+}
+
 /// A server's credential never shows where its connection is printed.
 #[test]
 fn an_admitted_connection_prints_no_value() {
@@ -183,7 +201,7 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
         Ok(Admitted {
             url: "https://docs.test/mcp".to_owned(),
             headers: Vec::new(),
-            secrets: vec!["s3cret".to_owned(), "ada".to_owned(), String::new()],
+            secrets: Vec::new(),
         })
     );
     assert_eq!(

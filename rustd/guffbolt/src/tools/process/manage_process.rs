@@ -211,6 +211,7 @@ impl ManageProcess<'_> {
                 not_found(id)
             };
         };
+        let _asked = self.sessions.kill_asked(id);
         let notified = exit_done.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
@@ -227,7 +228,6 @@ impl ManageProcess<'_> {
                 ToolOutput::succeeded(format!("Killed process {}", id.get()))
             }
             Err(failure) => {
-                self.sessions.kill_failed(id);
                 if failure.is_unknown_process() {
                     already_exited(id, "kill")
                 } else {
