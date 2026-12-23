@@ -19,14 +19,18 @@ const EVENT_TOOL_DROPPED: &str = "mcp_tool_dropped";
 /// The longest name the protocol lets a server give a tool; a log line keeps
 /// no more of a longer one.
 const REMOTE_NAME_MAX: usize = 128;
+/// How many of the names that clash a log line shows beside their count: a
+/// server may list any number of them.
+const REMOTES_SHOWN: usize = 3;
 
 impl Server {
     /// Every tool the server offers, each named `mcp__<server>__<tool>`.
     ///
     /// Tools that [`tool_name`] gives one name are all left out, since a call
-    /// by that name could mean any of them, and a warning names them. So is a
-    /// tool whose name, description or parameters quote a credential the
-    /// connection carries. A tool the server lists twice is one tool.
+    /// by that name could mean any of them; a warning counts them and names the
+    /// first few. A tool whose name, description or parameters quote a
+    /// credential the connection carries is left out too. A tool the server
+    /// lists twice is one tool.
     ///
     /// # Errors
     /// The server would not list its tools.
@@ -92,9 +96,17 @@ impl Server {
 /// an operator renames to get them back.
 fn shared(server: &str, name: &str, remotes: &BTreeSet<String>) {
     let cut = |remote: &String| remote.chars().take(REMOTE_NAME_MAX).collect::<String>();
-    let tools = remotes.iter().map(cut).collect::<Vec<_>>().join(", ");
-    let error_code = code::MCP_FAILED.as_str();
-    tracing::warn!(event = EVENT_NAME_SHARED, server, name, tools, error_code);
+    let shown = remotes.iter().take(REMOTES_SHOWN).map(cut);
+    let tools = shown.collect::<Vec<_>>().join(", ");
+    let (count, error_code) = (remotes.len(), code::MCP_FAILED.as_str());
+    tracing::warn!(
+        event = EVENT_NAME_SHARED,
+        server,
+        name,
+        count,
+        tools,
+        error_code
+    );
 }
 
 /// Logs that a tool of `server` was left out for quoting a credential. It is

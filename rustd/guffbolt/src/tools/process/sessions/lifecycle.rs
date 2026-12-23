@@ -126,9 +126,8 @@ impl Sessions {
     pub(super) async fn prune(&self, env: &dyn Env, id: ProcessId) {
         let _asked = self.kill_asked(id);
         if let Err(refused) = env.kill(id).await
-            && !refused.is_unknown_process()
+            && kill_refused(id, &refused)
         {
-            kill_refused(id, &refused);
             return;
         }
         let gone = self.lock_book().open.remove(&id);
@@ -223,11 +222,16 @@ impl Drop for KillAsked<'_> {
     }
 }
 
-/// Logs that the environment would not kill `id`.
-fn kill_refused(id: ProcessId, refused: &EnvError) {
+/// Whether `refused` leaves `id` running, which is logged: a process the
+/// environment no longer holds had ended already.
+pub(crate) fn kill_refused(id: ProcessId, refused: &EnvError) -> bool {
+    if refused.is_unknown_process() {
+        return false;
+    }
     let session_id = id.get();
     let (error_code, reason) = (refused.log_code(), refused.log_reason());
-    tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    tracing::warn!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    true
 }
 
 fn mark_recorded(

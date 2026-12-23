@@ -23,6 +23,11 @@ const SCRATCH: &str = "schedules.json.partial";
 const LOCK: &str = "schedules.lock";
 /// What opening a directory another scheduler holds reads back.
 const HELD: &str = "another scheduler holds this directory's timers";
+/// A save whose directory would not flush: a crash soon after can lose it.
+const EVENT_UNFLUSHED: &str = "schedule_directory_unflushed";
+/// A lock not given up: the directory can read as held until its descriptors
+/// close.
+const EVENT_LOCK_KEPT: &str = "schedule_lock_kept";
 
 /// One kept timer, as the file holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +129,10 @@ impl Store {
         // is not a change unsaved: answering so would leave memory behind the
         // disk. Only Unix opens a directory to flush it.
         #[cfg(unix)]
-        let _unflushed = fs::File::open(&self.directory).and_then(|directory| directory.sync_all());
+        if let Err(error) = fs::File::open(&self.directory).and_then(|held| held.sync_all()) {
+            let error_code = code::SCHEDULE_UNSAVED.as_str();
+            tracing::warn!(event = EVENT_UNFLUSHED, error_code, %error);
+        }
         Ok(())
     }
 
@@ -158,7 +166,10 @@ impl Drop for Store {
     /// Closing the file frees its lock only once every copy of the descriptor
     /// is closed, and a process starting as this drops may hold one.
     fn drop(&mut self) {
-        let _closing_frees_it = self.lock.unlock();
+        if let Err(error) = self.lock.unlock() {
+            let error_code = code::SCHEDULE_UNSAVED.as_str();
+            tracing::warn!(event = EVENT_LOCK_KEPT, error_code, %error);
+        }
     }
 }
 

@@ -38,6 +38,7 @@ use serde_json::Value;
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::tools::env::{Env, Spawn};
 use crate::tools::outbound::masked;
+use crate::tools::process::kill_refused;
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
 
@@ -100,9 +101,11 @@ impl Server {
             Err(elapsed) => elapsed.into(),
         };
         // The handshake held the process's only handle, and dropping it ends
-        // nothing. The caller reads why there is no server, so a kill the
-        // environment refuses has no one left to tell.
-        let _ended = env.kill(id).await;
+        // nothing. The caller reads why there is no server, and the operator
+        // which process may run on when the environment refuses to end it.
+        if let Err(refused) = env.kill(id).await {
+            kill_refused(id, &refused);
+        }
         Err(failure)
     }
 

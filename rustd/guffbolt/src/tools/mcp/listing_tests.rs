@@ -116,6 +116,7 @@ async fn tools_that_share_a_name_are_logged_by_the_names_to_change() -> Result<(
         named("stats"),
         named("get_user"),
         named("get user"),
+        named("get~user"),
     ]))
     .await?;
 
@@ -124,6 +125,7 @@ async fn tools_that_share_a_name_are_logged_by_the_names_to_change() -> Result<(
         ("event", "mcp_tools_share_name"),
         ("server", "docs"),
         ("name", "mcp__docs__get_user"),
+        ("count", "4"),
         ("tools", "get user, get.user, get_user"),
         ("error_code", "mcp_failed"),
     ]);

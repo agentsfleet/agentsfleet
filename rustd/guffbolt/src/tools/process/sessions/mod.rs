@@ -22,6 +22,7 @@ use self::book::{
     AbortGuard, Book, LiveState, ProcessLifecycle, SessionEntry, StopIntent, render_tail,
     snapshot_finished, snapshot_open,
 };
+pub(crate) use self::lifecycle::kill_refused;
 use self::tail::TailBuffer;
 pub use self::types::{
     DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord, StartedProcess,
