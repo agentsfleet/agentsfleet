@@ -73,7 +73,7 @@ fn a_late_answer_stays_with_its_call_without_expanding_the_current_group() {
     let current = said("I kept the punctuation.");
     let mut transcript = Transcript::new(vec![asking.clone(), followup.clone()]);
     transcript.push(current.clone());
-    transcript.answer_call("ask".to_owned(), "Research: notes".to_owned());
+    transcript.answer_call("ask".to_owned(), "Research: notes".to_owned(), 0);
     assert_eq!(
         transcript.messages(),
         [
@@ -89,9 +89,37 @@ fn a_late_answer_stays_with_its_call_without_expanding_the_current_group() {
 #[test]
 fn a_result_for_an_unavailable_call_is_retained_in_the_current_group() {
     let mut transcript = Transcript::new(vec![Message::user("Resume")]);
-    transcript.answer_call("missing".to_owned(), "Research: notes".to_owned());
+    transcript.answer_call("missing".to_owned(), "Research: notes".to_owned(), 0);
     assert_eq!(
         transcript.group(),
         [Message::tool_result("missing", "Research: notes")]
     );
+}
+
+/// A step may write one id for two calls. Its results answer them in order,
+/// so a late answer goes in at its own call's place, not after the others.
+#[test]
+fn a_late_answer_takes_its_calls_place_among_results_that_share_its_id() {
+    let call = |name: &str| Call {
+        id: "same".to_owned(),
+        name: name.to_owned(),
+        arguments: serde_json::Value::Null,
+    };
+    let result = |output: &str| Message::tool_result("same", output);
+    for (names, before, expected) in [
+        (["ask_user", "grep"], 0, ["the answer", "the lines"]),
+        (["grep", "ask_user"], 1, ["the lines", "the answer"]),
+    ] {
+        let step = Message::Assistant {
+            text: String::new(),
+            calls: names.map(call).to_vec(),
+            replay: Replay::default(),
+        };
+        let mut transcript = Transcript::new(vec![step, result("the lines")]);
+
+        transcript.answer_call("same".to_owned(), "the answer".to_owned(), before);
+
+        let results = transcript.messages().get(1..).unwrap_or_default();
+        assert_eq!(results, expected.map(result), "{names:?}");
+    }
 }

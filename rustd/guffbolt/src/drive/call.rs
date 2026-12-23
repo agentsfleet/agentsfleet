@@ -41,6 +41,8 @@ pub(super) struct Place<'a> {
 pub(super) struct CallsOutcome {
     pub(super) results: Vec<Message>,
     pub(super) asked: Option<Waiting>,
+    /// How many results were kept before the call that asked, if one did.
+    pub(super) answered_before: Option<usize>,
     pub(super) sleeping: Option<Sleeping>,
     /// The outputs of a batch of reads, each at its call's place, until each
     /// is kept in turn; none between batches.
@@ -57,6 +59,7 @@ impl CallsOutcome {
                     call_id: call.id.clone(),
                     question,
                 });
+                self.answered_before = Some(self.results.len());
                 return;
             }
             output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);

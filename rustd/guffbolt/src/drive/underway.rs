@@ -44,6 +44,7 @@ impl Underway {
         super::remember(conversation, step, std::mem::take(&mut outcome.results));
         state.completed();
         state.waiting.clone_from(&outcome.asked);
+        state.answered_before = outcome.answered_before;
         outcome
     }
 }

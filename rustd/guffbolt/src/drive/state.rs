@@ -25,6 +25,11 @@ pub struct DriveState {
     /// on none, so a state saved before a run could wait reads the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) waiting: Option<Waiting>,
+    /// How many of the asking step's results answer calls ahead of the one
+    /// that asked, so the answer lands at its call's place; absent from a
+    /// saved state that waits on no question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) answered_before: Option<usize>,
     /// The newest mark of the input the loop took; absent before any marked
     /// input, so a state saved before input carried marks reads the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,7 +96,8 @@ impl DriveState {
         answer: impl Into<String>,
     ) -> Option<Waiting> {
         let waiting = self.waiting.take()?;
-        transcript.answer_call(waiting.call_id.clone(), answer.into());
+        let before = self.answered_before.take().unwrap_or_default();
+        transcript.answer_call(waiting.call_id.clone(), answer.into(), before);
         Some(waiting)
     }
 

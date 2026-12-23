@@ -78,3 +78,33 @@ async fn a_stop_in_a_later_call_keeps_the_question_its_step_asked() {
     );
     assert_eq!(run.results(), 2, "beside the one call that answered");
 }
+
+/// The answer lands between the results of the calls around the one that
+/// asked, by a loop saved and read back too: two calls may share an id, and
+/// only their order tells whose result is whose.
+#[tokio::test]
+async fn an_answer_lands_between_the_results_of_the_calls_around_its_own()
+-> Result<(), serde_json::Error> {
+    let mut run = Scripted::new([naming([
+        (TOOL, Value::Null),
+        asking(QUESTION),
+        (TOOL, Value::Null),
+    ])]);
+    let mut state = DriveState::default();
+    drive(&mut run, &mut Plain, &mut state).await;
+    let saved = serde_json::to_string(&state)?;
+    let mut state: DriveState = serde_json::from_str(&saved)?;
+
+    state.resume(&mut run.transcript, "Yes");
+
+    let answered: Vec<&str> = run
+        .messages()
+        .iter()
+        .filter_map(|message| match message {
+            Message::ToolResult { call_id, .. } => Some(call_id.as_str()),
+            _other => None,
+        })
+        .collect();
+    assert_eq!(answered, ["call-1-0", "call-1-1", "call-1-2"]);
+    Ok(())
+}
