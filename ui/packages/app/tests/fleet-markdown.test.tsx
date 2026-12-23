@@ -36,7 +36,7 @@ describe("FleetMarkdown", () => {
   });
 
   it("keeps the shared fixture semantic and scopes footnotes across replies", () => {
-    const text = readFileSync("../../../tests/fixtures/markdown-torture-test.md", "utf8");
+    const text = readFileSync("../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", "utf8");
     const {container} = render(<><FleetMarkdown>{text}</FleetMarkdown><FleetMarkdown>{text}</FleetMarkdown></>);
     const replies = container.querySelectorAll(".fleet-markdown");
     for (const reply of replies) {

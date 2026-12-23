@@ -3,6 +3,7 @@
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
 import { useAuiState } from "@assistant-ui/react";
+import { Section } from "@agentsfleet/design-system";
 import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -85,9 +86,9 @@ const COMPONENTS = {
   },
   pre: ({ children }) => (
     <Fenced value={true}>
-      <pre className="overflow-x-auto rounded-md bg-muted p-md font-mono text-mono leading-mono">
-        {children}
-      </pre>
+      <Section asChild tabIndex={0} aria-label="Code" className="block overflow-x-auto rounded-md bg-muted p-md font-mono text-mono leading-mono">
+        <pre>{children}</pre>
+      </Section>
     </Fenced>
   ),
   code: ({ children }) => <Code>{children}</Code>,
@@ -95,9 +96,9 @@ const COMPONENTS = {
   // paginated data grid, and this is prose the model wrote. Kept raw, and kept
   // scrollable so a wide table never widens the conversation column.
   table: ({ children }) => (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-min wrap-normal text-conversation">{children}</table>
-    </div>
+    <Section className="block overflow-x-auto" aria-label="Table" tabIndex={0}>
+      <table className="w-full min-w-min wrap-normal text-conversation text-foreground">{children}</table>
+    </Section>
   ),
   th: ({ children, style }) => (
     <th style={style} className="border border-border px-sm py-xs text-left font-medium">{children}</th>

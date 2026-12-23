@@ -4,7 +4,7 @@ import { replyText } from "../src/commands/fleet/reply-text.ts";
 import { ColorMode } from "../src/output/capability.ts";
 import { makeNoop } from "./helpers-cli-state.ts";
 
-const fixture = readFileSync(new URL("../../tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
+const fixture = readFileSync(new URL("../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
 
 test("pipes preserve source and terminal output fits the current width without color", () => {
   expect(replyText(fixture, undefined)).toBe(fixture);

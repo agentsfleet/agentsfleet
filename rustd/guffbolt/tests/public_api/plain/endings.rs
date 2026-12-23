@@ -207,7 +207,7 @@ async fn a_window_that_fails_or_stops_ends_the_loop_before_the_model_call() {
 
 #[tokio::test]
 async fn markdown_survives_the_model_loop_and_saved_drive_state() {
-    let markdown = include_str!("../../../../../tests/fixtures/markdown-torture-test.md");
+    let markdown = include_str!("../../fixtures/markdown-torture-test.md");
     let script = Script::default().plays(KEY, [Play::Say(markdown)]);
     let mut chat = Chat::new(script, "report");
     let mut state = DriveState::default();

@@ -10,7 +10,7 @@ function structure(reply: Locator) {
 }
 
 test("streamed Markdown settles and reopens with the same structure and no automatic image requests", async ({page, chatProbe}, info) => {
-  const answer = await readFile(new URL("../../../../../tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
+  const answer = await readFile(new URL("../../../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
   const turn = "0199a801-1000-7000-8000-0000000000d7";
   const start = {actor: "steer:fixture-owner", event_type: "chat", message: "Review the release.", created_at: "2026-12-08T11:44:00.000Z"};
   const row = {...SCHEDULE_TURN, ...start, turn_id: turn, fleet_id: FLEET_ID, workspace_id: WORKSPACE, updated_at: start.created_at,
@@ -49,6 +49,9 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await expect(reply.locator("th").nth(1)).toHaveCSS("text-align", "center");
   await expect(reply.locator("th").nth(2)).toHaveCSS("text-align", "right");
   expect(await reply.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const code = reply.locator("pre").last();
+  await code.press("ArrowRight");
+  await expect.poll(() => code.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
   await reply.locator("sup a").first().press("Enter");
   await expect(reply.locator(".footnotes li")).toBeInViewport();
   expect(images).toBe(0);
