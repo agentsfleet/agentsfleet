@@ -46,7 +46,7 @@ pub(crate) use self::resolver::{Stalled, assigned};
 pub(crate) use self::rig::{Rig, daemon, position, reported};
 pub(crate) use self::sandbox::{
     AGENT_GONE, Builds, CAPABILITIES, DESTROY, FakeEngine, KILL, Kill, NO_PARK, NO_REFILL,
-    NO_SWEEP, Parking, STILL_RUNNING, Sweeps,
+    NO_SWEEP, Parking, STILL_RUNNING, Sweeps, artifact_reader,
 };
 pub(crate) use af_egress::testing::FakeResolver;
 

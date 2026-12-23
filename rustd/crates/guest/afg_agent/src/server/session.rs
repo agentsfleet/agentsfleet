@@ -201,8 +201,8 @@ impl Session {
                 self.on_files(
                     id,
                     params(request),
-                    move |workspace, read: ReadParams<'static>| {
-                        workspace.artifact(&read.path, read.max_bytes.min(most))
+                    move |workspace, read: af_guest_wire::protocol::ArtifactRead<'static>| {
+                        workspace.artifact(&read.path, read.offset, read.max_bytes.min(most))
                     },
                 );
             }

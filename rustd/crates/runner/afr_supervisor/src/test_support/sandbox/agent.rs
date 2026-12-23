@@ -96,17 +96,35 @@ impl GuestAgent for FakeGuest {
         Ok(())
     }
 
-    async fn read_artifact(&self, path: &str, _: u64) -> af_guest_wire::Result<FileContent> {
+    async fn read_artifact(
+        &self,
+        path: &str,
+        offset: u64,
+        max_bytes: u64,
+    ) -> af_guest_wire::Result<af_guest_wire::protocol::ArtifactBlock> {
         assert!(path.starts_with("report-"));
         let data = match path {
+            "report-large" | "report-changed" => Bytes::from(vec![42; 9 * 1024 * 1024 + 1]),
+            "report-secret" => {
+                let mut bytes = vec![0; 1024 * 1024 - 5];
+                bytes.extend_from_slice(b"PRIVATE KEY-----");
+                Bytes::from(bytes)
+            }
             "report-13.csv" => Bytes::from_static(b"PRIVATE KEY-----"),
             "report-14.csv" => Bytes::from_static(b"changed after writing"),
             "report-15.csv" => return Err(af_guest_wire::error::path_refused()),
             _ => Bytes::from_static(b"hello"),
         };
-        Ok(FileContent {
-            data,
-            truncated: path == "report-16.csv",
+        let size = u64::try_from(data.len()).unwrap_or_default();
+        let start = usize::try_from(offset.min(size)).unwrap_or_default();
+        let end = usize::try_from(offset.saturating_add(max_bytes).min(size)).unwrap_or_default();
+        Ok(af_guest_wire::protocol::ArtifactBlock {
+            content: data.slice(start..end),
+            version: af_guest_wire::protocol::ArtifactVersion {
+                identity: [1, 1],
+                changed: [1, i64::from(path == "report-changed" && offset > 0)],
+                size: size + u64::from(path == "report-16.csv"),
+            },
         })
     }
 

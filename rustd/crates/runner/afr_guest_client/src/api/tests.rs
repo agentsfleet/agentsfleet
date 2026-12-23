@@ -34,7 +34,7 @@ async fn an_agent_that_serves_no_files_refuses_every_file_call_alike() {
     let agent = ProcessesOnly;
     let refusals = [
         agent.read_file(PATH, 1).await.err(),
-        agent.read_artifact(PATH, 1).await.err(),
+        agent.read_artifact(PATH, 0, 1).await.err(),
         agent.write_file(PATH, Bytes::new()).await.err(),
         agent.delete_file(PATH).await.err(),
         agent.list_dir(PATH).await.err(),

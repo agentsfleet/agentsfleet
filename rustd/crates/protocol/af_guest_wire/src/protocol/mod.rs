@@ -159,6 +159,46 @@ pub struct ReadParams<'a> {
     pub max_bytes: u64,
 }
 
+/// One bounded read from an output, relative to the sandbox root.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ArtifactRead<'a> {
+    /// Relative path. The guest refuses links in every component.
+    pub path: Cow<'a, str>,
+    /// Byte position of this block.
+    pub offset: u64,
+    /// Maximum block size, clamped to negotiated guest read capacity.
+    pub max_bytes: u64,
+}
+
+/// File identity and change time bind consecutive blocks to one version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactVersion {
+    /// Device and inode.
+    pub identity: [u64; 2],
+    /// Status change timestamp in seconds and nanoseconds.
+    pub changed: [i64; 2],
+    /// Full size at open.
+    pub size: u64,
+}
+
+/// One block from a stable regular file.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ArtifactBlock {
+    /// File identity, checked on both sides of the read.
+    pub version: ArtifactVersion,
+    /// Bytes at the requested offset.
+    #[serde(with = "base64_bytes")]
+    pub content: Bytes,
+}
+
+impl std::fmt::Debug for ArtifactBlock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactBlock")
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
+}
+
 /// `fs/read` result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadResult {

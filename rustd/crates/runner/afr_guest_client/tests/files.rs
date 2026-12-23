@@ -23,11 +23,38 @@ async fn artifact_reads_are_complete_or_refused() {
         .write_file("notes.txt", bytes.clone())
         .await
         .unwrap();
-    let read = harness.client.read_artifact("notes.txt", 12).await.unwrap();
-    assert_eq!(read.data, bytes);
-    assert!(!read.truncated);
-    for (path, limit) in [("notes.txt", 11), ("../escape", 12)] {
-        let refusal = harness.client.read_artifact(path, limit).await.unwrap_err();
+    let read = harness
+        .client
+        .read_artifact("notes.txt", 0, 6)
+        .await
+        .unwrap();
+    let last = harness
+        .client
+        .read_artifact("notes.txt", 6, 10)
+        .await
+        .unwrap();
+    assert_eq!(read.version, last.version);
+    assert_eq!(read.version.size, 12);
+    assert_eq!(read.content, bytes.slice(..6));
+    assert_eq!(last.content, bytes.slice(6..));
+    assert!(!format!("{read:?}").contains("twelve"));
+    harness
+        .client
+        .write_file("notes.txt", Bytes::from_static(b"changed"))
+        .await
+        .unwrap();
+    let changed = harness
+        .client
+        .read_artifact("notes.txt", 0, 10)
+        .await
+        .unwrap();
+    assert_ne!(read.version, changed.version);
+    for (path, offset) in [("notes.txt", 13), ("../escape", 0)] {
+        let refusal = harness
+            .client
+            .read_artifact(path, offset, 12)
+            .await
+            .unwrap_err();
         assert!(refusal.is_path_refused(), "{refusal}");
     }
 }

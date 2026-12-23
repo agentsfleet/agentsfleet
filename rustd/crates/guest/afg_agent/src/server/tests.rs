@@ -202,11 +202,38 @@ async fn a_guests_agent_serves_with_the_parts_its_guest_hands_in() {
     };
 
     let read = host.ask(METHOD_READ_FILE, &whole).await;
-    // A preview may be truncated to the negotiated limit. A download must fail instead.
+    // A plain read cannot authorize a block. A versioned read is bounded
+    // by the negotiated block limit even when the caller asks for more.
     let artifact = host
         .ask(af_guest_wire::protocol::METHOD_READ_ARTIFACT, &whole)
         .await;
     assert!(artifact.get("error").is_some(), "{artifact}");
+    let block = host
+        .ask(
+            af_guest_wire::protocol::METHOD_READ_ARTIFACT,
+            &af_guest_wire::protocol::ArtifactRead {
+                path: Cow::Borrowed("ten"),
+                offset: 4,
+                max_bytes: 10,
+            },
+        )
+        .await;
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            block
+                .pointer("/result/version/size")
+                .and_then(serde_json::Value::as_u64),
+            Some(10)
+        );
+        assert_eq!(
+            block
+                .pointer("/result/content")
+                .and_then(serde_json::Value::as_str),
+            Some("NDU2Nw==")
+        );
+    } else {
+        assert!(block.get("error").is_some(), "{block}");
+    }
     let walked = host
         .ask(METHOD_QUIESCE_WALK, &QuiesceWalkParams { parent: None })
         .await;

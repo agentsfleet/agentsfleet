@@ -1,6 +1,9 @@
 //! A completed reply can name independently stored files in first-reference order.
 use serde::{Deserialize, Serialize};
 
+/// A transport block fits the guest read even on a runner tuned down to one MiB.
+pub const BLOCK_BYTES: u64 = 1024 * 1024;
+
 /// Each output fits a single guest read and one runner work frame, even after encoding.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
