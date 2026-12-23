@@ -1,7 +1,7 @@
 import type {Manifest, Placement} from "./manifest";
 
-export const APPROVED_REFERENCE_COMMIT = "4a724c70df70c42e7a5aba78e40b5d4adc3ad4e2";
-export const APPROVED_REFERENCE_SHA256 = "d43f20a42095e0cc8ce887b96cf5f5a983c5ac8d559961cf9ffedb1ce6a938f0";
+export const APPROVED_REFERENCE_COMMIT = "c2b42e7e823942c815cba74271ba25b95ed180e7";
+export const APPROVED_REFERENCE_SHA256 = "ac170bd8e717a6a172b878dc2178e27460007f08222021537c8f128e54780855";
 
 export const SIDEBAR_FLEETS = [
   {name: "Restore and verify", home: "linkwarden-restore"},
@@ -69,7 +69,7 @@ export type Result = {
 
 export const FIXED_TIME = "2026-12-08T11:44:00Z";
 
-// Approved chat surface colors from docs/human_app.html (4a724c70df) and ui/packages/app/app/globals.css.
+// Approved chat surface colors from docs/human_app.html (c2b42e7e82) and ui/packages/app/app/globals.css.
 export const COLORS = {
   dark: {
     amber: "rgb(223, 182, 152)",
