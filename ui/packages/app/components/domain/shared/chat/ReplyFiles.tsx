@@ -5,16 +5,18 @@ import { artifactPath, ArtifactSchema, type Artifact } from "@/lib/api/turn-down
 import { FileIcon } from "../../conversation/composer/UploadAttachments";
 import { useFleetScope } from "../../conversation/stream/FleetScope";
 
-const bindings = ArtifactSchema.array().max(8);
 const Files = createContext<{turnId: string; byPath: Map<string, Artifact>} | null>(null);
 
 /** The rendered answer and its bindings are taken from the same saved turn. */
 export function ReplyFiles({turnId, files, children}: {turnId: string; files: unknown; children: ReactNode}) {
   const value = useMemo(() => {
-    if (!files) return null;
-    const parsed = bindings.safeParse(files);
-    if (!parsed.success) return null;
-    return {turnId, byPath: new Map(parsed.data.map(file => [file.reference, file]))};
+    if (!Array.isArray(files) || !files.length) return null;
+    const byPath = new Map<string, Artifact>();
+    for (const item of files) {
+      const parsed = ArtifactSchema.safeParse(item);
+      if (parsed.success) byPath.set(parsed.data.reference, parsed.data);
+    }
+    return {turnId, byPath};
   }, [files, turnId]);
   return <Files value={value}>{children}</Files>;
 }

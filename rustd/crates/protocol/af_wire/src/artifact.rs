@@ -1,10 +1,8 @@
-//! A completed reply may name a small, bounded set of independently stored files.
+//! A completed reply can name independently stored files in first-reference order.
 use serde::{Deserialize, Serialize};
 
 /// Each output fits a single guest read and one runner work frame, even after encoding.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Distinct delivery slots on a single turn.
-pub const SLOTS: u8 = 8;
 
 /// Runner-only transfer. Never serialize this body into a receipt, log or transcript.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -15,8 +13,8 @@ pub struct Publish {
     #[garde(range(min = 1))]
     pub fencing_token: u64,
     /// Stable index in the final answer.
-    #[garde(range(max = 7))]
-    pub slot: u8,
+    #[garde(range(max = 9_223_372_036_854_775_807_u64))]
+    pub slot: u64,
     /// Successful producing tool call on this run.
     #[garde(range(min = 1, max = 9_223_372_036_854_775_807_u64))]
     pub call_number: u64,

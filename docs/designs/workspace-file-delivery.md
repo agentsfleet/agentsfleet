@@ -51,7 +51,7 @@ The discovery baseline is `3421893bfa`. The [prototype](../human_app.html#review
 | Reads | Stream through the daemon for fresh permission checks. | Direct signed links reduce bandwidth but remain usable until they expire after access changes. |
 | Lifetime | Retain files with their turn, including read-only archives. Delete them with the parent. | A shorter window reduces storage cost and leaves more expired links. |
 
-Each reply has eight output slots. Each file must fit the guest read limit of 8 MiB. The existing 20 MiB limit applies only to incoming uploads.
+Each file must fit the guest read limit of 8 MiB. Incoming uploads retain their 20 MiB limit.
 
 ## What a person sees
 
@@ -91,7 +91,7 @@ For production, a sent upload must belong to the visible turn and have a confirm
 4. The runner skips exact copies of sent inputs, unsafe destinations, private key markers and bytes changed by policy scrubbing.
 
    A shell command can transform inputs. These checks cannot detect every transformed secret or inspect compressed archive contents.
-5. The runner posts at most two snapshots at once and bounds the delivery stage to 45 seconds.
+5. The runner queues distinct references in answer order. It uses the configured file concurrency (two by default), individual request timeouts and run cancellation.
 
    Failure leaves the answer intact. Retries reuse the same bytes and slot.
 

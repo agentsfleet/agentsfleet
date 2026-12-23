@@ -145,7 +145,9 @@ test("defaults to live dev target and supports explicit --workspace and --local 
 test("live file evidence requires bounded recorded identities and digest", () => {
   const turnId = "0199a801-1000-7000-8000-0000000000f3";
   const file = {turnId, artifactId: turnId, sha256: "0".repeat(64), sizeBytes: 0};
-  const mapping = {id: turnId, selector: ".turn", files: [file]};
+  const mapping = {id: turnId, selector: ".turn", files: Array.from({length: 12}, (_, i) => ({
+    ...file, artifactId: `0199a801-1000-7000-8000-${String(i).padStart(12, "0")}`,
+  }))};
   expect(recordedCase.parse(mapping)).toEqual(mapping);
   for (const change of [{artifactId: "../other"}, {sizeBytes: 8388609}, {sha256: "bad"}, {url: "https://example.org"}]) {
     expect(recordedCase.safeParse({...mapping, files: [{...file, ...change}]}).success).toBe(false);

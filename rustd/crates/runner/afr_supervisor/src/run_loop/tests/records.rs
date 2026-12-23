@@ -101,17 +101,27 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
     );
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
     let calls = rig.calls();
-    let pos = position(&calls, Verb::Artifacts).unwrap();
-    assert!(pos < position(&calls, Verb::Report).unwrap());
-    assert_eq!(
-        calls.iter().filter(|c| c.verb == Verb::Artifacts).count(),
-        1
-    );
-    let body: af_wire::artifact::Publish =
-        serde_json::from_slice(calls[pos].body.as_ref().unwrap()).unwrap();
-    assert_eq!(body.reference, "/workspace/report.csv");
-    assert_eq!(body.data, "aGVsbG8=");
-    assert_eq!(body.fencing_token, 504);
-    assert_eq!(body.sha256, af_core::etag::sha256_hex(b"hello"));
+    let report = position(&calls, Verb::Report).unwrap();
+    let mut slots = Vec::new();
+    for (i, call) in calls
+        .iter()
+        .enumerate()
+        .filter(|(_, call)| call.verb == Verb::Artifacts)
+    {
+        assert!(i < report);
+        let body: af_wire::artifact::Publish =
+            serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+        assert_eq!(body.call_number, body.slot + 1);
+        assert_eq!(
+            body.reference,
+            format!("/workspace/report-{}.csv", body.call_number)
+        );
+        assert_eq!(body.data, "aGVsbG8=");
+        assert_eq!(body.fencing_token, 504);
+        assert_eq!(body.sha256, af_core::etag::sha256_hex(b"hello"));
+        slots.push(body.slot);
+    }
+    slots.sort_unstable();
+    assert_eq!(slots, (0..12).collect::<Vec<_>>());
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
 }

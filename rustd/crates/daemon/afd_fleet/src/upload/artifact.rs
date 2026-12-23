@@ -50,7 +50,10 @@ impl Uploads {
             .bind(&run.turn_id)
             .bind(&run.run_id)
             .bind(i64::try_from(input.fencing_token).map_err(|_invalid| stale_fence())?)
-            .bind(i16::from(input.slot))
+            .bind(
+                i64::try_from(input.slot)
+                    .map_err(|_invalid| rejected("Invalid generated file position"))?,
+            )
             .bind(i64::try_from(input.call_number).map_err(|_invalid| stale_fence())?)
             .bind(&input.reference)
             .bind(&media)

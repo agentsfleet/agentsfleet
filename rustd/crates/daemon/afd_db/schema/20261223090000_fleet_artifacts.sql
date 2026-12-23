@@ -7,7 +7,7 @@ CREATE TABLE fleet.artifacts (
     turn_id UUID NOT NULL,
     run_id UUID NOT NULL,
     run_fence BIGINT NOT NULL,
-    slot SMALLINT NOT NULL CHECK (slot BETWEEN 0 AND 7),
+    slot BIGINT NOT NULL CHECK (slot >= 0),
     call_number BIGINT NOT NULL CHECK (call_number > 0),
     reference TEXT NOT NULL CHECK (octet_length(reference) BETWEEN 12 AND 1024),
     media_type TEXT NOT NULL,

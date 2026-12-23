@@ -1,9 +1,11 @@
 //! Conservative subset of completed inline Markdown links and images. Code,
 //! quotes, HTML and incomplete destinations never participate in selection.
 use af_wire::artifact;
+use std::{borrow::Cow, collections::HashSet};
 
-pub(super) fn references(answer: &str) -> Vec<String> {
+pub(super) fn references(answer: &str) -> Vec<Cow<'_, str>> {
     let mut paths = Vec::new();
+    let mut seen = HashSet::new();
     let mut fence = None;
     let mut code = 0;
     for line in answer.lines() {
@@ -57,12 +59,13 @@ pub(super) fn references(answer: &str) -> Vec<String> {
                     if !dest.starts_with("/workspace/") {
                         continue;
                     }
-                    let decoded = dest.replace("%20", " ");
-                    if artifact::relative(&decoded).is_some() && !paths.contains(&decoded) {
+                    let decoded = if dest.contains("%20") {
+                        Cow::Owned(dest.replace("%20", " "))
+                    } else {
+                        Cow::Borrowed(dest)
+                    };
+                    if artifact::relative(&decoded).is_some() && seen.insert(decoded.clone()) {
                         paths.push(decoded);
-                        if paths.len() >= usize::from(artifact::SLOTS) {
-                            return paths;
-                        }
                     }
                 }
             }
@@ -83,6 +86,17 @@ pub(super) fn references(answer: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::references;
+
+    #[test]
+    fn artifact_references_keep_first_occurrence_order_past_one_byte() {
+        let paths: Vec<_> = (0..300)
+            .map(|n| format!("/workspace/file-{n}.md"))
+            .collect();
+        let links: Vec<_> = paths.iter().map(|path| format!("[file]({path})")).collect();
+        let reply = links.join(" ");
+        assert_eq!(references(&format!("{reply} {reply}")), paths);
+    }
+
     #[test]
     fn only_complete_inline_destinations_are_selected_once() {
         let reply = "``[example](/workspace/code) ` example``\n`[example](/workspace/code)`\n> [quoted](/workspace/quoted)\n~~~\n[code](/workspace/code)\n~~~\n![image](/workspace/screenshot.png) [a](/workspace/my%20notes.md) [again](</workspace/my notes.md>) [partial](/workspace/no";

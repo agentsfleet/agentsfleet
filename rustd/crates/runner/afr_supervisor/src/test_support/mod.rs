@@ -226,13 +226,22 @@ impl AgentEngine for FakeAgent {
             Behaviour::Answer | Behaviour::Talks => Ok(answer()),
             Behaviour::Calls => Ok(with_calls(3)),
             Behaviour::Delivery => {
-                let mut output = with_calls(1);
-                output.result.content =
-                    "[report](/workspace/report.csv) [other](/workspace/unrelated.txt)".into();
+                let mut output = with_calls(12);
+                let links = (1..=12)
+                    .map(|i| format!("[report](/workspace/report-{i}.csv)"))
+                    .collect::<Vec<_>>();
+                output.result.content = format!(
+                    "{} [other](/workspace/unrelated.txt) [repeat](/workspace/report-1.csv)",
+                    links.join(" ")
+                )
+                .into();
                 for call in &mut output.records {
                     call.turn_id = payload(RUN_ID, FLEET_ID).event.turn_id;
                     call.tool = "file_write".into();
-                    call.arguments.insert("path".into(), "report.csv".into());
+                    call.arguments.insert(
+                        "path".into(),
+                        format!("report-{}.csv", call.call_number).into(),
+                    );
                     call.arguments.insert("content".into(), "hello".into());
                 }
                 Ok(output)

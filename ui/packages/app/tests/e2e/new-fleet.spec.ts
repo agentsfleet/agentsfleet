@@ -230,6 +230,7 @@ test("an answer saves only the verified generated file from its recorded turn", 
   await input.fill("Prepare the domains report.");
   await input.press("Enter");
   const chat = page.getByRole("log", {name: "Chat"});
+  await expect(chat.getByRole("link", {name: /^Save as… output-/})).toHaveCount(10);
   const link = chat.getByRole("link", {name: "Save as… domains.csv"});
   await expect(link).toBeVisible();
   await expect(chat.getByText("Private", {exact: true})).toBeVisible();

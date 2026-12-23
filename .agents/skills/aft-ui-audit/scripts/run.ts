@@ -16,7 +16,7 @@ export const recordedCase = z.object({
     turnId: z.uuidv7(), artifactId: z.uuidv7(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     sizeBytes: z.number().int().min(0).max(8 * 1024 * 1024),
-  }).strict()).min(1).max(8).optional(),
+  }).strict()).min(1).optional(),
 });
 
 export const DEV_APP_ORIGIN = "https://app-dev.agentsfleet.net";

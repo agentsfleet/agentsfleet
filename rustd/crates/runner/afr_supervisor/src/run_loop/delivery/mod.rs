@@ -12,7 +12,7 @@ use afr_guest_client::AgentSource;
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream};
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
 
 mod links;
 
@@ -46,39 +46,59 @@ impl Run<'_> {
         let Ok(scrub) = af_secrets::Scrub::new(&self.payload.policy) else {
             return;
         };
+        let mut writes = HashMap::new();
+        let mut other = Vec::new();
+        for record in &output.records {
+            if record.turn_id != self.payload.event.turn_id
+                || record.status != ItemStatus::Succeeded
+                || record.truncated_arguments
+            {
+                continue;
+            }
+            if let Some(name) = written_path(record) {
+                writes.insert(name, record);
+            } else if matches!(record.tool.as_ref(), "run_command" | "screenshot") {
+                other.push(record);
+            }
+        }
         let sources = Sources {
-            records: &output.records,
+            writes,
+            other,
             agent,
             request: &request,
             screenshot,
             scrub,
+            inputs: self
+                .payload
+                .uploads
+                .iter()
+                .map(|item| item.sha256.as_str())
+                .collect(),
         };
-        let jobs = stream::iter((0..artifact::SLOTS).zip(paths))
-            .for_each_concurrent(2, |(slot, reference)| {
-                self.publish_file(&sources, slot, reference)
+        let parallel = self
+            .lessee
+            .plane
+            .runtime
+            .settings()
+            .max_concurrent_file_operations;
+        // Positions are stable across retries, even when transfers finish out of order.
+        let jobs = stream::iter((0_u64..).zip(paths))
+            .for_each_concurrent(parallel, |(slot, reference)| {
+                self.publish_file(&sources, slot, reference.into_owned())
             });
         tokio::select! {
             biased;
             () = self.interrupt.cancelled() => {},
-            result = tokio::time::timeout(Duration::from_secs(45), jobs) => {
-                if result.is_err() {
-                    tracing::warn!(event = "artifact_delivery_timeout", run_id = %self.ids.run);
-                }
-            }
+            () = jobs => {},
         }
     }
 
-    async fn publish_file(&self, sources: &Sources<'_>, slot: u8, reference: String) {
+    async fn publish_file(&self, sources: &Sources<'_>, slot: u64, reference: String) {
         let Some((call_number, bytes)) = sources.snapshot(self, &reference).await else {
             return;
         };
         let sha256 = af_core::etag::sha256_hex(&bytes);
-        if self
-            .payload
-            .uploads
-            .iter()
-            .any(|item| item.sha256 == sha256)
-        {
+        if sources.inputs.contains(sha256.as_str()) {
             return;
         }
         let input = Publish {
@@ -108,7 +128,9 @@ impl Run<'_> {
 }
 
 struct Sources<'a> {
-    records: &'a [ToolCallRecord<'static>],
+    writes: HashMap<&'a str, &'a ToolCallRecord<'static>>,
+    other: Vec<&'a ToolCallRecord<'static>>,
+    inputs: HashSet<&'a str>,
     agent: &'a dyn AgentSource,
     request: &'a str,
     screenshot: Option<Bytes>,
@@ -118,12 +140,20 @@ struct Sources<'a> {
 impl Sources<'_> {
     async fn snapshot(&self, run: &Run<'_>, reference: &str) -> Option<(u64, Bytes)> {
         let path = artifact::relative(reference)?;
-        let record = self.records.iter().rev().find(|record| {
-            record.turn_id == run.payload.event.turn_id
-                && record.status == ItemStatus::Succeeded
-                && !record.truncated_arguments
-                && produces(record, path, &run.payload.run_id, self.request)
-        })?;
+        let write = self.writes.get(path).copied();
+        let other = if path == SCREENSHOT || path.starts_with("outputs/") {
+            self.other
+                .iter()
+                .rev()
+                .copied()
+                .find(|record| produces(record, path, &run.payload.run_id, self.request))
+        } else {
+            None
+        };
+        let record = write
+            .into_iter()
+            .chain(other)
+            .max_by_key(|record| record.call_number)?;
         let data = if record.tool == "screenshot" {
             self.screenshot.clone()?
         } else {
@@ -156,6 +186,18 @@ fn clean(scrub: &af_secrets::Scrub, bytes: &[u8]) -> bool {
     !text.contains("PRIVATE KEY-----") && scrub.text(&text) == text
 }
 
+fn written_path<'a>(record: &'a ToolCallRecord<'_>) -> Option<&'a str> {
+    if record.tool != "file_write" {
+        return None;
+    }
+    let name = record.arguments.get("path")?.as_str()?;
+    Some(
+        name.strip_prefix("/workspace/")
+            .or_else(|| name.strip_prefix("./"))
+            .unwrap_or(name),
+    )
+}
+
 fn produces(record: &ToolCallRecord<'_>, path: &str, run_id: &str, request: &str) -> bool {
     let arg = |key: &str| {
         record
@@ -164,12 +206,6 @@ fn produces(record: &ToolCallRecord<'_>, path: &str, run_id: &str, request: &str
             .and_then(serde_json::Value::as_str)
     };
     match record.tool.as_ref() {
-        "file_write" => arg("path").is_some_and(|name| {
-            name.strip_prefix("/workspace/")
-                .or_else(|| name.strip_prefix("./"))
-                .unwrap_or(name)
-                == path
-        }),
         // Only the unpredictable output namespace for this run is eligible.
         // A command in an existing repository is not evidence about any other path.
         "run_command" => {

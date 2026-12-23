@@ -485,7 +485,9 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 ## Limits
 
 A completed chat may [deliver files](../designs/workspace-file-delivery.md) before releasing the guest.
-The runner sends up to eight snapshots of at most 8 MiB each, two at a time, within 45 seconds.
+Each file must fit the 8 MiB guest read.
+
+The runner uses its configured file concurrency and retries each transfer independently.
 Delivery does not alter the answer outcome.
 
 Each transfer uses `POST /v1/runners/me/runs/{run_id}/artifacts` with the current fence.

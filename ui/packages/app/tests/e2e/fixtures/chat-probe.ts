@@ -20,9 +20,13 @@ const artifactId = "0199a801-1000-7000-8000-0000000000f3";
 const report = "Domain,Reserved\nexample.com,true\n";
 const imageId = "0199a801-1000-7000-8000-0000000000f4";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+const extras = Array.from({length: 10}, (_, i) => ({
+  id: `0199a801-1000-7000-8000-10000000000${i}`, reference: `/workspace/output-${i}.csv`,
+  available: true, size_bytes: report.length, sha256: "0".repeat(64),
+}));
 const generated = {
-  response_text: "[Report](/workspace/domains.csv) ![Capture](/workspace/screenshot.png) [Private](/workspace/private.txt)",
-  artifacts: [{id: imageId, reference: "/workspace/screenshot.png", available: true, size_bytes: png.length, sha256: "0".repeat(64)},
+  response_text: `${extras.map(file => `[Output](${file.reference})`).join(" ")} [Report](/workspace/domains.csv) ![Capture](/workspace/screenshot.png) [Private](/workspace/private.txt)`,
+  artifacts: [...extras, {id: imageId, reference: "/workspace/screenshot.png", available: true, size_bytes: png.length, sha256: "0".repeat(64)},
     {id: artifactId, reference: "/workspace/domains.csv", available: true, size_bytes: report.length, sha256: "0".repeat(64)}],
 };
 // `GET F/<list>`: the lists beside a fleet's chat. Empty unless a scenario names rows.

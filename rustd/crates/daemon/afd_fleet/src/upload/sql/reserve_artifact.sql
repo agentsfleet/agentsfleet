@@ -1,5 +1,5 @@
--- Recheck the run under the thread lock. The slot constraint bounds concurrent
--- reservations. An identical replay can only recover the original object.
+-- Recheck the run under the thread lock. The slot records answer order
+-- independently of concurrent transfers. An identical replay can only recover the original object.
 WITH lease AS (
     SELECT r.id FROM loops.runs r
     JOIN loops.threads t ON t.id = r.thread_id AND t.active_run_id = r.id

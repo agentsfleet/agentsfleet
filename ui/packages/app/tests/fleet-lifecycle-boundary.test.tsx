@@ -76,7 +76,7 @@ it("archives without deleting history and confirms the history link", async () =
   await user.click(screen.getByRole("button", {name: "Archive"}));
   await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
   expect(network.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "PATCH"]);
-  expect(screen.getByText("Fleet archived")).toBeTruthy();
+  expect(await screen.findByText("Fleet archived")).toBeTruthy();
   expect(screen.getByRole("link", {name: "View history"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/fleets/${FLEET_DETAIL.id}`);
   await user.click(screen.getByRole("button", {name: "Dismiss notification"}));
 });

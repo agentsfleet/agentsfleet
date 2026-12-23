@@ -2,6 +2,7 @@
 
 import { TIME_LABEL } from "@/lib/time-labels";
 import { useMemo, useState } from "react";
+import nextDynamic from "next/dynamic";
 import {
   Badge,
   type BadgeVariant,
@@ -28,7 +29,8 @@ import {
 import { TABLE_PAGE_SIZE_OPTIONS } from "@/lib/pagination/cursor-trail";
 import { useUrlCursorPages } from "@/lib/pagination/use-url-cursor-pages";
 import { formatMs } from "@/lib/utils";
-import { TurnDetailsDialog } from "./TurnDetailsDialog";
+
+const TurnDetailsDialog = nextDynamic(() => import("./TurnDetailsDialog").then(module => module.TurnDetailsDialog), {ssr: false});
 
 export type TurnsListProps = {
   /** The page the Server Component fetched for the cursor in the URL. */
@@ -268,10 +270,7 @@ export function TurnsList({ initial, pageSize, fleetId }: TurnsListProps) {
           />
         }
       />
-      <TurnDetailsDialog
-        row={selected}
-        onOpenChange={() => setSelected(null)}
-      />
+      {selected && <TurnDetailsDialog row={selected} onOpenChange={() => setSelected(null)} />}
     </div>
   );
 }

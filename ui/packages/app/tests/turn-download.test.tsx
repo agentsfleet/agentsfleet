@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { GET } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/uploads/[uploadId]/download/route";
 import { MessageUploadAttachments } from "@/components/domain/conversation/composer/UploadAttachments";
+import { ReplyFile, ReplyFiles } from "@/components/domain/shared/chat/ReplyFiles";
 import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
 
 const token = vi.hoisted(() => vi.fn());
@@ -34,6 +35,24 @@ it("links only confirmed sent uploads, preserving the filename as text", () => {
   expect(link.getAttribute("href")).toBe("/live" + route);
   expect(link.hasAttribute("download")).toBe(true);
   expect(link.textContent).toContain("Save as…");
+});
+
+it("links late files independently of invalid or missing bindings", () => {
+  const files = Array.from({length: 300}, (_, i) => ({
+    id: `019a0000-0000-7000-8000-${String(i).padStart(12, "0")}`,
+    reference: `/workspace/${i}.csv`, available: true, size_bytes: 12, sha256: "0".repeat(64),
+  }));
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={[...files, {id: "bad", reference: "/workspace/private"}]}>
+      <ReplyFile href="/workspace/0.csv">First</ReplyFile>
+      <ReplyFile href="/workspace/299.csv">Last</ReplyFile>
+      <ReplyFile href="/workspace/private">Private</ReplyFile>
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  expect(screen.getByRole("link", {name: "Save as… 299.csv"}).getAttribute("href"))
+    .toContain(`/turns/${turnId}/artifacts/${files[299]?.id}/download`);
+  expect(screen.getByText("Private").closest("a")).toBeNull();
 });
 
 it("rejects path substitution and signed-out sessions before fetching", async () => {
