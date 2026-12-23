@@ -287,9 +287,12 @@ impl Outbound for LocalOutbound {
     }
 
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
-        let admitted = self.admitted(url).map(|url| Admitted {
-            url: url.into(),
-            headers: Vec::new(),
+        let admitted = self.admitted(url).map(|url| {
+            let bound = sign_in_for(&self.sign_ins, &url, &SignInChoice::Automatic);
+            Admitted {
+                headers: bound.unwrap_or_default().to_vec(),
+                url: url.into(),
+            }
         });
         Box::pin(std::future::ready(admitted))
     }

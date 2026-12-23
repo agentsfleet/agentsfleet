@@ -185,3 +185,32 @@ fn a_refusal_reads_as_a_failed_call() {
     assert_eq!(output.error_code, Some(code::EGRESS_DENIED));
     assert_eq!(output.text, "[egress_denied] 10.0.0.1 is private");
 }
+
+/// A client that speaks to a server itself is handed the sign-in bound to
+/// that server's host, and no other host's.
+#[tokio::test]
+async fn a_connection_carries_the_sign_in_bound_to_its_host_and_no_other() {
+    let outbound = LocalOutbound::new(Allowlist::Any)
+        .expect("the client builds")
+        .with_bearer("mcp.test", "mcp-token")
+        .with_bearer("other.test", "other-token");
+
+    let signed = outbound.connect("mcp", "https://mcp.test/mcp").await;
+    let elsewhere = outbound.connect("mcp", "https://mcp.test:8443/mcp").await;
+    let unsigned = outbound.connect("mcp", "https://docs.test/mcp").await;
+
+    let headers = |admitted: Result<Admitted, Refused>| admitted.map(|admitted| admitted.headers);
+    assert_eq!(
+        headers(signed),
+        Ok(vec![(
+            "authorization".to_owned(),
+            "Bearer mcp-token".to_owned()
+        )])
+    );
+    assert_eq!(
+        headers(elsewhere),
+        Ok(Vec::new()),
+        "another port is another server"
+    );
+    assert_eq!(headers(unsigned), Ok(Vec::new()));
+}
