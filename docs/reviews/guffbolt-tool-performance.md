@@ -26,7 +26,7 @@ The [library catalog](../../rustd/guffbolt/src/tools/builder/catalog.rs#L43) con
 
 ## Evidence and priorities
 
-Two local probes used Rust 1.100.1. Timings below exclude model calls, network traffic, database, guest transport and storage. They establish scaling and scheduling behavior. Production latency, throughput and memory under load remain unmeasured.
+Three local probes used Rust 1.100.1. Timings below exclude model calls, network traffic, database, guest transport and storage. They establish scaling and scheduling behavior. Production latency, throughput and memory under load remain unmeasured.
 
 ### 1. Stop diffing against an empty file
 
@@ -41,7 +41,9 @@ Optimized Rust, median of seven runs after a warmup. Each line was eight repeate
 | 2,000 | 20.93 ms | 70.78 ms |
 | 4,000 | 86.12 ms | 357.30 ms |
 
-Return zero shared lines immediately when either trimmed side is empty. For entirely new files, count lines directly without allocating line vectors. Keep exact counts for replacements. Move large residual diffs to a bounded CPU pool with cancellation checks. Test blank lines, CRLF, missing final newline, append, truncate and full replacement against the current result. Avoid parallel writes until path aliases and dependencies can be excluded.
+A separate paired probe returned zero shared lines immediately when either trimmed side was empty. It matched the current counts for all 116,281 ordered pairs of 341 short inputs composed from two ASCII lines, blank CRLF lines and Unicode text. For 4,000 newly added lines the median fell from **48.47 ms to 0.048 ms** in that run. The earlier table and the paired probe ran under different host load. Compare only values within the same run. This measures the counter alone and leaves the full replacement case open.
+
+Apply that early return first. For entirely new files, count lines directly without allocating line vectors. Keep exact counts for replacements. Move large residual diffs to a bounded CPU pool with cancellation checks. Test blank lines, CRLF, missing final newline, append, truncate and full replacement against the current result. Avoid parallel writes until path aliases and dependencies can be excluded.
 
 ### 2. Refill the read queue as each request finishes
 
