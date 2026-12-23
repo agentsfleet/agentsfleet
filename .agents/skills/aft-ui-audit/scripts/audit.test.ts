@@ -21,7 +21,7 @@ function mutation(name: string, before: string, after: string) {
   return path;
 }
 
-test("matches the approved 3-fleet reference SHA-256, 126 routes, 77 walkthrough cases, and 39 Guffbolt built-ins", () => {
+test("matches the approved 3-fleet reference SHA-256, 120 routes, 71 walkthrough cases, and 39 Guffbolt built-ins", () => {
   expect(current.sha256).toBe(APPROVED_REFERENCE_SHA256);
   expect(current.issues).toEqual([]);
   expect(changes(current)).toEqual([]);
@@ -30,13 +30,13 @@ test("matches the approved 3-fleet reference SHA-256, 126 routes, 77 walkthrough
     {name: "Chat outcomes", home: "chat-outcomes"},
     {name: "Tool walkthrough", home: "tool-audit"},
   ]);
-  expect(current.cases).toHaveLength(126);
-  expect(new Set(current.cases.map((c) => c.route)).size).toBe(126);
+  expect(current.cases).toHaveLength(120);
+  expect(new Set(current.cases.map((c) => c.route)).size).toBe(120);
 
   const walkthrough = current.cases.filter((c) => c.walkthrough);
-  expect(walkthrough).toHaveLength(77);
+  expect(walkthrough).toHaveLength(71);
   expect(current.toolCoverage.walkthroughChapters).toHaveLength(5);
-  expect(current.toolCoverage.distinctVisibleTools).toHaveLength(63);
+  expect(current.toolCoverage.distinctVisibleTools).toHaveLength(57);
   expect(current.toolCoverage.restoreExamples).toHaveLength(10);
   expect(current.toolCoverage.privateMemoryCases).toHaveLength(4);
   expect(current.toolCoverage.guffboltBuiltIns).toHaveLength(39);
@@ -44,7 +44,7 @@ test("matches the approved 3-fleet reference SHA-256, 126 routes, 77 walkthrough
 
   expect(select(current, "Restore and verify")).toHaveLength(36);
   expect(select(current, "Chat outcomes")).toHaveLength(12);
-  expect(select(current, "Tool walkthrough")).toHaveLength(78);
+  expect(select(current, "Tool walkthrough")).toHaveLength(72);
   expect(select(current, undefined, "#tool-file_read")).toHaveLength(1);
   expect(() => select(current, "tool walkthrough")).toThrow("No exact");
   expect(() => select(current, "Chat outcomes ")).toThrow("No exact");
