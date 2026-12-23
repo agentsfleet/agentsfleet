@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::ToolSpec;
+use crate::{Call, ToolSpec};
 use serde_json::{Value, json};
 
 /// The tool every turn here calls.
@@ -239,4 +239,67 @@ async fn a_call_its_provider_named_gets_its_result_back() {
     )
     .await;
     assert_answered(Api::Messages, &messages, "/messages/2/content/0");
+}
+
+/// Each tool's name and output in a native Ollama request, in order.
+fn tool_results(body: &str) -> Vec<String> {
+    let body: Value = serde_json::from_str(body).unwrap();
+    let messages = body.pointer("/messages").and_then(Value::as_array).unwrap();
+    let results = messages
+        .iter()
+        .filter(|message| message.get("role") == Some(&json!("tool")));
+    let text = |message: &Value, key| message.get(key).and_then(Value::as_str).map(str::to_owned);
+    results
+        .map(|message| [text(message, "tool_name"), text(message, "content")])
+        .map(|parts| parts.map(Option::unwrap_or_default).join(": "))
+        .collect()
+}
+
+// Value: a model this crate did not write may give two calls one id, or none.
+// Each still reads its own result, under its own tool.
+#[tokio::test]
+async fn two_calls_sharing_an_id_each_get_their_own_result() {
+    let done = ollama(&json!({"role": "assistant", "content": "ok"}));
+    for id in ["same", ""] {
+        let provider = Arc::new(Scripted {
+            kind: RECORDS,
+            replies: Mutex::new(VecDeque::from([done.clone()])),
+            bodies: Mutex::default(),
+        });
+        let route =
+            Route::new(Api::Ollama, "https://provider.example/v1", None, 256, 8192).unwrap();
+        let model = Connected::new(route, MODEL, KEY, Arc::clone(&provider));
+        let parameters = json!({"type": "object"});
+        let tools = ["first", "second"].map(|name| ToolSpec {
+            name,
+            description: "looks a value up",
+            parameters: &parameters,
+        });
+        let calls = ["first", "second"].map(|name| Call {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            arguments: json!({}),
+        });
+        let messages = [
+            Message::user("look both up"),
+            Message::Assistant {
+                text: String::new(),
+                calls: calls.to_vec(),
+                replay: crate::Replay::default(),
+            },
+            Message::tool_result(id, "one"),
+            Message::tool_result(id, "two"),
+        ];
+
+        let asked = Request {
+            tools: &tools,
+            ..request(&messages)
+        };
+        let chunks: Vec<_> = model.stream(asked).collect().await;
+
+        assert!(chunks.iter().all(Result::is_ok), "{chunks:?}");
+        let body = provider.bodies.lock().unwrap().concat();
+        let results = tool_results(&body);
+        assert_eq!(results, ["first: one", "second: two"], "id {id:?}: {body}");
+    }
 }

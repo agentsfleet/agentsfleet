@@ -197,13 +197,27 @@ fn debug_formatting_covers_every_variant_without_echoing_secrets() {
             .err()
             .unwrap_or_else(|| unreachable!())
     };
+    let kinds = wire_kinds(json_err);
+    #[cfg(feature = "reqwest")]
+    let kinds = with_reqwest_kinds(kinds, json_err);
+    for kind in kinds {
+        let kind_dbg = format!("{kind:?}");
+        assert_ne!(kind_dbg, "");
+        let err = Error::from(kind);
+        let err_dbg = format!("{err:?}");
+        assert!(err_dbg.contains(&kind_dbg));
+    }
+}
+
+/// One failure of every kind the wires alone raise.
+fn wire_kinds(json_err: fn() -> serde_json::Error) -> Vec<ErrorKind> {
     let url_err = url::Url::parse("not a url")
         .err()
         .unwrap_or_else(|| unreachable!());
     let empty_tool = rig_core::message::ToolName::new(String::new())
         .err()
         .unwrap_or_else(|| unreachable!());
-    let kinds = vec![
+    vec![
         ErrorKind::Document { source: json_err() },
         ErrorKind::Encode {
             source: rig_core::error::EncodeError::request("x"),
@@ -235,16 +249,7 @@ fn debug_formatting_covers_every_variant_without_echoing_secrets() {
             source: empty_tool,
         },
         ErrorKind::Unreadable { source: json_err() },
-    ];
-    #[cfg(feature = "reqwest")]
-    let kinds = with_reqwest_kinds(kinds, json_err);
-    for kind in kinds {
-        let kind_dbg = format!("{kind:?}");
-        assert_ne!(kind_dbg, "");
-        let err = Error::from(kind);
-        let err_dbg = format!("{err:?}");
-        assert!(err_dbg.contains(&kind_dbg));
-    }
+    ]
 }
 
 /// `kinds`, and after them the kinds only a build with the default transport

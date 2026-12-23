@@ -123,10 +123,15 @@ fn an_owned_route_keeps_validated_routing_after_its_input_is_dropped() {
 }
 
 // Value: a turn has one idle deadline, the embedder's `Timeouts`. The wire
-// library's own would end a turn the embedder allowed a longer silence, so
-// every model a route builds has it off.
+// library's own would end a turn the embedder allowed a longer silence. It
+// runs on the wall clock, so no paused clock shows it; clippy refuses a model
+// built any other way than `untimed`, and this shows what `untimed` builds.
 #[test]
-fn a_routes_model_is_built_with_the_wire_librarys_own_idle_timer_off() {
+#[expect(
+    clippy::disallowed_methods,
+    reason = "compares against the library's own default"
+)]
+fn a_model_built_untimed_has_the_wire_librarys_own_idle_timer_off() {
     let built = untimed((), ());
 
     assert_eq!(built, rig_core::Model::new((), ()).with_idle_timeout(None));

@@ -6,7 +6,7 @@
 //! from the call it answers, and the reasoning a provider asked to have back,
 //! ahead of the turn's text and calls.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use rig_core::completion::{CacheRetention, CompletionRequest, ToolAnnotations, ToolDefinition};
 use rig_core::message::{
@@ -106,12 +106,13 @@ struct MediaFilter<'a> {
     inputs: Inputs,
 }
 
-/// The conversation as it is mapped: every call's tool and the identity it
-/// is sent under by its id, the id borrowed from the conversation and the
-/// name already checked, so a result names both without a second check.
+/// The conversation as it is mapped: by each id, the tools and the identities
+/// of the last step's calls under it, in order, so a result names both
+/// without a second check. A model may write one id twice; results answer in
+/// the order of the calls.
 #[derive(Default)]
 struct Conversation<'a> {
-    tools: HashMap<&'a str, (ToolName, CallId)>,
+    tools: HashMap<&'a str, VecDeque<(ToolName, CallId)>>,
     filter: Option<MediaFilter<'a>>,
 }
 
@@ -178,10 +179,14 @@ impl<'a> Conversation<'a> {
             content.push(AssistantContent::text(text.to_owned()));
         }
         for call in calls {
+            self.tools.remove(call.id.as_str());
+        }
+        for call in calls {
             let name = ToolName::new(call.name.clone())
                 .map_err(|source| Error::unnamed(&call.id, source))?;
             let id = CallId::from_wire(call.id.clone());
-            self.tools.insert(&call.id, (name.clone(), id.clone()));
+            let named = self.tools.entry(&call.id).or_default();
+            named.push_back((name.clone(), id.clone()));
             let function = ToolFunction::new(name, call.arguments.clone());
             content.push(AssistantContent::ToolCall(ToolCall::new(id, function)));
         }
@@ -195,7 +200,8 @@ impl<'a> Conversation<'a> {
     fn identify(&mut self, turn: &AssistantMessage) {
         for block in &turn.content {
             if let AssistantContent::ToolCall(call) = block
-                && let Some((_, id)) = self.tools.get_mut(call.id.wire().as_ref())
+                && let Some(named) = self.tools.get_mut(call.id.wire().as_ref())
+                && let [(_, id)] = named.make_contiguous()
             {
                 id.clone_from(&call.id);
             }
@@ -205,12 +211,15 @@ impl<'a> Conversation<'a> {
     /// One call's result, under the tool its call named: each text part and
     /// each picture part the wire carries, with unsupported media downgraded
     /// to its not-sent line.
-    fn result(&self, call_id: &str, parts: &[Part]) -> Result<UserContent> {
-        let (name, id) = self
-            .tools
-            .get(call_id)
-            .cloned()
-            .ok_or_else(|| Error::unsendable(call_id))?;
+    fn result(&mut self, call_id: &str, parts: &[Part]) -> Result<UserContent> {
+        let named = self.tools.get_mut(call_id);
+        let named = named.ok_or_else(|| Error::unsendable(call_id))?;
+        let (name, id) = if named.len() > 1 {
+            named.pop_front()
+        } else {
+            named.front().cloned()
+        }
+        .ok_or_else(|| Error::unsendable(call_id))?;
         let content = parts
             .iter()
             .map(|part| match part {

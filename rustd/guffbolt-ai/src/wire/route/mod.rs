@@ -13,6 +13,9 @@ use rig_core::{
 };
 use serde::Serialize;
 
+mod untimed;
+
+use self::untimed::untimed;
 use super::media::{self, Encoded as EncodedMedia};
 use crate::Inputs;
 use crate::error::{ErrorKind, Result};
@@ -330,12 +333,6 @@ impl Route {
             facts: rig_core::catalog::ModelFacts::default(),
         }
     }
-}
-
-/// A rig model with rig's own idle timer off: a turn's one idle deadline is
-/// its [`Timeouts`](super::Timeouts), which an embedder may set longer.
-fn untimed<W, T>(wire: W, transport: T) -> rig_core::Model<W, T> {
-    rig_core::Model::new(wire, transport).with_idle_timeout(None)
 }
 
 fn encode<W>(wire: &W, request: CompletionRequest, mode: Mode) -> Result<Encoded>
