@@ -136,3 +136,24 @@ fn a_replay_keeps_the_providers_record_as_written() {
     assert!(none.is_empty());
     assert_eq!(encoded, json!({"encrypted": "r1"}));
 }
+
+/// An embedder that keeps one state across a conversation's turns begins
+/// each: the turn answers with its own words, and its calls are numbered
+/// after the ones before.
+#[tokio::test]
+async fn a_second_turn_over_one_state_answers_with_its_own_words_alone() {
+    let script = Script::default().plays(KEY, [Play::Say("Deployed."), Play::Say("Rolled back.")]);
+    let mut chat = Chat::new(script, "deploy");
+    let mut state = DriveState::default();
+    drive(&mut chat, &mut Plain, &mut state).await;
+
+    state.begin_turn();
+    chat.transcript.push(Message::user("roll it back"));
+    let ending = drive(&mut chat, &mut Plain, &mut state).await;
+
+    assert!(
+        matches!(&ending, Ending::Answered(text) if text == "Rolled back."),
+        "{ending:?}"
+    );
+    assert_eq!(state.completed_steps(), 2);
+}

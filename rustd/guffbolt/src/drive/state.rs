@@ -95,10 +95,11 @@ impl DriveState {
         Some(waiting)
     }
 
-    /// Forgets the answers of a child's earlier turns as a new one starts, so
-    /// the turn's [`crate::Ending::Answered`] is its own answer; the child's
-    /// transcript, kept beside this state, still holds every turn.
-    pub(crate) fn begin_turn(&mut self) {
+    /// Starts a new turn of the same conversation: forgets the answers of the
+    /// turns before it, so the turn's [`crate::Ending::Answered`] is its own
+    /// answer. The transcript, kept beside this state, still holds every
+    /// turn, and calls are still numbered after the steps before.
+    pub fn begin_turn(&mut self) {
         self.answers.clear();
     }
 

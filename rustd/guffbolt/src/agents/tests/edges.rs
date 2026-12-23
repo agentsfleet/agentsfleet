@@ -64,6 +64,31 @@ fn the_runs_end_keeps_what_an_idle_child_finished_with() {
     );
 }
 
+/// A message was accepted, so the run's end does not lose it: a task whose
+/// turn never began and a message an idle child had yet to read are saved,
+/// and the child's next turn after a restore reads both.
+#[test]
+fn the_runs_end_keeps_the_messages_a_child_never_read() {
+    let (agents, _requests) = Agents::new(CAPS);
+    assert_eq!(reserve(&agents, Me::ROOT, "a"), Ok(1));
+    assert_eq!(reserve(&agents, Me::ROOT, "b"), Ok(2));
+    answer(&agents, 1, "a done", Vec::new());
+    assert_eq!(agents.take_inbox(1), ["a"]);
+    assert_eq!(agents.send(1, "also c".to_owned()), Some(true));
+
+    agents.end_all();
+
+    let pause = agents.try_pause(|| true);
+    let mut state = DriveState::default();
+    let saved = pause
+        .as_ref()
+        .is_some_and(|pause| agents.save(pause, &mut state));
+    let (restored, _requests) = Agents::restored(CAPS, &state);
+    assert!(saved);
+    assert_eq!(restored.take_inbox(1), ["also c"], "sent to an idle child");
+    assert_eq!(restored.take_inbox(2), ["b"], "a turn that never began");
+}
+
 /// A follow-up taken while a turn runs, which that turn ends without
 /// reading, runs a turn of its own; one the turn read is owed none.
 #[test]

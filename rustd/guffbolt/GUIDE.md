@@ -234,6 +234,7 @@ Implement `Conversation` when you need custom storage, context compaction, or sh
 2. Supply a `Model`, a cancellation token, and an `Observe` implementation (or `Unobserved`).
 3. List offered tools in `offered`, build each `Request` in `request`, and route calls in `dispatch`.
 4. Start with `DriveState::default()` and run `drive(&mut conversation, &mut Plain, &mut state).await`.
+5. Keep the same `state` for the next message, and call `state.begin_turn()` before you run `drive` again.
 
 `Plain` adds no time limit.
 Implement `Extension` to add budgets, goal checks, or checkpoints between steps.
