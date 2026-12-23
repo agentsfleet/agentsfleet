@@ -1,7 +1,7 @@
 import {ok} from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createServer} from "node:http";
-import {resolve} from "node:path";
+import {basename, dirname, resolve} from "node:path";
 
 // A file: URL opens the image in Chromium. Serve only the approved page and its downloadable samples.
 export async function withHumanAppDownloads(reference: string, run: (origin: string) => Promise<void>) {
@@ -13,7 +13,7 @@ export async function withHumanAppDownloads(reference: string, run: (origin: str
       res.end(readFileSync(reference));
     } else if (route === "/docs/ux-assets/iana-reserved-domains.png" || route === "/docs/ux-assets/domain-review.zip") {
       res.writeHead(200, {"Content-Type": route.endsWith(".png") ? "image/png" : "application/zip"});
-      res.end(readFileSync(resolve(import.meta.dirname, "../..", "." + route)));
+      res.end(readFileSync(resolve(dirname(reference), "ux-assets", basename(route))));
     } else {
       res.writeHead(204);
       res.end();

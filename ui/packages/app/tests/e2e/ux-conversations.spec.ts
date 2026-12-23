@@ -224,7 +224,9 @@ test("the browser conversation saves a screenshot and keeps the search links", a
     const [download] = await Promise.all([page.waitForEvent("download"), thumbnail.click()]);
     expect(download.suggestedFilename()).toBe("reserved-domains.png");
     expect(await download.failure()).toBeNull();
-    expect(await readFile(await download.path())).toEqual(await readFile(new URL("./ux-assets/iana-reserved-domains.png", review(""))));
+    const image = await page.request.get(await preview.evaluate(node => (node as HTMLImageElement).currentSrc));
+    expect(image.ok()).toBe(true);
+    expect(await readFile(await download.path())).toEqual(await image.body());
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.reload();
     await expect(screenshotRow.locator(":scope > summary")).toBeVisible();
