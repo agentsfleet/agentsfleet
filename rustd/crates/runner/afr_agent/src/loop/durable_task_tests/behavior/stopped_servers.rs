@@ -208,3 +208,53 @@ async fn an_answered_task_is_told_its_server_stopped_after_the_answer() -> crate
     }
     Ok(())
 }
+
+// Value: protects=a task whose run was cut short still learns its server stopped;
+// fails_when=only a run that ends on an answer or a question saves the servers it stopped;
+// seam=a provider reply that never finishes, the run's last save, and the first resumed request.
+#[tokio::test(start_paused = true)]
+async fn a_run_cut_short_still_names_the_server_that_stopped_with_it() -> crate::Result<()> {
+    let script = Script::new([
+        vec![serve("site", "npm run dev"), ended(false)],
+        vec![say("The site is")],
+    ]);
+    let agent = ScriptedGuest::new([ScriptedProcess::stays_open("ready\n")]);
+
+    let output = execute(&script, &agent, &Kept::default(), (None, None)).await?;
+
+    assert!(
+        matches!(output.result.outcome, crate::ResultOutcome::Failed(_)),
+        "{:?}",
+        output.result.outcome
+    );
+    assert_eq!(agent.killed(), [ProcessId::new(1)]);
+    let saved = output.recovery.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(resumed(&saved, None).await?.1, [SITE]);
+    Ok(())
+}
+
+// Value: protects=a key the model put in a server's command never reaches a saved history;
+// fails_when=a save keeps a server's command line unmasked, which the restore's own scrub would hide;
+// seam=the real process tools and the raw bytes of each save.
+#[tokio::test(start_paused = true)]
+async fn a_saved_servers_command_line_holds_no_key() -> crate::Result<()> {
+    let command_line = format!("KEY={} npm run dev", crate::fixture::API_KEY);
+    let script = Script::new([
+        vec![serve("site", &command_line), ended(false)],
+        vec![say("The site is up."), ended(false)],
+    ]);
+    let agent = ScriptedGuest::new([ScriptedProcess::stays_open("ready\n")]);
+    let sink = Kept::default();
+
+    let output = execute(&script, &agent, &sink, (None, None)).await?;
+
+    let mut saves = sink.0.into_inner().expect("fixture mutex is unpoisoned");
+    saves.push(output.recovery.ok_or_else(crate::decision::unavailable)?);
+    assert_eq!(saves.len(), 2, "one mid-run save, and the run's end");
+    for saved in &saves {
+        let history = String::from_utf8_lossy(&saved.history);
+        assert!(history.contains("\"stopped_daemons\""), "{history}");
+        assert!(!history.contains(crate::fixture::API_KEY), "{history}");
+    }
+    Ok(())
+}
