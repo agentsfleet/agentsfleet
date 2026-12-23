@@ -249,3 +249,35 @@ async fn apply_patch_lands_a_hunk_closed_by_the_final_line_break() {
     assert_eq!(output.error_code, None, "{}", output.text);
     assert_eq!(desk.text("end.txt").as_deref(), Some("a\nc\n"));
 }
+
+/// Lines added under a context marker go right after the line it names. The
+/// same lines with no marker, or with the end-of-file one, go to the end.
+#[tokio::test]
+async fn apply_patch_adds_lines_after_the_context_line_they_name() {
+    let main = "fn main() {\n    run();\n}\n";
+    for (body, expected) in [
+        (
+            "@@ fn main() {\n+    init();",
+            "fn main() {\n    init();\n    run();\n}\n",
+        ),
+        (
+            "@@ fn main() {\n+    init();\n@@\n-    run();\n+    run_all();",
+            "fn main() {\n    init();\n    run_all();\n}\n",
+        ),
+        ("@@\n+// end", "fn main() {\n    run();\n}\n// end\n"),
+        (
+            "@@ fn main() {\n+// end\n*** End of File",
+            "fn main() {\n    run();\n}\n// end\n",
+        ),
+    ] {
+        let desk = Desk::new();
+        desk.put("main.rs", main);
+        let tools = desk.tools(false);
+        let patch = wrapped(&format!("*** Update File: main.rs\n{body}"));
+
+        let output = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+        assert_eq!(output.error_code, None, "{}", output.text);
+        assert_eq!(desk.text("main.rs").as_deref(), Some(expected), "{body}");
+    }
+}

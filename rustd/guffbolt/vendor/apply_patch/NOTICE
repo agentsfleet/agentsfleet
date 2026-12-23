@@ -8,7 +8,9 @@ OpenAI (from the upstream repository's NOTICE).
 Files copied: parser.rs, streaming_parser.rs, seek_sequence.rs, text_file.rs.
 Derived: file_update.rs carries compute_replacements and the line counting from
 upstream file_update.rs, in its PreserveLineEndings mode only; mod.rs is this
-crate's glue.
+crate's glue. One behaviour differs: a chunk that only adds lines under a
+context marker adds them after the line the marker names, where upstream adds
+them at the end of the file.
 
 Changes to the copied files, as the Apache License 2.0 section 4(b) asks:
 - `pub` narrowed to `pub(crate)`: the parser is this crate's own, not an API.
