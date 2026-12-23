@@ -1,5 +1,4 @@
 //! Serve only verified bytes referenced by this stored turn.
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use af_core::{error_code, id::Uuid7};
@@ -17,9 +16,12 @@ const EVENT: &str = "fleet_turn_upload_download_failed";
 
 #[derive(Deserialize)]
 pub(crate) struct UploadPath {
-    fleet_id: String,
-    turn_id: String,
-    upload_id: String,
+    #[serde(rename = "fleet_id")]
+    fleet: String,
+    #[serde(rename = "turn_id")]
+    turn: String,
+    #[serde(rename = "upload_id")]
+    upload: String,
 }
 
 fn missing() -> Refusal {
@@ -50,9 +52,9 @@ pub(crate) async fn read<D: TenantPlane>(
     WorkspaceContext(owned): WorkspaceContext,
     Path(path): Path<UploadPath>,
 ) -> Result<Response, Refusal> {
-    let fleet = parse_fleet(&path.fleet_id)?;
-    let turn = Uuid7::parse(&path.turn_id).map_err(|_| missing())?;
-    let id = Uuid7::parse(&path.upload_id).map_err(|_| missing())?;
+    let fleet = parse_fleet(&path.fleet)?;
+    let turn = Uuid7::parse(&path.turn).map_err(|_text| missing())?;
+    let id = Uuid7::parse(&path.upload).map_err(|_text| missing())?;
     let (upload, bytes) = services
         .uploads()
         .download(&owned.workspace, &fleet, &turn, &id)
@@ -63,46 +65,11 @@ pub(crate) async fn read<D: TenantPlane>(
         (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
         (
             header::CONTENT_DISPOSITION,
-            disposition(upload.name.as_deref()),
+            afd_http::handler::encoding::attachment_disposition(upload.name.as_deref()),
         ),
         (header::CONTENT_LENGTH, upload.size_bytes.to_string()),
         (header::CACHE_CONTROL, "private, no-store".to_owned()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
     ];
     Ok((headers, bytes).into_response())
-}
-
-// Use a fixed ASCII fallback. Only the encoded leaf may depend on user input.
-fn disposition(name: Option<&str>) -> String {
-    let leaf = name
-        .unwrap_or_default()
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .trim();
-    let mut value = "attachment; filename=\"download\"; filename*=UTF-8''".to_owned();
-    if matches!(leaf, "" | "." | "..") {
-        value.push_str("download");
-        return value;
-    }
-    for byte in leaf.bytes().filter(|b| !b.is_ascii_control()) {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
-            value.push(char::from(byte));
-        } else {
-            let _ = write!(value, "%{byte:02X}");
-        }
-    }
-    value
-}
-
-#[cfg(test)]
-mod tests {
-    use super::disposition;
-
-    #[test]
-    fn disposition_keeps_only_a_header_safe_leaf() {
-        let value = disposition(Some("../dir\\résumé \"1\"\r\n.pdf"));
-        assert!(value.ends_with("UTF-8''r%C3%A9sum%C3%A9%20%221%22.pdf"));
-        assert_eq!(disposition(None), disposition(Some("..")));
-    }
 }
