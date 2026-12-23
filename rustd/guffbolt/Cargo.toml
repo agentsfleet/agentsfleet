@@ -89,7 +89,7 @@ grep-searcher = { workspace = true, optional = true }
 grep-regex = { workspace = true, optional = true }
 # `LocalScheduler` finds an expression's next moment. Zero dependencies; the
 # same grammar and version the workspace checks a schedule with.
-philiprehberger-cron-parser = { version = "0.3.0", optional = true }
+philiprehberger-cron-parser = { workspace = true, optional = true }
 # The local outbound default sends the web tools' requests, and an MCP server
 # over streamable HTTP is reached through the same client.
 reqwest = { workspace = true, optional = true }
