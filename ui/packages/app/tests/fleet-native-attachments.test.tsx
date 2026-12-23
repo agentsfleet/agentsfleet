@@ -40,7 +40,8 @@ it("should refuse a file over 20 MiB before sending", async () => {
   fireEvent.click(screen.getByRole("button", {name: "Dismiss attachment error"}));
   expect(screen.queryByRole("alert")).toBeNull();
   await choose(new File(["sample"], "README"));
-  expect(screen.getByText("6 B")).toBeTruthy();
+  expect(screen.getByTitle("README")).toBeTruthy();
+  expect(screen.queryByText("6 B")).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: "Remove attachment"}));
   await waitFor(() => expect(screen.queryByText("README")).toBeNull());
 });

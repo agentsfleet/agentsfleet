@@ -39,6 +39,7 @@ async fn every_verb_goes_to_its_own_path() {
             true,
         ),
         (Verb::Items, format!("{run_root}/items"), true),
+        (Verb::Artifacts, format!("{run_root}/artifacts"), true),
     ];
     routes.sort_by_key(|route| format!("{:?}", route.0));
     expected.sort_by_key(|route| format!("{:?}", route.0));
@@ -91,6 +92,10 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
     plane.mint(&mint).await.unwrap();
     plane
         .tool_calls(&run, Bytes::from_static(EMPTY_BODY))
+        .await
+        .unwrap();
+    plane
+        .publish_artifact(&run, Bytes::from_static(EMPTY_BODY))
         .await
         .unwrap();
 }

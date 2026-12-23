@@ -186,6 +186,16 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
     // real; a stand-in guest agent overrides the ones its suite reaches and
     // inherits the refusal for the rest, rather than stubbing each.
 
+    /// A bounded part of a link-free snapshot. Compare versions across reads.
+    async fn read_artifact(
+        &self,
+        _path: &str,
+        _offset: u64,
+        _max_bytes: u64,
+    ) -> Result<af_guest_wire::protocol::ArtifactBlock> {
+        Err(file_calls_unsupported())
+    }
+
     /// Reads a regular file, at most `max_bytes` of it.
     async fn read_file(&self, _path: &str, _max_bytes: u64) -> Result<FileContent> {
         Err(file_calls_unsupported())

@@ -21,11 +21,11 @@ test("fleet_schedule_activity_rows_show_confirmed_facts", async ({page, chatProb
   const details = page.getByRole("button", {name: "Run details"}).first();
   await expect(details).toHaveCSS("font-size", info.project.name === "mobile-chromium" ? "16px" : "13px");
   await details.focus(); await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", {name: "Turn details"});
-  await expect(dialog.getByText("Native recorded support review.", {exact: true})).toBeVisible();
+  const panel = page.getByRole("region", {name: "Run details"});
+  await expect(panel.getByText("Native recorded support review.", {exact: true})).toBeVisible();
   const address = new URL(reads[0]!);
   expect(Object.fromEntries(address.searchParams)).toEqual({workspace: SCHEDULE_TURN.workspace_id, fleet: SCHEDULE_TURN.fleet_id, turn: SCHEDULE_TURN.turn_id});
-  await page.keyboard.press("Escape"); await expect(dialog).not.toBeVisible();
+  await page.keyboard.press("Escape"); await expect(panel).not.toBeVisible(); await expect(details).toBeFocused();
   expect(errors).toEqual([]);
   await info.attach("schedule-activity", {body: await page.screenshot({fullPage: true}), contentType: "image/png"});
 });

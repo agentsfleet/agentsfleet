@@ -106,6 +106,7 @@ export function toReplyMessage(base: ThreadMessageLike, turn: FleetTurn, request
       ...base.metadata,
       custom: {
         ...base.metadata?.custom,
+        artifacts: turn.artifacts,
         requestActor,
         sharedMemoryDenied: turn.status === AGENTSFLEET_TURN_STATUS.PROCESSED && turn.tools?.some(tool =>
           INTERNAL_MEMORY_TOOLS.has(tool.name) && tool.status === TOOL_CALL_STATUS.FAILED &&

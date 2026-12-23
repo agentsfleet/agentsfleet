@@ -3,6 +3,7 @@
 //! uploads for thread and single-turn reads). 404 hides cross-workspace and
 //! cross-fleet lookups identically.
 
+pub(crate) mod download;
 mod query;
 pub(crate) mod stop;
 pub(crate) mod tool_call;
@@ -242,6 +243,12 @@ fn page_response(page: &[TurnRow], limit: i64) -> TurnsResponse<'_> {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct TurnFiles {
+    pub(super) uploads: BTreeMap<Uuid7, TurnUpload>,
+    pub(super) artifacts: BTreeMap<Uuid7, Vec<af_wire::artifact::Artifact>>,
+}
+
 /// Batch-loads stored upload metadata referenced by `rows` in one fleet-scoped query.
 pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
     services: &D,
@@ -249,7 +256,7 @@ pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
     fleet: &Uuid7,
     rows: &[TurnDetailRow],
     event: &'static str,
-) -> Result<BTreeMap<Uuid7, TurnUpload>, Refusal> {
+) -> Result<TurnFiles, Refusal> {
     let mut seen = std::collections::HashSet::new();
     let mut ids = Vec::new();
     for row in rows {
@@ -261,15 +268,22 @@ pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
             }
         }
     }
-    if ids.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let stored = services
-        .uploads()
-        .list_by_ids(workspace, fleet, &ids)
-        .await
-        .map_err(Refusal::at(event))?;
-    Ok(stored
+    let turns: Vec<_> = rows
+        .iter()
+        .filter(|r| {
+            r.response_text
+                .as_deref()
+                .is_some_and(|text| text.contains("/workspace/"))
+        })
+        .map(|r| r.row.turn_id.clone())
+        .collect();
+    let files = services.uploads();
+    let (stored, artifacts) = tokio::try_join!(
+        files.list_by_ids(workspace, fleet, &ids),
+        files.artifacts(workspace, fleet, &turns)
+    )
+    .map_err(Refusal::at(event))?;
+    let uploads = stored
         .into_iter()
         .map(|u| {
             let key = u.id.clone();
@@ -281,25 +295,26 @@ pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
             };
             (key, item)
         })
-        .collect())
+        .collect();
+    Ok(TurnFiles { uploads, artifacts })
 }
 
 /// One stored row, as the expanded read shows it, without resolved uploads.
 #[cfg(test)]
 pub(crate) fn expanded(event: &TurnDetailRow) -> TurnDetail<'_> {
-    expanded_with_uploads(event, &BTreeMap::new())
+    expanded_with_uploads(event, &TurnFiles::default())
 }
 
 /// One stored row, as the expanded read shows it, carrying resolved upload metadata.
 pub(crate) fn expanded_with_uploads<'a>(
     event: &'a TurnDetailRow,
-    uploads: &BTreeMap<Uuid7, TurnUpload>,
+    files: &TurnFiles,
 ) -> TurnDetail<'a> {
     let row = &event.row;
     let turn_uploads = uploads_of(&event.request_json)
         .into_iter()
         .filter_map(|raw| Uuid7::parse(&raw).ok())
-        .filter_map(|id| uploads.get(&id).cloned())
+        .filter_map(|id| files.uploads.get(&id).cloned())
         .collect();
     TurnDetail {
         fleet_id: Cow::Borrowed(row.fleet_id.as_str()),
@@ -338,5 +353,10 @@ pub(crate) fn expanded_with_uploads<'a>(
             .map(|id| Cow::Borrowed(id.as_str())),
         durable_task_title: row.durable_task_title.as_deref().map(Cow::Borrowed),
         uploads: turn_uploads,
+        artifacts: files
+            .artifacts
+            .get(&row.turn_id)
+            .cloned()
+            .unwrap_or_default(),
     }
 }

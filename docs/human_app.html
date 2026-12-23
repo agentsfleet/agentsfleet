@@ -4,6 +4,7 @@
   Accounts and navigation: accountView, workspaceFleets, toggleMenu
   Conversation and Summary: assistantMeta, journeyFor, summaryTask, summaryWebSources
   Tools and examples: chatToolCall, chatToolDetail, catalogToolExamples
+  File delivery: #files-delivered, #chat-files, #files-restored
   Tool walkthrough: #tool-audit or ?tool=web_search#tool-audit
   Chat outcomes: #chat-outcomes, #chat-attention, #chat-expired, #chat-approval, #chat-retry
   Sample states before the hash: ?fleet-history=sample&credits=exhausted
@@ -288,32 +289,43 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   min-width: 100%;
   white-space: nowrap;
 }
-.attached-files:not(:empty) { margin-bottom: var(--s3); }
-.attached-files > .file-chip {
-  min-width: 0; max-width: min(100%, 18rem); min-height: 36px;
-  margin: 0; padding: 0 0 0 10px; gap: 6px; background: var(--raised);
+/* A file is a single action, whether it came from the user or the fleet. */
+.file-chip {
+  display: flex; align-items: center; width: fit-content; max-width: 100%; min-width: 0;
+  gap: var(--s2); margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; color: var(--secondary); overflow-wrap: anywhere;
 }
+.file-chip > i { flex: none; width: 16px; height: 16px; }
+.file-chip bdi { min-width: 0; line-break: anywhere; }
+.file-chip + p { margin-top: var(--s2); }
+a.file-chip { color: var(--aurora); text-decoration: none; min-height: 32px; font-weight: 550; }
+a.file-chip:is(:hover, :focus-visible) bdi { text-decoration: underline; text-underline-offset: 3px; }
+a.file-chip:focus-visible, .delivered-turn [data-retry-file]:focus-visible {
+  outline: 2px solid var(--aurora); outline-offset: 2px;
+}
+.file-save { flex: none; color: var(--secondary); font-size: var(--fs-meta); font-weight: 500; opacity: 0; }
+a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
+@media (any-pointer: coarse), (hover: none) {
+  a.file-chip { width: min(100%, 19rem); min-height: 44px; font-size: var(--fs-control); line-height: var(--lh-control); }
+  .file-save { margin-inline-start: auto; opacity: 1; }
+}
+.attached-files:not(:empty) { margin-bottom: var(--s2); max-height: 25vh; overflow-y: auto; }
+.attached-files > .file-chip { max-width: min(100%, 18rem); font-size: var(--fs-control); gap: 6px; }
 .attached-files .overflow-label {
   container-type: scroll-state; overflow-x: auto; white-space: nowrap; font-weight: 500;
 }
-.attached-files .file-extension {
-  position: sticky; right: 0; background: var(--raised);
-}
+.attached-files .file-extension { position: sticky; right: 0; }
 @container scroll-state(scrollable: right) {
-  .file-extension { box-shadow: -4px 0 6px var(--raised); }
+  .file-extension { background: var(--panel); box-shadow: -4px 0 6px var(--panel); }
   .file-extension::before { content: "…"; }
 }
 .attached-files .attachment-remove {
-  display: grid; place-items: center; width: 34px; height: 34px; margin: 0;
-  padding: 0; border-radius: inherit; color: var(--secondary);
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px;
+  padding: 0; border-radius: var(--radius-sm); color: var(--secondary);
 }
 .attached-files .attachment-remove:hover { color: var(--text); background: var(--sky-tint); }
 .attached-files .attachment-remove i { width: 14px; height: 14px; }
 @media (pointer: coarse) { .attached-files .attachment-remove { width: 44px; height: 44px; } }
-.file-chip .file-size { flex: none; color: var(--muted); white-space: nowrap; }
-.attached-files .file-chip > :is(i, button), .user-bubble .file-chip > i { flex: none; }
-.user-bubble .file-chip { max-width: 100%; }
-.user-bubble .file-chip > span { min-width: 0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: no-preference) {
   .overflow-label > span { transition: transform 1.7s linear .3s; }
@@ -345,7 +357,16 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .browser-thumbnail{position:relative;display:block;margin-left:calc(16px + var(--s2))}
 .browser-thumbnail img{display:block;width:144px;height:96px;object-fit:cover;border:1px solid var(--soft-line);border-radius:var(--radius-sm);background:#fff}
 .browser-thumbnail i{position:absolute;right:var(--s1);bottom:var(--s1);width:20px;height:20px;padding:3px;border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
-#modal:has(.browser-screenshot){width:min(1000px,calc(100% - 32px))}
+.run-disclosure { margin-block: var(--s2); }
+.run-disclosure > summary { display:inline-flex; align-items:center; gap:var(--s2); min-height:36px; color:var(--secondary); font-size:var(--fs-control); cursor:pointer; }
+.run-disclosure > summary::-webkit-details-marker { display:none; }
+.run-disclosure > summary i { width:14px; height:14px; }
+.run-disclosure[open] > summary i { transform:rotate(180deg); }
+.run-disclosure > section { border-inline-start:1px solid var(--line); padding-inline-start:var(--s4); }
+.run-disclosure section small,.run-disclosure section summary { color:var(--secondary); font-size:var(--fs-control); }
+.run-disclosure section summary { cursor:pointer; }
+.run-disclosure section p { margin-block:var(--s2); }
+@media (max-width:680px), (pointer:coarse) { .run-disclosure > summary { min-height:44px; } }
 .browser-screenshot{display:block;width:100%;height:auto;border-radius:var(--radius-sm)}
 .reply-citation{color:var(--text);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .user-turn{width:fit-content}.user-bubble{overflow-wrap:anywhere}
@@ -822,7 +843,7 @@ button.completion-question:hover { text-decoration: underline; }
 .tool-example-row[data-command][data-state="Recorded"] > summary > i:first-child { color: var(--muted); }
 .tool-example-row[data-command][open] .tool-target { display: none; }
 .tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
-.screenshot-preview { display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.screenshot-preview { display: block; width: 100%; padding: 0; cursor: pointer; }
 .tool-example-row .browser-screenshot { display: block; width: 100%; height: auto; }
 .conversation :is(.tool-example-group, .tool-example-row) > summary { color: var(--activity-caption); }
 .conversation .tool-example-row > summary .tool-target { color: inherit; }
@@ -2396,6 +2417,18 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .conversation .tool-example-row[data-state="Attention"] > summary > i:first-child { color: var(--amber); }
 @media (max-width:680px) {
   .audit-label button, .audit-call .tool-example-row > summary { min-height: 44px; }
+}
+.delivered-turn { scroll-margin-top: var(--s4); min-width: 0; margin-bottom: var(--s8); }
+/* The section is a jump destination. Its links and buttons own the focus rings. */
+.delivered-turn:focus { outline: none; }
+.delivered-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--s2); min-height: 32px; font-size: var(--fs-control); line-height: var(--lh-control); }
+.delivered-row small { font-size: inherit; color: var(--muted); }
+.delivered-row[data-tone="attention"] small { color: var(--amber); }
+.delivered-row[data-tone="failed"] small { color: var(--fleet-failure); }
+.delivered-row [data-retry-file] { color: var(--aurora); font-weight: 550; min-height: 32px; }
+@media (pointer: coarse) {
+  .delivered-row { padding-block: var(--s1); }
+  .delivered-row [data-retry-file] { min-height: 44px; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -4086,18 +4119,18 @@ function checkSavedKeys(hold = false) {
 function renderModelForm() {
   clearTimeout(modelKeysTimer);
   modelKeysPending = false;
-  const body = `<p class="model-description">Choose a provider and model. Use a saved key or enter one here.</p>
+  const body = `<p class="model-description">Use a new or saved API key.</p>
     <form id="create-model-form" class="model-form">
       <div class="model-field-grid"><label class="field">Provider<span class="provider-choice"><span aria-hidden="true" class="provider-choice-icon"></span><select id="new-model-provider" aria-label="Provider">${Object.entries(modelPreview.providers).map(([value,p])=>`<option value="${value}">${p.label}</option>`).join('')}</select></span></label>
       <div id="model-choice-field"></div></div>
       <label class="field" id="model-base-url-field" hidden>Base URL<input id="model-base-url" type="url" placeholder="https://models.example.com/v1" autocomplete="off"><small>Use the HTTPS endpoint supplied by your provider.</small></label>
       <fieldset class="credential-options"><legend>Provider API key</legend><div class="credential-tabs"><label><input type="radio" name="credential-mode" value="new" checked>Add new key</label><label><input type="radio" name="credential-mode" value="saved">Use saved key</label></div></fieldset>
-      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="e.g. OpenAI work" maxlength="64" autocomplete="off" required><small>Choose a name you’ll recognize when you reuse this key.</small></label>
+      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="Workspace model key" maxlength="64" autocomplete="off" required></label>
       <label class="field"><span id="provider-key-label">API key</span><input id="model-api-key" type="password" placeholder="Paste a sample provider API key" autocomplete="off" spellcheck="false" required><small>You won’t see the key again after saving.</small></label></div>
       <div id="saved-key-fields" hidden><p class="saved-key-progress" id="saved-key-progress" role="status" hidden>${modelReviewSpinner()}Checking saved keys…</p><label class="field" id="saved-key-picker">Saved key<select id="saved-provider-key"></select><small>Only keys for this provider are listed. The saved value stays hidden.</small></label><p id="no-saved-keys" class="model-feedback" hidden>No saved keys for this provider. Choose Add new key.</p></div>
       <label class="checkbox model-default-choice"><input type="checkbox" id="make-model-active"><span><strong>Make active</strong><small>Use this as your default model for new work.</small></span></label>
       <p class="model-feedback" id="model-form-error" role="alert" hidden></p>
-      <p class="preview-note">Use a sample key. Only the key’s name is kept in this local preview.</p>
+      <p class="preview-note">Use a sample key only.</p>
       ${modalActions('<button class="primary" type="submit" id="save-new-model">Create model</button>')}
     </form>`;
   dialog('Create model', body);
@@ -4484,6 +4517,7 @@ const outcomeTurns = {
   'chat-expired': ['Expired question', '11:52', 'clock'],
   'chat-approval': ['Write access', '11:54', 'key'],
   'chat-retry': ['Retry', '11:57', 'arrow-clockwise'],
+  'chat-files': ['File delivery', '11:59', 'file-text'],
 };
 function jumpToOutcome(id) {
   const turn = document.getElementById(id);
@@ -5021,14 +5055,36 @@ function draftFilename(name) {
   const stem = name.slice(0, name.length - suffix.length);
   return `<span class="overflow-label" title="${esc(name)}" dir="ltr">${esc(stem)}<bdi class="file-extension">${esc(suffix)}</bdi></span>`;
 }
+function fileLabel(name) {
+  if (/\.(png|jpe?g|webp)$/i.test(name)) return icon('images');
+  if (/\.zip$/i.test(name)) return icon('package');
+  if (/\.(py|ts)$/i.test(name)) return icon('code');
+  return icon('file-text');
+}
 function uploadChip(file, index) {
-  const staged = index !== undefined;
-  const label = staged ? draftFilename(file.name) : `<span>${esc(file.name)}</span>`;
-  const remove = staged ? `<button class="attachment-remove" data-remove-file="${index}" aria-label="Remove ${esc(file.name)}">${icon('x')}</button>` : '';
-  return `<span class="file-chip">${icon('file-text')}${label}<small class="file-size">${formatUploadSize(file.size)}</small>${remove}</span>`;
+  return `<span class="file-chip">${fileLabel(file.name)}${draftFilename(file.name)}
+    <button class="attachment-remove" data-remove-file="${index}" aria-label="Remove ${esc(file.name)}">${icon('x')}</button></span>`;
+}
+function chatFile(file) {
+  const name = esc(file.name);
+  const label = `${fileLabel(file.name)}<bdi>${name}</bdi>`;
+  // Some older examples have only a filename and size. Only actual bytes get a link.
+  if (!file.url) return `<span class="file-chip" title="${formatUploadSize(file.size)}">${label}</span>`;
+  return `<a class="file-chip" href="${esc(file.url)}" download="${name}" aria-label="Save as… ${name}">
+    ${label}<span class="file-save" aria-hidden="true">Save as…</span></a>`;
+}
+function sentFiles(view) {
+  // Blob links live only in this document. Drafts never allocate a URL.
+  return (appState.files[view] || []).map(file => ({name:file.name, url:URL.createObjectURL(file.slice(0, file.size, 'application/octet-stream'))}));
+}
+function refreshDraftFiles() {
+  const list = $('.attached-files');
+  list.innerHTML = (appState.files[appState.view] || []).map(uploadChip).join('');
+  icons(list);
+  syncPreviewControls(appState.view);
 }
 function userTurn(text, meta='You · 11:42', files=[]) {
-  return `<article class="user-turn"><div class="user-bubble">${files.map(file => uploadChip(file)).join('')}${text ? `<p>${text}</p>` : ''}</div><div class="message-meta">${meta}</div></article>`;
+  return `<article class="user-turn"><div class="user-bubble">${files.map(chatFile).join('')}${text ? `<p>${text}</p>` : ''}</div><div class="message-meta">${meta}</div></article>`;
 }
 function assistantMeta(view,time,portrait=pixelGuffy('still')) { return `<div class="message-meta"><span class="guffy-portrait">${portrait}</span><strong data-fleet-sender="${esc(fleetView(view))}">${esc(fleetTitle(view))}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
 function workGroup() {
@@ -5185,7 +5241,7 @@ function activitySummary() {
   });
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${summarySection('Changes', changes)}
-    ${summarySection('Output', summaryButton('activity-output','globe','Launch preview',icon('arrow-up-right')))}
+    ${summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`)}
     ${work}
     ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
   </aside>`;
@@ -5221,6 +5277,69 @@ const exampleDomainPages = [
   {title:'IANA-managed Reserved Domains', url:'https://www.iana.org/domains/reserved'},
 ];
 const exampleDomainScreenshot = './ux-assets/iana-reserved-domains.png';
+// Local samples only. These links never read a workspace path or contact a runner.
+const domainReport = '# Reserved domains\n\nIANA reserves example.com, example.net and example.org for documentation.\n\n'
+  + '## Recommendation\n\nUse example.com in the Linkwarden test notes. The name cannot be registered or transferred.\n\n'
+  + 'Source: https://www.iana.org/domains/reserved\n';
+const domainCode = 'from urllib.parse import urlsplit\n\n\ndef is_example(url):\n    host = urlsplit(url).hostname\n'
+  + '    return host in {"example.com", "example.net", "example.org"}\n';
+function textSample(name, text) {
+  return {name, url:'data:text/plain;charset=utf-8,' + encodeURIComponent(text)};
+}
+const sampleFiles = {
+  brief: textSample('brief.txt', 'Check which example domains IANA reserves. Include the report, screenshot and Python check in a ZIP.'),
+  report: textSample('reserved-domains.md', domainReport),
+  code: textSample('domains.py', domainCode),
+  image: {name:'reserved-domains.png', url:exampleDomainScreenshot},
+  bundle: {name:'domain-review.zip', url:'./ux-assets/domain-review.zip'},
+  original: textSample('title-check.txt', 'Before restore\nTitle punctuation test: FAIL\nExpected: Save this link?\nReceived: Save this link\n'),
+  restored: textSample('title-check.txt', 'After fix\nTitle punctuation test: PASS\nExpected: Save this link?\nReceived: Save this link?\n'),
+  checks: textSample('title-tests.csv', 'test,result\ntrailing question mark,pass\ntrailing period,pass\n'),
+};
+function deliveredTurn(view, id, question, answer, body, time = '', uploads = []) {
+  return `<section id="${id}" class="delivered-turn" tabindex="-1" aria-label="${esc(question)}">
+    ${userTurn(question, time ? 'You · ' + time : 'You', uploads)}
+    <article class="assistant-turn" data-reply-text="${esc(answer)}">${assistantMeta(view,time)}
+      ${body}${actions()}
+    </article></section>`;
+}
+function fileWalkthrough() {
+  const answer = 'IANA reserves example.com for documentation. The ZIP includes the report, screenshot and Python check.';
+  return deliveredTurn(toolAudit.route, 'delivered-files', 'Follow the brief and send me the files.', answer,
+    `${toolExampleGroup('Prepared 4 files', 'check-circle', [
+      chatToolCall('delivery-shot','screenshot',{target:exampleDomainPages[1].title, screenshot:exampleDomainScreenshot, result:'Captured reserved-domains.png'}),
+      chatToolCall('delivery-report','file_write',{input:{path:'reserved-domains.md'}, result:'Wrote the report'}),
+      chatToolCall('delivery-code','file_write',{input:{path:'domains.py'}, result:'Wrote the URL check'}),
+      chatToolCall('delivery-zip','shell',{input:{command:'zip domain-review.zip reserved-domains.md reserved-domains.png domains.py'}, result:'Exit 0'}),
+    ])}
+    <p>${answer}</p>
+    ${[sampleFiles.bundle, sampleFiles.report, sampleFiles.image, sampleFiles.code].map(chatFile).join('')}`, '', [sampleFiles.brief]);
+}
+function restoredFiles(view) {
+  const first = 'Here’s the original result. The title lost its question mark.';
+  const next = 'The check passed. The title now keeps its question mark.';
+  return deliveredTurn(view, 'files-restored', 'Can I still get the original test result?', first,
+    `<p>${first}</p>${chatFile(sampleFiles.original)}`, '1:23 AM')
+    + deliveredTurn(view, 'files-verified', 'Save the new result under the same name.', next,
+      `<p>${next}</p>${chatFile(sampleFiles.restored)}`, '1:24 AM');
+}
+function pendingFile(name, message, tone = '', action = '') {
+  return `<div class="delivered-row" data-tone="${tone}"><span class="file-chip">${fileLabel(name)}${esc(name)}</span>
+    <small>${esc(message)}</small>${action}</div>`;
+}
+function deliveryOutcomes(view) {
+  const answer = 'Both title tests passed.';
+  const retry = appState.lifecycle[view] === 'archived' ? '' : '<button data-retry-file aria-label="Retry delivery of title-tests.csv">Retry</button>';
+  return deliveredTurn(view, 'chat-files', 'Send the title test results, logs and earlier reports.', answer,
+    `<p>${answer}</p>
+    ${pendingFile('summary.json', 'Preparing…')}
+    ${pendingFile('test-logs.zip', 'Uploading · 60%')}
+    ${pendingFile('title-tests.csv', 'Interrupted', 'attention', retry)}
+    ${pendingFile('previous-run.log', 'Expired. Ask for a new copy.')}
+    ${pendingFile('review-notes.md', 'Ask the workspace owner for access.', 'attention')}
+    ${pendingFile('trace.txt', 'Failed. Run the trace again.', 'failed')}
+    <span class="sr-only" role="status"></span>`, '11:59');
+}
 function webSourceRows(pages) {
   return pages.map(page => `<li><a class="summary-row" title="${esc(page.title)}" href="${esc(page.url)}" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel(page.title)}${icon('arrow-up-right')}</a></li>`).join('');
 }
@@ -5409,7 +5528,7 @@ function previousAttempt() {
   return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
 }
 function conversation(view) {
-  if (view === 'chat-outcomes') return outcomeConversation(view) + localMessages(view);
+  if (view === 'chat-outcomes') return outcomeConversation(view) + deliveryOutcomes(view) + localMessages(view);
   if (view === toolAudit.route) return walkthrough() + localMessages(view);
   if (verificationFleets.has(view)) return verificationConversation(view);
   if (evidenceViews.has(view)) return reviewEvidenceConversation(view);
@@ -5419,14 +5538,20 @@ function conversation(view) {
   if (view === 'linkwarden-tools') return toolReference() + localMessages(view);
   if (view === 'linkwarden-retry') return modelTimeoutExample(view) + localMessages(view);
   if (view === 'linkwarden-question') return `<div id="restore-journey">${restoreJourneyTurns(view)}</div>` + localMessages(view);
-  if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view)
+  if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view) + restoredFiles(view)
     + `<div id="restore-journey">${restoreJourneyTurns(view)}</div>` + localMessages(view);
   if(view==='curious-otter') return searchConversation(view);
   if(view==='nosy-magpie') return browserConversation(view);
   if(view==='chief'||view==='bob')return handoffConversation(view);
   if(view==='activity') return activityConversation();
   if(view==='failure') return retryConversation();
-  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div>${toolExampleGroup('Worked for 8s · 2 checks', 'check-circle-fill', [
+  if(view==='scheduled') return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Watch pull request #58. When it merges, check the image build and let me know in Slack.','You · 11:30')}<article class="assistant-turn">${assistantMeta('scheduled','11:30')}<p>I’ll watch the pull request and check the build after it merges.</p><div class="event-line">${icon('clock')}<span><strong>Scheduled wake-up</strong><br>Check the pull request every 30 minutes.</span><time>11:30</time></div><div class="event-line">${icon('clock-clockwise')}<span><strong>Woke up on schedule</strong><br>Pull request #58 is still open. No new build to check.</span><time>12:00</time></div>
+    <details class="run-disclosure"><summary>Run details${icon('caret-down')}</summary>
+      <section aria-label="Run details"><small>Scheduled wake-up · 12:00 UTC</small>
+        <p>The last build passed. I’ll check again after the merge.</p>
+        <details><summary>Technical details</summary><p>Pull request #58 · 2 checks · 8s</p></details>
+      </section>
+    </details>${toolExampleGroup('Worked for 8s · 2 checks', 'check-circle-fill', [
       activityRow('scheduled-pull', 'git-pull-request', 'Checked pull request #58', '', 'Open'),
       activityRow('scheduled-workflow', 'terminal-window', 'Checked latest workflow', '', 'Passed'),
     ])}<p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
@@ -5712,11 +5837,12 @@ function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
   return `<section class="summary-section" aria-label="Network">
       <h2 class="summary-label">Network</h2>
-      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Allow all</span></label>
+      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Public internet</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
       <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
-        <button class="icon-button" data-action="package-help" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
+        <button class="icon-button" type="button" data-action="package-help" aria-expanded="false" aria-controls="package-note" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
         <input id="network-packages" type="checkbox" role="switch" data-network="packages" ${network.packages ? 'checked' : ''} ${network.public ? 'disabled' : ''}></div>
+      <p class="summary-detail" id="package-note" hidden>Public internet already includes package downloads. With it off, use Packages to allow downloads.</p>
     </section>`;
 }
 function summary(view) {
@@ -5883,7 +6009,7 @@ function embeddedConversation(route) {
     if (ids.has(target + '-full')) trigger.dataset.inlineChatDetail = prefix + target;
   }
   // Keep receipt controls local. The playable run uses the fleet's composer.
-  const localActions = ['copy-reply','quote','open-browser-screenshot','review-provider-example'];
+  const localActions = ['copy-reply','quote','review-provider-example'];
   for (const button of $$('button[data-action],button[data-task-state],button[data-restore-decision]', content)) {
     if (!localActions.includes(button.dataset.action)) button.remove();
   }
@@ -6662,9 +6788,9 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
   } else if (pages?.length) {
     content = `<ul class="web-sources" aria-label="Search results">${webSourceRows(pages)}</ul>`;
   } else if (screenshot) {
-    content = `<button type="button" class="screenshot-preview" data-action="open-browser-screenshot"
-      aria-label="Open full-size screenshot"><img class="browser-screenshot" src="${esc(screenshot)}"
-      width="960" height="640" alt="Captured browser page showing IANA reserved domains"></button>`;
+    content = `<a class="screenshot-preview" href="${esc(screenshot)}" download="reserved-domains.png"
+      aria-label="Save screenshot as reserved-domains.png"><img class="browser-screenshot" src="${esc(screenshot)}"
+      width="960" height="640" alt="Captured browser page showing IANA reserved domains"></a>`;
   }
   const repeated = ['Image captured', 'Plan updated', 'Page fetched', 'Page opened', 'Page read', 'Wait finished'];
   const footer = (content || lines.length) && repeated.includes(result) ? '' : result || state;
@@ -6932,7 +7058,9 @@ function linkwardenSummary(view) {
   const accessRows = (appState.removed[view]?.has('github') ? '' : restoreAccessRow()) + mcpFleetAccess();
   const access = accessRows ? summarySection('Can access', accessRows) : '';
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
-  const output = summarySection('Output', `<a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
+  const output = summarySection('Output', `
+    <button class="summary-row" data-outcome="files-restored">${icon('file-text')}title-check.txt · 2 versions${icon('caret-right')}</button>
+    <a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
@@ -7744,7 +7872,7 @@ function walkthrough() {
   return toolAudit.sections.map(({name, request, cases}, group) =>
     `<section class="audit-chapter" data-example-group="${group}" aria-label="${esc(name)}">
       <h2 class="day-marker">${esc(name)}</h2><p class="sr-only">${esc(request)}</p>
-      ${cases.map(walkthroughTurn).join('')}</section>`).join('');
+      ${cases.map(route => walkthroughTurn(route) + (route === 'tool-screenshot' ? fileWalkthrough() : '')).join('')}</section>`).join('');
 }
 function walkthroughSummary() {
   const routes = toolAudit.sections.flatMap(section => section.cases);
@@ -7756,7 +7884,8 @@ function walkthroughSummary() {
       <label class="search">${icon('magnifying-glass')}<input type="search" id="audit-search" placeholder="Find a tool" aria-label="Find a tool in this chat"></label>
       <div id="audit-matches" aria-live="polite"></div>
       <button class="summary-row audit-search-jump" data-outcome="audit-tool-web_search">${icon('globe')}Web search${icon('caret-right')}</button>`)}
-    ${summarySection('In this chat', `<div class="audit-links">${links}</div>`)}
+    ${summarySection('In this chat', `<div class="audit-links">
+      <button class="summary-row" data-outcome="delivered-files">Delivered files${icon('caret-right')}</button>${links}</div>`)}
     ${summarySection('Reference', '<a class="summary-row" href="#linkwarden-tools">Tool catalog' + icon('caret-right') + '</a>')}
     </aside></div>`;
 }
@@ -7960,6 +8089,15 @@ function chatComponentReview() {
 
 function reviewView() {
   return `<div class="page">${pageHeading('Night Watch','Open Conversation and use Summary to find the fleet’s question. Use Search to find Slack, then open Terminal to play Orbit.')}
+  <section class="prior-review" aria-labelledby="delivery-review-title">
+    <h3 id="delivery-review-title">File delivery · Approved by Indy</h3>
+    <p>Select a filename to save it. You can also attach a file, send it and save it from your message.</p>
+    <nav class="review-tour" aria-label="File delivery examples">
+      <a href="#files-delivered">${icon('paperclip')}Uploads and downloads</a>
+      <a href="#chat-files">${icon('arrow-clockwise')}File delivery states</a>
+      <a href="#files-restored">${icon('clock')}Restored files</a>
+    </nav>
+  </section>
   <nav class="review-tour" aria-label="Night Watch walkthrough">
     <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
     <a href="#terminal">${icon('shell')}Terminal</a>
@@ -8098,7 +8236,7 @@ function sendMessage() {
     return;
   }
   if ($('#review-current')) {
-    const files = appState.files[view] || [];
+    const files = sentFiles(view);
     input.value = '';
     appState.inputs[view] = '';
     appState.files[view] = [];
@@ -8152,7 +8290,7 @@ function sendMessage() {
     status.textContent=!target?'No matching fleet in this workspace.':'Add a message or file for this fleet.';
     input.focus();return;
   }
-  const entry={text:words,files:[...(appState.files[view]||[])]};
+  const entry={text:words,files:sentFiles(view)};
   appState.inputs[view]='';appState.files[view]=[];input.value='';
   if(view==='empty') {
     const number = ++fleetSequence;
@@ -8273,6 +8411,24 @@ document.addEventListener('click', e=>{
     }
     return;
   }
+  if (b.hasAttribute('data-retry-file')) {
+    const turn = b.closest('.delivered-turn');
+    const row = b.closest('.delivered-row');
+    const status = $('[role="status"]', turn);
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    b.setAttribute('aria-disabled', 'true');
+    b.textContent = 'Retrying…';
+    status.textContent = 'Retrying delivery of title-tests.csv…';
+    setTimeout(() => {
+      const restoreFocus = document.activeElement === b;
+      if (!row.isConnected) return;
+      row.outerHTML = chatFile(sampleFiles.checks);
+      icons(turn);
+      status.textContent = 'title-tests.csv is ready.';
+      if (restoreFocus) $('a[download]', turn).focus({preventScroll:true});
+    }, 800);
+    return;
+  }
   if (b.dataset.outcome) {
     jumpToOutcome(b.dataset.outcome);
     return;
@@ -8314,7 +8470,13 @@ document.addEventListener('click', e=>{
     confirmLocal(title,copy,'confirm-resource',label);
     return;
   }
-  if(b.dataset.removeFile!==undefined){rememberComposer();appState.files[appState.view].splice(Number(b.dataset.removeFile),1);showView(appState.view);return;}
+  if (b.dataset.removeFile !== undefined) {
+    const index = Number(b.dataset.removeFile);
+    appState.files[appState.view].splice(index, 1);
+    refreshDraftFiles();
+    ($(`[data-remove-file="${index}"]`) || $('#message')).focus({preventScroll:true});
+    return;
+  }
   if(b.dataset.variable){
     const secret=appState.secrets.find(item=>item.name===b.dataset.variable);
     if(!secret)return;
@@ -8502,9 +8664,13 @@ document.addEventListener('click', e=>{
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';
       break;
-    case 'package-help':dialog('Package downloads','<p>Let the fleet download packages while its internet access is restricted.</p><p>Public internet access includes package downloads. Turn it off to use your Packages setting again.</p>');break;
-    case 'activity-output':dialog('Launch preview','<p>The updated launch page is ready to review.</p>'+previewNote('This output is illustrative and has no external URL.'));break;
-    case 'open-browser-screenshot':dialog(exampleDomainPages[1].title,`<img class="browser-screenshot" src="${exampleDomainScreenshot}" width="960" height="640" alt="Captured browser page">`);break;
+    case 'package-help': {
+      const note = document.getElementById(b.getAttribute('aria-controls'));
+      note.hidden = !note.hidden;
+      b.setAttribute('aria-expanded', String(!note.hidden));
+      if (!note.hidden) note.scrollIntoView({block:'nearest'});
+      break;
+    }
     case 'reconnect':retryHealthCheck();break;
     case 'reconnect-live-updates':reconnectLiveUpdates(b);break;
     case 'schedule':scheduleDialog();break;
@@ -8549,7 +8715,22 @@ document.addEventListener('click', e=>{
       const text=b.closest('[data-reply-text]')?.dataset.replyText??preview??(appState.view==='chief'?'Bob confirmed receipt of the morning handoff.':appState.view==='bob'?'I sent the receipt to @chief-of-staff.':appState.view==='activity'?'The changes are ready.':appState.view==='failure'?'The health check hasn’t run.':appState.view==='scheduled'?'Next check at '+scheduleFor().wake+' UTC.':'The runner update is ready.');
       insertText('> '+text+'\n\n');break;
     }
-    case 'copy-reply':{const turn=b.closest('.assistant-turn');const text=turn?.dataset.replyText??turn?.innerText??'';navigator.clipboard?.writeText(text).then(()=>{b.setAttribute('aria-label','Response copied');b.title='Copied';}).catch(()=>dialog('Copy response',`<p>Select and copy this text.</p><pre>${esc(text)}</pre>`));break;}
+    case 'copy-reply': {
+      const turn = b.closest('.assistant-turn');
+      const text = turn?.dataset.replyText ?? turn?.innerText ?? '';
+      const select = () => {
+        if (!turn) return;
+        window.getSelection()?.selectAllChildren(turn);
+        b.setAttribute('aria-label','Response selected. Copy with your device.');
+        b.title = 'Response selected. Copy with your device.';
+      };
+      if (!navigator.clipboard) select();
+      else navigator.clipboard.writeText(text).then(() => {
+        b.setAttribute('aria-label','Response copied');
+        b.title = 'Copied';
+      }).catch(select);
+      break;
+    }
     case 'add-secret':
       dialog('Add secret',`<form id="secret-form" autocomplete="off">
         <p class="subtle">Secret values are hidden after saving. You can replace them later.</p>
@@ -8604,11 +8785,13 @@ document.addEventListener('change',e=>{
   if (e.target.id === 'file-input') {
     const files = Array.from(e.target.files);
     const limit = 20 * 1024 * 1024;
-    const accepted = files.filter(file => file.size <= limit).map(({name,size}) => ({name,size}));
+    const accepted = files.filter(file => file.size <= limit);
     const refused = files.filter(file => file.size > limit);
-    rememberComposer();
     (appState.files[appState.view] ||= []).push(...accepted);
-    showView(appState.view);
+    e.target.value = '';
+    refreshDraftFiles();
+    $('#composer-status').hidden = true;
+    $('#message').focus({preventScroll:true});
     if (refused.length) {
       const status = $('#composer-status');
       status.textContent = refused.map(file => file.name + ' exceeds the 20 MiB file limit.').join(' ');
@@ -8662,6 +8845,18 @@ function panOverflowLabel(event) {
 }
 document.addEventListener('keydown',e=>{
   if (panOverflowLabel(e)) return;
+  if (e.key === 'Escape' && !e.isComposing) {
+    const disclosure = e.target.closest('.run-disclosure[open]');
+    if (disclosure) {
+      disclosure.open = false;
+      $('summary',disclosure).focus();
+      return;
+    }
+    if (e.target.matches('[data-action="package-help"][aria-expanded="true"]')) {
+      e.target.click();
+      return;
+    }
+  }
 
   if(e.isComposing)return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]') && !$('.app-loading-full')) {
@@ -8922,6 +9117,12 @@ function openLinkedView() {
   const view = !requested || requested === 'conversation-review' ? 'linkwarden-restore'
     : requested === 'guffbolt-tools' ? 'linkwarden-tools'
     : requested === 'linkwarden-live' ? 'guffbolt-review' : requested;
+  if (view === 'files-delivered' || view === 'files-restored') {
+    const walkthrough = view === 'files-delivered';
+    showView(walkthrough ? toolAudit.route : restoreFleet.view, false, view);
+    jumpToOutcome(walkthrough ? 'delivered-files' : view);
+    return;
+  }
   if (Object.hasOwn(outcomeTurns, view) && view !== 'chat-outcomes') {
     showView('chat-outcomes',false,view);
     return;

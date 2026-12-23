@@ -133,7 +133,7 @@ function completeReply(
     // The first chunk can precede subscription to the operator's opening frame.
     const role = typeof frame.actor === "string" ? roleFor(frame.actor) : turn?.role;
     const missingRequest = turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && role === "user" && !carriesBody(turn.custom?.requestJson);
-    if (seen.closedCalls || turn?.runRestarted || turn?.textTrimmed || missingRequest) {
+    if (finalReply.includes("/workspace/") || seen.closedCalls || turn?.runRestarted || turn?.textTrimmed || missingRequest) {
       refreshSavedTrace(entry, fleetId, frame.turn_id, apply, isCurrent, readTurnDetail);
     }
   };

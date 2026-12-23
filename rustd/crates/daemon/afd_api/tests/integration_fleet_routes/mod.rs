@@ -13,6 +13,7 @@
 )]
 
 mod access;
+mod artifacts;
 mod bucket;
 mod files;
 mod files_limits;

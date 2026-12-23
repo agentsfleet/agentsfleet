@@ -34,6 +34,7 @@ use afd_http::route::{Ownership, RunnerRoute, TenantRoute};
 const INVENTORY: &[&str] = &[
     "/v1/runners/me/stream",
     "/v1/runners/me/runs/{run_id}/searches",
+    "/v1/runners/me/runs/{run_id}/artifacts",
     "/v1/runners/me/runs/{run_id}/extracts",
     "/v1/runners/me/runs/{run_id}/notifications",
     // Public OAuth 2.0 discovery for `agentsfleet login`.
@@ -68,6 +69,8 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}",
     // One tool call of an event, in full — the read behind "show all".
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/items/{item_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/uploads/{upload_id}/download",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}",
@@ -333,6 +336,7 @@ fn tenant_and_workspace_templates() -> impl Iterator<Item = &'static str> {
                     | Route::Runner(
                         RunnerRoute::Stream
                             | RunnerRoute::Searches
+                            | RunnerRoute::Artifacts
                             | RunnerRoute::Extracts
                             | RunnerRoute::Notifications
                     )

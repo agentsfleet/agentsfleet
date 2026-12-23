@@ -1,3 +1,4 @@
+import type { Artifact } from "./turn-download";
 import { request } from "./client";
 import { TurnsPageSchema, type TurnRow, type TurnsPage } from "./turn-history-schema";
 export type { TurnRow, TurnsPage } from "./turn-history-schema";
@@ -48,6 +49,7 @@ export type TurnLocator = Pick<TurnRow, "workspace_id" | "fleet_id" | "turn_id">
  */
 export type TurnDetail = TurnRow & {
   uploads?: readonly TurnUpload[];
+  artifacts?: readonly Artifact[];
   /** The trigger payload as stored, serialized to JSON text. */
   request_json: string;
   /**

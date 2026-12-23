@@ -98,3 +98,32 @@ test("configuration starts with the first visible heading after work finishes lo
   }
   await page.screenshot({path: info.outputPath("config-only-summary.png"), animations: "disabled", scale: "css"});
 });
+
+test("package help opens inline and leaves both network settings alone", async ({page, chatProbe, isMobile}) => {
+  await page.goto(chatProbe + "?research=1");
+  const network = page.getByRole("region", {name: "Network", exact: true});
+  const help = network.getByRole("button", {name: "About package downloads"});
+  const note = network.getByText(/Public internet already includes package downloads/);
+  const values = () => network.getByRole("switch").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-checked")));
+  await expect(help).toBeVisible();
+  const before = await values();
+  await expect(note).toBeHidden();
+  if (isMobile) await help.tap();
+  else await help.press("Enter");
+  await expect(note).toBeVisible();
+  await expect(help).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The switches extend their touch targets into the gutter. The note itself must fit.
+  expect(await note.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth + 1;
+  })).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (isMobile) await help.tap();
+  else {
+    await help.press("Escape");
+    await expect(help).toBeFocused();
+  }
+  await expect(note).toBeHidden();
+  expect(await values()).toEqual(before);
+});

@@ -41,6 +41,7 @@ use crate::turns::FleetTurns;
 
 mod build;
 mod checkout;
+mod delivery;
 mod drive;
 mod durable_task_workspace;
 mod lessee;

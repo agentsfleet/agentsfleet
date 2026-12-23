@@ -12,6 +12,7 @@ import {
 import {FLEET_DETAIL, FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {COLORS, recordError} from "./model";
+import {verifyRecordedFiles} from "./files";
 import {checkQuestionAmber, load} from "./reference";
 
 const RECEIPTS = new Map(
@@ -258,7 +259,18 @@ export async function workspace(page: Page, options: Options, c: Placement, r: R
     recordError(r, "Private memory tool exposed in visible live conversation");
     return;
   }
-  r.observed = "Read-only live turn text and tool receipt verified; confirm backend event arguments/result/status";
+  let evidence = "Read-only live turn text and tool receipt verified";
+  if (mapping.files) {
+    const workspaceId = base.pathname.split("/")[2];
+    ok(/^[a-f0-9-]{36}$/i.test(workspaceId), "Invalid workspace ID");
+    await verifyRecordedFiles(scope, workspaceId, mapping.id, mapping.files);
+    await page.reload();
+    equal(page.url().split("?")[0], r.target, "Unexpected redirect after reload");
+    await scope.waitFor();
+    await verifyRecordedFiles(scope, workspaceId, mapping.id, mapping.files);
+    evidence += ". Verified the size and SHA-256 of " + mapping.files.length + " generated files before and after reload";
+  }
+  r.observed = evidence;
   recordError(
     r,
     "Read-only live DOM checked. Private workspace screenshots and backend event proof require operator sign-off.",

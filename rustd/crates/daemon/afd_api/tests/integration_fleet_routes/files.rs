@@ -301,3 +301,100 @@ async fn multipart_fleet_creation_stores_multiple_files_and_rejects_replay_confl
     );
     f.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_download_requires_current_access_turn_membership_and_intact_bytes() {
+    let f = Fixture::create().await;
+    let (router, objects) = f.router_with_uploads().await;
+    let fleet = new_fleet_id(&f, &router, &f.token).await;
+    let base = f.fleet(&fleet);
+    let posted = Fixture::send_multipart(
+        &router,
+        &format!("{base}/messages"),
+        &f.token,
+        BOUNDARY,
+        msg_multipart(&mint(), "", "shot.png", TINY_PNG),
+    )
+    .await;
+    assert_eq!(posted.status(), StatusCode::ACCEPTED);
+    let receipt = json_body(posted).await;
+    let turn = receipt["turn_id"].as_str().expect("turn id");
+    let thread = json_body(
+        send(
+            &router,
+            Method::GET,
+            &format!("{base}/messages"),
+            Some(&f.token),
+            "",
+        )
+        .await,
+    )
+    .await;
+    let turns = thread["items"].as_array().expect("thread");
+    let item = turns
+        .iter()
+        .find(|row| row["turn_id"] == turn)
+        .expect("file turn");
+    let upload = item["uploads"][0]["id"].as_str().expect("upload id");
+    let other = turns
+        .iter()
+        .find(|row| row["turn_id"] != turn)
+        .expect("initial turn")["turn_id"]
+        .as_str()
+        .expect("other turn");
+    let path = format!("{base}/turns/{turn}/uploads/{upload}/download");
+    assert_eq!(
+        send(&f.router(), Method::GET, &path, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let saved = send(&router, Method::GET, &path, Some(&f.token), "").await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(saved.headers()["cache-control"], "private, no-store");
+    assert_eq!(saved.headers()["x-content-type-options"], "nosniff");
+    assert!(
+        saved.headers()["content-disposition"]
+            .to_str()
+            .expect("disposition")
+            .ends_with("shot.png")
+    );
+    let body = axum::body::to_bytes(saved.into_body(), TINY_PNG.len())
+        .await
+        .expect("download");
+    assert_eq!(body.as_ref(), TINY_PNG);
+    assert_eq!(
+        send(&router, Method::GET, &path, None, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let denied = f.services(&[]).router();
+    assert_eq!(
+        send(&denied, Method::GET, &path, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let other_fleet = new_fleet_id(&f, &router, &f.token).await;
+    for wrong in [
+        path.replace(turn, other),
+        path.replace(&fleet, &other_fleet),
+        path.replace(upload, mint().as_str()),
+    ] {
+        assert_eq!(
+            send(&router, Method::GET, &wrong, Some(&f.token), "")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    for bytes in objects.lock().expect("bucket").values_mut() {
+        bytes.fill(0);
+    }
+    assert_eq!(
+        send(&router, Method::GET, &path, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    f.cleanup().await;
+}

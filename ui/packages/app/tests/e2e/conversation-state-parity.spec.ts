@@ -95,6 +95,7 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     await strip.getByRole("button", {name: "Edit wake-up"}).press("Enter");
     await expect(page.getByRole("dialog", {name: "Edit wake-up"}).getByLabel("Timezone")).toHaveValue("UTC");
     await page.keyboard.press("Escape");
+    await expect(strip.getByRole("button", {name: "Edit wake-up"})).toBeFocused();
     await strip.getByRole("button", {name: "Delete wake-up"}).press("Space");
     await expect(page.getByRole("alertdialog", {name: "Delete wake-up?"})).toBeVisible();
     await page.keyboard.press("Escape");

@@ -92,7 +92,7 @@ The runner opens with `Hello`, optionally carrying its prior `connection_id` wit
 
 The daemon proposes a connection identifier in `Prepared`, and the runner replies with `Confirm`. Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, initial `heartbeat_expires_at`, heartbeat interval, assigned policy and frame limits.
 
-For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon. Both must use `agentsfleet.runner.v11`. The daemon rejects any other version at `Hello`, before assigning work.
+For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon. Both must use `agentsfleet.runner.v12`. The daemon rejects any other version at `Hello`, before assigning work.
 
 ### Host-connection heartbeat and streaming usage
 
@@ -167,6 +167,11 @@ The runner makes every model call.
 A fencing token identifies the current assignment. The runner uses it to read and save [compacted chat context](context_lifecycle.md) on the work stream.
 
 Some [API operations](api_resources.md) still use HTTP under `/v1/runners/me/runs/{run_id}`. The daemon checks the run's token for access requests, trigger changes, task bindings and full tool records.
+
+Before reporting a completed chat, the runner sends each [generated file](../designs/workspace-file-delivery.md) to `POST /artifacts` under that run URL.
+The fencing token, call number, slot, workspace reference and SHA-256 bind the base64 payload to the current assignment.
+
+A retry sends the original snapshot. A refusal leaves the text reply intact.
 
 A run sends one `POST /searches` or `POST /extracts` under that same run URL for each web tool call. Both carry `fencing_token` and `call_number`. Only a public fleet may use them.
 

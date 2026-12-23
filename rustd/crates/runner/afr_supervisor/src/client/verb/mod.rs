@@ -63,6 +63,8 @@ pub(crate) enum Verb {
     Mint,
     /// Finished calls' full records for a held run.
     Items,
+    /// Publish a verified generated file.
+    Artifacts,
     /// The runner's own row: which runner this is, as the daemon names it.
     Me,
     /// A PostgreSQL timer or recurring cron armed for the held fleet.
@@ -184,6 +186,7 @@ impl Verb {
             | Self::Recall
             | Self::Mint
             | Self::Items
+            | Self::Artifacts
             | Self::TimerCreate
             | Self::Message
             | Self::Notify
@@ -224,6 +227,7 @@ impl Verb {
             Self::Recall => "recall",
             Self::Mint => "mint",
             Self::Items => "items",
+            Self::Artifacts => "artifacts",
             Self::Me => "me",
             Self::TimerCreate => "timer_create",
             Self::TimerList => "timer_list",
@@ -283,6 +287,7 @@ impl Verb {
             | Self::Report
             | Self::Mint
             | Self::Items
+            | Self::Artifacts
             | Self::Me
             | Self::TimerCreate
             | Self::TimerList

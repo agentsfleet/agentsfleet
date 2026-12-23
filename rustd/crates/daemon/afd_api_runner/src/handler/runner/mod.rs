@@ -13,6 +13,7 @@
 pub(crate) mod access;
 #[cfg(feature = "openapi")]
 mod access_schema;
+pub(crate) mod artifact;
 pub(crate) mod credential;
 pub(crate) mod decisions;
 pub(crate) mod durable_task_bindings;

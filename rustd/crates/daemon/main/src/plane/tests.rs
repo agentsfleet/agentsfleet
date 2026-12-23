@@ -103,6 +103,7 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     assert!(same(RunnerPlane::runners(&plane), &plane.runners));
     assert!(same(OperatorPlane::runners(&plane), &plane.runners));
     assert!(same(RunnerPlane::runs(&plane), &plane.runs));
+    assert!(same(RunnerPlane::artifact_store(&plane), &plane.uploads));
     assert!(Arc::ptr_eq(&plane.biller(), &plane.runs.biller));
     let _capture = af_core::test_util::trace::Capture::install();
     let stop = tokio_util::sync::CancellationToken::new();

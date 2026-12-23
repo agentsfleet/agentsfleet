@@ -24,6 +24,7 @@ describe("TurnsList — inspection and page navigation", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Inspect turn actor" }),
     );
+    await screen.findByRole("dialog");
     expect(screen.getAllByText("Operator")).toHaveLength(2);
     expect(
       screen.queryByText("steer:user_3GkbgXjNuJSXbdxttcWCSlPc87k"),

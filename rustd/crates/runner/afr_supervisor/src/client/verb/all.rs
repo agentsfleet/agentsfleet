@@ -5,7 +5,7 @@ use super::Verb;
 impl Verb {
     /// Every verb, so a suite walks the whole vocabulary rather than a
     /// hand-kept list that a new verb can miss.
-    pub(crate) const ALL: [Self; 53] = [
+    pub(crate) const ALL: [Self; 54] = [
         Self::Open,
         Self::Heartbeat,
         Self::Renew,
@@ -16,6 +16,7 @@ impl Verb {
         Self::Recall,
         Self::Mint,
         Self::Items,
+        Self::Artifacts,
         Self::Me,
         Self::TimerCreate,
         Self::TimerList,

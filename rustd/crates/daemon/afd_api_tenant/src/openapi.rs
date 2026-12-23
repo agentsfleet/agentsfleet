@@ -45,6 +45,8 @@ afd_http::plane_collector! {
         crate::handler::mcp::write::update,
         crate::handler::models::list,
         crate::handler::turn::detail,
+        crate::handler::turn::download::read,
+        crate::handler::turn::download::generated,
         crate::handler::turn::stop::fleet,
         crate::handler::turn::tool_call::read,
         crate::handler::turn::fleet_list,
