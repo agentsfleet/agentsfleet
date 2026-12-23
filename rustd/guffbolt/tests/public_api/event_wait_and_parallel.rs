@@ -2,6 +2,7 @@
 
 #[cfg(unix)]
 mod event_wait;
+mod refill;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};

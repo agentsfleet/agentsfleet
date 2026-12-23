@@ -53,10 +53,19 @@ async fn run_one<'a, C: Conversation + ?Sized>(
     run(conversation, call, lent, false).await
 }
 
-/// Runs a contiguous slice of read-only calls concurrently up to
-/// [`MAX_PARALLEL_READ_CALLS`], returning completed outputs in exact input
-/// index order. Returns `(outputs, stopped)` where `stopped` is `true` when
-/// cancellation aborted the batch.
+/// Runs a contiguous slice of read-only calls, at most
+/// [`MAX_PARALLEL_READ_CALLS`] at once, and answers `(outputs, stopped)`: the
+/// outputs in the order the model asked, and `stopped` when the loop's stop
+/// cut the batch short.
+///
+/// A waiting call starts the moment any running one ends, whichever it is, so
+/// a slow call holds its own place and never the calls behind it. Each output
+/// is kept at its call's place until the batch ends.
+///
+/// A stopped batch answers the outputs before its first unfinished call and
+/// no other. The caller pairs outputs with calls by position, so an output
+/// past a gap would be read as an earlier call's. A call that started and did
+/// not finish is dropped here, which ends it interrupted.
 pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
     conversation: &C,
     batch: &[Call],
@@ -65,13 +74,13 @@ pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
     history: &[Message],
 ) -> (Vec<ToolOutput>, bool) {
     let stop = conversation.stop();
-    let mut futs = Vec::with_capacity(batch.len());
-    for (index, call) in (first_index..).zip(batch) {
-        futs.push(run_one(conversation, index, call, at, history));
+    let mut calls = Vec::with_capacity(batch.len());
+    for (place, (index, call)) in (first_index..).zip(batch).enumerate() {
+        calls.push(async move { (place, run_one(conversation, index, call, at, history).await) });
     }
-    let mut stream = stream::iter(futs).buffered(MAX_PARALLEL_READ_CALLS);
+    let mut finished = stream::iter(calls).buffer_unordered(MAX_PARALLEL_READ_CALLS);
 
-    let mut completed = Vec::with_capacity(batch.len());
+    let mut outputs: Vec<Option<ToolOutput>> = batch.iter().map(|_| None).collect();
     let mut stopped = false;
     loop {
         let next = tokio::select! {
@@ -80,17 +89,20 @@ pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
                 stopped = true;
                 break;
             }
-            item = stream.next() => item,
+            next = finished.next() => next,
         };
-        let Some(output) = next else {
+        let Some((place, output)) = next else {
             break;
         };
         let Some(output) = output else {
             stopped = true;
             break;
         };
-        completed.push(output);
+        if let Some(kept) = outputs.get_mut(place) {
+            *kept = Some(output);
+        }
     }
-    drop(stream);
-    (completed, stopped)
+    drop(finished);
+    let answered = outputs.into_iter().map_while(|output| output).collect();
+    (answered, stopped)
 }
