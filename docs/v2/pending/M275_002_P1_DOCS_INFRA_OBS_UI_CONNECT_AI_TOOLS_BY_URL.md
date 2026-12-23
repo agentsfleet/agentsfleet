@@ -147,6 +147,7 @@ An app proves who it is with a web address its maker controls, a Client ID Metad
 | Give each listed app `fleet:read` and `fleet:write` | Creating a scope gives it to no app, and an app's document cannot claim one | OAuth applications, the app, Scopes |
 | Default scopes: the same two | An app may name no scope when it asks, and would then get a token that can do nothing | Client onboarding, Default scopes for dynamic clients |
 | Allow one retry of a refresh, for 30 seconds | A dropped response does not sign the person out. Clerk calls this a common reason MCP apps ask people to reconnect, and older instances start at 0 | OAuth applications, Settings, Refresh token grace period |
+| Sign-in and consent on our own pages | One sign-in, on pages that carry our wording. On Dec 23, 2026 production sent a signed-out person to `accounts.agentsfleet.net`, with Clerk's own consent page next, and development to Clerk's own sign-in page | Configure, Paths: `<APP_URL>/sign-in` and `<APP_URL>/oauth/consent` |
 | Dynamic Client Registration | **Stays off.** It lets anyone create a client without signing in | Client onboarding |
 
 The list, from each maker's document as served on Dec 23, 2026:
@@ -173,7 +174,7 @@ Cursor: the owner registers one public client by hand, with no secret and the tw
 
 The playbook names each setting by purpose first, so another provider would add a column and not a second playbook.
 
-- **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): the development issuer's metadata shows CIMD and `S256`, and no `registration_endpoint`. Metadata does not show the audience, scope and refresh settings, so the owner's screenshot of each lands in the PR beside it
+- **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): the development issuer's metadata shows CIMD and `S256`, and no `registration_endpoint`. Metadata does not show the audience, scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page
 - **Dimension 1.2** — an unlisted app is refused → Test `an_unlisted_app_is_refused` (manual): a sign-in with a valid identity address that is not listed ends at Clerk, before any consent page
 
 ### §2 — One hostname opens the server, and closes it again
@@ -266,11 +267,13 @@ Six strings assume our CLI. Each gets one wording that is true for every caller,
 | `offline_access` | Refresh the CLI session so you can stay signed in between commands | Stay signed in until you disconnect |
 | `fleet:read`, `fleet:write` | the provider's text, or none | See your fleets and their conversations; Send messages to your fleets as you |
 
+Clerk gives every app `offline_access`, asked for or not, and leaves it out of the list it sends this page. A real sign-in on Dec 23, 2026 showed that. The consent page therefore always shows the "Stay signed in" line.
+
 The device page shares this component. Only the CLI uses that page, and it keeps its own title and its fallback name.
 
 `docs/human_app.html` holds the reference views `cli-device-approval` and `cli-browser-approval`. `oauth-facade.spec.ts` compares their text with the page's, so the same strings change in both.
 
-- **Dimension 4.1** — the person sees who and where → Test `consent_names_the_app_and_where_access_goes` (unit, Vitest, rendering the real page): Claude's client shows "Claude", `claude.ai` and the plain words for both fleet scopes
+- **Dimension 4.1** — the person sees who and where → Test `consent_names_the_app_and_where_access_goes` (unit, Vitest, rendering the real page): Claude's client shows "Claude", `claude.ai`, the plain words for both fleet scopes, and the "Stay signed in" line although Clerk's list omits it
 - **Dimension 4.2** — an unnamed app is not called ours → Test `an_unnamed_app_is_labelled_unknown` (unit, Vitest): a missing name reads "Unknown app", and a return to `localhost` reads "a program on this computer"
 - **Dimension 4.3** — CLI sign-in keeps working → Test `cli_consent_still_submits_the_same_fields` (unit, Vitest): the CLI's client posts the same hidden fields and action as before, on both pages
 
