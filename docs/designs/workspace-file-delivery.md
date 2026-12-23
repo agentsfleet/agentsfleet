@@ -7,7 +7,10 @@ executable: false
 
 # Workspace file delivery proposal
 
-**Indy approved the Save as… interaction and private, turn-scoped storage with current access checks for sent uploads and generated files.** Each delivered file should keep the bytes the assistant shared, even after a later turn overwrites the path.
+Indy approved **Save as…** and private storage for sent uploads and generated files.
+Each download checks current access to the turn.
+
+Each delivered file should keep the bytes the assistant shared, even after a later turn overwrites the path.
 
 ```text
 File created in /workspace → guest file reader ┐
@@ -19,7 +22,17 @@ Screenshot from a tool → original image bytes ┘      │             │
                                  authorized reader → daemon → download
 ```
 
-## What exists today
+## Implementation status
+
+The branch implements [downloads of sent uploads](../architecture/api_resources.md).
+The daemon verifies the entire input against its recorded digest within the existing 20 MiB upload limit.
+
+The web proxy streams the response.
+Range support, generated outputs and recovery remain design work.
+
+The examples below are local fixtures.
+
+## Discovery baseline
 
 The discovery baseline is `3421893bfa`. The [prototype](../human_app.html#review) uses sample files. These observations describe the code before this proposal.
 
@@ -50,11 +63,17 @@ Indy chose the same interaction for sent uploads and files in replies.
 
 > Click the filename to save directly. Show “Save as…” on hover, keyboard focus and touch.
 
-The composer shows the filename and a remove button. After sending, one link contains the icon, filename and **Save as…** hint.
-Pressing Enter or clicking anywhere on the link starts the browser download. Touchscreens keep the hint visible.
+The composer shows the filename and a remove button.
+After sending, one link contains the icon, filename and **Save as…** hint.
 
-The conversation shows no file cards, file viewers or extra menus. File types share the same download path.
-Only pending files and errors need a short status. An interrupted transfer offers **Retry** when the original bytes are recoverable.
+Pressing Enter or clicking anywhere on the link starts the browser download.
+Touchscreens keep the hint visible.
+
+The conversation shows no file cards, file viewers or extra menus.
+File types share the same download path.
+
+Only pending files and errors need a short status.
+An interrupted transfer offers **Retry** when the original bytes are recoverable.
 
 The [interactive example](../human_app.html#files-delivered) keeps selected files in the current page. Reloading clears those local samples.
 For production, a sent upload must belong to the visible turn and have a confirmed storage record before the filename becomes a link.
@@ -63,20 +82,43 @@ For production, a sent upload must belong to the visible turn and have a confirm
 
 1. The runner records a successful producing tool call, its turn, output slot, file identity, length and digest outside the guest.
    A model cannot create evidence by printing a path. An edit to a pre-existing file does not make it a new output.
-2. Parse completed Markdown link and image nodes only in assistant replies. Ignore code examples, partial tokens and user or integration text.
-   Match paths exactly against eligible records. Keep unverified paths inert and preserve the original reply.
+2. Parse completed Markdown link and image nodes only in assistant replies.
+
+   Ignore code examples, partial tokens and user or integration text.
+   Match paths exactly against eligible records.
+
+   Keep unverified paths inert and preserve the original reply.
+
 3. For existing files without proof of creation, require a direct user request naming the specific file.
-   Do not prompt again. Check provenance and bind the selection to the observed digest. Reject substitutions.
-4. Keep pathless screenshot bytes by call and media index. Deliver only selected captures from a user-requested task.
-   Keep other screenshots private. Never walk the whole workspace to find candidates.
+
+   Do not prompt again.
+   Check provenance and bind the selection to the observed digest.
+
+   Reject substitutions.
+
+4. Keep pathless screenshot bytes by call and media index.
+
+   Deliver only selected captures from a user-requested task.
+   Keep other screenshots private.
+
+   Never walk the whole workspace to find candidates.
 5. Before the runner releases the guest, use the existing virtual socket for a single regular file.
    Open from the workspace directory handle without following links. Read once into private staging while checking the digest.
 6. The daemon derives workspace, fleet and turn from the current run and checks the runner’s lease.
    Reserve storage atomically and issue a short-lived, create-only write for the expected object, length and digest.
-7. Stream staged bytes with backpressure. The daemon verifies the stored object, type, length and digest before marking it available.
-   Commit the state and turn event together. The bus only wakes readers.
-8. Merge updates by identifier and revision. On reconnect, fetch the current turn and discard stale events.
-   Repeated references share one stored version. Keep prose links inline and avoid duplicate download lists.
+7. Stream staged bytes with backpressure.
+
+   The daemon verifies the stored object, type, length and digest before marking it available.
+   Commit the state and turn event together.
+
+   The bus only wakes readers.
+
+8. Merge updates by identifier and revision.
+
+   On reconnect, fetch the current turn and discard stale events.
+   Repeated references share one stored version.
+
+   Keep prose links inline and avoid duplicate download lists.
 
 ## Records and recovery
 
@@ -99,15 +141,24 @@ registering → uploading → available → expired or deleted
                 failed
 ```
 
-Deduplicate on the scoped turn, producing call and output slot. An identical replay returns the same identifier.
-Reject a digest mismatch. A new turn gets a new identifier even for the same filename.
+Deduplicate on the scoped turn, producing call and output slot.
+An identical replay returns the same identifier.
 
-A lost acknowledgement triggers verification of the original object. Retry only from verified staged bytes or an identical recoverable copy.
+Reject a digest mismatch.
+A new turn gets a new identifier even for the same filename.
+
+A lost acknowledgement triggers verification of the original object.
+Retry only from verified staged bytes or an identical recoverable copy.
+
 If the runner loses the only copy, mark delivery failed and offer regeneration as a new version.
 Keep the turn result independent of every file state.
 
-Cancellation blocks new writes under the old lease. Preserve confirmed files and reconcile unconfirmed objects before cleanup.
-Revocation, expiry or deletion blocks reads immediately. Queue object deletion in the same transaction and retry cleanup through the purge worker.
+Cancellation blocks new writes under the old lease.
+Preserve confirmed files and reconcile unconfirmed objects before cleanup.
+
+Revocation, expiry or deletion blocks reads immediately.
+Queue object deletion in the same transaction and retry cleanup through the purge worker.
+
 Recheck abandoned reservations after write authority lapses so a late upload cannot leave an orphan.
 
 ## Proposed API
@@ -125,14 +176,23 @@ Let `F` mean `/v1/workspaces/{workspace_id}/fleets/{fleet_id}` and `R` mean `/v1
 | `GET F/turns/{turn_id}/uploads/{upload_id}/download` | Check the turn’s upload list and storage record. Stream through the same authorized download handler. |
 | `POST F/artifacts/{artifact_id}/retry` | Check write access and recoverability. Retry the delivery without running the turn again. |
 
-Honor `Idempotency-Key` on side effects. Reject anonymous reads with 401. Conceal foreign and missing objects with the same 404.
-Return 409 for a pending transfer and 410 for a known expired file only after authorization.
-Use typed responses and registered problem codes. Never send bucket keys, signed storage links or credentials to readers.
+Honor `Idempotency-Key` on side effects.
+Reject anonymous reads with 401.
 
-Web links use the same-origin `/live/v1/…` proxy with the current session. Forward request cancellation and stream the response without buffering the file.
+Conceal foreign and missing objects with the same 404.
+Return 409 for a pending transfer and 410 for a known expired file only after authorization.
+
+Use typed responses and registered problem codes.
+Never send bucket keys, signed storage links or credentials to readers.
+
+Web links use the same-origin `/live/v1/…` proxy with the current session.
+Forward request cancellation and stream the response without buffering the file.
+
 Set verified `Content-Type`, `Content-Length`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
 Set `Content-Disposition: attachment` with a sanitized fallback name and encoded `filename*` for downloads.
-Support a single byte range with fresh access checks, 206 and `Content-Range`. Return 416 for unsatisfiable ranges.
+
+Support a single byte range with fresh access checks, 206 and `Content-Range`.
+Return 416 for unsatisfiable ranges.
 
 The browser decides where to save the file and whether to ask for a destination.
 
@@ -163,8 +223,12 @@ Test the same bytes before upload and after saving from the sent message. Check 
 Verify that failed sends preserve the draft and that removing a draft file prevents its upload.
 
 For live acceptance, capture the IANA page, generate a Markdown report, then produce CSV and JSON files and a ZIP containing both.
-Compare tool evidence, stored digests, downloaded bytes and archive entries. Repeat from another authorized device after shutdown and restore.
-Overwrite the path and verify the earlier download again. Exercise cancellation, archive, access loss, retry, expiry and deletion.
+Compare tool evidence, stored digests, downloaded bytes and archive entries.
+
+Repeat from another authorized device after shutdown and restore.
+Overwrite the path and verify the earlier download again.
+
+Exercise cancellation, archive, access loss, retry, expiry and deletion.
 
 Record **PASS** for observed matches, **FAIL** for mismatches, **BLOCKED** for unavailable prerequisites and **UNVERIFIED** for missing evidence.
 A prototype download proves only the sample interaction. Live delivery remains unverified.

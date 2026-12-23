@@ -158,6 +158,9 @@ const RETIRED_AUTH_SESSION_ROUTES: usize = 4;
 /// Retired `/v1/cli-credentials` and `/v1/cli-credentials/{id}` — CLI uses pure OIDC tokens.
 const RETIRED_CLI_CREDENTIAL_ROUTES: usize = 2;
 
+/// Save a committed file from a turn.
+const TURN_UPLOAD_DOWNLOAD_ADDITIONS: usize = 1;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -186,7 +189,8 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     - RETIRED_SETUP_ROUTES
     - RETIRED_EXTERNAL_SCHEDULER_ROUTES
     - RETIRED_AUTH_SESSION_ROUTES
-    - RETIRED_CLI_CREDENTIAL_ROUTES;
+    - RETIRED_CLI_CREDENTIAL_ROUTES
+    + TURN_UPLOAD_DOWNLOAD_ADDITIONS;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.

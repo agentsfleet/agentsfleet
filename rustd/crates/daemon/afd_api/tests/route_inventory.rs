@@ -68,6 +68,7 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}",
     // One tool call of an event, in full — the read behind "show all".
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/items/{item_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/uploads/{upload_id}/download",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}",

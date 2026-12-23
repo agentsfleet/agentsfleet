@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-23
 executable: false
 ---
 
@@ -109,6 +109,18 @@ Zero or more `file` parts follow, up to 20 MiB each (`413 UZ-REQ-002` on overflo
 The daemon stores each file sequentially in private object storage before reading the next.
 Deployments without object storage reject files with `503 UZ-AGT-028` while still accepting text requests.
 `GET F/messages`, `GET F/turns/{turn_id}`, and `PATCH F/turns/{turn_id}` return `uploads: [{id, name, media_type, size_bytes}]` on `TurnDetail`.
+
+`GET F/turns/{turn_id}/uploads/{upload_id}/download` requires current `fleet:read` access.
+Use the upload ID from the same turn.
+
+The daemon checks the turn, fleet and workspace before reading private storage.
+It verifies the byte length and SHA-256 digest before returning the attachment as `application/octet-stream`.
+
+A missing turn or mismatched upload returns 404.
+Missing or corrupt bytes for a committed upload return 503.
+
+The response is private and uncached.
+The caller never receives a storage URL.
 
 A JSON request body containing one text can use up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
 The runner receives the run and its text in one frame of at most 32 MiB.

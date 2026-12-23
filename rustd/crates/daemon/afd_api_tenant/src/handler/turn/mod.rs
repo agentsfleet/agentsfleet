@@ -3,6 +3,7 @@
 //! uploads for thread and single-turn reads). 404 hides cross-workspace and
 //! cross-fleet lookups identically.
 
+pub(crate) mod download;
 mod query;
 pub(crate) mod stop;
 pub(crate) mod tool_call;
