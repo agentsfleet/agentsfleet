@@ -252,6 +252,10 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
         file[0] ^= 1;
     }
     assert_eq!(get(&path).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+    for file in objects.lock().expect("bucket").values_mut() {
+        file.truncate(CSV.len() - 1);
+    }
+    assert_eq!(get(&path).await.status(), StatusCode::SERVICE_UNAVAILABLE);
     retire(&f, &fleet, &turn, &artifact).await;
     f.cleanup().await;
 }
@@ -279,7 +283,10 @@ async fn retire(f: &Fixture, fleet: &Uuid7, turn: &Uuid7, artifact: &Uuid7) {
 }
 
 async fn live_artifact_run() -> (Fixture, Uuid7, Uuid7, String, Uuid7) {
-    let f = Fixture::create().await;
+    artifact_run(Fixture::create().await).await
+}
+
+async fn artifact_run(f: Fixture) -> (Fixture, Uuid7, Uuid7, String, Uuid7) {
     let created = f.create_fleet(&f.router(), &f.token).await;
     let id = |key| {
         Uuid7::parse(
@@ -394,6 +401,9 @@ async fn generated_file_skips_readback_only_for_a_new_checksum_confirmed_put() {
         publish(&router, &token, &run, 1, slot, CSV)
     };
     let reads = || pause.reads.load(Ordering::Relaxed);
+    *pause.refuse.lock().expect("refusal") = Some(Method::PUT);
+    assert_eq!(put(0, None).await, StatusCode::SERVICE_UNAVAILABLE);
+    *pause.refuse.lock().expect("refusal") = None;
     assert_eq!(put(0, None).await, StatusCode::OK);
     assert_eq!(reads(), 0);
     assert_eq!(put(1, Some("")).await, StatusCode::OK);
@@ -424,8 +434,11 @@ async fn generated_file_skips_readback_only_for_a_new_checksum_confirmed_put() {
     assert_eq!(put(2, None).await, StatusCode::BAD_REQUEST);
     assert_eq!(reads(), 2);
     corrupt();
+    *pause.refuse.lock().expect("refusal") = Some(Method::GET);
+    assert_eq!(put(2, None).await, StatusCode::SERVICE_UNAVAILABLE);
+    *pause.refuse.lock().expect("refusal") = None;
     assert_eq!(put(2, None).await, StatusCode::OK);
-    assert_eq!(reads(), 3);
+    assert_eq!(reads(), 4);
     f.cleanup().await;
 }
 
@@ -675,9 +688,16 @@ async fn generated_file_recovers_expired_sessions_and_lost_completion_without_ex
 }
 
 #[tokio::test]
-async fn generated_file_cancel_transfers_abort_id_to_the_existing_purge_queue() {
+async fn generated_file_cancel_during_multipart_creation_aborts_the_unclaimed_session() {
+    use std::sync::Arc;
     let (f, fleet, turn, token, run) = live_artifact_run().await;
-    let (store, _) = start_upload_bucket(&f.db, &f.workspace).await;
+    let pause = Arc::new(super::bucket::PutPause {
+        pause_create: true,
+        ..Default::default()
+    });
+    let (store, objects) =
+        super::fixture::upload_bucket_with_pause(&f.db, &f.workspace, Some(Arc::clone(&pause)))
+            .await;
     let router = f
         .services(&Scope::ALL)
         .with_upload_storage(f.db.clone(), store)
@@ -687,12 +707,89 @@ async fn generated_file_cancel_transfers_abort_id_to_the_existing_purge_queue() 
     let data = vec![5; width + 1];
     reserve(&f, &run, &[0], &data).await;
     finish(&f, &turn).await;
+    let id: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.artifacts WHERE turn_id=$1")
+        .bind(&turn)
+        .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("file");
+    let path = format!(
+        "{}/turns/{turn}/artifacts/{id}/download",
+        f.fleet(fleet.as_str())
+    );
+    let cancel = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), pause.started.notified())
+            .await
+            .expect("multipart creation started");
+        let reply = send(&router, Method::PATCH, &path, Some(&f.token), r#""cancel""#).await;
+        assert_eq!(reply.status(), StatusCode::NO_CONTENT);
+        pause.resume.notify_one();
+    };
+    let (status, ()) = tokio::join!(publish(&router, &token, &run, 1, 0, &data[..width]), cancel);
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(objects.lock().expect("bucket").is_empty());
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn generated_file_cancel_aborts_the_session_and_retries_a_failed_abort() {
+    use afd_fleet::durable_task::{
+        CheckpointMaintenanceCursor, DurableTaskLifecycle as _, DurableTasks,
+    };
+    use std::sync::Arc;
+
+    // Maintenance claims all due work, so run it in its own migrated database.
+    let db = afd_db::test_util::TestDatabase::create().await;
+    let owner = db.open(afd_db::config::DbRole::Migrator, &[]).await;
+    afd_db::Migrator::new().run(&owner).await.expect("migrate");
+    owner.close().await;
+    let (f, fleet, turn, token, run) = artifact_run(Fixture::in_database(db).await).await;
+    let pause = Arc::new(super::bucket::PutPause::default());
+    let (store, objects) =
+        super::fixture::upload_bucket_with_pause(&f.db, &f.workspace, Some(Arc::clone(&pause)))
+            .await;
+    let bus = afd_bus::test_util::unreachable();
+    let mut deps = crate::harness::durable_task_dependencies(f.db.clone());
+    deps.storage = Some((*store).clone());
+    let tasks = DurableTasks::new(
+        afd_fleet::run::Runs::new(
+            f.db.clone(),
+            bus.clone(),
+            af_crypto::entropy::Entropy::new(),
+        ),
+        afd_turns::Turns::for_tests(f.db.clone(), bus),
+        deps,
+    );
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    let width = usize::try_from(af_wire::artifact::PART_BYTES).expect("part size");
+    let data = vec![5; width + 1];
+    reserve(&f, &run, &[0], &data).await;
+    reserve(&f, &run, &[1], CSV).await;
+    finish(&f, &turn).await;
+    *pause.refuse.lock().expect("refusal") = Some(Method::PUT);
+    pause.resume.notify_one();
     assert_eq!(
         publish(&router, &token, &run, 1, 0, &data[..width]).await,
-        StatusCode::OK
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    *pause.refuse.lock().expect("refusal") = None;
+    for (slot, bytes) in [(0, &data[..width]), (1, CSV)] {
+        pause.resume.notify_one();
+        assert_eq!(
+            publish(&router, &token, &run, 1, slot, bytes).await,
+            StatusCode::OK
+        );
+    }
+    let changed = vec![6; width];
+    assert_eq!(
+        publish(&router, &token, &run, 1, 0, &changed).await,
+        StatusCode::BAD_REQUEST
     );
     let (id, session): (Uuid7, String) =
-        sqlx::query_as("SELECT id, multipart_id FROM fleet.artifacts WHERE turn_id=$1")
+        sqlx::query_as("SELECT id, multipart_id FROM fleet.artifacts WHERE turn_id=$1 AND slot=0")
             .bind(&turn)
             .fetch_one(&mut *f.db.acquire().await.expect("conn"))
             .await
@@ -704,13 +801,30 @@ async fn generated_file_cancel_transfers_abort_id_to_the_existing_purge_queue() 
     let reply = send(&router, Method::PATCH, &path, Some(&f.token), r#""cancel""#).await;
     assert_eq!(reply.status(), StatusCode::NO_CONTENT);
     retire(&f, &fleet, &turn, &id).await;
+
+    // A failed AbortMultipartUpload must not stop cleanup of the other object.
+    let mut cursor = CheckpointMaintenanceCursor::default();
+    *pause.refuse.lock().expect("refusal") = Some(Method::DELETE);
+    let pass = tasks
+        .maintain_checkpoints(&mut cursor)
+        .await
+        .expect("purge");
+    assert_eq!((pass.purged, pass.deferred), (1, 1));
+    assert_eq!(objects.lock().expect("bucket").len(), 2);
     let queued: String = sqlx::query_scalar(
-        "SELECT multipart_id FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1",
+        "UPDATE runner.checkpoint_purges SET next_attempt_at=now() WHERE checkpoint_object_id=$1 RETURNING multipart_id",
     )
     .bind(&id)
     .fetch_one(&mut *f.db.acquire().await.expect("conn"))
     .await
     .expect("abort ID");
     assert_eq!(queued, session);
+    *pause.refuse.lock().expect("refusal") = None;
+    let pass = tasks
+        .maintain_checkpoints(&mut cursor)
+        .await
+        .expect("retry");
+    assert_eq!((pass.purged, pass.deferred), (1, 0));
+    assert!(objects.lock().expect("bucket").is_empty());
     f.cleanup().await;
 }

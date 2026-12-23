@@ -189,10 +189,12 @@ fn dispatch_bucket_request(
 
 #[derive(Default)]
 pub(super) struct PutPause {
+    pub(super) pause_create: bool,
     pub(super) started: tokio::sync::Notify,
     pub(super) resume: tokio::sync::Notify,
     pub(super) reads: std::sync::atomic::AtomicUsize,
     pub(super) checksum_reply: Mutex<Option<&'static str>>,
+    pub(super) refuse: Mutex<Option<http::Method>>,
 }
 
 pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
@@ -206,7 +208,12 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
     if req.path.contains("/objects/")
         && let Some(pause) = pause
     {
-        if req.method == "PUT" {
+        let should_pause = if pause.pause_create {
+            req.query.starts_with("uploads")
+        } else {
+            req.method == "PUT"
+        };
+        if should_pause {
             pause.started.notify_one();
             pause.resume.notified().await;
         } else if req.method == "GET" {
@@ -217,7 +224,17 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
     }
     let range = req.range;
     let mut checksum = String::new();
-    let (mut status, mut out) = if req.method == "PUT"
+    let refused = req.path.contains("/objects/")
+        && pause.is_some_and(|p| {
+            p.refuse
+                .lock()
+                .expect("refusal")
+                .as_ref()
+                .is_some_and(|method| method == req.method.as_str())
+        });
+    let (mut status, mut out) = if refused {
+        (503, Vec::new())
+    } else if req.method == "PUT"
         && let Some(expected) = &req.checksum
     {
         let actual = BASE64_STANDARD.encode(af_crypto::digest::sha256(&req.body));
