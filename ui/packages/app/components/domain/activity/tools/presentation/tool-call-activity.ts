@@ -229,6 +229,8 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
     case TOOL_NAME.SCHEDULE: {
+      // One tool sets, lists and cancels, so without its arguments nothing says which it did.
+      if (args === undefined) return {running: "Using schedule", done: "Used schedule", target: ARGS_NOT_RECORDED, kind: "schedule"};
       const copy = toolCopy(name, args);
       return {...copy.verbs, target: copy.target, kind: "schedule"};
     }

@@ -82,7 +82,7 @@ describe("recorded tool activity", () => {
   });
 
   it("says when a schedule call kept no arguments instead of guessing which action it took", () => {
-    expect(toolActivity(TOOL_NAME.SCHEDULE, undefined, SUCCESS)).toMatchObject({kind: "schedule", target: ARGS_NOT_RECORDED});
+    expect(toolActivity(TOOL_NAME.SCHEDULE, undefined, SUCCESS)).toMatchObject({kind: "schedule", label: "Used schedule", target: ARGS_NOT_RECORDED});
   });
 
   it("distinguishes failed, interrupted and unconfirmed requests from completed effects", () => {

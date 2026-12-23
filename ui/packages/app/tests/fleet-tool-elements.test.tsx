@@ -187,11 +187,11 @@ it("says what each schedule call did, when a new one fires, and leaves its raw r
     {name: "schedule", args: {action: "list"}, outputHead: '{"timers":[]}'},
     {name: "schedule", args: {action: "cancel", timer_id: "wake"}, outputHead: "done"},
   ]);
-  const cells = Array.from(container.querySelectorAll("li[data-tool]"));
+  const cells = Array.from(container.querySelectorAll<HTMLElement>("li[data-tool]"));
   expect(cells.map(cell => cell.querySelector("[data-command-heading]")?.textContent)).toEqual([
     "Scheduled a follow-up Review issue 7 Success", "Listed schedules Success", "Removed schedule wake Success",
   ]);
-  const created = within(cells[0]! as HTMLElement);
+  const created = within(cells[0]!);
   expect(created.getByText(/^Next run/).querySelector("time")?.dateTime).toBe(new Date(fireAt).toISOString());
   expect(created.queryByText(/"timer_id":/)).toBeNull();
   fireEvent.click(created.getByRole("button", {name: "Recorded output"}));
