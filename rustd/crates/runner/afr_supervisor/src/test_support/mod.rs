@@ -225,27 +225,7 @@ impl AgentEngine for FakeAgent {
         match self.behaviour {
             Behaviour::Answer | Behaviour::Talks => Ok(answer()),
             Behaviour::Calls => Ok(with_calls(3)),
-            Behaviour::Delivery => {
-                let mut output = with_calls(12);
-                let links = (1..=12)
-                    .map(|i| format!("[report](/workspace/report-{i}.csv)"))
-                    .collect::<Vec<_>>();
-                output.result.content = format!(
-                    "{} [other](/workspace/unrelated.txt) [repeat](/workspace/report-1.csv)",
-                    links.join(" ")
-                )
-                .into();
-                for call in &mut output.records {
-                    call.turn_id = payload(RUN_ID, FLEET_ID).event.turn_id;
-                    call.tool = "file_write".into();
-                    call.arguments.insert(
-                        "path".into(),
-                        format!("report-{}.csv", call.call_number).into(),
-                    );
-                    call.arguments.insert("content".into(), "hello".into());
-                }
-                Ok(output)
-            }
+            Behaviour::Delivery => Ok(delivery()),
             Behaviour::Break => {
                 Err(af_guest_wire::Error::from(std::io::Error::other("engine broke")).into())
             }
@@ -356,5 +336,37 @@ pub(crate) fn with_calls(calls: u64) -> RunOutput {
             })
             .collect(),
     });
+    output
+}
+
+/// Only the first twelve links have matching, complete, safe writes.
+/// The screenshot is linked even when no browser capture was produced.
+fn delivery() -> RunOutput {
+    let mut output = with_calls(18);
+    let mut links = Vec::new();
+    for call in &mut output.records {
+        call.turn_id = payload(RUN_ID, FLEET_ID).event.turn_id;
+        if call.call_number == 18 {
+            call.tool = "screenshot".into();
+            links.push("[image](/workspace/screenshot.png)".to_owned());
+            continue;
+        }
+        call.tool = "file_write".into();
+        call.truncated_arguments = call.call_number == 17;
+        let path = format!("report-{}.csv", call.call_number);
+        links.push(format!("[report](/workspace/{path})"));
+        call.arguments.insert("path".into(), path.into());
+        let content = if call.call_number == 13 {
+            "PRIVATE KEY-----"
+        } else {
+            "hello"
+        };
+        call.arguments.insert("content".into(), content.into());
+    }
+    output.result.content = format!(
+        "{} [other](/workspace/unrelated.txt) [repeat](/workspace/report-1.csv)",
+        links.join(" ")
+    )
+    .into();
     output
 }

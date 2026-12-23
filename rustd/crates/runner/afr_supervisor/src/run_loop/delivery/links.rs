@@ -99,6 +99,16 @@ mod tests {
     use super::references;
 
     #[test]
+    fn artifact_links_ignore_external_escaped_and_unfinished_examples() {
+        let answer = r"missing](/workspace/missing)
+\[escaped](/workspace/escaped)
+[external](https://example.org/file)
+~~~md
+[example](/workspace/example)";
+        assert!(references(answer).is_empty());
+    }
+
+    #[test]
     fn artifact_filenames_with_parentheses_are_never_truncated() {
         let answer =
             "[a](/workspace/report(1).csv) [b](</workspace/a (2).csv>) [bad](/workspace/report(1)";

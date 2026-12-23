@@ -111,6 +111,10 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
         assert!(i < report);
         let body: af_wire::artifact::Publish =
             serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            format!("{body:?}"),
+            format!("Publish {{ slot: {}, .. }}", body.slot)
+        );
         assert_eq!(body.call_number, body.slot + 1);
         assert_eq!(
             body.reference,
@@ -123,5 +127,24 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
     }
     slots.sort_unstable();
     assert_eq!(slots, (0..12).collect::<Vec<_>>());
+    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn generated_file_success_publishes_only_verified_files() {
+    let mut rig = Rig::new(
+        daemon(|call| (call.verb == Verb::Artifacts).then(|| Answer::Reply(bytes::Bytes::new()))),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Delivery),
+    );
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let calls = rig.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.verb == Verb::Artifacts)
+            .count(),
+        12
+    );
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
 }

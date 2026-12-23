@@ -13,6 +13,25 @@ use crate::support::{
     refused_with, start,
 };
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn artifact_reads_are_complete_or_refused() {
+    let harness = start().await;
+    let bytes = Bytes::from_static(b"twelve bytes");
+    harness
+        .client
+        .write_file("notes.txt", bytes.clone())
+        .await
+        .unwrap();
+    let read = harness.client.read_artifact("notes.txt", 12).await.unwrap();
+    assert_eq!(read.data, bytes);
+    assert!(!read.truncated);
+    for (path, limit) in [("notes.txt", 11), ("../escape", 12)] {
+        let refusal = harness.client.read_artifact(path, limit).await.unwrap_err();
+        assert!(refusal.is_path_refused(), "{refusal}");
+    }
+}
+
 #[tokio::test]
 async fn a_written_file_reads_back_and_lists() {
     let harness = start().await;

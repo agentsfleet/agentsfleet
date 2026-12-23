@@ -31,6 +31,34 @@ fn browser<'a>(fixture: &'a Fixture, source: &'a dyn AgentSource) -> RunBrowser<
 }
 
 #[tokio::test]
+async fn artifact_capture_keeps_only_the_latest_image_and_consumes_it_once() {
+    let mut fixture = Fixture::new();
+    fixture.guest.processes = ScriptedGuest::new([ScriptedProcess::stays_open(READY)]);
+    let slot = AgentSlot::ready(&fixture.guest);
+    let browser = browser(&fixture, &slot);
+    let steps =
+        startup()
+            .into_iter()
+            .chain(open_page(FIRST, "Page"))
+            .chain(["Zmlyc3Q=", "c2Vjb25k"].map(|data| {
+                Step::reply("Page.captureScreenshot", serde_json::json!({"data":data}))
+                    .on_session(super::TAB)
+            }));
+    let (client, peer) = scripted_peer(steps);
+    *fixture.guest.route.lock() = Some((PORT, client));
+    browser.open(FIRST).await.unwrap();
+    assert_eq!(browser.screenshot().await.unwrap().as_ref(), b"first");
+    assert_eq!(browser.screenshot().await.unwrap().as_ref(), b"second");
+    let debug = format!("{:?}", *browser.held.lock().await);
+    assert!(debug.contains("has_capture: true"));
+    assert!(!debug.contains("second"));
+    assert_eq!(browser.capture().await.unwrap().as_ref(), b"second");
+    assert!(browser.capture().await.is_none());
+    assert!(browser.close().await);
+    peer.await.unwrap();
+}
+
+#[tokio::test]
 async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     let mut fixture = Fixture::new();
     fixture.guest.processes = ScriptedGuest::new([

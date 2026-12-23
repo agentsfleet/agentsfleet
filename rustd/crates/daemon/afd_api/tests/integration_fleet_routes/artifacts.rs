@@ -57,6 +57,12 @@ async fn finish(f: &Fixture, turn: &Uuid7) {
 }
 
 async fn reads(f: &Fixture, router: &Router, path: &str) {
+    assert_eq!(
+        send(&f.router(), Method::GET, path, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
     let get = |range| send_with_headers(router, Method::GET, path, Some(&f.token), "", range);
     let saved = get(&[]).await;
     assert_eq!(saved.status(), StatusCode::OK);
@@ -102,19 +108,7 @@ async fn reads(f: &Fixture, router: &Router, path: &str) {
 
 #[tokio::test]
 async fn generated_file_fenced_publish_verified_download_and_retirement() {
-    let f = Fixture::create().await;
-    let created = f.create_fleet(&f.router(), &f.token).await;
-    let id = |key| {
-        Uuid7::parse(
-            created
-                .pointer(key)
-                .and_then(serde_json::Value::as_str)
-                .expect("id"),
-        )
-        .expect("uuid")
-    };
-    let (fleet, turn) = (id("/fleet/id"), id("/accepted/turn_id"));
-    let (token, run) = seed::live_run(&f, &fleet, &turn).await;
+    let (f, fleet, turn, token, run) = live_artifact_run().await;
     let (store, objects) = start_upload_bucket(&f.db, &f.workspace).await;
     let router = f
         .services(&Scope::ALL)
@@ -220,4 +214,137 @@ async fn retire(f: &Fixture, fleet: &Uuid7, turn: &Uuid7, artifact: &Uuid7) {
     .await
     .expect("purge queue");
     assert!(queued);
+}
+
+async fn live_artifact_run() -> (Fixture, Uuid7, Uuid7, String, Uuid7) {
+    let f = Fixture::create().await;
+    let created = f.create_fleet(&f.router(), &f.token).await;
+    let id = |key| {
+        Uuid7::parse(
+            created
+                .pointer(key)
+                .and_then(serde_json::Value::as_str)
+                .expect("id"),
+        )
+        .expect("uuid")
+    };
+    let (fleet, turn) = (id("/fleet/id"), id("/accepted/turn_id"));
+    let (token, run) = seed::live_run(&f, &fleet, &turn).await;
+    (f, fleet, turn, token, run)
+}
+
+#[tokio::test]
+async fn generated_file_invalid_requests_never_reserve_a_slot() {
+    let (f, _, turn, token, run) = live_artifact_run().await;
+    let (store, objects) = start_upload_bucket(&f.db, &f.workspace).await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    let route = format!("/v1/runners/me/runs/{run}/artifacts");
+    for (key, value) in [
+        ("unknown", "extra"),
+        ("sha256", "short"),
+        ("reference", "/workspace/.env"),
+        ("data", "###"),
+        ("sha256", &"0".repeat(64)),
+    ] {
+        let mut body = json!({"fencing_token":1,"slot":0,"call_number":1,"reference":reference(0),
+            "sha256":af_core::etag::sha256_hex(CSV),"data":BASE64_STANDARD.encode(CSV)});
+        body[key] = json!(value);
+        assert_eq!(
+            send(
+                &router,
+                Method::POST,
+                &route,
+                Some(&token),
+                &body.to_string()
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST,
+            "{key}"
+        );
+    }
+    assert!(objects.lock().expect("bucket").is_empty());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.artifacts WHERE turn_id=$1")
+        .bind(&turn)
+        .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("slots");
+    assert_eq!(count, 0);
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn generated_file_unreachable_bucket_does_not_confirm_a_slot() {
+    let (f, _, turn, token, run) = live_artifact_run().await;
+    let store = super::fixture::start_unreachable_upload_bucket(&f.db, &f.workspace).await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    assert_eq!(
+        publish(&router, &token, &run, 1, 0, CSV).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let confirmed: bool =
+        sqlx::query_scalar("SELECT stored_at IS NOT NULL FROM fleet.artifacts WHERE turn_id=$1")
+            .bind(&turn)
+            .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+            .await
+            .expect("reservation");
+    assert!(!confirmed);
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn generated_file_deleted_during_put_requeues_the_orphan() {
+    let (f, _, turn, token, run) = live_artifact_run().await;
+    let pause = std::sync::Arc::new(super::bucket::PutPause::default());
+    let (store, objects) = super::fixture::upload_bucket_with_pause(
+        &f.db,
+        &f.workspace,
+        Some(std::sync::Arc::clone(&pause)),
+    )
+    .await;
+    let router = f
+        .services(&Scope::ALL)
+        .with_upload_storage(f.db.clone(), store)
+        .with_live_runs(f.db.clone())
+        .router();
+    let forget = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), pause.started.notified())
+            .await
+            .expect("PUT started");
+        let mut conn = f.db.acquire().await.expect("conn");
+        let id: Uuid7 =
+            sqlx::query_scalar("DELETE FROM fleet.artifacts WHERE turn_id=$1 RETURNING id")
+                .bind(&turn)
+                .fetch_one(&mut *conn)
+                .await
+                .expect("delete reservation");
+        // The original purge has already run before the late PUT arrives.
+        sqlx::query("DELETE FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1")
+            .bind(&id)
+            .execute(&mut *conn)
+            .await
+            .expect("consume purge");
+        pause.resume.notify_one();
+        id
+    };
+    let (status, id) = tokio::join!(publish(&router, &token, &run, 1, 0, CSV), forget);
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(objects.lock().expect("bucket").len(), 1);
+    let queued: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM runner.checkpoint_purges WHERE checkpoint_object_id=$1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+    .await
+    .expect("purge");
+    assert!(queued);
+    f.cleanup().await;
 }

@@ -343,6 +343,12 @@ async fn a_download_requires_current_access_turn_membership_and_intact_bytes() {
         .as_str()
         .expect("other turn");
     let path = format!("{base}/turns/{turn}/uploads/{upload}/download");
+    assert_eq!(
+        send(&f.router(), Method::GET, &path, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
     let saved = send(&router, Method::GET, &path, Some(&f.token), "").await;
     assert_eq!(saved.status(), StatusCode::OK);
     assert_eq!(saved.headers()["cache-control"], "private, no-store");

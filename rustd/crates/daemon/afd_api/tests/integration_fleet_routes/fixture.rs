@@ -217,7 +217,9 @@ impl Fixture {
 
 const BUCKET_HOST: &str = "00000000000000000000000000000000.r2.cloudflarestorage.com";
 
-async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+async fn spawn_bucket_server(
+    pause: Option<Arc<bucket::PutPause>>,
+) -> (reqwest::Client, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let (root, tls) = afd_fleet::test_util::tls::server(BUCKET_HOST);
@@ -237,10 +239,11 @@ async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, V
     let store_map = Arc::clone(&objects);
     tokio::spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
+            let pause = pause.clone();
             let (tls, map) = (tls.clone(), Arc::clone(&store_map));
             tokio::spawn(async move {
                 if let Ok(mut s) = tls.accept(tcp).await {
-                    bucket::serve_bucket_conn(&mut s, &map).await;
+                    bucket::serve_bucket_conn(&mut s, &map, pause.as_deref()).await;
                 }
             });
         }
@@ -255,7 +258,18 @@ pub(super) async fn start_upload_bucket(
     Arc<R2CheckpointStore>,
     Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
 ) {
-    let (client, objects) = spawn_bucket_server().await;
+    upload_bucket_with_pause(db, workspace_id, None).await
+}
+
+pub(super) async fn upload_bucket_with_pause(
+    db: &Db,
+    workspace_id: &Uuid7,
+    pause: Option<Arc<bucket::PutPause>>,
+) -> (
+    Arc<R2CheckpointStore>,
+    Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+) {
+    let (client, objects) = spawn_bucket_server(pause).await;
     let kek = Arc::new(af_crypto::secret::Kek::from_bytes([0x42; 32]));
     let vault = Vault::new(db.clone(), kek, af_crypto::entropy::Entropy::new());
     let raw = serde_json::value::RawValue::from_string(
@@ -293,7 +307,10 @@ pub(super) async fn start_upload_bucket(
     (storage, objects)
 }
 
-async fn start_unreachable_upload_bucket(db: &Db, workspace_id: &Uuid7) -> Arc<R2CheckpointStore> {
+pub(super) async fn start_unreachable_upload_bucket(
+    db: &Db,
+    workspace_id: &Uuid7,
+) -> Arc<R2CheckpointStore> {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let closed_addr = listener.local_addr().expect("addr");
     drop(listener);

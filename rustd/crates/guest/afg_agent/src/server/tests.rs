@@ -202,6 +202,11 @@ async fn a_guests_agent_serves_with_the_parts_its_guest_hands_in() {
     };
 
     let read = host.ask(METHOD_READ_FILE, &whole).await;
+    // A preview may be truncated to the negotiated limit. A download must fail instead.
+    let artifact = host
+        .ask(af_guest_wire::protocol::METHOD_READ_ARTIFACT, &whole)
+        .await;
+    assert!(artifact.get("error").is_some(), "{artifact}");
     let walked = host
         .ask(METHOD_QUIESCE_WALK, &QuiesceWalkParams { parent: None })
         .await;
