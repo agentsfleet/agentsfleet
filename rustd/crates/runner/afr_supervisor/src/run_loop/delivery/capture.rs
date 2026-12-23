@@ -19,10 +19,13 @@ pub(super) struct Filter {
 
 impl Filter {
     pub(super) fn new(policy: &ExecutionPolicy<'_>) -> Option<Self> {
-        let overlap = RunCredentials::new(policy.secrets_map.as_ref())
-            .values()
-            .map(|(_, value)| value.as_ref().len())
-            .fold(policy.api_key.len().max(KEY.len()), usize::max);
+        // Binary scanning splits at NUL. Refuse capture if that could split
+        // a credential, including any derived value registered with Scrub.
+        let width = |text: &str| (!text.contains('\0')).then_some(text.len());
+        let mut overlap = width(&policy.api_key)?.max(KEY.len());
+        for (_, value) in RunCredentials::new(policy.secrets_map.as_ref()).values() {
+            overlap = overlap.max(width(value.as_ref())?);
+        }
         Some(Self {
             scrub: Scrub::new(policy).ok()?,
             overlap,
@@ -132,6 +135,11 @@ mod tests {
         let filter = Filter::new(&policy).ok_or("filter")?;
         assert!(filter.overlap >= credential.len());
         assert!(!filter.accepts(credential.as_bytes()));
+        policy.secrets_map = Some(serde_json::json!({"demo": {"token": "left\0right"}}));
+        assert!(Filter::new(&policy).is_none());
+        policy.secrets_map = None;
+        policy.api_key = "left\0right".into();
+        assert!(Filter::new(&policy).is_none());
         let mut sink = std::io::sink();
         let png = b"\x89PNG\0\0\x01";
         let mut picture = Vec::new();
