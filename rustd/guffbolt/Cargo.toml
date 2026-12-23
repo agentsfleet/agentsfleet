@@ -13,6 +13,10 @@ readme = "README.md"
 keywords = ["agent", "llm", "ai", "harness", "tool-calling"]
 categories = ["asynchronous"]
 
+# docs.rs documents every feature: most of the public API sits behind one.
+[package.metadata.docs.rs]
+all-features = true
+
 [lints]
 workspace = true
 

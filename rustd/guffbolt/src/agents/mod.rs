@@ -35,6 +35,14 @@
 //! brings them back. [`Agents::pause`] is refused while a turn runs;
 //! [`Agents::quiet`] waits for every turn to end first, as a root does before
 //! its run waits on a question.
+//!
+// Without the `tools` feature the builder does not exist, so its name links
+// to the crate's feature section instead. The empty line before it ends the
+// paragraph: a link definition cannot interrupt one.
+#![cfg_attr(
+    not(feature = "tools"),
+    doc = "[`crate::tools::ToolsBuilder::with_agents`]: crate#features"
+)]
 
 use std::fmt;
 

@@ -22,6 +22,23 @@
 //! deprecation pages instead: they add `gemini-4-neon`, leave out the agent,
 //! Live, image and shut-down models, and stop Gemini 4 output at 65,536 tokens,
 //! the per-request limit of the streamed calls this crate sends.
+//!
+// A build without a provider's feature has no factory for its name to resolve
+// to, so that name links to the crate's feature section instead. The empty
+// line before them ends the paragraph: a link definition cannot interrupt one.
+#![cfg_attr(not(feature = "anthropic"), doc = "[`anthropic`]: crate#features")]
+#![cfg_attr(not(feature = "openai"), doc = "[`openai`]: crate#features")]
+#![cfg_attr(not(feature = "gemini"), doc = "[`gemini`]: crate#features")]
+#![cfg_attr(not(feature = "ollama"), doc = "[`ollama`]: crate#features")]
+#![cfg_attr(not(feature = "openrouter"), doc = "[`openrouter`]: crate#features")]
+#![cfg_attr(not(feature = "fireworks"), doc = "[`fireworks`]: crate#features")]
+#![cfg_attr(not(feature = "blazeinfer"), doc = "[`blazeinfer`]: crate#features")]
+#![cfg_attr(not(feature = "minimax"), doc = "[`minimax`]: crate#features")]
+#![cfg_attr(not(feature = "deepseek"), doc = "[`deepseek`]: crate#features")]
+#![cfg_attr(not(feature = "groq"), doc = "[`groq`]: crate#features")]
+#![cfg_attr(not(feature = "mistral"), doc = "[`mistral`]: crate#features")]
+#![cfg_attr(not(feature = "xai"), doc = "[`xai`]: crate#features")]
+#![cfg_attr(not(feature = "together"), doc = "[`together`]: crate#features")]
 
 use crate::models::{Catalog, Provider};
 

@@ -73,11 +73,14 @@
 //! waits. Nothing waits on the person inside the run, and
 //! [`DriveState::resume`] answers the question later.
 //!
-//! The `tools` feature adds `tools`: commands, files, patches, the web,
-//! memory, schedules, a line to the conversation, a notification, the
-//! subagent tools, MCP servers, questions, deferred tools and the clock. Each tool takes the
-//! backend it calls when `tools::ToolsBuilder` builds it, with host-process
-//! defaults for a standalone harness.
+//! # Features
+//!
+//! The default build is the loop alone. The `tools` feature adds `tools`:
+//! commands, files, patches, the web, memory, schedules, a line to the
+//! conversation, a notification, the subagent tools, MCP servers, questions,
+//! deferred tools and the clock. Each tool takes the backend it calls when
+//! `tools::ToolsBuilder` builds it, with host-process defaults for a
+//! standalone harness.
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
