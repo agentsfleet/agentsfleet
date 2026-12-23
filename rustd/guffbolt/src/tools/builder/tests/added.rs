@@ -82,3 +82,22 @@ async fn a_third_party_tool_takes_its_own_backend() {
     );
     assert_eq!(unknown.error_code, Some(code::INVALID_ARGUMENTS));
 }
+
+/// Two added tools of one name cannot both be called by it, so the build
+/// refuses where it would have dropped the second.
+#[test]
+fn two_added_tools_of_one_name_refuse_the_build() {
+    let refused = Tools::builder()
+        .with_tool(ServerTool::named("crm_lookup".to_owned()))
+        .with_tool(ServerTool::named("crm_export".to_owned()))
+        .with_tool(ServerTool::named("crm_lookup".to_owned()))
+        .build(&config(&["crm_*"]))
+        .expect_err("one name would call two tools");
+
+    assert_eq!(refused, BuildError::DuplicateTool("crm_lookup".to_owned()));
+    assert_eq!((refused.tool(), refused.backend()), ("crm_lookup", None));
+    assert_eq!(
+        refused.to_string(),
+        "crm_lookup is the name of two added tools, and it can call only one"
+    );
+}

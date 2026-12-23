@@ -87,6 +87,52 @@ async fn a_server_that_never_answers_fails_each_call_at_its_timeout() {
     assert_eq!(read.text, "[mcp_failed] deadline has elapsed");
 }
 
+/// One server that fails a listing, and one that never answers it, leave
+/// the others' answers readable: each stands as one line naming it.
+#[tokio::test(start_paused = true)]
+async fn a_listing_reads_each_server_that_answered_and_names_each_that_did_not() {
+    let methods = vec!["resources/list", "resources/templates/list"];
+    let failing = Arc::new(FakeEnv::serving(Behaviour {
+        failing: methods.clone(),
+        ..Behaviour::default()
+    }));
+    let silent = Arc::new(FakeEnv::serving(Behaviour {
+        silent: methods,
+        ..Behaviour::default()
+    }));
+    let healthy = Arc::new(FakeEnv::serving(Behaviour::default()));
+    let servers = vec![
+        started_as(&failing, "wiki").await,
+        started_as(&healthy, "docs").await,
+        started_as(&silent, "tickets").await,
+    ];
+    let mut tools: Tools<ContextTool<'_>> = Tools::new(Vec::new());
+    tools.offer(Box::new(Typed::new(ListMcpResources::new(servers.clone()))));
+    tools.offer(Box::new(Typed::new(ListMcpResourceTemplates::new(servers))));
+
+    let resources = dispatch(&tools, "list_mcp_resources", json!({})).await;
+    let templates = dispatch(&tools, "list_mcp_resource_templates", json!({})).await;
+
+    assert_eq!(
+        (resources.error_code, resources.text.as_str()),
+        (
+            None,
+            "wiki: [mcp_failed] would not answer\n\
+             docs: {\"uri\":\"file:///guide.md\",\"name\":\"guide\"}\n\
+             tickets: [mcp_failed] would not answer"
+        )
+    );
+    assert_eq!(
+        (templates.error_code, templates.text.as_str()),
+        (
+            None,
+            "wiki: [mcp_failed] would not answer\n\
+             docs: {\"uriTemplate\":\"file:///{path}\",\"name\":\"files\"}\n\
+             tickets: [mcp_failed] would not answer"
+        )
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_lists_its_tools_fails_at_the_timeout() {
     let env = Arc::new(FakeEnv::serving(Behaviour {
@@ -167,6 +213,30 @@ async fn a_stdio_server_that_will_not_start_or_initialize_is_refused() {
         "{not_initialized:?}"
     );
     assert_eq!(lock(&unstartable.spawned).len(), 1);
+}
+
+/// A program that starts and never answers the handshake is given up on
+/// when a request's time is up, and its process is ended; the clock is
+/// paused, so the wait costs nothing.
+#[tokio::test(start_paused = true)]
+async fn a_stdio_server_that_never_answers_the_handshake_times_out_and_is_killed() {
+    let env = Arc::new(FakeEnv::serving(Behaviour {
+        silent: vec!["initialize"],
+        ..Behaviour::default()
+    }));
+    let spawn = Spawn::program("docs-mcp");
+
+    let started = tokio::time::timeout(
+        CALL_TIMEOUT * 2,
+        Server::stdio("docs", Arc::<FakeEnv>::clone(&env), &spawn),
+    )
+    .await
+    .expect("the handshake has a deadline of its own");
+
+    let refused = started.expect_err("no handshake came");
+    assert_eq!(refused.to_string(), "the server did not answer within 300s");
+    assert_eq!(refused.error_class(), "timeout");
+    assert_eq!(lock(&env.killed).clone(), [0]);
 }
 
 /// Dropping the last handle to a server ends its process through the

@@ -25,13 +25,14 @@ mod http;
 pub mod resources;
 mod stdio;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
-use rmcp::{RoleClient, ServiceExt as _};
+use rmcp::{RoleClient, ServiceError, ServiceExt as _};
 use serde_json::Value;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
@@ -71,15 +72,25 @@ impl Server {
     /// its standard input and output.
     ///
     /// # Errors
-    /// The process would not start, or the server would not initialize.
+    /// The process would not start, or the server would not initialize, or
+    /// did not within [`CALL_TIMEOUT`]; its process is then ended.
     pub async fn stdio(name: impl Into<String>, env: Arc<dyn Env>, spawn: &Spawn) -> Result<Self> {
         let process = env.spawn(spawn).await?;
-        let transport = EnvStdio::new(env, process);
-        let service = ().serve(transport).await?;
-        Ok(Self {
-            name: name.into(),
-            service,
-        })
+        let id = process.id;
+        let transport = EnvStdio::new(Arc::clone(&env), process);
+        match tokio::time::timeout(CALL_TIMEOUT, ().serve(transport)).await {
+            Ok(served) => Ok(Self {
+                name: name.into(),
+                service: served?,
+            }),
+            Err(elapsed) => {
+                // The handshake held the process's only handle, and dropping
+                // it ends nothing. The caller reads the timeout, so a kill
+                // the environment refuses has no one left to tell.
+                let _ended = env.kill(id).await;
+                Err(elapsed.into())
+            }
+        }
     }
 
     /// The name the run knows the server by.
@@ -91,19 +102,33 @@ impl Server {
     /// Every tool the server offers, each named `mcp__<server>__<tool>`.
     ///
     /// # Errors
-    /// The server would not list its tools.
+    /// The server would not list its tools, or two of them would be offered
+    /// under one name ([`McpError::SharedName`]): [`tool_name`] maps more
+    /// than one of a server's names to the same one.
     pub async fn tools(self: &Arc<Self>) -> Result<Vec<McpTool>> {
         let listed = tokio::time::timeout(CALL_TIMEOUT, self.service.list_all_tools()).await??;
-        Ok(listed
-            .into_iter()
-            .map(|tool| McpTool {
+        let mut remotes: HashMap<String, String> = HashMap::with_capacity(listed.len());
+        let mut offered = Vec::with_capacity(listed.len());
+        for tool in listed {
+            let name = tool_name(&self.name, &tool.name);
+            let remote = tool.name.into_owned();
+            if let Some(first) = remotes.insert(name.clone(), remote.clone()) {
+                let second = remote;
+                return Err(McpError::SharedName {
+                    name,
+                    first,
+                    second,
+                });
+            }
+            offered.push(McpTool {
                 server: Arc::clone(self),
-                name: tool_name(&self.name, &tool.name),
-                remote: tool.name.into_owned(),
+                name,
+                remote,
                 description: tool.description.map_or_default(String::from),
                 parameters: Value::Object((*tool.input_schema).clone()),
-            })
-            .collect())
+            });
+        }
+        Ok(offered)
     }
 
     /// Calls the server's tool `remote` with `arguments`.
@@ -121,12 +146,25 @@ impl Server {
         }
         match tokio::time::timeout(CALL_TIMEOUT, self.service.call_tool(params)).await {
             Ok(Ok(result)) => answered(&result),
-            Ok(Err(failure)) => ToolOutput::failed(code::MCP_FAILED, &failure.to_string()),
+            Ok(Err(failure)) => self.failed(&failure),
             Err(_elapsed) => ToolOutput::failed(
                 code::MCP_FAILED,
                 &format!("{} did not answer within {CALL_TIMEOUT:?}", self.name),
             ),
         }
+    }
+
+    /// What the model reads of a request the server did not answer with a
+    /// result. An error the server answered reads in the server's own words.
+    /// Any other failure reads the server's name alone: a transport words
+    /// its failure with the server's URL, and a key may sit in that URL.
+    fn failed(&self, failure: &ServiceError) -> ToolOutput {
+        let detail = if matches!(failure, ServiceError::McpError(_)) {
+            failure.to_string()
+        } else {
+            format!("{} would not answer", self.name)
+        };
+        ToolOutput::failed(code::MCP_FAILED, &detail)
     }
 }
 
@@ -244,3 +282,7 @@ mod http_tests;
 #[cfg(test)]
 #[path = "error_tests.rs"]
 mod error_tests;
+
+#[cfg(test)]
+#[path = "failure_tests.rs"]
+mod failure_tests;

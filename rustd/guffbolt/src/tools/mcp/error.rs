@@ -15,7 +15,8 @@ use crate::tools::outbound::Refused;
 pub type Result<T, E = McpError> = core::result::Result<T, E>;
 
 /// Why a server could not be reached, or would not answer. Each kind but a
-/// refusal holds the failure that caused it, as its `source()`.
+/// refusal and a shared name holds the failure that caused it, as its
+/// `source()`.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum McpError {
@@ -38,6 +39,16 @@ pub enum McpError {
     Timeout(Elapsed),
     /// The server answered a request with an error.
     Service(Box<ServiceError>),
+    /// Two of the server's tools would be offered under one name, so a call
+    /// by that name could reach only one of them.
+    SharedName {
+        /// The name both would be offered under.
+        name: String,
+        /// What the server calls the one it listed first.
+        first: String,
+        /// What the server calls the one it listed after it.
+        second: String,
+    },
 }
 
 impl McpError {
@@ -53,6 +64,7 @@ impl McpError {
             Self::Client(_) => "http_client",
             Self::Timeout(_) => "timeout",
             Self::Service(_) => "service_error",
+            Self::SharedName { .. } => "shared_name",
         }
     }
 
@@ -153,6 +165,7 @@ impl fmt::Display for McpError {
             Self::Client(_) => f.write_str("the HTTP client would not build"),
             Self::Timeout(_) => write!(f, "the server did not answer within {CALL_TIMEOUT:?}"),
             Self::Service(_) => f.write_str("the server would not answer"),
+            Self::SharedName { .. } => f.write_str("two of the server's tools share one name"),
         }
     }
 }
@@ -162,7 +175,7 @@ impl std::error::Error for McpError {
         match self {
             Self::Spawn(source) => Some(source),
             Self::Initialize(source) => Some(&**source),
-            Self::Refused(_) => None,
+            Self::Refused(_) | Self::SharedName { .. } => None,
             Self::Url(source) => Some(source),
             Self::HeaderName(source) => Some(source),
             Self::HeaderValue(source) => Some(source),

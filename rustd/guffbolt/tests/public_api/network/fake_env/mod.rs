@@ -3,6 +3,7 @@
 use super::*;
 
 mod browser;
+mod mcp_collisions;
 mod mcp_failures;
 mod mcp_serving;
 
@@ -17,6 +18,9 @@ struct Behaviour {
     failing: Vec<&'static str>,
     /// Methods it exits on, unanswered.
     exits_on: Vec<&'static str>,
+    /// The tools it lists, by its own names for them; its usual three when
+    /// empty.
+    tools: Vec<&'static str>,
 }
 
 /// An environment whose every process is a fake MCP server.
@@ -60,6 +64,12 @@ impl FakeEnv {
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "fake", "version": "1.0.0"}
             }),
+            "tools/list" if !self.behaviour.tools.is_empty() => {
+                let tools: Vec<Value> = (self.behaviour.tools.iter())
+                    .map(|name| json!({"name": name, "inputSchema": {"type": "object"}}))
+                    .collect();
+                json!({"tools": tools})
+            }
             "tools/list" => json!({"tools": [
                 {"name": "search.v2", "description": "Searches the docs.",
                  "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}},
@@ -210,8 +220,13 @@ impl Env for FakeEnv {
 
 /// Starts the fake server `env` plays, named `docs`.
 async fn started(env: &Arc<FakeEnv>) -> Arc<Server> {
+    started_as(env, "docs").await
+}
+
+/// Starts the fake server `env` plays, named `name`.
+async fn started_as(env: &Arc<FakeEnv>, name: &str) -> Arc<Server> {
     let spawn = Spawn::program("docs-mcp").arg("--stdio");
-    let server = Server::stdio("docs", Arc::<FakeEnv>::clone(env), &spawn)
+    let server = Server::stdio(name, Arc::<FakeEnv>::clone(env), &spawn)
         .await
         .expect("the server initializes");
     Arc::new(server)

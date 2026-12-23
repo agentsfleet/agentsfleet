@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use futures_util::future::try_join_all;
+use futures_util::future::join_all;
 use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,6 +15,9 @@ use crate::tools::{Context, Handler, code};
 
 /// What a listing over no resource reads back.
 const NOTHING_LISTED: &str = "no server lists any";
+/// What stands in a listing for a server that did not answer it while
+/// another did, after its name and the code.
+const UNANSWERED: &str = "would not answer";
 
 /// The arguments naming which servers to list.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -63,21 +66,10 @@ fn not_found(name: &str) -> ToolOutput {
     )
 }
 
-/// Each item as one JSON line, prefixed by its server; what a listing over
-/// nothing reads otherwise.
-fn listed<T: Serialize>(found: &[(&str, T)]) -> String {
-    let lines: Vec<String> = found
-        .iter()
-        .map(|(server, item)| {
-            let item = serde_json::to_value(item).unwrap_or_default();
-            format!("{server}: {item}")
-        })
-        .collect();
-    if lines.is_empty() {
-        NOTHING_LISTED.to_owned()
-    } else {
-        lines.join("\n")
-    }
+/// `item` as one JSON line, prefixed by its server.
+fn line<T: Serialize>(server: &str, item: &T) -> String {
+    let item = serde_json::to_value(item).unwrap_or_default();
+    format!("{server}: {item}")
 }
 
 /// Lists the resources the run's MCP servers hold.
@@ -128,32 +120,45 @@ impl ReadMcpResource {
     }
 }
 
-/// Queries `servers` concurrently in deterministic order under [`CALL_TIMEOUT`].
-async fn collect_from_servers<'s, T, F, Fut>(
-    servers: Vec<&'s Server>,
-    fetch: F,
-) -> Result<Vec<(&'s str, T)>, ToolOutput>
+/// What a listing over `servers` reads: each item one line, in the servers'
+/// order, asked concurrently under [`CALL_TIMEOUT`].
+///
+/// A server that did not answer while another did stands as one line naming
+/// it, so one server's failure never hides what the others hold. When none
+/// answered, the call fails as the first of them did.
+async fn listing<'s, T, F, Fut>(servers: Vec<&'s Server>, fetch: F) -> ToolOutput
 where
+    T: Serialize,
     F: Fn(&'s Server) -> Fut,
     Fut: Future<Output = Result<Vec<T>, rmcp::ServiceError>>,
 {
-    let tasks = servers.into_iter().map(|server| {
-        let name = server.name();
+    let asked = servers.into_iter().map(|server| {
         let fut = fetch(server);
         async move {
-            match tokio::time::timeout(CALL_TIMEOUT, fut).await {
-                Ok(Ok(items)) => Ok((name, items)),
-                Ok(Err(failure)) => Err(ToolOutput::failed(code::MCP_FAILED, &failure.to_string())),
+            let answer = match tokio::time::timeout(CALL_TIMEOUT, fut).await {
+                Ok(Ok(items)) => Ok(items),
+                Ok(Err(failure)) => Err(server.failed(&failure)),
                 Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
-            }
+            };
+            (server.name(), answer)
         }
     });
-
-    let mut found = Vec::new();
-    for (name, items) in try_join_all(tasks).await? {
-        found.extend(items.into_iter().map(|item| (name, item)));
+    let answers = join_all(asked).await;
+    let answered = answers.iter().any(|(_name, answer)| answer.is_ok());
+    let mut lines = Vec::new();
+    for (name, answer) in answers {
+        match answer {
+            Ok(items) => lines.extend(items.iter().map(|item| line(name, item))),
+            Err(_failed) if answered => {
+                lines.push(format!("{name}: [{}] {UNANSWERED}", code::MCP_FAILED));
+            }
+            Err(failed) => return failed,
+        }
     }
-    Ok(found)
+    if lines.is_empty() {
+        return ToolOutput::succeeded(NOTHING_LISTED);
+    }
+    ToolOutput::succeeded(lines.join("\n"))
 }
 
 impl Handler for ListMcpResources {
@@ -167,10 +172,7 @@ impl Handler for ListMcpResources {
             Ok(servers) => servers,
             Err(refused) => return refused,
         };
-        match collect_from_servers(servers, |server| server.service.list_all_resources()).await {
-            Ok(found) => ToolOutput::succeeded(listed(&found)),
-            Err(refused) => refused,
-        }
+        listing(servers, |server| server.service.list_all_resources()).await
     }
 }
 
@@ -185,14 +187,10 @@ impl Handler for ListMcpResourceTemplates {
             Ok(servers) => servers,
             Err(refused) => return refused,
         };
-        match collect_from_servers(servers, |server| {
+        listing(servers, |server| {
             server.service.list_all_resource_templates()
         })
         .await
-        {
-            Ok(found) => ToolOutput::succeeded(listed(&found)),
-            Err(refused) => refused,
-        }
     }
 }
 
@@ -213,7 +211,7 @@ impl Handler for ReadMcpResource {
                 let parts: Vec<String> = read.contents.iter().map(content).collect();
                 ToolOutput::succeeded(parts.join("\n"))
             }
-            Ok(Err(failure)) => ToolOutput::failed(code::MCP_FAILED, &failure.to_string()),
+            Ok(Err(failure)) => server.failed(&failure),
             Err(elapsed) => ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string()),
         }
     }

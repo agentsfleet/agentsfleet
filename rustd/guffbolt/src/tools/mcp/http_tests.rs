@@ -30,14 +30,14 @@ use crate::tools::outbound::{
 };
 
 /// A public address a check may be answered with; nothing is dialled there.
-const PUBLIC: &str = "192.0.2.1:443";
+pub(super) const PUBLIC: &str = "192.0.2.1:443";
 
 /// A hook that admits every URL as written and looks names up through
 /// `lookup`, so only the MCP client's own guard stands between a server and
 /// a private address.
-struct AdmitAll {
-    lookup: Arc<dyn Resolve>,
-    headers: Vec<(String, String)>,
+pub(super) struct AdmitAll {
+    pub(super) lookup: Arc<dyn Resolve>,
+    pub(super) headers: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for AdmitAll {
@@ -78,10 +78,10 @@ impl Outbound for AdmitAll {
 /// a private one every time after: an answer that changed after it was
 /// checked.
 #[derive(Debug)]
-struct Rebinding {
-    first: SocketAddr,
-    after: SocketAddr,
-    asked: AtomicUsize,
+pub(super) struct Rebinding {
+    pub(super) first: SocketAddr,
+    pub(super) after: SocketAddr,
+    pub(super) asked: AtomicUsize,
 }
 
 impl Resolve for Rebinding {

@@ -119,7 +119,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Supply a backend for each built-in tool group you turn on.
-If you name a tool without its backend, the builder returns `MissingBackend`.
+If you name a tool without its backend, the builder returns `BuildError::MissingBackend`.
+If two tools you added share a name, it returns `BuildError::DuplicateTool`.
 
 | Task | Backend to supply |
 | --- | --- |
