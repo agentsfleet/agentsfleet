@@ -267,7 +267,7 @@ async fn generated_file_invalid_requests_never_reserve_a_slot() {
             "{key}"
         );
     }
-    assert!(objects.lock().expect("bucket").is_empty());
+    assert_eq!(objects.lock().expect("bucket").len(), 0);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.artifacts WHERE turn_id=$1")
         .bind(&turn)
         .fetch_one(&mut *f.db.acquire().await.expect("conn"))

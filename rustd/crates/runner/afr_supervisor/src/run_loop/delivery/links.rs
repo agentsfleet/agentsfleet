@@ -103,9 +103,10 @@ mod tests {
         let answer = r"missing](/workspace/missing)
 \[escaped](/workspace/escaped)
 [external](https://example.org/file)
+[valid](/workspace/valid)
 ~~~md
 [example](/workspace/example)";
-        assert!(references(answer).is_empty());
+        assert_eq!(references(answer), ["/workspace/valid"]);
     }
 
     #[test]
