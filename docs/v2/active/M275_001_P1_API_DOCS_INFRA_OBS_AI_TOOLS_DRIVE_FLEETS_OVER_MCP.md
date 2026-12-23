@@ -205,7 +205,7 @@ The library runs without sessions: `legacy_session_mode` false and `json_respons
 
 Our guard runs first, then the library's Host and Origin checks. `allowed_hosts` holds the resource host. `allowed_origins` stays empty and `enforce_origin_validation()` is called, so a browser Origin is refused. `/mcp` therefore also answers `401` on the API's hostname, and a good token gets no further there.
 
-The endpoint reads each message before the library does. The library copies every JSON value several times: a 12.6 MB body of zeros cost it 2 GB, measured on Dec 24, 2026. So a message may hold only as many values as cost what the longest text does (19,686, from `TEXT_BODY_BYTES_MAX` and that measurement), and a tool stops when its app disconnects.
+The endpoint reads each message before the library does. The library copies every JSON value several times: a 12.6 MB body of zeros cost it 2 GB, measured on Dec 24, 2026. So a message may hold only as many values as cost what the longest text does (19,686, from `TEXT_BODY_BYTES_MAX` and that measurement). A tool stops when its app disconnects.
 
 The endpoint removes the `Authorization` header before it calls the library, which would otherwise hand every request header to the tool code. In `openapi.json` the endpoint has its own security scheme, `McpBearerAuth`, because `BearerAuth` tells callers to send tokens it refuses.
 
@@ -381,9 +381,9 @@ Clerk's access tokens last a day, and a locally checked token stays valid until 
 
 ## Metrics & Observability
 
-No new metric or product event. The private router carries the layers that record API requests, so each tool call appears in the request metric under its route's template and status. A refusal inside a tool sends the `auth_rejected` or `api_error` event the API sends. Three log lines are new, each with its request's identifier and nothing an app wrote: `mcp_tool_call_refused` for a call no route saw, `mcp_tool_answer_unreadable`, and `mcp_library_failed`.
+No new metric or product event. The private router carries the layers that record API requests, so each tool call appears in the request metric under its route's template and status. A refusal inside a tool sends the `auth_rejected` or `api_error` event the API sends.
 
-The endpoint itself is recorded as `/mcp`, which gives the total from AI apps. Neither record holds an identifier, a name or a message. `a_tool_call_is_recorded_as_its_route` proves it.
+The endpoint itself is recorded as `/mcp`, which gives the total from AI apps. Neither record holds an identifier, a name or a message. `a_tool_call_is_recorded_as_its_route` proves it. Three log lines are new, each with its request's identifier and nothing an app wrote: `mcp_tool_call_refused` (`a_call_no_route_saw_is_logged_without_the_apps_words`), `mcp_tool_answer_unreadable` (`an_answer_that_cannot_be_read_is_our_fault`) and `mcp_library_failed` (`a_plain_refusal_gets_a_code_and_the_protocols_own_passes`).
 
 ## Acceptance Rubric (single scoring surface)
 

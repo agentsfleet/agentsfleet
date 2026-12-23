@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::middleware::from_fn_with_state;
+use axum::response::Response;
 use axum::routing::post;
 use http::request::Parts;
 use http::{StatusCode, header::WWW_AUTHENTICATE};
@@ -60,6 +61,16 @@ fn caller(live: &str, granted: Option<&str>) -> Verdict {
 
 /// The status and the challenge the MCP endpoint's guard answers with.
 async fn answered<S: RequestAuthentication>(strategy: S) -> (StatusCode, Option<String>) {
+    let response = response_to(strategy).await;
+    let challenge = response
+        .headers()
+        .get(WWW_AUTHENTICATE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    (response.status(), challenge)
+}
+
+async fn response_to<S: RequestAuthentication>(strategy: S) -> Response {
     let challenge = Challenge::new(DISCOVERY, &[Scope::FleetRead, Scope::FleetWrite]).ok();
     let gate = Gate::new(strategy, McpRoute::Endpoint.meta()).with_challenge(challenge);
     let router = Router::new()
@@ -68,16 +79,8 @@ async fn answered<S: RequestAuthentication>(strategy: S) -> (StatusCode, Option<
     let mut request = Request::new(Body::empty());
     *request.method_mut() = http::Method::POST;
     *request.uri_mut() = http::Uri::from_static("/mcp");
-    let response = match router.oneshot(request).await {
-        Ok(response) => response,
-        Err(never) => match never {},
-    };
-    let challenge = response
-        .headers()
-        .get(WWW_AUTHENTICATE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    (response.status(), challenge)
+    let Ok(response) = router.oneshot(request).await;
+    response
 }
 
 #[tokio::test]
@@ -92,8 +95,18 @@ async fn a_refused_credential_is_told_where_to_sign_in() {
 /// Nothing but the endpoint's own guard can put a caller on a tool's request.
 #[tokio::test]
 async fn a_tool_request_with_no_proven_caller_is_refused() {
-    let (status, _challenge) = answered(AlreadyProven).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let refused = response_to(AlreadyProven).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let body = axum::body::to_bytes(refused.into_body(), usize::MAX).await;
+    let problem = body
+        .ok()
+        .map(|body| String::from_utf8_lossy(&body).into_owned());
+    assert!(
+        problem
+            .as_ref()
+            .is_some_and(|text| text.contains("UZ-AUTH-002")),
+        "{problem:?}"
+    );
 }
 
 /// Signing in again would meet the same outage.

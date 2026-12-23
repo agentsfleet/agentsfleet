@@ -107,15 +107,18 @@ mod tests {
 
     const DETAIL_TOO_LARGE: &str = "The request body exceeds this endpoint's size limit";
 
-    /// Why `message` was refused, or null for one that was read.
+    /// The status, code and sentence `message` was refused with, or null for one
+    /// that was read.
     async fn refusal(message: String) -> Value {
         let Err(refused) = read(Body::from(message)).await else {
             return Value::Null;
         };
-        let body = axum::body::to_bytes(refused.into_response().into_body(), usize::MAX).await;
+        let refused = refused.into_response();
+        let status = refused.status().as_u16();
+        let body = axum::body::to_bytes(refused.into_body(), usize::MAX).await;
         let problem: Value =
             serde_json::from_slice(&body.expect("a body in memory")).expect("a problem document");
-        problem.get("detail").cloned().unwrap_or_default()
+        json!([status, problem.get("error_code"), problem.get("detail")])
     }
 
     #[test]
@@ -131,14 +134,14 @@ mod tests {
         assert_eq!(refusal(zeros(VALUES_MAX - 1)).await, Value::Null);
         assert_eq!(
             refusal(zeros(VALUES_MAX)).await,
-            json!(DETAIL_TOO_MANY_VALUES)
+            json!([400, "UZ-REQ-001", DETAIL_TOO_MANY_VALUES])
         );
 
         let text = |bytes: usize| format!("\"{}\"", "x".repeat(bytes - 2));
         assert_eq!(refusal(text(TEXT_BODY_BYTES_MAX)).await, Value::Null);
         assert_eq!(
             refusal(text(TEXT_BODY_BYTES_MAX + 1)).await,
-            json!(DETAIL_TOO_LARGE)
+            json!([413, "UZ-REQ-002", DETAIL_TOO_LARGE])
         );
     }
 
@@ -146,6 +149,9 @@ mod tests {
     #[tokio::test]
     async fn a_message_broken_at_its_end_never_reaches_the_library() {
         let broken = format!("[{}", "0,".repeat(VALUES_MAX * 2));
-        assert_eq!(refusal(broken).await, json!(DETAIL_NOT_JSON));
+        assert_eq!(
+            refusal(broken).await,
+            json!([400, "UZ-REQ-001", DETAIL_NOT_JSON])
+        );
     }
 }

@@ -51,11 +51,17 @@ async fn a_call_no_route_saw_is_logged_without_the_apps_words() {
         ("list_fleets", "unusable_input", Some("list_fleets")),
     ] {
         let params = json!({ "name": tool, "arguments": { "the app's own words": 1 } });
-        let _answered = answer(&router, "tools/call", params).await;
+        let response = call(&router, MCP_HOST, "tools/call", params, &[]).await;
+        let sent_as = response.headers().get("x-request-id").cloned();
         let ours = |event: &CapturedEvent| event.field("event") == Some("mcp_tool_call_refused");
         let event = capture.events().into_iter().rfind(ours).expect("a line");
         assert_eq!(event.field("reason"), Some(reason));
         assert_eq!(event.field("tool"), named);
+        assert_eq!(
+            event.field("request_id"),
+            sent_as.as_ref().and_then(|id| id.to_str().ok()),
+            "the line names the request its response names"
+        );
         assert!(!format!("{event:?}").contains("own words"), "{event:?}");
     }
 }

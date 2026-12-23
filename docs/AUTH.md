@@ -6,7 +6,12 @@ Six principal surfaces reach the Rust backend. The three credential flows for pe
 Authorization: Bearer <…>
 ```
 
-Acronyms used throughout: command-line interface (CLI), JSON Web Token (JWT), JSON Web Key Set (JWKS, the identity provider's published signing keys), OpenID Connect (OIDC), Hash-based Message Authentication Code (HMAC), Server-Sent Events (SSE), Clerk's Frontend API (FAPI), Model Context Protocol (MCP), time-to-live (TTL).
+Acronyms used throughout:
+
+- command-line interface (CLI) and Model Context Protocol (MCP)
+- JSON Web Token (JWT), and JSON Web Key Set (JWKS), the identity provider's published signing keys
+- OpenID Connect (OIDC) and Hash-based Message Authentication Code (HMAC)
+- Server-Sent Events (SSE), Clerk's Frontend API (FAPI) and time-to-live (TTL)
 
 ## Question → anchor index
 
@@ -125,7 +130,9 @@ Five principal surfaces, one wire shape (`Authorization: Bearer …`), and a pre
 | Host runner (machine) | `agt_r<hex>` runner token | backend (`POST /v1/admin/runners`, or `POST /v1/tenants/me/runners` for a tenant's own host) | SHA-256 hash lookup in `runner.runners` | `Guard::RunnerBearer` on `/v1/runners/me/*` |
 | Inbound webhook (provider) | HMAC signature (no Bearer) | provider | per-provider HMAC | `Guard::WebhookSignature` / `WebhookHmac` / `Svix` / `PayloadSigned` → verified in the handler |
 
-The prefix decides the path before anything is looked up, so `ak_` and `agt_r` never reach the JWKS verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts signed-in OIDC tokens and `ak_` API keys; `Plane::Runner` accepts only `agt_r`. `Plane::Mcp` accepts only signed OIDC tokens issued for the MCP server. A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
+The prefix decides the path before anything is looked up, so `ak_` and `agt_r` never reach the JWKS verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts signed-in OIDC tokens and `ak_` API keys; `Plane::Runner` accepts only `agt_r`. `Plane::Mcp` accepts only signed OIDC tokens issued for the MCP server.
+
+A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
 
 Authorization is **scope-based** (M104_001). Every capability is an explicit `resource:action` scope carried on the verified token's `scopes` claim and surfaced as `principal.scopes` (a bitset). Two independent axes decide a request:
 
@@ -844,7 +851,7 @@ An app chooses the `aud` it asks for. Every other route therefore refuses an OAu
 
 API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a `resource_url` equal to `OIDC_AUDIENCE` or `OIDC_CLIENT_ID`.
 
-**What an app may do.** The person's live scopes, narrowed by the token's `scope` claim, and never more than `fleet:read` and `fleet:write` (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). A `403` asks for more scope only when the grant is short, because asking again cannot help a person who lacks the scope.
+**What an app may do.** An app holds the person's live scopes, narrowed by the token's `scope` claim. It never holds more than `fleet:read` and `fleet:write` (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). A `403` asks for more scope only when the grant is short, because asking again cannot help a person who lacks the scope.
 
 **Tools.** Each tool is an API route marked `x-mcp-tool`, and a call runs through that route's own scope and ownership checks. A tool stops when its app disconnects, as a route does. After changing a marked route, regenerate the tools with the command in `public/AGENTS.md`.
 
@@ -963,7 +970,9 @@ SELECT id, admin_state, degraded FROM runner.runners WHERE token_hash = sha256(t
 
 The runner's tenant is not on the principal. Placement reads it from the runner's row under the host lock, because a copy on the principal could be staler than the row.
 
-A runner token must never satisfy a tenant route, and a user or tenant token must never satisfy a runner route. The boundary is data: `Plane::accepts` lists each plane's credential classes (`rustd/crates/daemon/afd_auth/src/plane.rs`), and `the_plane_table_is_exact` (`rustd/crates/daemon/afd_auth/tests/bearer_prefix_routing/classification.rs`) states every cell. Only a signed token appears on two planes, and its audience decides between them (§AI apps over MCP). No handler re-checks it.
+A runner token must never satisfy a tenant route, and a user or tenant token must never satisfy a runner route. The boundary is data: `Plane::accepts` lists each plane's credential classes (`rustd/crates/daemon/afd_auth/src/plane.rs`), and `the_plane_table_is_exact` (`rustd/crates/daemon/afd_auth/tests/bearer_prefix_routing/classification.rs`) states every cell. No handler re-checks it.
+
+Only a signed token appears on two planes, and its audience decides between them (§AI apps over MCP).
 
 The lookup is read-only. Liveness (`last_seen_at`) is written by the heartbeat handler, not on every call.
 
