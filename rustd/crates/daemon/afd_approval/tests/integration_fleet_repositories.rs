@@ -164,7 +164,8 @@ async fn append_only_tables_refuse_updates() {
     };
     let repo = Uuid7::parse(&repo_row.id).expect("uuid");
 
-    let err = sqlx::query("UPDATE fleet.access_restrictions SET actor = 'other' WHERE id = $1")
+    let err =
+        sqlx::query("UPDATE fleet.access_restrictions SET resource_name = 'other' WHERE id = $1")
         .bind(&restriction)
         .execute(&mut *lane.connection().await)
         .await
