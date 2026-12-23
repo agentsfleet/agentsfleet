@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use reqwest::{Client, Method, Url};
 
 use super::guard;
-use super::mask::{credentials, masked};
+use super::mask::{masked, token};
 use super::{Refused, SignInChoice};
 use crate::tools::code;
 
@@ -66,17 +66,27 @@ pub(super) fn carried_secrets(
     headers: &[Carried],
     url: &Url,
 ) -> Vec<String> {
+    let spelled = [url.as_str().to_owned(), decoded(url)];
     let in_url = |value: &&String| {
-        let mut queried = url.query_pairs();
-        !value.is_empty()
-            && (url.as_str().contains(value.as_str())
-                || queried.any(|(_name, held)| held == value.as_str()))
+        let mut spelled = spelled.iter();
+        !value.is_empty() && spelled.any(|url| url.contains(value.as_str()))
     };
     let held = secrets.values().flat_map(BTreeMap::values).filter(in_url);
     let signed = headers.iter().filter(|header| header.secret);
     held.chain(signed.map(|header| &header.value))
         .cloned()
         .collect()
+}
+
+/// `url` with every percent-encoded character read. The form parser decodes
+/// them, and reads three characters as its own, so those are encoded first.
+fn decoded(url: &Url) -> String {
+    let mut kept = url.as_str().to_owned();
+    for (own, encoded) in [("+", "%2B"), ("=", "%3D"), ("&", "%26")] {
+        kept = kept.replace(own, encoded);
+    }
+    let read = url::form_urlencoded::parse(kept.as_bytes());
+    read.map(|(text, _value)| text).collect()
 }
 
 /// `text` with every secret and every sign-in value masked.
@@ -87,8 +97,11 @@ pub(super) fn mask_values(
 ) -> String {
     let held = secrets.values().flat_map(BTreeMap::values);
     let signed = sign_ins.values().flatten().filter(|header| header.secret);
-    let signed = signed.flat_map(|header| credentials(&header.value));
-    masked(held.map(String::as_str).chain(signed).collect(), text)
+    let tokens = signed
+        .clone()
+        .filter_map(|header| token(&header.name, &header.value));
+    let whole = held.chain(signed.map(|header| &header.value));
+    masked(whole.map(String::as_str).chain(tokens).collect(), text)
 }
 
 pub(super) fn build_hop(

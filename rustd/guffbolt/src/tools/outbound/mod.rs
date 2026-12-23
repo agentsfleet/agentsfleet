@@ -34,7 +34,7 @@ use crate::tool::{ErrorCode, ToolOutput};
 pub use self::guard::SystemLookup;
 pub(crate) use self::guard::reachable;
 pub use self::local::{Allowlist, LocalOutbound};
-pub(crate) use self::mask::{credentials, masked};
+pub(crate) use self::mask::{masked, token};
 
 /// The most of a body a hook reads back; a longer one is cut and marked
 /// truncated.
@@ -134,10 +134,9 @@ pub struct Admitted {
     /// The headers every request to it carries, such as its credential.
     pub headers: Vec<(String, String)>,
     /// Every value among them, and in the URL, that the model must not read:
-    /// each is masked wherever the server quotes it back. A header's value
-    /// that starts with a scheme, such as `Bearer`, is given whole; its token
-    /// alone is masked too. A header left out of here is no secret, and is
-    /// read as the server wrote it.
+    /// each is masked wherever the server quotes it back. An `Authorization`
+    /// header's value is given whole; its token alone is masked too. A header
+    /// left out of here is no secret, and is read as the server wrote it.
     pub secrets: Vec<String>,
 }
 

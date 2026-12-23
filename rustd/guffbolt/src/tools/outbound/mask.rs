@@ -3,18 +3,16 @@
 /// What stands where a credential was.
 const MASKED: &str = "[masked]";
 
-/// The schemes a header names before one opaque token, in any case.
-const SCHEMES: [&str; 5] = ["Bearer", "Basic", "Token", "DPoP", "Negotiate"];
+/// The headers whose value is a scheme, then what it signs in with.
+const SIGN_INS: [&str; 2] = ["authorization", "proxy-authorization"];
 
-/// What a header's secret `value` holds that must not be read back: the whole
-/// of it, and its token alone when one of [`SCHEMES`] comes first, since a
-/// server may quote either.
-pub(crate) fn credentials(value: &str) -> impl Iterator<Item = &str> {
-    let token = value.split_once(' ').filter(|(scheme, _token)| {
-        let mut known = SCHEMES.iter();
-        known.any(|known| known.eq_ignore_ascii_case(scheme))
-    });
-    std::iter::once(value).chain(token.map(|(_scheme, token)| token))
+/// The token alone of the header `name: value`, when a scheme such as `Bearer`
+/// comes before it: a server may quote it without its scheme.
+pub(crate) fn token<'v>(name: &str, value: &'v str) -> Option<&'v str> {
+    let mut signing = SIGN_INS.iter();
+    let signs_in = signing.any(|known| known.eq_ignore_ascii_case(name));
+    let (_scheme, token) = value.split_once(' ').filter(|_split| signs_in)?;
+    Some(token)
 }
 
 /// `value` as JSON text spells it, when that is not how it reads: a server
@@ -67,26 +65,28 @@ pub(crate) fn masked(secrets: Vec<&str>, text: String) -> String {
 mod tests {
     use super::*;
 
-    /// `text` with what a secret `value` holds masked.
-    fn hidden(value: &str, text: &str) -> String {
-        masked(credentials(value).collect(), text.to_owned())
+    /// `text` with what the secret header `name: value` holds masked.
+    fn hidden(name: &str, value: &str, text: &str) -> String {
+        let secrets = std::iter::once(value).chain(token(name, value));
+        masked(secrets.collect(), text.to_owned())
     }
 
     #[test]
-    fn a_token_is_masked_alone_whatever_scheme_comes_before_it() {
-        for scheme in ["Bearer", "bearer", "Basic", "token"] {
+    fn a_sign_ins_token_is_masked_alone_whatever_scheme_comes_before_it() {
+        for scheme in ["Bearer", "bearer", "Basic", "ApiKey", "SSWS"] {
             let value = format!("{scheme} ghp_x1");
-            assert_eq!(hidden(&value, "sent ghp_x1"), "sent [masked]", "{scheme}");
-            assert_eq!(hidden(&value, &value), "[masked]", "{scheme}");
+            let masked = |text| hidden("Authorization", &value, text);
+            assert_eq!(masked("sent ghp_x1"), "sent [masked]", "{scheme}");
+            assert_eq!(masked(&value), "[masked]", "{scheme}");
         }
     }
 
     #[test]
-    fn a_secret_of_two_words_that_names_no_scheme_is_masked_whole_alone() {
-        let value = "acme bot";
+    fn a_secret_of_two_words_in_any_other_header_is_masked_whole_alone() {
+        let masked = |text| hidden("x-client", "acme bot", text);
 
-        assert_eq!(hidden(value, "a bot for all"), "a bot for all");
-        assert_eq!(hidden(value, "sent acme bot"), "sent [masked]");
+        assert_eq!(masked("a bot for all"), "a bot for all");
+        assert_eq!(masked("sent acme bot"), "sent [masked]");
     }
 
     #[test]
@@ -94,6 +94,6 @@ mod tests {
         let value = "pa\"ss\\word\n";
         let body = serde_json::json!({ "sent": value }).to_string();
 
-        assert_eq!(hidden(value, &body), r#"{"sent":"[masked]"}"#);
+        assert_eq!(hidden("x-key", value, &body), r#"{"sent":"[masked]"}"#);
     }
 }

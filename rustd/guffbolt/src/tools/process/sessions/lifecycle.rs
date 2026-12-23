@@ -146,7 +146,10 @@ impl Sessions {
 
     /// Holds that `id` is being killed, until the kill is answered.
     pub(in crate::tools::process) const fn kill_asked(&self, id: ProcessId) -> KillAsked<'_> {
-        KillAsked { sessions: self, id }
+        KillAsked {
+            sessions: self,
+            pending: Some(id),
+        }
     }
 
     /// Kills every open session at run end and returns how many were running.
@@ -195,15 +198,26 @@ impl Sessions {
 #[derive(Debug)]
 pub(in crate::tools::process) struct KillAsked<'a> {
     sessions: &'a Sessions,
-    id: ProcessId,
+    /// The process, until its kill is accepted.
+    pending: Option<ProcessId>,
+}
+
+impl KillAsked<'_> {
+    /// The environment killed it: however its end is heard, it was killed.
+    pub(in crate::tools::process) fn accepted(mut self) {
+        self.pending = None;
+    }
 }
 
 impl Drop for KillAsked<'_> {
     fn drop(&mut self) {
+        let Some(id) = self.pending else {
+            return;
+        };
         let mut book = self.sessions.lock_book();
-        book.stop_as(self.id, StopIntent::None);
+        book.stop_as(id, StopIntent::None);
         let used = book.used();
-        if let Some(entry) = book.open.get_mut(&self.id) {
+        if let Some(entry) = book.open.get_mut(&id) {
             entry.used = used;
         }
     }

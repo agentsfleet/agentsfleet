@@ -211,12 +211,13 @@ impl ManageProcess<'_> {
                 not_found(id)
             };
         };
-        let _asked = self.sessions.kill_asked(id);
+        let asked = self.sessions.kill_asked(id);
         let notified = exit_done.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         match self.env.kill(id).await {
             Ok(()) => {
+                asked.accepted();
                 if self.sessions.is_running(id) == Some(true)
                     && tokio::time::timeout(self.env.ending_grace(), notified)
                         .await
