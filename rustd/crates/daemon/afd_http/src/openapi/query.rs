@@ -72,7 +72,7 @@ pub struct TurnFilter {
     pub actor: Option<String>,
     /// Lower bound on `created_at`. Accepts Go-style durations (15s/30m/2h/7d) or RFC 3339 timestamps.
     pub since: Option<String>,
-    /// How many rows to return.
+    /// How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.
     pub limit: Option<String>,
 }
 
@@ -84,7 +84,7 @@ pub struct WorkspaceFilter {
     pub name: Option<String>,
     /// Cursor returned as `next_cursor` by the previous page.
     pub starting_after: Option<String>,
-    /// How many rows to return.
+    /// How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.
     pub limit: Option<String>,
 }
 

@@ -8,6 +8,7 @@ mod call;
 mod catalogue;
 pub(crate) mod discovery;
 pub(crate) mod endpoint;
+mod message;
 mod tools;
 
 use std::sync::Arc;

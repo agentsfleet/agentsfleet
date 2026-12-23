@@ -37,6 +37,8 @@ pub(crate) struct Claims {
     pub(crate) aud: Option<serde_json::Value>,
     /// Authorized party (OIDC Core §3.1.3.7), required when `aud` has multiple entries.
     pub(crate) azp: Option<String>,
+    /// The client an access token was issued to (RFC 9068 §2.2).
+    pub(crate) client_id: Option<String>,
     pub(crate) exp: Option<i64>,
     /// The "not before" instant, checked when the issuer sends one.
     ///

@@ -1,8 +1,8 @@
 //! One person, several credentials: a browser session, a terminal credential, an
 //! API key and an AI app's grant reach the same workspaces, so only the sites below may branch on
 //! which one a request carried. They are the credential's own definition and
-//! resolution, and the labels that record which one acted (`docs/AUTH.md`, "One person, three
-//! credentials"). A branch anywhere else is a second access rule.
+//! resolution, and the labels that record which one acted (`docs/AUTH.md`, "One person, two
+//! credential classes"). A branch anywhere else is a second access rule.
 
 use std::path::Path;
 

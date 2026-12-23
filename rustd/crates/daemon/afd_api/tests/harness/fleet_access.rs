@@ -71,7 +71,7 @@ impl Fleet {
     }
 
     /// Reads every signed token as `claims`, whose subject holds `live`.
-    fn verifying(mut self, claims: VerifiedClaims, live: ScopeSet) -> Self {
+    pub(super) fn verifying(mut self, claims: VerifiedClaims, live: ScopeSet) -> Self {
         self.capabilities = self.capabilities.with(&claims.subject, live);
         self.authenticator = Planes::with_api_keys(
             self.directory.clone(),

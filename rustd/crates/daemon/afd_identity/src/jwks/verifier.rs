@@ -135,16 +135,16 @@ impl<S: KeySetSource> JwksVerifier<S> {
         self.cache.source()
     }
 
-    /// Verifies signature first and returns parsed raw claims.
-    async fn verify_signed_claims(&self, token: &str) -> Result<Claims, VerifyError> {
+    /// Verifies signature first, then returns the header and the raw claims.
+    async fn verify_signed_claims(&self, token: &str) -> Result<(Header, Claims), VerifyError> {
         let segments = Segments::split(token)?;
         let header_raw = decode_segment(segments.header)?;
-        let (_header, kid) = Header::parse(&header_raw)?;
+        let (header, kid) = Header::parse(&header_raw)?;
 
         let keys = self.cache.resolve(&kid).await?;
         let key = keys.find(&kid).ok_or(VerifyError::KeyNotFound)?;
 
-        verify_claims(key, segments)
+        Ok((header, verify_claims(key, segments)?))
     }
 
     /// What `claims` were issued for, as `plane` reads their audience.
@@ -153,7 +153,16 @@ impl<S: KeySetSource> JwksVerifier<S> {
     /// what keeps them apart. [`Plane::Mcp`] takes nothing without it. The
     /// others refuse anything with it, even a token that also names the API
     /// audience or the CLI's `client_id`, so no token is good on two planes.
-    fn issued_for(&self, plane: Plane, claims: &Claims) -> Result<TokenUse, VerifyError> {
+    ///
+    /// An app chooses the audience of the access token it asks for. The other
+    /// planes therefore take no access token at all, or one asked for in the
+    /// CLI's name would carry everything the person holds.
+    fn issued_for(
+        &self,
+        plane: Plane,
+        header: &Header,
+        claims: &Claims,
+    ) -> Result<TokenUse, VerifyError> {
         let for_mcp = self
             .mcp_resource
             .as_deref()
@@ -165,6 +174,9 @@ impl<S: KeySetSource> JwksVerifier<S> {
             }
             (Plane::Tenant | Plane::Runner, false) => {}
         }
+        if header.is_access_token() {
+            return Err(VerifyError::AudienceMismatch);
+        }
         if claims.audience_contains(&self.audience) {
             return Ok(TokenUse::BrowserSession);
         }
@@ -175,7 +187,16 @@ impl<S: KeySetSource> JwksVerifier<S> {
         else {
             return Err(VerifyError::AudienceMismatch);
         };
-        if claims.has_multiple_audiences() && claims.azp.as_deref() != Some(client_id) {
+        if claims.has_multiple_audiences() && claims.azp.is_none() {
+            return Err(VerifyError::AudienceMismatch);
+        }
+        // Whoever a token says it was issued to must be the CLI itself.
+        let holders = [claims.azp.as_deref(), claims.client_id.as_deref()];
+        if holders
+            .into_iter()
+            .flatten()
+            .any(|holder| holder != client_id)
+        {
             return Err(VerifyError::AudienceMismatch);
         }
         Ok(TokenUse::CliIdentity)
@@ -185,12 +206,13 @@ impl<S: KeySetSource> JwksVerifier<S> {
     fn verify_standard_claims(
         &self,
         plane: Plane,
+        header: &Header,
         claims: &Claims,
     ) -> Result<(Subject, TokenUse), VerifyError> {
         if claims.iss.as_deref() != Some(&*self.issuer) {
             return Err(VerifyError::IssuerMismatch);
         }
-        let issued_for = self.issued_for(plane, claims)?;
+        let issued_for = self.issued_for(plane, header, claims)?;
         let now = self.clock.now().as_second();
         let exp = claims.exp.ok_or(VerifyError::MissingClaim)?;
         if exp <= now {
@@ -212,16 +234,21 @@ impl<S: KeySetSource> JwksVerifier<S> {
     /// The whole verification, in the order that makes the order matter.
     async fn verify_token(&self, plane: Plane, token: &str) -> Result<VerifiedClaims, VerifyError> {
         async {
-            let claims = self.verify_signed_claims(token).await?;
-            self.read_claims(plane, &claims)
+            let (header, claims) = self.verify_signed_claims(token).await?;
+            self.read_claims(plane, &header, &claims)
         }
         .instrument(tracing::info_span!("auth.jwt.verify"))
         .await
     }
 
     /// Checks the standard claims and lifts the ones this daemon acts on.
-    fn read_claims(&self, plane: Plane, claims: &Claims) -> Result<VerifiedClaims, VerifyError> {
-        let (subject, issued_for) = self.verify_standard_claims(plane, claims)?;
+    fn read_claims(
+        &self,
+        plane: Plane,
+        header: &Header,
+        claims: &Claims,
+    ) -> Result<VerifiedClaims, VerifyError> {
+        let (subject, issued_for) = self.verify_standard_claims(plane, header, claims)?;
         let scope_claim = match issued_for {
             TokenUse::BrowserSession => return Self::read_session(subject, claims),
             TokenUse::CliIdentity => None,

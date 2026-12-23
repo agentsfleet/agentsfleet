@@ -11,7 +11,8 @@ use serde_json::{Map, Value};
 
 use crate::mcp::Declared;
 
-/// The extension that marks an operation as a tool.
+/// The extension that marks an operation as a tool. `true` offers it as it is
+/// described; a string is what a tool says instead, where an app can do less.
 const MARK: &str = "x-mcp-tool";
 
 /// The body format a tool sends.
@@ -25,7 +26,10 @@ const UNSUPPORTED_INPUT: &str = "timeout_seconds";
 /// # Errors
 /// A marked operation the generator cannot read, or a tool that is not JSON.
 pub fn render() -> Result<String, Error> {
-    let mut text = serde_json::to_string_pretty(&sorted(serde_json::to_value(tools()?)?))?;
+    let mut tools = serde_json::to_value(tools()?)?;
+    // In key order, so that the file changes only when the API does.
+    tools.sort_all_objects();
+    let mut text = serde_json::to_string_pretty(&tools)?;
     text.push('\n');
     Ok(text)
 }
@@ -36,7 +40,7 @@ fn tools() -> Result<Vec<Declared>, Error> {
     keep_marked(&mut document);
     let mut tools: Vec<Declared> = Spec::from_value(document)?
         .to_tool_metadata(None, false, false, false)?
-        .into_iter()
+        .iter()
         .map(declared)
         .collect();
     tools.sort_by(|one, two| one.tool.name.cmp(&two.tool.name));
@@ -51,8 +55,12 @@ fn keep_marked(document: &mut Value) {
     let paths = document.get_mut("paths").and_then(Value::as_object_mut);
     let items = paths.into_iter().flat_map(Map::values_mut);
     for item in items.filter_map(Value::as_object_mut) {
-        item.retain(|_verb, operation| operation.get(MARK) == Some(&Value::Bool(true)));
+        item.retain(|_verb, operation| operation.get(MARK).is_some());
         for operation in item.values_mut() {
+            let said = operation.get(MARK).filter(|mark| mark.is_string()).cloned();
+            if let (Some(said), Some(operation)) = (said, operation.as_object_mut()) {
+                operation.insert("description".to_owned(), said);
+            }
             let content = operation
                 .pointer_mut("/requestBody/content")
                 .and_then(Value::as_object_mut);
@@ -63,44 +71,25 @@ fn keep_marked(document: &mut Value) {
     }
 }
 
-/// One generated tool. The output schema is left out, because an app that
-/// checks results against it would reject every refusal.
-fn declared(metadata: ToolMetadata) -> Declared {
-    let annotations = metadata.generate_annotations();
-    let mut inputs = metadata.parameters.as_object().cloned().unwrap_or_default();
+/// One generated tool.
+///
+/// The output schema is left out, because an app that checks results against it
+/// would reject every refusal. A send is marked as one that can destroy: it can
+/// close a question that waits, and an app then asks its person first.
+fn declared(metadata: &ToolMetadata) -> Declared {
+    let mut tool = Tool::from(metadata);
+    tool.output_schema = None;
+    let inputs = Arc::make_mut(&mut tool.input_schema);
     if let Some(properties) = inputs.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove(UNSUPPORTED_INPUT);
     }
-    let mut tool = Tool::new(
-        metadata.name,
-        metadata.description.unwrap_or_default(),
-        Arc::new(inputs),
-    );
-    tool.title = metadata.title;
-    tool.annotations = annotations;
+    if let Some(annotations) = &mut tool.annotations {
+        annotations.destructive_hint = annotations.read_only_hint.map(|reads| !reads);
+    }
     Declared {
         method: metadata.method.to_ascii_uppercase(),
-        path: metadata.path,
+        path: metadata.path.clone(),
         tool,
-    }
-}
-
-/// `value` with every object's keys in order, so that the file changes only
-/// when the API does.
-fn sorted(value: Value) -> Value {
-    match value {
-        Value::Object(fields) => {
-            let mut fields: Vec<(String, Value)> = fields.into_iter().collect();
-            fields.sort_by(|(one, _), (two, _)| one.cmp(two));
-            Value::Object(
-                fields
-                    .into_iter()
-                    .map(|(name, field)| (name, sorted(field)))
-                    .collect(),
-            )
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
-        scalar => scalar,
     }
 }
 

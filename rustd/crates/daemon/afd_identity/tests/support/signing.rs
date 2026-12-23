@@ -133,10 +133,23 @@ pub(crate) fn verify_signed_for(
 
 /// Verifies `payload` for `plane`, with every kind of audience configured.
 pub(crate) fn verify_on(plane: Plane, payload: &str) -> Result<VerifiedClaims, VerifyError> {
+    verify_configured(plane, &sign(payload))
+}
+
+/// [`verify_on`], for a token that carries the supplied protected header.
+pub(crate) fn verify_typed(
+    plane: Plane,
+    header: &str,
+    payload: &str,
+) -> Result<VerifiedClaims, VerifyError> {
+    verify_configured(plane, &sign_with_header(header, payload))
+}
+
+fn verify_configured(plane: Plane, token: &Presented) -> Result<VerifiedClaims, VerifyError> {
     let config = VerifierConfig::new(ISSUER, AUDIENCE)
         .with_client_id(Some(CLI_CLIENT.into()))
         .with_mcp_resource(Some(MCP_RESOURCE.into()));
-    block_on(verifier(config, NOW).verify(plane, &sign(payload)))
+    block_on(verifier(config, NOW).verify(plane, token))
 }
 
 /// A verifier over the fixture key set, judging at `now`.

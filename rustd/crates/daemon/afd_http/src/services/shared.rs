@@ -18,7 +18,7 @@ use super::WorkspaceOwnership;
 /// against an in-memory directory and a pool that answers nothing — which is
 /// what puts the whole refusal matrix in a test with no datastore in it.
 pub trait Shared: Send + Sync + std::fmt::Debug + 'static {
-    /// What proves a credential on either plane.
+    /// What proves a credential on any plane.
     type Auth: Authenticator;
 
     /// The authenticator every guarded route is proven against.

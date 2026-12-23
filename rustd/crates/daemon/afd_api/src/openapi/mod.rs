@@ -46,7 +46,7 @@ const RUNNER_SCHEME: &str = "RunnerBearerAuth";
 const MCP_SCHEME: &str = "McpBearerAuth";
 
 /// How an app obtains the bearer the MCP endpoint takes.
-const MCP_DESCRIPTION: &str = "Send an OAuth 2.0 access token issued for this MCP server. An app obtains one by reading `/.well-known/oauth-protected-resource/mcp` and signing its person in there. API keys and dashboard or CLI tokens are refused.";
+const MCP_DESCRIPTION: &str = "Send an OAuth 2.0 access token issued for this MCP server, to the `resource` address its discovery document names. An app obtains one by reading `/.well-known/oauth-protected-resource/mcp` and signing its person in there. API keys and dashboard or CLI tokens are refused.";
 
 /// The published base URL.
 const PRODUCTION_URL: &str = "https://api.agentsfleet.net";
@@ -100,40 +100,22 @@ pub fn document() -> utoipa::openapi::OpenApi {
             .build(),
     ]);
     let components = document.components.get_or_insert_with(Default::default);
-    components.add_security_scheme(
-        BEARER_SCHEME,
-        SecurityScheme::Http(
-            HttpBuilder::new()
-                .scheme(HttpAuthScheme::Bearer)
-                .bearer_format("JWT")
-                .description(Some(BEARER_DESCRIPTION))
-                .build(),
-        ),
+    let runner_description = format!(
+        "Runner token beginning with {RUNNER_TOKEN_PREFIX}, returned once by POST {}",
+        RunnerOpsRoute::Register.meta().template
     );
-    components.add_security_scheme(
-        RUNNER_SCHEME,
-        SecurityScheme::Http(
-            HttpBuilder::new()
-                .scheme(HttpAuthScheme::Bearer)
-                .bearer_format(RUNNER_TOKEN_PREFIX)
-                // How a runner obtains its bearer.
-                .description(Some(format!(
-                    "Runner token beginning with {RUNNER_TOKEN_PREFIX}, returned once by POST {}",
-                    RunnerOpsRoute::Register.meta().template
-                )))
-                .build(),
-        ),
-    );
-    components.add_security_scheme(
-        MCP_SCHEME,
-        SecurityScheme::Http(
-            HttpBuilder::new()
-                .scheme(HttpAuthScheme::Bearer)
-                .bearer_format("JWT")
-                .description(Some(MCP_DESCRIPTION))
-                .build(),
-        ),
-    );
+    for (scheme, format, description) in [
+        (BEARER_SCHEME, "JWT", BEARER_DESCRIPTION),
+        (RUNNER_SCHEME, RUNNER_TOKEN_PREFIX, &runner_description),
+        (MCP_SCHEME, "JWT", MCP_DESCRIPTION),
+    ] {
+        let bearer = HttpBuilder::new()
+            .scheme(HttpAuthScheme::Bearer)
+            .bearer_format(format)
+            .description(Some(description))
+            .build();
+        components.add_security_scheme(scheme, SecurityScheme::Http(bearer));
+    }
     require_the_credential_each_route_guards(&mut document);
     describe_every_refusal_as_a_problem(&mut document);
     // A field this misses stays `stable`; `every_beta_field_is_published_beta`

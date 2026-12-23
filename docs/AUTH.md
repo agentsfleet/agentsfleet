@@ -6,7 +6,7 @@ Six principal surfaces reach the Rust backend. The three credential flows for pe
 Authorization: Bearer <…>
 ```
 
-Acronyms used throughout: command-line interface (CLI), JSON Web Token (JWT), JSON Web Key Set (JWKS, the identity provider's published signing keys), OpenID Connect (OIDC), Hash-based Message Authentication Code (HMAC), Server-Sent Events (SSE), Clerk's Frontend API (FAPI), time-to-live (TTL).
+Acronyms used throughout: command-line interface (CLI), JSON Web Token (JWT), JSON Web Key Set (JWKS, the identity provider's published signing keys), OpenID Connect (OIDC), Hash-based Message Authentication Code (HMAC), Server-Sent Events (SSE), Clerk's Frontend API (FAPI), Model Context Protocol (MCP), time-to-live (TTL).
 
 ## Question → anchor index
 
@@ -100,7 +100,7 @@ Cookies **never reach the Rust backend**. The Clerk `__session` cookie lives on 
 
 Same-origin policy means it only attaches on requests back to the dashboard, never to `api-dev.agentsfleet.net`. See *Flow 2: UI* below for the cookie-vs-Bearer picture.
 
-Every route declares a guard in `afd_http`'s route table (`Guard`, `rustd/crates/daemon/afd_http/src/route/mod.rs`). A `Guard::Bearer` or `Guard::RunnerBearer` route passes through one layer, `prove` (`rustd/crates/daemon/afd_http/src/auth/guard.rs`).
+Every route declares a guard in `afd_http`'s route table (`Guard`, `rustd/crates/daemon/afd_http/src/route/mod.rs`). A `Guard::Bearer`, `Guard::RunnerBearer` or `Guard::McpBearer` route passes through one layer, `prove` (`rustd/crates/daemon/afd_http/src/auth/guard.rs`).
 
 The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_header`, which parses the Bearer value and calls `authenticate`, `rustd/crates/daemon/afd_auth/src/authenticate.rs`). The registry reads the credential's prefix (`CredentialKind::of`) and picks one of three paths:
 
@@ -125,7 +125,7 @@ Five principal surfaces, one wire shape (`Authorization: Bearer …`), and a pre
 | Host runner (machine) | `agt_r<hex>` runner token | backend (`POST /v1/admin/runners`, or `POST /v1/tenants/me/runners` for a tenant's own host) | SHA-256 hash lookup in `runner.runners` | `Guard::RunnerBearer` on `/v1/runners/me/*` |
 | Inbound webhook (provider) | HMAC signature (no Bearer) | provider | per-provider HMAC | `Guard::WebhookSignature` / `WebhookHmac` / `Svix` / `PayloadSigned` → verified in the handler |
 
-The prefix decides the path before anything is looked up, so `ak_` and `agt_r` never reach the JWKS verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts signed-in OIDC tokens and `ak_` API keys; `Plane::Runner` accepts only `agt_r`; `Plane::Mcp` accepts only signed OIDC tokens issued for the MCP server. A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
+The prefix decides the path before anything is looked up, so `ak_` and `agt_r` never reach the JWKS verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts signed-in OIDC tokens and `ak_` API keys; `Plane::Runner` accepts only `agt_r`. `Plane::Mcp` accepts only signed OIDC tokens issued for the MCP server. A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
 
 Authorization is **scope-based** (M104_001). Every capability is an explicit `resource:action` scope carried on the verified token's `scopes` claim and surfaced as `principal.scopes` (a bitset). Two independent axes decide a request:
 
@@ -150,7 +150,7 @@ The `read < write < admin` ladder is stored as data. Holding a higher scope sati
 
 | Scope | Grants |
 |---|---|
-| `fleet:read` / `fleet:write` / `fleet:admin` | view fleets+events+memories / create+update+message fleets / delete a fleet |
+| `fleet:read` / `fleet:write` / `fleet:admin` | list your workspaces; view fleets+events+memories / create+update+message fleets / delete a fleet |
 | `schedule:read` / `schedule:write` | view hosted schedules / create, update, delete, and explicitly sync hosted schedules |
 | `secret:read` / `secret:write` | list workspace secrets / store, rotate, delete them (+ tenant LLM provider config) |
 | `apikey:read` / `apikey:write` / `apikey:admin` | list tenant api-keys / create, and revoke (`PATCH /v1/api-keys/{id}`) / delete a revoked key (`DELETE /v1/api-keys/{id}`) |
@@ -185,9 +185,9 @@ The `read < write < admin` ladder is stored as data. Holding a higher scope sati
 
 ### Provisioning grants
 
-Capabilities reach a principal as an explicit `scopes` claim. The identity provider is the single authority for every credential that names a person. Code carries exactly two scope constants (`scope.rs`): one written *to* the provider at signup and one read for the machine plane.
+Capabilities reach a principal as an explicit `scopes` claim. The identity provider is the single authority for every credential that names a person. Code carries exactly three scope constants: one written *to* the provider at signup and one read for the machine plane (`scope.rs`), and one that limits what an AI app can be granted (`scope_grant.rs`).
 
-**Neither is checked at a gate**, since gates take `Scope` values. All other capability sets are set **manually** at the identity provider.
+**None is checked at a gate**, since gates take `Scope` values. All other capability sets are set **manually** at the identity provider.
 
 **Capabilities resolve from Clerk, never stored in Postgres**. Both the CLI OIDC `id_token` (Flow 1) and the Clerk user API key (`ak_`, Flow 3) carry no code-side grant and no database credential row.
 
@@ -197,12 +197,13 @@ A key is exactly as capable as the person who minted it. Narrowing or deleting t
 
 See §"CLI and API key credentials: resolved from Clerk" below for the resolver's failure modes.
 
-**Code-side scope sets** — two remain, for opposite reasons:
+**Code-side scope sets** — three, each for its own reason:
 
 | Constant | Scopes | Why it exists in code |
 |---|---|---|
 | `TENANT_OWNER_GRANT` | `fleet:admin`, `schedule:write`, `secret:write`, `apikey:admin`, `access:write`, `connector:write`, `billing:read`, `workspace:admin`, `approval:resolve` | WRITTEN once into a new owner's `public_metadata.scopes` at signup, rendered space-delimited by `signup_owner_claim()` (`rustd/crates/daemon/afd_auth/src/scope.rs`). The writeback runs from the ingress plane's identity-events handler (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/identity_route.rs`), not the tenant one. A seed, not an authority: the provider owns the value from that instant, and an operator's edit wins permanently. No platform or cross-tenant scope, and no `runner:tenant`, so an account registers a runner only after a platform admin grants it that scope |
 | `RUNNER_SCOPES` | `runner:self` | DERIVED for every `agt_r` runner principal by `Principal::scopes` (`rustd/crates/daemon/afd_auth/src/principal.rs`), never stored on it — the one credential class with no identity at the provider to resolve against, because it names a machine, not a person |
+| `MCP_GRANT_SCOPES` | `fleet:read`, `fleet:write` | The most an AI app's token can carry (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). Any other name in the token grants nothing, so a provider that grants `workspace:any` cannot let an app into every account |
 
 **Approving follows the person, not the credential class (M160_002 §6, Indy's call, Aug 13, 2026)**. An earlier revision authored a machine grant in code (the owner set minus `approval:resolve`). This kept a Fleet holding an `agt_t` key from approving the gate guarding its own next action.
 
@@ -837,15 +838,13 @@ sequenceDiagram
 
 **Sign-in.** A call with no usable token gets `401` and a `WWW-Authenticate` header. That header names `/.well-known/oauth-protected-resource/mcp`, which names the identity provider. The app signs the person in there and asks for a token for this server.
 
-**One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API. API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a `resource_url` equal to `OIDC_AUDIENCE` or `OIDC_CLIENT_ID`.
+**One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API. An app chooses the `aud` it asks for, so every other route also refuses any OAuth 2.0 access token (`typ` `at+jwt`), and any CLI token whose `azp` or `client_id` names another client. API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a `resource_url` equal to `OIDC_AUDIENCE` or `OIDC_CLIENT_ID`.
 
 **What an app may do.** The person's live scopes, narrowed by the token's `scope` claim, and never more than `fleet:read` and `fleet:write` (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). A `403` asks for more scope only when the grant is short, because asking again cannot help a person who lacks the scope.
 
-**Tools.** Each tool is an API route marked `x-mcp-tool`, and a call runs through that route's own scope and ownership checks. After changing a marked route, run this from `rustd/`:
+**Tools.** Each tool is an API route marked `x-mcp-tool`, and a call runs through that route's own scope and ownership checks. A tool stops when its app disconnects, as a route does. After changing a marked route, regenerate the tools with the command in `public/AGENTS.md`.
 
-```bash
-cargo run -q -p agentsfleetd --features openapi -- mcp-tools > crates/daemon/afd_api/src/mcp/tools.json
-```
+**What a message may be.** `rustd/crates/daemon/afd_api/src/mcp/message.rs` reads each message before the MCP library does, up to the size of the longest text. It refuses one that holds more small values than that text would cost, because the library copies every value several times.
 
 ---
 
@@ -1173,7 +1172,7 @@ The existing session-token path serves future Bearer-audience services through c
 
 ## Why all three flows use Bearer
 
-The wire shape is deliberately uniform: one credential header, one authentication layer, two paths (stored and verified). New **outbound** principal types plug in by issuing a JWT with the right `aud`, or by minting a new prefixed credential. A new prefixed credential is one new `CredentialKind` variant, one `HashedClass` constant (`rustd/crates/daemon/afd_auth/src/authenticate.rs`) and its place in `Plane::accepts` (`rustd/crates/daemon/afd_auth/src/plane.rs`, held by `test_planes_partition_the_catalogue`).
+The wire shape is deliberately uniform: one credential header, one authentication layer, two paths (stored and verified). New **outbound** principal types plug in by issuing a JWT with the right `aud`, or by minting a new prefixed credential. A new prefixed credential is one new `CredentialKind` variant, one `HashedClass` constant (`rustd/crates/daemon/afd_auth/src/authenticate.rs`) and its place in `Plane::accepts` (`rustd/crates/daemon/afd_auth/src/plane.rs`, held by `the_plane_table_is_exact`).
 
 **Inbound provider traffic is a separate story and never uses Bearer**. Fleet-trigger webhooks authenticate by signature (§"Manual fleet-webhook auth (separate surface)"). So do OAuth connectors (§"OAuth connectors: a separate surface (M106, generalized by the M108 registry)").
 

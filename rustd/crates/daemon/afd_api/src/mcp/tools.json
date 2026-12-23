@@ -64,7 +64,7 @@
             "type": "string"
           },
           "limit": {
-            "description": "How many rows to return.",
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
             "type": "string"
           },
           "since": {
@@ -141,7 +141,7 @@
         "additionalProperties": false,
         "properties": {
           "limit": {
-            "description": "How many rows to return.",
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
             "type": "string"
           },
           "name": {
@@ -165,12 +165,12 @@
     "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     "tool": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Post a chat message to a fleet\n\nSends a message from JSON or `multipart/form-data` and returns its event identifier. Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. Reuse `operation_id` with the same message, files, and sender to retry without another run or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. A turn carrying files keeps its own turn when a run is active. Files require object storage; deployments without it return 503 `UZ-AGT-028`.\n\nEndpoint: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
+      "description": "Post a chat message to a fleet\n\nSends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge.\n\nEndpoint: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

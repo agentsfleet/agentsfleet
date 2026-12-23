@@ -6,8 +6,8 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use af_core::test_util::trace::Capture;
-use af_observability::semconv;
+use af_core::test_util::trace::{Capture, CapturedEvent};
+use af_observability::{Telemetry, semconv};
 use afd_auth::scope::{Scope, ScopeSet};
 use axum::Router;
 use serde_json::{Value, json};
@@ -16,11 +16,13 @@ use crate::harness::app::{BOTH_SCOPES, MCP_HOST, answer, call};
 use crate::harness::{Fleet, json_body, text};
 
 /// The daemon as the app of a person who may do anything to a fleet reaches it.
-fn router() -> Router {
+fn fleet() -> Fleet {
     let operator = ScopeSet::from_scopes(&[Scope::FleetAdmin]);
-    Fleet::new()
-        .with_app("user_2mcptools", BOTH_SCOPES, operator)
-        .router()
+    Fleet::new().with_app("user_2mcptools", BOTH_SCOPES, operator)
+}
+
+fn router() -> Router {
+    fleet().router()
 }
 
 /// `create_fleet` shares its path with a tool, so only the file keeps it out.
@@ -35,6 +37,26 @@ async fn an_unmarked_operation_is_not_a_tool() {
             Some("Unknown tool"),
             "{operation}: {answered}"
         );
+    }
+}
+
+/// A call refused before any route saw it leaves a line, with nothing the app
+/// wrote in it.
+#[tokio::test]
+async fn a_call_no_route_saw_is_logged_without_the_apps_words() {
+    let capture = Capture::install();
+    let router = router();
+    for (tool, reason, named) in [
+        ("the app's own words", "unknown_tool", None),
+        ("list_fleets", "unusable_input", Some("list_fleets")),
+    ] {
+        let params = json!({ "name": tool, "arguments": { "the app's own words": 1 } });
+        let _answered = answer(&router, "tools/call", params).await;
+        let ours = |event: &CapturedEvent| event.field("event") == Some("mcp_tool_call_refused");
+        let event = capture.events().into_iter().rfind(ours).expect("a line");
+        assert_eq!(event.field("reason"), Some(reason));
+        assert_eq!(event.field("tool"), named);
+        assert!(!format!("{event:?}").contains("own words"), "{event:?}");
     }
 }
 
@@ -55,7 +77,8 @@ async fn a_call_short_of_an_input_says_which() {
 /// is recorded as the route's, and names the request the app itself sent.
 #[tokio::test]
 async fn a_tool_call_is_recorded_as_its_route() {
-    let router = router();
+    let (fleet, reported) = fleet().with_recorded_analytics();
+    let router = fleet.router();
     let capture = Capture::install();
 
     let params = json!({ "name": "list_tenant_workspaces", "arguments": {} });
@@ -74,6 +97,9 @@ async fn a_tool_call_is_recorded_as_its_route() {
         .and_then(|body| serde_json::from_str(body).ok())
         .expect("the route's refusal");
     assert_eq!(text(&refusal, "request_id"), Some(sent_as.as_str()));
+
+    let events: Vec<_> = reported.events().iter().map(Telemetry::name).collect();
+    assert_eq!(events, ["api_error"], "the refusal is reported once");
 
     let spans = capture.spans();
     let recorded: Vec<_> = spans

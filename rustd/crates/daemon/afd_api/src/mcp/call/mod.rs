@@ -15,6 +15,9 @@ use super::catalogue::Operation;
 /// The input that carries an operation's JSON body, as the generator names it.
 const REQUEST_BODY: &str = "request_body";
 
+/// An address is all these inputs form, and its length is all that can break it.
+const DETAIL_TOO_LONG: &str = "The inputs are too long for a request";
+
 /// All but RFC 3986's unreserved characters. The `url` crate's own segment
 /// writer drops a `..` in silence, which would shift every later value.
 const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
@@ -23,27 +26,17 @@ const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'~');
 
-/// Why a call could not become a request. Each names the input at fault.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(super) enum Unusable {
-    #[error("{0} is not an input of this tool")]
-    Unknown(String),
-    #[error("{0} is required")]
-    Missing(String),
-    #[error("{0} must be a string, a number or a boolean")]
-    NotScalar(String),
-    #[error("the inputs do not form a request")]
-    Malformed,
-}
-
 /// The request `operation` expects, carrying `arguments`. What a value may be
 /// is the route's own decision.
+///
+/// A call that forms no request is answered with a sentence naming the input at
+/// fault, which the model that made the call reads.
 pub(super) fn request(
     operation: &Operation,
     mut arguments: JsonObject,
-) -> Result<Request<Body>, Unusable> {
+) -> Result<Request<Body>, String> {
     if let Some(unknown) = arguments.keys().find(|name| !takes(operation, name)) {
-        return Err(Unusable::Unknown(unknown.clone()));
+        return Err(format!("{unknown} is not an input of this tool"));
     }
     let mut uri = path(operation.route.meta().template, &mut arguments)?;
     let body = arguments.remove(REQUEST_BODY);
@@ -62,7 +55,7 @@ pub(super) fn request(
             .body(Body::from(body.to_string())),
         None => request.body(Body::empty()),
     };
-    request.map_err(|_malformed| Unusable::Malformed)
+    request.map_err(|_malformed| DETAIL_TOO_LONG.to_owned())
 }
 
 /// Whether the tool's published inputs include `name`.
@@ -76,7 +69,7 @@ fn takes(operation: &Operation, name: &str) -> bool {
 }
 
 /// `template` with each parameter replaced by its argument, which it consumes.
-fn path(template: &str, arguments: &mut JsonObject) -> Result<String, Unusable> {
+fn path(template: &str, arguments: &mut JsonObject) -> Result<String, String> {
     let mut path = String::with_capacity(template.len());
     for segment in template.split('/').skip(1) {
         path.push('/');
@@ -90,14 +83,14 @@ fn path(template: &str, arguments: &mut JsonObject) -> Result<String, Unusable> 
         let value = arguments.remove(name).unwrap_or_default();
         let text = scalar(name, value)?
             .filter(|text| !text.is_empty())
-            .ok_or_else(|| Unusable::Missing(name.to_owned()))?;
+            .ok_or_else(|| format!("{name} is required"))?;
         path.extend(utf8_percent_encode(&text, ESCAPED));
     }
     Ok(path)
 }
 
 /// Whatever the path and the body did not take, as a query. Empty for none.
-fn query(arguments: JsonObject) -> Result<String, Unusable> {
+fn query(arguments: JsonObject) -> Result<String, String> {
     let mut query = form_urlencoded::Serializer::new(String::new());
     for (name, value) in arguments {
         if let Some(text) = scalar(&name, value)? {
@@ -108,12 +101,14 @@ fn query(arguments: JsonObject) -> Result<String, Unusable> {
 }
 
 /// `value` as a URL carries it, or `None` for a null, which is no value.
-fn scalar(name: &str, value: Value) -> Result<Option<String>, Unusable> {
+fn scalar(name: &str, value: Value) -> Result<Option<String>, String> {
     match value {
         Value::Null => Ok(None),
         Value::String(text) => Ok(Some(text)),
         Value::Bool(_) | Value::Number(_) => Ok(Some(value.to_string())),
-        Value::Array(_) | Value::Object(_) => Err(Unusable::NotScalar(name.to_owned())),
+        Value::Array(_) | Value::Object(_) => {
+            Err(format!("{name} must be a string, a number or a boolean"))
+        }
     }
 }
 

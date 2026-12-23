@@ -16,19 +16,19 @@ use crate::route::Route;
 
 /// A router over `routes`, for a caller the endpoint's guard has proven.
 ///
-/// No in-flight limit: the endpoint's own request holds a permit until the tool
-/// ends.
+/// No in-flight limit: the endpoint's own request holds a permit while the tool
+/// runs, and a tool stops with its request (`Tools::call_tool`).
 pub(crate) fn tools<D: Serving>(
     services: &Arc<D>,
     routes: impl Iterator<Item = Route>,
     max_request_body: usize,
 ) -> Router {
     let mut mounted = Router::new();
-    for route in routes {
-        let Some(handler) = mount::handler_for::<D>(route, services, max_request_body) else {
-            continue;
-        };
-        let meta = route.meta();
+    let handlers = routes.filter_map(|route| {
+        let handler = mount::handler_for::<D>(route, services, max_request_body)?;
+        Some((route.meta(), handler))
+    });
+    for (meta, handler) in handlers {
         let handler = handler.layer(DefaultBodyLimit::max(max_request_body));
         let guarded = owned(handler, meta, services).layer(from_fn_with_state(
             Gate::new(AlreadyProven, meta),

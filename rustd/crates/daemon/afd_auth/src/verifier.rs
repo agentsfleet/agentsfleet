@@ -169,8 +169,8 @@ pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
 /// A shared verifier is still a verifier.
 ///
 /// The composition root holds ONE verifier and hands a handle to each plane's
-/// registry, because a verifier owns a key-set cache: cloning it would give the
-/// two planes two caches, each fetching the provider's key set on its own
+/// registry, because a verifier owns a key-set cache: cloning it would give each
+/// plane a cache of its own, each fetching the provider's key set on its own
 /// schedule and each answering from a different generation of it. `Arc` is what
 /// makes "cheap to clone" (`M-SERVICES-CLONE`) true for a type whose whole
 /// value is that there is one of it.

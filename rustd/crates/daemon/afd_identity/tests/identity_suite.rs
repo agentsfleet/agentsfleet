@@ -10,6 +10,8 @@
 #[path = "support/mod.rs"]
 mod support;
 
+#[path = "access_tokens.rs"]
+mod access_tokens;
 #[path = "cache_refresh.rs"]
 mod cache_refresh;
 #[path = "capability_refresh.rs"]

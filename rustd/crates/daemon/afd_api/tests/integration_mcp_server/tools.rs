@@ -81,6 +81,39 @@ impl Same {
     }
 }
 
+/// The three tools that name a fleet, aimed at `fleet` in `workspace`.
+fn fleet_calls(workspace: &str, fleet: &str, turn: &str, succeeds: bool) -> [Same; 3] {
+    let base = format!("/v1/workspaces/{workspace}/fleets/{fleet}");
+    let with = |name: &str, value: Value| {
+        let mut arguments = Map::new();
+        arguments.insert("workspace_id".to_owned(), json!(workspace));
+        arguments.insert("fleet_id".to_owned(), json!(fleet));
+        arguments.insert(name.to_owned(), value);
+        Value::Object(arguments)
+    };
+    [
+        Same::read(
+            "list_fleet_turns",
+            with("limit", json!(5)),
+            format!("{base}/turns?limit=5"),
+            succeeds,
+        ),
+        Same::read(
+            "get_fleet_turn",
+            with("turn_id", json!(turn)),
+            format!("{base}/turns/{turn}"),
+            succeeds,
+        ),
+        Same {
+            tool: "post_fleet_message",
+            arguments: with("request_body", json!({ "message": "and the tests" })),
+            method: Method::POST,
+            path: format!("{base}/messages"),
+            succeeds,
+        },
+    ]
+}
+
 /// Every tool with identifiers that are good, malformed, and mixed from two
 /// workspaces Bob can reach.
 fn calls(members: &Members, turn: &str) -> Vec<Same> {
@@ -115,47 +148,32 @@ fn calls(members: &Members, turn: &str) -> Vec<Same> {
         (shared, MALFORMED, false),
         (own, fleet, false),
     ] {
-        let base = format!("/v1/workspaces/{workspace}/fleets/{fleet}");
-        let ids = json!({ "workspace_id": workspace, "fleet_id": fleet });
-        let with = |name: &str, value: Value| {
-            let mut arguments = ids.clone();
-            if let Some(arguments) = arguments.as_object_mut() {
-                arguments.insert(name.to_owned(), value);
-            }
-            arguments
-        };
-        calls.push(Same::read(
-            "list_fleet_turns",
-            ids.clone(),
-            format!("{base}/turns"),
-            succeeds,
-        ));
-        calls.push(Same::read(
-            "get_fleet_turn",
-            with("turn_id", json!(turn)),
-            format!("{base}/turns/{turn}"),
-            succeeds,
-        ));
-        calls.push(Same {
-            tool: "post_fleet_message",
-            arguments: with("request_body", json!({ "message": "and the tests" })),
-            method: Method::POST,
-            path: format!("{base}/messages"),
-            succeeds,
-        });
+        calls.extend(fleet_calls(workspace, fleet, turn, succeeds));
     }
     calls
 }
 
-/// A body without what differs between any two requests: the request's own
-/// name, and what a second send of one message is given.
-fn comparable(mut body: Value) -> Value {
+/// `body` without what differs between any two requests: the request's own
+/// name, and, for a send, the turn each one started.
+fn comparable(tool: &str, mut body: Value) -> Value {
+    let differs: &[&str] = if tool == "post_fleet_message" {
+        &["request_id", "turn_id", "replayed"]
+    } else {
+        &["request_id"]
+    };
     if let Some(fields) = body.as_object_mut() {
-        for name in ["request_id", "turn_id", "replayed"] {
-            fields.remove(name);
-        }
+        fields.retain(|name, _value| !differs.contains(&name.as_str()));
     }
     body
+}
+
+/// Whether `body` shows nothing: a refusal, or a page with no row on it.
+fn shows_nothing(refused: bool, body: &Value) -> bool {
+    refused
+        || body
+            .get("items")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
 }
 
 /// An answered turn of John's fleet. One just sent is not readable until a
@@ -208,8 +226,16 @@ async fn a_tool_returns_its_routes_answer() {
 
         let case = format!("{} {}", same.tool, same.path);
         assert_eq!(refused, !status.is_success(), "{case}: {tool}");
-        assert!(!(same.succeeds && refused), "{case} succeeds: {tool}");
-        assert_eq!(comparable(tool), comparable(route), "{case}");
+        assert_eq!(
+            shows_nothing(refused, &tool),
+            !same.succeeds,
+            "{case}: {tool}"
+        );
+        assert_eq!(
+            comparable(same.tool, tool),
+            comparable(same.tool, route),
+            "{case}"
+        );
     }
 
     let actors = members.admitted_actors().await;

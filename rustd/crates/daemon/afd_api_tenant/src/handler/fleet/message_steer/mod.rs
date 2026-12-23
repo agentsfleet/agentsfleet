@@ -57,7 +57,7 @@ const SENTENCES: Sentences = Sentences::new(
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "post_fleet_message",
-    extensions(("x-mcp-tool" = json!(true))),
+    extensions(("x-mcp-tool" = json!("Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge."))),
     summary = "Post a chat message to a fleet",
     description = concat!(
         "Sends a message from JSON or `multipart/form-data` and returns its event identifier. ",

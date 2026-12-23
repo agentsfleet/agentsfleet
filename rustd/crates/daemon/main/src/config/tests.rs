@@ -153,6 +153,13 @@ fn every_supported_file_section_reuses_its_existing_startup_input() -> TestResul
             .as_deref(),
         Some("45")
     );
+    assert_eq!(
+        source
+            .environment()
+            .get(crate::preflight::MCP_RESOURCE_URL_KNOB)
+            .as_deref(),
+        Some("https://mcp.example.com/mcp")
+    );
     assert_eq!(source.api_pool.max_connections, 8);
     assert_eq!(
         source

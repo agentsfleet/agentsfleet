@@ -51,51 +51,35 @@ async fn api_key(daemon: &Harness) -> String {
     secret.expect("a new key's secret").to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn each_token_reaches_only_its_own_plane() {
-    let subject = format!("{SIGN_IN_SUBJECT}_{}", mint_id());
-    let daemon = Harness::start_as(TestDatabase::shared(), subject, &[SERVED]).await;
+/// Every credential, and what each is answered at `/mcp` and at `/v1`.
+async fn verdicts(daemon: &Harness) -> [(&'static str, String, StatusCode, StatusCode); 6] {
     let granted = json!({ "scope": BOTH_SCOPES });
     let session = json!({
         "metadata": { "tenant_id": daemon.tenant.as_str() },
         "scopes": BOTH_SCOPES,
     });
-    let admitted = StatusCode::OK;
-    let refused = StatusCode::UNAUTHORIZED;
+    let app = token(daemon, &json!(RESOURCE), &granted);
+    let browser = token(daemon, &json!(AUDIENCE), &session);
+    let cli = token(daemon, &json!(CLIENT_ID), &json!({}));
+    let both = token(daemon, &json!([RESOURCE, AUDIENCE]), &granted);
+    let (key, runner) = (api_key(daemon).await, runner_token(daemon).await);
+    let (yes, no) = (StatusCode::OK, StatusCode::UNAUTHORIZED);
+    [
+        ("an app's token", app, yes, no),
+        ("a browser session", browser, no, yes),
+        ("a CLI identity token", cli, no, yes),
+        ("an API key", key, no, yes),
+        ("a runner's token", runner, no, no),
+        ("a token for both", both, yes, no),
+    ]
+}
 
-    for (credential, bearer, at_mcp, at_api) in [
-        (
-            "an app's token",
-            token(&daemon, &json!(RESOURCE), &granted),
-            admitted,
-            refused,
-        ),
-        (
-            "a browser session",
-            token(&daemon, &json!(AUDIENCE), &session),
-            refused,
-            admitted,
-        ),
-        (
-            "a CLI identity token",
-            token(&daemon, &json!(CLIENT_ID), &json!({})),
-            refused,
-            admitted,
-        ),
-        ("an API key", api_key(&daemon).await, refused, admitted),
-        (
-            "a runner's token",
-            runner_token(&daemon).await,
-            refused,
-            refused,
-        ),
-        (
-            "a token for both",
-            token(&daemon, &json!([RESOURCE, AUDIENCE]), &granted),
-            admitted,
-            refused,
-        ),
-    ] {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_token_reaches_only_its_own_plane() {
+    let subject = format!("{SIGN_IN_SUBJECT}_{}", mint_id());
+    let daemon = Harness::start_as(TestDatabase::shared(), subject, &[SERVED]).await;
+
+    for (credential, bearer, at_mcp, at_api) in verdicts(&daemon).await {
         let mcp = list_fleets(&daemon, Some(&bearer)).await;
         let api = daemon
             .client

@@ -52,8 +52,14 @@ async fn a_foreign_host_or_origin_is_refused() {
     let origin = [(ORIGIN, "https://evil.example")];
     let page = call(&router, MCP_HOST, "tools/call", send(), &origin).await;
 
-    assert_eq!(api_host.status(), StatusCode::FORBIDDEN, "the API's host");
-    assert_eq!(page.status(), StatusCode::FORBIDDEN, "a browser page");
+    for (refused, who) in [(api_host, "the API's host"), (page, "a browser page")] {
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{who}");
+        assert_eq!(
+            code_of(refused).await,
+            error_code::AUTH_FORBIDDEN.as_str(),
+            "{who}"
+        );
+    }
     assert!(members.admitted_actors().await.is_empty(), "no tool ran");
     members.cleanup().await;
 }
@@ -76,16 +82,54 @@ async fn two_daemons_answer_one_conversation() {
         !opened.headers().contains_key("mcp-session-id"),
         "a session would tie the app to one replica"
     );
+    let opened = json_body(opened).await;
+    let instructions = opened.pointer("/result/instructions");
+    assert!(
+        instructions
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("https://app.fixture.test")),
+        "an app is told where approvals are decided: {opened}"
+    );
     let listed = newest(&one, "tools/list").await;
     assert_eq!(
         listed.pointer("/result/cacheScope"),
         Some(&json!("private")),
         "a tool list is one person's: {listed}"
     );
+    assert_eq!(listed.pointer("/result/ttlMs"), Some(&json!(60_000)));
     let (refused, body) = run(&other, "list_tenant_workspaces", &json!({})).await;
 
     assert!(!refused, "{body}");
     assert_eq!(items(&body).len(), 1, "{body}");
+    members.cleanup().await;
+}
+
+/// The library's own limit is 4 MiB, less than a message the API takes, and its
+/// own refusals carry no code.
+#[tokio::test]
+async fn a_message_is_taken_up_to_the_apis_own_limit() {
+    let members = Members::create().await;
+    let router = app(&members, &members.john, owner_scopes()).await;
+    let mut long = message(&members);
+    // Escaped, each character takes six bytes, and a message holds a million.
+    let text = "\u{1}".repeat(900_000);
+    if let Some(body) = long.pointer_mut("/request_body/message") {
+        *body = json!(text);
+    }
+    let (refused, sent) = run(&router, "post_fleet_message", &long).await;
+    assert!(!refused, "{sent}");
+
+    let headers = [(
+        HeaderName::from_static("mcp-protocol-version"),
+        "1999-01-01",
+    )];
+    let unknown = call(&router, MCP_HOST, "tools/list", json!({}), &headers).await;
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        code_of(unknown).await,
+        error_code::INVALID_REQUEST.as_str(),
+        "a version the server does not know"
+    );
     members.cleanup().await;
 }
 

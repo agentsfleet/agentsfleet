@@ -175,7 +175,7 @@
           "MCP"
         ],
         "summary": "Call the MCP server",
-        "description": "Takes one JSON-RPC message of the Model Context Protocol and returns its answer. A notification has none, and gets an empty 202. Requires an access token issued for this server; a 401 names where to sign in, in its `WWW-Authenticate` header. Returns 404 where no MCP server is configured.",
+        "description": "Takes one JSON-RPC message of the Model Context Protocol and returns its answer. A notification has none, and gets an empty 202. Call it at the `resource` address its discovery document names; every other hostname answers 403. Accept both `application/json` and `text/event-stream`. Requires an access token issued for this server; a 401 names where to sign in, in its `WWW-Authenticate` header. A message the protocol itself refuses is answered as a JSON-RPC error, with 400, or 404 for an unknown method. Returns 404 where no MCP server is configured.",
         "operationId": "call_mcp_server",
         "requestBody": {
           "content": {
@@ -201,6 +201,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemBody"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -231,6 +234,9 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemBody"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -13155,7 +13161,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many rows to return.",
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
             "required": false,
             "schema": {
               "type": "string"
@@ -17226,7 +17232,7 @@
             "BearerAuth": []
           }
         ],
-        "x-mcp-tool": true
+        "x-mcp-tool": "Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge."
       }
     },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories": {
@@ -18699,7 +18705,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many rows to return.",
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
             "required": false,
             "schema": {
               "type": "string"
@@ -21401,7 +21407,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many rows to return.",
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
             "required": false,
             "schema": {
               "type": "string"
@@ -34856,7 +34862,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Send an OAuth 2.0 access token issued for this MCP server. An app obtains one by reading `/.well-known/oauth-protected-resource/mcp` and signing its person in there. API keys and dashboard or CLI tokens are refused."
+        "description": "Send an OAuth 2.0 access token issued for this MCP server, to the `resource` address its discovery document names. An app obtains one by reading `/.well-known/oauth-protected-resource/mcp` and signing its person in there. API keys and dashboard or CLI tokens are refused."
       },
       "RunnerBearerAuth": {
         "type": "http",

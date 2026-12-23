@@ -56,6 +56,27 @@ async fn an_unsigned_call_is_pointed_at_discovery() {
     daemon.shutdown().await;
 }
 
+/// An app renews its token when told where, as it first got one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expired_token_is_pointed_at_discovery() {
+    let daemon = daemon(SIGN_IN_SUBJECT, &[]).await;
+    let past = af_core::clock::now().as_second() - 60;
+    let expired = json!({ "scope": BOTH_SCOPES, "exp": past });
+    let bearer = token(&daemon, &json!(RESOURCE), &expired);
+
+    let refused = refusal(list_fleets(&daemon, Some(&bearer)).await).await;
+
+    assert_eq!(
+        refused,
+        (
+            StatusCode::UNAUTHORIZED,
+            "UZ-AUTH-003".to_owned(),
+            Some(format!("Bearer {ASKS}")),
+        )
+    );
+    daemon.shutdown().await;
+}
+
 /// The person can do both, so asking them again can help.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_token_without_scopes_is_challenged() {

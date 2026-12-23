@@ -71,7 +71,7 @@ macro_rules! scopes {
 
 scopes! {
     // ── Laddered resources (read < write < admin) ─────────────────────────
-    /// View fleets, their events and their memories.
+    /// List your workspaces; view fleets, their events and their memories.
     FleetRead => "fleet:read",
     /// Create, update and message fleets.
     FleetWrite => "fleet:write",

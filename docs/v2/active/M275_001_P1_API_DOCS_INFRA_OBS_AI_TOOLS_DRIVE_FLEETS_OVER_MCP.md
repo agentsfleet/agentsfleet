@@ -127,8 +127,8 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 | `rustd/crates/daemon/afd_http/src/auth/{mod,guard,guard_tests,request,person}.rs` | EDIT | §1 to §3: the challenge header; the strategy for a person already proven |
 | `rustd/crates/daemon/afd_auth/src/{lib,plane,verifier,authenticate,principal,scope,mock}.rs` | EDIT | §2: `Plane::Mcp`, what a token is for, the grant and its limit |
 | `rustd/crates/daemon/afd_auth/tests/bearer_prefix_routing/{classification,session_token}.rs` | EDIT | §2: the exact plane table |
-| `rustd/crates/daemon/afd_identity/src/jwks/{verifier,claims}.rs` | EDIT | §2: the MCP audience and the granted scopes |
-| `rustd/crates/daemon/afd_identity/tests/{claim_shapes,cache_refresh,jwks_lifetime,capability_windows}.rs`, `rustd/crates/daemon/afd_identity/tests/jwks_verify_negative_paths/{mod,header_and_keys}.rs`, `rustd/crates/daemon/afd_identity/tests/support/signing.rs` | EDIT | §2: callers of the changed `verify`; the narrowing window |
+| `rustd/crates/daemon/afd_identity/src/jwks/{verifier,claims}.rs`, `rustd/crates/daemon/afd_identity/src/jwt.rs` | EDIT | §2: the MCP audience, the granted scopes, and what marks an access token |
+| `rustd/crates/daemon/afd_identity/tests/{access_tokens,identity_suite,claim_shapes,cache_refresh,jwks_lifetime,capability_windows}.rs`, `rustd/crates/daemon/afd_identity/tests/jwks_verify_negative_paths/{mod,header_and_keys}.rs`, `rustd/crates/daemon/afd_identity/tests/support/signing.rs` | EDIT | §2: callers of the changed `verify`; the narrowing window |
 | `rustd/crates/daemon/afd_api/tests/{route_inventory,route_meta_total,route_meta_scopes,route_auth_walk,route_verbs,openapi_codes,http_substrate_suite,tenant_plane_suite,tenant_workspaces}.rs` | EDIT | §1, §3: route roster, guard match, suite registration, the changed permission |
 | `rustd/crates/daemon/afd_api/tests/harness/{mod,app,services,fleet_access,fleet_seams}.rs`, `rustd/crates/daemon/afd_api/tests/harness/fleet/mod.rs` | EDIT | §1, §2: test services, with an MCP resource configured by default, and an AI app that calls it |
 | `rustd/crates/daemon/afd_api/tests/integration_mcp_server/**`, `rustd/crates/daemon/afd_api/tests/mcp_tools.rs` | CREATE | §3: tool suites with and without live datastores |
@@ -137,13 +137,13 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 | `rustd/crates/daemon/main/tests/{daemon_suite,preflight_optional}.rs`, `rustd/crates/daemon/main/tests/cli/{mod,openapi}.rs`, `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/{mod,mock_clerk,sign_in}.rs` | EDIT | §1 to §3: register the suite; open the rig to it; the new subcommand |
 | `rustd/crates/e2e/af_e2e/tests/integration_mcp_round_trip.rs` | CREATE | §3: the goal, end to end |
 | `rustd/crates/e2e/af_e2e/tests/e2e_suite.rs`, `rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`, `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | §3: register that suite and its MCP client. §2: the sender label's site follows it to `actor.rs` |
-| `rustd/crates/daemon/main/src/cli.rs`, `rustd/crates/daemon/main/src/main.rs` | EDIT | §3: `agentsfleetd mcp-tools`, beside `openapi` |
+| `rustd/crates/daemon/main/src/cli.rs`, `rustd/crates/daemon/main/src/logs.rs` | EDIT | §3: `agentsfleetd mcp-tools`, beside `openapi`; the MCP library logs its errors alone |
 | `rustd/crates/daemon/main/src/config/settings/{mod,services}.rs`, `rustd/crates/daemon/main/src/config/{values,tests}.rs` | EDIT | §1: the `[mcp]` section |
 | `rustd/crates/daemon/main/src/preflight/{identity,knobs,mod,config}.rs` | EDIT | §1: refuse a resource that blurs audiences |
 | `rustd/crates/daemon/main/src/identity/{mod,tests,test_stub}.rs`, `rustd/crates/daemon/main/src/plane/{mod,config,surfaces,services,tests}.rs`, `rustd/crates/daemon/main/src/serve/runtime/{mod,plane}.rs` | EDIT | §1, §2: pass the resource to the verifier and the routes |
 | `deploy/fly/agentsfleetd-dev/agentsfleetd.toml` | EDIT, with the owner's approval | §1: the development resource address |
-| `.github/workflows/test-integration-rustd.yml`, `scripts/test-infra-ports.sh`, `rustd/crates/daemon/main/src/test_util/mod.rs`, `rustd/crates/daemon/afd_identity/Cargo.toml`, `rustd/crates/daemon/afd_http/src/openapi/mod.rs` | EDIT, the workflow with the owner's approval | §1, §2: Rauthy's logs and port, the new setting's name, the mocks for the narrowing test, the endpoint's tag |
-| `docs/AUTH.md`, `docs/architecture/{api_resources,config_reference,connectors}.md`, `public/{openapi.json,llms.txt,agentsfleet-manifest.json,AGENTS.md}` | EDIT | §1 to §3: the MCP plane, endpoint and setting; how to regenerate the tools |
+| `.github/workflows/test-integration-rustd.yml`, `scripts/test-infra-ports.sh`, `rustd/crates/daemon/main/src/test_util/mod.rs`, `rustd/crates/daemon/afd_identity/Cargo.toml`, `rustd/crates/daemon/afd_http/src/openapi/{mod,query}.rs`, `rustd/crates/daemon/afd_http/src/services/shared.rs` | EDIT, the workflow with the owner's approval | §1, §2: Rauthy's logs and port, the new setting's name, the mocks for the narrowing test, the endpoint's tag, what `limit` takes, a comment that counted the planes |
+| `docs/{AUTH,RUST_ERROR_STANDARD}.md`, `docs/architecture/{api_resources,config_reference,connectors}.md`, `public/{openapi.json,llms.txt,agentsfleet-manifest.json,AGENTS.md}` | EDIT | §1 to §3: the MCP plane, endpoint and setting; how to regenerate the tools |
 
 ## Applicable Rules
 
@@ -205,6 +205,8 @@ The library runs without sessions: `legacy_session_mode` false and `json_respons
 
 Our guard runs first, then the library's Host and Origin checks. `allowed_hosts` holds the resource host. `allowed_origins` stays empty and `enforce_origin_validation()` is called, so a browser Origin is refused. `/mcp` therefore also answers `401` on the API's hostname, and a good token gets no further there.
 
+The endpoint reads each message before the library does. The library copies every JSON value several times: a 12.6 MB body of zeros cost it 2 GB, measured on Dec 24, 2026. So a message may hold only as many values as cost what the longest text does, and a tool stops when its app disconnects.
+
 The endpoint removes the `Authorization` header before it calls the library, which would otherwise hand every request header to the tool code. In `openapi.json` the endpoint has its own security scheme, `McpBearerAuth`, because `BearerAuth` tells callers to send tokens it refuses.
 
 - **Dimension 1.1** — DONE — a caller with no token learns where to sign in → Test `an_unsigned_call_is_pointed_at_discovery` (integration): `POST /mcp` without a header returns `401 UZ-AUTH-002` with both scopes in its challenge; following it returns the configured resource and issuer, and both discovery addresses answer alike
@@ -220,6 +222,7 @@ A new plane, `Plane::Mcp`, considers signed tokens only. `verify` takes the plan
 
 - On `Mcp`, `aud` must contain `resource_url` exactly, as a string or inside an array.
 - On `Tenant`, a token whose `aud` contains `resource_url` is refused, even when it also holds the API audience or `client_id`. The two rules together leave no token that works on both.
+- On `Tenant`, an access token (`typ` `at+jwt`) is refused whatever it names, and so is a CLI token whose `azp` or `client_id` names another client. An app chooses the `aud` it asks for, so one asking in the CLI's name would otherwise hold everything the person does. `access_tokens.rs` proves both.
 
 Issuer, signature, algorithm, expiry and subject checks stay the ones every signed token passes. The verifier reports what a token is for as one of three values: a browser session, a CLI identity or an MCP grant. That replaces the boolean `is_cli_oauth`, and CLI sign-in behaves as before.
 

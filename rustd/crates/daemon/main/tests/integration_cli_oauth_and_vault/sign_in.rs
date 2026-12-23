@@ -29,6 +29,48 @@ pub(crate) struct Harness {
     pub(crate) fleet: Uuid7,
 }
 
+/// What a signed-up person starts with.
+struct Seeded {
+    tenant: Uuid7,
+    workspace: Uuid7,
+    fleet: Uuid7,
+}
+
+/// Signs `subject` up in `lane`, with one workspace and one active fleet.
+async fn seed(lane: &TestDatabase, subject: &str) -> Seeded {
+    let owner = lane.open(DbRole::Migrator, &[]).await;
+    let (tenant_id, user_id, workspace, fleet) = (mint_id(), mint_id(), mint_id(), mint_id());
+    let mut conn = owner.acquire().await.expect("owner conn");
+    TenantSeed::new(&tenant_id)
+        .insert(&mut *conn)
+        .await
+        .expect("tenant");
+    WorkspaceSeed::new(&workspace, &tenant_id)
+        .insert(&mut *conn)
+        .await
+        .expect("workspace");
+    UserSeed::new(
+        &user_id,
+        &tenant_id,
+        subject,
+        &format!("sign-in-{user_id}@example.test"),
+    )
+    .insert(&mut *conn)
+    .await
+    .expect("user");
+    FleetSeed::new(&fleet, &workspace, &tenant_id, "active")
+        .insert(&mut *conn)
+        .await
+        .expect("fleet");
+    drop(conn);
+    owner.close().await;
+    Seeded {
+        tenant: tenant_id,
+        workspace,
+        fleet,
+    }
+}
+
 impl Harness {
     pub(super) async fn start() -> Self {
         let subject = format!("{SIGN_IN_SUBJECT}_{}", mint_id());
@@ -44,32 +86,11 @@ impl Harness {
     ) -> Self {
         install_subscriber();
         let (provider_base, _clerk, provider_task) = mock_clerk::start().await;
-        let owner = lane.open(DbRole::Migrator, &[]).await;
-        let (tenant_id, user_id, workspace, fleet) = (mint_id(), mint_id(), mint_id(), mint_id());
-        let mut conn = owner.acquire().await.expect("owner conn");
-        TenantSeed::new(&tenant_id)
-            .insert(&mut *conn)
-            .await
-            .expect("tenant");
-        WorkspaceSeed::new(&workspace, &tenant_id)
-            .insert(&mut *conn)
-            .await
-            .expect("workspace");
-        UserSeed::new(
-            &user_id,
-            &tenant_id,
-            &subject,
-            &format!("sign-in-{user_id}@example.test"),
-        )
-        .insert(&mut *conn)
-        .await
-        .expect("user");
-        FleetSeed::new(&fleet, &workspace, &tenant_id, "active")
-            .insert(&mut *conn)
-            .await
-            .expect("fleet");
-        drop(conn);
-        owner.close().await;
+        let Seeded {
+            tenant,
+            workspace,
+            fleet,
+        } = seed(&lane, &subject).await;
 
         let api_url = lane.api_url();
         let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
@@ -108,7 +129,7 @@ impl Harness {
             provider: provider_base,
             subject,
             token,
-            tenant: tenant_id,
+            tenant,
             workspace,
             fleet,
         }

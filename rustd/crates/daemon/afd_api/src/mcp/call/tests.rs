@@ -7,7 +7,7 @@ use http::Method;
 use rmcp::model::{JsonObject, Tool};
 use serde_json::{Value, json};
 
-use super::{Unusable, request};
+use super::request;
 use crate::mcp::catalogue::Operation;
 use crate::route::{FleetRoute, Route};
 
@@ -75,30 +75,37 @@ fn a_query_value_cannot_add_another() {
 #[test]
 fn a_missing_an_empty_and_an_unknown_input_are_each_named() {
     for (given, expected) in [
-        (
-            json!({"workspace_id": "w"}),
-            Unusable::Missing("fleet_id".to_owned()),
-        ),
+        (json!({"workspace_id": "w"}), "fleet_id is required"),
         (
             json!({"workspace_id": "w", "fleet_id": ""}),
-            Unusable::Missing("fleet_id".to_owned()),
+            "fleet_id is required",
         ),
         (
             json!({"workspace_id": "w", "fleet_id": null}),
-            Unusable::Missing("fleet_id".to_owned()),
+            "fleet_id is required",
         ),
         (
             json!({"workspace_id": "w", "fleet_id": "f", "tenant_id": "t"}),
-            Unusable::Unknown("tenant_id".to_owned()),
+            "tenant_id is not an input of this tool",
         ),
         (
             json!({"workspace_id": ["w"], "fleet_id": "f"}),
-            Unusable::NotScalar("workspace_id".to_owned()),
+            "workspace_id must be a string, a number or a boolean",
         ),
     ] {
         let refused = request(&read_turns(), arguments(given.clone())).err();
-        assert_eq!(refused, Some(expected), "{given}");
+        assert_eq!(refused.as_deref(), Some(expected), "{given}");
     }
+}
+
+/// `http` refuses an address of 64 KiB.
+#[test]
+fn inputs_too_long_for_an_address_are_refused() {
+    let given = json!({ "workspace_id": "w", "fleet_id": "f", "actor": "a".repeat(65_535) });
+    assert_eq!(
+        request(&read_turns(), arguments(given)).err().as_deref(),
+        Some("The inputs are too long for a request")
+    );
 }
 
 #[tokio::test]

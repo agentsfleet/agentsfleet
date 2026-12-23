@@ -15,6 +15,11 @@ pub const MCP_DISCOVERY_PATH: &str = "/.well-known/oauth-protected-resource/mcp"
 ///
 /// Outside `/v1`: RFC 9728 fixes the discovery path, and MCP negotiates its own
 /// version.
+///
+/// Both discovery addresses are [`Guard::Open`], because an app reads them
+/// before it has a token. They hold only public configuration and read no
+/// datastore; the caller is proven later, by [`Guard::McpBearer`] on the
+/// endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum McpRoute {
     /// `POST /mcp`: every call an app makes.

@@ -40,7 +40,7 @@ A client that reads only the first page silently loses everything past it.
 
 ## Authentication
 Bearer token: Authorization: Bearer <api_key>
-`POST /mcp` takes only an access token issued for that server (McpBearerAuth). `/.well-known/oauth-protected-resource/mcp` names where an app signs its person in.
+`POST /mcp` takes only an access token issued for that server (McpBearerAuth), at the `resource` address its discovery document names. `/.well-known/oauth-protected-resource/mcp` names where an app signs its person in.
 The two runner web operations require the assigned runner's bearer token (RunnerBearerAuth). The platform supplies the web vendor credentials.
 
 ## Execution model
