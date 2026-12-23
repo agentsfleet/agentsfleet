@@ -15,14 +15,49 @@ This guide walks through the five steps to build a Rust agent harness that answe
 ## 1. Connect a model
 
 Use Rust 1.100.1 or later.
-Create a binary crate and add these dependencies.
+Create a binary crate, then add its dependencies.
 
-```bash
-cargo add guffbolt --features tools
-cargo add guffbolt-ai --features minimax
-cargo add tokio --features macros,rt
-cargo add bytes serde_json tracing
-```
+1. Add the loop and its built-in tools.
+
+   ```bash
+   cargo add guffbolt --features tools
+   ```
+
+   ```text
+         Adding guffbolt v<varies> to dependencies
+   ```
+
+2. Add the model side, with one provider.
+
+   ```bash
+   cargo add guffbolt-ai --features minimax
+   ```
+
+   ```text
+         Adding guffbolt-ai v<varies> to dependencies
+   ```
+
+3. Add the runtime.
+
+   ```bash
+   cargo add tokio --features macros,rt
+   ```
+
+   ```text
+         Adding tokio v<varies> to dependencies
+   ```
+
+4. Add the crates the examples use.
+
+   ```bash
+   cargo add bytes serde_json tracing
+   ```
+
+   ```text
+         Adding bytes v<varies> to dependencies
+         Adding serde_json v<varies> to dependencies
+         Adding tracing v<varies> to dependencies
+   ```
 
 `guffbolt` runs the conversation loop and tools.
 The `minimax` feature adds MiniMax to `guffbolt-ai`.
@@ -120,7 +155,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Supply a backend for each built-in tool group you turn on.
 If you name a tool without its backend, the builder returns `BuildError::MissingBackend`.
-If two tools you added share a name, it returns `BuildError::DuplicateTool`.
+If a config entry offers a name that two added tools share, the builder returns `BuildError::DuplicateTool`.
 
 | Task | Backend to supply |
 | --- | --- |
@@ -282,6 +317,11 @@ let _audit = Audit;
 When `drive` returns `Ending::Waiting`, save `transcript.messages()` and `DriveState` in one write.
 Load both values together, rebuild history with `Transcript::resumed(messages)`, and call `state.resume(&mut transcript, answer)`.
 Pass the restored transcript and state back to `drive`.
+
+A stop or a spent budget can end the run after a call asked a question and before anyone saw it.
+`drive` then returns `Ending::Stopped`, and `state.waiting()` still holds the question.
+Show it to the person, or call `state.resume` with a note that nobody was asked.
+Otherwise the next message you pass to `state.resume` becomes the answer.
 
 Use `Extension::before_model` to save progress and `after_step` to record calls before they run.
 Give every external write a stable idempotency key derived from the run identifier and `CallRef`.

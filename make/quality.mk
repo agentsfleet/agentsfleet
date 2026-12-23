@@ -62,8 +62,8 @@ lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbo
 	@# which cargo serves from a local registry under target/package.
 	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt standalone" -- cargo publish -p guffbolt-ai -p guffbolt --dry-run --allow-dirty --locked
 	@# Both crates are documented for outside readers, and most of their API sits
-	@# behind a feature. The default build is the one no other step compiles:
-	@# a link from always-built docs to a gated item breaks only there.
+	@# behind a feature. No other step builds the docs, and a link from
+	@# always-built docs to a gated item breaks only with the feature off.
 	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt docs, default features" -- cargo doc --locked --no-deps -p guffbolt-ai -p guffbolt
 	@# `reqwest` alone builds the providers module with no provider in it, where a
 	@# factory's name in the module's table has nothing to link to.

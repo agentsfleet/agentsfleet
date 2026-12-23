@@ -15,13 +15,12 @@ Use [`guffbolt`](../guffbolt/README.md) to run tools and repeat calls until the 
 | Type | What it holds |
 | --- | --- |
 | `Request` | The instructions, the messages so far and the tools the model may call |
-| `Message` | One user message, one model answer, or one tool result, built from `Part` values |
+| `Message` | One user message or tool result, built from `Part` values, or one model answer with its text and tool calls |
 | `Chunk` | One piece of the streamed reply: text, a tool call, token usage, or the end |
 | `Model` | The trait a provider implements: `stream`, `measure` and `inputs` |
-| `Models` and `Provider` | The providers your program registered, and how each is reached |
 
-The default build holds these types and nothing else.
-The provider wires sit behind features, so a crate that only implements `Model` links no HTTP client.
+The default build holds these types and nothing else, so a crate that only implements `Model` links no HTTP client.
+A provider's feature adds `Models`, which holds the providers your program registered, and `Provider`, which says how one is reached.
 
 ## Install
 
@@ -32,6 +31,14 @@ The built-in providers also need a Tokio runtime with its time driver on.
 cargo add guffbolt-ai --features minimax
 cargo add tokio --features macros,rt
 cargo add futures-util serde_json bytes
+```
+
+```text
+      Adding guffbolt-ai v<varies> to dependencies
+      Adding tokio v<varies> to dependencies
+      Adding futures-util v<varies> to dependencies
+      Adding serde_json v<varies> to dependencies
+      Adding bytes v<varies> to dependencies
 ```
 
 ## Write your own model
@@ -161,6 +168,12 @@ Turn on the feature for each provider you use, and set its key variable.
 `connect` reads the key from the environment, and `connect_with_key` takes it from your code.
 The value either one returns implements `Model`.
 
+A missing key fails `connect` with an error that names the variable.
+A call the provider refuses with a 429 or a 5xx status, or never answers, is sent up to three times.
+The first wait is one second, and a `Retry-After` longer than 60 seconds ends the call instead.
+A stream that says nothing for 300 seconds ends with an error.
+Set `Request::single_attempt` for a request that must be sent once.
+
 ```rust
 use guffbolt_ai::{Kind, Model as _, Models, providers};
 
@@ -177,6 +190,7 @@ fn main() -> guffbolt_ai::Result<()> {
 ```
 
 Each provider ships a list of its models, fixed when this crate was released.
+`blazeinfer` ships none, so add your deployment with `Provider::with_spec`.
 `Models::get` returns a model's row: its context window, its output limit and the input kinds it reads.
 
 ### Add a model or an endpoint
@@ -212,7 +226,7 @@ A user message is a list of `Part` values.
 Each part is text, or media with a `MediaType`, its bytes and an optional file name.
 
 `Model::inputs` lists the kinds a connected model reads.
-A part of any other kind is replaced in the request by one line of text that names the kind and the file.
+`guffbolt-ai` replaces a part of any other kind with one line of text that names the kind and the file.
 Your message stays as you wrote it.
 
 ```rust

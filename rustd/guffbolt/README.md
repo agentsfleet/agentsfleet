@@ -40,6 +40,14 @@ cargo add tokio --features macros,rt
 cargo add serde_json futures-util
 ```
 
+```text
+      Adding guffbolt v<varies> to dependencies
+      Adding guffbolt-ai v<varies> to dependencies
+      Adding tokio v<varies> to dependencies
+      Adding serde_json v<varies> to dependencies
+      Adding futures-util v<varies> to dependencies
+```
+
 `guffbolt-ai` connects a model provider.
 Pick the feature for yours from [its provider table](../guffbolt-ai/README.md#connect-a-provider).
 
@@ -144,7 +152,7 @@ async fn main() -> Result<(), String> {
 }
 ```
 
-The loop ran three steps to produce that answer.
+The loop did three things to produce that answer.
 
 1. `Chat` sent the prompt, and the model streamed a `Chunk::Call` for `read_build_log`.
 2. `Chat` ran the tool and added its `ToolOutput` to the transcript as a tool result.
@@ -232,7 +240,12 @@ The `tools` feature adds tools for files, commands, patches, the web, memory, sc
 cargo add guffbolt --features tools
 ```
 
-Each tool calls a backend that you supply, so your program chooses where the tool runs.
+```text
+      Adding guffbolt v<varies> to dependencies
+```
+
+A tool that reaches files, commands or the network calls a backend that you supply, so your program chooses where it runs.
+`ask_user`, `update_plan`, `current_time` and `sleep` need none.
 `LocalEnv` is the backend for the machine your program runs on.
 
 > [!WARNING]
