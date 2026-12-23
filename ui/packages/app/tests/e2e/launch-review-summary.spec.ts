@@ -104,10 +104,9 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
     for (const name of names) {
       const region = (panel: Locator) => panel.getByRole("region", {name, exact: true});
       const row = name === "Output" ? "a" : "summary";
-      const prototypeRow = name === "Output" ? "button" : "summary";
       await expectSummaryRows(region(summary), region(design), [
-        ["h2"], [row, prototypeRow],
-        ...[1, 2, 3].map(column => [`${row} > :nth-child(${column})`, `${prototypeRow} > :nth-child(${column})`] as const),
+        ["h2"], [row],
+        ...[1, 2, 3].map(column => [`${row} > :nth-child(${column})`] as const),
       ]);
       if (name === "Subagents" || name === "Background processes") {
         await expect(region(summary).getByRole("heading")).toHaveText(name + "1");

@@ -5,6 +5,7 @@
 //! with plaintext SHA-256 verification on download; no per-workspace upload
 //! secret is stored in `vault.secrets`.
 
+mod artifact;
 mod sniff;
 mod store;
 

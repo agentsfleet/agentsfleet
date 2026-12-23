@@ -16,6 +16,19 @@ import { NEW_FLEET, newFleetTurn } from "./new-fleet-data";
 
 const LIVE = `/live/v1/workspaces/${WORKSPACE}`;
 const FLEET_LIST = `${LIVE}/fleets`;
+const artifactId = "0199a801-1000-7000-8000-0000000000f3";
+const report = "Domain,Reserved\nexample.com,true\n";
+const imageId = "0199a801-1000-7000-8000-0000000000f4";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+const extras = Array.from({length: 10}, (_, i) => ({
+  id: `0199a801-1000-7000-8000-10000000000${i}`, reference: `/workspace/output-${i}.csv`,
+  available: true, size_bytes: report.length, sha256: "0".repeat(64),
+}));
+const generated = {
+  response_text: `${extras.map(file => `[Output](${file.reference})`).join(" ")} [Report](/workspace/domains.csv) ![Capture](/workspace/screenshot.png) [Private](/workspace/private.txt)`,
+  artifacts: [...extras, {id: imageId, reference: "/workspace/screenshot.png", available: true, size_bytes: png.length, sha256: "0".repeat(64)},
+    {id: artifactId, reference: "/workspace/domains.csv", available: true, size_bytes: report.length, sha256: "0".repeat(64)}],
+};
 // `GET F/<list>`: the lists beside a fleet's chat. Empty unless a scenario names rows.
 const FLEET_CHILD = new RegExp(`^${LIVE}/fleets/([^/]+)/(schedules|triggers|access|repositories|memories|messages|turns/stream)$`);
 const HEARTBEAT = 'event: heartbeat\ndata: {"kind":"heartbeat"}\n\n';
@@ -116,10 +129,31 @@ async function serveApi(
 ): Promise<boolean> {
   const child = FLEET_CHILD.exec(url.pathname);
   if (url.pathname === FLEET_LIST && request.method === "POST") {
-    const {message, uploads} = await readSend(request);
+    const sent = await readSend(request);
     const replayed = ctx.created.has(NEW_FLEET.id);
-    ctx.created.set(NEW_FLEET.id, {name: NEW_FLEET.name, message, uploads});
+    ctx.created.set(NEW_FLEET.id, {name: NEW_FLEET.name, ...sent});
     json({fleet: {...FLEET_DETAIL, id: NEW_FLEET.id, name: NEW_FLEET.name}, accepted: {turn_id: NEW_FLEET.turnId, disposition: "started"}, replayed}, replayed ? 200 : 201);
+    return true;
+  }
+  const sent = ctx.created.get(NEW_FLEET.id);
+  if (request.method === "GET" && sent?.message === "Prepare the domains report." &&
+      url.pathname === `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/artifacts/${imageId}/download`) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="screenshot.png"'});
+    response.end(png);
+    return true;
+  }
+  if (request.method === "GET" && sent?.message === "Prepare the domains report." &&
+      url.pathname === `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/artifacts/${artifactId}/download`) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="domains.csv"'});
+    response.end(report);
+    return true;
+  }
+  const saved = sent?.files.find(({id}) => url.pathname ===
+    `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/uploads/${id}/download`);
+  if (request.method === "GET" && saved) {
+    response.writeHead(200, {"Content-Type": "application/octet-stream",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(saved.file.name)}`});
+    response.end(Buffer.from(await saved.file.arrayBuffer()));
     return true;
   }
   if (url.pathname === FLEET_LIST && request.method === "GET") {
@@ -187,7 +221,7 @@ async function serveFleetChild(
     json({items: [researchTurn(SCHEDULE_TURN, source.searchParams.has("plain"))], total: null, next_cursor: null});
   } else if (child[2] === "messages") {
     const made = created.get(child[1] ?? "");
-    json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads}] : [], total: null, next_cursor: null});
+    json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads, ...(made.message === "Prepare the domains report." ? generated : {})}] : [], total: null, next_cursor: null});
   } else if (child[2] === "schedules") {
     json({schedules: source.searchParams.get("state") === "wake-up" ? [visualWakeup(Date.now())] : []});
   } else if (child[2] === "memories") {
@@ -218,14 +252,15 @@ async function readSend(request: http.IncomingMessage) {
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
   const body = Buffer.concat(chunks);
   const type = request.headers["content-type"] ?? "";
-  if (!type.startsWith("multipart/form-data")) return {message: String(JSON.parse(body.toString()).message), uploads: []};
+  if (!type.startsWith("multipart/form-data")) return {message: String(JSON.parse(body.toString()).message), uploads: [], files: []};
   const form = await new Response(body, {headers: {"content-type": type}}).formData();
   const first = form.get("request");
   if (!(first instanceof Blob)) throw new Error("Missing request part");
   const {message} = JSON.parse(await first.text()) as {message: string};
-  const uploads = form.getAll("file").map((file, index) => {
+  const files = form.getAll("file").map((file, index) => {
     if (typeof file === "string") throw new Error("Missing file bytes");
-    return {id: String(index), name: file.name, media_type: file.type, size_bytes: file.size};
+    return {id: `0199a801-1000-7000-8000-${String(index).padStart(12, "0")}`, file};
   });
-  return {message, uploads};
+  const uploads = files.map(({id, file}) => ({id, name: file.name, media_type: file.type, size_bytes: file.size}));
+  return {message, uploads, files};
 }

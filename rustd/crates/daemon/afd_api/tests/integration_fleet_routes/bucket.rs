@@ -129,13 +129,27 @@ fn dispatch_bucket_request(
     }
 }
 
+#[derive(Default)]
+pub(super) struct PutPause {
+    pub(super) started: tokio::sync::Notify,
+    pub(super) resume: tokio::sync::Notify,
+}
+
 pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream: &mut S,
     objects: &Mutex<BTreeMap<String, Vec<u8>>>,
+    pause: Option<&PutPause>,
 ) {
     let Some(req) = read_bucket_request(stream).await else {
         return;
     };
+    if req.method == "PUT"
+        && req.path.contains("/objects/")
+        && let Some(pause) = pause
+    {
+        pause.started.notify_one();
+        pause.resume.notified().await;
+    }
     let (status, out) = dispatch_bucket_request(req, objects);
     let reply = format!(
         "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",

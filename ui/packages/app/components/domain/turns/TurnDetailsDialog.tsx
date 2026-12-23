@@ -119,7 +119,14 @@ export function TurnDetailsDialog({ row, refresh, onOpenChange }: TurnDetailsDia
   );
 }
 
-function TurnDetails({ row, detail }: { row: TurnRow; detail: TurnDetail | null }) {
+export function InlineRunDetails({row, refresh}: {row: TurnLocator; refresh: string}) {
+  const loaded = useTurnDetail(row, refresh);
+  if (loaded.kind !== "ready") return <output>{loaded.kind === "failed"
+    ? "Run details unavailable. Close and try again." : "Loading run details…"}</output>;
+  return <TurnDetails row={loaded.detail} detail={loaded.detail} inline />;
+}
+
+function TurnDetails({ row, detail, inline = false }: { row: TurnRow; detail: TurnDetail | null; inline?: boolean }) {
   const response = detail?.response_text?.trim() ?? "";
   const failure = row.failure_label ? failurePresentationFor(row.failure_label) : null;
   // The chat and result keep a plain sentence; inspect gives operators the
@@ -128,6 +135,20 @@ function TurnDetails({ row, detail }: { row: TurnRow; detail: TurnDetail | null 
   const result = response || (failure || tone.showOutcome ? outcomeFor(row) : "") || (detail ? NO_RESULT : RESULT_UNCONFIRMED);
   const runnerDiagnostic = row.failure_label === "runner_crash" ? row.failure_detail?.trim() : null;
   const guidance = response ? null : guidanceFor(row.failure_label);
+  if (inline) return <>
+    <div className="flex items-center gap-sm text-label text-muted-foreground">
+      <tone.Icon size={16} aria-label={tone.iconLabel} />
+      <span>{senderLabelFor(row.actor)}</span>
+      <Time value={new Date(row.created_at)} format="relative" tooltip tooltipContent={formatTimeAbsoluteWithZone(new Date(row.created_at))} />
+    </div>
+    <FleetMarkdown>{result}</FleetMarkdown>
+    {guidance ? <StartupFix guidance={guidance} hasCause={hasCause(row)} /> : null}
+    <details>
+      <summary className="cursor-pointer py-sm text-label text-muted-foreground">Technical details</summary>
+      {runnerDiagnostic ? <RunnerDiagnostic detail={runnerDiagnostic} /> : null}
+      <RequestContext row={row} detail={detail} />
+    </details>
+  </>;
 
   return (
     <>

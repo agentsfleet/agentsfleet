@@ -1,3 +1,4 @@
+import {checkFiles} from "./files";
 import type {Browser, Page} from "@playwright/test";
 import type {Options, Result} from "./model";
 import {equal, ok} from "node:assert/strict";
@@ -39,6 +40,7 @@ export async function runCoreChecks(
   probe?: string,
 ) {
   const dir = options.output;
+  await checkFiles(browser, options, emit);
   const ctxOpts = {
     timezoneId: "UTC",
     locale: "en-US",

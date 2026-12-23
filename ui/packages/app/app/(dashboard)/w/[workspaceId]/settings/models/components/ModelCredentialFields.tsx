@@ -67,7 +67,6 @@ function NewCredential({id, values, secrets, onChange}: Pick<Props, "id" | "valu
       <div className="space-y-md">
         <Label htmlFor={`${id}-key-name`}>Key name</Label>
         <Input id={`${id}-key-name`} className="font-control" value={values.keyName} onChange={event => onChange({keyName: event.target.value})} placeholder="Workspace model key" autoComplete="off" spellCheck={false} aria-invalid={held || undefined} />
-        <p className="text-eyebrow leading-eyebrow text-text-dim">Choose a name you’ll recognize when you reuse this key.</p>
         {held ? <output className="block text-eyebrow text-warning">That name is already in use. Choose Use saved key or enter another name.</output> : null}
       </div>
       {custom ? <div className="space-y-md">

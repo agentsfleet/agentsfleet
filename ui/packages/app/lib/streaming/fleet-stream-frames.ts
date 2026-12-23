@@ -303,6 +303,7 @@ export function mergeBackfill(
     const withBodies = closeReasoningSpan({
       ...reconciled,
       uploads: reconciled.uploads ?? e.uploads,
+      artifacts: "response_text" in replacement ? reconciled.artifacts : e.artifacts,
       ...(reconciled.text.length > 0 ? {} : { text: e.text, textTrimmed: e.textTrimmed }),
       reply: reconciled.reply.length > 0 ? reconciled.reply : e.reply,
       durableTaskActivity: mergeDurableTaskActivity(e.durableTaskActivity, reconciled.durableTaskActivity),

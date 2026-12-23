@@ -216,6 +216,9 @@ impl TenantPlane for Fleet {
 }
 
 impl RunnerPlane for Fleet {
+    fn artifact_store(&self) -> &afd_fleet::upload::Uploads {
+        &self.uploads
+    }
     type Runs = NoWork;
     type RunnerStreams = Self;
     type Fleets = Fleets;

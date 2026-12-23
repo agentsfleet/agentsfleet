@@ -1,7 +1,7 @@
 "use client";
 
-import { useId } from "react";
-import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger, Label, Switch, TooltipButton, cn } from "@agentsfleet/design-system";
+import { useId, useState } from "react";
+import { Button, Label, Switch, cn } from "@agentsfleet/design-system";
 import { GlobeIcon, InfoIcon, PackageIcon } from "@phosphor-icons/react/ssr";
 import { OverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
@@ -14,11 +14,12 @@ type Props = {
   onChange: (change: NetworkChange) => void;
 };
 const PACKAGE_LABEL = "Packages";
-const PACKAGE_HELP = "Let the fleet download packages while its internet access is restricted.";
+const PACKAGE_HELP = "Public internet already includes package downloads. With it off, use Packages to allow downloads.";
 
 /** The fleet's two network switches. Public internet starts on for new fleets; the caller owns what a switch is confirmed as. */
 export function FleetNetworkPolicy({publicInternet, packages, disabled, onChange}: Props) {
   const id = useId();
+  const [showHelp, setShowHelp] = useState(false);
   return <>
     <div className={cn(SUMMARY_ROW, "min-h-9 pointer-coarse:min-h-12")}>
       <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" />
@@ -30,25 +31,21 @@ export function FleetNetworkPolicy({publicInternet, packages, disabled, onChange
       <PackageIcon className={SUMMARY_ICON} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 items-center gap-xs">
         <Label htmlFor={`${id}-packages`} className={cn("min-w-0 flex-1 content-center self-stretch font-normal", publicInternet && "text-text-dim")}><OverflowLabel>{PACKAGE_LABEL}</OverflowLabel></Label>
-        <PackageManagerDomainsHelp />
+        <Button type="button" variant="ghost" size="icon-compact" aria-label="About package downloads"
+          aria-controls={`${id}-help`} aria-expanded={showHelp}
+          onClick={() => setShowHelp(value => !value)}
+          onKeyDown={event => {
+            if (showHelp && event.key === "Escape") {
+              event.stopPropagation();
+              setShowHelp(false);
+            }
+          }}>
+          <InfoIcon size={16} aria-hidden="true" />
+        </Button>
       </div>
       <Switch id={`${id}-packages`} checked={packages} disabled={disabled || publicInternet}
         onCheckedChange={checked => onChange({package_domains: checked})} />
     </div>
+    <p id={`${id}-help`} hidden={!showHelp} className="pb-sm pl-2xl text-label leading-label text-muted-foreground">{PACKAGE_HELP}</p>
   </>;
-}
-
-function PackageManagerDomainsHelp() {
-  return <Dialog>
-    <DialogTrigger asChild>
-      <TooltipButton tooltip={PACKAGE_HELP} variant="ghost" size="icon-compact" aria-label="About package downloads">
-        <InfoIcon size={16} aria-hidden="true" />
-      </TooltipButton>
-    </DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>Package downloads</DialogTitle><DialogDescription>{PACKAGE_HELP}</DialogDescription></DialogHeader>
-      <p className="text-label leading-label text-muted-foreground">Public internet access includes package downloads. Turn it off to use your Packages setting again.</p>
-      <DialogFooter><DialogClose asChild><Button>Done</Button></DialogClose></DialogFooter>
-    </DialogContent>
-  </Dialog>;
 }

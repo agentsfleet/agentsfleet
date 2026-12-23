@@ -21,6 +21,8 @@ A tripped gate archives the fleet.
 - delete_fleet:        DELETE /v1/workspaces/{workspace_id}/fleets/{fleet_id}     # hard-purge in any status
 - post_fleet_message:  POST   /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages   # steer / chat
 - list_fleet_turns:    GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns
+- download_fleet_turn_upload: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/uploads/{upload_id}/download
+- download_fleet_turn_artifact: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download
 - stream_fleet_turns:  GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream
 - ingest_connector_webhook: POST /v1/ingress/{provider}
 - receive_source_webhook: POST /v1/webhooks/{fleet_id}/{source}   # the URL a webhook trigger lists

@@ -1,13 +1,15 @@
 import type {Manifest, Placement} from "./manifest";
 
-export const APPROVED_REFERENCE_COMMIT = "9df002bb72703f8edc4c0e14df0d86dfed0bf1a9";
-export const APPROVED_REFERENCE_SHA256 = "d1f2fad24e4b8fcfd7be5c8eee745d98ebb2e7bc585cba6a84d48cbed405a877";
+export const APPROVED_REFERENCE_COMMIT = "bb87868a876821a2e4eac1c37ad0bd858bb3bc31";
+export const APPROVED_REFERENCE_SHA256 = "4f22929f1afa8969be74b8c6dca4b30f4d9d3b408e8942cfb63517691b7eacaa";
 
 export const SIDEBAR_FLEETS = [
   {name: "Restore and verify", home: "linkwarden-restore"},
   {name: "Chat outcomes", home: "chat-outcomes"},
   {name: "Tool walkthrough", home: "tool-audit"},
 ] as const;
+
+export type FileEvidence = {turnId: string; artifactId: string; sizeBytes: number; sha256: string};
 
 export type Mode = "inventory" | "reference" | "fixtures" | "workspace";
 export type VerificationLayer = "reference" | "visual-replay" | "react-render" | "live-execution";
@@ -23,7 +25,7 @@ export type Options = {
   widths: number[];
   target?: string;
   baseline?: string;
-  cases?: Record<string, {id: string; selector: string}>;
+  cases?: Record<string, {id: string; selector: string; files?: FileEvidence[]}>;
   motion: boolean;
   skipCoreChecks?: boolean;
 };

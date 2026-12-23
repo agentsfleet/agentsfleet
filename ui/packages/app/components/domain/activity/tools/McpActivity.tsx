@@ -1,5 +1,6 @@
 "use client";
 
+import { MCP_NAME } from "./presentation/mcp-label";
 import { ToolDisclosure } from "./ToolDisclosure";
 import { useState } from "react";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
@@ -9,7 +10,6 @@ import { useToolCallRead } from "./use-tool-call-read";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 
-const toolName = /^mcp__([a-z0-9-]+)__([\w.-]+)$/;
 const sensitive = /headers?|authorization|cookies?|tokens?|secrets?|password|api[-_]?key|bearer\s/i;
 
 function safeJson(value: unknown) {
@@ -56,11 +56,11 @@ export function McpActivity({name, args, outcome, turnId, settled}: {name: strin
   if (name === "tool_search") return <>{typeof args?.query === "string" && !sensitive.test(args.query) && <p>{args.query}</p>}
     <SearchResults output={outcome?.outputHead ?? ""} /></>;
   return <div className="space-y-sm">
-    <p className="font-medium">{name.replace(toolName, "$1 · $2").replaceAll("_", " ")}</p>
+    <p className="font-medium">{name.replace(MCP_NAME, "$1 · $2").replaceAll("_", " ")}</p>
     {args && <ToolDisclosure label="Arguments"><pre className={code}>{safeJson(args)}</pre></ToolDisclosure>}
     {outcome && <Result outcome={outcome} turnId={turnId} settled={settled} />}
   </div>;
 }
 export function isMcpActivity(name: string) {
-  return name === "tool_search" || toolName.test(name);
+  return name === "tool_search" || MCP_NAME.test(name);
 }

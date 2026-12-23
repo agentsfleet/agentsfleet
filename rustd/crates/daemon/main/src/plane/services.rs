@@ -213,6 +213,9 @@ impl TenantPlane for ServingPlane {
 }
 
 impl afd_api_runner::services::RunnerPlane for ServingPlane {
+    fn artifact_store(&self) -> &afd_fleet::upload::Uploads {
+        &self.uploads
+    }
     type Runs = RunService;
     type RunnerStreams = afd_gateway::Gateway;
     type Fleets = Fleets;

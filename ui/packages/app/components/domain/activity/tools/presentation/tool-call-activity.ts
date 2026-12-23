@@ -10,6 +10,7 @@ import { recordedSessionId, scheduleReceipt } from "./tool-receipts";
 import { AGENTSFLEET_TURN_STATUS as TURN } from "@/lib/streaming/fleet-stream-row";
 import { isCommand, makesGood } from "./tool-recovery";
 import { scheduleStateText } from "@/lib/api/schedule-status";
+import { mcpLabel } from "./mcp-label";
 import { CATALOG_ACTIVITY, type ActivityKind } from "./tool-catalog-activity";
 
 type Description = {running: string; done: string; target: string; kind: ActivityKind};
@@ -170,6 +171,10 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
     return {label: workLabel(wallMs) + " · " + count, state: CELL_STATE.SUCCEEDED, target: "", kind: "tool", ...recovery};
   }
   const single = calls[0];
+  if (calls.length === 1 && single && state === CELL_STATE.SUCCEEDED) {
+    const label = mcpLabel(single.toolName);
+    if (label) return {label, target: "", state, kind: "tool"};
+  }
   if (calls.length === 1 && single && (state !== CELL_STATE.SUCCEEDED || (KNOWN.has(single.toolName) && !COORDINATION.has(single.toolName)))) {
     return receiptActivity(single.toolName, single.args, state, readToolResult(single.result));
   }

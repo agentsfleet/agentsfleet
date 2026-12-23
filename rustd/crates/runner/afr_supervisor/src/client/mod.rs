@@ -168,6 +168,12 @@ impl ControlPlane {
         .await
     }
 
+    /// Retry the identical encoded snapshot after an ambiguous network failure.
+    pub(crate) async fn publish_artifact(&self, run_id: &Uuid7, body: Bytes) -> Result<()> {
+        let path = run_path(run_id, paths::RUN_ARTIFACTS_SUFFIX);
+        self.send(Verb::Artifacts, path, Some(body)).await.map(drop)
+    }
+
     /// Posts one body of finished calls' full records, already encoded.
     pub(crate) async fn tool_calls(&self, run_id: &Uuid7, body: Bytes) -> Result<()> {
         let path = run_path(run_id, paths::RUN_ITEMS_SUFFIX);

@@ -24,7 +24,7 @@ use cap_std::fs::{Dir, File, OpenOptions};
 
 use af_guest_wire::MAX_LIST_ENTRIES;
 use af_guest_wire::error::{self, Result};
-use af_guest_wire::protocol::ReadResult;
+use af_guest_wire::protocol::{ArtifactBlock, ReadResult};
 use af_guest_wire::tree::{CURRENT_DIRECTORY, Parents, confined, regular};
 use af_guest_wire::{DirEntry, EntryKind, Listing};
 
@@ -40,6 +40,60 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    /// Open the whole path in one kernel operation. A regular sandbox read
+    /// may follow links inside the workspace, a published output may not.
+    #[cfg(target_os = "linux")]
+    pub(super) fn artifact(&self, path: &str, offset: u64, limit: u64) -> Result<ArtifactBlock> {
+        use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+        use std::os::unix::fs::MetadataExt as _;
+        if path.starts_with('/') || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) {
+            return Err(error::path_refused());
+        }
+        let flags = ResolveFlags::BENEATH
+            | ResolveFlags::NO_MAGICLINKS
+            | ResolveFlags::NO_SYMLINKS
+            | ResolveFlags::NO_XDEV;
+        let descriptor = openat2(
+            &self.dir,
+            self.inside(path)?,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+            flags,
+        )
+        .map_err(|_refused| error::path_refused())?;
+        let file = std::fs::File::from(descriptor);
+        let before = file.metadata()?;
+        if !before.is_file() || before.nlink() != 1 || offset > before.len() || limit == 0 {
+            return Err(error::path_refused());
+        }
+        let len = usize::try_from(limit.min(before.len() - offset))
+            .map_err(|_size| error::path_refused())?;
+        let mut bytes = vec![0; len];
+        std::os::unix::fs::FileExt::read_exact_at(&file, &mut bytes, offset)?;
+        let after = file.metadata()?;
+        let version = |meta: &std::fs::Metadata| af_guest_wire::protocol::ArtifactVersion {
+            identity: [meta.dev(), meta.ino()],
+            changed: [meta.ctime(), meta.ctime_nsec()],
+            size: meta.len(),
+        };
+        if after.nlink() != 1 || version(&before) != version(&after) {
+            return Err(error::path_refused());
+        }
+        Ok(ArtifactBlock {
+            version: version(&after),
+            content: bytes.into(),
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "Linux implementation reads self.dir; non-Linux stub refuses all paths"
+    )]
+    pub(super) fn artifact(&self, _path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
+        Err(error::path_refused())
+    }
+
     /// Opens `root` as the workspace.
     pub(super) fn open(root: &Path) -> Result<Self> {
         Ok(Self {

@@ -54,6 +54,13 @@ function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce
 
 afterEach(cleanup);
 
+it("keeps unbound workspace links inert alongside external citations", async () => {
+  render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+    text="[Local report](/workspace/report.csv) [Citation](https://example.org/report)" />);
+  expect((await screen.findByText("Local report")).closest("a")).toBeNull();
+  expect(screen.getByRole("link", {name: "Citation"}).getAttribute("href")).toBe("https://example.org/report");
+});
+
 describe("renderReplyPart", () => {
   it("keeps an image without a preview readable without interpreting its payload", () => {
     const image: PartInfo = { part: { type: "image", image: "javascript:alert(1)", status: { type: COMPLETE } }, children: null };

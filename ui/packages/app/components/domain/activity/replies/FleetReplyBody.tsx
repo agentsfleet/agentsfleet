@@ -11,6 +11,7 @@ import { turnToolStates } from "../tools/presentation/tool-call-activity";
 import { isCommand } from "../tools/presentation/tool-recovery";
 import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
+import { ReplyFiles } from "../../shared/chat/ReplyFiles";
 import { FleetReplyActions } from "./FleetReplyActions";
 import { useRestartAnnouncement, useSettleAnnouncement } from "./FleetReplyAnnouncements";
 import { messageOutcome } from "../messages/fleetFailureCopy";
@@ -90,11 +91,13 @@ export function FleetReply({
   const body = <>
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
+    <ReplyFiles turnId={turnId} files={running || recovering ? null : message.metadata.custom.artifacts}>
     <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={start} turnId={turnId}
       overrides={turnToolStates(message.content, outcome)}
       failedCommandId={lastCommand?.type === "tool-call" ? lastCommand.toolCallId : undefined}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} />
+    </ReplyFiles>
     {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}

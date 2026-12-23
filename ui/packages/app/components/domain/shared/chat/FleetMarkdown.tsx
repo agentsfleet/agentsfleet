@@ -7,6 +7,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { MessageExpansion } from "./MessageExpansion";
+import { ReplyFile } from "./ReplyFiles";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
 
 /**
@@ -26,6 +27,29 @@ const Fenced = createContext(false);
 // Module scope, so a finished block's props never change identity under it.
 const REMARK_PLUGINS = [remarkGfm];
 const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
+
+// Workspace paths are guest references. Never navigate to them on the dashboard origin.
+function workspaceRef(path: string | undefined) {
+  return !!path && /^\/workspace(?:[/?#]|$|%2f)/i.test(path);
+}
+
+// Replace guest image nodes after resolving reference-style Markdown. Leave ordinary
+// images to the renderer, including its URL safety checks and alt text handling.
+type MarkdownNode = {type: string; tagName?: string; properties?: Record<string, unknown>; children?: MarkdownNode[]; value?: string};
+function inertWorkspaceImages() {
+  function visit(node: MarkdownNode) {
+    const src = node.properties?.src;
+    if (node.tagName === "img" && typeof src === "string" && workspaceRef(src)) {
+      node.tagName = "a";
+      const alt = node.properties?.alt;
+      node.children = [{type: "text", value: typeof alt === "string" && alt ? alt : "Image"}];
+      node.properties = {href: src};
+    }
+    node.children?.forEach(visit);
+  }
+  return visit;
+}
+const HTML_PLUGINS = [inertWorkspaceImages];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
@@ -70,7 +94,7 @@ const COMPONENTS = {
   hr: () => <hr className="border-border" />,
   // A model is an untrusted author: every link it writes opens away from the
   // dashboard and cannot reach back through `window.opener`.
-  a: ({ children, href }) => (
+  a: ({ children, href }) => workspaceRef(href) ? <span>{children}</span> : (
     <a
       href={href}
       target="_blank"
@@ -128,14 +152,16 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
   return <>{text.slice(0, arrival.from)}<span key={arrival.from} className="fleet-text-suffix">{text.slice(arrival.from)}</span></>;
 }
 
-const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
+const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
+  a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : COMPONENTS.a(props),
+  p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
 export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: {streaming: boolean}) {
   const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
   const running = useAuiState(state => state.message.status?.type === "running");
   return <Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
-    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
+    rehypePlugins={HTML_PLUGINS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
 });
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
@@ -144,7 +170,7 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   return (
     <MessageExpansion length={expandable ? children.length : 0}>{display =>
     <div className={BODY_CLASS}>
-      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} rehypePlugins={HTML_PLUGINS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {display(children)}
       </Markdown>
     </div>

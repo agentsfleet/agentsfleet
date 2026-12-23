@@ -15,14 +15,13 @@
 //!
 //! The write lives in `message_steer.rs`, split at the length cap.
 
+use crate::handler::turn::TurnFiles;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use af_core::id::Uuid7;
 use af_validate::Ceiling;
 use af_validate::Limit;
-use af_wire::turn::{ThreadResponse, TurnUpload};
+use af_wire::turn::ThreadResponse;
 use afd_turns::view::{Cursor, TurnDetailRow};
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State, rejection::QueryRejection};
@@ -151,14 +150,14 @@ pub(crate) async fn thread<D: TenantPlane>(
 /// One page of at most `limit` rows without upload metadata (used by unit tests).
 #[cfg(test)]
 fn page(fetched: &[TurnDetailRow], limit: i64) -> ThreadResponse<'_> {
-    page_with_uploads(fetched, limit, &BTreeMap::new())
+    page_with_uploads(fetched, limit, &TurnFiles::default())
 }
 
 /// One page of at most `limit` rows, and the cursor that continues it.
 fn page_with_uploads<'a>(
     fetched: &'a [TurnDetailRow],
     limit: i64,
-    uploads: &BTreeMap<Uuid7, TurnUpload>,
+    uploads: &TurnFiles,
 ) -> ThreadResponse<'a> {
     let cap = usize::try_from(limit.max(0)).unwrap_or(usize::MAX);
     let items = fetched.get(..cap).unwrap_or(fetched);

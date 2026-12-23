@@ -43,6 +43,10 @@ pub enum FleetRoute {
     Turn,
     /// One tool call of a turn, in full.
     Item,
+    /// Save a stored input from one turn.
+    UploadDownload,
+    /// Download one immutable result of a settled run.
+    ArtifactDownload,
     /// What the fleet remembers.
     Memories,
     /// One memory entry.
@@ -80,6 +84,8 @@ impl FleetRoute {
         Self::TurnsStream,
         Self::Turn,
         Self::Item,
+        Self::UploadDownload,
+        Self::ArtifactDownload,
         Self::Memories,
         Self::Memory,
         Self::MemoryAccess,
@@ -105,6 +111,8 @@ impl FleetRoute {
             | Self::Turns
             | Self::TurnsStream
             | Self::Item
+            | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Access
             | Self::Triggers
@@ -145,6 +153,8 @@ impl FleetRoute {
             | Self::Turns
             | Self::Turn
             | Self::Item
+            | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Memory
             | Self::MemoryAccess
@@ -171,6 +181,10 @@ impl FleetRoute {
             Self::Turns => fleet_path!("/turns"),
             Self::TurnsStream => fleet_path!("/turns/stream"),
             Self::Turn => fleet_path!("/turns/{turn_id}"),
+            Self::UploadDownload => fleet_path!("/turns/{turn_id}/uploads/{upload_id}/download"),
+            Self::ArtifactDownload => {
+                fleet_path!("/turns/{turn_id}/artifacts/{artifact_id}/download")
+            }
             Self::Item => fleet_path!("/turns/{turn_id}/items/{item_id}"),
             Self::Memories => fleet_path!("/memories"),
             Self::Memory => fleet_path!("/memories/{key}"),
@@ -211,6 +225,8 @@ impl FleetRoute {
             | Self::Turns
             | Self::TurnsStream
             | Self::Item
+            | Self::UploadDownload
+            | Self::ArtifactDownload
             | Self::Memories
             | Self::Triggers
             | Self::Subagents => Scopes::Always(FLEET_READ),
