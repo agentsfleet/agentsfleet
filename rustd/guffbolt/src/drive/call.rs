@@ -36,6 +36,7 @@ pub(super) struct Place<'a> {
 
 /// Whether a step's calls paused the loop for a person's answer or yielded to
 /// sleep on an armed timer.
+#[derive(Default)]
 pub(super) struct CallsOutcome {
     pub(super) results: Vec<Message>,
     pub(super) asked: Option<Waiting>,
@@ -43,8 +44,8 @@ pub(super) struct CallsOutcome {
 }
 
 /// Runs the calls of `step`, at `at`, in order, or answers each unrun when
-/// the step was cut, and answers their results: fewer than its calls when
-/// the loop was stopped partway. Each call is dispatched with its
+/// the step was cut, and adds each result to `outcome` as it comes: fewer
+/// than its calls when the loop was stopped partway. Each call is dispatched with its
 /// [`CallRef`], and ends carrying the newest input's mark when the step
 /// began. A call that asked the person a question has no result yet: it is
 /// the question the run waits on, and a second question in the same step is
@@ -56,12 +57,8 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
     conversation: &mut C,
     step: &Step,
     at: Place<'_>,
-) -> CallsOutcome {
-    let mut outcome = CallsOutcome {
-        results: Vec::with_capacity(step.calls.len()),
-        asked: None,
-        sleeping: None,
-    };
+    outcome: &mut CallsOutcome,
+) {
     let spawns = !step.cut && step.calls.iter().any(|call| call.name == SPAWN_AGENT);
     let history = if spawns {
         conversation.transcript().messages().to_vec()
@@ -82,7 +79,7 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
                 let (completed, stopped) =
                     run_read_only_batch(&*conversation, batch, index, at, &history).await;
                 for (batch_call, output) in batch.iter().zip(completed) {
-                    record_output(conversation, batch_call, output, &mut outcome).await;
+                    record_output(conversation, batch_call, output, outcome).await;
                 }
                 if stopped {
                     break;
@@ -106,9 +103,8 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
         let Some(output) = run(&*conversation, call, lent, step.cut).await else {
             break;
         };
-        record_output(conversation, call, output, &mut outcome).await;
+        record_output(conversation, call, output, outcome).await;
     }
-    outcome
 }
 
 async fn record_output<C: Conversation + ?Sized>(

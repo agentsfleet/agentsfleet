@@ -39,6 +39,8 @@ pub(super) enum Cue {
     Fail,
     /// The loop is stopped during the call.
     Stop,
+    /// Never answers.
+    Hang,
 }
 
 pub(super) fn answer(text: &'static str) -> Cue {
@@ -169,6 +171,7 @@ impl Model for Script {
                 self.stop.cancel();
                 stream::pending().boxed()
             }
+            Some(Cue::Hang) => stream::pending().boxed(),
         }
     }
 

@@ -3,10 +3,11 @@
 use crate::step::{Ending, Waiting};
 use crate::{DriveState, Plain};
 use guffbolt_ai::Message;
+use serde_json::Value;
 
 use super::drive;
 use super::fixture::Scripted;
-use super::script::{asking, naming};
+use super::script::{TOOL, asking, naming};
 
 /// The question the scripted run asks.
 const QUESTION: &str = "Ship to prod?";
@@ -50,4 +51,30 @@ async fn a_second_question_in_one_step_is_refused() {
     );
     assert_eq!(state.waiting(), Some(&waiting));
     assert_eq!(run.sent().len(), 1, "no model call follows a question");
+}
+
+/// A stop that lands in a later call of the step that asked keeps the
+/// question, as a stop during the wait for its answer does: the person was
+/// never asked it, and the answer still has a call to go to.
+#[tokio::test]
+async fn a_stop_in_a_later_call_keeps_the_question_its_step_asked() {
+    let mut run = Scripted::new([naming([
+        asking(QUESTION),
+        (TOOL, Value::Null),
+        (TOOL, Value::Null),
+    ])]);
+    run.stop_after_calls = Some(2);
+    let mut state = DriveState::default();
+
+    let ending = drive(&mut run, &mut Plain, &mut state).await;
+
+    assert!(matches!(ending, Ending::Stopped), "{ending:?}");
+    let waiting = waiting_on("call-1-0", QUESTION);
+    assert_eq!(state.waiting(), Some(&waiting));
+    assert_eq!(
+        state.resume(&mut run.transcript, "Yes"),
+        Some(waiting),
+        "the answer reaches the call that asked"
+    );
+    assert_eq!(run.results(), 2, "beside the one call that answered");
 }
