@@ -193,12 +193,12 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-markdown h5 { font-size: 1em; letter-spacing: .025em; }
 .fleet-markdown h6 { font-size: 1em; color: var(--text-dim); }
 .fleet-markdown .task-list-item { list-style: none; }
-.fleet-markdown > ul > .task-list-item { margin-inline-start: -1.4em; }
 .fleet-markdown .task-list-item input { margin-inline-end: var(--sp-xs); }
 .fleet-markdown em { font-style: italic; font-synthesis: style; }
 .fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-md); }
 .fleet-markdown li > ul:not(.contains-task-list) { list-style-type: circle; }
-.fleet-markdown ul.contains-task-list { list-style-type: none; padding-inline-start: 0; }
+.fleet-markdown > ul.contains-task-list { list-style-type: none; padding-inline-start: 0; }
+.fleet-markdown li > ul.contains-task-list { list-style-type: none; padding-inline-start: 1.4em; }
 .fleet-markdown li.task-list-item { list-style-type: none; }
 .fleet-markdown-checkbox {
   appearance: none;
