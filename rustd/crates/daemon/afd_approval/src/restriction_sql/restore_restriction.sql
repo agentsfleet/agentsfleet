@@ -51,8 +51,7 @@ WITH owner AS MATERIALIZED (
               fleet.approvals.resolution, fleet.approvals.detail,
               fleet.approvals.turn_id, fleet.approvals.approval_type
 )
-SELECT EXISTS (SELECT 1 FROM owner) AS fleet_exists,
-       EXISTS (SELECT 1 FROM owner WHERE status = $7) AS fleet_archived,
+SELECT EXISTS (SELECT 1 FROM owner WHERE status = $7) AS fleet_archived,
        d.id AS deleted_id,
        d.resource_namespace AS deleted_namespace,
        d.resource_name AS deleted_name,

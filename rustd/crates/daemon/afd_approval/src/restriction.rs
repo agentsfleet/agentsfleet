@@ -225,9 +225,6 @@ impl AccessRestrictions {
         drop(connection);
 
         let mut row = row;
-        if !row.fleet_exists {
-            return Ok(RestoreOutcome::FleetAbsent);
-        }
         if row.fleet_archived {
             return Ok(RestoreOutcome::FleetArchived);
         }

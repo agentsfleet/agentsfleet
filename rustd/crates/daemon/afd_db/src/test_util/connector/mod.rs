@@ -51,12 +51,6 @@ impl<'a> AccessRestrictionSeed<'a> {
         }
     }
 
-    /// Who created the restriction.
-    pub const fn actor(mut self, actor: &'a str) -> Self {
-        self.actor = actor;
-        self
-    }
-
     /// Stamps `created_at` with `instant`.
     pub const fn at(mut self, instant: Timestamp) -> Self {
         self.created_at = Some(instant);

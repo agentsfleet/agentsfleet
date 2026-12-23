@@ -96,4 +96,12 @@ fn restriction_and_repository_requests_apply_defaults() {
     bad_branch
         .validate()
         .expect_err("leading-dash branch refused");
+
+    let lock_branch: CreateFleetRepositoryRequest<'_> = serde_json::from_str(
+        r#"{"provider":"github","repository":"acme/app","base_branch":"release.lock"}"#,
+    )
+    .expect("parses");
+    lock_branch
+        .validate()
+        .expect_err(".lock suffix branch refused");
 }

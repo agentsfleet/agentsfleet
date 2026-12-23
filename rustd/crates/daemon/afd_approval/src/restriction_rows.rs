@@ -56,7 +56,6 @@ impl InsertedRestriction {
 
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct RestoredRow {
-    pub(crate) fleet_exists: bool,
     pub(crate) fleet_archived: bool,
     pub(crate) deleted_id: Option<Uuid7>,
     pub(crate) deleted_namespace: Option<String>,

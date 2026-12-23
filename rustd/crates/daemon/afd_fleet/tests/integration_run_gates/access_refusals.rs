@@ -139,6 +139,10 @@ async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overl
         .insert(&mut *conn)
         .await
         .expect("restrict mcp");
+    let loaded = afd_fleet::policy::access::Restrictions::read_on(&mut conn, &live.ready.fleet)
+        .await
+        .expect("read restrictions");
+    assert!(loaded.is_mcp_restricted("docs-mcp"));
     drop(conn);
     let raised = live.ask(&fixtures, "docs-mcp").await.expect("raised mcp");
     let Requested::Raised { gate, .. } = raised else {

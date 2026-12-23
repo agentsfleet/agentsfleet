@@ -135,9 +135,6 @@ impl FleetRepositories {
             .await
             .map_err(error::query(CONTEXT_ADD))?;
         tx.commit().await.map_err(error::query(CONTEXT_ADD))?;
-        if !inserted.fleet_exists {
-            return Ok(AddRepositoryOutcome::FleetAbsent);
-        }
         Ok(inserted.into_row().map_or(
             AddRepositoryOutcome::FleetAbsent,
             AddRepositoryOutcome::Added,
@@ -194,7 +191,6 @@ impl StoredRepository {
 
 #[derive(Debug, sqlx::FromRow)]
 struct InsertedRepository {
-    fleet_exists: bool,
     id: Option<Uuid7>,
     provider: Option<String>,
     repository: Option<String>,

@@ -7,7 +7,6 @@ WITH owner AS (
     FROM owner o
     RETURNING id, provider, repository, base_branch, created_at
 )
-SELECT EXISTS (SELECT 1 FROM owner) AS fleet_exists,
-       i.id, i.provider, i.repository, i.base_branch, i.created_at
+SELECT i.id, i.provider, i.repository, i.base_branch, i.created_at
 FROM (SELECT 1) one
 LEFT JOIN inserted i ON true
