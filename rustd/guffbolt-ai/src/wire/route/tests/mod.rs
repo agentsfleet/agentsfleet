@@ -62,6 +62,13 @@ fn rejects_unknown_or_wrong_api_dialects() {
     }
 }
 
+/// `request` with its output clipped to what its own input leaves, as a turn
+/// is opened.
+fn bounded(route: &Route, model: &str, request: CompletionRequest) -> Result<CompletionRequest> {
+    let count = route.input_count(model, &request)?;
+    route.bound_counted_output(request, &count)
+}
+
 #[test]
 fn a_native_api_refuses_any_saved_dialect() {
     for api in [InferenceApi::Gemini, InferenceApi::Ollama] {
@@ -72,23 +79,6 @@ fn a_native_api_refuses_any_saved_dialect() {
             routed(&value, 100).unwrap_err().is_invalid_request(),
             "{api:?} has no dialect table to look one up in"
         );
-    }
-}
-
-#[test]
-fn tool_support_follows_the_selected_sdk_api_and_dialect() {
-    for (api, dialect, expected) in [
-        (InferenceApi::Chat, None, true),
-        (InferenceApi::Chat, Some("perplexity"), false),
-        (InferenceApi::Chat, Some("hyperbolic"), false),
-        (InferenceApi::Chat, Some("mira"), false),
-        (InferenceApi::Responses, Some("perplexity"), true),
-        (InferenceApi::Messages, None, true),
-    ] {
-        let mut value = settings(api);
-        value.dialect = dialect.map(str::to_owned);
-        let route = routed(&value, 100).unwrap();
-        assert_eq!(route.supports_tools("owner/model-next"), expected);
     }
 }
 

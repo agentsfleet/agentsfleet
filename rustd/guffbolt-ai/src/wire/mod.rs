@@ -5,8 +5,8 @@
 //! ```text
 //!  Connected::stream(Request)
 //!    ├─ request:  Request ──► rig's CompletionRequest for the route's Api
-//!    ├─ count:    measured locally; near the window, confirmed by the
-//!    │            provider's own count endpoint where it has one
+//!    ├─ count:    estimated locally from the encoded request's bytes, media
+//!    │            bytes left out; no provider is asked to count
 //!    ├─ stream:   rig encodes, Sender carries it (Retry before any byte is
 //!    │            read), rig decodes events under the idle deadline
 //!    └─ reopen:   a turn the provider ended early, before anything visible

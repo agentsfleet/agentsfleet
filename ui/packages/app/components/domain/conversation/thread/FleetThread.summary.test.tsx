@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as work from "../summary/WorkContextSections";
 import { CONNECTION_STATUS, convertTurn } from "../stream/useFleetTurnStream";
 import { FleetThread } from "./FleetThread";
+import { leftRunning } from "@/tests/helpers/background-process";
 
 const FLUSHES = 100;
 const SOURCES = {repositories: ["agentsfleet/agentsfleet"], access: "write" as const};
@@ -37,8 +38,8 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
   expect(section.getByRole("link", {name: "Source 7"})).toBeTruthy();
   const href = "https://preview.example.test/launch";
   const updated: FleetTurn[] = [{...running, uploads: [upload, {...upload, id: "other", name: null}],
-    reply: `[Launch preview](${href})`, tools: [...(running.tools ?? []), {name: "run_command", args: {cmd: "bun run preview"},
-      outputHead: href, outputTail: "Process running with session ID 12", startedAtMs: 2, ms: 1, status: "succeeded", done: true}]}];
+    reply: `[Launch preview](${href})`, tools: [...(running.tools ?? []), {name: "run_command", args: {command_line: "bun run preview"},
+      outputHead: href, outputTail: leftRunning(12), startedAtMs: 2, ms: 1, status: "succeeded", done: true}]}];
   shell.stream.mockReturnValue({...stream, turns: updated, workTurns: updated});
   view.rerender(thread());
   expect(section.getByText("2 attached files")).toBeTruthy();
@@ -111,7 +112,7 @@ it("uses the same received, reasoning and concurrent tool evidence as chat", asy
   view.rerender(thread());
   expect(resumed.getByText("Thinking")).toBeTruthy();
   show({...turn, tools: [
-    {name: "run_command", args: {cmd: "bun test"}, startedAtMs: 1, done: false, ms: null},
+    {name: "run_command", args: {command_line: "bun test"}, startedAtMs: 1, done: false, ms: null},
     {name: "read_file", args: {path: "index.ts"}, startedAtMs: 2, done: false, ms: null},
   ]});
   view.rerender(thread());

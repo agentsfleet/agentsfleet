@@ -106,7 +106,12 @@ pub(super) struct Ask {
 impl Agents {
     /// Asks the root's poller to pause the run's children. `None` when a
     /// turn runs, unwinds or waits to start, when the children are paused
-    /// already, or when the run has ended.
+    /// already, or once [`Children::end_all`](super::Children::end_all) ended
+    /// the run.
+    ///
+    /// The poller is [`Children::beside`](super::Children::beside), so ask from
+    /// inside the loop it drives. After it returns nothing answers until
+    /// `end_all`, whose own pause is the one to save with.
     pub async fn pause(&self) -> Option<Pause> {
         self.ask(false).await
     }
@@ -114,8 +119,8 @@ impl Agents {
     /// Waits until no turn of the run runs, unwinds or waits to start, then
     /// pauses the children. The root's poller keeps polling every turn
     /// meanwhile, so each ends on its own and its end is recorded before
-    /// this answers. `None` when the children are paused already or the run
-    /// has ended.
+    /// this answers. `None` when the children are paused already or `end_all`
+    /// ended the run. Ask from inside the loop, as for [`Agents::pause`].
     ///
     /// Only the root waits so: a child that waited would wait on itself. A
     /// turn that never ends holds this as long as the caller waits, so the

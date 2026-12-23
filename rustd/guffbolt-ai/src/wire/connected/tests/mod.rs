@@ -21,9 +21,13 @@ use crate::{Chunk, Kind, Message, Model as _, Request};
 
 #[cfg(feature = "reqwest")]
 mod bounds;
+mod endings;
 mod events;
 mod inputs;
 mod model_id;
+mod reopening;
+mod results;
+mod single_attempt;
 
 const CONTEXT_TOKENS: u32 = 1024;
 /// Repetitions of a source line that fit the window with room to answer.
@@ -134,7 +138,7 @@ fn request(messages: &[Message]) -> Request<'_> {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn configured_opening_budget_stops_truncated_unpaid_generations() {
     for openings in [1, 2] {
         let (turns, physical, recorder) = turns_with_stream(Generation::Truncated);

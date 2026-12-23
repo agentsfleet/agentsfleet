@@ -88,14 +88,13 @@ fn sandbox_values_reach_the_limits_and_the_engine() -> Checked {
 #[test]
 fn tools_values_reach_the_run_limits() -> Checked {
     let selected = settings(
-        "[tools]\ndefault_shell_timeout_seconds = 20\nmin_command_output_wait_ms = 100\n\
+        "[tools]\ndefault_shell_timeout_seconds = 20\n\
          max_command_output_wait_ms = 5_000\nmax_shell_processes_per_run = 16\ndefault_file_read_lines = 500\n\
          max_image_dimension_px = 1_024\nmax_image_mib = 2\nmax_sleep_hours = 1\n\
          max_subagent_wait_seconds = 60\nmax_open_subagents = 3\nmax_subagent_depth = 1\n",
     )?;
     let limits = selected.run_limits;
     assert_eq!(limits.tools.default_timeout, Duration::from_secs(20));
-    assert_eq!(limits.tools.min_yield, Duration::from_millis(100));
     assert_eq!(limits.tools.max_yield, Duration::from_secs(5));
     assert_eq!(limits.max_sessions, 16);
     assert_eq!(limits.tools.default_read_lines, 500);
@@ -224,7 +223,6 @@ const ZEROES: &[(&str, &str)] = &[
     ("sandbox", "pids_max"),
     ("sandbox", "park_resume_timeout_seconds"),
     ("tools", "default_shell_timeout_seconds"),
-    ("tools", "min_command_output_wait_ms"),
     ("tools", "max_command_output_wait_ms"),
     ("tools", "max_shell_processes_per_run"),
     ("tools", "default_file_read_lines"),
@@ -259,11 +257,6 @@ fn every_zero_count_size_and_timeout_is_refused() -> Checked {
 
 #[test]
 fn values_past_their_bounds_are_refused() -> Checked {
-    // The shortest output wait may not exceed the longest.
-    refused_naming(
-        "[tools]\nmin_command_output_wait_ms = 2_000\nmax_command_output_wait_ms = 1_000\n",
-        "min_command_output_wait_ms",
-    )?;
     // A default command timeout past tokio's longest timer.
     refused_naming(
         "[tools]\ndefault_shell_timeout_seconds = 2_147_484\n",

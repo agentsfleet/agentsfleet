@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "./helpers/fleet-stream-fixtures";
+import { leftRunning } from "./helpers/background-process";
 import { mockStream, renderThread } from "./fleet-thread/harness";
 import { catalogToolCases, linkwardenToolCases, privateToolNames, savedToolTrace } from "../../../../tests/fixtures/fleet-tool-cases";
 
@@ -31,7 +32,7 @@ it.each(catalogToolCases)("renders saved $name arguments and outcome in Fleet ch
   const content = cell.textContent ?? "";
   expect(content).not.toContain("{}");
   for (const line of STRUCTURED_OUTPUT.has(tool.name) ? [STRUCTURED_OUTPUT.get(tool.name) ?? ""] : tool.output.slice(0, 3)) {
-    if (line.startsWith("Status: ") || line.startsWith("Process running with session ID") || tool.changes) continue;
+    if (line.startsWith("Status: ") || line === leftRunning(67) || tool.changes) continue;
     expect(content).toContain(line.trim());
   }
   if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("button", {name: "Recorded input"})).toBeNull();

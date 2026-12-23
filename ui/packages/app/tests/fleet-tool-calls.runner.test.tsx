@@ -76,7 +76,7 @@ describe("FleetThread — runner tool cells", () => {
     renderCalls([
       call(TOOL_NAME.WEB_SEARCH, { query: "nats cluster" }),
       call(TOOL_NAME.WEB_FETCH, { url: "https://docs.example/ops" }),
-      call(TOOL_NAME.CRON_LIST, undefined),
+      call(TOOL_NAME.SCHEDULE, { action: "list" }),
       call(TOOL_NAME.NOTIFY, { message: "Done" }),
     ]);
     const tools = screen.getByRole("list", {name: TOOL_CALLS_LABEL});
@@ -88,7 +88,7 @@ describe("FleetThread — runner tool cells", () => {
     };
     expect(recorded(TOOL_NAME.WEB_SEARCH)).toContain("nats cluster");
     expect(recorded(TOOL_NAME.WEB_FETCH)).toContain("https://docs.example/ops");
-    expect(cell(TOOL_NAME.CRON_LIST)).toBeTruthy();
+    expect(cell(TOOL_NAME.SCHEDULE).textContent).toContain("Listed schedules");
     expect(recorded(TOOL_NAME.NOTIFY)).toContain("Done");
   });
 });

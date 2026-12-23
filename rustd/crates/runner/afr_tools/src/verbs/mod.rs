@@ -5,7 +5,7 @@
 //! a person's message starts or steers.
 //!
 //! ```text
-//!   cron_* / schedule ─► Scheduler ─┐
+//!   schedule ──────────► Scheduler ─┐
 //!   message ───────────► Channel ───┴─► Fenced ─┐
 //!   fleet_steer, fleet_activity ────────────────┤
 //!   trigger_add, trigger_list, trigger_remove ──┼──► RunVerbs ──► agentsfleetd,
@@ -13,9 +13,8 @@
 //!   task_start, task_input ─────────────────────┘        └── the supervisor's control plane
 //! ```
 //!
-//! The cron tools, `schedule` and `message` are `guffbolt`'s, built over
-//! [`Fenced`], the run's verbs as their scheduler and channel; the rest are
-//! this crate's own.
+//! `schedule` and `message` are `guffbolt`'s, built over [`Fenced`], the run's
+//! verbs as their scheduler and channel; the rest are this crate's own.
 //!
 //! # The runner keeps no clock and no channel credential
 //!

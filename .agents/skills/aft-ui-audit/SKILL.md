@@ -1,6 +1,6 @@
 ---
 name: aft-ui-audit
-description: Independent UI audit for agentsfleet Fleet Conversation against the approved 3-fleet docs/human_app.html reference. Verifies 126 routes, 77 walkthrough cases, 39 Guffbolt built-ins, and three-tier errors.
+description: Independent UI audit for agentsfleet Fleet Conversation against the approved 3-fleet docs/human_app.html reference. Verifies 120 routes, 71 walkthrough cases, 39 Guffbolt built-ins, and three-tier errors.
 ---
 
 # `aft-ui-audit`: Fleet Conversation UI Audit
@@ -11,22 +11,22 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `bb87868a876821a2e4eac1c37ad0bd858bb3bc31`
-- **Pinned SHA-256:** `4f22929f1afa8969be74b8c6dca4b30f4d9d3b408e8942cfb63517691b7eacaa`
+- **Reference file:** `docs/human_app.html` at commit `c2b42e7e823942c815cba74271ba25b95ed180e7`
+- **Pinned SHA-256:** `7bfd1702d77cfae2f2346c9f9d7267f7c36bc1ac95acef80af1b3054755e7c2f`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 
-## Three consolidated sidebar fleets (126 original routes preserved)
+## Three consolidated sidebar fleets (120 original routes preserved)
 
 | Fleet | Home route | Preserved routes | Purpose |
 | --- | --- | ---: | --- |
 | Restore and verify | `#linkwarden-restore` | 36 | Long conversations, restored history, interrupted work, recovered commands, captured output, Summary, and readiness exercises |
 | Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, progress cues, Markdown typography, approvals, questions, cancellations, expired questions, and retries |
-| Tool walkthrough | `#tool-audit` | 78 | One continuous 77-case walkthrough across 5 chapters (63 distinct visible tools, 10 restore examples, 4 private memory cases) plus Tool catalog (`#linkwarden-tools`) |
+| Tool walkthrough | `#tool-audit` | 72 | One continuous 71-case walkthrough across 5 chapters (57 distinct visible tools, 10 restore examples, 4 private memory cases) plus Tool catalog (`#linkwarden-tools`) |
 
 Every run cross-checks all **39 Guffbolt built-in tools** (`rustd/guffbolt/src/tools/builder/catalog.rs`) and runner-offered tools (`rustd/crates/runner/afr_agent/tests/golden/offered_tools.json`). Any newly added tool missing from `tests/fixtures/fleet-tool-cases.json` or `tool-audit.json` fails `--inventory` immediately.
 
-See [the complete 126-route coverage map](references/coverage-map.md) for every case's route, prompt, action, accessible selector, expected result, evidence, and pass/fail criteria.
+See [the complete 120-route coverage map](references/coverage-map.md) for every case's route, prompt, action, accessible selector, expected result, evidence, and pass/fail criteria.
 
 ## Run an audit
 
@@ -35,7 +35,7 @@ Use the Bun version pinned in `package.json`. In a fresh checkout, run `bun inst
 ```sh
 audit=.agents/skills/aft-ui-audit/scripts/run.ts
 
-# 1. Verify pinned SHA-256, 3 sidebar fleets, 126 routes, 77 walkthrough cases, and 39 Guffbolt built-ins
+# 1. Verify pinned SHA-256, 3 sidebar fleets, 120 routes, 71 walkthrough cases, and 39 Guffbolt built-ins
 bun "$audit" --inventory
 
 # 2. Live dev audit (default target: https://app-dev.agentsfleet.net)

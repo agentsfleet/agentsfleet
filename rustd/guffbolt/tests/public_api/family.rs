@@ -127,6 +127,19 @@ impl Conversation for Chat<'_, '_> {
     fn silent(&self, cut: bool) -> Failure {
         Failure::Silent(cut)
     }
+
+    /// Every child says it has work that never ends, so each run over this
+    /// family shows that only the root is asked: a child that waited for it
+    /// would hold its run for good.
+    fn has_active_background_work(&self) -> bool {
+        self.key != ROOT
+    }
+
+    fn next_runtime_event(
+        &mut self,
+    ) -> impl Future<Output = Option<guffbolt::RuntimeEvent>> + Send {
+        std::future::pending()
+    }
 }
 
 impl<'t> Raise for Family<'t> {

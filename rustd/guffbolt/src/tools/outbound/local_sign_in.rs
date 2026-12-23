@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use percent_encoding::percent_decode_str;
 use reqwest::{Client, Method, Url};
 
 use super::guard;
+use super::mask::{Mask, token};
 use super::{Refused, SignInChoice};
 use crate::tools::code;
-
-const MASKED: &str = "[masked]";
 
 /// The hosts a request may go to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,57 +49,46 @@ pub(super) fn canonical_host(raw: &str) -> String {
     raw.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
+/// A header a host's requests carry.
+#[derive(Clone)]
+pub(super) struct Carried {
+    pub(super) name: String,
+    pub(super) value: String,
+    /// Whether its value is a credential, masked wherever an answer repeats
+    /// it.
+    pub(super) secret: bool,
+}
+
+/// The secrets a connection to `url` carrying `headers` gives its server: its
+/// sign-in, and each secret held that the URL spells out. No other can come
+/// back from it, and one hidden for nothing would hide the server's own words.
+pub(super) fn carried_secrets(secrets: &[String], headers: &[Carried], url: &Url) -> Vec<String> {
+    let plain = percent_decode_str(url.as_str()).decode_utf8_lossy();
+    let spelled = [url.as_str(), &*plain];
+    let in_url = |value: &&String| {
+        let mut spelled = spelled.iter();
+        !value.is_empty() && spelled.any(|url| url.contains(value.as_str()))
+    };
+    let held = secrets.iter().filter(in_url);
+    let signed = headers.iter().filter(|header| header.secret);
+    held.chain(signed.map(|header| &header.value))
+        .cloned()
+        .collect()
+}
+
+/// `text` with every secret and every sign-in value masked.
 pub(super) fn mask_values(
-    secrets: &BTreeMap<String, BTreeMap<String, String>>,
-    sign_ins: &BTreeMap<String, Vec<(String, String)>>,
+    secrets: &[String],
+    sign_ins: &BTreeMap<String, Vec<Carried>>,
     text: String,
 ) -> String {
-    let mut values: Vec<&str> = secrets
-        .values()
-        .flat_map(BTreeMap::values)
-        .map(String::as_str)
-        .collect();
-    for pairs in sign_ins.values() {
-        for (_name, value) in pairs {
-            values.push(value.as_str());
-            if let Some(rest) = value
-                .strip_prefix("Bearer ")
-                .or_else(|| value.strip_prefix("Basic "))
-            {
-                values.push(rest);
-            }
-        }
-    }
-    values.retain(|secret| !secret.is_empty());
-    if values.is_empty() {
-        return text;
-    }
-    values.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
-    values.dedup();
-    // Single-pass leftmost-longest scan so emitted `[masked]` sentinels are
-    // never rescanned and corrupted by shorter secrets (e.g. `"mask"`).
-    let mut out = String::new();
-    let mut cursor = 0;
-    let mut matched_any = false;
-    while let Some(rest) = text.get(cursor..)
-        && let Some(ch) = rest.chars().next()
-    {
-        if let Some(secret) = values.iter().find(|s| rest.starts_with(*s)) {
-            if !matched_any {
-                out.reserve(text.len());
-                out.push_str(text.get(..cursor).unwrap_or_default());
-                matched_any = true;
-            }
-            out.push_str(MASKED);
-            cursor += secret.len();
-        } else {
-            if matched_any {
-                out.push(ch);
-            }
-            cursor += ch.len_utf8();
-        }
-    }
-    if matched_any { out } else { text }
+    let held = secrets.iter();
+    let signed = sign_ins.values().flatten().filter(|header| header.secret);
+    let tokens = signed
+        .clone()
+        .filter_map(|header| token(&header.name, &header.value));
+    let whole = held.chain(signed.map(|header| &header.value));
+    Mask::new(whole.map(String::as_str).chain(tokens)).hide(text)
 }
 
 pub(super) fn build_hop(
@@ -107,7 +96,7 @@ pub(super) fn build_hop(
     method: &Method,
     url: &Url,
     headers: &[(String, String)],
-    bound: Option<&[(String, String)]>,
+    bound: Option<&[Carried]>,
     body: Option<&str>,
 ) -> Result<reqwest::RequestBuilder, Refused> {
     let mut outbound = client.request(method.clone(), url.clone());
@@ -121,7 +110,7 @@ pub(super) fn build_hop(
         if let Some(sign_in_headers) = bound
             && sign_in_headers
                 .iter()
-                .any(|(bound_name, _)| bound_name.eq_ignore_ascii_case(name))
+                .any(|header| header.name.eq_ignore_ascii_case(name))
         {
             return Err(Refused::new(
                 code::CREDENTIAL_HEADER_CONFLICT,
@@ -144,8 +133,8 @@ pub(super) fn build_hop(
         outbound = outbound.header(header_name, header_value);
     }
     if let Some(sign_in_headers) = bound {
-        for (name, value) in sign_in_headers {
-            outbound = outbound.header(name, value);
+        for header in sign_in_headers {
+            outbound = outbound.header(&header.name, &header.value);
         }
     }
     if let Some(body) = body {
@@ -157,10 +146,10 @@ pub(super) fn build_hop(
 /// The sign-in bound to `url`'s host. One is bound per host here, so a named
 /// choice selects it too.
 pub(super) fn sign_in_for<'a>(
-    sign_ins: &'a BTreeMap<String, Vec<(String, String)>>,
+    sign_ins: &'a BTreeMap<String, Vec<Carried>>,
     url: &Url,
     choice: &SignInChoice,
-) -> Option<&'a [(String, String)]> {
+) -> Option<&'a [Carried]> {
     if *choice == SignInChoice::Never {
         return None;
     }
@@ -189,6 +178,15 @@ pub(super) fn unreached(failure: reqwest::Error) -> Refused {
 mod tests {
     use super::*;
 
+    /// A sign-in header carrying `value`.
+    fn signed(value: &str) -> Carried {
+        Carried {
+            name: "Authorization".into(),
+            value: value.into(),
+            secret: true,
+        }
+    }
+
     #[test]
     fn allowlist_normalizes_trailing_dots_and_ignores_empty_or_leading_dot() {
         let list = Allowlist::Hosts(vec![
@@ -207,14 +205,8 @@ mod tests {
     #[test]
     fn sign_in_for_binds_bare_host_to_default_https_port_only() {
         let mut sign_ins = BTreeMap::new();
-        sign_ins.insert(
-            "api.example.com".into(),
-            vec![("Authorization".into(), "Bearer tok".into())],
-        );
-        sign_ins.insert(
-            "api.example.com:8443".into(),
-            vec![("Authorization".into(), "Bearer alt".into())],
-        );
+        sign_ins.insert("api.example.com".into(), vec![signed("Bearer tok")]);
+        sign_ins.insert("api.example.com:8443".into(), vec![signed("Bearer alt")]);
         let default_url = Url::parse("https://api.example.com/v1").ok().unwrap();
         let non_default = Url::parse("https://api.example.com:9443/v1").ok().unwrap();
         let explicit = Url::parse("https://api.example.com:8443/v1").ok().unwrap();
@@ -222,19 +214,15 @@ mod tests {
         assert!(sign_in_for(&sign_ins, &non_default, &SignInChoice::Automatic).is_none());
         assert_eq!(
             sign_in_for(&sign_ins, &explicit, &SignInChoice::Automatic)
-                .and_then(|pairs| pairs.first())
-                .map(|(_, value)| value.as_str()),
+                .and_then(|headers| headers.first())
+                .map(|header| header.value.as_str()),
             Some("Bearer alt")
         );
     }
 
     #[test]
     fn mask_values_does_not_corrupt_sentinel_with_shorter_secret() {
-        let mut secrets = BTreeMap::new();
-        let mut group = BTreeMap::new();
-        group.insert("a".into(), "supersecret".into());
-        group.insert("b".into(), "mask".into());
-        secrets.insert("k".into(), group);
+        let secrets = ["supersecret".to_owned(), "mask".to_owned()];
         let out = mask_values(&secrets, &BTreeMap::new(), "x supersecret mask y".into());
         assert_eq!(out, "x [masked] [masked] y");
     }

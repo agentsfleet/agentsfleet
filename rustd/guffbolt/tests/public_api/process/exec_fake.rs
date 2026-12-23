@@ -3,6 +3,30 @@
 use super::*;
 use guffbolt::tools::Limits;
 
+/// The sentences a client matches to show a command as still running. The
+/// app's tests read this file too, so new wording fails a test on each side.
+const LEFT_RUNNING: &str = include_str!("../../fixtures/left_running.json");
+
+#[tokio::test(start_paused = true)]
+async fn a_command_left_running_answers_in_the_words_a_client_matches() {
+    let sentences: BTreeMap<String, String> =
+        serde_json::from_str(LEFT_RUNNING).expect("sentences by kind");
+    assert_eq!(sentences.len(), 2, "one for a command, one for a daemon");
+    for (kind, sentence) in sentences {
+        let fake = Fake::default();
+        let sessions = Sessions::default();
+        let tools = tools(&fake, &sessions, None);
+        let daemon = kind == "daemon";
+        let arguments =
+            json!({"command_line": "job", "wait_ms_before_async": 50, "daemon": daemon});
+
+        let answered = call(&tools, "run_command", arguments).await;
+
+        assert_eq!(answered.text, sentence.replace("{id}", "1"), "{kind}");
+        assert_eq!(answered.exit_code, None, "{kind}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn manage_process_send_input_refuses_exited_and_reports_write_errors() {
     let fake = Fake::default();
@@ -138,5 +162,51 @@ async fn run_command_reports_oom_and_frees_slot_on_refused_spawn() {
     let refused_tools = super::tools(&refused_fake, &sessions, None);
     let out = call(&refused_tools, "run_command", json!({"command_line": "x"})).await;
     assert_eq!(out.text, "[sandbox_unavailable] no room");
+    assert!(sessions.is_quiescent());
+}
+
+/// A call waiting for its command hears the command's end itself, so the run
+/// has nothing to wait for beside it.
+#[tokio::test(start_paused = true)]
+async fn a_command_in_its_inline_wait_is_no_background_work() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let arguments = json!({"command_line": "job", "wait_ms_before_async": 5000});
+    let mut waiting = Box::pin(call(&tools, "run_command", arguments));
+
+    let _started = futures_util::poll!(waiting.as_mut());
+    let during = sessions.has_pending_work();
+    fake.end(1, Ending::Exited(0));
+    let output = waiting.await;
+
+    assert!(!during, "the call waits, not the run");
+    assert_eq!(output.exit_code, Some(0));
+    assert!(!sessions.has_pending_work());
+}
+
+/// A stop drops the call where it waits, and the command runs on. It joins the
+/// background, so the run hears its end and never waits on one nobody watches.
+#[tokio::test(start_paused = true)]
+async fn a_command_whose_call_is_dropped_is_heard_to_its_end() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let arguments = json!({"command_line": "job", "wait_ms_before_async": 5000});
+    let mut waiting = Box::pin(call(&tools, "run_command", arguments));
+
+    let _started = futures_util::poll!(waiting.as_mut());
+    fake.say(1, "half");
+    drop(waiting);
+    let running = sessions.has_pending_work();
+    fake.end(1, Ending::Exited(3));
+    let event = tokio::time::timeout(Duration::from_secs(5), sessions.next_event()).await;
+
+    assert!(running, "it runs on in the background");
+    let ended = event.expect("its end is told");
+    assert!(
+        matches!(&ended, guffbolt::tools::process::ProcessEvent::Exited { exit_code: Some(3), output_tail, .. } if output_tail == "half"),
+        "{ended:?}"
+    );
     assert!(sessions.is_quiescent());
 }

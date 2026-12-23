@@ -30,14 +30,15 @@ use crate::tools::outbound::{
 };
 
 /// A public address a check may be answered with; nothing is dialled there.
-const PUBLIC: &str = "192.0.2.1:443";
+pub(super) const PUBLIC: &str = "192.0.2.1:443";
 
 /// A hook that admits every URL as written and looks names up through
 /// `lookup`, so only the MCP client's own guard stands between a server and
 /// a private address.
-struct AdmitAll {
-    lookup: Arc<dyn Resolve>,
-    headers: Vec<(String, String)>,
+pub(super) struct AdmitAll {
+    pub(super) lookup: Arc<dyn Resolve>,
+    pub(super) headers: Vec<(String, String)>,
+    pub(super) secrets: Vec<String>,
 }
 
 impl std::fmt::Debug for AdmitAll {
@@ -66,6 +67,7 @@ impl Outbound for AdmitAll {
         Box::pin(std::future::ready(Ok(Admitted {
             url: url.to_owned(),
             headers: self.headers.clone(),
+            secrets: self.secrets.clone(),
         })))
     }
 
@@ -78,10 +80,10 @@ impl Outbound for AdmitAll {
 /// a private one every time after: an answer that changed after it was
 /// checked.
 #[derive(Debug)]
-struct Rebinding {
-    first: SocketAddr,
-    after: SocketAddr,
-    asked: AtomicUsize,
+pub(super) struct Rebinding {
+    pub(super) first: SocketAddr,
+    pub(super) after: SocketAddr,
+    pub(super) asked: AtomicUsize,
 }
 
 impl Resolve for Rebinding {
@@ -149,6 +151,7 @@ async fn an_admitted_http_connection_initializes_with_the_configured_url_and_hea
     let outbound = AdmitAll {
         lookup: Arc::<FixedLookup>::clone(&lookup),
         headers: vec![("x-project".into(), "fixture".into())],
+        secrets: Vec::new(),
     };
     let url = "https://mcp.test/mcp";
 
@@ -197,6 +200,7 @@ async fn mcp_http_client_refuses_a_private_literal_its_hook_admits() {
     let outbound = AdmitAll {
         lookup: Arc::<FixedLookup>::clone(&lookup),
         headers: Vec::new(),
+        secrets: Vec::new(),
     };
 
     let refused = refusal("https://[fd00::1]:8443/mcp", &outbound).await;
@@ -219,6 +223,7 @@ async fn mcp_http_client_refuses_a_name_that_turns_private_after_admission() {
     let outbound = AdmitAll {
         lookup: Arc::<Rebinding>::clone(&lookup),
         headers: Vec::new(),
+        secrets: Vec::new(),
     };
 
     let refused = refusal("https://rebinding.test/mcp", &outbound).await;
@@ -241,6 +246,7 @@ async fn mcp_http_failure_names_its_kind_and_keeps_its_cause() {
     let outbound = AdmitAll {
         lookup: Arc::new(FixedLookup::default()),
         headers: Vec::new(),
+        secrets: Vec::new(),
     };
 
     let failure = Server::http("docs", "::not a url", &outbound)
@@ -270,6 +276,7 @@ async fn an_admitted_host_that_cannot_resolve_reports_the_lookup_failure() {
     let outbound = AdmitAll {
         lookup: Arc::new(FixedLookup::default()),
         headers: Vec::new(),
+        secrets: Vec::new(),
     };
 
     let failure = Server::http("docs", "https://mcp.test/mcp", &outbound)
@@ -304,6 +311,7 @@ async fn the_http_client_reports_an_invalid_header_before_it_connects() {
                 ("x-project".into(), "example".into()),
                 (name.into(), value.into()),
             ],
+            secrets: Vec::new(),
         };
         let failure = Server::http("docs", "https://mcp.test/mcp", &outbound)
             .await

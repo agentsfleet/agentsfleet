@@ -1,32 +1,33 @@
 //! The scheduler of a standalone harness: timers and recurring crons kept in
 //! one file under a directory the embedder names, so they survive a restart.
+//! One scheduler holds a directory at a time: it reads the file once and
+//! rewrites it whole, so a second would overwrite the first's timers.
 //!
 //! It keeps no clock. The embedder calls [`LocalScheduler::due`] when it
 //! likes, and gets each timer whose moment has come, once: a recurring cron
 //! moves on to its next moment after `now` (skipping missed downtime ticks)
 //! until `max_iterations` is reached; a one-shot timer retires after firing.
 //! Every change is written through before the call answers.
+//!
+//! It keeps no task either, so a cron's `persistent` is kept and listed, and
+//! every cron lasts until it is cancelled or spent. A program that serves
+//! several conversations opens one directory for each, since a message in one
+//! wakes the timers of them all.
 
-use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::moment::next_after;
+use super::store::{Book, Kept, Store};
 use super::{ScheduleFuture, Scheduler, TimerCondition, TimerRequest};
 use crate::tools::{Refusal, code};
 use crate::transcript::CallRef;
 
-/// The file timers are kept in, under the embedder's directory.
-const FILE: &str = "schedules.json";
-/// Where a write lands before it replaces the file, so a crash mid-write
-/// leaves the last whole one.
-const SCRATCH: &str = "schedules.json.partial";
 /// The zone an expression is read in when a timer names none.
 const UTC: &str = "UTC";
 /// What an id no timer has reads back, before the id.
@@ -45,93 +46,39 @@ pub struct Due {
     pub at: SystemTime,
 }
 
-/// One kept timer, as the file holds it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Kept {
-    id: String,
-    timer_type: String,
-    prompt: String,
-    fire_at: Timestamp,
-    cancel_condition: TimerCondition,
-    cancel_sender_id: Option<String>,
-    cron_expression: Option<String>,
-    timezone: Option<String>,
-    exact_timing: bool,
-    max_iterations: Option<u32>,
-    fired_count: u32,
-    persistent: bool,
-    /// The call that created it, so a retry of that call adds nothing.
-    added_by: CallRef,
-}
-
-impl Kept {
-    /// What the model reads of it.
-    fn view(&self) -> Value {
-        json!({
-            "timer_id": self.id,
-            "timer_type": self.timer_type,
-            "prompt": self.prompt,
-            "fire_at": self.fire_at.to_string(),
-            "cancel_condition": self.cancel_condition.as_str(),
-            "cancel_sender_id": self.cancel_sender_id,
-            "cron_expression": self.cron_expression,
-            "timezone": self.timezone,
-            "exact_timing": self.exact_timing,
-            "max_iterations": self.max_iterations,
-            "fired_count": self.fired_count,
-            "persistent": self.persistent,
-        })
-    }
-}
-
-/// Everything the file holds.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Book {
-    /// The number the next timer's id takes.
-    next_id: u64,
-    timers: Vec<Kept>,
-}
-
 /// Timers kept in a file, fired when the embedder asks what is due.
 #[derive(Debug)]
 pub struct LocalScheduler {
-    directory: PathBuf,
-    book: Mutex<Book>,
+    store: Arc<Store>,
 }
 
 impl LocalScheduler {
     /// The scheduler whose timers are kept under `directory`, holding whatever
-    /// an earlier one kept there.
+    /// an earlier one kept there. It holds the directory until it is dropped
+    /// and any save it had begun is written: a `schedule` call dropped midway
+    /// finishes its save, so opening the directory again right after can still
+    /// find it held.
     ///
     /// # Errors
-    /// The directory cannot be made, or the file is there and cannot be read,
-    /// or does not hold timers.
+    /// The directory cannot be made or locked, another scheduler holds it
+    /// ([`io::ErrorKind::WouldBlock`]), or the file is there and cannot be
+    /// read, or does not hold timers.
     pub fn open(directory: impl AsRef<Path>) -> io::Result<Self> {
-        let directory = directory.as_ref().to_owned();
-        fs::create_dir_all(&directory)?;
-        let book = match fs::read(directory.join(FILE)) {
-            Ok(held) => serde_json::from_slice(&held).map_err(io::Error::other)?,
-            Err(missing) if missing.kind() == io::ErrorKind::NotFound => Book::default(),
-            Err(unreadable) => return Err(unreadable),
-        };
-        Ok(Self {
-            directory,
-            book: Mutex::new(book),
-        })
+        let store = Arc::new(Store::open(directory.as_ref())?);
+        Ok(Self { store })
     }
 
     /// Every timer whose moment is at or before `now`, once: each recurring
     /// cron moves to its next moment after `now` (retiring once
-    /// `max_iterations` is reached), and each one-shot timer is retired.
+    /// `max_iterations` is reached), and each one-shot timer is retired. It
+    /// writes the file on the calling thread when a timer is due.
     ///
     /// # Errors
     /// `now` is outside the range a moment is kept in, or the file could not
     /// be written; then nothing is handed over and nothing moves.
     pub fn due(&self, now: SystemTime) -> io::Result<Vec<Due>> {
         let now = Timestamp::try_from(now).map_err(io::Error::other)?;
-        let mut book = self.held();
+        let mut book = self.store.held();
         let mut kept = book.timers.clone();
         let mut due = Vec::new();
         let mut retired = Vec::new();
@@ -152,7 +99,7 @@ impl LocalScheduler {
             match timer.cron_expression.as_deref() {
                 Some(cron) if !exhausted => {
                     let tz = timer.timezone.as_deref().unwrap_or(UTC);
-                    timer.fire_at = next_after(cron, tz, now).map_err(refused_io)?;
+                    timer.fire_at = next_after(cron, tz, now, Some(at)).map_err(refused_io)?;
                 }
                 _ => retired.push(idx),
             }
@@ -167,109 +114,117 @@ impl LocalScheduler {
             next_id: book.next_id,
             timers: kept,
         };
-        self.write(&changed)?;
+        self.store.write(&changed)?;
         *book = changed;
         Ok(due)
     }
 
-    /// The timers. Every change is one whole replacement, so a panicking
-    /// holder leaves them whole.
-    fn held(&self) -> MutexGuard<'_, Book> {
-        self.book.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Writes `book` to the file, through a scratch file it then replaces.
-    fn write(&self, book: &Book) -> io::Result<()> {
-        let written = serde_json::to_vec_pretty(book).map_err(io::Error::other)?;
-        let scratch = self.directory.join(SCRATCH);
-        fs::write(&scratch, written)?;
-        fs::rename(scratch, self.directory.join(FILE))
-    }
-
-    /// Applies `change` to a copy of the book, writes it, and keeps it; the
-    /// answer is what `change` answered.
-    fn changed(
-        &self,
-        change: impl FnOnce(&mut Book) -> Result<String, Refusal>,
-    ) -> Result<String, Refusal> {
-        let mut book = self.held();
-        let mut copy = Book {
-            next_id: book.next_id,
-            timers: book.timers.clone(),
+    /// Retires every one-shot timer that was to wake early on a message, now
+    /// that one arrived from `sender`. Call it when a message reaches the
+    /// conversation, or the timer still fires after the reply it waited for.
+    /// It writes the file on the calling thread when a timer is retired.
+    ///
+    /// # Errors
+    /// The file could not be written; then nothing is retired.
+    pub fn message_arrived(&self, sender: Option<&str>) -> io::Result<()> {
+        let mut book = self.store.held();
+        let waits = |timer: &&Kept| match timer.cancel_condition {
+            TimerCondition::Never => true,
+            TimerCondition::Any => false,
+            TimerCondition::Sender => timer.cancel_sender_id.as_deref() != sender,
         };
-        let answer = change(&mut copy)?;
-        self.write(&copy)
-            .map_err(|unsaved| Refusal::new(code::SCHEDULE_UNSAVED, unsaved.to_string()))?;
-        *book = copy;
-        Ok(answer)
-    }
-
-    /// What `read` answers of the book as it stands.
-    fn read(&self, read: impl FnOnce(&Book) -> Result<String, Refusal>) -> Result<String, Refusal> {
-        read(&self.held())
+        let timers: Vec<Kept> = book.timers.iter().filter(waits).cloned().collect();
+        if timers.len() < book.timers.len() {
+            let changed = Book {
+                next_id: book.next_id,
+                timers,
+            };
+            self.store.write(&changed)?;
+            *book = changed;
+        }
+        Ok(())
     }
 }
 
 impl Scheduler for LocalScheduler {
     fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a> {
-        Box::pin(std::future::ready(self.changed(|book| {
-            if let Some(added) = book.timers.iter().find(|kept| kept.added_by == *call) {
+        let (call, drafted) = (call.clone(), draft(call, &request));
+        let run_id = request.run_id.to_owned();
+        Box::pin(Arc::clone(&self.store).changed(move |book| {
+            let asked = |kept: &&Kept| kept.run_id == run_id && kept.added_by == call;
+            if let Some(added) = book.timers.iter().find(asked) {
                 return Ok(added.view().to_string());
             }
-            let now = Timestamp::now();
-            let (timer_type, fire_at, cron_expression, timezone) =
-                match (request.duration_seconds, request.cron_expression) {
-                    (Some(seconds), None) => {
-                        let at = now
-                            .saturating_add(Duration::from_secs(seconds))
-                            .unwrap_or(Timestamp::MAX);
-                        ("one_shot".to_owned(), at, None, None)
-                    }
-                    (None, Some(cron)) => {
-                        let tz = request.timezone.unwrap_or(UTC).to_owned();
-                        let at = next_after(cron, &tz, now)?;
-                        ("cron".to_owned(), at, Some(cron.to_owned()), Some(tz))
-                    }
-                    _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),
-                };
+            let named = drafted?;
             book.next_id += 1;
-            let kept = Kept {
-                id: format!("timer-{}", book.next_id),
-                timer_type,
-                prompt: request.prompt.to_owned(),
-                fire_at,
-                cancel_condition: request.timer_condition.unwrap_or(TimerCondition::Never),
-                cancel_sender_id: request.cancel_sender_id.map(str::to_owned),
-                cron_expression,
-                timezone,
-                exact_timing: request.exact_timing,
-                max_iterations: request.max_iterations,
-                fired_count: 0,
-                persistent: request.persistent,
-                added_by: call.clone(),
-            };
+            let kept = named(format!("timer-{}", book.next_id));
             let answer = kept.view().to_string();
             book.timers.push(kept);
             Ok(answer)
-        })))
+        }))
     }
 
     fn list(&self) -> ScheduleFuture<'_> {
-        Box::pin(std::future::ready(self.read(|book| {
-            let views: Vec<Value> = book.timers.iter().map(Kept::view).collect();
-            Ok(json!({ "timers": views }).to_string())
-        })))
+        let views: Vec<Value> = self.store.held().timers.iter().map(Kept::view).collect();
+        let listed = json!({ "timers": views }).to_string();
+        Box::pin(std::future::ready(Ok(listed)))
     }
 
     fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {
-        Box::pin(std::future::ready(self.changed(|book| {
+        let timer_id = timer_id.to_owned();
+        Box::pin(Arc::clone(&self.store).changed(move |book| {
             if !book.timers.iter().any(|timer| timer.id == timer_id) {
-                return Err(unknown(timer_id));
+                return Err(unknown(&timer_id));
             }
             book.timers.retain(|timer| timer.id != timer_id);
             Ok(String::new())
-        })))
+        }))
     }
+}
+
+/// The timer `request` asks for, once it is given its id.
+fn draft(
+    call: &CallRef,
+    request: &TimerRequest<'_>,
+) -> Result<impl FnOnce(String) -> Kept + use<>, Refusal> {
+    let now = Timestamp::now();
+    let (timer_type, fire_at, cron_expression, timezone) =
+        match (request.duration_seconds, request.cron_expression) {
+            (Some(seconds), None) => {
+                let at = now
+                    .saturating_add(Duration::from_secs(seconds))
+                    .unwrap_or(Timestamp::MAX);
+                ("one_shot".to_owned(), at, None, None)
+            }
+            (None, Some(cron)) => {
+                let tz = request.timezone.unwrap_or(UTC).to_owned();
+                let at = next_after(cron, &tz, now, None)?;
+                ("cron".to_owned(), at, Some(cron.to_owned()), Some(tz))
+            }
+            _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),
+        };
+    let (prompt, added_by) = (request.prompt.to_owned(), call.clone());
+    let run_id = request.run_id.to_owned();
+    let cancel_condition = request.timer_condition.unwrap_or(TimerCondition::Never);
+    let cancel_sender_id = request.cancel_sender_id.map(str::to_owned);
+    let (exact_timing, persistent) = (request.exact_timing, request.persistent);
+    let max_iterations = request.max_iterations;
+    Ok(move |id| Kept {
+        id,
+        timer_type,
+        prompt,
+        fire_at,
+        cancel_condition,
+        cancel_sender_id,
+        cron_expression,
+        timezone,
+        exact_timing,
+        max_iterations,
+        fired_count: 0,
+        persistent,
+        run_id,
+        added_by,
+    })
 }
 
 /// What a call naming no timer's id reads back.
@@ -280,4 +235,55 @@ fn unknown(id: &str) -> Refusal {
 /// A refusal where the embedder reads an I/O failure.
 fn refused_io(refusal: Refusal) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, refusal.detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// Saving waits on the disk, or on another save. It waits on a thread of
+    /// its own, so a model still streams and a timer still fires meanwhile.
+    #[tokio::test]
+    async fn a_timer_being_saved_leaves_the_runtimes_thread_free() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let scheduler = LocalScheduler::open(directory.path())?;
+        let store = Arc::clone(&scheduler.store);
+        let (holding, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let saving = std::thread::spawn(move || {
+            let _book = store.held();
+            let _waiting = holding.send(());
+            // Long enough to see the case blocked, never long enough to hang it.
+            let _released = released.recv_timeout(Duration::from_secs(2));
+        });
+        held.recv().map_err(io::Error::other)?;
+
+        let call = CallRef {
+            step: 1,
+            index: 0,
+            call_id: "call-1".to_owned(),
+        };
+        let request = TimerRequest {
+            run_id: "run-1",
+            prompt: "check deploy",
+            duration_seconds: Some(60),
+            timer_condition: None,
+            cancel_sender_id: None,
+            cron_expression: None,
+            timezone: None,
+            exact_timing: false,
+            max_iterations: None,
+            persistent: false,
+        };
+        let mut creating = scheduler.create(&call, request);
+        let blocked = futures_util::FutureExt::now_or_never(creating.as_mut());
+
+        assert!(blocked.is_none(), "{blocked:?}");
+        drop(release);
+        assert!(saving.join().is_ok(), "the other save ends");
+        assert!(creating.await.is_ok(), "the timer is saved in its turn");
+        Ok(())
+    }
 }

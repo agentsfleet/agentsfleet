@@ -82,16 +82,17 @@ test("the restore drill and separate tool reference share one receipt presentati
   await expect(examples.locator("summary .tool-action > span:first-child")).toHaveText(catalogToolCases.map(tool => tool.label));
   await expect(reference.locator('[data-tool^="memory_"]')).toHaveCount(0);
   await expect(reference.locator(".tool-coverage")).toContainText("memory_recall");
-  const drill = chat.locator("#restore-schedule-call");
-  const sample = reference.locator("#tool-case-cron_list");
+  await expect(chat.locator("#restore-schedule-call > summary .tool-action")).toHaveText("Listed schedules");
+  const drill = chat.locator("#restore-trigger-call");
+  const sample = reference.locator("#tool-case-trigger_list");
   for (const call of [drill, sample]) {
     await call.locator("xpath=ancestor::details[1]/summary").click();
     await expect(call.locator(".trace-detail > *")).toHaveCount(0);
     await call.locator(":scope > summary").click();
     await expect(call.locator(".tool-input")).toHaveCount(0);
   }
-  await expect(drill.locator("footer")).toHaveText("1 schedule");
-  await expect(sample.locator(".compact-tool-output p")).toHaveText(["Check Linkwarden pull request #11.", "Every 30 minutes"]);
+  await expect(drill.locator("footer")).toHaveText("1 trigger");
+  await expect(sample.locator(".compact-tool-output p")).toHaveText(["Pull request events · agentsfleet/linkwarden"]);
   await expect(sample.getByRole("button", {name: "Copy output"})).toBeVisible();
   await expect(sample.locator(":scope > summary .tool-action")).toHaveText(await drill.locator(":scope > summary .tool-action").innerText(), {useInnerText: true});
   for (const surface of [page, design]) await surface.mouse.move(0, 0);

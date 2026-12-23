@@ -260,3 +260,17 @@ async fn ending_the_set_answers_an_unread_ask_for_a_pause_with_none() {
     assert_eq!(granted.await.ok(), Some(false), "the ask was answered none");
     assert!(pause.is_some(), "the quiet set may still be paused");
 }
+
+/// A child told to close reads nothing more, so the sender hears that its
+/// message was not taken.
+#[test]
+fn a_child_that_is_closing_takes_no_message() {
+    let (agents, _requests) = Agents::new(CAPS);
+    assert_eq!(reserve(&agents, Me::ROOT, "work"), Ok(1));
+    assert!(agents.begin(1).is_some());
+
+    assert_eq!(agents.close(1), Some(Kind::Running));
+
+    assert_eq!(agents.send(1, "also this".to_owned()), Some(false));
+    assert_eq!(agents.follow_up(1, "and this".to_owned()), Some(false));
+}

@@ -15,6 +15,7 @@
 
 mod local;
 mod moment;
+mod store;
 pub mod tool;
 
 use std::fmt;
@@ -36,6 +37,9 @@ pub type ScheduleFuture<'a> = Pin<Box<dyn Future<Output = Result<String, Refusal
 /// One timer or recurring cron to arm on a [`Scheduler`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimerRequest<'a> {
+    /// The run whose call this is. A call is numbered within its run, so the
+    /// two together say whether a request is a retry.
+    pub run_id: &'a str,
     /// Prompt delivered when the timer fires.
     pub prompt: &'a str,
     /// Relative one-shot delay in seconds (mutually exclusive with `cron_expression`).

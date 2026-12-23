@@ -111,7 +111,9 @@ impl Harness<'_, '_> {
             tools: &[],
             cache_key: self.shared.fleet_id,
             max_output_tokens: Some(tokens),
-            single_attempt: true,
+            // It calls no tool and changes nothing, so a refused send may be
+            // sent again inside the deadline below.
+            single_attempt: false,
         };
         if self.shared.provider.measure(request)?
             > u64::from(self.shared.model_context_tokens.saturating_sub(tokens))

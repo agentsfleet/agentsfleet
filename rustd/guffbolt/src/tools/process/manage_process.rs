@@ -211,11 +211,13 @@ impl ManageProcess<'_> {
                 not_found(id)
             };
         };
+        let asked = self.sessions.kill_asked(id);
         let notified = exit_done.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         match self.env.kill(id).await {
             Ok(()) => {
+                asked.accepted();
                 if self.sessions.is_running(id) == Some(true)
                     && tokio::time::timeout(self.env.ending_grace(), notified)
                         .await
@@ -226,8 +228,13 @@ impl ManageProcess<'_> {
                 }
                 ToolOutput::succeeded(format!("Killed process {}", id.get()))
             }
-            Err(failure) if failure.is_unknown_process() => already_exited(id, "kill"),
-            Err(failure) => unavailable(&failure),
+            Err(failure) => {
+                if failure.is_unknown_process() {
+                    already_exited(id, "kill")
+                } else {
+                    unavailable(&failure)
+                }
+            }
         }
     }
 }

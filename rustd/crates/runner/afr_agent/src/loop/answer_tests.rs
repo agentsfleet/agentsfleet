@@ -63,6 +63,30 @@ fn asked_in_words(run: &mut RunPayload<'_>) -> TurnRecovery {
     )
 }
 
+/// A checkpoint from before the run asked, ending on an earlier call's result.
+fn asked_after(run: &mut RunPayload<'_>) -> TurnRecovery {
+    let call = Call {
+        id: "list-1".to_owned(),
+        name: "list".to_owned(),
+        arguments: serde_json::json!({}),
+    };
+    let driver = serde_json::json!({ "answers": [], "completed_steps": 1 });
+    let messages = vec![
+        said(String::new(), vec![call]),
+        Message::tool_result("list-1", "release, main"),
+    ];
+    saved_over(run, messages, driver)
+}
+
+/// What the model said and called in one step.
+fn said(text: String, calls: Vec<Call>) -> Message {
+    Message::Assistant {
+        text,
+        calls,
+        replay: Replay::default(),
+    }
+}
+
 /// A checkpoint whose history ends on the model's `text` and `calls`.
 fn saved(
     run: &mut RunPayload<'_>,
@@ -70,15 +94,19 @@ fn saved(
     calls: Vec<Call>,
     driver: serde_json::Value,
 ) -> TurnRecovery {
+    saved_over(run, vec![said(text, calls)], driver)
+}
+
+/// A checkpoint whose history is the person's request, then `messages`.
+fn saved_over(
+    run: &mut RunPayload<'_>,
+    messages: Vec<Message>,
+    driver: serde_json::Value,
+) -> TurnRecovery {
+    let mut history = vec![Message::user("Clean up the merged branches")];
+    history.extend(messages);
     let root = RootRecovery {
-        messages: vec![
-            Message::user("Clean up the merged branches"),
-            Message::Assistant {
-                text,
-                calls,
-                replay: Replay::default(),
-            },
-        ],
+        messages: history,
         driver: serde_json::from_value(driver).unwrap(),
         pinned: 1,
         ..RootRecovery::default()
@@ -178,15 +206,26 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
 }
 
 // Value: an answer that resumes a checkpoint with no question waiting is the
-// person's next message, once; fails_when=it is dropped because no call
-// awaits it; seam=the restored root's opening.
+// person's next message, once, and says what to do when the question is not
+// there; fails_when=it is dropped because no call awaits it, or a bare "yes"
+// reads as leave to act; seam=the restored root's opening.
 #[tokio::test]
-async fn a_resumed_run_with_no_question_waiting_reads_the_answer_as_a_message() {
-    let mut run = answering();
-    let recovered = asked_in_words(&mut run);
-    let (messages, count) = resumed(&run, &recovered).await;
-    assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(messages.last(), Some(&Message::user(ANSWER)));
+async fn an_answer_no_call_waits_for_is_a_message_that_says_when_to_ask_again() {
+    for saved in [asked_in_words, asked_after] {
+        let mut run = answering();
+        let recovered = saved(&mut run);
+
+        let (messages, count) = resumed(&run, &recovered).await;
+
+        assert_eq!(count, 1, "{messages:?}");
+        assert_eq!(
+            messages.last(),
+            Some(&Message::user(format!(
+                "The person replied: {ANSWER}\n\nIf the question this answers is not in the \
+                 conversation above, it was not saved. Ask it again before you act on this reply."
+            )))
+        );
+    }
 }
 
 /// The first request a run resuming `recovered` sent, and how many times the

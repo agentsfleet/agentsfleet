@@ -48,7 +48,6 @@ async fn response_headers_arrive_without_collecting_the_body() {
         response.headers().get(http::header::RETRY_AFTER).unwrap(),
         "7"
     );
-    assert_eq!(transport.status(), 429);
     assert!(!format!("{transport:?}").contains("private"));
     assert_eq!(
         response.body_mut().next().await.unwrap().unwrap(),
@@ -123,7 +122,6 @@ async fn multipart_is_refused_without_opening_the_physical_sender() {
         .err()
         .unwrap();
     assert!(error.to_string().contains("multipart"));
-    assert_eq!(transport.status(), 0);
 }
 
 /// The bytes one chunk of a served reply carries.

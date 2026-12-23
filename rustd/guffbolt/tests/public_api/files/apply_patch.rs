@@ -204,7 +204,9 @@ async fn apply_patch_through_a_link_lands_each_hunk_on_the_file_as_it_is() {
     assert_eq!(code(&output), None, "{}", output.text);
     assert_eq!(landed.as_deref(), Some("A\nB\n"));
     assert_eq!(
-        half.text, "[patch_invalid] Failed to find expected lines in alias.txt:\nA",
+        half.text,
+        "[patch_invalid] Failed to find expected lines in alias.txt:\nA\n\
+         Send only the rest of the patch. These files are already written:\nM real.txt",
         "the second hunk no longer applies once the first landed"
     );
     assert_eq!(
@@ -231,6 +233,8 @@ async fn apply_patch_reports_a_write_refused_as_it_lands_and_keeps_what_landed()
         "{}",
         output.text
     );
+    let told = "Send only the rest of the patch. These files are already written:\nA first.txt";
+    assert!(output.text.ends_with(told), "{}", output.text);
     assert_eq!(desk.text("first.txt").as_deref(), Some("one\n"));
     assert!(desk.path("taken").is_dir(), "the directory stays");
 }
@@ -248,4 +252,36 @@ async fn apply_patch_lands_a_hunk_closed_by_the_final_line_break() {
 
     assert_eq!(output.error_code, None, "{}", output.text);
     assert_eq!(desk.text("end.txt").as_deref(), Some("a\nc\n"));
+}
+
+/// Lines added under a context marker go right after the line it names. The
+/// same lines with no marker, or with the end-of-file one, go to the end.
+#[tokio::test]
+async fn apply_patch_adds_lines_after_the_context_line_they_name() {
+    let main = "fn main() {\n    run();\n}\n";
+    for (body, expected) in [
+        (
+            "@@ fn main() {\n+    init();",
+            "fn main() {\n    init();\n    run();\n}\n",
+        ),
+        (
+            "@@ fn main() {\n+    init();\n@@\n-    run();\n+    run_all();",
+            "fn main() {\n    init();\n    run_all();\n}\n",
+        ),
+        ("@@\n+// end", "fn main() {\n    run();\n}\n// end\n"),
+        (
+            "@@ fn main() {\n+// end\n*** End of File",
+            "fn main() {\n    run();\n}\n// end\n",
+        ),
+    ] {
+        let desk = Desk::new();
+        desk.put("main.rs", main);
+        let tools = desk.tools(false);
+        let patch = wrapped(&format!("*** Update File: main.rs\n{body}"));
+
+        let output = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+        assert_eq!(output.error_code, None, "{}", output.text);
+        assert_eq!(desk.text("main.rs").as_deref(), Some(expected), "{body}");
+    }
 }

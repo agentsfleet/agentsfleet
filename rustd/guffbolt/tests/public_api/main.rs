@@ -28,6 +28,9 @@ mod family;
 #[cfg(feature = "tools")]
 mod files;
 #[cfg(feature = "tools")]
+#[path = "../../src/tools/logged.rs"]
+mod logged;
+#[cfg(feature = "tools")]
 mod network;
 #[cfg(feature = "tools")]
 mod process;

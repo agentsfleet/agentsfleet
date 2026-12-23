@@ -109,7 +109,7 @@ it("does not replay another user's request", () => {
 });
 
 it.each([
-  {actor: ACTOR, tool: {name: "run_command", status: "failed" as const, args: {cmd: "bun test"}},
+  {actor: ACTOR, tool: {name: "run_command", status: "failed" as const, args: {command_line: "bun test"}},
     operation: "Failed: running command · bun test", canRetry: true},
   {actor: "steer:another-user", tool: {name: "apply_patch", status: "interrupted" as const},
     operation: "Interrupted: editing files", canRetry: false},
@@ -136,7 +136,7 @@ it("leads with the runner's cause and keeps the technical classification in the 
   mockStream([ev({actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
     custom: {requestJson: JSON.stringify({message: REQUEST, uploads: ["test-log"]})},
     failureLabel: "transport_loss", failureDetail: cause,
-    tools: [{name: "run_command", args: {cmd: "bun test"}, status: "failed", done: true, startedAtMs: 1, ms: 500}],
+    tools: [{name: "run_command", args: {command_line: "bun test"}, status: "failed", done: true, startedAtMs: 1, ms: 500}],
   })]);
   renderThread();
   const failure = within(screen.getByRole("alert", {name: cause}));

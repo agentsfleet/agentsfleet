@@ -122,9 +122,12 @@ impl Outbound for Egressed<'_, '_> {
             let outbound = prepared.map_err(|failure| refused(tool, self.run.run_id, &failure))?;
             let admitted_url = outbound.url().to_string();
             let headers = mcp::resolve_mcp_headers(tool, self.run, url, &admitted_url).await?;
+            // The headers are the server's sign-in and nothing else.
+            let secrets = headers.iter().map(|(_name, value)| value.clone()).collect();
             Ok(Admitted {
                 url: admitted_url,
                 headers,
+                secrets,
             })
         })
     }

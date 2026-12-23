@@ -94,7 +94,7 @@ describe("useFleetTurnStream — conversion and frame edges", () => {
     const source = FakeEventSource.instances[0]!;
     act(() => {
       source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: "evt_live", actor: "cron:*"});
-      source.emit({kind: FRAME_KIND.TOOL_CALL_STARTED, turn_id: "evt_live", call_id: "1:1", name, args_redacted: {cmd: "bun run preview"}});
+      source.emit({kind: FRAME_KIND.TOOL_CALL_STARTED, turn_id: "evt_live", call_id: "1:1", name, args_redacted: {command_line: "bun run preview"}});
     });
     const work = result.current.workTurns;
     expect(work[0]?.tools?.[0]?.name).toBe(name);

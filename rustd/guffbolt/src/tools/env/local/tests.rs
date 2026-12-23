@@ -85,7 +85,9 @@ fn gone(pid: Pid) -> bool {
 
 /// How `spawn` ended, everything it said, and the streams it said it on.
 async fn run(spawn: &Spawn) -> (Option<Ending>, String, BTreeSet<&'static str>) {
-    let process = env().spawn(spawn).await.expect("the program starts");
+    // Held to the end: a dropped environment ends what it started.
+    let env = env();
+    let process = env.spawn(spawn).await.expect("the program starts");
     let mut said = Vec::new();
     let mut streams = BTreeSet::new();
     let ending = process

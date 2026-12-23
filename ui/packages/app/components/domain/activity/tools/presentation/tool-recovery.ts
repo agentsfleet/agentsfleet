@@ -27,7 +27,7 @@ function job({toolName, args}: Call): string {
       const method = stringArg(args, "method") ?? READ_METHOD;
       return method === READ_METHOD ? method : `${method} ${stringArg(args, "url") ?? ""}`;
     }
-    case TOOL_NAME.MANAGE_PROCESS: return `${toolName} ${scalarArg(args, "process_id") ?? scalarArg(args, "session_id") ?? ""}`;
+    case TOOL_NAME.MANAGE_PROCESS: return `${toolName} ${scalarArg(args, "process_id") ?? ""}`;
     case TOOL_NAME.GIT: return `${toolName} ${Array.isArray(args.args) ? String(args.args[0]) : ""}`;
     case TOOL_NAME.TRIGGER_ADD: return `${toolName} ${stringArg(args, "kind") ?? ""}`;
     case TOOL_NAME.REQUEST_ACCESS: return `${toolName} ${stringArg(args, "name") ?? ""}`;

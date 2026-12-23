@@ -9,11 +9,12 @@
 
 mod output;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::future::ready;
 use std::pin::Pin;
 
-use guffbolt_ai::ToolSpec;
+use guffbolt_ai::{Request, ToolSpec};
 use serde_json::Value;
 
 pub use self::output::{ErrorCode, Source, ToolOutput};
@@ -116,6 +117,22 @@ impl<T: Describe + ?Sized> Tools<T> {
     /// The specs offered, in order.
     pub fn specs(&self) -> impl Iterator<Item = ToolSpec<'_>> {
         self.offered.iter().map(|tool| tool.spec())
+    }
+
+    /// `request`'s instructions, then the guidance of each tool it offers: what
+    /// a conversation answers from
+    /// [`Conversation::instructions`](crate::Conversation::instructions).
+    #[must_use]
+    pub fn instruct<'a>(&self, request: &Request<'a>) -> Cow<'a, str> {
+        let mut text = Cow::Borrowed(request.instructions);
+        let offered = request.tools.iter();
+        for guidance in offered.filter_map(|spec| self.guidance_for(spec.name)) {
+            if !text.is_empty() {
+                text.to_mut().push_str("\n\n");
+            }
+            text.to_mut().push_str(guidance);
+        }
+        text
     }
 
     /// The named tool's nonempty guidance, for a request that offers it.

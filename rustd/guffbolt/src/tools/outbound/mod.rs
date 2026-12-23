@@ -18,6 +18,7 @@
 mod guard;
 mod local;
 mod local_sign_in;
+mod mask;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -33,6 +34,7 @@ use crate::tool::{ErrorCode, ToolOutput};
 pub use self::guard::SystemLookup;
 pub(crate) use self::guard::reachable;
 pub use self::local::{Allowlist, LocalOutbound};
+pub(crate) use self::mask::{Mask, token};
 
 /// The most of a body a hook reads back; a longer one is cut and marked
 /// truncated.
@@ -125,12 +127,26 @@ impl From<Refused> for ToolOutput {
 }
 
 /// A server a client may connect to, and what its requests carry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Admitted {
     /// The URL to connect to, as the hook rewrote it.
     pub url: String,
     /// The headers every request to it carries, such as its credential.
     pub headers: Vec<(String, String)>,
+    /// Every value among them, and in the URL, that the model must not read:
+    /// each is masked wherever the server quotes it back. A header's value is
+    /// given whole. Its token alone is masked too in an `Authorization` or
+    /// `Proxy-Authorization` header, and after `Bearer` or `Basic` in any
+    /// other. A header left out of here is no secret, and is read as the
+    /// server wrote it.
+    pub secrets: Vec<String>,
+}
+
+/// Shows no value: a URL, a header and a secret may each hold a credential.
+impl fmt::Debug for Admitted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Admitted").finish_non_exhaustive()
+    }
 }
 
 /// The one place the generic tools build an HTTP client.

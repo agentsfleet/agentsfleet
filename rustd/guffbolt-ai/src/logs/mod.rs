@@ -12,8 +12,7 @@ use tracing_subscriber::filter::{LevelFilter, Targets};
 /// rig's targets: its own `rig::…` names and its module paths.
 const RIG: [&str; 2] = ["rig", "rig_core"];
 /// Modules whose warnings include untrusted provider response strings.
-const QUOTES_THE_PROVIDER: [&str; 3] = [
-    "rig_core::providers::internal::openai_chat_completions_compatible",
+const QUOTES_THE_PROVIDER: [&str; 2] = [
     "rig_core::operation::completion",
     "rig_core::providers::openai::wire::chat",
 ];

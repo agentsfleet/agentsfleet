@@ -82,9 +82,12 @@ impl Transcript {
         self.messages.push(message);
     }
 
-    /// Joins a deferred answer to the asking step's other tool results, before
-    /// any messages the embedder added while restoring the saved conversation.
-    pub(crate) fn answer_call(&mut self, call_id: String, output: String) {
+    /// Joins a deferred answer to the asking step's other tool results, after
+    /// the first `before` of them, which answer the calls ahead of the asking
+    /// one. A step may write one id twice, and its results are told apart by
+    /// their order alone. Messages the embedder added while restoring the
+    /// saved conversation stay after them all.
+    pub(crate) fn answer_call(&mut self, call_id: String, output: String, before: usize) {
         let asking = self.messages.iter().rposition(|message| {
             matches!(message, Message::Assistant { calls, .. } if calls.iter().any(|call| call.id == call_id))
         });
@@ -98,6 +101,7 @@ impl Transcript {
                 .messages
                 .iter()
                 .skip(next)
+                .take(before)
                 .take_while(|message| matches!(message, Message::ToolResult { .. }))
                 .count();
         self.messages.insert(index, result);

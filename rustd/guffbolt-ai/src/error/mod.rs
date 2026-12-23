@@ -1,8 +1,10 @@
 //! What a wire fails with: one error type, written by hand because this crate
 //! stands alone, with its [`Result`] beside it.
 //!
-//! No failure carries an endpoint, a key, a prompt or a provider's message:
-//! a refusal names its status and nothing the provider wrote.
+//! No failure's own text carries an endpoint, a key, a prompt or a provider's
+//! message: a refusal names its status, and its debug form adds the provider's
+//! own name for the failure. Its source chain is not held to that: the
+//! failure under a refusal is the provider's reply, whole.
 
 use std::fmt;
 
@@ -14,6 +16,12 @@ pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 /// A wire call that failed, with the typed failure that caused it as its
 /// source.
+///
+/// Displayed, it holds nothing the provider wrote; its debug form adds
+/// [`Error::provider_code`] alone. Its [`source`](std::error::Error::source)
+/// chain is not redacted: under a refusal it holds the provider's whole reply,
+/// which may quote the conversation, so a reporter that prints the chain
+/// prints that too.
 pub struct Error(Box<ErrorKind>);
 
 /// How the provider, or the transport under it, failed a turn
@@ -71,8 +79,8 @@ pub(crate) enum ErrorKind {
     ReplyTooLarge,
     #[error("the model provider response deadline expired")]
     StreamDeadline,
-    #[error("the model turn was cancelled")]
-    StreamCancelled,
+    #[error("the model {}", if *.cut { "reached its output limit before it answered" } else { "answered nothing" })]
+    Silent { cut: bool },
     #[error("the model transport does not upload multipart bodies")]
     Multipart,
     #[error("complete inference input exhausts the model context window")]
@@ -110,7 +118,7 @@ pub(crate) enum ErrorKind {
     /// The variable the provider's key is read from is unset or empty.
     #[cfg(feature = "reqwest")]
     #[error("the provider's key is missing: set {variable}")]
-    MissingKey { variable: &'static str },
+    MissingKey { variable: String },
     /// A compiled-in catalogue file is not the rows it should hold.
     #[cfg(feature = "reqwest")]
     #[error("the model catalogue of provider {provider} cannot be read")]
@@ -154,6 +162,14 @@ fn status(failure: &ProviderError) -> Option<u16> {
 impl Error {
     pub(crate) fn kind(&self) -> &ErrorKind {
         &self.0
+    }
+
+    /// The model said nothing and called nothing; `cut` when it reached its
+    /// output limit first. For a conversation over this crate's models, whose
+    /// loop asks it to name that failure.
+    #[must_use]
+    pub fn silent(cut: bool) -> Self {
+        Self::from(ErrorKind::Silent { cut })
     }
 
     /// The provider, or the transport under it, failed the turn.
@@ -276,7 +292,7 @@ impl Error {
                     _ => Failure::Unread,
                 })
             }
-            ErrorKind::StreamDeadline | ErrorKind::StreamCancelled => Some(Failure::Lost),
+            ErrorKind::StreamDeadline => Some(Failure::Lost),
             _ => None,
         }
     }
@@ -318,7 +334,7 @@ impl Error {
 }
 
 mod impls;
-pub(crate) use self::impls::{is_bound, is_refusal, oversize, refused, walks};
+pub(crate) use self::impls::{expired, is_bound, is_refusal, oversize, refused, walks};
 
 #[cfg(test)]
 mod tests;

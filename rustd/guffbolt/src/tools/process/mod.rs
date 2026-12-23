@@ -21,6 +21,7 @@ pub mod sessions;
 pub use self::git::Git;
 pub use self::manage_process::{ManageProcess, ManageProcessArgs, ProcessAction};
 pub use self::run_command::{RunCommand, RunCommandArgs};
+pub(crate) use self::sessions::kill_refused;
 pub use self::sessions::{
     DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord, Sessions,
 };

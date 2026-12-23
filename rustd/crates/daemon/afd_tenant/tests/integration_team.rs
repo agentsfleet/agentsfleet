@@ -9,12 +9,11 @@
 )]
 
 use af_core::error_code;
-use afd_db::config::DbRole;
 use afd_db::test_util::mint_id;
+use afd_db::test_util::shared_table::change;
 use afd_tenant::error::InviteConflict;
 use afd_tenant::team::Removal;
 use jiff::Timestamp;
-use sqlx::PgConnection;
 
 use crate::access_lane::Fixture;
 
@@ -241,12 +240,11 @@ async fn an_accept_whose_second_write_fails_leaves_no_membership() {
         .invite(&fixture.carol.email, NOW)
         .await
         .expect("John invites Carol");
-    let migrator = fixture.lane.open(DbRole::Migrator, &[]).await;
+    let owner = fixture.lane.url();
     let name = format!(
         "fixture_refuse_accept_{}",
         mint_id().to_string().replace('-', "")
     );
-    let mut connection = migrator.acquire().await.expect("a migrator connection");
     let install = [
         format!(
             "CREATE FUNCTION {name}() RETURNS trigger AS $$ BEGIN \
@@ -259,7 +257,9 @@ async fn an_accept_whose_second_write_fails_leaves_no_membership() {
             invite.as_str()
         ),
     ];
-    run_ddl(&mut connection, install, "the refusal installs").await;
+    change(&owner, &install)
+        .await
+        .expect("the refusal installs");
 
     let refused = fixture
         .team
@@ -271,8 +271,7 @@ async fn an_accept_whose_second_write_fails_leaves_no_membership() {
         format!("DROP TRIGGER IF EXISTS {name} ON identity.invites"),
         format!("DROP FUNCTION IF EXISTS {name}()"),
     ];
-    run_ddl(&mut connection, lift, "the refusal lifts").await;
-    drop(connection);
+    change(&owner, &lift).await.expect("the refusal lifts");
     assert_eq!(
         refused.err(),
         Some(error_code::INTERNAL_DB_QUERY),
@@ -284,17 +283,4 @@ async fn an_accept_whose_second_write_fails_leaves_no_membership() {
         "the membership rolled back with it"
     );
     fixture.cleanup().await;
-}
-
-/// Runs the fixture's DDL in order, as the migrator.
-///
-/// `AssertSqlSafe`: DDL takes no bind parameter, and every interpolated value
-/// is this fixture's own minted identifier, never a caller's.
-async fn run_ddl(connection: &mut PgConnection, statements: [String; 2], what: &str) {
-    for ddl in statements {
-        sqlx::query(sqlx::AssertSqlSafe(ddl))
-            .execute(&mut *connection)
-            .await
-            .expect(what);
-    }
 }

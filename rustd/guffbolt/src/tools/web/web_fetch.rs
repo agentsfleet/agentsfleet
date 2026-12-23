@@ -155,7 +155,9 @@ async fn content(page: Response, outbound: &dyn Outbound) -> Result<String, Refu
         return Err(Refused::new(code::UNSUPPORTED_MEDIA, media));
     }
     if matches!(media.as_str(), "text/html" | "application/xhtml+xml") {
-        let markdown = super::html::markdown(&page.body).map_err(|_render| {
+        // A large page takes long enough to parse to hold up every other call.
+        let rendering = tokio::task::spawn_blocking(move || super::html::markdown(&page.body).ok());
+        let markdown = rendering.await.ok().flatten().ok_or_else(|| {
             Refused::new(
                 code::UNSUPPORTED_MEDIA,
                 "HTML could not be rendered as text",

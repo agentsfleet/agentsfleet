@@ -70,6 +70,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             folded_inputs: Vec::new(),
             turn_checkpoint: shared.payload.turn_resume.clone(),
             publication: None,
+            stopped_daemons: Vec::new(),
             unconfigured: false,
             assignment_answered: !shared.payload.inputs_waiting,
         };

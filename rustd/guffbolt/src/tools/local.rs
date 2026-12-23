@@ -16,6 +16,20 @@ use crate::tools::{
 use crate::{CallRef, Tools};
 
 /// A standalone run's environment, network, memory, sessions and wake.
+///
+/// Its environment is a [`LocalEnv`], which confines the file tools and
+/// nothing a command does. A file tool's path is held under `root`, by name
+/// and by where a link in it resolves. A process starts with a cleared
+/// environment: a fixed search path and the variables its spawn names. A
+/// command the model runs is otherwise unconfined, and can do whatever the
+/// user running the program can. A process a command leaves behind after it
+/// exits is not tracked. A program that runs untrusted work, or whose host
+/// holds what a command must not read, builds its tools over its own sandbox
+/// instead.
+///
+/// A run's background commands end when the program calls
+/// [`Sessions::close_all`] with `env`, which also records how each ended.
+/// Dropping a `Local` drops `env`, which ends every process it still tracks.
 #[derive(Debug)]
 pub struct Local {
     /// This host's processes and the files under the root.
@@ -28,7 +42,8 @@ pub struct Local {
     pub sessions: Sessions,
     /// What a new message pokes, so a sleeping call wakes.
     pub wake: Wake,
-    /// What names the run on the tools' log lines.
+    /// What names the run: on the tools' log lines, and to a scheduler that
+    /// tells a retried call from another run's. Give each run its own.
     pub run_id: String,
     /// Whether the model's wire takes an image with a call's result.
     pub image_input: bool,

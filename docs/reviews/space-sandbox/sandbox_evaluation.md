@@ -803,7 +803,7 @@ For example, a payments monitor and a database monitor can diagnose their respec
 If both subscribe to the same broad alert feed, both can wake for one outage.
 Another outage does not create another fleet or notify every existing fleet by itself.
 
-A monitoring fleet can read Grafana on a schedule it adds with `cron_add`, using a secret a person approved for it.
+A monitoring fleet can read Grafana on a schedule it adds with the `schedule` tool, using a secret a person approved for it.
 Each due schedule wakes its own fleet, even when another monitoring fleet is already running.
 Reading Grafana with a credential does not itself create an incoming alert subscription.
 

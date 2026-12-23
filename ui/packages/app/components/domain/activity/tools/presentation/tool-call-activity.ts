@@ -6,10 +6,9 @@ import { formatElapsed } from "@/lib/turns/run-figures-format";
 import { CELL_STATE, cellState, toolCopy } from "../copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 import { pathArg, scalarArg, stringArg } from "./tool-call-text";
-import { recordedSessionId, scheduleReceipt } from "./tool-receipts";
+import { processStatus, recordedSessionId } from "./tool-receipts";
 import { AGENTSFLEET_TURN_STATUS as TURN } from "@/lib/streaming/fleet-stream-row";
 import { isCommand, makesGood } from "./tool-recovery";
-import { scheduleStateText } from "@/lib/api/schedule-status";
 import { mcpLabel } from "./mcp-label";
 import { CATALOG_ACTIVITY, type ActivityKind } from "./tool-catalog-activity";
 
@@ -43,7 +42,9 @@ export function recordedToolState(name: string, outcome: ToolResult | undefined,
   const state = cellState(outcome !== undefined, outcome?.status, running);
   if (state === CELL_STATE.INTERRUPTED || (!isCommand(name) && name !== TOOL_NAME.MANAGE_PROCESS)) return state;
   if (outcome?.exitCode !== undefined) return outcome.exitCode === 0 ? state : CELL_STATE.FAILED;
-  return state === CELL_STATE.SUCCEEDED && name !== TOOL_NAME.SHELL ? CELL_STATE.SETTLED : state;
+  // Only a status speaks of the process. A kill, an input or a list did what it was asked.
+  const unsaid = name === TOOL_NAME.MANAGE_PROCESS ? processStatus(outcome) !== undefined : name !== TOOL_NAME.SHELL;
+  return state === CELL_STATE.SUCCEEDED && unsaid ? CELL_STATE.SETTLED : state;
 }
 
 /** Interpret the tool's own receipt separately from the action it attempted. */
@@ -65,10 +66,6 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
     return {...activity, label: "Started command", sessionOpen: true};
   if (name === TOOL_NAME.MANAGE_PROCESS && outcome?.status === CELL_STATE.SUCCEEDED)
     return {...toolActivity(name, args, CELL_STATE.SUCCEEDED), state};
-  const schedule = scheduleReceipt(name, outcome);
-  if (schedule) return {...activity, label: `Schedule · ${scheduleStateText(schedule)}`, target: schedule.message};
-  if (name === TOOL_NAME.CRON_REMOVE && state === CELL_STATE.SUCCEEDED && outcome?.outputHead !== "done")
-    return {...activity, label: "Requested schedule removal"};
   return activity;
 }
 
@@ -216,16 +213,8 @@ function describe(name: string, args: ToolArgs | undefined): Description {
       return {...toolCopy(name, undefined).verbs, target, kind: "write"};
     case TOOL_NAME.APPLY_PATCH: return {running: "Editing files", done: "Edited files", target: "", kind: "write"};
     case TOOL_NAME.RUN_COMMAND: case TOOL_NAME.SHELL:
-      return {
-        running: "Running command",
-        done: "Ran command",
-        target: first(
-          name === TOOL_NAME.SHELL
-            ? stringArg(args, "command")
-            : (stringArg(args, "command_line") ?? stringArg(args, "cmd")),
-        ),
-        kind: "command",
-      };
+      return {running: "Running command", done: "Ran command", kind: "command",
+        target: first(stringArg(args, name === TOOL_NAME.SHELL ? "command" : "command_line"))};
     case TOOL_NAME.HTTP_REQUEST: return request(args);
     case TOOL_NAME.WEB_SEARCH: case TOOL_NAME.WEB_FETCH: {
       const copy = toolCopy(name, args);
@@ -238,13 +227,13 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.MEMORY_FORGET: return {running: "Forgetting memory", done: "Forgot memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
-    case TOOL_NAME.CRON_UPDATE: return {...scheduleUpdate(args?.paused), target: stringArg(args, "schedule_id") ?? ""};
-    case TOOL_NAME.MANAGE_PROCESS: {
-      const session = scalarArg(args, "process_id") ?? scalarArg(args, "session_id");
-      const sending = !!(stringArg(args, "input") ?? stringArg(args, "chars"));
-      return {running: sending ? "Sending session input" : "Reading session output", done: sending ? "Sent session input" : "Read session output",
-        target: session === undefined ? "" : `session ${session}`, kind: "command"};
+    case TOOL_NAME.SCHEDULE: {
+      // One tool sets, lists and cancels, so without its arguments nothing says which it did.
+      if (args === undefined) return {running: "Using schedule", done: "Used schedule", target: ARGS_NOT_RECORDED, kind: "schedule"};
+      const copy = toolCopy(name, args);
+      return {...copy.verbs, target: copy.target, kind: "schedule"};
     }
+    case TOOL_NAME.MANAGE_PROCESS: return manageProcess(args);
     case TOOL_NAME.UPDATE_PLAN: {
       const steps = args?.plan;
       return {...toolCopy(name, undefined).verbs, target: Array.isArray(steps) ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "", kind: "task"};
@@ -262,13 +251,19 @@ function describe(name: string, args: ToolArgs | undefined): Description {
   }
 }
 
+function manageProcess(args: ToolArgs | undefined): Description {
+  const session = scalarArg(args, "process_id");
+  const action = stringArg(args, "action");
+  const [running, done] = action === "send_input" ? ["Sending session input", "Sent session input"]
+    : action === "kill" ? ["Stopping command", "Stopped command"] : ["Reading session output", "Read session output"];
+  return {running, done, target: session === undefined ? "" : `session ${session}`, kind: "command"};
+}
+
 function catalogTarget(name: string, args: ToolArgs | undefined): string {
   switch (name) {
     case TOOL_NAME.LIST_MCP_RESOURCES: case TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES:
       return first(stringArg(args, "server"));
     case TOOL_NAME.TASK_START: return first(stringArg(args, "title"));
-    case TOOL_NAME.SCHEDULE: case TOOL_NAME.CRON_ADD: return first(stringArg(args, "message"));
-    case TOOL_NAME.CRON_REMOVE: case TOOL_NAME.CRON_RUN: case TOOL_NAME.CRON_RUNS: return first(stringArg(args, "schedule_id"));
     case TOOL_NAME.IMAGE: case TOOL_NAME.LS: return pathArg(args);
     case TOOL_NAME.FIND: case TOOL_NAME.GREP:
       return [first(stringArg(args, "pattern")), pathArg(args) || first(stringArg(args, "glob"))].filter(Boolean).join(" · ");
@@ -276,12 +271,6 @@ function catalogTarget(name: string, args: ToolArgs | undefined): string {
     case TOOL_NAME.ASK_USER: return first(stringArg(args, "question"));
     default: return "";
   }
-}
-
-function scheduleUpdate(paused: ToolArgs[string] | undefined): Description {
-  if (paused === true) return {running: "Pausing schedule", done: "Paused schedule", target: "", kind: "schedule"};
-  if (paused === false) return {running: "Resuming schedule", done: "Resumed schedule", target: "", kind: "schedule"};
-  return {running: "Updating schedule", done: "Updated schedule", target: "", kind: "schedule"};
 }
 
 function request(args: ToolArgs | undefined): Description {

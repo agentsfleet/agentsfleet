@@ -16,7 +16,7 @@ use futures_util::StreamExt as _;
 use http::StatusCode;
 use http::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
-use super::{Retried, Retry, Unanswered, retry_after};
+use super::{Retried, Retry, Unanswered, report, retry_after};
 use crate::wire::recorder::{Recorder, Seen, Unwritten};
 use crate::wire::transport::{Body, SendError, Sender, Sent};
 
@@ -30,6 +30,7 @@ fn status(code: StatusCode, retry_after: Option<Duration>) -> Unanswered {
     let answer = http::Response::builder().status(code).body(body).unwrap();
     Unanswered::Status {
         response: Box::new(answer),
+        retryable: report(code, &HeaderMap::new(), b"").is_retryable(),
         retry_after,
     }
 }
@@ -41,9 +42,11 @@ fn header(value: &str) -> HeaderMap {
 }
 
 #[test]
-fn should_retry_a_rate_limit_and_a_server_fault_and_nothing_else_answered() {
+fn should_retry_a_busy_provider_and_nothing_else_answered() {
     assert!(status(StatusCode::TOO_MANY_REQUESTS, None).retryable());
     assert!(status(StatusCode::SERVICE_UNAVAILABLE, None).retryable());
+    assert!(status(StatusCode::REQUEST_TIMEOUT, None).retryable());
+    assert!(status(StatusCode::TOO_EARLY, None).retryable());
     assert!(!status(StatusCode::UNAUTHORIZED, None).retryable());
     assert!(!status(StatusCode::BAD_REQUEST, None).retryable());
 }
@@ -138,6 +141,9 @@ fn should_read_retry_after_as_seconds_or_as_a_date() {
     assert_eq!(retry_after(&header(&past)), Some(Duration::ZERO));
     assert_eq!(retry_after(&header("soon")), None);
     assert_eq!(retry_after(&HeaderMap::new()), None);
+    let mut exact = header("9");
+    exact.insert("retry-after-ms", HeaderValue::from_static("1500"));
+    assert_eq!(retry_after(&exact), Some(Duration::from_millis(1500)));
 }
 
 #[test]
@@ -255,4 +261,66 @@ async fn a_retry_needs_no_observer_and_respects_a_custom_wait_ceiling() {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(physical.sends.load(Ordering::SeqCst), sends);
     }
+}
+
+/// A send that got no answer, as a connection that timed out leaves it.
+fn unanswered() -> Unanswered {
+    Unanswered::Transport(SendError::Unanswered(Box::new(std::io::Error::other(
+        "timed out",
+    ))))
+}
+
+// Value: the policy caps a backoff at the ceiling and then adds its jitter,
+// so what it offers may pass the ceiling. That is waited as the ceiling, and
+// the retries go on: the jitter never decides whether a send is made.
+#[test]
+fn a_backoff_jittered_past_the_ceiling_waits_the_ceiling_and_ends_no_retry() {
+    let jittered = Some(WAIT_CEILING + Duration::from_secs(30));
+    let unasked = status(StatusCode::BAD_GATEWAY, None);
+
+    assert_eq!(Retry::DEFAULT.wait(&unasked, jittered), Some(WAIT_CEILING));
+    assert_eq!(
+        Retry::DEFAULT.wait(&unanswered(), jittered),
+        Some(WAIT_CEILING)
+    );
+}
+
+#[test]
+fn a_providers_own_ask_is_held_to_the_ceiling_whatever_the_backoff() {
+    let jittered = Some(WAIT_CEILING + Duration::from_secs(30));
+    let asked = status(StatusCode::TOO_MANY_REQUESTS, Some(Duration::from_secs(3)));
+    let too_long = status(
+        StatusCode::TOO_MANY_REQUESTS,
+        Some(WAIT_CEILING + Duration::from_secs(1)),
+    );
+
+    assert_eq!(
+        Retry::DEFAULT.wait(&asked, jittered),
+        Some(Duration::from_secs(3))
+    );
+    assert_eq!(Retry::DEFAULT.wait(&too_long, jittered), None);
+    assert_eq!(Retry::DEFAULT.wait(&asked, None), None);
+}
+
+// Value: with more sends than the backoff takes to reach the ceiling, every
+// one of them is made; the jitter on a backoff already at the ceiling does
+// not end the retries early.
+#[tokio::test(start_paused = true)]
+async fn every_configured_send_is_made_once_the_backoff_has_reached_the_ceiling() {
+    let attempts = 8;
+    let physical = Arc::new(Answering {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        sends: AtomicUsize::new(0),
+    });
+    let retry = Retry::DEFAULT.with_attempts(attempts);
+    let retried = Retried::new(Arc::<Answering>::clone(&physical), retry, None);
+
+    let response = retried
+        .send(http::Request::new(Bytes::new()))
+        .await
+        .ok()
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(physical.sends.load(Ordering::SeqCst), attempts);
 }

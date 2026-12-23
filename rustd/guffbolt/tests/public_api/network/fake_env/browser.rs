@@ -68,7 +68,7 @@ fn the_builder_requires_a_browser_for_page_tools() {
         .with_env(&FakeEnv::default())
         .build(&ToolsConfig::new(["browser_open"]).expect("one name"))
         .expect_err("missing browser");
-    assert_eq!(refused.backend(), Backend::Browser);
+    assert_eq!(refused.backend(), Some(Backend::Browser));
     assert_eq!(refused.tool(), "browser_open");
     assert_eq!(
         refused.to_string(),

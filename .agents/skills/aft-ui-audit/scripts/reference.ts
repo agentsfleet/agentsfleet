@@ -77,7 +77,7 @@ export async function audit(page: Page, options: Options, emit: (r: Result) => v
           options.manifest.toolCoverage.walkthroughChapters.map((ch) => ch.name),
         );
         const turns = page.locator("#transcript .audit-turn");
-        equal(await turns.count(), 77, "Tool walkthrough must contain 77 turns across 5 chapters");
+        equal(await turns.count(), 71, "Tool walkthrough must contain 71 turns across 5 chapters");
         const catalogLink = page.getByRole("link", {name: "Tool catalog"});
         equal(await catalogLink.getAttribute("href"), "#linkwarden-tools");
       } else {

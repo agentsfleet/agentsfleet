@@ -1,4 +1,4 @@
-//! Built-in tool backend identifiers and missing-backend errors.
+//! Built-in tool backend identifiers, and why a build refuses.
 
 use std::fmt;
 
@@ -58,7 +58,62 @@ impl fmt::Display for Backend {
 }
 
 /// What building a run's tools answers.
-pub type Result<T, E = MissingBackend> = core::result::Result<T, E>;
+pub type Result<T, E = BuildError> = core::result::Result<T, E>;
+
+/// Why a run's tools were not built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BuildError {
+    /// A tool the config names whose backend the builder was never given.
+    MissingBackend(MissingBackend),
+    /// Two tools added with [`with_tool`](super::ToolsBuilder::with_tool)
+    /// have the name a config entry offers, so a call by it could reach only
+    /// one of them: the name they share.
+    DuplicateTool(String),
+}
+
+impl BuildError {
+    /// The tool the build refused over: the one missing its backend, or the
+    /// name two added tools share.
+    #[must_use]
+    pub fn tool(&self) -> &str {
+        match self {
+            Self::MissingBackend(missing) => missing.tool(),
+            Self::DuplicateTool(name) => name,
+        }
+    }
+
+    /// The backend a named tool was missing; `None` for a shared name.
+    #[must_use]
+    pub const fn backend(&self) -> Option<Backend> {
+        match self {
+            Self::MissingBackend(missing) => Some(missing.backend()),
+            Self::DuplicateTool(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingBackend(missing) => missing.fmt(f),
+            Self::DuplicateTool(name) => {
+                write!(
+                    f,
+                    "{name} is the name of two added tools, and it can call only one"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+impl From<MissingBackend> for BuildError {
+    fn from(missing: MissingBackend) -> Self {
+        Self::MissingBackend(missing)
+    }
+}
 
 /// A tool the config names whose backend the builder was never given.
 #[derive(Debug, Clone, PartialEq, Eq)]

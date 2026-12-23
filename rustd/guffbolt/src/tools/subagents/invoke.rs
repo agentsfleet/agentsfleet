@@ -63,23 +63,26 @@ impl Handler for InvokeSubagent<'_> {
 
     async fn run(&self, arguments: InvokeSubagentArguments, context: Context<'_>) -> ToolOutput {
         let type_name = arguments.type_name.as_deref().map(str::trim);
-        if type_name
-            .is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_LEN || name.contains('\0'))
-        {
+        if type_name.is_some_and(|name| {
+            name.is_empty() || name.chars().count() > MAX_NAME_LEN || name.contains('\0')
+        }) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_TYPE_NAME);
         }
         let role = arguments.role.trim();
-        if role.is_empty() || role.len() > MAX_ROLE_LEN || role.contains('\0') {
+        if role.is_empty() || role.chars().count() > MAX_ROLE_LEN || role.contains('\0') {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_ROLE);
         }
         let prompt = arguments.prompt.trim();
-        if prompt.is_empty() || prompt.len() > MAX_PROMPT_LEN || prompt.contains('\0') {
+        if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_LEN || prompt.contains('\0') {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_PROMPT);
         }
         let model = match arguments.model.as_deref() {
             Some(raw) => {
                 let trimmed = raw.trim();
-                if trimmed.is_empty() || trimmed.len() > MAX_MODEL_LEN || trimmed.contains('\0') {
+                if trimmed.is_empty()
+                    || trimmed.chars().count() > MAX_MODEL_LEN
+                    || trimmed.contains('\0')
+                {
                     return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_MODEL);
                 }
                 Some(trimmed)

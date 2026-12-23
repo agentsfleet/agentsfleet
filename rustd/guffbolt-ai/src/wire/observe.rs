@@ -38,7 +38,7 @@ pub trait Observer: Send + Sync {
 /// result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureCause {
-    /// The caller's hard deadline or the shared inactivity bound elapsed.
+    /// The provider sent nothing for the idle deadline.
     Deadline,
     /// The caller cancelled the turn.
     Cancelled,

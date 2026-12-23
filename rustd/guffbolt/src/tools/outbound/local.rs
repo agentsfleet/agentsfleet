@@ -4,7 +4,8 @@
 //! Host sign-ins registered via [`LocalOutbound::with_sign_in`] or
 //! [`LocalOutbound::with_bearer`] attach automatically on that host when
 //! [`SignInChoice::Automatic`] is set, never follow a cross-origin redirect,
-//! and have their values masked from responses.
+//! and have their values masked from responses. A header added by
+//! [`LocalOutbound::with_header`] travels with them and is never masked.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,7 +18,9 @@ use reqwest::header::{CONTENT_TYPE, LOCATION};
 use reqwest::{Client, Method, Url};
 
 use super::guard::{self, SystemLookup};
-use super::local_sign_in::{build_hop, canonical_host, mask_values, sign_in_for, unreached};
+use super::local_sign_in::{
+    Carried, build_hop, canonical_host, carried_secrets, mask_values, sign_in_for, unreached,
+};
 use super::{
     Admitted, Outbound, OutboundFuture, RESPONSE_MAX_BYTES, Redirects, Refused, Request, Response,
     SignInChoice, client,
@@ -45,8 +48,8 @@ pub struct LocalOutbound {
     client: Client,
     lookup: Arc<dyn Resolve>,
     allowlist: Allowlist,
-    sign_ins: BTreeMap<String, Vec<(String, String)>>,
-    secrets: BTreeMap<String, BTreeMap<String, String>>,
+    sign_ins: BTreeMap<String, Vec<Carried>>,
+    secrets: Vec<String>,
     timeout: Duration,
 }
 
@@ -78,16 +81,49 @@ impl LocalOutbound {
             lookup,
             allowlist,
             sign_ins: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: Vec::new(),
             timeout: REQUEST_TIMEOUT,
         })
     }
 
-    /// Attaches `headers` automatically to requests targeting `host`.
+    /// Attaches `headers` automatically to requests targeting `host`, in
+    /// place of the sign-in it had. Every value is a secret: wherever an
+    /// answer repeats one, the model reads `[masked]`. Give a header that is
+    /// no secret to [`LocalOutbound::with_header`] instead.
     #[must_use]
     pub fn with_sign_in(mut self, host: impl Into<String>, headers: Vec<(String, String)>) -> Self {
-        self.sign_ins.insert(canonical_host(&host.into()), headers);
+        let carried = self.carried(&host.into());
+        carried.retain(|header| !header.secret);
+        let secret = |(name, value)| Carried {
+            name,
+            value,
+            secret: true,
+        };
+        carried.extend(headers.into_iter().map(secret));
         self
+    }
+
+    /// Attaches the header `name: value` automatically to requests targeting
+    /// `host`, such as a setting an MCP server reads. It is no secret, so an
+    /// answer that repeats it reads as the server wrote it.
+    #[must_use]
+    pub fn with_header(
+        mut self,
+        host: impl Into<String>,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.carried(&host.into()).push(Carried {
+            name: name.into(),
+            value: value.into(),
+            secret: false,
+        });
+        self
+    }
+
+    /// The headers requests targeting `host` carry.
+    fn carried(&mut self, host: &str) -> &mut Vec<Carried> {
+        self.sign_ins.entry(canonical_host(host)).or_default()
     }
 
     /// Attaches `Authorization: Bearer <token>` automatically to requests targeting `host`.
@@ -102,18 +138,11 @@ impl LocalOutbound {
         )
     }
 
-    /// Holds `value` as `field` of the secret `name`.
+    /// Hides `value` as a sign-in is hidden: wherever an answer repeats it, the
+    /// model reads `[masked]`. It is sent nowhere.
     #[must_use]
-    pub fn with_secret(
-        mut self,
-        name: impl Into<String>,
-        field: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
-        self.secrets
-            .entry(name.into())
-            .or_default()
-            .insert(field.into(), value.into());
+    pub fn with_secret(mut self, value: impl Into<String>) -> Self {
+        self.secrets.push(value.into());
         self
     }
 
@@ -235,6 +264,12 @@ impl LocalOutbound {
             }
             bytes.extend_from_slice(&chunk);
         }
+        if truncated {
+            // The limit can fall inside a character. That is the cut's doing
+            // and not the page's, so the cut steps back to the last whole
+            // one instead of marking a page of text as not text.
+            bytes.truncate(whole_characters(&bytes));
+        }
         let body = String::from_utf8_lossy(&bytes);
         let lossy = matches!(body, std::borrow::Cow::Owned(_));
         Ok(Response {
@@ -246,6 +281,15 @@ impl LocalOutbound {
             lossy,
             followed_redirects,
         })
+    }
+}
+
+/// How much of `bytes` is whole characters when all that is wrong with it
+/// is a last one cut short; its whole length otherwise.
+fn whole_characters(bytes: &[u8]) -> usize {
+    match std::str::from_utf8(bytes) {
+        Err(cut) if cut.error_len().is_none() => cut.valid_up_to(),
+        _whole_or_not_text => bytes.len(),
     }
 }
 
@@ -272,9 +316,15 @@ impl Outbound for LocalOutbound {
     }
 
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
-        let admitted = self.admitted(url).map(|url| Admitted {
-            url: url.into(),
-            headers: Vec::new(),
+        let admitted = self.admitted(url).map(|url| {
+            let bound = sign_in_for(&self.sign_ins, &url, &SignInChoice::Automatic);
+            let pair = |header: &Carried| (header.name.clone(), header.value.clone());
+            let headers = bound.unwrap_or_default();
+            Admitted {
+                headers: headers.iter().map(pair).collect(),
+                secrets: carried_secrets(&self.secrets, headers, &url),
+                url: url.into(),
+            }
         });
         Box::pin(std::future::ready(admitted))
     }

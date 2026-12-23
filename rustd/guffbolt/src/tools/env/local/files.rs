@@ -1,6 +1,7 @@
 //! Assemble file reads and directory listings from host filesystem results.
 
 use std::io;
+use std::path::Path;
 
 use bytes::Bytes;
 use futures_util::{Stream, TryStreamExt as _};
@@ -9,7 +10,21 @@ use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use super::failed;
 use crate::tools::env::error::Result;
-use crate::tools::env::{self, EntryKind, FileContent, Listing};
+use crate::tools::env::{self, EntryKind, EnvError, EnvErrorKind, FileContent, Listing};
+
+/// Refuses `path`, whose place on the host is `full`, when what is there is
+/// not a regular file: opening a named pipe waits for its other end, which
+/// may never come. A path with nothing there passes, since a write makes the
+/// file and a read's own open says it is missing.
+pub(super) async fn regular(full: &Path, path: &str) -> Result<()> {
+    match tokio::fs::metadata(full).await {
+        Ok(metadata) if !metadata.is_file() => Err(EnvError::new(
+            EnvErrorKind::Unavailable,
+            format!("{path} is not a regular file"),
+        )),
+        _regular_or_absent => Ok(()),
+    }
+}
 
 pub(super) async fn read(
     file: impl AsyncRead + Send + Unpin,
@@ -32,9 +47,12 @@ pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> R
     let mut entries = std::pin::pin!(entries);
     let mut listing = Listing::default();
     while let Some(entry) = entries.try_next().await.map_err(failed)? {
-        let metadata = tokio::fs::symlink_metadata(entry.path())
-            .await
-            .map_err(failed)?;
+        let metadata = match tokio::fs::symlink_metadata(entry.path()).await {
+            Ok(metadata) => metadata,
+            // Removed since the directory named it, so it is not in it.
+            Err(gone) if gone.kind() == io::ErrorKind::NotFound => continue,
+            Err(failure) => return Err(failed(failure)),
+        };
         let kind = if metadata.is_symlink() {
             EntryKind::Symlink
         } else if metadata.is_dir() {
@@ -56,7 +74,6 @@ pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::env::EnvErrorKind;
 
     #[tokio::test]
     async fn a_failed_stat_returns_the_host_error_instead_of_file_content() {
@@ -77,7 +94,7 @@ mod tests {
         clippy::expect_used,
         reason = "the file must exist before exercising disappearance"
     )]
-    async fn directory_iteration_and_entry_disappearance_report_distinct_host_errors() {
+    async fn a_listing_reports_a_failed_read_and_leaves_out_an_entry_removed_meanwhile() {
         let root = tempfile::tempdir().expect("a scratch directory");
         let file = root.path().join("entry");
         tokio::fs::write(&file, b"test")
@@ -119,16 +136,9 @@ mod tests {
             .await
             .expect("fixture entry disappears");
         let entries = futures_util::stream::iter(vec![Ok(entry)]);
-        let missing_entry = list(entries).await;
+        let without_it = list(entries).await;
 
-        assert_eq!(
-            missing_entry.err().map(|error| error.kind()),
-            Some(EnvErrorKind::NotFound)
-        );
-        assert_eq!(
-            list(futures_util::stream::iter(Vec::new())).await.ok(),
-            Some(Listing::default())
-        );
+        assert_eq!(without_it.ok(), Some(Listing::default()));
     }
 
     #[cfg(unix)]

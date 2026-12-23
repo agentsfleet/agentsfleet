@@ -16,7 +16,8 @@
 //!    .with_subagents(&backend)  define_subagent, invoke_subagent, send_message, manage_subagents
 //!    .with_limits(limits)       the bounds those tools hold a run's calls to
 //!    .with_tool(tool)           a tool built with a backend of its own
-//!    .build(&config) ─► Tools, or MissingBackend { tool, backend }
+//!    .build(&config) ─► Tools, or BuildError: MissingBackend { tool, backend }
+//!                               or DuplicateTool(name)
 //! ```
 
 mod backend;
@@ -31,7 +32,7 @@ use crate::tools::{
 };
 use crate::tools::{browser::Browser, web::SearchBackend};
 
-pub use self::backend::{Backend, BuiltIn, MissingBackend, Result, built_in};
+pub use self::backend::{Backend, BuildError, BuiltIn, MissingBackend, Result, built_in};
 use self::config::Pattern;
 pub use self::config::{InvalidPattern, ToolsConfig};
 
@@ -158,7 +159,8 @@ impl<'run> ToolsBuilder<'run> {
 
     /// The builder, also holding `tool`, built already with whatever backend
     /// it takes. A config entry matching its name offers it, ahead of a
-    /// built-in tool of the same name.
+    /// built-in tool of the same name. Two added tools of one name refuse the
+    /// build that would offer it.
     #[must_use]
     pub fn with_tool<T>(mut self, tool: T) -> Self
     where
@@ -172,7 +174,8 @@ impl<'run> ToolsBuilder<'run> {
     ///
     /// # Errors
     /// A name in `config` is a built-in tool whose backend this builder was
-    /// not given; nothing is built.
+    /// not given, or an entry offers a name two added tools share; nothing
+    /// is built.
     pub fn build(self, config: &ToolsConfig) -> Result<Tools<ContextTool<'run>>> {
         let given = self.given;
         let mut added: Vec<Option<Box<ContextTool<'run>>>> =
@@ -180,12 +183,18 @@ impl<'run> ToolsBuilder<'run> {
         let mut offered: Vec<Box<ContextTool<'run>>> = Vec::new();
         for pattern in config.patterns() {
             for slot in &mut added {
-                let named = slot.as_ref().is_some_and(|tool| {
-                    pattern.matches(tool.name()) && !holds(&offered, tool.name())
-                });
-                if named {
-                    offered.extend(slot.take());
+                let Some(name) = slot.as_ref().map(|tool| tool.name()) else {
+                    continue;
+                };
+                if !pattern.matches(name) {
+                    continue;
                 }
+                // An added tool is offered before a built-in of its name, so
+                // a name already held here is another added tool's.
+                if holds(&offered, name) {
+                    return Err(BuildError::DuplicateTool(name.to_owned()));
+                }
+                offered.extend(slot.take());
             }
             given.built_ins(pattern, &mut offered)?;
         }
@@ -221,7 +230,11 @@ impl<'run> Given<'run> {
     /// Appends to `offered` each built-in tool `pattern` matches that it does
     /// not hold yet: a name whose backend is missing refuses, and a family
     /// pattern passes over it.
-    fn built_ins(self, pattern: &Pattern, offered: &mut Vec<Box<ContextTool<'run>>>) -> Result<()> {
+    fn built_ins(
+        self,
+        pattern: &Pattern,
+        offered: &mut Vec<Box<ContextTool<'run>>>,
+    ) -> Result<(), MissingBackend> {
         for built_in in &catalog::TOOLS {
             let name = built_in.name;
             if !pattern.matches(name) || holds(offered, name) {

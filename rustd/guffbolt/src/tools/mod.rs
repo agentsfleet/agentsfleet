@@ -2,38 +2,45 @@
 //! machine and on the network, written once for every embedder.
 //!
 //! ```text
-//!  Tools::builder() ─ with_env, with_sessions, with_outbound, with_memory,
+//!  Tools::builder() ─ with_env, with_browser, with_sessions, with_repository,
+//!        │            with_image_input, with_outbound, with_search, with_memory,
 //!        │            with_scheduler, with_channel, with_notifier, with_agents,
-//!        │            with_tool
+//!        │            with_subagents, with_limits, with_tool
 //!        ▼
 //!  build(&ToolsConfig) ─► Tools: each named tool, holding its backend
-//!        │                 (or MissingBackend naming the tool and backend)
+//!        │                 (or a BuildError: a named tool's backend is
+//!        │                  missing, or two added tools share a name)
 //!        ▼
 //!  Typed<Handler> ─► parse the arguments ─► run ─► ToolOutput the model reads
 //!                 ▲
 //!  embedder ──► Context { call_ref, run_id, wake } lent per call
 //!
-//!   env:       git, file_*, apply_patch, image, ls, find, grep
-//!   browser:   browser_open, browser, screenshot
 //!   env and sessions: run_command, manage_process
+//!   env:       git, file_read, file_write, file_edit, apply_patch, image,
+//!              ls, find, grep
+//!   browser:   browser_open, browser, screenshot
 //!   outbound:  http_request, web_fetch
+//!   search:    web_search
 //!   memory:    memory_store, memory_recall, memory_list, memory_forget
-//!   scheduler: cron_add, cron_list, cron_update, cron_remove, cron_run,
-//!              cron_runs, schedule
+//!   scheduler: schedule
 //!   channel:   message
 //!   notifier:  notify
 //!   agents:    spawn_agent, send_input, followup_task, wait_agent,
 //!              list_agents, close_agent, interrupt_agent
+//!   subagents: define_subagent, invoke_subagent, send_message,
+//!              manage_subagents
 //!   none:      update_plan, ask_user, current_time, sleep
 //! ```
 //!
 //! A backend is what a tool calls to do its work. Each tool takes its backend
 //! when it is built, so no registry is
 //! looked up at call time: [`Env`] for commands and files, [`Sessions`] for
-//! the processes kept across calls, [`Outbound`] for the network,
+//! the processes kept across calls, [`browser::Browser`] for the page a run
+//! drives, [`Outbound`] for the network, [`web::SearchBackend`] for search,
 //! [`MemoryStore`] for memory, [`Scheduler`] for schedules, [`Channel`] for a
-//! line to the conversation, [`Notifier`] for a notification and
-//! [`crate::agents::Agents`] for a run's children. A third party writes a
+//! line to the conversation, [`Notifier`] for a notification,
+//! [`crate::agents::Agents`] for a run's children and [`SubagentBackend`] for
+//! the subagents that outlive a turn. A third party writes a
 //! tool whose `new` takes a backend of its own, publishes that backend's trait
 //! beside it, and adds the tool with [`ToolsBuilder::with_tool`]. The same
 //! tool runs on a developer's laptop over [`LocalEnv`], [`LocalOutbound`],
@@ -71,6 +78,8 @@ pub mod web;
 pub(crate) mod fake;
 mod limits;
 mod local;
+#[cfg(test)]
+pub(crate) mod logged;
 mod refusal;
 mod schema;
 
@@ -85,7 +94,7 @@ use crate::transcript::CallRef;
 use guffbolt_ai::ToolSpec;
 
 pub use self::builder::{
-    Backend, InvalidPattern, MissingBackend, ToolsBuilder, ToolsConfig, built_in,
+    Backend, BuildError, InvalidPattern, MissingBackend, ToolsBuilder, ToolsConfig, built_in,
 };
 pub use self::clock::Wake;
 pub use self::env::{Env, LocalEnv};
@@ -116,7 +125,8 @@ pub struct Context<'a> {
     /// Where the call sits in its conversation; a backend that acts outside
     /// the process derives its idempotency key from it.
     pub call_ref: &'a CallRef,
-    /// What names the run on the tools' log lines.
+    /// What names the run: on the tools' log lines, and to a scheduler that
+    /// tells a retried call from another run's. Give each run its own.
     pub run_id: &'a str,
     /// Woken when new input reaches the run, so `sleep` wakes early.
     pub wake: Option<&'a Wake>,

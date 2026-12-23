@@ -1,6 +1,6 @@
 {
-  "commit": "bb87868a876821a2e4eac1c37ad0bd858bb3bc31",
-  "sha256": "4f22929f1afa8969be74b8c6dca4b30f4d9d3b408e8942cfb63517691b7eacaa",
+  "commit": "c2b42e7e823942c815cba74271ba25b95ed180e7",
+  "sha256": "7bfd1702d77cfae2f2346c9f9d7267f7c36bc1ac95acef80af1b3054755e7c2f",
   "fleets": [
     [
       "Restore and verify",
@@ -958,54 +958,6 @@
       "Schedule release follow-up",
       3,
       3,
-      "tool-cron_add",
-      "Half-hourly PR watch"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      4,
-      "tool-cron_list",
-      "Schedule review"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      5,
-      "tool-cron_update",
-      "Pause the PR watch"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      6,
-      "tool-cron_run",
-      "Run the PR watch now"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      7,
-      "tool-cron_runs",
-      "Schedule history"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      8,
-      "tool-cron_remove",
-      "Retire the PR watch"
-    ],
-    [
-      "tool-audit",
-      "Schedule release follow-up",
-      3,
-      9,
       "tool-trigger_add",
       "Pull request event watch"
     ],
@@ -1013,7 +965,7 @@
       "tool-audit",
       "Schedule release follow-up",
       3,
-      10,
+      4,
       "tool-trigger_list",
       "Event subscription review"
     ],
@@ -1021,7 +973,7 @@
       "tool-audit",
       "Schedule release follow-up",
       3,
-      11,
+      5,
       "tool-trigger_remove",
       "Retire the event watch"
     ],

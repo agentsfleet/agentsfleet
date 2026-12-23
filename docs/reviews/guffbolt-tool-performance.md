@@ -8,9 +8,9 @@ executable: false
 # Guffbolt tool performance and concurrency audit
 
 Reviewed at `3421893bfa` on 23 December 2026.
-Start with line counting, read scheduling and MCP startup.
+Line counting in section 1 and the refilled read queue in section 2 are done since.
 
-Each has avoidable work on a user's critical path.
+Start with MCP startup, which has avoidable work on a user's critical path.
 Keep writes, externally visible actions and dependent calls ordered.
 
 ## What actually runs
@@ -26,13 +26,12 @@ Remote MCP tools vary by workspace.
 | Name in a conversation | Meaning |
 |---|---|
 | `fire_write` | The registered name is `file_write`. |
-| `spawn` | A [display name supported for recorded calls](../../ui/packages/app/components/domain/activity/tools/presentation/tool-call-shape.ts#L65) and a prototype example. No current built-in has that name. The guest's process spawn operation launches a program. |
-| `spawn_agent` | Starts an in-process child in an embedding that enables the [seven local agent tools](../../rustd/guffbolt/src/agents/mod.rs#L60). These are absent from the current fleet policy. |
+| `spawn` | A [display name supported for recorded calls](../../ui/packages/app/components/domain/activity/tools/presentation/tool-call-shape.ts#L59) and a prototype example. No current built-in has that name. The guest's process spawn operation launches a program. |
+| `spawn_agent` | Starts an in-process child in an embedding that enables the [seven local agent tools](../../rustd/guffbolt/src/agents/mod.rs#L69). These are absent from the current fleet policy. |
 | `invoke_subagent` | The fleet operation. It creates a [durable child conversation](../../rustd/crates/daemon/afd_fleet/src/subagent/spawn.rs#L76) that can work independently across turns. |
 | `followup_task`, `send_input`, `wait_agent` | For a local child, follow-up can wake it, input only queues text, and wait subscribes to one child's status. An idle wait consumes elapsed time without polling. |
 | `send_message` | Enqueues text for a parent, child or peer conversation and wakes it. The human-facing tool is `message`. |
-| `cron_add`, `cron_list`, `cron_update`, `cron_run`, `cron_runs`, `cron_remove` | Examples supported by the conversation renderer. The [registered tool](../../rustd/guffbolt/src/tools/schedule/tool.rs#L35) is `schedule` with create, list and cancel. Recurrence uses `cron_expression`. The old actions do not all have direct equivalents. |
-| Linear and Sentry MCP names | [Examples in the reference](../human_app.html#tool-mcp__linear__list_issues). A connected server advertises operations. The [generic adapter](../../rustd/guffbolt/src/tools/mcp/mod.rs#L173) constructs `mcp__<server>__<operation>`, sanitizes it and truncates it to 64 characters. There are no vendor-specific Guffbolt implementations for these examples. Preserve the server identity in UI labels to disambiguate operations. |
+| Linear and Sentry MCP names | [Examples in the reference](../human_app.html#tool-mcp__linear__list_issues). A connected server advertises operations. The [generic adapter](../../rustd/guffbolt/src/tools/mcp/mod.rs#L211) constructs `mcp__<server>__<operation>`, sanitizes it and truncates it to 64 characters. There are no vendor-specific Guffbolt implementations for these examples. Preserve the server identity in UI labels to disambiguate operations. |
 
 ## Evidence and priorities
 
@@ -44,14 +43,22 @@ Production latency, throughput and memory under load remain unmeasured.
 
 ### 1. Stop diffing against an empty file
 
-[File writes](../../rustd/guffbolt/src/tools/files/mod.rs#L161) read the old file to report line changes.
+This is done, for full replacements too: `imara-diff` counts the lines, and its search is capped.
+The text and the first table describe `3421893bfa`.
+
+Both counters were timed in one run of an optimized build, as the median of 11 passes each.
+A full replacement of 4,000 lines fell from 217 ms to 0.7 ms, and of 8,000 lines from 806 ms to 0.9 ms.
+A new file of 4,000 lines takes 0.4 ms.
+When a large file is mostly reordered, the count can be slightly above the smallest possible: 3,930 lines each way against 3,918.
+
+[File writes](../../rustd/guffbolt/src/tools/files/mod.rs#L163) read the old file to report line changes.
 A missing file becomes empty text.
 
-[Line counting](../../rustd/guffbolt/src/tools/files/changes.rs#L131) collects both sets of lines, trims a common prefix and suffix, then runs Myers' algorithm synchronously before the write.
-For N remaining lines and edit distance D, this can take O(ND) work and O(N) space, assuming constant-cost line comparisons.
+[Line counting](../../rustd/guffbolt/src/tools/files/changes.rs#L43) collected both sets of lines, trimmed a common prefix and suffix, then ran Myers' algorithm synchronously before the write.
+For N remaining lines and edit distance D, this could take O(ND) work and O(N) space, assuming constant-cost line comparisons.
 
-Adding N lines to an empty file already visits a quadratic number of diagonals.
-A large comparison can block other futures on the executor thread.
+Adding N lines to an empty file visited a quadratic number of diagonals.
+A large comparison could block other futures on the executor thread.
 
 Optimized Rust, median of seven runs after a warmup.
 Each line was eight repeated ASCII characters plus newline.
@@ -75,26 +82,23 @@ For 4,000 newly added lines the median fell from **48.47 ms to 0.048 ms** in tha
 The earlier table and the paired probe ran under different host load.
 Compare only values within the same run.
 
-This measures the counter alone and leaves the full replacement case open.
+This measures the counter alone.
 
-Apply that early return first.
-For entirely new files, count lines directly without allocating line vectors.
-
-Keep exact counts for replacements.
-Move large residual diffs to a bounded CPU pool with cancellation checks.
-
-Test blank lines, CRLF, missing final newline, append, truncate and full replacement against the current result.
 Avoid parallel writes until path aliases and dependencies can be excluded.
 
 ### 2. Refill the read queue as each request finishes
 
-[Dispatch](../../rustd/guffbolt/src/drive/call.rs#L63) groups consecutive eligible calls from one model step.
+This is done: a waiting read starts when any running read ends, still eight at most.
+The text and the table describe `3421893bfa`.
+A limit on retained bytes stays open.
+
+[Dispatch](../../rustd/guffbolt/src/drive/call.rs#L117) groups consecutive eligible calls from one model step.
 The complete list is `file_read`, `find`, `ls`, `grep`, `web_search` and `manage_process` list or status.
 
 A write or unclassified tool separates groups.
-[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L24) permits eight futures.
+[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L20) permits eight futures.
 
-Its ordered buffer can hold completed work behind one slow call.
+Its ordered buffer held completed work behind one slow call.
 The whole group finishes before the loop records results and awaits each `called()` hook.
 
 [The runner](../../rustd/crates/runner/afr_agent/src/loop/conversation.rs) can checkpoint there.
@@ -107,14 +111,11 @@ A deterministic Tokio virtual-clock probe used the same futures-util 0.3.34 comb
 | Ordered buffer | 200 ms | 240 ms |
 | Refill on completion, then restore order | 20 ms | 200 ms |
 
-Use a lazy indexed stream and completion-order polling with slots indexed by input position.
-Preserve call IDs, transcript order, observer events, write barriers and cancellation semantics.
+The queue now polls in completion order and keeps each output at its call's place.
+A stop keeps the outputs before the first unfinished read and drops the rest.
+[The refill tests](../../rustd/guffbolt/tests/public_api/event_wait_and_parallel/refill.rs) cover a slow first call, a stop with gaps, repeated identifiers and the writes between reads.
 
-On cancellation, emit only the valid contiguous prefix and drop outstanding work.
 Limit retained bytes as well as in-flight requests.
-
-Test a slow first call, cancellation with gaps, repeated IDs, mixed reads and writes and checkpoint timing.
-Existing [parallel tests](../../rustd/guffbolt/tests/public_api/event_wait_and_parallel.rs#L127) exercise three concurrent reads and ordered writes, below the refill threshold.
 
 ### 3. Overlap independent MCP server connections
 
@@ -188,12 +189,12 @@ Complexity describes visible application work and excludes opaque remote systems
 | Files, processes and browser | Cost and recommendation |
 |---|---|
 | `file_edit` | [Each requested edit](../../rustd/guffbolt/src/tools/files/edit.rs#L106) searches the full input for uniqueness. E edits can scan B bytes E times, followed by O(E log E) ordering and the same diff as a write. Consider a single multi-pattern pass for large batches, preserving overlapping-match and first-error semantics. |
-| `apply_patch` | [Plans hunks against an overlay](../../rustd/guffbolt/src/tools/files/apply_patch.rs#L166), then applies them in order and rechecks changed originals. Prefetch distinct initial files under a byte budget. Keep revalidation, moves, dependent hunks and writes ordered. |
+| `apply_patch` | [Plans hunks against an overlay](../../rustd/guffbolt/src/tools/files/apply_patch.rs#L123), then applies them in order and rechecks changed originals. Prefetch distinct initial files under a byte budget. Keep revalidation, moves, dependent hunks and writes ordered. |
 | `ls`, `find`, `grep` | Library read-batch members. Absent from the default fleet list. Cost tracks entries, paths or searched bytes. Multiple independent scans can saturate storage. Measure traversal and deduplicate identical requests before adding workers. |
 | `image` | [Reads the bounded source and decodes synchronously](../../rustd/guffbolt/src/tools/files/image_codec.rs#L119), even when returning original bytes. Cost scales with pixels, encoding and resize. The decoder allows 128 MiB per image. Eight such allowances sum to 1 GiB before other buffers. Offload with a shared memory budget and a bounded CPU pool. Preserve malformed-image rejection and metadata. |
 | `browser_open`, `browser`, `screenshot` | [Operate on shared page state](../../rustd/guffbolt/src/tools/browser.rs#L106). Keep navigation, input and capture ordered. Only overlap independent work after capturing immutable bytes. |
-| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L100) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
-| `manage_process` | List and status qualify for batching. [List](../../rustd/guffbolt/src/tools/process/sessions/mod.rs#L284) holds the book lock while collecting and sorting open and finished records. Merge two ordered maps in O(N) or sort after unlocking. Status looks up a tree entry, renders a bounded tail and **mutates** usage and poll counters. Keep per-process ordering for exact poll warnings. Send input and kill are barriers. |
+| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L157) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
+| `manage_process` | List and status qualify for batching. [List](../../rustd/guffbolt/src/tools/process/sessions/mod.rs#L297) holds the book lock while collecting and sorting open and finished records. Merge two ordered maps in O(N) or sort after unlocking. Status looks up a tree entry, renders a bounded tail and **mutates** usage and poll counters. Keep per-process ordering for exact poll warnings. Send input and kill are barriers. |
 
 | Memory, timing and coordination | Cost and recommendation |
 |---|---|
@@ -201,7 +202,7 @@ Complexity describes visible application work and excludes opaque remote systems
 | `schedule` | One daemon action per call. List is a possible batch candidate. Preserve creation, cancellation, idempotency and one-shot yield ordering. Recurring work runs later. |
 | `message`, `notify`, `ask_user`, `update_plan` | Preserve human-visible order, deduplication and waiting state. Rendering plan steps is linear in the size of the plan. Parallelism adds little here. |
 | `current_time`, `sleep` | Library only. Clock read is constant work. Sleep awaits a timer and can wake on input. Preserve it as an explicit barrier. |
-| `spawn_agent`, `list_agents` | Local starts can overlap child execution. The [step](../../rustd/guffbolt/src/drive/call.rs#L65) clones history when it sees a spawn, even for no-history forks. [Forking](../../rustd/guffbolt/src/agents/fork.rs#L12) can scan and copy history again per child. Defer the snapshot until needed, share immutable history and index turn starts. Listing walks registered children. |
+| `spawn_agent`, `list_agents` | Local starts can overlap child execution. The [step](../../rustd/guffbolt/src/drive/call.rs#L123) clones history when it sees a spawn, even for no-history forks. [Forking](../../rustd/guffbolt/src/agents/fork.rs#L12) can scan and copy history again per child. Defer the snapshot until needed, share immutable history and index turn starts. Listing walks registered children. |
 | `send_input`, `followup_task`, `wait_agent`, `interrupt_agent`, `close_agent` | [Registry](../../rustd/guffbolt/src/agents/registry/tools.rs#L13) uses a short shared lock for child state. Wait releases the lock before awaiting watch changes. Multiple waits serialize parent progress while children can already overlap. Consider wait-any with one deadline when an embedder needs it. Preserve lifecycle order for each child. |
 | `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Preserve definition-before-use, [parent locks and caps](../../rustd/crates/daemon/afd_fleet/src/subagent/spawn.rs#L167), [inbox order and commit-before-wake](../../rustd/crates/daemon/afd_fleet/src/subagent/message.rs#L71). Measure lock wait before parallelizing separate recipients. List is a potential snapshot read. Kill and kill-all must retain [tree fencing](../../rustd/crates/daemon/afd_fleet/src/subagent/kill.rs#L207). Prefer event-driven completion over repeated lists. |
 | Runner-only `fleet_activity`, `trigger_list` | Independent reads could overlap once authorization, consistency and response budgets are tested. |
@@ -215,11 +216,11 @@ Complexity describes visible application work and excludes opaque remote systems
   Preserve server order for ties.
   Search updates which schemas the model will see.
 * [Router specs](../../rustd/crates/runner/afr_agent/src/router/mod.rs#L75) scan every held tool, locking the loaded-name set once per lookup.
-  [Dispatch](../../rustd/guffbolt/src/tool/mod.rs#L165) linearly searches offered then held tools.
+  [Dispatch](../../rustd/guffbolt/src/tool/mod.rs#L182) linearly searches offered then held tools.
 
   Snapshot loaded names once, index by name and keep ordered vectors for deterministic prompts.
   Test sanitized and truncated name collisions before changing precedence.
-* [Resource listing](../../rustd/guffbolt/src/tools/mcp/resources.rs#L132) already uses `try_join_all` for `list_mcp_resources` and `list_mcp_resource_templates` without a local fan-out limit.
+* [Resource listing](../../rustd/guffbolt/src/tools/mcp/resources.rs#L127) uses `join_all` for `list_mcp_resources` and `list_mcp_resource_templates` without a local fan-out limit.
   `read_mcp_resource` targets one server.
 
   These helpers are separate from the fleet catalog.
