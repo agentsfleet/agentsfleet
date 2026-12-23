@@ -234,4 +234,24 @@ describe("the fleet page's lists", () => {
     fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
     expect(await within(dialog).findByText("This resource is not restricted.")).toBeTruthy();
   });
+
+  it("restores sibling MCP rows sharing the same backing secret restriction id", async () => {
+    const sharedMcp = {
+      ...NOTION_MCP,
+      name: "kb-shared",
+      label: "KB Shared",
+      status: "restricted" as const,
+      restriction_id: RESTRICTION_ID,
+      restricted_at: "2026-11-24T10:00:00Z",
+    };
+    lists({access: [RESTRICTED_GRAFANA, sharedMcp]});
+    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, () => response(null, 204));
+    page();
+    fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Allow access"}));
+    await waitFor(() => {
+      expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy();
+      expect(screen.getByRole("button", {name: "Restrict access: KB Shared"})).toBeTruthy();
+    });
+  });
 });

@@ -153,3 +153,34 @@ fn should_refuse_invalid_provider_segment() {
         af_core::error_code::AGENTSFLEET_INVALID_CONFIG
     );
 }
+
+#[test]
+fn should_allow_nested_subgroups_for_non_github_forges_and_refuse_bad_segments() {
+    let mut policy = offering(&[RUN_COMMAND.name()]);
+    if let Some(binding) = policy.repository_binding.as_mut() {
+        binding.repositories = vec![Cow::Borrowed("group/sub/project")];
+        binding
+            .providers
+            .insert(Cow::Borrowed("group/sub/project"), Cow::Borrowed("gitlab"));
+        binding.origins.insert(
+            Cow::Borrowed("group/sub/project"),
+            Cow::Borrowed("https://git.acme.internal/"),
+        );
+    }
+    let found = checkouts(&policy).unwrap();
+    assert_eq!(
+        found,
+        [Checkout {
+            provider: "gitlab",
+            origin: Some("https://git.acme.internal/"),
+            repository: "group/sub/project",
+            owner: "group/sub",
+            name: "project",
+            base: None,
+        }]
+    );
+
+    for bad in ["group//project", "group/../project", "/group/project"] {
+        assert!(super::checkout("gitlab", bad, None).is_err(), "{bad}");
+    }
+}

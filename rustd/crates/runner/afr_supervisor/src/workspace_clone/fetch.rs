@@ -73,8 +73,10 @@ pub(super) fn fetch(
             fs::remove_dir_all(mirror)?;
         } else {
             match gix::open_opts(mirror, options()) {
-                Ok(repository) => return update(&repository, shallow_branch, is_shallow, stop),
-                Err(_unreadable) => fs::remove_dir_all(mirror)?,
+                Ok(repository) if remote_matches(&repository, url) => {
+                    return update(&repository, shallow_branch, is_shallow, stop);
+                }
+                Ok(_) | Err(_) => fs::remove_dir_all(mirror)?,
             }
         }
     }
@@ -164,6 +166,59 @@ fn preserve_detached_head(
         })
         .transpose()
         .map(|_| ())
+}
+
+/// Whether `repository`'s `origin` fetch URL matches `url`. When a workspace's
+/// connector rotates its git origin URL, the cached mirror must be replaced
+/// instead of sending the new host's authorization header to the old URL.
+fn remote_matches(repository: &gix::Repository, url: &str) -> bool {
+    let Ok(mut expected) = gix::url::parse(url) else {
+        return false;
+    };
+    if expected.scheme == gix::url::Scheme::File {
+        canonicalize_file_url(&mut expected);
+    }
+    repository
+        .find_remote(ORIGIN)
+        .ok()
+        .and_then(|remote| remote.url(Direction::Fetch).map(ToOwned::to_owned))
+        .is_some_and(|existing| {
+            existing.scheme == expected.scheme
+                && existing.user() == expected.user()
+                && existing.host() == expected.host()
+                && existing.port == expected.port
+                && existing.path == expected.path
+        })
+}
+
+/// Canonicalizes a `file://` URL's path the same way `gix::clone::PrepareFetch`
+/// does, falling back to canonicalizing the nearest existing ancestor when the
+/// remote directory itself has been moved away.
+fn canonicalize_file_url(url: &mut gix::Url) {
+    let Ok(path_str) = std::str::from_utf8(url.path.as_ref()) else {
+        return;
+    };
+    let mut probe = Path::new(path_str);
+    let mut suffix = Vec::new();
+    while !probe.exists() {
+        let Some(name) = probe.file_name() else {
+            return;
+        };
+        suffix.push(name.to_owned());
+        let Some(parent) = probe.parent() else {
+            return;
+        };
+        probe = parent;
+    }
+    let Ok(mut resolved) = fs::canonicalize(probe) else {
+        return;
+    };
+    for part in suffix.into_iter().rev() {
+        resolved.push(part);
+    }
+    if let Some(text) = resolved.to_str() {
+        url.path = text.into();
+    }
 }
 
 /// Fetches what `repository`'s origin has that it lacks.

@@ -126,13 +126,21 @@ impl RepositoryBinding {
                     repositories.push(key.clone());
                     key
                 });
-            providers.insert(key.clone(), Box::from(provider.to_ascii_lowercase()));
+            let provider_lower: Box<str> = Box::from(provider.to_ascii_lowercase());
+            let provider_changed = providers
+                .insert(key.clone(), provider_lower.clone())
+                .is_some_and(|previous| previous != provider_lower);
             if let Some(url) = origin
                 .as_deref()
                 .map(str::trim)
                 .filter(|url| !url.is_empty())
             {
                 origins.insert(key.clone(), Box::from(url));
+            } else {
+                origins.remove(&key);
+            }
+            if provider_changed {
+                bases.remove(&key);
             }
             if access == Access::Write
                 && let Some(branch) = base_branch

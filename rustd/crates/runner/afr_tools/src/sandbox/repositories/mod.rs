@@ -89,9 +89,12 @@ fn sharing_a_directory<'p>(found: &[Checkout<'p>]) -> Option<(&'p str, &'p str)>
 
 /// `repository` on `provider` at `base`, split into its validated owner and name.
 ///
+/// GitHub repositories require two segments (`owner/name`); other forges (such as
+/// GitLab) allow nested group paths (`group/subgroup/project`).
+///
 /// # Errors
 /// Returns [`error::invalid_repository`] when `provider` or `repository` is not
-/// valid plain path segments (`owner/name`).
+/// valid plain path segments.
 pub fn checkout<'p>(
     provider: &'p str,
     repository: &'p str,
@@ -100,10 +103,18 @@ pub fn checkout<'p>(
     if !segment(provider) {
         return Err(error::invalid_repository(repository));
     }
-    let (owner, name) = repository
-        .split_once(OWNER_SEPARATOR)
-        .filter(|(owner, name)| segment(owner) && segment(name))
-        .ok_or_else(|| error::invalid_repository(repository))?;
+    let split = if provider.eq_ignore_ascii_case(CREDENTIAL_GITHUB) {
+        repository
+            .split_once(OWNER_SEPARATOR)
+            .filter(|(owner, name)| segment(owner) && segment(name))
+    } else {
+        repository
+            .rsplit_once(OWNER_SEPARATOR)
+            .filter(|(owner, name)| {
+                !owner.is_empty() && owner.split(OWNER_SEPARATOR).all(segment) && segment(name)
+            })
+    };
+    let (owner, name) = split.ok_or_else(|| error::invalid_repository(repository))?;
     Ok(Checkout {
         provider,
         origin: None,

@@ -79,3 +79,37 @@ fn from_configured_drops_bases_for_read_only_mode() {
     assert!(read.bases().is_empty());
     assert_eq!(read.provider_for("acme/app"), "gitlab");
 }
+
+#[test]
+fn from_configured_with_origins_clears_stale_origin_and_base_on_provider_overwrite() {
+    let binding = RepositoryBinding::from_configured_with_origins(
+        [
+            (
+                "gitlab".to_owned(),
+                "acme/app".to_owned(),
+                Some("develop".to_owned()),
+                Some("https://git.corp.internal/".to_owned()),
+            ),
+            ("github".to_owned(), "acme/app".to_owned(), None, None),
+            (
+                "gitlab".to_owned(),
+                "group/sub/svc".to_owned(),
+                Some("main".to_owned()),
+                Some("https://git.corp.internal".to_owned()),
+            ),
+        ],
+        Access::Write,
+    )
+    .expect("binding");
+
+    assert_eq!(binding.provider_for("acme/app"), "github");
+    assert_eq!(binding.origin_for("acme/app"), None);
+    assert_eq!(binding.base_for("acme/app"), None);
+    assert_eq!(binding.provider_for("group/sub/svc"), "gitlab");
+    assert_eq!(
+        binding.origin_for("group/sub/svc"),
+        Some("https://git.corp.internal")
+    );
+    assert_eq!(binding.base_for("group/sub/svc"), Some("main"));
+    assert_eq!(binding.origins().len(), 1);
+}

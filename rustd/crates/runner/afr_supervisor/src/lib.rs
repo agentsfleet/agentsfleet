@@ -240,47 +240,9 @@ async fn serve_from_with(
     transfers: Option<recovery::Transfers>,
     shutdown: CancellationToken,
 ) -> Result<()> {
-    let Runner {
-        plane,
-        downlink,
-        assignments,
-        home,
-        engine,
-        agent,
-        probe,
-        limits,
-        park_resume_timeout,
-        build_cache,
-        clock,
-    } = runner;
-    let recovery =
-        recovery::RecoveryResources::configured(plane.runtime)?.with_build_cache(build_cache);
-    #[cfg(feature = "test-util")]
-    let recovery = match transfers {
-        Some(client) => recovery.with_transfers(client),
-        None => recovery,
-    };
-    #[cfg(not(feature = "test-util"))]
-    let _unused = transfers;
-    let sandboxes = home.sandboxes();
-    let lessee = Arc::new(Lessee {
-        plane,
-        engine,
-        resolver: Box::new(SystemResolver),
-        agent,
-        mirrors: origin.map_or_else(
-            || Mirrors::shipped(home.mirrors()),
-            |override_origin| Mirrors::new(home.mirrors(), override_origin),
-        ),
-        staging: home.staging(),
-        limits,
-        park_resume_timeout,
-        parks: Parks::start(Arc::clone(&clock)),
-        clock,
-        halt: Halt::new(shutdown),
-        whoami: Whoami::default(),
-        recovery,
-    });
+    let sandboxes = runner.home.sandboxes();
+    let probe = runner.probe.clone();
+    let (downlink, assignments, lessee) = build_lessee(runner, origin, transfers, shutdown)?;
     Box::pin(serve_composed(
         lessee,
         downlink,
@@ -288,6 +250,47 @@ async fn serve_from_with(
         (&probe, &sandboxes),
     ))
     .await
+}
+
+fn build_lessee(
+    runner: Runner,
+    origin: Option<&str>,
+    transfers: Option<recovery::Transfers>,
+    shutdown: CancellationToken,
+) -> Result<(
+    downlink::Downlink,
+    tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    Arc<Lessee>,
+)> {
+    #[cfg_attr(not(feature = "test-util"), expect(unused_mut))]
+    let mut recovery = recovery::RecoveryResources::configured(runner.plane.runtime)?
+        .with_build_cache(runner.build_cache);
+    #[cfg(feature = "test-util")]
+    if let Some(client) = transfers {
+        recovery = recovery.with_transfers(client);
+    }
+    #[cfg(not(feature = "test-util"))]
+    let _unused = transfers;
+    let mirrors = origin.map_or_else(
+        || Mirrors::shipped(runner.home.mirrors()),
+        |override_origin| Mirrors::new(runner.home.mirrors(), override_origin),
+    );
+    let lessee = Arc::new(Lessee {
+        plane: runner.plane,
+        engine: runner.engine,
+        resolver: Box::new(SystemResolver),
+        agent: runner.agent,
+        mirrors,
+        staging: runner.home.staging(),
+        limits: runner.limits,
+        park_resume_timeout: runner.park_resume_timeout,
+        parks: Parks::start(Arc::clone(&runner.clock)),
+        clock: runner.clock,
+        halt: Halt::new(shutdown),
+        whoami: Whoami::default(),
+        recovery,
+    });
+    Ok((runner.downlink, runner.assignments, lessee))
 }
 
 async fn serve_composed(

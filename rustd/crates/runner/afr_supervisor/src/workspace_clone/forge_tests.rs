@@ -3,7 +3,9 @@
     reason = "test target: a missing fixture or forge is a broken test"
 )]
 
-use super::{Forges, GitForge};
+use base64::Engine as _;
+
+use super::{Forges, GitForge, GitHub, GitLab};
 
 struct CodeStorage;
 
@@ -124,10 +126,112 @@ fn resolve_origin_prefers_connector_https_url_over_forge_default_and_rejects_non
         .expect("test override wins"),
         "file:///tmp/fixture/"
     );
-    for bad in ["file:///etc/passwd", "http://git.acme.internal", "https://"] {
+    for bad in [
+        "file:///etc/passwd",
+        "http://git.acme.internal",
+        "https://",
+        "https:///etc/passwd",
+        "https://127.0.0.1/",
+        "https://[::1]/",
+        "https://169.254.169.254/",
+        "https://localhost/",
+        "https://git.localhost/",
+        "https://user:pass@git.acme.internal/",
+        "https://git.acme.internal/?q=1",
+        "https://git.acme.internal/#frag",
+        "https://git.acme.internal/\n",
+    ] {
         assert!(
             super::super::resolve_origin(None, Some(bad), gitlab).is_err(),
             "must reject {bad}"
         );
     }
+    assert_eq!(
+        super::super::resolve_origin(None, Some("https://git.acme.internal/subpath"), gitlab)
+            .expect("https origin with subpath"),
+        "https://git.acme.internal/subpath/"
+    );
+}
+
+#[test]
+fn the_header_is_basic_credentials_for_the_forge_token_user() {
+    let gh = GitHub.authorization_header("t0k3n");
+    let encoded = gh.strip_prefix("Authorization: Basic ").expect("basic");
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .expect("base64");
+    assert_eq!(decoded, b"x-access-token:t0k3n");
+
+    let gl = GitLab.authorization_header("glpat");
+    let gl_encoded = gl.strip_prefix("Authorization: Basic ").expect("basic");
+    let gl_decoded = base64::engine::general_purpose::STANDARD
+        .decode(gl_encoded)
+        .expect("base64");
+    assert_eq!(gl_decoded, b"oauth2:glpat");
+}
+
+#[tokio::test]
+async fn rotated_origin_replaces_cached_mirror_and_nested_gitlab_subgroup_checks_out() {
+    use std::fs;
+    use tokio_util::sync::CancellationToken;
+
+    use crate::test_support::{FIXTURE_BRANCH, commit, git, repository};
+
+    let root = tempfile::tempdir().expect("tempdir");
+    let origin_a = root.path().join("origin_a");
+    let origin_b = root.path().join("origin_b");
+    let repo_a = origin_a.join("group/sub/svc.git");
+    let repo_b = origin_b.join("group/sub/svc.git");
+    repository(&repo_a);
+    repository(&repo_b);
+    commit(&repo_b, "README.md", "from rotated origin");
+
+    let mirrors_dir = root.path().join("mirrors");
+    let req = super::super::Request {
+        scope: "ws_1",
+        checkout: afr_tools::sandbox::Checkout {
+            provider: "gitlab",
+            origin: None,
+            repository: "group/sub/svc",
+            owner: "group/sub",
+            name: "svc",
+            base: Some(FIXTURE_BRANCH),
+        },
+        token: "tok",
+        expected_head: None,
+    };
+
+    let ws_a = root.path().join("ws_a");
+    fs::create_dir_all(&ws_a).expect("ws_a");
+    let mirrors_a = super::super::Mirrors::new(
+        mirrors_dir.clone(),
+        format!("file://{}/", origin_a.display()),
+    );
+    let first = mirrors_a
+        .check_out(req, &ws_a, &CancellationToken::new())
+        .await
+        .expect("first clone");
+    assert_eq!(first, super::super::Fetched::Cloned);
+    assert!(
+        mirrors_dir.join("ws_1/gitlab/group/sub/svc.git").is_dir(),
+        "nested subgroup mirror path must join segments"
+    );
+
+    let ws_b = root.path().join("ws_b");
+    fs::create_dir_all(&ws_b).expect("ws_b");
+    let mirrors_b =
+        super::super::Mirrors::new(mirrors_dir, format!("file://{}/", origin_b.display()));
+    let second = mirrors_b
+        .check_out(req, &ws_b, &CancellationToken::new())
+        .await
+        .expect("reclone from rotated origin");
+    assert_eq!(second, super::super::Fetched::Cloned);
+    assert_eq!(
+        fs::read_to_string(ws_b.join("svc/README.md")).expect("readme"),
+        "from rotated origin"
+    );
+    assert_eq!(
+        git(&ws_b.join("svc"), &["config", "remote.origin.url"]),
+        format!("file://{}/group/sub/svc.git", origin_b.display())
+    );
 }

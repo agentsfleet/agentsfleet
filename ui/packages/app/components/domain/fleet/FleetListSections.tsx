@@ -241,7 +241,7 @@ function accessRow(entry: FleetAccessEntry): Row {
     label: entry.label,
     inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
       <span className={cn("min-w-0 flex-1 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
-      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-[10px] font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
+      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
       {status ? <span className="shrink-0 text-eyebrow text-muted-foreground">{status}</span> : null}
     </span>,
     action,

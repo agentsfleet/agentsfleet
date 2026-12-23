@@ -7,10 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use afr_tools::sandbox::Checkout;
-use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
 
-use super::{Fetched, GitForge as _, GitHub, GitLab, Mirrors, Request};
+use super::{Fetched, Mirrors, Request};
 use crate::test_support::{FIRST_README, FIXTURE_BRANCH, commit, git, repository};
 
 pub(super) const SCOPE: &str = "ws_1";
@@ -324,23 +323,6 @@ async fn a_tag_on_the_remote_reaches_the_working_copy() {
         git(&copy, &["describe", "--tags", "--exact-match"]),
         "v1.2.3"
     );
-}
-
-#[test]
-fn the_header_is_basic_credentials_for_the_forge_token_user() {
-    let gh = GitHub.authorization_header("t0k3n");
-    let encoded = gh.strip_prefix("Authorization: Basic ").unwrap();
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .unwrap();
-    assert_eq!(decoded, b"x-access-token:t0k3n");
-
-    let gl = GitLab.authorization_header("glpat");
-    let gl_encoded = gl.strip_prefix("Authorization: Basic ").unwrap();
-    let gl_decoded = base64::engine::general_purpose::STANDARD
-        .decode(gl_encoded)
-        .unwrap();
-    assert_eq!(gl_decoded, b"oauth2:glpat");
 }
 
 #[test]

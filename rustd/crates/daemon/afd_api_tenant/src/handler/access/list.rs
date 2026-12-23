@@ -171,12 +171,12 @@ fn append_mcp_entries<'a>(
         }
         let key = (namespace::MCP, server.slug.as_str());
         let direct = by_key.remove(&key);
-        let secret_restriction = server.secret_name.as_deref().and_then(|secret_name| {
+        let restriction = direct.or_else(|| {
+            let secret_name = server.secret_name.as_deref()?;
             by_key
                 .remove(&(namespace::VAULT, secret_name))
                 .or_else(|| vault_restrictions.get(secret_name).copied())
         });
-        let restriction = direct.or(secret_restriction);
         let label = if server.display_name.is_empty() {
             server.slug.as_str()
         } else {

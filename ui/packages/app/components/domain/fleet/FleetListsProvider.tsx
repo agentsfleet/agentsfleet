@@ -113,24 +113,29 @@ async function applyAccessToggle(
     if (action.kind === "restrict") {
       const created = await restrictAccess(workspace, fleet, {namespace: action.entry.namespace, name: action.entry.name}, signal);
       signal.throwIfAborted();
-      setAccess(current => replace(current, row => sameEntry(row, action.entry), {
-        ...action.entry,
+      setAccess(current => replace(current, row => sameEntry(row, action.entry), row => ({
+        ...row,
         status: ACCESS_STATUS.restricted,
         restriction_id: created.id,
         restricted_at: created.created_at,
-      }));
+      })));
       return null;
     }
-    if (!action.entry.restriction_id) return "This resource is not restricted.";
-    await allowAccess(workspace, fleet, action.entry.restriction_id, signal);
+    const restrictionId = action.entry.restriction_id;
+    if (!restrictionId) return "This resource is not restricted.";
+    await allowAccess(workspace, fleet, restrictionId, signal);
     signal.throwIfAborted();
-    setAccess(current => replace(current, row => sameEntry(row, action.entry), {
-      ...action.entry,
-      status: ACCESS_STATUS.allowed,
-      restriction_id: null,
-      pending_gate_id: null,
-      restricted_at: null,
-    }));
+    setAccess(current => replace(
+      current,
+      row => sameEntry(row, action.entry) || row.restriction_id === restrictionId,
+      row => ({
+        ...row,
+        status: ACCESS_STATUS.allowed,
+        restriction_id: null,
+        pending_gate_id: null,
+        restricted_at: null,
+      }),
+    ));
     return null;
   } catch (cause) {
     return requestErrorMessage(cause);
@@ -162,10 +167,10 @@ async function removeRemotely(workspace: string, fleet: string, removal: Removal
 
 function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void {
   switch (removal.kind) {
-    case "schedule": lists.setSchedules(current => replace(current, row => row.schedule_id === removal.schedule.schedule_id, left)); break;
-    case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, null)); break;
-    case "repository": lists.setRepositories(current => replace(current, row => row.id === removal.repository.id, null)); break;
-    case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, null)); break;
+    case "schedule": lists.setSchedules(current => replace(current, row => row.schedule_id === removal.schedule.schedule_id, () => left)); break;
+    case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, () => null)); break;
+    case "repository": lists.setRepositories(current => replace(current, row => row.id === removal.repository.id, () => null)); break;
+    case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, () => null)); break;
   }
 }
 
@@ -192,7 +197,11 @@ function useFleetList<T>(initial?: readonly T[]) {
   return [resource, load, update] as const;
 }
 
-function replace<T>(current: ListResource<T>, matches: (row: T) => boolean, next: T | null): ListResource<T> {
+function replace<T>(current: ListResource<T>, matches: (row: T) => boolean, update: (row: T) => T | null): ListResource<T> {
   if (current.kind !== "ready") return current;
-  return {kind: "ready", items: current.items.flatMap(row => !matches(row) ? [row] : next === null ? [] : [next])};
+  return {kind: "ready", items: current.items.flatMap(row => {
+    if (!matches(row)) return [row];
+    const next = update(row);
+    return next === null ? [] : [next];
+  })};
 }

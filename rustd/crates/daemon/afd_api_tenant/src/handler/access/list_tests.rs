@@ -160,3 +160,34 @@ fn mcp_entry_reflects_vault_restriction_on_backing_secret() {
         .collect();
     assert_eq!(summary, vec![("kb", status::RESTRICTED)]);
 }
+
+#[test]
+fn dual_mcp_and_backing_secret_restrictions_both_remain_visible() {
+    let mut keyed_mcp = mcp(5, "kb", "KB MCP", true);
+    keyed_mcp.secret_name = Some("kb-secret".to_owned());
+    let items = merge_entries(
+        &[],
+        &[keyed_mcp],
+        &[
+            restriction(namespace::MCP, "kb", None),
+            restriction(namespace::VAULT, "kb-secret", None),
+        ],
+    );
+    let summary: Vec<(&str, &str, &str)> = items
+        .iter()
+        .map(|entry| {
+            (
+                entry.namespace.as_ref(),
+                entry.name.as_ref(),
+                entry.status.as_ref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (namespace::MCP, "kb", status::RESTRICTED),
+            (namespace::VAULT, "kb-secret", status::RESTRICTED),
+        ]
+    );
+}

@@ -59,7 +59,10 @@ impl Run<'_> {
                     head,
                     ..
                 } => {
-                    wanted.retain(|entry| entry.repository.eq_ignore_ascii_case(repository));
+                    wanted.retain(|entry| {
+                        entry.provider.eq_ignore_ascii_case(CREDENTIAL_GITHUB)
+                            && entry.repository.eq_ignore_ascii_case(repository)
+                    });
                     if let [entry] = wanted.as_mut_slice() {
                         entry.base = Some(branch.as_str());
                     } else if uses_sandbox(&self.payload.policy)

@@ -80,6 +80,15 @@ impl std::fmt::Debug for Request<'_> {
     }
 }
 
+/// Resolved host-side mirror coordinates and fetch credentials for one checkout.
+struct Target {
+    mirror: PathBuf,
+    url: String,
+    header: zeroize::Zeroizing<String>,
+    expected_head: Option<gix::hash::ObjectId>,
+    shallow_branch: Option<String>,
+}
+
 impl Mirrors {
     /// Mirrors kept under `root`, resolving each checkout's remote origin and
     /// auth username dynamically through [`Forges::SHIPPED`].
@@ -142,35 +151,18 @@ impl Mirrors {
         interrupt: &CancellationToken,
     ) -> Result<Fetched> {
         let Checkout {
-            provider,
-            origin: checkout_origin,
             repository,
-            owner,
             name,
             base,
+            ..
         } = request.checkout;
-        let forge = self
-            .forges
-            .resolve(provider)
-            .ok_or_else(|| error::config("unsupported git provider for repository checkout"))?;
-        let origin = resolve_origin(self.origin_override.as_deref(), checkout_origin, forge)?;
-        let expected_head = request
-            .expected_head
-            .map(|head| {
-                gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
-                    error::boundary("fresh task checkout expected head is invalid", source)
-                })
-            })
-            .transpose()?;
-        let shallow_branch = expected_head.and(base).map(str::to_owned);
-        let mirror = self
-            .root
-            .join(request.scope)
-            .join(forge.provider())
-            .join(owner)
-            .join(format!("{name}{GIT_SUFFIX}"));
-        let url = forge.remote_url(&origin, repository);
-        let header = forge.authorization_header(request.token);
+        let Target {
+            mirror,
+            url,
+            header,
+            expected_head,
+            shallow_branch,
+        } = self.resolve_target(request)?;
         let lock = self.lock(&mirror);
         // Another run's clone can hold the mirror for as long as it takes;
         // an interrupt ends the wait, and the mirror is never taken.
@@ -218,18 +210,54 @@ impl Mirrors {
         }
     }
 
+    fn resolve_target(&self, request: Request<'_>) -> Result<Target> {
+        let Checkout {
+            provider,
+            origin: checkout_origin,
+            repository,
+            owner,
+            name,
+            base,
+        } = request.checkout;
+        let forge = self
+            .forges
+            .resolve(provider)
+            .ok_or_else(|| error::config("unsupported git provider for repository checkout"))?;
+        let origin = resolve_origin(self.origin_override.as_deref(), checkout_origin, forge)?;
+        let expected_head = request
+            .expected_head
+            .map(|head| {
+                gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
+                    error::boundary("fresh task checkout expected head is invalid", source)
+                })
+            })
+            .transpose()?;
+        let shallow_branch = expected_head.and(base).map(str::to_owned);
+        let mut mirror = self.root.join(request.scope).join(forge.provider());
+        for segment in owner.split('/') {
+            mirror = mirror.join(segment);
+        }
+        mirror = mirror.join(format!("{name}{GIT_SUFFIX}"));
+        let url = forge.remote_url(&origin, repository);
+        let header = forge.authorization_header(request.token);
+        Ok(Target {
+            mirror,
+            url,
+            header,
+            expected_head,
+            shallow_branch,
+        })
+    }
+
     /// The lock for `mirror`, made the first time anyone asks for it.
     fn lock(&self, mirror: &Path) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(&self.locks.entry(mirror.to_owned()).or_default())
     }
 }
 
-/// Resolves the effective clone origin URL:
-/// 1. Local test override (`origin_override`), if configured.
-/// 2. Connector-supplied per-workspace origin (`checkout_origin`, e.g. for
-///    self-hosted GitLab, GitHub Enterprise, or private `code.storage`),
-///    requiring `https://` so a connector URL cannot inject `file://` on host.
-/// 3. The [`GitForge`]'s default public origin.
+/// Resolves the effective clone origin URL: test override, validated dynamic
+/// connector origin (`https://`, public host, no credentials/query/fragment),
+/// or the [`GitForge`]'s default public origin.
 pub(super) fn resolve_origin(
     origin_override: Option<&str>,
     checkout_origin: Option<&str>,
@@ -239,17 +267,45 @@ pub(super) fn resolve_origin(
         return Ok(overridden.to_owned());
     }
     if let Some(dynamic) = checkout_origin {
-        let trimmed = dynamic.trim();
-        if !trimmed.starts_with("https://") || trimmed.len() <= "https://".len() {
+        if dynamic.chars().any(char::is_control) {
             return Err(error::config(
-                "connector-supplied git origin must use https://",
+                "connector-supplied git origin contains control characters",
             ));
         }
-        return Ok(if trimmed.ends_with('/') {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/")
+        let trimmed = dynamic.trim();
+        if trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
+            || !trimmed.starts_with("https://")
+            || trimmed.starts_with("https:///")
+        {
+            return Err(error::config(
+                "connector-supplied git origin must be a valid https:// URL",
+            ));
+        }
+        let parsed = url::Url::parse(trimmed).map_err(|_parse| {
+            error::config("connector-supplied git origin must be a valid https URL")
+        })?;
+        let is_localhost = parsed.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost")
+                || host.to_ascii_lowercase().ends_with(".localhost")
         });
+        if parsed.scheme() != "https"
+            || parsed.host().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || is_localhost
+            || af_egress::blocked_literal(&parsed)
+        {
+            return Err(error::config(
+                "connector-supplied git origin must be a public https URL without credentials or query",
+            ));
+        }
+        let mut normalized = parsed.to_string();
+        if !normalized.ends_with('/') {
+            normalized.push('/');
+        }
+        return Ok(normalized);
     }
     Ok(forge.origin().to_owned())
 }
