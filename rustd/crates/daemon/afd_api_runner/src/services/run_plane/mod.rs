@@ -174,7 +174,7 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         effect: Effect<'_>,
     ) -> impl Future<Output = afd_fleet::Result<Option<String>>> + Send;
 
-    /// Claims the item a message, schedule or cron call names: the answer a
+    /// Claims the item a message or schedule call names: the answer a
     /// first request stored, or the hold under which this one runs the effect.
     ///
     /// # Errors

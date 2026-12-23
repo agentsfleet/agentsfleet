@@ -44,7 +44,7 @@ The prototype synchronization test checks that the HTML embeds the same named sc
 
 ## Fleet and tool coverage
 
-Nine named fleets contain 126 inline cases. They cover 29 conversations, 63 tools, ten saved restore receipts, four privacy cases, four prime setups, and sixteen human checkpoints. **Run a release tool audit** covers the tool and privacy examples in one release check.
+Nine named fleets contain 120 inline cases. They cover 29 conversations, 57 tools, ten saved restore receipts, four privacy cases, four prime setups, and sixteen human checkpoints. **Run a release tool audit** covers the tool and privacy examples in one release check.
 
 [Case inventory](../../tests/fixtures/fleets/hitl/scenarios.json) · [Tool audit](../human_app.html#tool-audit)
 
@@ -52,7 +52,7 @@ Nine named fleets contain 126 inline cases. They cover 29 conversations, 63 tool
 |---|---|
 | Fleet navigation and tabs | Browser tests open each named case through its fleet. They check the title, selection, transcript, and brief. The tab sweep checks the prototype in both themes at desktop and phone widths. |
 | Tool inventory | A test compares the registered renderer names and the runner's advertised tools with the saved cases. It checks success, failure, interruption, running, and unknown outcomes for each visible tool. |
-| Receipts | Tests expand all 77 tool, restore, and privacy cases in the release audit. Routed React checks compare visual disclosure and verify the expected outcomes or privacy rules. |
+| Receipts | Tests expand all 71 tool, restore, and privacy cases in the release audit. Routed React checks compare visual disclosure and verify the expected outcomes or privacy rules. |
 | Live effects | Four prime fixtures feed the deployed browser and CLI checks. External deliveries and approval decisions require their own observed evidence from the agreed workspace. |
 
 The broad local matrix passed 373 browser cases. A 288-case rerun covered the named fleets, browser approval, and conversation behavior. The final 70-case sweep included both failure examples, device and browser approval, and the prototype tabs in both themes on desktop and phone.
