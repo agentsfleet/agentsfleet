@@ -3,6 +3,7 @@
 //! fresh sandbox.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use af_wire::policy::{ExecutionPolicy, NetworkPolicy, RepositoryBinding};
 
@@ -36,16 +37,9 @@ impl BuiltUnder {
                 .map(|binding| RepositoryBinding {
                     repositories: owned(&binding.repositories),
                     access: binding.access,
-                    bases: binding
-                        .bases
-                        .iter()
-                        .map(|(repo, base)| {
-                            (
-                                Cow::Owned(repo.as_ref().to_owned()),
-                                Cow::Owned(base.as_ref().to_owned()),
-                            )
-                        })
-                        .collect(),
+                    bases: owned_map(&binding.bases),
+                    providers: owned_map(&binding.providers),
+                    origins: owned_map(&binding.origins),
                     repair_branch: None,
                 }),
             egress: egress.reach(),
@@ -69,6 +63,21 @@ fn owned(texts: &[Cow<'_, str>]) -> Vec<Cow<'static, str>> {
     texts
         .iter()
         .map(|text| Cow::Owned(text.as_ref().to_owned()))
+        .collect()
+}
+
+/// A `Cow` map, each key and value its own copy.
+fn owned_map(
+    entries: &BTreeMap<Cow<'_, str>, Cow<'_, str>>,
+) -> BTreeMap<Cow<'static, str>, Cow<'static, str>> {
+    entries
+        .iter()
+        .map(|(key, value)| {
+            (
+                Cow::Owned(key.as_ref().to_owned()),
+                Cow::Owned(value.as_ref().to_owned()),
+            )
+        })
         .collect()
 }
 

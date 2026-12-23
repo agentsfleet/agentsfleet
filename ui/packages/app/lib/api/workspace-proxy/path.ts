@@ -5,8 +5,16 @@ import { CHAT_BODY_LIMIT_BYTES } from "../body-limits";
 
 export const PROXY_METHOD = {get: "GET", post: "POST", patch: "PATCH", delete: "DELETE"} as const;
 const RESOURCE = {models: "models", fleets: "fleets"} as const;
-const SUFFIX = {durableTasks: "durable_tasks", turns: "turns", schedules: "schedules",
-  triggers: "triggers", grants: "integration-grants", memories: "memories"} as const;
+const SUFFIX = {
+  durableTasks: "durable_tasks",
+  turns: "turns",
+  schedules: "schedules",
+  triggers: "triggers",
+  access: "access",
+  accessRestrictions: "access-restrictions",
+  repositories: "repositories",
+  memories: "memories",
+} as const;
 const PAGE = ["limit", "starting_after"] as const;
 const uuid = z.uuidv7();
 // A memory entry is named by its key, not an identifier. encodeURIComponent
@@ -22,11 +30,16 @@ const MODELS: MatchedRoute = {query: [...PAGE, "purpose"]};
 // fleet it names through it. Every other list keeps the shared page keys.
 const FLEET_LIST: MatchedRoute = {query: [...PAGE, "name"]};
 const FLEET_CREATE: MatchedRoute = {query: [], bodyLimit: CHAT_BODY_LIMIT_BYTES};
-// The lists beside a fleet's chat, read whole and trimmed one row at a time.
+// The lists beside a fleet's chat, read whole and updated one row at a time.
 const LISTS: ReadonlyMap<string | undefined, MatchedRoute> = new Map([
-  [SUFFIX.schedules, ORDINARY], [SUFFIX.triggers, ORDINARY], [SUFFIX.grants, ORDINARY], [SUFFIX.memories, PAGED],
+  [SUFFIX.schedules, ORDINARY],
+  [SUFFIX.triggers, ORDINARY],
+  [SUFFIX.access, ORDINARY],
+  [SUFFIX.repositories, ORDINARY],
+  [SUFFIX.memories, PAGED],
 ]);
-const REMOVABLE: ReadonlySet<string | undefined> = new Set([SUFFIX.triggers, SUFFIX.grants]);
+const CREATABLE: ReadonlySet<string | undefined> = new Set([SUFFIX.accessRestrictions, SUFFIX.repositories]);
+const REMOVABLE: ReadonlySet<string | undefined> = new Set([SUFFIX.triggers, SUFFIX.accessRestrictions, SUFFIX.repositories]);
 
 export function matchWorkspaceRoute(workspace: string, parts: readonly string[], method: string): MatchedRoute | undefined {
   if (!uuid.safeParse(workspace).success) return undefined;
@@ -36,7 +49,11 @@ export function matchWorkspaceRoute(workspace: string, parts: readonly string[],
   if (parts.length === 1) return method === PROXY_METHOD.get ? FLEET_LIST : method === PROXY_METHOD.post ? FLEET_CREATE : undefined;
   if (!uuid.safeParse(id).success) return undefined;
   if (parts.length === 2) return method === PROXY_METHOD.get || method === PROXY_METHOD.patch ? ORDINARY : undefined;
-  if (parts.length === 3) return method === PROXY_METHOD.get ? LISTS.get(child) : undefined;
+  if (parts.length === 3) {
+    if (method === PROXY_METHOD.get) return LISTS.get(child);
+    if (method === PROXY_METHOD.post && CREATABLE.has(child)) return ORDINARY;
+    return undefined;
+  }
   if (parts.length === 4) return fleetMember(child, member, method);
   if (parts.length === 7 && method === PROXY_METHOD.patch && child === SUFFIX.turns &&
       parts[4] === "artifacts" && parts[6] === "download" &&

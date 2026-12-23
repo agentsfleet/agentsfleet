@@ -86,10 +86,10 @@ af_observability.workspace = true
 moka.workspace = true
 # Identifiers, the clock, the error-code registry, and the bounded primitives.
 afd_billing.workspace = true
-# The only writer of `connector.integration_grants`. A delivery that finds no grant
-# asks for one through this crate rather than inserting a row the approval
-# resolve would have to trust — the direction the `afd_turns` split below made
-# possible, taken the other way.
+# The writer of `fleet.access_restrictions`, `fleet.repositories`, and
+# `fleet.approvals`. A run asking to restore a restricted resource raises a card
+# through this crate rather than writing approval rows directly — the direction
+# the `afd_turns` split below made possible, taken the other way.
 afd_approval.workspace = true
 afd_credential.workspace = true
 af_core = { workspace = true, features = ["sqlx"] }

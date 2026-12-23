@@ -13,7 +13,6 @@ import { SummaryLink, SummaryTrigger, SummaryValue } from "@/components/domain/s
 import { confirmed } from "@/components/domain/tasks/use-task-read";
 import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprovalSummary";
 import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
-import { GRANT_STATUS, githubGrantScope } from "@/lib/api/fleet-detail";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
@@ -95,16 +94,15 @@ function SummaryPreview({kind, count, children}: {
 }
 
 export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
-  const grants = useFleetLists()?.grants;
-  const accessible = new Set(grants?.kind === "ready" ? grants.items.flatMap(grant => grant.status === GRANT_STATUS.approved
-    ? githubGrantScope(grant)?.repositories ?? [] : []).map(repository => repository.toLowerCase()) : []);
-  const repositories = sources?.repositories.filter(repository => !accessible.has(repository.toLowerCase())) ?? [];
+  const configured = useFleetLists()?.repositories;
+  const attached = new Set(configured?.kind === "ready" ? configured.items.map(repo => repo.repository.toLowerCase()) : []);
+  const repositories = sources?.repositories.filter(repository => !attached.has(repository.toLowerCase())) ?? [];
   const pages = new Map<string, WebSource>();
   for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
     if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
   }
   const links = [...pages.values()];
-  if (grants && !repositories.length && !files?.length && !pages.size) return null;
+  if (configured && !repositories.length && !files?.length && !pages.size) return null;
   return <WorkSection title="Sources">
     <SummaryPreview kind="sources" count={links.length}>
       {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}

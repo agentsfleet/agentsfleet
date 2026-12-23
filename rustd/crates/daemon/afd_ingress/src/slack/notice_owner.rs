@@ -3,6 +3,7 @@ use super::ChannelId;
 use crate::error::{self, COLUMN_FLEET, Result, row_unreadable, stored_status};
 use crate::{Ingress, sql};
 use af_core::id::Uuid7;
+use afd_api_wire::access::namespace;
 use afd_state::FleetStatus;
 use jiff::Timestamp;
 
@@ -16,6 +17,8 @@ pub struct NoticeOwner {
     pub fleet: Uuid7,
     /// Lifecycle status; an archived owner cannot acquire new notice deliveries.
     pub status: FleetStatus,
+    /// Whether this fleet currently has an active restriction blocking `provider`.
+    pub restricted: bool,
 }
 
 impl Ingress {
@@ -38,6 +41,7 @@ impl Ingress {
             .bind(team)
             .bind(channel.as_str())
             .bind(workspace)
+            .bind(namespace::VAULT)
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_OWNER))?;
@@ -90,12 +94,14 @@ impl Ingress {
 struct OwnerRow {
     fleet_id: Uuid7,
     status: String,
+    restricted: bool,
 }
 impl OwnerRow {
     fn bound(self) -> Result<NoticeOwner> {
         Ok(NoticeOwner {
             fleet: self.fleet_id.clone(),
             status: stored_status(&self.status)?,
+            restricted: self.restricted,
         })
     }
 }

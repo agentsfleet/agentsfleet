@@ -106,11 +106,14 @@ fn a_run_holds_the_names_its_policy_signs_in_with() {
     let lookup = Lookup::from_policy(&policy);
 
     assert!(lookup.holds("grafana"));
-    assert!(lookup.holds("linear"));
-    assert!(!lookup.holds("GRAFANA"), "vault names are exact");
+    assert!(
+        !lookup.holds("linear"),
+        "mintable apps check live daemon restrictions on request_access"
+    );
     assert!(
         !lookup.holds("github"),
-        "scoped connectors still ask the daemon"
+        "mintable apps check live daemon restrictions on request_access"
     );
+    assert!(!lookup.holds("GRAFANA"), "vault names are exact");
     assert!(!lookup.holds("sentry"));
 }

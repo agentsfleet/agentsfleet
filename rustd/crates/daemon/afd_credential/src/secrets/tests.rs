@@ -103,6 +103,7 @@ fn a_mintable_connection_handle_never_reaches_the_map() {
             name: "github".into(),
             integration: "github".into(),
             allowed_hosts: ["api.github.com".into(), "uploads.github.com".into()].into(),
+            git_origin: None,
         }]
     );
 }

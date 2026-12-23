@@ -54,7 +54,7 @@ function FleetWorkspaceContent({workspace, fleet, models, children, initialLists
   }), [models, value.model_ref, pending, error, change]);
   return <FleetStreamProvider>
     <FleetSettingsProvider value={settings}><FleetModelContext value={choice}>
-      <FleetListsProvider key={`${!!initialLists?.schedules}:${!!initialLists?.triggers}:${!!initialLists?.grants}`}
+      <FleetListsProvider key={`${!!initialLists?.schedules}:${!!initialLists?.triggers}:${!!initialLists?.access}:${!!initialLists?.repositories}`}
         workspace={workspace} fleet={fleet.id} initial={initialLists}>{children}</FleetListsProvider>
     </FleetModelContext></FleetSettingsProvider>
   </FleetStreamProvider>;

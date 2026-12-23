@@ -15,14 +15,11 @@
   ],
   "asks_for": [
     {
-      "kind": "integration",
-      "name": "github",
-      "scope": {
-        "access": "read"
-      }
+      "kind": "app",
+      "name": "github"
     },
     {
-      "kind": "integration",
+      "kind": "app",
       "name": "slack"
     }
   ],

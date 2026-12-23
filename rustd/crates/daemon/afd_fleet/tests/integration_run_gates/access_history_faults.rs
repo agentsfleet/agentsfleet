@@ -8,9 +8,9 @@ use serde_json::json;
 
 use super::Fixtures;
 use super::access::{
-    Live, REQUEST, SENTRY, answer, assert_credential_continuation, holds_sentry, raised,
+    Live, REQUEST, SENTRY, answer, assert_credential_continuation, deliver_next, holds_sentry,
+    raised,
 };
-use super::access_consent::deliver_next;
 use super::access_history::record_access_calls;
 
 // Value: protects=a card missing its stored service keeps the asking prompt

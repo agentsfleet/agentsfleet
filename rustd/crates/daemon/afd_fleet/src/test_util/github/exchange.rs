@@ -49,7 +49,7 @@ impl Exchange {
         Some(self.mint(request))
     }
 
-    /// The scoped token a mint answers, after the request is checked.
+    /// The installation token a mint answers, after the request is checked against run mode.
     fn mint(&mut self, request: &Request) -> Value {
         assert_eq!(request.method, "POST");
         assert_eq!(
@@ -58,26 +58,33 @@ impl Exchange {
             "installation proof precedes mint"
         );
         let body: Value = serde_json::from_slice(&request.body).expect("scoped token request");
-        let access = body
-            .pointer("/permissions/contents")
-            .expect("fixture contents")
-            .as_str()
-            .expect("contents permission");
-        assert!(access == "read" || (self.write && access == "write"));
-        let mut permissions =
-            json!({"contents":access,"pull_requests":access,"actions":"read","checks":"read"});
-        if access == "write"
-            && let Some(map) = permissions.as_object_mut()
-        {
-            map.insert("workflows".to_owned(), json!("write"));
-        }
-        assert_eq!(
-            body,
-            json!({"repositories":["linkwarden"],"permissions":permissions})
-        );
+        let installed_permissions = json!({
+            "contents": "write",
+            "pull_requests": "write",
+            "workflows": "write",
+            "actions": "read",
+            "checks": "read",
+            "metadata": "read"
+        });
+        let read_only_permissions = json!({
+            "actions": "read",
+            "checks": "read",
+            "contents": "read",
+            "metadata": "read",
+            "pull_requests": "read"
+        });
+        let granted_permissions = if body == json!({}) {
+            assert!(
+                self.write,
+                "read-only fixture must never receive a full-scope mint"
+            );
+            installed_permissions
+        } else {
+            assert_eq!(body, json!({"permissions": read_only_permissions}));
+            read_only_permissions
+        };
         self.mints += 1;
-        json!({"token":super::TOKEN,"permissions":(*body.pointer("/permissions").expect("fixture permissions")),
-        "repositories":[{"full_name":"example/linkwarden"}]})
+        json!({"token":super::TOKEN,"permissions":granted_permissions})
     }
 
     fn signature(&self, request: &Request) {

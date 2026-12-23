@@ -53,8 +53,13 @@ pub(super) fn summary<'a>(
         base_url: held.base_url().map(Cow::Borrowed),
         host: held.host().map(Cow::Borrowed),
         shape: held.shape_str(),
-        available_to: access
-            .filter(|_| held.kind() == Some(Kind::CustomSecret))
+        restricted_fleets: access
+            .filter(|_| {
+                let is_non_mcp_connection = matches!(held.kind(), Some(Kind::Connection))
+                    && Provider::parse(&held.name).is_none_or(|p| p.mcp_resource().is_none());
+                is_non_mcp_connection
+                    || (held.kind() == Some(Kind::CustomSecret) && held.host().is_some())
+            })
             .map(|access| {
                 access.get(held.name.as_str()).map_or_default(|fleets| {
                     fleets

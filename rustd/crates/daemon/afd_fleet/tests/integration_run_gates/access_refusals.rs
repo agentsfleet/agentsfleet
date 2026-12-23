@@ -1,96 +1,47 @@
-//! What a run's access request is refused, and what the approved grant
-//! already answers without asking a person.
+//! What a run's `request_access` refuses, what is already covered by workspace
+//! defaults, and what raises a restore card (including Slack & Pushover when
+//! explicitly restricted on the fleet).
 
 use super::access::{Live, SENTRY, answer, rows};
 use super::*;
 
 use af_core::error_code;
-use af_fleet_runtime::config::Access;
 use afd_approval::{Decision, Requested};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::grants::GITHUB;
-
-/// A GitHub scope over `org/app` at `access`.
-fn app_scope(access: &str) -> Value {
-    if access == "write" {
-        json!({"repositories": ["org/app"], "access": "write", "base": "main"})
-    } else {
-        json!({"repositories": ["org/app"], "access": access})
-    }
-}
-
-/// How far a GitHub mint under the live run reaches. The mint verb walks
-/// past the grant gate to the exchange, which this deployment, holding no App,
-/// answers as unconfigured; the binding it narrows the token to is the
-/// approved scope it reads at the mint. `None` mints no repository.
-async fn mint_reach(fixtures: &Fixtures, live: &Live) -> Option<Access> {
-    let run = live.run_id();
-    let fence = live.fencing_token();
-    let request = crate::requests::mint(run.as_str(), fence, GITHUB);
-    let refused = fixtures
-        .plane()
-        .mint(&live.ready.runner, &request, fixtures.enrolled_at())
-        .await
-        .expect_err("no App is configured to exchange with");
-    assert_eq!(
-        refused.code(),
-        afd_fleet::Error::mint_unconfigured().code(),
-        "the mint passed the grant gate"
-    );
-    let scope = fixtures
-        .runs()
-        .mint_scope(&live.ready.runner, &run, fence)
-        .await
-        .expect("the mint scope reads")
-        .expect("the live run authorises a mint");
-    scope.binding.map(|binding| binding.access())
-}
 
 /// The code `asked` was refused with.
 fn refused(asked: afd_fleet::Result<Requested>) -> Option<error_code::ErrorCode> {
     asked.err().map(|refusal| refusal.code())
 }
 
-// Value: protects=unresolvable secrets, unconnected integrations, missing or
-// malformed GitHub scopes, hostless secrets and workspace model keys are
-// refused without writing a grant or card; fails_when=any invalid request
-// writes a grant or card; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integration_request_access_refuses_invalid_targets_without_writes() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
 
     // 1. Secret the workspace vault does not hold.
-    let no_secret = live.ask(&fixtures, SENTRY, None).await;
+    let no_secret = live.ask(&fixtures, SENTRY).await;
     assert_eq!(
         refused(no_secret),
         Some(error_code::FLEET_ACCESS_NAME_NOT_FOUND)
     );
 
     // 2. Integration the workspace never connected.
-    let unconnected = live.ask(&fixtures, GITHUB, Some(app_scope("read"))).await;
+    let unconnected = live.ask(&fixtures, GITHUB).await;
     assert_eq!(
         refused(unconnected),
         Some(error_code::FLEET_PROVIDER_NOT_CONNECTED)
     );
 
-    // 3. Connected GitHub with a missing or malformed scope.
-    fixtures.connect_github(&live.workspace).await;
-    let no_scope = live.ask(&fixtures, GITHUB, None).await;
-    let bad_scope = live
-        .ask(&fixtures, GITHUB, Some(json!({"repositories": "org/app"})))
-        .await;
-    assert_eq!(refused(no_scope), Some(error_code::INVALID_REQUEST));
-    assert_eq!(refused(bad_scope), Some(error_code::INVALID_REQUEST));
-
-    // 4. Secret stored without a readable host.
+    // 3. Secret stored without a readable host.
     let body = json!({"token": "fixture"});
     fixtures.store_secret(&live.workspace, SENTRY, &body).await;
-    let hostless = live.ask(&fixtures, SENTRY, None).await;
+    let hostless = live.ask(&fixtures, SENTRY).await;
     assert_eq!(refused(hostless), Some(error_code::INVALID_REQUEST));
 
-    // 5. Workspace model key (`provider_key`).
+    // 4. Workspace model key (`provider_key`).
     fixtures
         .store_secret_kind(
             &live.workspace,
@@ -99,7 +50,7 @@ async fn integration_request_access_refuses_invalid_targets_without_writes() {
             &json!({"provider": "openai", "api_key": "sk-openai-fixture"}),
         )
         .await;
-    let model_key = live.ask(&fixtures, "openai", None).await;
+    let model_key = live.ask(&fixtures, "openai").await;
     assert!(
         model_key.is_err(),
         "request_access must refuse a provider_key model secret"
@@ -109,14 +60,14 @@ async fn integration_request_access_refuses_invalid_targets_without_writes() {
     fixtures.cleanup().await;
 }
 
-// Value: protects=connected daemon-managed integrations (such as Slack) return
-// `UZ-AGT-030` instead of a generic bad-request error and write no grant/card;
-// fails_when=request_access returns UZ-REQ-001 or writes a card;
-// seam=`RunService::request_access` over live Postgres.
+/// Connected workspace apps (`github`, `slack`, `pushover`) are covered by
+/// default with zero approval cards, and raise a restore card when explicitly
+/// restricted on the fleet.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_request_access_refuses_daemon_managed_integration_with_dedicated_code() {
+async fn connected_apps_are_covered_by_default_and_restorable_when_restricted() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
+    fixtures.connect_github(&live.workspace).await;
     fixtures
         .store_secret_kind(
             &live.workspace,
@@ -125,88 +76,188 @@ async fn integration_request_access_refuses_daemon_managed_integration_with_dedi
             &json!({"provider": "slack", "bot_token": "xoxb-fixture"}),
         )
         .await;
-    let daemon_managed = live.ask(&fixtures, "slack", None).await;
-    assert_eq!(
-        refused(daemon_managed),
-        Some(error_code::FLEET_ACCESS_DAEMON_MANAGED)
-    );
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
-    fixtures.cleanup().await;
-}
 
-// Value: protects=a request inside the approved GitHub scope is answered at
-// once with no card; fails_when=a covered request asks a person again;
-// seam=`RunService::request_access` over live Postgres, the grant approved.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_request_inside_the_approved_scope_needs_no_card() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
-    fixtures.connect_github(&live.workspace).await;
-    fixtures
-        .approve_github(&live.ready.fleet, &app_scope("read"))
-        .await;
-
-    let asked = live
-        .ask(&fixtures, GITHUB, Some(app_scope("read")))
-        .await
-        .expect("a covered request is answered");
-
-    assert!(matches!(asked, Requested::Covered { .. }), "{asked:?}");
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 0));
-    fixtures.cleanup().await;
-}
-
-// Value: protects=a wider GitHub request asks a person once, leaves the
-// approved read scope in force so a mint reaches no write until Approve, and
-// Approve moves the write into the scope the next mint reads; fails_when=the
-// request overwrites the approved scope, raises no card, or the mint reads the
-// requested scope; seam=`RunService::request_access`, the card's resolve and
-// the mint's scope read over live Postgres; no_claim=the vendor exchange,
-// which `afd_credential`'s GitHub suite proves narrows to the binding.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_wider_github_request_keeps_the_old_scope_until_approved() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
-    fixtures.connect_github(&live.workspace).await;
-    fixtures
-        .approve_github(&live.ready.fleet, &app_scope("read"))
-        .await;
-
-    let asked = live
-        .ask(&fixtures, GITHUB, Some(app_scope("write")))
-        .await
-        .expect("a wider request is recorded");
-
-    let gate = match asked {
-        Requested::Raised { gate, .. } => Some(gate),
-        Requested::Pending { .. } | Requested::Covered { .. } => None,
+    // Unrestricted: Covered with zero cards or restrictions.
+    for name in [GITHUB, "slack"] {
+        let covered = live
+            .ask(&fixtures, name)
+            .await
+            .expect("unrestricted app is covered");
+        assert_eq!(covered, Requested::Covered, "{name}");
     }
-    .expect("a wider request raises a card");
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 1));
-    assert_eq!(
-        mint_reach(&fixtures, &live).await,
-        Some(Access::Read),
-        "a write mint is refused before Approve: the mint reaches read alone"
-    );
-    let (held, wanted): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT scope ->> 'access', requested_scope ->> 'access' \
-           FROM connector.integration_grants WHERE fleet_id = $1 AND service = $2",
+    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
+
+    // Restricted Slack: raises a restore card, and Approve lifts it.
+    fixtures.restrict_vault(&live.ready.fleet, "slack").await;
+    let raised = live
+        .ask(&fixtures, "slack")
+        .await
+        .expect("restricted slack raises a restore card");
+    let Requested::Raised { gate, .. } = raised else {
+        unreachable!("expected restore card for restricted slack: {raised:?}");
+    };
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    let after = live
+        .ask(&fixtures, "slack")
+        .await
+        .expect("after approve, slack is covered again");
+    assert_eq!(after, Requested::Covered);
+    fixtures.cleanup().await;
+}
+
+/// Enabled remote MCP servers resolve to `ResourceKind::Mcp`, raise a restore
+/// card when restricted in the `mcp` namespace, and still resolve cleanly when
+/// a same-named vault restriction exists without a backing vault secret.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overlap() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    let mcp_id = afd_db::test_util::mint_id();
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+         (id, workspace_id, name, display_name, endpoint_url, auth_kind, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'docs-mcp', 'Docs MCP', 'https://mcp.example.test', 'none', true, '{}'::jsonb, 1, now(), now())",
     )
-    .bind(&live.ready.fleet)
-    .bind(GITHUB)
-    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .bind(&mcp_id)
+    .bind(&live.workspace)
+    .execute(&mut *conn)
     .await
-    .expect("the fleet's GitHub grant");
+    .expect("insert mcp server");
+    drop(conn);
+
+    // Unrestricted MCP server -> Covered.
     assert_eq!(
-        (held.as_deref(), wanted.as_deref()),
-        (Some("read"), Some("write"))
+        live.ask(&fixtures, "docs-mcp").await.expect("covered mcp"),
+        Requested::Covered
     );
 
+    // Restricted in `mcp` namespace -> raises restore card, Approve lifts it.
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    afd_db::test_util::AccessRestrictionSeed::new(&live.ready.fleet, "mcp", "docs-mcp")
+        .at(af_core::clock::now())
+        .insert(&mut *conn)
+        .await
+        .expect("restrict mcp");
+    let loaded = afd_fleet::policy::access::Restrictions::read_on(&mut conn, &live.ready.fleet)
+        .await
+        .expect("read restrictions");
+    assert!(loaded.is_mcp_restricted("docs-mcp"));
+    drop(conn);
+    let raised = live.ask(&fixtures, "docs-mcp").await.expect("raised mcp");
+    let Requested::Raised { gate, .. } = raised else {
+        unreachable!("expected restore card for restricted mcp: {raised:?}");
+    };
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
     assert_eq!(
-        mint_reach(&fixtures, &live).await,
-        Some(Access::Write),
-        "after Approve the same run's mint reaches write"
+        live.ask(&fixtures, "docs-mcp").await.expect("restored mcp"),
+        Requested::Covered
     );
+
+    // Vault restriction with same name but no vault secret still falls back to MCP (Covered).
+    fixtures.restrict_vault(&live.ready.fleet, "docs-mcp").await;
+    assert_eq!(
+        live.ask(&fixtures, "docs-mcp")
+            .await
+            .expect("mcp fallback when vault secret absent"),
+        Requested::Covered
+    );
+
+    // Hosted MCP vault connection without an enabled MCP server is refused.
+    fixtures
+        .store_secret_kind(
+            &live.workspace,
+            "notion-mcp",
+            afd_vault::Kind::Connection,
+            &json!({"access_token": "ntn-fixture"}),
+        )
+        .await;
+    assert!(
+        live.ask(&fixtures, "notion-mcp").await.is_err(),
+        "hosted MCP connection without enabled server must be refused"
+    );
+    fixtures.cleanup().await;
+}
+
+/// Enabled MCP server backed by a differently-named vault secret raises a
+/// restore card targeting that secret when vault-restricted, and restricting a
+/// provider also blocks `trigger_add` for that provider.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restricted_mcp_secret_and_app_event_trigger_enforce_restrictions() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    fixtures
+        .store_secret(
+            &live.workspace,
+            "kb-api-key",
+            &json!({"token": "kb-fixture-key"}),
+        )
+        .await;
+    let keyed_mcp = afd_db::test_util::mint_id();
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+         (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'kb-mcp', 'KB MCP', 'https://kb.example.test', 'bearer_secret', 'kb-api-key', true, '{}'::jsonb, 1, now(), now())",
+    )
+    .bind(&keyed_mcp)
+    .bind(&live.workspace)
+    .execute(&mut *conn)
+    .await
+    .expect("insert keyed mcp server");
+    drop(conn);
+    fixtures
+        .restrict_vault(&live.ready.fleet, "kb-api-key")
+        .await;
+    let raised_secret = live
+        .ask(&fixtures, "kb-mcp")
+        .await
+        .expect("vault-restricted mcp secret raises restore card");
+    let Requested::Raised { gate, .. } = raised_secret else {
+        unreachable!("expected restore card for kb-mcp backing secret: {raised_secret:?}");
+    };
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    assert_eq!(
+        live.ask(&fixtures, "kb-mcp")
+            .await
+            .expect("kb-mcp covered once backing secret restriction is lifted"),
+        Requested::Covered
+    );
+
+    fixtures.connect_github(&live.workspace).await;
+    fixtures.restrict_vault(&live.ready.fleet, GITHUB).await;
+    let fence = live
+        .payload
+        .get("fencing_token")
+        .and_then(serde_json::Value::as_u64)
+        .expect("fence");
+    let plane = fixtures.plane();
+    let standing = plane
+        .standing(&live.ready.runner, live.run_id(), fence)
+        .await
+        .expect("live standing");
+    let item_id = afd_db::test_util::mint_id();
+    let trigger_req = af_wire::trigger_verb::TriggerAddRequest {
+        fencing_token: fence,
+        item_id: std::borrow::Cow::Borrowed(item_id.as_str()),
+        call_number: 1,
+        kind: af_wire::trigger_verb::TriggerKind::AppEvent,
+        source: Some(std::borrow::Cow::Borrowed(GITHUB)),
+        events: Some(vec![std::borrow::Cow::Borrowed("pull_request")]),
+        repositories: Some(vec![std::borrow::Cow::Borrowed("acme/widget")]),
+        channel: None,
+        secret_name: None,
+        verifier: None,
+    };
+    let guard = afd_fleet::run::write_fence::WriteFence::new(
+        live.ready.runner.clone(),
+        live.run_id(),
+        fence,
+    );
+    let trig_err = plane
+        .add_trigger(&standing, &item_id, &trigger_req, &guard)
+        .await
+        .expect_err("restricted provider must refuse trigger_add");
+    assert_eq!(trig_err.code(), error_code::ACCESS_RESTRICTED);
     fixtures.cleanup().await;
 }

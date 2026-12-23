@@ -10,9 +10,11 @@
 //! approved grants.
 
 pub mod connector;
+mod defaults;
 mod inspect;
 mod rotate;
 
+pub use self::defaults::declared_workspace_defaults;
 pub use self::inspect::{CredentialInspection, inspect_on};
 pub use self::rotate::{Rotated, rotate_refresh_token};
 
@@ -26,7 +28,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{Result, credential_missing, vault_data_invalid};
 
-pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Scope, Supply};
+pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Supply};
 
 const EVENT_CREDENTIAL_NOT_FOUND: &str = "credential_not_found";
 const FIELD_ACCESS_TOKEN: &str = "access_token";
@@ -40,6 +42,8 @@ pub struct Mintable {
     pub integration: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
+    /// Optional workspace-specific git clone origin URL supplied by the connector.
+    pub git_origin: Option<Box<str>>,
 }
 
 /// Every credential a fleet declared, routed into two disjoint channels.
@@ -233,6 +237,7 @@ impl Declared {
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),
+                    git_origin: connector.git_origin(stored).map(String::into_boxed_str),
                 });
             } else if allow_hosted_mcp_token
                 && let Some(token) = stored
@@ -272,6 +277,7 @@ impl Declared {
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),
+                    git_origin: None,
                 })
                 .collect(),
         }

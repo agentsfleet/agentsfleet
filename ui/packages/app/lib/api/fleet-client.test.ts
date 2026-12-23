@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FLEET_DETAIL, FLEET_ID, GRANT_ID, MODEL_REF, OPERATION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { changeFleet, createFleet, forgetPinnedMemory, readGrants, readPinnedMemory, readSchedules, readTriggers, removeTrigger, revokeGrant } from "./fleet-client";
+import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
 
 const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const signal = () => new AbortController().signal;
@@ -54,14 +54,29 @@ describe("changing one field of a fleet", () => {
 });
 
 describe("the lists beside a fleet's chat", () => {
-  it("reads its schedules, triggers and grants", async () => {
+  it("reads its schedules, triggers, access and repositories", async () => {
     const trigger = {id: TRIGGER_ID, kind: "mention", source: "slack", channel: "C42", created_at: "2026-11-24T10:00:00Z"};
-    const grant = {id: GRANT_ID, kind: "secret", name: "sentry", status: "pending"};
-    const calls = stub(response({schedules: [SCHEDULE]}), response({items: [trigger]}), response({items: [grant], total: 1}));
+    const accessEntry = {
+      restriction_id: null, namespace: "vault", resource_type: "secret", name: "sentry", label: "sentry",
+      host: "sentry.io", status: "allowed", pending_gate_id: null, restricted_at: null,
+    };
+    const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};
+    const calls = stub(
+      response({schedules: [SCHEDULE]}),
+      response({items: [trigger]}),
+      response({items: [accessEntry]}),
+      response({items: [repo]}),
+    );
     expect(await readSchedules(WORKSPACE, FLEET_ID, signal())).toEqual([SCHEDULE]);
     expect(await readTriggers(WORKSPACE, FLEET_ID, signal())).toEqual([trigger]);
-    expect(await readGrants(WORKSPACE, FLEET_ID, signal())).toEqual([grant]);
-    expect(calls.map(call => call.path)).toEqual([`${BASE}/${FLEET_ID}/schedules`, `${BASE}/${FLEET_ID}/triggers`, `${BASE}/${FLEET_ID}/integration-grants`]);
+    expect(await readAccess(WORKSPACE, FLEET_ID, signal())).toEqual([accessEntry]);
+    expect(await readRepositories(WORKSPACE, FLEET_ID, signal())).toEqual([repo]);
+    expect(calls.map(call => call.path)).toEqual([
+      `${BASE}/${FLEET_ID}/schedules`,
+      `${BASE}/${FLEET_ID}/triggers`,
+      `${BASE}/${FLEET_ID}/access`,
+      `${BASE}/${FLEET_ID}/repositories`,
+    ]);
   });
   it("walks every memory page and keeps only this fleet's own core entries", async () => {
     const calls = stub(
@@ -75,20 +90,31 @@ describe("the lists beside a fleet's chat", () => {
     stub(response({items: [], total: 0, next_cursor: "same"}), response({items: [], total: 0, next_cursor: "same"}));
     await expect(readPinnedMemory(WORKSPACE, FLEET_ID, signal())).rejects.toThrow("repeated page cursor");
   });
-  it("removes a trigger, revokes a grant and forgets a pinned entry by its encoded key", async () => {
-    const calls = stub(response(null, 204), response(null, 204), response(null, 204));
+  it("restricts and restores access, removes repositories and triggers, and forgets pinned entries", async () => {
+    const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "sentry", created_at: "2026-11-24T10:00:00Z"};
+    const calls = stub(
+      response(restriction, 201),
+      response(null, 204),
+      response(null, 204),
+      response(null, 204),
+      response(null, 204),
+    );
+    expect(await restrictAccess(WORKSPACE, FLEET_ID, {namespace: "vault", name: "sentry"}, signal())).toEqual(restriction);
+    await allowAccess(WORKSPACE, FLEET_ID, RESTRICTION_ID, signal());
+    await removeRepository(WORKSPACE, FLEET_ID, REPOSITORY_ID, signal());
     await removeTrigger(WORKSPACE, FLEET_ID, TRIGGER_ID, signal());
-    await revokeGrant(WORKSPACE, FLEET_ID, GRANT_ID, signal());
     await forgetPinnedMemory(WORKSPACE, FLEET_ID, "links/evidence ✓", signal());
     expect(calls.map(call => [call.init.method, call.path])).toEqual([
+      ["POST", `${BASE}/${FLEET_ID}/access-restrictions`],
+      ["DELETE", `${BASE}/${FLEET_ID}/access-restrictions/${RESTRICTION_ID}`],
+      ["DELETE", `${BASE}/${FLEET_ID}/repositories/${REPOSITORY_ID}`],
       ["DELETE", `${BASE}/${FLEET_ID}/triggers/${TRIGGER_ID}`],
-      ["DELETE", `${BASE}/${FLEET_ID}/integration-grants/${GRANT_ID}`],
       ["DELETE", `${BASE}/${FLEET_ID}/memories/${encodeURIComponent("links/evidence ✓")}`],
     ]);
   });
   it("keeps a removal the daemon refused a refusal", async () => {
     stub(response({user_message: "Only a signed-in person can remove access."}, 403));
-    await expect(revokeGrant(WORKSPACE, FLEET_ID, GRANT_ID, signal())).rejects.toMatchObject({status: 403, message: "Only a signed-in person can remove access."});
+    await expect(allowAccess(WORKSPACE, FLEET_ID, RESTRICTION_ID, signal())).rejects.toMatchObject({status: 403, message: "Only a signed-in person can remove access."});
   });
 });
 

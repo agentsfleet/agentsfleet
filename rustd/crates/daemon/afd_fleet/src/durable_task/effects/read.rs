@@ -26,9 +26,7 @@ pub(super) async fn one(
             .github
             .as_ref()
             .ok_or(DurableTaskRefusal::InvalidTarget)?;
-        let session = github
-            .read_session(run, &effect.target()?.repository)
-            .await?;
+        let session = github.read_session(run).await?;
         match session
             .reconcile(
                 effect.target()?,

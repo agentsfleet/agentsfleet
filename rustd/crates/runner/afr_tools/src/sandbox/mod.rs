@@ -30,7 +30,7 @@ mod read;
 #[cfg(test)]
 mod sessions;
 
-pub use self::repositories::{CREDENTIAL_GITHUB, Checkout, checkouts};
+pub use self::repositories::{CREDENTIAL_GITHUB, Checkout, checkout, checkouts, uses_sandbox};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::scripted::{ScriptedGuest, ScriptedProcess};
 

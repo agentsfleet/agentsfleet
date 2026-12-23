@@ -1,13 +1,17 @@
 //! Credential selection by explicit [`Kind`] and workspace capability summary
 //! construction for run delivery.
+//!
+//! Every workspace host-bound `custom_secret`, connected on-demand app
+//! (including GitHub, Linear, Jira, Zoho), and enabled MCP server is delivered
+//! by default unless explicitly restricted in `fleet.access_restrictions`.
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
-use afd_credential::secrets::{Connectors, Scope, Supply};
+use afd_credential::secrets::{Connectors, Supply};
 use afd_vault::{Kind, SecretSummary};
 
-use crate::policy::approved::Approved;
+use crate::policy::access::Restrictions;
 
 /// Builds wire MCP server policy descriptors from enabled workspace servers.
 pub(super) fn build_mcp_policies(
@@ -41,23 +45,17 @@ pub(in crate::run) fn hosted_mcp_allowed(
         .collect()
 }
 
-fn mcp_secret_names(enabled_mcp: &[afd_connector::mcp::EnabledMcpServer]) -> BTreeSet<&str> {
-    enabled_mcp
-        .iter()
-        .filter_map(|server| server.secret_name.as_deref())
-        .collect()
-}
-
-/// Selects deliverable vault names by explicit stored [`Kind`] across approved
-/// grants, workspace defaults, and enabled MCP servers.
+/// Selects deliverable vault names by explicit stored [`Kind`] across
+/// workspace defaults and enabled MCP servers, excluding active per-fleet
+/// `restrictions`.
 ///
 /// Non-deliverable kinds (`platform_key`, `provider_key`, `custom_endpoint`,
-/// `webhook_secret`, `encryption_key`, and `Unplaceable`) are omitted cleanly
-/// before opening any envelope, including when an approved grant names them.
+/// `webhook_secret`, `encryption_key`, and `Unplaceable`) are always omitted
+/// before opening any envelope.
 pub(super) fn collect_credential_names<'a>(
-    approved: &'a Approved,
-    revoked: &BTreeSet<String>,
+    restrictions: &Restrictions,
     enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    hosted_mcp: &BTreeSet<&str>,
     vault_entries: &'a [SecretSummary],
     connectors: &dyn Connectors,
 ) -> Vec<&'a str> {
@@ -65,64 +63,28 @@ pub(super) fn collect_credential_names<'a>(
         .iter()
         .map(|entry| (entry.name.as_str(), entry))
         .collect();
-    let mcp_names = mcp_secret_names(enabled_mcp);
-    let hosted_mcp = hosted_mcp_allowed(enabled_mcp);
 
     let mut names: Vec<&'a str> = Vec::new();
-    push_approved_names(
-        &mut names,
-        approved,
-        &by_name,
-        &mcp_names,
-        &hosted_mcp,
-        connectors,
-    );
-    push_workspace_defaults(&mut names, vault_entries, revoked, connectors);
-    push_mcp_names(&mut names, enabled_mcp, &by_name, &hosted_mcp);
+    push_workspace_defaults(&mut names, vault_entries, restrictions, connectors);
+    push_mcp_names(&mut names, enabled_mcp, &by_name, hosted_mcp);
     names
-}
-
-fn push_approved_names<'a>(
-    names: &mut Vec<&'a str>,
-    approved: &'a Approved,
-    by_name: &HashMap<&str, &SecretSummary>,
-    mcp_names: &BTreeSet<&str>,
-    hosted_mcp: &BTreeSet<&str>,
-    connectors: &dyn Connectors,
-) {
-    for name in approved.names() {
-        // Keep genuinely absent names so `declared()` reports missing credentials.
-        let deliverable = by_name.get(name).is_none_or(|entry| match entry.kind() {
-            Some(Kind::CustomSecret) => entry.host().is_some() || mcp_names.contains(name),
-            Some(Kind::Connection) => {
-                connectors
-                    .resolve(name)
-                    .is_some_and(|connector| connector.supply() == Supply::OnDemand)
-                    || hosted_mcp.contains(name)
-            }
-            _ => false,
-        });
-        if deliverable && !names.contains(&name) {
-            names.push(name);
-        }
-    }
 }
 
 fn push_workspace_defaults<'a>(
     names: &mut Vec<&'a str>,
     vault_entries: &'a [SecretSummary],
-    revoked: &BTreeSet<String>,
+    restrictions: &Restrictions,
     connectors: &dyn Connectors,
 ) {
     for entry in vault_entries {
-        if revoked.contains(&entry.name) {
+        if restrictions.is_vault_restricted(&entry.name) {
             continue;
         }
         let workspace_default = match entry.kind() {
             Some(Kind::CustomSecret) => entry.host().is_some(),
-            Some(Kind::Connection) => connectors.resolve(&entry.name).is_some_and(|connector| {
-                connector.supply() == Supply::OnDemand && connector.scope() == Scope::None
-            }),
+            Some(Kind::Connection) => connectors
+                .resolve(&entry.name)
+                .is_some_and(|connector| connector.supply() == Supply::OnDemand),
             _ => false,
         };
         if workspace_default && !names.contains(&entry.name.as_str()) {
@@ -225,16 +187,20 @@ fn append_static_sign_ins(
     }
 }
 
+/// Drops enabled MCP servers explicitly restricted by slug (`mcp` namespace)
+/// or backed by a restricted vault secret (`vault` namespace), as well as
+/// hosted MCP servers when no `workspace_mcp` preparer is wired.
 pub(super) fn filter_enabled_mcp(
     enabled_mcp: &mut Vec<afd_connector::mcp::EnabledMcpServer>,
-    revoked: &BTreeSet<String>,
+    restrictions: &Restrictions,
     has_workspace_mcp: bool,
 ) {
     enabled_mcp.retain(|server| {
-        !server
-            .secret_name
-            .as_ref()
-            .is_some_and(|name| revoked.contains(name))
+        !restrictions.is_mcp_restricted(&server.slug)
+            && !server
+                .secret_name
+                .as_ref()
+                .is_some_and(|name| restrictions.is_vault_restricted(name))
     });
     if !has_workspace_mcp {
         enabled_mcp.retain(|server| {
@@ -255,6 +221,7 @@ mod tests {
     use serde_json::json;
 
     use super::{append_static_sign_ins, filter_enabled_mcp, push_mcp_names};
+    use crate::policy::access::Restrictions;
 
     fn mcp(slug: &str, secret_name: Option<&str>) -> EnabledMcpServer {
         EnabledMcpServer {
@@ -268,16 +235,17 @@ mod tests {
     }
 
     #[test]
-    fn filter_and_push_mcp_names_drop_revoked_and_unprepared_hosted_servers() {
+    fn filter_drops_mcp_slug_restrictions_vault_secret_restrictions_and_unprepared_hosted() {
         let mut servers = vec![
             mcp("public", None),
+            mcp("blocked-no-secret", None),
             mcp("revoked-srv", Some("revoked-sec")),
             mcp("notion", Some("notion-mcp")),
             mcp("custom", Some("custom-sec")),
         ];
         filter_enabled_mcp(
             &mut servers,
-            &BTreeSet::from(["revoked-sec".to_owned()]),
+            &Restrictions::from_parts(["revoked-sec"], ["blocked-no-secret"]),
             false,
         );
         let slugs: Vec<&str> = servers.iter().map(|s| s.slug.as_str()).collect();

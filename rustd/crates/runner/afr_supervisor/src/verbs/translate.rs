@@ -4,16 +4,15 @@ use af_wire::access_verb::{AccessOutcome, AccessRequested};
 use afr_tools::Unanswered;
 use afr_tools::verbs::AccessAnswer;
 
-/// What an access request did: a 201 raised a card for this run's turn; a
-/// 200 found the fleet's approved grant covering it, or, naming a card, an
-/// earlier request's card still waiting on a person.
+/// What an access request did: a 201 raised a restore card for this run's turn;
+/// a 200 found the resource already available to the fleet, or, naming a card,
+/// an earlier restore card still waiting on a person.
 pub(super) const fn access_answer(
     created: bool,
     requested: &AccessRequested<'_>,
 ) -> Result<AccessAnswer, Unanswered> {
     match (created, requested.state, requested.gate_id.is_some()) {
         (true, AccessOutcome::Raised, true) => Ok(AccessAnswer::Asked),
-        (true, AccessOutcome::Approved, true) => Ok(AccessAnswer::Approved),
         (false, AccessOutcome::Covered, false) => Ok(AccessAnswer::Covered),
         (false, AccessOutcome::Pending, _) => Ok(AccessAnswer::Pending),
         _ => Err(Unanswered::Unreachable),

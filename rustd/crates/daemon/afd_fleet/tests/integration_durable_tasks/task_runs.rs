@@ -209,18 +209,16 @@ async fn a_plain_message_makes_no_decision_call() {
     .await;
 }
 
-// Value: protects=a grant a person approves while a task waits to run does
-// not hold the task back; fails_when=a change to the fleet's access blocks
-// the task's next run, as a changed setup once did; seam=assignment and issue
-// over live Postgres, a secret grant approved between the start and the run.
+// Value: protects=an access change while a task waits to run does not hold
+// the task back; seam=assignment and issue over live Postgres.
 #[tokio::test]
-async fn a_task_continues_after_a_grant_is_approved() {
+async fn a_task_continues_after_access_changes() {
     let _capture = af_core::test_util::trace::Capture::install();
     exercise(async |case| {
         let task = started(case).await;
         case.held
             .fixtures
-            .approve_secret(&case.held.fleet, "sentry")
+            .restrict_vault(&case.held.fleet, "sentry")
             .await;
         finish_head(case, &case.held.turn_id).await;
 

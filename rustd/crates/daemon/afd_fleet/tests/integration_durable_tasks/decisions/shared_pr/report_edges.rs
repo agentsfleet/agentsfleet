@@ -239,7 +239,8 @@ async fn commit_time_github_evidence_edges(case: &Case) {
         &plane,
         &task_a,
         &run_a,
-        "UPDATE connector.integration_grants SET status = 'revoked' WHERE fleet_id = $1",
+        "INSERT INTO fleet.access_restrictions (id, fleet_id, resource_namespace, resource_name, created_at) \
+         VALUES (gen_random_uuid(), $1, 'vault', 'github', now())",
         &case.scope.fleet_id,
     ))
     .await;
@@ -253,11 +254,11 @@ async fn commit_time_github_evidence_edges(case: &Case) {
         DurableTaskState::Blocked
     );
 
-    sqlx::query("UPDATE connector.integration_grants SET status = 'approved' WHERE fleet_id = $1")
+    sqlx::query("DELETE FROM fleet.access_restrictions WHERE fleet_id = $1")
         .bind(&case.scope.fleet_id)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await
-        .expect("re-approve github grant");
+        .expect("lift github restriction");
     Box::pin(race_report_with_mutation(
         case,
         &plane,

@@ -26,6 +26,8 @@ async fn check_out_in(fixture: &Fixture, scope: &str, workspace: &Path) -> Resul
     let request = Request {
         scope,
         checkout: Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,

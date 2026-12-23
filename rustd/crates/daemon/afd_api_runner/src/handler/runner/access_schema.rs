@@ -1,12 +1,10 @@
-//! The access request's validated alternatives on top of its derived fields.
-//!
-//! The runtime validator treats an optional null as absent. Keep that behavior
-//! for older clients while requiring exactly one non-null target.
+//! `OpenAPI` schema wrapper for `AccessRequest`.
+
 use std::borrow::Cow;
 
 use af_wire::access_verb::AccessRequest;
 use utoipa::openapi::RefOr;
-use utoipa::openapi::schema::{AllOfBuilder, ObjectBuilder, OneOfBuilder, Schema, Type};
+use utoipa::openapi::schema::{AllOfBuilder, ObjectBuilder, Schema, Type};
 use utoipa::{PartialSchema, ToSchema};
 
 #[derive(Debug)]
@@ -14,7 +12,6 @@ pub(super) struct AccessRequestSchema;
 
 impl PartialSchema for AccessRequestSchema {
     fn schema() -> RefOr<Schema> {
-        let absent = || ObjectBuilder::new().schema_type(Type::Null);
         let credential = ObjectBuilder::new()
             .property(
                 "name",
@@ -22,18 +19,13 @@ impl PartialSchema for AccessRequestSchema {
                     .schema_type(Type::String)
                     .min_length(Some(1)),
             )
-            .required("name")
-            .property("host", absent())
-            .property("evidence", absent());
-        let host = ObjectBuilder::new()
-            .property("host", ObjectBuilder::new().schema_type(Type::String))
-            .required("host")
-            .property("name", absent())
-            .property("scope", absent());
+            .required("name");
         AllOfBuilder::new()
             .item(AccessRequest::schema())
-            .item(OneOfBuilder::new().item(credential).item(host))
-            .description(Some("Provide one credential name or one host. Only host requests accept redirect evidence, and its to_host must match the requested host."))
+            .item(credential)
+            .description(Some(
+                "Provide one workspace secret, connected app, or enabled MCP server name.",
+            ))
             .into()
     }
 }

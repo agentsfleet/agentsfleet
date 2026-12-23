@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::{Answer, Counting, IN_AN_HOUR, INTEGRATION, NOW, ask, broker, stored, workspace};
 use crate::credential::broker::{Ask, Exchanger as _, Vendors};
+use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{NEVER_EXPIRES, Outcome, Retry};
 use crate::credential::platform::{GithubApp, OauthApp, Platform};
 use crate::secrets::connector::{Connectors as _, Registry};
@@ -19,7 +20,9 @@ async fn a_handle_naming_nothing_this_registry_carries_is_its_own_answer() {
         json!({"api_token": "no integration field"}),
         json!(["not an object"]),
     ] {
-        let outcome = broker.mint(ask(&workspace, &unknown, None)).await;
+        let outcome = broker
+            .mint(ask(&workspace, &unknown, GithubAccess::Full))
+            .await;
         assert!(
             matches!(outcome, Outcome::UnknownIntegration),
             "{unknown}: {outcome:?}"
@@ -63,7 +66,7 @@ async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve()
         let handle = json!({INTEGRATION: name});
         assert!(matches!(
             empty
-                .exchange(connector, ask(&workspace, &handle, None))
+                .exchange(connector, ask(&workspace, &handle, GithubAccess::Full))
                 .await,
             Outcome::Unconfigured
         ));
@@ -79,7 +82,7 @@ async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve()
                 Ask {
                     workspace_id: &workspace,
                     handle: &static_handle,
-                    binding: None,
+                    github_access: GithubAccess::Full,
                     now: NOW,
                 },
             )
@@ -109,10 +112,12 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
 
     let github = registry.resolve("github").expect("GitHub resolves");
     let github_handle = json!({INTEGRATION: "github", "installation_id": 7});
-    let binding = super::binding(af_fleet_runtime::config::Access::Read);
     assert!(matches!(
         vendors
-            .exchange(github, ask(&workspace, &github_handle, Some(&binding)))
+            .exchange(
+                github,
+                ask(&workspace, &github_handle, GithubAccess::ReadOnly)
+            )
             .await,
         Outcome::MintFailed(Retry::Permanent)
     ));
@@ -121,7 +126,7 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
     let zoho_handle = json!({INTEGRATION: "zoho"});
     assert!(matches!(
         vendors
-            .exchange(zoho, ask(&workspace, &zoho_handle, None))
+            .exchange(zoho, ask(&workspace, &zoho_handle, GithubAccess::Full))
             .await,
         Outcome::ReconnectRequired
     ));
@@ -134,8 +139,10 @@ async fn a_cached_token_inside_the_expiry_skew_is_reminted() {
     let workspace = workspace();
     let handle = super::zoho_handle();
 
-    broker.mint(ask(&workspace, &handle, None)).await;
-    let mut expired = ask(&workspace, &handle, None);
+    broker
+        .mint(ask(&workspace, &handle, GithubAccess::Full))
+        .await;
+    let mut expired = ask(&workspace, &handle, GithubAccess::Full);
     expired.now = IN_AN_HOUR;
     broker.mint(expired).await;
 

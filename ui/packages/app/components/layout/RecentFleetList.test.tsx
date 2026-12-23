@@ -88,6 +88,8 @@ it("pulses the focused sidebar link once per selection when motion is allowed", 
 
   fireEvent.click(link);
   expect(signal()?.getAttribute("data-picked")).toBe("3");
+  act(() => {preference.dispatchEvent(new Event("change"));});
+  expect(signal()?.getAttribute("data-picked")).toBe("3");
   preference.matches = false;
   act(() => {preference.dispatchEvent(new Event("change"));});
   expect(signal()?.getAttribute("data-picked")).toBeNull();

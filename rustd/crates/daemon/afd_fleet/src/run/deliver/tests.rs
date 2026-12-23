@@ -1,29 +1,24 @@
-//! Delivery policy tests: branches, kind-based credential filtering, and MCP.
-#![expect(
-    clippy::expect_used,
-    reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-)]
+//! Delivery policy tests: branches, kind-based credential filtering, restrictions, and MCP.
+#![expect(clippy::expect_used, reason = "tests assert preconditions loudly")]
 
 use std::collections::BTreeSet;
 
 use super::RunService;
 use af_core::repair;
-use af_fleet_runtime::config::RepositoryBinding;
+use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_secrets::Shape;
-use afd_api_wire::grant::grant_type;
 use afd_credential::secrets::Registry;
 use afd_vault::{Classified, SecretSummary};
-use serde_json::json;
 
-fn binding(access: &str) -> RepositoryBinding {
-    let mut scope = serde_json::Map::new();
-    scope.insert("repositories".to_owned(), json!(["acme/widgets"]));
-    scope.insert("access".to_owned(), json!(access));
-    if access == "write" {
-        scope.insert("base".to_owned(), json!("main"));
-    }
-    RepositoryBinding::parse(&serde_json::Value::Object(scope).to_string())
-        .expect("an approved scope the parser reads")
+use crate::policy::access::Restrictions;
+
+fn binding(access: Access) -> RepositoryBinding {
+    let base = (access == Access::Write).then(|| "main".to_owned());
+    RepositoryBinding::from_configured(
+        [("github".to_owned(), "acme/widgets".to_owned(), base)],
+        access,
+    )
+    .expect("configured binding")
 }
 
 fn summary(name: &str, classified: Classified) -> SecretSummary {
@@ -41,15 +36,15 @@ const NEXT_MINTED_EVENT: &str = "1900000000000-2";
 fn only_a_write_binding_is_given_a_branch() {
     assert_eq!(RunService::repair_branch(MINTED_EVENT, None), None);
     assert_eq!(
-        RunService::repair_branch(MINTED_EVENT, Some(&binding("read"))),
+        RunService::repair_branch(MINTED_EVENT, Some(&binding(Access::Read))),
         None
     );
-    assert!(RunService::repair_branch(MINTED_EVENT, Some(&binding("write"))).is_some());
+    assert!(RunService::repair_branch(MINTED_EVENT, Some(&binding(Access::Write))).is_some());
 }
 
 #[test]
 fn the_branch_names_the_event_and_carries_nothing_else() {
-    let write = binding("write");
+    let write = binding(Access::Write);
     let branch = RunService::repair_branch(MINTED_EVENT, Some(&write))
         .expect("a write binding is given a branch");
 
@@ -65,7 +60,7 @@ fn the_branch_names_the_event_and_carries_nothing_else() {
 
 #[test]
 fn two_events_are_never_given_one_branch() {
-    let write = binding("write");
+    let write = binding(Access::Write);
     assert_ne!(
         RunService::repair_branch(MINTED_EVENT, Some(&write)),
         RunService::repair_branch(NEXT_MINTED_EVENT, Some(&write))
@@ -74,7 +69,7 @@ fn two_events_are_never_given_one_branch() {
 
 #[cfg(feature = "test-util")]
 #[tokio::test]
-async fn unread_grants_are_raised_and_nothing_is_issued() {
+async fn unread_restrictions_are_raised_and_nothing_is_issued() {
     use crate::run::test_dead;
 
     let checked = super::CheckedFleetWork {
@@ -115,9 +110,11 @@ async fn unread_grants_are_raised_and_nothing_is_issued() {
         )
         .await;
 
-    let fault = delivered.err().expect("the grants read meets the outage");
+    let fault = delivered
+        .err()
+        .expect("the restrictions read meets the outage");
     assert!(fault.is_datastore_unavailable(), "{fault}");
-    assert_eq!(emitted, 0, "nothing is issued without its grants");
+    assert_eq!(emitted, 0, "nothing is issued without reading restrictions");
 }
 
 #[test]
@@ -137,35 +134,20 @@ fn should_never_deliver_a_platform_key() {
             },
         ),
     ];
-    // Even an explicit approved grant naming a platform_key or encryption_key is omitted.
-    let approved: crate::policy::approved::Approved = [
-        crate::policy::approved::ApprovedGrant {
-            name: "analytics-posthog".to_owned(),
-            grant_type: grant_type::SECRET.to_owned(),
-            scope: None,
-        },
-        crate::policy::approved::ApprovedGrant {
-            name: afd_vault::CHECKPOINT_KEY_NAME.to_owned(),
-            grant_type: grant_type::SECRET.to_owned(),
-            scope: None,
-        },
-        crate::policy::approved::ApprovedGrant {
-            name: "corrupt".to_owned(),
-            grant_type: grant_type::SECRET.to_owned(),
-            scope: None,
-        },
-    ]
-    .into_iter()
-    .collect();
-    let revoked = BTreeSet::new();
     assert_eq!(
-        super::collect_credential_names(&approved, &revoked, &[], &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &Restrictions::none(),
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["manual-token"]
     );
 }
 
 #[test]
-fn should_deliver_only_secrets_something_can_send() {
+fn should_deliver_all_unrestricted_workspace_apps_including_github_and_host_bound_secrets() {
     let entries = [
         summary(
             "stripe",
@@ -186,10 +168,27 @@ fn should_deliver_only_secrets_something_can_send() {
         summary("linear", Classified::Connection),
         summary("github", Classified::Connection),
     ];
-    let approved = crate::policy::approved::Approved::none();
-    let revoked = BTreeSet::new();
     assert_eq!(
-        super::collect_credential_names(&approved, &revoked, &[], &entries, &Registry::SHIPPED),
+        super::collect_credential_names(
+            &Restrictions::none(),
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
+        ["stripe", "linear", "github"]
+    );
+
+    // Restricting `github` or `stripe` removes only that resource on that fleet.
+    let restricted = Restrictions::from_parts(["github"], std::iter::empty::<&str>());
+    assert_eq!(
+        super::collect_credential_names(
+            &restricted,
+            &[],
+            &BTreeSet::new(),
+            &entries,
+            &Registry::SHIPPED,
+        ),
         ["stripe", "linear"]
     );
 }
@@ -217,13 +216,12 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
     let policies = super::build_mcp_policies(&enabled);
     assert_eq!(policies.len(), 2);
 
-    let approved = crate::policy::approved::Approved::none();
-    let revoked = BTreeSet::from(["revoked-secret".to_owned()]);
+    let restrictions = Restrictions::from_parts(["restricted-secret"], std::iter::empty::<&str>());
     let entries = [
         summary(
-            "revoked-secret",
+            "restricted-secret",
             Classified::CustomSecret {
-                host: Some("api.revoked.example".into()),
+                host: Some("api.restricted.example".into()),
                 shape: Some(Shape::Token),
             },
         ),
@@ -236,17 +234,18 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
         ),
         summary("notion-mcp", Classified::Connection),
     ];
+    let hosted_mcp = super::hosted_mcp_allowed(&enabled);
     assert_eq!(
         super::collect_credential_names(
-            &approved,
-            &revoked,
+            &restrictions,
             &enabled,
+            &hosted_mcp,
             &entries,
-            &Registry::SHIPPED
+            &Registry::SHIPPED,
         ),
         ["docs-token", "notion-mcp"]
     );
-    assert!(super::hosted_mcp_allowed(&enabled).contains("notion-mcp"));
+    assert!(hosted_mcp.contains("notion-mcp"));
 
     let declared = afd_credential::secrets::Declared::default();
     let public_net = crate::policy::Network {
@@ -323,24 +322,10 @@ fn should_not_deliver_the_pushover_connection() {
             },
         ),
     ];
-    let approved: crate::policy::approved::Approved = [
-        crate::policy::approved::ApprovedGrant {
-            name: "pushover".to_owned(),
-            grant_type: grant_type::SECRET.to_owned(),
-            scope: None,
-        },
-        crate::policy::approved::ApprovedGrant {
-            name: "app-pushover".to_owned(),
-            grant_type: grant_type::SECRET.to_owned(),
-            scope: None,
-        },
-    ]
-    .into_iter()
-    .collect();
     let names = super::collect_credential_names(
-        &approved,
-        &BTreeSet::new(),
+        &Restrictions::none(),
         &[],
+        &BTreeSet::new(),
         &entries,
         &Registry::SHIPPED,
     );

@@ -77,7 +77,7 @@ impl Error {
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
             | ErrorKind::Notify { .. }
-            | ErrorKind::GrantRequired => false,
+            | ErrorKind::AccessRestricted => false,
         }
     }
     /// Bounded diagnostic for task-read performance, without query text.
@@ -146,7 +146,7 @@ impl Error {
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
             | ErrorKind::Notify { .. }
-            | ErrorKind::GrantRequired
+            | ErrorKind::AccessRestricted
             | ErrorKind::Memory { .. } => None,
         }
     }
@@ -213,7 +213,7 @@ impl Error {
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
             | ErrorKind::Notify { .. }
-            | ErrorKind::GrantRequired
+            | ErrorKind::AccessRestricted
             | ErrorKind::Memory { .. } => None,
         }
     }

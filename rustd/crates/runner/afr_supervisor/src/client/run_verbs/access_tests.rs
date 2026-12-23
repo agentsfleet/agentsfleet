@@ -61,10 +61,6 @@ async fn sent() -> Vec<Sent> {
         fencing_token: 0,
         call_number: None,
         name: Cow::Borrowed("github"),
-        scope: Some(serde_json::Map::from_iter([(
-            "access".to_owned(),
-            serde_json::json!("read"),
-        )])),
     };
     plane.access(&run, FENCING, request).await.unwrap();
     drain(&mut calls)
@@ -130,10 +126,7 @@ async fn every_trigger_and_access_body_carries_the_runs_fence_and_fields() {
     assert_eq!((&calls[1].3, &calls[2].3), (&None, &None));
     assert_eq!(
         calls[3].3,
-        Some(
-            serde_json::json!({"fencing_token": FENCING, "name": "github",
-            "scope": {"access": "read"}})
-        )
+        Some(serde_json::json!({"fencing_token": FENCING, "name": "github"}))
     );
 }
 
@@ -162,7 +155,6 @@ async fn an_add_is_retried_under_its_item_and_an_access_request_is_not() {
         fencing_token: 0,
         call_number: None,
         name: Cow::Borrowed("sentry"),
-        scope: None,
     };
     let failed = plane.access(&run, FENCING, request).await.unwrap_err();
     assert!(failed.is_retryable(), "{failed}");

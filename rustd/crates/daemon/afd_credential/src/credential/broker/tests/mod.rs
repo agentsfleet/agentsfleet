@@ -20,13 +20,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::{Access, RepositoryBinding};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use super::vendors::stored;
 use super::{Ask, Broker, Exchanger};
+use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{Minted, Outcome, Retry};
 use crate::secrets::connector::{Connector, Registry};
 
@@ -71,12 +71,6 @@ fn workspace() -> Uuid7 {
 /// A second workspace, for the scope proof.
 fn other_workspace() -> Uuid7 {
     Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012").expect(V7_EXPECTED)
-}
-
-/// A binding over `acme/widgets` at `access`.
-fn binding(access: Access) -> RepositoryBinding {
-    let base = (access == Access::Write).then_some("main");
-    RepositoryBinding::from_parts(vec!["acme/widgets".into()], access, base)
 }
 
 /// An exchange that counts its calls and answers whatever it was told to.
@@ -150,16 +144,12 @@ fn zoho_handle() -> Value {
     json!({INTEGRATION: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 1})
 }
 
-/// The ask `handle` makes in `workspace`, under `binding`.
-fn ask<'a>(
-    workspace_id: &'a Uuid7,
-    handle: &'a Value,
-    binding: Option<&'a RepositoryBinding>,
-) -> Ask<'a> {
+/// The ask `handle` makes in `workspace`, under `github_access`.
+fn ask<'a>(workspace_id: &'a Uuid7, handle: &'a Value, github_access: GithubAccess) -> Ask<'a> {
     Ask {
         workspace_id,
         handle,
-        binding,
+        github_access,
         now: NOW,
     }
 }
@@ -180,7 +170,11 @@ async fn concurrent_cold_callers_cost_exactly_one_upstream_mint() {
             let broker = Arc::clone(&broker);
             let workspace = workspace.clone();
             let handle = handle.clone();
-            tokio::spawn(async move { broker.mint(ask(&workspace, &handle, None)).await })
+            tokio::spawn(async move {
+                broker
+                    .mint(ask(&workspace, &handle, GithubAccess::Full))
+                    .await
+            })
         })
         .collect();
 
@@ -203,7 +197,9 @@ async fn a_second_ask_is_served_from_the_cache() {
     let handle = zoho_handle();
 
     for _ in 0..3 {
-        let outcome = broker.mint(ask(&workspace, &handle, None)).await;
+        let outcome = broker
+            .mint(ask(&workspace, &handle, GithubAccess::Full))
+            .await;
         assert!(outcome.minted().is_some());
     }
     assert_eq!(vendor.calls(), 1);
@@ -230,7 +226,11 @@ async fn a_refusal_is_handed_to_every_waiter_and_cached_by_none() {
                 let broker = Arc::clone(&broker);
                 let workspace = workspace.clone();
                 let handle = handle.clone();
-                tokio::spawn(async move { broker.mint(ask(&workspace, &handle, None)).await })
+                tokio::spawn(async move {
+                    broker
+                        .mint(ask(&workspace, &handle, GithubAccess::Full))
+                        .await
+                })
             })
             .collect();
         for contender in contenders {
@@ -241,7 +241,9 @@ async fn a_refusal_is_handed_to_every_waiter_and_cached_by_none() {
         assert_eq!(vendor.calls(), 1, "{expected}");
 
         // And nothing was cached, so the next ask mints again.
-        broker.mint(ask(&workspace, &handle, None)).await;
+        broker
+            .mint(ask(&workspace, &handle, GithubAccess::Full))
+            .await;
         assert_eq!(vendor.calls(), 2, "{expected} was cached");
     }
 }
@@ -258,7 +260,9 @@ async fn a_rotation_reaches_the_caller_that_caused_it_and_nobody_else() {
     let workspace = workspace();
     let handle = zoho_handle();
 
-    let cold = broker.mint(ask(&workspace, &handle, None)).await;
+    let cold = broker
+        .mint(ask(&workspace, &handle, GithubAccess::Full))
+        .await;
     let rotated = cold
         .minted()
         .expect("the cold mint produced a token")
@@ -267,7 +271,9 @@ async fn a_rotation_reaches_the_caller_that_caused_it_and_nobody_else() {
         .map(String::as_str);
     assert_eq!(rotated, Some(ROTATED_REFRESH_TOKEN));
 
-    let warm = broker.mint(ask(&workspace, &handle, None)).await;
+    let warm = broker
+        .mint(ask(&workspace, &handle, GithubAccess::Full))
+        .await;
     assert!(
         warm.minted()
             .expect("the warm read produced a token")
@@ -280,49 +286,59 @@ async fn a_rotation_reaches_the_caller_that_caused_it_and_nobody_else() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_asks_share_an_entry_only_when_serving_one_the_others_token_is_correct() {
-    // Each pair below differs in exactly one component of the key, and each is
-    // a case where a shared entry would hand a caller a credential it must not
-    // have — or, for the rotation, would cost a needless mint.
     let vendor = Counting::new(Answer::Token { rotates: false }, Duration::ZERO);
     let broker = broker(&vendor);
 
     let workspace = workspace();
     let elsewhere = other_workspace();
     let handle = zoho_handle();
-    let read = binding(Access::Read);
-    let write = binding(Access::Write);
+    let github_handle = json!({INTEGRATION: "github", "installation_id": 42, CONNECTED_AT_MS: 1});
 
-    // The baseline entry.
-    broker.mint(ask(&workspace, &handle, Some(&read))).await;
+    // Baseline Zoho entry.
+    broker
+        .mint(ask(&workspace, &handle, GithubAccess::Full))
+        .await;
     assert_eq!(vendor.calls(), 1);
 
-    // A different WORKSPACE is another tenant. Invariant 2.
-    broker.mint(ask(&elsewhere, &handle, Some(&read))).await;
+    // A different WORKSPACE is another tenant.
+    broker
+        .mint(ask(&elsewhere, &handle, GithubAccess::Full))
+        .await;
     assert_eq!(vendor.calls(), 2, "a foreign workspace shared an entry");
 
-    // A different BINDING is a different scope: a read-scoped fleet served the
-    // write-scoped token its neighbour cached undoes the narrowing.
-    broker.mint(ask(&workspace, &handle, Some(&write))).await;
-    assert_eq!(vendor.calls(), 3, "two scopes shared an entry");
+    // For GitHub App, ReadOnly and Full MUST NOT share a cache entry.
+    broker
+        .mint(ask(&workspace, &github_handle, GithubAccess::ReadOnly))
+        .await;
+    assert_eq!(vendor.calls(), 3);
+    broker
+        .mint(ask(&workspace, &github_handle, GithubAccess::Full))
+        .await;
+    assert_eq!(
+        vendor.calls(),
+        4,
+        "ReadOnly and Full GitHub runs shared an entry"
+    );
+    // Repeating Full hits cache.
+    broker
+        .mint(ask(&workspace, &github_handle, GithubAccess::Full))
+        .await;
+    assert_eq!(vendor.calls(), 4);
 
-    // Declaring NO binding is not the same as declaring one.
-    broker.mint(ask(&workspace, &handle, None)).await;
-    assert_eq!(vendor.calls(), 4, "an unbound ask shared a bound entry");
-
-    // A different INSTALLATION — a reconnect, which the connect callbacks make
-    // visible by stamping a fresh `connected_at_ms`.
+    // A reconnect stamps a fresh `connected_at_ms` and misses.
     let reconnected =
         json!({INTEGRATION: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 2});
     broker
-        .mint(ask(&workspace, &reconnected, Some(&read)))
+        .mint(ask(&workspace, &reconnected, GithubAccess::Full))
         .await;
     assert_eq!(vendor.calls(), 5, "a reconnected handle shared an entry");
 
-    // But an ordinary ROTATION of the credential itself is the same
-    // installation, and must stay a hit — otherwise every refresh costs a mint.
+    // An ordinary refresh-token rotation stays a cache hit.
     let rotated =
         json!({INTEGRATION: ZOHO, REFRESH_TOKEN: ROTATED_REFRESH_TOKEN, CONNECTED_AT_MS: 1});
-    broker.mint(ask(&workspace, &rotated, Some(&read))).await;
+    broker
+        .mint(ask(&workspace, &rotated, GithubAccess::Full))
+        .await;
     assert_eq!(vendor.calls(), 5, "a rotated credential missed the cache");
 }
 

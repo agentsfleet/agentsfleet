@@ -155,7 +155,7 @@ pub(crate) enum ErrorKind {
         source: afd_runner::Error,
     },
 
-    #[error("the grant store could not answer for the runner plane")]
+    #[error("the access restriction store could not answer for the runner plane")]
     Approval {
         #[source]
         source: afd_approval::Error,
@@ -282,8 +282,8 @@ pub(crate) enum ErrorKind {
     #[error("the connector's token exchange produced no credential")]
     ConnectorMintFailed,
 
-    #[error("the fleet holds no approved grant for that integration")]
-    GrantRequired,
+    #[error("access to that resource is restricted on this fleet")]
+    AccessRestricted,
 
     #[error("the fleet's memory could not be read or written")]
     Memory {

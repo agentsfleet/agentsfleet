@@ -116,7 +116,7 @@ impl Error {
             }
             ErrorKind::Web { ref reason, .. } => reason.code(),
             ErrorKind::Notify { ref reason } => reason.code(),
-            ErrorKind::GrantRequired => error_code::GRANT_NOT_FOUND,
+            ErrorKind::AccessRestricted => error_code::ACCESS_RESTRICTED,
         }
     }
 }

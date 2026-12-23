@@ -9,10 +9,11 @@ interface SecretBase {
   name: string;
   /** Epoch milliseconds — `vault.secrets.created_at`, serialized as int64. */
   created_at: string;
-  available_to?: SecretFleet[];
+  /** Active fleets restricted from this secret; empty means all fleets inherit it. */
+  restricted_fleets?: SecretFleet[];
 }
 
-/** One fleet a secret is available to. */
+/** One active fleet restricted from a workspace secret. */
 export interface SecretFleet {
   id: string;
   name: string;

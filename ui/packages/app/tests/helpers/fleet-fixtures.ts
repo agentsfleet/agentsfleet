@@ -8,7 +8,8 @@ export const OPERATION_ID = "0199a801-1000-7000-8000-000000000005";
 export const SCHEDULE_ID = "0199a801-1000-7000-8000-000000000008";
 export const TURN_ID = "0199a801-1000-7000-8000-000000000009";
 export const TRIGGER_ID = "0199a801-1000-7000-8000-00000000000a";
-export const GRANT_ID = "0199a801-1000-7000-8000-00000000000b";
+export const RESTRICTION_ID = "0199a801-1000-7000-8000-00000000000b";
+export const REPOSITORY_ID = "0199a801-1000-7000-8000-00000000000c";
 export const APP_ORIGIN = "https://app.example.test";
 export const MODEL_REF = "model:runtime";
 export const SCHEDULE: Schedule = {schedule_id: SCHEDULE_ID, fleet_id: FLEET_ID,
@@ -16,7 +17,8 @@ export const SCHEDULE: Schedule = {schedule_id: SCHEDULE_ID, fleet_id: FLEET_ID,
   description: "At 9:00 AM (Asia/Kolkata)", run_state: "scheduled", next_run_at: "2026-11-05T03:30:00Z"};
 /** `GET F` as the daemon sends it: counters are decimal strings. */
 export const FLEET_DETAIL = {id: FLEET_ID, name: "repairer", status: "active", etag: '"fleet-one"', model_ref: MODEL_REF,
-  http_egress: "restricted" as const, package_domains: false, schedules: [] as Schedule[], triggers: [], grants: [],
+  http_egress: "restricted" as const, package_domains: false, schedules: [] as Schedule[], triggers: [],
+  access_restrictions: [], repositories: [],
   memory_access: {read: true, publish: false}, created_at: "1970-01-01T00:00:00Z", updated_at: "1970-01-01T00:00:00Z",
   events_processed: "3", budget_used_nanos: "9007199254740993", pending_approvals: 2};
 export const MODEL: WorkspaceModel = {ref: MODEL_REF, label: "Runtime model", provider: "openai", model: "gpt-4o",

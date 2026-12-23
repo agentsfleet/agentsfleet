@@ -38,10 +38,6 @@ pub struct Runs {
     /// Price books by model and catalogue version, shared by every clone of
     /// this store.
     prices: crate::run::cache::PriceBooks,
-    /// The deployment's approval queue, through which a workspace's own
-    /// connection answers a fleet's card for that connection; `None` leaves
-    /// every card to a person. One pointer wide, as the caches are.
-    approvals: Option<std::sync::Arc<afd_approval::Inbox>>,
     /// The deployment's run-plane settings; one pointer wide, as the
     /// caches are, because this store rides inside futures.
     limits: std::sync::Arc<crate::run::RunLimits>,
@@ -98,7 +94,6 @@ impl Runs {
             authority: None,
             prices: crate::run::cache::PriceBooks::default(),
             limits: std::sync::Arc::default(),
-            approvals: None,
         }
     }
 
@@ -219,19 +214,6 @@ impl Runs {
     /// runner made.
     pub(super) const fn credits(&self) -> usize {
         self.credits
-    }
-
-    /// Lets a workspace's own connection answer a fleet's card for it: the
-    /// queue a person's Approve goes through.
-    #[must_use]
-    pub fn with_approvals(mut self, approvals: afd_approval::Inbox) -> Self {
-        self.approvals = Some(std::sync::Arc::new(approvals));
-        self
-    }
-
-    /// The approval queue, when the deployment wired one.
-    pub(crate) fn approvals(&self) -> Option<&afd_approval::Inbox> {
-        self.approvals.as_deref()
     }
 
     /// Share the replica's notification queue with placement and scheduling.

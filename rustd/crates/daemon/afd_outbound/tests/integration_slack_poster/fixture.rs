@@ -53,6 +53,19 @@ impl Fixture {
         }
     }
 
+    pub(super) fn database(&self) -> Db {
+        self.database.clone()
+    }
+
+    pub(super) async fn restrict_slack(&self) {
+        let mut conn = self.database.acquire().await.expect("conn");
+        afd_db::test_util::AccessRestrictionSeed::new(&self.fleet, "vault", "slack")
+            .at(af_core::clock::now())
+            .insert(&mut *conn)
+            .await
+            .expect("insert slack restriction");
+    }
+
     fn vault(&self) -> Vault {
         Vault::new(
             self.database.clone(),

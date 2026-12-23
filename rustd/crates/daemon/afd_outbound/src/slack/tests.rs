@@ -175,3 +175,26 @@ fn every_post_carries_its_answer_marker() {
         );
     }
 }
+
+#[tokio::test]
+async fn slack_restriction_check_retries_on_unreachable_datastore() {
+    let outgoing = job("C123");
+    assert_eq!(
+        restriction::check_unrestricted(None, &outgoing).await,
+        Ok(())
+    );
+    let dead_env = af_core::env::MapEnv::from_pairs([
+        (
+            afd_db::config::DbRole::Api.url_knob(),
+            "postgres://127.0.0.1:1/none",
+        ),
+        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+    ]);
+    let pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
+        .unwrap_or_else(|_| unreachable!("valid pool config"));
+    let dead = afd_db::Db::unreachable(&pool);
+    assert_eq!(
+        restriction::check_unrestricted(Some(&dead), &outgoing).await,
+        Err(Verdict::Retryable)
+    );
+}

@@ -1,0 +1,265 @@
+//! Per-fleet opt-outs of workspace-inherited access (`fleet.access_restrictions`).
+//!
+//! Workspace apps, host-bound static secrets, and enabled MCP servers are
+//! available to every fleet by default. A row in `fleet.access_restrictions`
+//! explicitly blocks one `(resource_namespace, resource_name)` on a fleet;
+//! deleting that row restores access (and atomically resolves any open
+//! `access_restore` approval card through [`crate::Inbox`]).
+
+use af_core::id::Uuid7;
+use af_crypto::entropy::Entropy;
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, status as approval_status};
+use afd_db::Db;
+use jiff::Timestamp;
+use sqlx::Acquire as _;
+
+use crate::inbox::Inbox;
+use crate::restriction_rows::{InsertedRestriction, RestoredRow, StoredRestriction};
+use crate::restriction_sql;
+use crate::{Result, error};
+
+const CONTEXT_LIST: &str = "access_restriction.list";
+const CONTEXT_CHECK: &str = "access_restriction.check";
+const CONTEXT_RESTRICT: &str = "access_restriction.create";
+const CONTEXT_RESTORE: &str = "access_restriction.restore";
+
+/// One active access restriction on a fleet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestrictionRow {
+    /// The restriction's own `UUIDv7` identifier.
+    pub id: String,
+    /// `vault` or `mcp`, from `afd_api_wire::access::namespace`.
+    pub resource_namespace: String,
+    /// The restricted resource name (`github`, `sandbox-secret`, MCP slug, etc.).
+    pub resource_name: String,
+    /// When the restriction was created.
+    pub created_at: Timestamp,
+    /// Open `access_restore` approval card id when the fleet asked to lift this
+    /// restriction, if any.
+    pub pending_gate_id: Option<String>,
+}
+
+/// Outcome of creating an access restriction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestrictOutcome {
+    /// A new restriction row was written.
+    Created(RestrictionRow),
+    /// An identical restriction already existed; returned as-is.
+    AlreadyRestricted(RestrictionRow),
+    /// The fleet is archived and cannot be modified.
+    FleetArchived,
+    /// The workspace holds no fleet by that identifier.
+    FleetAbsent,
+}
+
+/// Outcome of removing an access restriction (restoring workspace access).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestoreOutcome {
+    /// The restriction was removed (and any open restore card was resolved).
+    Restored {
+        /// Namespace of the restored resource (`vault` or `mcp`).
+        resource_namespace: String,
+        /// Name of the restored resource.
+        resource_name: String,
+    },
+    /// No such restriction on that fleet (absent or already removed).
+    RestrictionAbsent,
+    /// The fleet is archived and cannot be modified.
+    FleetArchived,
+    /// The workspace holds no fleet by that identifier.
+    FleetAbsent,
+}
+
+/// Store for `fleet.access_restrictions` and its restore approval cards.
+#[derive(Debug, Clone)]
+pub struct AccessRestrictions {
+    database: Db,
+    entropy: Entropy,
+}
+
+impl AccessRestrictions {
+    /// Creates an access-restriction store over `database`, minting ids with `entropy`.
+    #[must_use]
+    pub const fn new(database: Db, entropy: Entropy) -> Self {
+        Self { database, entropy }
+    }
+
+    pub(crate) const fn database(&self) -> &Db {
+        &self.database
+    }
+
+    pub(crate) const fn entropy(&self) -> &Entropy {
+        &self.entropy
+    }
+
+    /// Whether `fleet` has an active vault-namespace restriction on `name`.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn is_vault_restricted(&self, fleet: &Uuid7, name: &str) -> Result<bool> {
+        let mut connection = self.database.acquire().await?;
+        sqlx::query_scalar::<_, bool>(restriction_sql::CHECK_RESTRICTED)
+            .bind(fleet)
+            .bind(afd_api_wire::access::namespace::VAULT)
+            .bind(name)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_CHECK))
+    }
+
+    /// Lists every active access restriction on `fleet`, newest first.
+    /// Returns `Ok(None)` when `workspace` holds no fleet with that id.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn list(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+    ) -> Result<Option<Vec<RestrictionRow>>> {
+        let mut connection = self.database.acquire().await?;
+        let rows =
+            sqlx::query_as::<_, StoredRestriction>(restriction_sql::SELECT_FLEET_RESTRICTIONS)
+                .bind(fleet)
+                .bind(workspace)
+                .fetch_all(&mut *connection)
+                .await
+                .map_err(error::query(CONTEXT_LIST))?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            rows.into_iter()
+                .filter_map(StoredRestriction::into_row)
+                .collect(),
+        ))
+    }
+
+    /// Explicitly restricts `(namespace, name)` on `fleet`.
+    /// Idempotent: if already restricted, returns [`RestrictOutcome::AlreadyRestricted`].
+    ///
+    /// # Errors
+    /// Reports a datastore or entropy failure.
+    pub async fn restrict(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        namespace: &str,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<RestrictOutcome> {
+        let id = self.entropy.uuid7(now)?;
+        let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
+            .bind(fleet)
+            .bind(workspace)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        if !fleet_exists {
+            return Ok(RestrictOutcome::FleetAbsent);
+        }
+        let row = sqlx::query_as::<_, InsertedRestriction>(restriction_sql::INSERT_RESTRICTION)
+            .bind(&id)
+            .bind(fleet)
+            .bind(workspace)
+            .bind(namespace)
+            .bind(name)
+            .bind(afd_state::FleetStatus::Archived.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        tx.commit().await.map_err(error::query(CONTEXT_RESTRICT))?;
+        if row.fleet_archived {
+            return Ok(RestrictOutcome::FleetArchived);
+        }
+        Ok(match row.into_row() {
+            Some((item, true)) => RestrictOutcome::Created(item),
+            Some((item, false)) => RestrictOutcome::AlreadyRestricted(item),
+            None => RestrictOutcome::FleetAbsent,
+        })
+    }
+
+    /// Removes `restriction` on `fleet`, atomically resolving any open
+    /// `access_restore` approval card as approved and resuming its waiting turn
+    /// through `inbox`.
+    ///
+    /// # Errors
+    /// Reports a datastore or continuation admission failure.
+    pub async fn restore(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        restriction: &Uuid7,
+        by: &str,
+        inbox: &Inbox,
+    ) -> Result<RestoreOutcome> {
+        let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_RESTORE))?;
+        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
+            .bind(fleet)
+            .bind(workspace)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTORE))?;
+        if !fleet_exists {
+            return Ok(RestoreOutcome::FleetAbsent);
+        }
+        let row = sqlx::query_as::<_, RestoredRow>(restriction_sql::RESTORE_RESTRICTION)
+            .bind(restriction)
+            .bind(fleet)
+            .bind(workspace)
+            .bind(approval_status::APPROVED)
+            .bind(by)
+            .bind(GATE_TYPE_ACCESS_RESTORE)
+            .bind(afd_state::FleetStatus::Archived.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTORE))?;
+        tx.commit().await.map_err(error::query(CONTEXT_RESTORE))?;
+        drop(connection);
+
+        let mut row = row;
+        if row.fleet_archived {
+            return Ok(RestoreOutcome::FleetArchived);
+        }
+        let (Some(resource_namespace), Some(resource_name)) =
+            (row.deleted_namespace.take(), row.deleted_name.take())
+        else {
+            return Ok(RestoreOutcome::RestrictionAbsent);
+        };
+        if let Some(win) = row.into_win() {
+            inbox.complete_won(win).await?;
+        }
+        Ok(RestoreOutcome::Restored {
+            resource_namespace,
+            resource_name,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RestoreOutcome;
+
+    #[test]
+    fn restore_outcomes_stay_distinct() {
+        let restored = RestoreOutcome::Restored {
+            resource_namespace: "vault".to_owned(),
+            resource_name: "github".to_owned(),
+        };
+        assert_ne!(restored, RestoreOutcome::RestrictionAbsent);
+        assert_ne!(restored, RestoreOutcome::FleetAbsent);
+        assert_ne!(
+            RestoreOutcome::RestrictionAbsent,
+            RestoreOutcome::FleetAbsent
+        );
+    }
+}

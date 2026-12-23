@@ -70,7 +70,13 @@ fn test_the_hierarchy_subsumes_lower_rungs() {
 /// capability from it.
 #[test]
 fn retired_claims_grant_nothing() {
-    for retired in ["library:write", "platform-library:write", "plugins:write"] {
+    for retired in [
+        "library:write",
+        "platform-library:write",
+        "plugins:write",
+        "grant:read",
+        "grant:write",
+    ] {
         assert_eq!(parse_claim(retired), ScopeSet::EMPTY, "{retired}");
     }
 }
@@ -294,8 +300,8 @@ fn scope_claim_strings_are_unchanged() {
         "apikey:read",
         "apikey:write",
         "apikey:admin",
-        "grant:read",
-        "grant:write",
+        "access:read",
+        "access:write",
         "connector:read",
         "connector:write",
         "model:read",

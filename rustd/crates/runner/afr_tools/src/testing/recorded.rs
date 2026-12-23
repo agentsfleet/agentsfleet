@@ -297,7 +297,6 @@ impl RunVerbs for RecordingVerbs {
             fencing_token: request.fencing_token,
             call_number: request.call_number,
             name: Cow::Owned(request.name.into_owned()),
-            scope: request.scope,
         }));
         self.access
     }

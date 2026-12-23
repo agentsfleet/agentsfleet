@@ -16,8 +16,9 @@ const FLEET_WRITE: &[Scope] = &[Scope::FleetWrite];
 const FLEET_ADMIN: &[Scope] = &[Scope::FleetAdmin];
 const SCHEDULE_READ: &[Scope] = &[Scope::ScheduleRead];
 const SCHEDULE_WRITE: &[Scope] = &[Scope::ScheduleWrite];
-const GRANT_READ: &[Scope] = &[Scope::GrantRead];
-const GRANT_WRITE: &[Scope] = &[Scope::GrantWrite];
+const ACCESS_READ: &[Scope] = &[Scope::AccessRead];
+const ACCESS_WRITE: &[Scope] = &[Scope::AccessWrite];
+const APPROVAL_RESOLVE: &[Scope] = &[Scope::ApprovalResolve];
 
 /// A route addressed by workspace AND fleet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,10 +53,16 @@ pub enum FleetRoute {
     Memory,
     /// The fleet's two shared-memory grants.
     MemoryAccess,
-    /// The fleet's integration grants.
-    Grants,
-    /// Revoking one grant.
-    Grant,
+    /// The fleet's effective workspace access and active restrictions.
+    Access,
+    /// Adding an explicit access restriction on the fleet.
+    AccessRestrictions,
+    /// Removing an access restriction (restores workspace access and approves any open restore card).
+    AccessRestriction,
+    /// The fleet's configured checkout repositories.
+    Repositories,
+    /// Removing one checkout repository from the fleet.
+    Repository,
     /// What may wake the fleet besides its schedules.
     Triggers,
     /// Removing one trigger.
@@ -82,8 +89,11 @@ impl FleetRoute {
         Self::Memories,
         Self::Memory,
         Self::MemoryAccess,
-        Self::Grants,
-        Self::Grant,
+        Self::Access,
+        Self::AccessRestrictions,
+        Self::AccessRestriction,
+        Self::Repositories,
+        Self::Repository,
         Self::Triggers,
         Self::Trigger,
         Self::Subagents,
@@ -103,13 +113,16 @@ impl FleetRoute {
             | Self::Item
             | Self::UploadDownload
             | Self::Memories
-            | Self::Grants
+            | Self::Access
             | Self::Triggers
             | Self::Subagents => &[Verb::Get],
+            Self::AccessRestrictions => &[Verb::Post],
             Self::DurableTask | Self::Turn | Self::ArtifactDownload => &[Verb::Get, Verb::Patch],
-            Self::Memory | Self::Grant | Self::Trigger => &[Verb::Delete],
+            Self::Memory | Self::AccessRestriction | Self::Repository | Self::Trigger => {
+                &[Verb::Delete]
+            }
             Self::MemoryAccess => &[Verb::Patch],
-            Self::Messages | Self::Schedules => &[Verb::Get, Verb::Post],
+            Self::Messages | Self::Schedules | Self::Repositories => &[Verb::Get, Verb::Post],
             Self::Detail | Self::Schedule => &[Verb::Get, Verb::Patch, Verb::Delete],
         }
     }
@@ -144,8 +157,11 @@ impl FleetRoute {
             | Self::Memories
             | Self::Memory
             | Self::MemoryAccess
-            | Self::Grants
-            | Self::Grant
+            | Self::Access
+            | Self::AccessRestrictions
+            | Self::AccessRestriction
+            | Self::Repositories
+            | Self::Repository
             | Self::Triggers
             | Self::Trigger
             | Self::Subagents => RouteClass::Api,
@@ -172,8 +188,13 @@ impl FleetRoute {
             Self::Memories => fleet_path!("/memories"),
             Self::Memory => fleet_path!("/memories/{key}"),
             Self::MemoryAccess => fleet_path!("/memory-access"),
-            Self::Grants => fleet_path!("/integration-grants"),
-            Self::Grant => fleet_path!("/integration-grants/{grant_id}"),
+            Self::Access => fleet_path!("/access"),
+            Self::AccessRestrictions => fleet_path!("/access-restrictions"),
+            Self::AccessRestriction => {
+                fleet_path!("/access-restrictions/{access_restriction_id}")
+            }
+            Self::Repositories => fleet_path!("/repositories"),
+            Self::Repository => fleet_path!("/repositories/{repository_id}"),
             Self::Triggers => fleet_path!("/triggers"),
             Self::Trigger => fleet_path!("/triggers/{trigger_id}"),
             Self::Subagents => fleet_path!("/subagents"),
@@ -190,12 +211,16 @@ impl FleetRoute {
             // Who may read and publish shared memory is an edit to the fleet,
             // not a lifecycle transition, so it takes the write scope; so does
             // removing what may wake it.
-            Self::Memory | Self::MemoryAccess | Self::Trigger => Scopes::Always(FLEET_WRITE),
+            Self::Memory | Self::MemoryAccess | Self::Repository | Self::Trigger => {
+                Scopes::Always(FLEET_WRITE)
+            }
             // Stopping a turn is steering the fleet, so it takes the write
             // scope its messages take.
-            Self::Messages | Self::DurableTask | Self::Turn | Self::ArtifactDownload => {
-                Scopes::rw(FLEET_READ, FLEET_WRITE)
-            }
+            Self::Messages
+            | Self::DurableTask
+            | Self::Turn
+            | Self::Repositories
+            | Self::ArtifactDownload => Scopes::rw(FLEET_READ, FLEET_WRITE),
             Self::Schedules | Self::Schedule => Scopes::rw(SCHEDULE_READ, SCHEDULE_WRITE),
             Self::DurableTasks
             | Self::Turns
@@ -205,8 +230,11 @@ impl FleetRoute {
             | Self::Memories
             | Self::Triggers
             | Self::Subagents => Scopes::Always(FLEET_READ),
-            Self::Grants => Scopes::Always(GRANT_READ),
-            Self::Grant => Scopes::Always(GRANT_WRITE),
+            Self::Access => Scopes::Always(ACCESS_READ),
+            Self::AccessRestrictions => Scopes::Always(ACCESS_WRITE),
+            // Removing a restriction lifts the block and resolves any open
+            // restore card as approved, so it requires `approval:resolve`.
+            Self::AccessRestriction => Scopes::Always(APPROVAL_RESOLVE),
         }
     }
 }

@@ -1,6 +1,8 @@
--- The active fleets of one workspace subscribed to a provider's App events, each with its row.
+-- The active fleets of one workspace subscribed to a provider's App events,
+-- excluding fleets with an active access restriction on that provider.
 --
--- $1 workspace · $2 the status a fleet must hold · $3 the App event trigger type · $4 provider
+-- $1 workspace · $2 the status a fleet must hold · $3 the App event trigger type
+-- $4 provider · $5 vault namespace
 SELECT f.id AS fleet_id,
        f.workspace_id AS workspace_id,
        f.status,
@@ -16,4 +18,10 @@ WHERE t.workspace_id = $1
   AND f.status = $2
   AND t.trigger_type = $3
   AND t.source = $4
+  AND NOT EXISTS (
+    SELECT 1 FROM fleet.access_restrictions r
+     WHERE r.fleet_id = f.id
+       AND r.resource_namespace = $5
+       AND r.resource_name = $4
+  )
 ORDER BY f.id

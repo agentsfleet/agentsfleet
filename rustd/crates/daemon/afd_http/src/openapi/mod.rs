@@ -167,8 +167,8 @@ pub mod tag {
     pub const ADMIN: &str = "Admin";
     /// Money.
     pub const BILLING: &str = "Billing";
-    /// Grants a fleet holds against a third party.
-    pub const INTEGRATION_GRANTS: &str = "Integration Grants";
+    /// Effective workspace access and per-fleet access restrictions.
+    pub const ACCESS: &str = "Access";
     /// Third-party connector flows.
     pub const CONNECTORS: &str = "Connectors";
     /// Tenant api-keys.

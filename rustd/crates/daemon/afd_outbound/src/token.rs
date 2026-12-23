@@ -21,26 +21,27 @@ pub struct OutboundAuth {
     pub api_base: Option<String>,
 }
 
-/// Outcome of resolving outbound credentials for `(workspace, provider)`.
+/// Outcome of resolving outbound credentials for `(workspace, fleet, provider)`.
 #[derive(Debug)]
 pub enum TokenLookup {
     /// Ready to spend on an outbound vendor call.
     Ready(OutboundAuth),
     /// Transient store or mint failure; worth retrying on the backoff schedule.
     Retryable(&'static str),
-    /// Missing/revoked/unconfigured grant; retrying cannot succeed.
+    /// Missing/restricted/unconfigured access; retrying cannot succeed.
     Permanent(&'static str),
 }
 
-/// Resolves outbound bearer credentials for one workspace and provider.
+/// Resolves outbound bearer credentials for one workspace, optional fleet, and provider.
 pub trait TokenSource: Send + Sync {
     /// Loads or mints a bearer token for `(workspace, provider)` and releases
-    /// any database connection before returning.
+    /// any database connection before returning. When `fleet` is `Some`, refuses
+    /// delivery if that fleet explicitly restricted `provider`.
     fn resolve(
         &self,
         workspace: &Uuid7,
+        fleet: Option<&Uuid7>,
         provider: Provider,
-        repository: Option<&str>,
     ) -> impl Future<Output = TokenLookup> + Send;
 }
 
@@ -50,8 +51,8 @@ impl TokenSource for Grants {
     async fn resolve(
         &self,
         workspace: &Uuid7,
+        _fleet: Option<&Uuid7>,
         provider: Provider,
-        _repository: Option<&str>,
     ) -> TokenLookup {
         let handle = match self.grant_handle(workspace, provider).await {
             Ok(Some(handle)) => handle,

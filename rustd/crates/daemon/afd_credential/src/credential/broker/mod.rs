@@ -19,30 +19,24 @@
 //! # What makes two mints the same entry
 //!
 //! The workspace, the connector, and a digest over the handle's identity and
-//! the fleet's binding. Every component is load-bearing:
+//! (for GitHub App mints) the run's [`GithubAccess`] mode. Every component is
+//! load-bearing:
 //!
-//! - **The binding.** Two fleets in ONE workspace minting the same integration
-//!   from the same installation agree on everything else, so without it a
-//!   read-scoped fleet is served the write-scoped token its neighbour cached —
-//!   silently undoing the narrowing `ScopedRequest` performed.
+//! - **The GitHub run mode.** Two runs in ONE workspace minting from the same
+//!   installation agree on everything else, so without it a read-only subagent
+//!   would be served the full-permission token a normal run cached — silently
+//!   undoing the narrowing `TokenRequest` performed.
 //! - **The handle identity, minus the credential fields it rotates.** An
 //!   ordinary refresh rotation must stay a cache HIT; a reconnect must be a
 //!   miss, which the connect callbacks guarantee by stamping a fresh
 //!   `connected_at_ms` on every stored handle.
 //!
-//! The digest is SHA-256 over the canonical JSON of those two things. A key
-//! that joined repository names on a separator would make `["acme/a","acme/b"]`
-//! and the single spliced name `"acme/a<SEP>acme/b"` hash identically — a
-//! deterministic alias, needing no collision, that serves one fleet's
-//! broad-scope token to another. JSON is self-delimiting, so no framing rule
-//! has to be got right; SHA-256 needs no per-process seed to keep a digest from
-//! being precomputed.
+//! The digest is SHA-256 over the canonical JSON of those two things.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_fleet_runtime::config::{Recorded, RepositoryBinding};
 use jiff::Timestamp;
 use moka::future::Cache;
 use serde::Serialize;
@@ -50,8 +44,9 @@ use serde_json::Value;
 
 use self::cache::{Cached, PerToken, Refused};
 pub use self::vendors::{Exchanger, Lifetimes, Vendors};
+use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{Minted, Outcome, Retry};
-use crate::secrets::connector::{Connector, Connectors, FIELD_INTEGRATION};
+use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_INTEGRATION};
 
 /// How many live tokens the process holds when nothing configures it.
 ///
@@ -81,10 +76,9 @@ pub struct Ask<'a> {
     pub workspace_id: &'a Uuid7,
     /// The stored handle, as the vault holds it.
     pub handle: &'a Value,
-    /// The repository reach a person approved on the fleet's grant, for the
-    /// connectors that scope by it. `None` is a fleet with no approved scope,
-    /// and the GitHub mint refuses rather than widening.
-    pub binding: Option<&'a RepositoryBinding>,
+    /// Run-mode GitHub permission ceiling (`Full` for normal runs, `ReadOnly`
+    /// for read-only subagents and read-only durable-task inspections).
+    pub github_access: GithubAccess,
     /// The instant every expiry decision is measured from.
     pub now: Timestamp,
 }
@@ -116,8 +110,8 @@ struct Scope<'a> {
     /// SPLIT one entry into two. That costs a re-mint and never serves the
     /// wrong token, which is the direction every fallback here takes.
     identity: BTreeMap<&'a str, &'a Value>,
-    /// The fleet's reach, in the one shape a gate row also records it in.
-    binding: Option<Recorded<'a>>,
+    /// Run-mode permission ceiling for GitHub App mints; `None` for other connectors.
+    github_access: Option<GithubAccess>,
 }
 
 /// The on-demand credential broker.
@@ -246,7 +240,7 @@ impl Broker {
         let connector = self
             .resolve(ask.handle)
             .ok_or(Outcome::UnknownIntegration)?;
-        let key = Key::of(ask, connector.name()).ok_or(Outcome::MintFailed(Retry::Permanent))?;
+        let key = Key::of(ask, connector).ok_or(Outcome::MintFailed(Retry::Permanent))?;
         Ok((connector, key))
     }
 
@@ -263,7 +257,7 @@ impl Key {
     /// that came out of `serde_json` cannot be — it is refused rather than
     /// collapsed into a shared key, because every ask that failed to digest
     /// would otherwise share one cache entry.
-    fn of(ask: &Ask<'_>, connector: &str) -> Option<Self> {
+    fn of(ask: &Ask<'_>, connector: &dyn Connector) -> Option<Self> {
         let identity = ask.handle.as_object().map_or_default(|handle| {
             handle
                 .iter()
@@ -273,12 +267,13 @@ impl Key {
         });
         let scope = Scope {
             identity,
-            binding: ask.binding.map(RepositoryBinding::recorded),
+            github_access: matches!(connector.exchange(), Exchange::GithubApp)
+                .then_some(ask.github_access),
         };
         let canonical = serde_json::to_vec(&scope).ok()?;
         Some(Self {
             workspace_id: ask.workspace_id.clone(),
-            connector: connector.into(),
+            connector: connector.name().into(),
             scope: af_crypto::digest::sha256(&canonical),
         })
     }

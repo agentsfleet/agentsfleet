@@ -56,12 +56,31 @@ const COMPONENTS = {
     ? <RemoteImage key={src} src={src} alt={alt || "Image"} title={title} />
     : <span>{alt || "Image"}</span>,
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
-  ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
+  ul: ({ children, className }) => {
+    const isTaskList = className?.split(/\s+/).includes("contains-task-list") ?? false;
+    return (
+      <ul className={isTaskList ? "contains-task-list list-none space-y-md ps-0" : "list-disc space-y-md ps-[1.4em]"}>
+        {children}
+      </ul>
+    );
+  },
   ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
   li: function Item({children, id, className}) {
     const scope = useContext(DocumentId);
-    return <li id={id && scope + id} className={className || "space-y-xs leading-conversation"}>{children}</li>;
+    const isTaskItem = className?.split(/\s+/).includes("task-list-item") ?? false;
+    const itemClass = isTaskItem
+      ? "task-list-item list-none space-y-xs leading-conversation"
+      : className || "space-y-xs leading-conversation";
+    return <li id={id && scope + id} className={itemClass}>{children}</li>;
   },
+  input: ({ type, checked, disabled }) => (
+    <input
+      type={type}
+      checked={checked}
+      disabled={disabled}
+      className="fleet-markdown-checkbox mr-sm align-middle"
+    />
+  ),
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
   h2: function Heading({children, id, className}) {

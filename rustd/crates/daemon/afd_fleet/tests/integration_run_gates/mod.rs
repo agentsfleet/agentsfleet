@@ -37,19 +37,10 @@
 )]
 
 mod access;
-mod access_consent;
-mod access_consent_answers;
-mod access_consent_decision;
-mod access_consent_mint;
-mod access_consent_person;
-mod access_consent_resume;
-mod access_consent_retry;
-mod access_consent_revocation;
 mod access_history;
 mod access_history_faults;
 mod access_later;
 mod access_refusals;
-mod access_scopes;
 mod bare;
 mod bindings;
 mod chat;
@@ -85,38 +76,6 @@ use crate::support::Fixtures;
 
 /// An event type `TurnKind::parse` accepts. See the module note.
 const EVENT_TYPE_CHAT: &str = "chat";
-
-/// An approved GitHub scope with WRITE reach over one repository.
-///
-/// Exactly one repository and a declared base, so the only thing left that can
-/// refuse the egress build is the repair branch — which is the subject.
-fn write_bound() -> serde_json::Value {
-    serde_json::json!({"repositories":["agentsfleet/probe"],"access":"write","base":"main"})
-}
-
-/// [`write_bound`] with a second repository and its own base.
-///
-/// `egress::write` compiles its locked write rule set for each bound
-/// repository with its own optional base, so multi-repository writes are
-/// enforceable and delivered cleanly.
-fn multi_repository_write() -> serde_json::Value {
-    serde_json::json!({
-        "repositories": ["agentsfleet/probe", "agentsfleet/second"],
-        "access": "write",
-        "bases": {"agentsfleet/probe": "main", "agentsfleet/second": "dev"}
-    })
-}
-
-/// A malformed GitHub scope row that cannot parse at delivery assembly,
-/// triggering `BINDING_UNENFORCEABLE`.
-fn unreadable_scope() -> serde_json::Value {
-    serde_json::json!({"repositories": [], "access": "write"})
-}
-
-/// [`write_bound`] differing in its reach, which is READ and carries no base.
-fn read_bound() -> serde_json::Value {
-    serde_json::json!({"repositories":["agentsfleet/probe"],"access":"read"})
-}
 
 /// The status a refused event's row is left in.
 const STATUS_GATE_BLOCKED: &str = "gate_blocked";
@@ -231,11 +190,19 @@ async fn terminal_of(
     })
 }
 
-/// Connects GitHub to the seeded fleet's workspace and approves its GitHub
-/// grant at `scope`, as the App install and a person's Approve leave them: an
-/// approved name reaches the run through the vault entry it was asked for.
-async fn bind(fixtures: &Fixtures, fleet: &Uuid7, scope: serde_json::Value) {
+/// Connects GitHub to the seeded fleet's workspace and attaches checkout
+/// repositories to `fleet`.
+async fn bind_repos(fixtures: &Fixtures, fleet: &Uuid7, repos: &[(&str, Option<&str>)]) {
     let workspace = seed::workspace_of(fixtures, fleet).await;
     fixtures.connect_github(&workspace).await;
-    fixtures.approve_github(fleet, &scope).await;
+    for (repo, base) in repos {
+        fixtures
+            .add_repository(fleet, crate::grants::GITHUB, repo, *base)
+            .await;
+    }
+}
+
+/// Connects GitHub and attaches the standard probe repository (`agentsfleet/probe`, `main`).
+async fn bind_probe(fixtures: &Fixtures, fleet: &Uuid7) {
+    bind_repos(fixtures, fleet, &[("agentsfleet/probe", Some("main"))]).await;
 }

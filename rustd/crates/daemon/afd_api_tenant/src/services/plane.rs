@@ -10,9 +10,9 @@ use afd_http::services::{
 use afd_sse::Live;
 
 use super::{
-    FleetGrants, FleetMemories, InviteMail, ModelCatalogue, TenantBilling, TenantKeys,
-    TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces, WorkspaceOnboarding,
-    WorkspaceSecrets,
+    FleetAccess, FleetMemories, FleetRepositories, InviteMail, ModelCatalogue, TenantBilling,
+    TenantKeys, TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces,
+    WorkspaceOnboarding, WorkspaceSecrets,
 };
 
 /// Public OAuth 2.0 parameters served by `GET /v1/auth/cli-config`.
@@ -94,10 +94,15 @@ pub trait TenantPlane: Shared {
     /// The operator's queue of approval gates.
     fn approvals(&self) -> &Self::Approvals;
 
-    /// The integration-grant routes' store.
-    type Grants: FleetGrants;
-    /// A fleet's standing permissions to reach a third party.
-    fn grants(&self) -> &Self::Grants;
+    /// Per-fleet access restrictions and atomic restore-through-inbox store.
+    type Access: FleetAccess;
+    /// A fleet's access restrictions.
+    fn access(&self) -> &Self::Access;
+
+    /// Per-fleet checkout repository configuration store.
+    type Repositories: FleetRepositories;
+    /// A fleet's configured checkout repositories.
+    fn repositories(&self) -> &Self::Repositories;
 
     /// The fleet memory routes' store: the same `Memories` the runner plane's
     /// capture writes with.

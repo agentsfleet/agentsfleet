@@ -1,4 +1,4 @@
-import { FLEET_ID, GRANT_ID, MODEL_REF, SCHEDULE, TRIGGER_ID, response } from "../helpers/fleet-fixtures";
+import { FLEET_ID, MODEL_REF, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, response } from "../helpers/fleet-fixtures";
 import { detailBody, happyBilling, mockFetchBilling } from "./harness";
 import { describe, expect, it, vi } from "vitest";
 import { Children, createElement, isValidElement } from "react";
@@ -25,41 +25,35 @@ describe("fleets routes — detail header and summary", () => {
     expect(chatProps(page).modelLabel).toBe(model);
   });
 
-  it("leaves GitHub grants with the live lists without seeding Sources", async () => {
-    authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes: "fleet:read grant:read"}});
-    const scope = {repositories: ["org/app"], access: "write"};
+  it("passes fleet repositories to the live lists without seeding Sources", async () => {
+    authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes: "fleet:read access:read"}});
+    const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
-    for (const grant of [
-      {id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope},
-      {id: GRANT_ID, kind: "integration", name: "github", status: "pending", requested_scope: scope},
-    ]) {
-      mockFetchBilling(happyBilling, {fleet: {grants: [grant]}});
-      const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
-      const workspace = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === FleetWorkspace);
-      expect(workspace).toEqual(expect.objectContaining({props: expect.objectContaining({
-        fleet: expect.objectContaining({grants: [expect.objectContaining(grant)]}),
-      })}));
-      expect(chatProps(page)).not.toHaveProperty("sources");
-    }
+    mockFetchBilling(happyBilling, {fleet: {repositories: [repo]}});
+    const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
+    const workspace = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === FleetWorkspace);
+    expect(workspace).toEqual(expect.objectContaining({props: expect.objectContaining({
+      fleet: expect.objectContaining({repositories: [expect.objectContaining(repo)]}),
+    })}));
+    expect(chatProps(page)).not.toHaveProperty("sources");
   });
 
   it.each([
     ["fleet:read", false, false],
-    ["fleet:read grant:read", false, true],
+    ["fleet:read access:read", false, true],
     ["fleet:read schedule:read", true, false],
-    ["fleet:write schedule:write grant:write", true, true],
-    ["fleet:read \tschedule:read \tgrant:read", false, false],
-  ] as const)("sends only the lists %s can read to the chat, header and workspace", async (scopes, schedules, grants) => {
+    ["fleet:write schedule:write access:write", true, true],
+    ["fleet:read \tschedule:read \taccess:read", false, false],
+  ] as const)("sends only the lists %s can read to the chat, header and workspace", async (scopes, schedules, canReadAccess) => {
     authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes}});
-    const repo = "org/restricted-repository";
-    const scope = {repositories: [repo], access: "write"};
+    const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "restricted-secret", created_at: "2026-11-24T10:00:00Z"};
     const trigger = {id: TRIGGER_ID, kind: "webhook", source: "readable-webhook", created_at: "2026-11-24T10:00:00Z"};
-    mockFetchBilling(happyBilling, {fleet: {schedules: [SCHEDULE], grants: [{id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope}], triggers: [trigger]}});
+    mockFetchBilling(happyBilling, {fleet: {schedules: [SCHEDULE], access_restrictions: [restriction], triggers: [trigger]}});
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
     const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
     const payload = JSON.stringify(page);
     expect(payload.includes(SCHEDULE.message)).toBe(schedules);
-    expect(payload.includes(repo)).toBe(grants);
+    expect(payload.includes(restriction.name)).toBe(canReadAccess);
     expect(payload).toContain(trigger.source);
     expect(chatProps(page).schedules).toEqual(schedules ? [SCHEDULE] : []);
     expect(chatProps(page)).not.toHaveProperty("sources");

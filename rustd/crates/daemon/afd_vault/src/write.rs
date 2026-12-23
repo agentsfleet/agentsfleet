@@ -117,9 +117,8 @@ impl Vault {
             return Err(ErrorKind::NameTaken.into());
         }
         let fleets =
-            afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
-                .await
-                .map_err(query(CONTEXT_CREATE))?;
+            record_access_activity(transaction, workspace, name, projection, CONTEXT_CREATE)
+                .await?;
         let (workspace, name, kind, event) = (
             workspace.as_str(),
             name.as_str(),
@@ -172,10 +171,14 @@ impl Vault {
         if rows != 1 {
             return Err(ErrorKind::KindMismatch.into());
         }
-        let fleets =
-            afd_turns::view::activity::record_access_on(&mut transaction, workspace, name.as_str())
-                .await
-                .map_err(query(CONTEXT_REPLACE))?;
+        let fleets = record_access_activity(
+            &mut transaction,
+            workspace,
+            name,
+            projection,
+            CONTEXT_REPLACE,
+        )
+        .await?;
         self.commit_activity(transaction, fleets)
             .await
             .map_err(query(CONTEXT_REPLACE))?;
@@ -252,9 +255,8 @@ impl Vault {
             return Err(ErrorKind::KindMismatch.into());
         }
         let fleets =
-            afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
-                .await
-                .map_err(query(CONTEXT_REPLACE))?;
+            record_access_activity(transaction, workspace, name, projection, CONTEXT_REPLACE)
+                .await?;
         let (workspace, name, kind, event) = (
             workspace.as_str(),
             name.as_str(),
@@ -278,6 +280,36 @@ impl Vault {
             body.plaintext(),
         )?)
     }
+}
+
+/// Records an `access_saved` receipt for vault rows that fleets consume.
+///
+/// Connections and host-bound custom secrets notify unrestricted active fleets
+/// plus trigger holders; webhook secrets and hostless custom secrets notify
+/// trigger holders only; platform, model, and encryption keys write nothing.
+async fn record_access_activity(
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    workspace: &Uuid7,
+    name: &SecretName,
+    projection: &Projection,
+    context: &'static str,
+) -> Result<afd_turns::view::activity::Announcement> {
+    let workspace_default = match projection.kind {
+        Kind::Connection => true,
+        Kind::CustomSecret => projection.host.is_some(),
+        Kind::WebhookSecret => false,
+        Kind::ProviderKey | Kind::CustomEndpoint | Kind::PlatformKey | Kind::EncryptionKey => {
+            return Ok(afd_turns::view::activity::Announcement::default());
+        }
+    };
+    afd_turns::view::activity::record_access_on(
+        transaction,
+        workspace,
+        name.as_str(),
+        workspace_default,
+    )
+    .await
+    .map_err(query(context))
 }
 
 /// Writes `envelope` and the `projection` that describes it over the row at

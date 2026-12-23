@@ -15,12 +15,14 @@
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_approval::{GrantKind, IntegrationGrants, Requested, Wanted};
+use afd_api_wire::access::namespace;
+use afd_approval::{AccessRestrictions, Requested, ResourceKind, Wanted};
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed, WorkspaceSeed, mint_id,
+    AccessRestrictionSeed, FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed,
+    WorkspaceSeed, mint_id,
 };
 use afd_vault::{Kind, SecretBody, SecretName};
 
@@ -207,21 +209,25 @@ impl Fixture {
         (self.other_gate, self.other_action) = (other_gate, other_action);
     }
 
-    /// `fleet`'s run on `turn` asks for [`ASKED_FOR`], answering the card it
-    /// raised and the action a callback names it by.
+    /// Restricts [`ASKED_FOR`] on `fleet` and raises an `access_restore` card
+    /// for `turn`, returning the card id and the action id a callback names it by.
     async fn ask(&self, workspace: &Uuid7, fleet: &Uuid7, turn: &Uuid7) -> (Uuid7, Uuid7) {
-        let requested = IntegrationGrants::new(self.database.clone(), Entropy::new())
-            .request(
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        AccessRestrictionSeed::new(fleet, namespace::VAULT, ASKED_FOR)
+            .insert(&mut *connection)
+            .await
+            .expect("the fleet's access restriction seeds");
+        drop(connection);
+        let requested = AccessRestrictions::new(self.database.clone(), Entropy::new())
+            .request_restore(
                 workspace,
                 fleet,
                 Wanted {
                     name: ASKED_FOR,
-                    kind: GrantKind::Secret,
-                    scope: None,
+                    kind: ResourceKind::Secret,
                     hosts: &[],
                     turn,
                     call: None,
-                    connection_consent: false,
                 },
                 af_core::clock::now(),
             )
@@ -229,7 +235,7 @@ impl Fixture {
             .expect("the fleet's request is answered");
         assert!(
             matches!(requested, Requested::Raised { .. }),
-            "a first request raises a card: {requested:?}"
+            "a restricted resource raises a restore card: {requested:?}"
         );
         let gate = requested.gate().cloned().expect("a raised card is named");
         let mut connection = self.database.acquire().await.expect("an API connection");
@@ -241,17 +247,21 @@ impl Fixture {
         (gate, action)
     }
 
-    /// The status of `fleet`'s grant for [`ASKED_FOR`].
-    pub(super) async fn grant_status(&self, fleet: &Uuid7) -> String {
+    /// Whether `fleet` still has an active restriction on [`ASKED_FOR`].
+    pub(super) async fn is_restricted(&self, fleet: &Uuid7) -> bool {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT status FROM connector.integration_grants WHERE fleet_id = $1 AND service = $2",
+            "SELECT EXISTS( \
+                 SELECT 1 FROM fleet.access_restrictions \
+                 WHERE fleet_id = $1 AND resource_namespace = $2 AND resource_name = $3 \
+             )",
         )
         .bind(fleet)
+        .bind(namespace::VAULT)
         .bind(ASKED_FOR)
         .fetch_one(&mut *connection)
         .await
-        .expect("the fleet's grant is readable")
+        .expect("the fleet's access restriction reads")
     }
 
     /// The signing secret, sealed where the route reads it from.

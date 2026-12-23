@@ -16,8 +16,8 @@ impl TokenSource for StubTokens {
     fn resolve(
         &self,
         _: &Uuid7,
+        _: Option<&Uuid7>,
         _: Provider,
-        _: Option<&str>,
     ) -> impl Future<Output = TokenLookup> + Send {
         std::future::ready(if self.0 {
             TokenLookup::Retryable("temp")

@@ -15,27 +15,34 @@ use super::*;
 const OTHER_CHANNEL: &str = "C0987654321";
 
 /// The subscriber read returns every fleet in the workspace whose `mention`
-/// row names the channel, with whether it can run and whether its approved
-/// GitHub reach makes it addressed-only, and nothing subscribed elsewhere.
+/// row names the channel and whose Slack access is not restricted, with
+/// whether it is runnable, and nothing subscribed elsewhere.
 #[tokio::test]
 async fn subscribers_are_read_from_their_rows() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     let responder = fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
-    let repairer = fixture
+    let archived = fixture
         .fleet(
-            &document("repairer", CHANNEL, Some("write")),
+            &document("archived", CHANNEL),
             FleetStatus::Archived.as_str(),
         )
         .await;
+    let restricted = fixture
+        .fleet(
+            &document("restricted", CHANNEL),
+            FleetStatus::Active.as_str(),
+        )
+        .await;
+    fixture.restrict_slack(&restricted).await;
     fixture
         .fleet(
-            &document("elsewhere", OTHER_CHANNEL, None),
+            &document("elsewhere", OTHER_CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -47,30 +54,29 @@ async fn subscribers_are_read_from_their_rows() {
         .await
         .expect("the subscriber read runs");
     read.sort_by(|left, right| left.name.cmp(&right.name));
-    let seen: Vec<(String, &str, bool, bool)> = read
+    let seen: Vec<(String, &str, bool)> = read
         .iter()
         .map(|subscriber| {
             (
                 subscriber.name.clone(),
-                if subscriber.fleet == repairer {
-                    "repairer"
+                if subscriber.fleet == archived {
+                    "archived"
                 } else if subscriber.fleet == responder {
                     "responder"
                 } else {
                     "other"
                 },
                 subscriber.runnable,
-                subscriber.addressed_only,
             )
         })
         .collect();
     assert_eq!(
         seen,
         vec![
-            ("repairer".to_owned(), "repairer", false, true),
-            ("responder".to_owned(), "responder", true, false),
+            ("archived".to_owned(), "archived", false),
+            ("responder".to_owned(), "responder", true),
         ],
-        "both attached fleets, and not the one attached elsewhere"
+        "attached unrestricted fleets only, excluding restricted and other channels"
     );
     fixture.cleanup().await;
 }
@@ -83,13 +89,13 @@ async fn a_mention_reaches_the_fleet_subscribed_to_its_channel() {
     fixture.seed().await;
     let responder = fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     fixture
         .fleet(
-            &document("elsewhere", OTHER_CHANNEL, None),
+            &document("elsewhere", OTHER_CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -112,10 +118,7 @@ async fn a_mention_reaches_the_fleet_subscribed_to_its_channel() {
     );
 
     let triage = fixture
-        .fleet(
-            &document("triage", CHANNEL, None),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let named = mention(
         &fixture.team,

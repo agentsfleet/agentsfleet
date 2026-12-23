@@ -91,7 +91,7 @@ pub(crate) fn connector_mint_failed() -> Error {
     Error::new(ErrorKind::ConnectorMintFailed)
 }
 
-/// Refuses a mint for an integration this fleet holds no approved grant for.
-pub(crate) fn grant_required() -> Error {
-    Error::new(ErrorKind::GrantRequired)
+/// Refuses a resource that has an active access restriction on this fleet.
+pub(crate) fn access_restricted() -> Error {
+    Error::new(ErrorKind::AccessRestricted)
 }

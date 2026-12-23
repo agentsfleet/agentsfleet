@@ -17,6 +17,7 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
+pub mod access;
 pub mod activity;
 pub mod admin;
 mod admin_catalogue;
@@ -26,7 +27,6 @@ pub mod billing;
 pub mod catalogue;
 pub mod connector;
 pub mod fleet;
-pub mod grant;
 pub mod health;
 pub mod identity;
 pub mod ingress;

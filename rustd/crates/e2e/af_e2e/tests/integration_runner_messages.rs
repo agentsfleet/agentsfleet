@@ -153,13 +153,6 @@ async fn test_message_without_channel_refused() {
 async fn test_message_is_scrubbed() {
     let mut supervisor = Supervisor::new();
     let speaking = Speaking::boot(&mut supervisor).await;
-    crate::e2e_seed::approve_secret(
-        &speaking.scene.booted,
-        &speaking.scene.fleet,
-        CREDENTIAL,
-        af_core::clock::now(),
-    )
-    .await;
     let body = json!({"host": "grafana.example.test", "token": TOKEN}).to_string();
     seal(
         &speaking.scene.booted,

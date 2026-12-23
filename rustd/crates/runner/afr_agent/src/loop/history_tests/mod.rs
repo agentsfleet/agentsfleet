@@ -182,6 +182,8 @@ async fn test_history_leaves_the_repair_context_in_the_system_prompt() {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), "dev".into())]),
+        providers: std::collections::BTreeMap::new(),
+        origins: std::collections::BTreeMap::new(),
         repair_branch: Some("agentsfleet-repair/run-41".into()),
     });
 

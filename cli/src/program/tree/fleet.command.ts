@@ -1,6 +1,6 @@
 // The fleet group: every verb that starts, reads, steers, changes or ends one
 // fleet, and the fleet-scoped resources (triggers, approvals, schedules,
-// memory, grants) nested under it.
+// memory, access, repos) nested under it.
 //
 // `fleet create` starts a fleet from its first message and returns at once;
 // `fleet steer` talks to it, a prompt when no message is given.
@@ -22,7 +22,7 @@ import { turnShowEffectFromArgs } from "../../commands/fleet/turn-show.ts";
 import { steerEffectFromArgs } from "../../commands/fleet/steer.ts";
 import { triggerDeleteEffect, triggersListEffect } from "../../commands/fleet/triggers.ts";
 import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../../commands/fleet/settings.ts";
-import { approvalsCommand, grantsCommand } from "./access.command.ts";
+import { accessCommand, approvalsCommand, reposCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
 import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, turnIdArgument, VERB, workspaceFlag } from "./flags.ts";
@@ -214,6 +214,7 @@ export const fleetCommand = () => Command.make("fleet").pipe(
     approvalsCommand(),
     scheduleCommand(),
     memoryCommand(),
-    grantsCommand(),
+    accessCommand(),
+    reposCommand(),
   ]),
 );

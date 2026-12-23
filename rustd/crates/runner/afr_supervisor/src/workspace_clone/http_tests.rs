@@ -24,7 +24,7 @@ use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
 
 use super::tests::{BASE, Fixture, NAME, ORIGINS, OWNER, REPOSITORY, SCOPE, TOKEN};
-use super::{Fetched, Mirrors, Request, authorization};
+use super::{Fetched, GitForge as _, GitHub, Mirrors, Request};
 use crate::test_support::head;
 
 /// The sandbox the canary's stage is made for.
@@ -136,6 +136,8 @@ async fn check_out(mirrors: &Mirrors, workspace: &Path) -> crate::error::Result<
     let request = Request {
         scope: SCOPE,
         checkout: Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
@@ -305,6 +307,8 @@ async fn test_the_checkout_stream_carries_no_fetch_token() {
     let request = Request {
         scope: SCOPE,
         checkout: Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,
@@ -330,7 +334,7 @@ async fn test_the_checkout_stream_carries_no_fetch_token() {
     for secret in [
         CANARY.to_owned(),
         credentials(CANARY),
-        authorization(CANARY).to_string(),
+        GitHub.authorization_header(CANARY).to_string(),
     ] {
         assert!(!holds(secret.as_bytes()), "the stream carries {secret}");
     }

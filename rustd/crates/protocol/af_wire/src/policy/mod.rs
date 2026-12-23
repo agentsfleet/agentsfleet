@@ -78,6 +78,13 @@ pub struct RepositoryBinding<'a> {
     /// Optional base branch per bound repository; absent means the remote's default branch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bases: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
+    /// Hosting provider (`github`, `gitlab`, ...) per bound repository.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
+    /// Optional connector-supplied clone origin URL per repository (for
+    /// self-hosted / private instances like self-hosted GitLab or `code.storage`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub origins: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
     /// Optional daemon-authored repair branch for write-bound runs.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub repair_branch: Option<Cow<'a, str>>,
@@ -92,6 +99,26 @@ impl RepositoryBinding<'_> {
             .iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(repository))
             .map(|(_, base)| base.as_ref())
+    }
+
+    /// Hosting provider (`github`, `gitlab`, ...) for `repository`, compared
+    /// without case; defaults to `"github"` when absent.
+    #[must_use]
+    pub fn provider_for(&self, repository: &str) -> &str {
+        self.providers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(repository))
+            .map_or("github", |(_, provider)| provider.as_ref())
+    }
+
+    /// Optional connector-supplied clone origin URL for `repository`, compared
+    /// without case.
+    #[must_use]
+    pub fn origin_for(&self, repository: &str) -> Option<&str> {
+        self.origins
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(repository))
+            .map(|(_, origin)| origin.as_ref())
     }
 }
 

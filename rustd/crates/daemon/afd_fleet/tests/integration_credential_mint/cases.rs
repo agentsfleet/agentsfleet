@@ -24,7 +24,6 @@ async fn test_mint_scope_is_the_presenting_runners_run() {
         .expect("the owner's own run resolves");
     assert_eq!(scope.workspace_id, owner.workspace);
     assert_eq!(scope.fleet_id, owner.fleet);
-    assert_eq!(&*scope.turn_id, owner.event.as_str());
 
     // The IDOR negative: a real, live run belonging to somebody else.
     assert!(
@@ -107,7 +106,6 @@ async fn test_a_static_handle_mints_from_the_runs_own_workspace() {
     support::install_subscriber();
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;
-    seed_grant(&fixtures, &owner.fleet, CONNECTOR_STATIC, STATUS_APPROVED).await;
     seed_handle(
         &fixtures,
         &owner.workspace,
@@ -135,11 +133,11 @@ async fn test_a_static_handle_mints_from_the_runs_own_workspace() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_the_grant_gate_refuses_before_the_vault_is_opened() {
-    // The ordering property no unit test can reach: an ungranted request must
+async fn test_the_restriction_gate_refuses_before_the_vault_is_opened() {
+    // The ordering property no unit test can reach: a restricted request must
     // not touch credential bytes. Proven by connecting the integration and
-    // withholding only the grant — if the gate ran after the vault read, this
-    // would surface as a successful mint.
+    // restricting the fleet — if the gate ran after the vault read, this
+    // would not fail with ACCESS_RESTRICTED.
     support::install_subscriber();
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;
@@ -150,37 +148,33 @@ async fn test_the_grant_gate_refuses_before_the_vault_is_opened() {
         r#"{"integration":"github","installation_id":"42"}"#,
     )
     .await;
+    seed_restriction(&fixtures, &owner.fleet, CONNECTOR_GITHUB).await;
 
-    for withheld in ["pending", "revoked"] {
-        seed_grant(&fixtures, &owner.fleet, CONNECTOR_GITHUB, withheld).await;
-        let refusal = fixtures
-            .plane()
-            .mint(
-                &owner.runner,
-                &requests::mint(owner.run.as_str(), 5, CONNECTOR_GITHUB),
-                fixtures.enrolled_at(),
-            )
-            .await
-            .expect_err("an ungranted integration must not mint");
-        assert_eq!(
-            refusal.code(),
-            error_code::GRANT_NOT_FOUND,
-            "a {withheld} grant was treated as an approval"
-        );
-    }
+    let refusal = fixtures
+        .plane()
+        .mint(
+            &owner.runner,
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_GITHUB),
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect_err("a restricted integration must not mint");
+    assert_eq!(
+        refusal.code(),
+        error_code::ACCESS_RESTRICTED,
+        "a restricted integration was allowed to open the vault"
+    );
 
     fixtures.cleanup().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_an_unconnected_integration_is_not_a_grant_failure() {
-    // The two refusals a runner must be able to tell apart: nobody approved it,
-    // versus nobody connected it. Approving the grant and storing no handle
-    // isolates the second.
+async fn test_an_unconnected_integration_is_not_a_restriction_failure() {
+    // The two refusals a runner must be able to tell apart: restricted on this
+    // fleet, versus not connected in the workspace.
     support::install_subscriber();
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;
-    seed_grant(&fixtures, &owner.fleet, CONNECTOR_GITHUB, STATUS_APPROVED).await;
 
     let refusal = fixtures
         .plane()

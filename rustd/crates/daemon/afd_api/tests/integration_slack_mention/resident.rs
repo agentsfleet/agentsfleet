@@ -15,12 +15,10 @@ async fn stored(fixture: &Fixture) -> Value {
 async fn unconfigured_mentions_do_not_create_fleets_or_turns_or_notices() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
-    fixture
-        .fleet(
-            &document("release-review", "C0987654321", Some("write")),
-            FleetStatus::Active.as_str(),
-        )
+    let restricted = fixture
+        .fleet_unpinned("release-review", FleetStatus::Active.as_str())
         .await;
+    fixture.restrict_slack(&restricted).await;
     let before = stored(&fixture).await;
     let body = mention(
         &fixture.team,
@@ -50,21 +48,77 @@ async fn unconfigured_mentions_do_not_create_fleets_or_turns_or_notices() {
     fixture.cleanup().await;
 }
 
+/// Perplexity-style Slack fallback: a mention in an unconfigured channel
+/// reaches the workspace's active fleet without requiring a channel trigger.
+#[tokio::test(flavor = "multi_thread")]
+async fn unconfigured_channel_falls_back_to_workspace_active_fleets() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let sole = fixture
+        .fleet_unpinned("helper", FleetStatus::Active.as_str())
+        .await;
+    let router = fixture.router();
+
+    let first = mention(
+        &fixture.team,
+        "EvFallback01",
+        PERSON,
+        &format!("<@{BOT_USER}> check deploy health"),
+    );
+    assert_eq!(deliver(&router, &first).await.status(), StatusCode::OK);
+    let admitted = fixture
+        .turn(&key(&fixture.team, "EvFallback01"))
+        .await
+        .expect("sole workspace fleet takes mention in unpinned channel");
+    assert_eq!(admitted.fleet, sole);
+
+    let second = fixture
+        .fleet_unpinned("triage", FleetStatus::Active.as_str())
+        .await;
+    let named = mention(
+        &fixture.team,
+        "EvFallback02",
+        PERSON,
+        &format!("<@{BOT_USER}> triage: check error spike"),
+    );
+    assert_eq!(deliver(&router, &named).await.status(), StatusCode::OK);
+    let admitted = fixture
+        .turn(&key(&fixture.team, "EvFallback02"))
+        .await
+        .expect("named workspace fleet takes mention in unpinned channel");
+    assert_eq!(admitted.fleet, second);
+
+    let ambiguous = mention(
+        &fixture.team,
+        "EvFallback03",
+        PERSON,
+        &format!("<@{BOT_USER}> anyone there?"),
+    );
+    assert_eq!(deliver(&router, &ambiguous).await.status(), StatusCode::OK);
+    assert!(
+        fixture
+            .turn(&key(&fixture.team, "EvFallback03"))
+            .await
+            .is_none()
+    );
+    let notices = owed(&fixture).await;
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].answer.contains("helper") && notices[0].answer.contains("triage"));
+    fixture.cleanup().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn concurrent_notices_choose_one_existing_owner_without_changing_fleets() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     let first = fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     let second = fixture
-        .fleet(
-            &document("triage", CHANNEL, Some("read")),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     assert!(
         first.as_str() < second.as_str(),
@@ -109,22 +163,19 @@ async fn a_bound_carrier_remains_owner_when_subscribers_change() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     let carrier = fixture
         .fleet(
-            &document("notice-carrier", "C0987654321", None),
+            &document("notice-carrier", "C0987654321"),
             FleetStatus::Active.as_str(),
         )
         .await;
     bind(&fixture, &carrier).await;
     fixture
-        .fleet(
-            &document("triage", CHANNEL, None),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let before = stored(&fixture).await;
     let body = mention(
@@ -152,7 +203,7 @@ async fn deleting_a_carrier_allows_the_next_notice_to_bind_a_current_subscriber(
     fixture.seed().await;
     let carrier = fixture
         .fleet(
-            &document("notice-carrier", "C0987654321", None),
+            &document("notice-carrier", "C0987654321"),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -170,15 +221,12 @@ async fn deleting_a_carrier_allows_the_next_notice_to_bind_a_current_subscriber(
     drop(connection);
     let first = fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     fixture
-        .fleet(
-            &document("triage", CHANNEL, None),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let body = mention(
         &fixture.team,

@@ -27,8 +27,8 @@ export const SCOPE = {
   FLEET_READ: "fleet:read",
   /** Read a fleet's schedules. */
   SCHEDULE_READ: "schedule:read",
-  /** Read a fleet's approved and pending access. */
-  GRANT_READ: "grant:read",
+  /** Read a fleet's effective workspace access and restrictions. */
+  ACCESS_READ: "access:read",
 } as const;
 
 // Downward closure of the `read < write < admin` ladder — a verbatim mirror of
@@ -47,7 +47,7 @@ const SCOPE_INCLUDES: Readonly<Record<string, readonly string[]>> = {
   "secret:write": ["secret:read"],
   "apikey:admin": ["apikey:write", "apikey:read"],
   "apikey:write": ["apikey:read"],
-  "grant:write": ["grant:read"],
+  "access:write": ["access:read"],
   "connector:write": ["connector:read"],
   "model:admin": ["model:read"],
   "platform-key:admin": ["platform-key:read"],

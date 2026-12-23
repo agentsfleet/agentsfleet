@@ -59,7 +59,7 @@ fn build_gateway(database: afd_db::Db, bus: afd_bus::Handle, wake: Wake) -> Gate
             Arc::new(afd_credential::secrets::Registry::default()),
             Arc::new(Vendors::new(Platform::empty(), vendors)),
         )),
-        grants: afd_approval::IntegrationGrants::new(database.clone(), Entropy::new()),
+        restrictions: afd_approval::AccessRestrictions::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(
             database.clone(),
         )),

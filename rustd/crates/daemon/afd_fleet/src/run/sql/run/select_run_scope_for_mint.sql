@@ -4,7 +4,7 @@
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 )
-SELECT l.workspace_id, l.fleet_id, l.turn_id,
+SELECT l.workspace_id, l.fleet_id,
        (l.durable_task_id IS NOT NULL
         OR COALESCE((a.subagent_spec ->> 'read_only')::boolean, false)) AS read_only,
        l.fencing_token AS run_fence,

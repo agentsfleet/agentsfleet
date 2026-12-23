@@ -16,7 +16,7 @@ export const GATE = {
   gate_id: "gate-one", workspace_id: PROPS.workspaceId, fleet_id: PROPS.fleetId, status: "pending", gate_type: "destructive_action",
   proposed_action: "Publish runner image", tool_name: "registry", action_name: "publish", blast_radius: "Production registry · Release tag",
 };
-export const ACCESS = {...GATE, gate_type: "integration_grant", proposed_action: "mint short-lived credentials for sentry", evidence: {service: "sentry"}};
+export const ACCESS = {...GATE, gate_type: "access_restore", proposed_action: "restore access to the workspace secret sentry", evidence: {service: "sentry"}};
 
 type ListedGate = typeof GATE & {fleet_name?: string; detail?: string; evidence?: Record<string, unknown>; expires_at?: string};
 

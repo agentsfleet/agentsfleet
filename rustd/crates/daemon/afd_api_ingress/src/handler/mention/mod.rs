@@ -86,28 +86,12 @@ pub(super) async fn admit<D: IngressPlane>(
         return Ok(Outcome::Dropped(reason));
     }
 
-    let subscribers = if asked.channel.is_direct_message() {
-        services
-            .ingress()
-            .workspace_active_fleets(&workspace)
-            .await
-            .map_err(Refusal::at(EVENT_MENTION))?
-    } else {
-        services
-            .ingress()
-            .mention_subscribers(&workspace, provider.id(), &asked.channel)
-            .await
-            .map_err(Refusal::at(EVENT_MENTION))?
-    };
-
+    let subscribers = resolve_subscribers(services, &workspace, provider, asked).await?;
     let routed = route(&subscribers, without_bot_mention(&asked.text));
     let verdict = routed.verdict();
     let (fleet, message) = match routed {
         Route::Addressed { fleet, message } | Route::Sole { fleet, message } => (fleet, message),
         Route::Unconfigured => {
-            if !asked.channel.is_direct_message() {
-                send_unconfigured_hint(services, &workspace, &identity, asked).await;
-            }
             return Ok(Outcome::Dropped(REASON_CHANNEL_NOT_CONFIGURED));
         }
         Route::Notice(notice) => {
@@ -129,51 +113,33 @@ pub(super) async fn admit<D: IngressPlane>(
     .await
 }
 
-/// Formats the ephemeral hint for an unconfigured channel, degrading to `None`
-/// on database errors (logged once) or when the workspace has no active fleets.
-fn format_unconfigured_hint<E: af_core::error_code::Coded>(
-    active: Result<Vec<afd_ingress::slack::Subscriber>, E>,
-) -> Option<String> {
-    let active = match active {
-        Ok(active) => active,
-        Err(error) => {
-            let af_core::error_code::Logged { error_code, reason } = error.logged();
-            let event = "slack_unconfigured_hint_lookup_failed";
-            tracing::warn!(event, error_code, reason);
-            return None;
-        }
-    };
-    if active.is_empty() {
-        return None;
-    }
-    let names = active
-        .iter()
-        .map(|fleet| fleet.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(format!(
-        "No fleet is subscribed to this channel yet. Active fleets in this workspace: {names}. \
-         Subscribe one to this channel or send me a direct message."
-    ))
-}
-
-/// Sends a best-effort Slack ephemeral hint naming active workspace fleets when
-/// someone mentions the bot in an unconfigured channel.
-async fn send_unconfigured_hint<D: IngressPlane>(
+async fn resolve_subscribers<D: IngressPlane>(
     services: &D,
     workspace: &Uuid7,
-    identity: &BotIdentity,
+    provider: Provider,
     asked: &Asked,
-) {
-    let Some(hint) =
-        format_unconfigured_hint(services.ingress().workspace_active_fleets(workspace).await)
-    else {
-        return;
-    };
-    services
-        .connectors()
-        .post_slack_ephemeral(&identity.token, asked.channel.as_str(), &asked.user, &hint)
-        .await;
+) -> Result<Vec<afd_ingress::slack::Subscriber>, Refusal> {
+    if asked.channel.is_direct_message() {
+        return services
+            .ingress()
+            .workspace_active_fleets(workspace)
+            .await
+            .map_err(Refusal::at(EVENT_MENTION));
+    }
+    let mut channel_subs = services
+        .ingress()
+        .mention_subscribers(workspace, provider.id(), &asked.channel)
+        .await
+        .map_err(Refusal::at(EVENT_MENTION))?;
+    if !channel_subs.iter().any(|sub| sub.runnable) {
+        let active = services
+            .ingress()
+            .workspace_active_fleets(workspace)
+            .await
+            .map_err(Refusal::at(EVENT_MENTION))?;
+        channel_subs.extend(active);
+    }
+    Ok(channel_subs)
 }
 
 /// The drop reason for a mention `user` made, judged against the bot the

@@ -3,7 +3,7 @@
 //! `afd_outbound` knows what a delivery IS and how a failed one ends; this file
 //! knows that this daemon runs one, and what it is built over. All five
 //! connectors (`Slack`, `GitHub`, `Linear`, `Jira`, `Zoho`) are wired with
-//! concrete posters (`M269_002` §2).
+//! concrete posters and honor per-fleet `fleet.access_restrictions`.
 
 use std::sync::Arc;
 
@@ -11,9 +11,9 @@ use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
-use af_fleet_runtime::config::RepositoryBinding;
+use afd_approval::AccessRestrictions;
 use afd_connector::{Grants, Provider, webhook_reg};
-use afd_credential::credential::{Ask, Broker, Outcome, Retry};
+use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome, Retry};
 use afd_db::Db;
 use afd_outbound::{
     GITHUB_API_BASE, GitHubPoster, JIRA_API_BASE, JiraPoster, LINEAR_API_BASE, LinearPoster,
@@ -31,24 +31,76 @@ pub const OUTBOUND_WORKER: &str = "connector:outbound";
 /// The supervised name of the periodic dynamic-webhook renewal worker.
 pub const WEBHOOK_REFRESH_WORKER: &str = webhook_refresh::WEBHOOK_REFRESH_WORKER;
 
-/// Token resolver backed by `Grants` + the shared credential `Broker`.
-///
-/// Opens the workspace grant handle in a short Postgres acquire and drops the
-/// connection before minting or making any outbound vendor HTTP call.
+/// Token resolver backed by `Grants` + the shared credential `Broker`,
+/// checking `fleet.access_restrictions` whenever an outbound delivery belongs
+/// to a fleet.
 #[derive(Debug, Clone)]
 struct BrokerTokens {
+    restrictions: AccessRestrictions,
     grants: Grants,
     vault: Vault,
     broker: Option<Arc<Broker>>,
+}
+
+impl BrokerTokens {
+    async fn check_restriction(
+        &self,
+        fleet: Option<&Uuid7>,
+        provider: Provider,
+    ) -> Option<TokenLookup> {
+        let fleet_id = fleet?;
+        match self
+            .restrictions
+            .is_vault_restricted(fleet_id, provider.id())
+            .await
+        {
+            Ok(true) => Some(TokenLookup::Permanent("fleet_access_restricted")),
+            Ok(false) => None,
+            Err(_) => Some(TokenLookup::Retryable("fleet_restriction_check_failed")),
+        }
+    }
+
+    async fn rotate_refresh_if_returned(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+        posted: Option<&str>,
+        replacement: Option<&str>,
+    ) {
+        let (Some(posted), Some(replacement)) = (posted, replacement) else {
+            return;
+        };
+        if let Err(error) = afd_credential::secrets::rotate_refresh_token(
+            &self.vault,
+            workspace,
+            provider.grant_key(),
+            posted,
+            replacement,
+        )
+        .await
+        {
+            let Logged { error_code, reason } = error.logged();
+            let (workspace_id, provider, event) = (
+                workspace.as_str(),
+                provider.id(),
+                "outbound_refresh_rotation_failed",
+            );
+            tracing::warn!(event, workspace_id, error_code, reason, provider);
+        }
+    }
 }
 
 impl TokenSource for BrokerTokens {
     async fn resolve(
         &self,
         workspace: &Uuid7,
+        fleet: Option<&Uuid7>,
         provider: Provider,
-        repository: Option<&str>,
     ) -> TokenLookup {
+        if let Some(refused) = self.check_restriction(fleet, provider).await {
+            return refused;
+        }
+
         let handle = match self.grants.grant_handle(workspace, provider).await {
             Ok(Some(handle)) => handle,
             Ok(None) => return TokenLookup::Permanent("connector_grant_missing"),
@@ -72,40 +124,23 @@ impl TokenSource for BrokerTokens {
         let Some(broker) = self.broker.as_ref() else {
             return TokenLookup::Permanent("connector_broker_unavailable");
         };
-        let binding = repository.and_then(|repo| {
-            let doc = serde_json::json!({ "repositories": [repo], "access": "write" }).to_string();
-            RepositoryBinding::parse(&doc).ok()
-        });
         match broker
             .mint(Ask {
                 workspace_id: workspace,
                 handle: handle.raw(),
-                binding: binding.as_ref(),
+                github_access: GithubAccess::Full,
                 now: af_core::clock::now(),
             })
             .await
         {
             Outcome::Ok(minted) => {
-                if let (Some(posted), Some(replacement)) = (
-                    handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
-                    minted.rotated_refresh_token.as_deref(),
-                ) && let Err(error) = afd_credential::secrets::rotate_refresh_token(
-                    &self.vault,
+                self.rotate_refresh_if_returned(
                     workspace,
-                    provider.grant_key(),
-                    posted,
-                    replacement,
+                    provider,
+                    handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
+                    minted.rotated_refresh_token.as_deref().map(String::as_str),
                 )
-                .await
-                {
-                    let Logged { error_code, reason } = error.logged();
-                    let (workspace_id, provider, event) = (
-                        workspace.as_str(),
-                        provider.id(),
-                        "outbound_refresh_rotation_failed",
-                    );
-                    tracing::warn!(event, workspace_id, error_code, reason, provider);
-                }
+                .await;
                 TokenLookup::Ready(OutboundAuth {
                     token: SecretString::new((*minted.token).clone()),
                     cloud_id,
@@ -127,8 +162,7 @@ impl TokenSource for BrokerTokens {
 /// Starts the answer-delivery worker under `supervisor`.
 ///
 /// # Errors
-/// The ping subscription would not open. The boot is refused so an owed answer
-/// is never stranded waiting for a restart.
+/// The ping subscription would not open.
 #[expect(
     clippy::too_many_arguments,
     reason = "composition root wiring the five outbound posters from already-opened boot resources"
@@ -146,6 +180,7 @@ pub(crate) async fn spawn(
     let wake = bus.subscribe(&afd_bus::Subject::DeliveryWake).await?;
     let grants = Grants::new(vault.clone(), database.clone(), Entropy::new());
     let tokens = BrokerTokens {
+        restrictions: AccessRestrictions::new(database.clone(), Entropy::new()),
         grants: grants.clone(),
         vault,
         broker,
@@ -158,6 +193,7 @@ pub(crate) async fn spawn(
         wake,
         Posters {
             slack: SlackPoster::new(grants, vendor_client.clone(), slack_api_base)
+                .with_restrictions(database.clone())
                 .with_deadlines(settings.tuning.slack_deadlines()),
             github: GitHubPoster::new(tokens.clone(), vendor_client.clone(), GITHUB_API_BASE),
             linear: LinearPoster::new(tokens.clone(), vendor_client.clone(), LINEAR_API_BASE),

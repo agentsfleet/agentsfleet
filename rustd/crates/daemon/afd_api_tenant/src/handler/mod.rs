@@ -1,15 +1,16 @@
 //! Tenant-plane handler families.
 
+pub(crate) mod access;
 pub(crate) mod approval;
 pub(crate) mod auth;
 pub(crate) mod connector;
 pub mod fleet;
-pub(crate) mod grant;
 pub(crate) mod input;
 pub(crate) mod mcp;
 pub(crate) mod models;
 pub(crate) mod onboarding;
 pub(crate) mod paging;
+pub(crate) mod repository;
 pub(crate) mod schedule;
 pub mod secret;
 pub(crate) mod stream;

@@ -1,11 +1,11 @@
 import type { TurnRow } from "@/lib/api/turns";
-import { BASE, WEBHOOK, GITHUB, SENTRY, PIN, identity, router, calls, detail, serve, lists, page, section, rowLabel } from "@/tests/helpers/fleet-lists-fixture";
+import { BASE, GITHUB_ACCESS, PIN, REPO, RESTRICTED_GRAFANA, SENTRY_ACCESS, WEBHOOK, calls, detail, identity, lists, page, router, rowLabel, section, serve } from "@/tests/helpers/fleet-lists-fixture";
 import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, GRANT_ID, TRIGGER_ID, MODEL, SCHEDULE, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
@@ -22,16 +22,16 @@ function useSettledTurns(count: number) {
 }
 
 describe("the lists' owner", () => {
-  it("cancels a revoke and schedule delete when their viewer unmounts", async () => {
+  it("cancels an allow and schedule delete when their viewer unmounts", async () => {
     lists();
     const remote = Promise.withResolvers<void>();
     const completed = Promise.withResolvers<(string | null)[]>();
     const signals: (AbortSignal | null | undefined)[] = [];
     serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async init => {signals.push(init.signal); await remote.promise; return response(null, 204);});
-    serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, async init => {signals.push(init.signal); await remote.promise; return response(null, 204);});
+    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, async init => {signals.push(init.signal); await remote.promise; return response(null, 204);});
     function Actions() {
       const lists = useFleetLists();
-      return <button onClick={() => {if (lists) completed.resolve(Promise.all([lists.remove({kind: "schedule", schedule: SCHEDULE}), lists.remove({kind: "grant", grant: GITHUB})]));}}>Update</button>;
+      return <button onClick={() => {if (lists) completed.resolve(Promise.all([lists.remove({kind: "schedule", schedule: SCHEDULE}), lists.toggleAccess({kind: "allow", entry: RESTRICTED_GRAFANA})]));}}>Update</button>;
     }
     const view = render(<FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}><Actions /></FleetListsProvider>);
     fireEvent.click(screen.getByRole("button", {name: "Update"}));
@@ -42,14 +42,14 @@ describe("the lists' owner", () => {
     expect(await completed.promise).toEqual([expect.any(String), expect.any(String)]);
   });
 
-  it("keeps a confirmed revoke and schedule delete when earlier GETs finish after both writes", async () => {
+  it("keeps a confirmed allow and schedule delete when earlier GETs finish after both writes", async () => {
     lists({schedules: [SCHEDULE]});
     const writes = Promise.withResolvers<void>();
     const reads = Promise.withResolvers<void>();
     serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async () => {await writes.promise; return response(null, 204);});
-    serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, async () => {await writes.promise; return response(null, 204);});
+    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, async () => {await writes.promise; return response(null, 204);});
     serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [SCHEDULE]});});
-    serve("GET", `${BASE}/integration-grants`, async () => {await reads.promise; return response({items: [GITHUB, SENTRY]});});
+    serve("GET", `${BASE}/access`, async () => {await reads.promise; return response({items: [GITHUB_ACCESS, RESTRICTED_GRAFANA]});});
     function Content({settled}: {settled: number}) {useSettledTurns(settled); return <FleetListSections />;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Content settled={settled} />
@@ -82,7 +82,7 @@ describe("the lists' owner", () => {
       return null;
     }
     const view = render(<FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID}><Probe /></FleetListsProvider>);
-    await waitFor(() => expect(calls).toHaveLength(4));
+    await waitFor(() => expect(calls).toHaveLength(5));
     expect(await act(async () => remove?.remove({kind: "trigger", trigger: {...WEBHOOK, events: null, repositories: null, channel: null}}))).toBeNull();
     expect(seen.at(-1)).toEqual({kind: "loading"});
     view.unmount();
@@ -91,7 +91,7 @@ describe("the lists' owner", () => {
   });
 
   it("reads the lists again only when another turn settles", async () => {
-    lists({schedules: [], triggers: [], grants: []});
+    lists({schedules: [], triggers: [], access: [], repositories: []});
     function Turns({settled}: {settled: number}) {useSettledTurns(settled); return null;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Turns settled={settled} /><FleetListSections />
@@ -104,13 +104,14 @@ describe("the lists' owner", () => {
     expect(calls).toHaveLength(1);
     serve("GET", `${BASE}/schedules`, () => response({schedules: [SCHEDULE]}));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
-    serve("GET", `${BASE}/integration-grants`, () => response({items: [SENTRY]}));
+    serve("GET", `${BASE}/access`, () => response({items: [SENTRY_ACCESS]}));
+    serve("GET", `${BASE}/repositories`, () => response({items: [REPO]}));
     view.rerender(tree(3));
     expect(await screen.findByText(SCHEDULE.description)).toBeTruthy();
     expect(await screen.findByText("Webhook · sentry")).toBeTruthy();
-    expect(await screen.findByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
+    expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     render(<Turns settled={1} />).rerender(<Turns settled={5} />);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
   });
 
   it("skips list reads for hydration and earlier pages but refreshes for live and recovered completions", async () => {
@@ -139,11 +140,11 @@ describe("the lists' owner", () => {
     expect(calls.map(call => call.path)).toEqual([`${BASE}/memories?limit=100`, first, second]);
     merge([saved("active")]);
     await act(async () => rerender(snapshot()));
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     merge([saved("missed")]);
     await act(async () => rerender(snapshot()));
     rerender(snapshot());
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(13);
   });
 
   it("discards the previous viewer's fleet detail and late reads on an identity change", async () => {
@@ -155,7 +156,7 @@ describe("the lists' owner", () => {
     </FleetWorkspace></TooltipProvider></StrictMode>;
     const view = render(tree("person"));
     const initialReads = calls.length;
-    expect(screen.getByRole("button", {name: "Revoke access: github"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Restrict access: GitHub"})).toBeTruthy();
     identity.userId = "another person";
     view.rerender(tree("person"));
     view.rerender(tree("person"));
@@ -165,11 +166,11 @@ describe("the lists' owner", () => {
     expect(screen.queryByText("person's conversation")).toBeNull();
     expect(screen.queryByText(SCHEDULE.description)).toBeNull();
     expect(screen.queryByText("Webhook · sentry")).toBeNull();
-    expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
-    lists({schedules: [], triggers: [], grants: [SENTRY], pinned: []});
+    expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
+    lists({schedules: [], triggers: [], access: [SENTRY_ACCESS], repositories: [], pinned: []});
     view.rerender(tree("another person"));
     expect(screen.getByText("another person's conversation")).toBeTruthy();
-    expect(await screen.findByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
+    expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     await act(async () => oldMemory.resolve(response({items: [PIN], total: 1, next_cursor: null})));
     expect(screen.queryByText(PIN.content)).toBeNull();
     expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => `${BASE}/memories?limit=100`));
@@ -179,21 +180,21 @@ describe("the lists' owner", () => {
     lists();
     const denied = () => response({user_message: "Missing scope."}, 403);
     serve("GET", `${BASE}/schedules`, denied);
-    serve("GET", `${BASE}/integration-grants`, denied);
-    const fleet = {...detail, schedules: undefined, grants: undefined};
+    serve("GET", `${BASE}/access`, denied);
+    const fleet = {...detail, schedules: undefined, access: undefined};
     render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={fleet} models={[MODEL]} viewer="person">
       <FleetListSections />
     </FleetWorkspace></TooltipProvider>);
     expect(screen.queryByText(SCHEDULE.description)).toBeNull();
-    expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
     expect(await within(section("Can access")).findByText(/doesn’t have access here/)).toBeTruthy();
     expect(await within(section("Wakes on")).findByText(/doesn’t have access here/)).toBeTruthy();
-    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/integration-grants`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
+    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
     fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
-    await waitFor(() => expect(calls).toHaveLength(7));
+    await waitFor(() => expect(calls).toHaveLength(8));
     expect(within(section("Can access")).getByText(/doesn’t have access here/)).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
   });
 });
 

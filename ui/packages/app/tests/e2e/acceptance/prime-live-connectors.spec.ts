@@ -17,7 +17,7 @@ import { clientFor } from "./fixtures/api-client";
 import { connectedWorkspaceId } from "./fixtures/connected-workspace";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
-import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO, listGatesForFleet } from "./fixtures/grants";
+import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO, listGatesForFleet } from "./fixtures/access";
 import { extractJiraCommentText, FORGED_WEBHOOK_CASES, JiraCommentBodySchema, parseJsonSafe, sortedEvents, turnMarker, wakeForSource } from "./fixtures/live-connectors";
 import { callGithub, callJira, callLinear, callSlack, callZoho, DEFAULT_ZOHO_API_BASE, optionalVariable, requiredVariable, requiredVariables } from "./fixtures/live-services";
 import { observed, POLL_INTERVAL_MS, pollFor, uniqueTag } from "./fixtures/observation";
@@ -82,7 +82,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
       workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: "github", provider: "GitHub"});
       baseBranch = (await callGithub(githubToken, "GET", repoPath, RepositorySchema)).default_branch;
       fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
-        `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`));
+        `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"].`));
     });
 
     test.afterAll(async () => {

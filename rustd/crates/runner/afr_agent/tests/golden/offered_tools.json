@@ -694,22 +694,14 @@
   },
   {
     "name": "request_access",
-    "description": "Call this tool only when the person's newest message asks for work that needs access to a secret or connected app not already listed under `Signed in to:`. Do not call it for a question, a greeting, an already signed-in host, or an approval; answer those in plain text. Ask for one name in the workspace, such as a revoked secret or `github` with its scope. Saved secrets and connected apps approve automatically; a grant a person revoked pauses for a person to approve on a card.",
+    "description": "Call this tool only when the person's newest message asks for work that needs a workspace secret, connected app, or MCP server currently restricted on this fleet (not already listed under `Signed in to:` or `MCP servers:`). Do not call it for a question, a greeting, an already available integration, or an approval; answer those in plain text. Ask for one restricted name in the workspace to pause for a person to restore access on a card.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "name": {
           "type": "string",
-          "description": "The secret's key in the workspace vault, such as `sentry`, or a\nconnected integration, such as `github`."
-        },
-        "scope": {
-          "type": [
-            "object",
-            "null"
-          ],
-          "additionalProperties": true,
-          "description": "For `github` only: `{\"repositories\": [\"owner/name\"], \"access\": \"read\"}`\nor `{\"repositories\": [\"owner/name\"], \"access\": \"write\"}` (with optional\n`\"base\"` or `\"bases\": {\"owner/name\": \"branch\"}`)."
+          "description": "The name of a restricted workspace secret, connected app (such as\n`github`), or MCP server slug."
         }
       },
       "required": [

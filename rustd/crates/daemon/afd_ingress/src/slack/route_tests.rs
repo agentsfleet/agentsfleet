@@ -1,85 +1,56 @@
-//! The routing table, row by row, with no datastore.
-
-#![expect(
-    clippy::expect_used,
-    reason = "a test asserts by panicking; the restriction set is for the daemon"
-)]
+//! Perplexity-style mention routing table, proven with no datastore.
+#![expect(clippy::expect_used, reason = "tests assert by panicking")]
 
 use af_core::id::Uuid7;
 
 use super::{Notice, Route, route};
 use crate::slack::Subscriber;
 
-/// Fleet ids for the fixtures, one per subscriber a case builds.
 const IDS: [&str; 3] = [
     "019feca5-bc9b-72e8-b71f-e2714f6b0121",
     "019feca5-bc9b-72e8-b71f-e2714f6b0122",
     "019feca5-bc9b-72e8-b71f-e2714f6b0123",
 ];
 
-/// A subscriber by name, whether it can run, and whether it is addressed-only.
-fn subscriber(nth: usize, name: &str, runnable: bool, addressed_only: bool) -> Subscriber {
+fn active(nth: usize, name: &str) -> Subscriber {
     Subscriber {
-        fleet: Uuid7::parse(IDS.get(nth).expect("a fixture id")).expect("a v7 id"),
+        fleet: Uuid7::parse(IDS.get(nth).expect("fixture id")).expect("v7 id"),
         name: name.to_owned(),
-        runnable,
-        addressed_only,
+        runnable: true,
     }
 }
 
-fn reader(nth: usize, name: &str) -> Subscriber {
-    subscriber(nth, name, true, false)
-}
-
-fn writer(nth: usize, name: &str) -> Subscriber {
-    subscriber(nth, name, true, true)
-}
-
 fn archived(nth: usize, name: &str) -> Subscriber {
-    subscriber(nth, name, false, false)
+    Subscriber {
+        fleet: Uuid7::parse(IDS.get(nth).expect("fixture id")).expect("v7 id"),
+        name: name.to_owned(),
+        runnable: false,
+    }
 }
 
-/// Every row of the scenario's routing table, addressed and not.
 #[test]
 fn routing_table_is_total() {
-    // No subscriber: nothing can be named, so no model runs.
     assert_eq!(route(&[], "incident why did CI fail?"), Route::Unconfigured);
 
-    // One read-only subscriber answers either way.
-    let one_reader = [reader(0, "responder")];
+    // One active fleet answers both addressed and unaddressed mentions.
+    let one = [active(0, "responder")];
     assert_eq!(
-        route(&one_reader, "responder: why?"),
+        route(&one, "responder: why?"),
         Route::Addressed {
-            fleet: &one_reader[0],
+            fleet: &one[0],
             message: "why?"
         }
     );
     assert_eq!(
-        route(&one_reader, "why did CI fail?"),
+        route(&one, "why did CI fail?"),
         Route::Sole {
-            fleet: &one_reader[0],
+            fleet: &one[0],
             message: "why did CI fail?"
         }
     );
 
-    // One write-bound subscriber answers only when named.
-    let one_writer = [writer(0, "repairer")];
-    assert_eq!(
-        route(&one_writer, "repairer open the fix"),
-        Route::Addressed {
-            fleet: &one_writer[0],
-            message: "open the fix"
-        }
-    );
-    assert_eq!(
-        route(&one_writer, "open the fix"),
-        Route::Notice(Notice::AddressIt {
-            fleets: vec![&one_writer[0]]
-        })
-    );
-
-    // Several eligible: the named one, or a notice listing who can be named.
-    let several = [reader(0, "responder"), reader(1, "reviewer")];
+    // Multiple active fleets: addressed routes directly, unaddressed prompts Choose.
+    let several = [active(0, "responder"), active(1, "reviewer")];
     assert_eq!(
         route(&several, "Reviewer, look at this"),
         Route::Addressed {
@@ -94,7 +65,7 @@ fn routing_table_is_total() {
         })
     );
 
-    // An archived fleet named earns a notice; unnamed, it is not eligible.
+    // Named archived fleet earns Notice::Archived; unaddressed with only archived -> Unconfigured.
     let with_archived = [archived(0, "responder")];
     assert_eq!(
         route(&with_archived, "responder why?"),
@@ -102,41 +73,22 @@ fn routing_table_is_total() {
             fleet: &with_archived[0]
         })
     );
-    assert_eq!(
-        route(&with_archived, "why?"),
-        Route::Notice(Notice::AddressIt {
-            fleets: vec![&with_archived[0]]
-        })
-    );
-}
+    assert_eq!(route(&with_archived, "why?"), Route::Unconfigured);
 
-/// The drill's channel: a read-only responder and a write-bound repairer. An
-/// unaddressed mention reaches the responder alone; naming the repairer
-/// reaches it alone.
-#[test]
-fn the_drill_channel_routes_by_eligibility_not_by_count() {
-    let channel = [reader(0, "ci-dev-responder"), writer(1, "ci-dev-repairer")];
+    // Mix of archived + one active fleet: unaddressed routes cleanly to the sole active fleet.
+    let mixed = [archived(0, "old"), active(1, "current")];
     assert_eq!(
-        route(&channel, "why did this fail?"),
+        route(&mixed, "why did CI fail?"),
         Route::Sole {
-            fleet: &channel[0],
-            message: "why did this fail?"
-        }
-    );
-    assert_eq!(
-        route(&channel, "ci-dev-repairer open the fix"),
-        Route::Addressed {
-            fleet: &channel[1],
-            message: "open the fix"
+            fleet: &mixed[1],
+            message: "why did CI fail?"
         }
     );
 }
 
-/// Two subscribers whose names differ only in case make that
-/// word ambiguous, and neither is ever picked.
 #[test]
 fn case_folded_duplicates_never_route() {
-    let twins = [reader(0, "Incident"), reader(1, "incident")];
+    let twins = [active(0, "Incident"), active(1, "incident")];
     for text in ["incident why?", "INCIDENT: why?", "Incident, why?"] {
         assert_eq!(
             route(&twins, text),
@@ -148,29 +100,9 @@ fn case_folded_duplicates_never_route() {
     }
 }
 
-/// A write-bound subscriber is never `Sole`, even alone, and
-/// never counted toward one when a read-only fleet shares the channel.
-#[test]
-fn write_bound_fleets_take_addressed_mentions_only() {
-    let alone = [writer(0, "repairer")];
-    assert!(
-        !matches!(route(&alone, "fix it"), Route::Sole { .. }),
-        "a write-bound fleet alone still takes addressed mentions only"
-    );
-    let two_writers = [writer(0, "repairer"), writer(1, "patcher")];
-    assert_eq!(
-        route(&two_writers, "fix it"),
-        Route::Notice(Notice::AddressIt {
-            fleets: vec![&two_writers[0], &two_writers[1]]
-        })
-    );
-}
-
-/// The addressed name, and the space after it, are removed;
-/// the rest is kept byte for byte, internal spacing and punctuation included.
 #[test]
 fn addressed_name_is_stripped_from_the_message() {
-    let one = [reader(0, "responder")];
+    let one = [active(0, "responder")];
     for (text, expected) in [
         ("responder: why  did\tit fail?", "why  did\tit fail?"),
         (
@@ -190,10 +122,9 @@ fn addressed_name_is_stripped_from_the_message() {
     }
 }
 
-/// An empty mention names nobody, and the terminators alone name nobody.
 #[test]
 fn an_empty_or_bare_punctuation_mention_is_unaddressed() {
-    let one = [reader(0, "responder")];
+    let one = [active(0, "responder")];
     for text in ["", "   ", ":", ","] {
         assert!(
             matches!(route(&one, text), Route::Sole { .. }),
@@ -202,14 +133,12 @@ fn an_empty_or_bare_punctuation_mention_is_unaddressed() {
     }
 }
 
-/// Every notice kind spells itself apart, for the operator event and the key.
 #[test]
 fn every_notice_kind_spells_itself_apart() {
-    let fleet = reader(0, "responder");
+    let fleet = active(0, "responder");
     let kinds = [
         Notice::Ambiguous { fleets: vec![] }.kind(),
         Notice::Choose { fleets: vec![] }.kind(),
-        Notice::AddressIt { fleets: vec![] }.kind(),
         Notice::Archived { fleet: &fleet }.kind(),
     ];
     let distinct: std::collections::BTreeSet<&str> = kinds.into_iter().collect();

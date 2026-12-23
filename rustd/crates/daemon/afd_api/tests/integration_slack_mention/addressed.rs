@@ -16,15 +16,12 @@ async fn a_named_fleet_takes_the_mention_over_its_neighbour() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     let triage = fixture
-        .fleet(
-            &document("triage", CHANNEL, Some("read")),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let router = fixture.router();
 
@@ -67,19 +64,25 @@ async fn mention_said(fixture: &Fixture, router: &axum::Router, event: &str, wor
     assert_eq!(deliver(router, &body).await.status(), StatusCode::OK);
 }
 
-/// The saved name is the address: a fleet saved as
-/// `ci-dev-repairer` from a definition named `ci-repairer` takes a mention
-/// that opens with its saved name, and one opening with its definition's name
-/// admits nothing and earns the notice that asks to address it.
+/// The saved name is the address: with two fleets on the channel, a fleet
+/// saved as `ci-dev-repairer` from a definition named `ci-repairer` takes a
+/// mention opening with its saved name, while one opening with its definition's
+/// name does not match and earns the ambiguous-channel notice naming both.
 #[tokio::test(flavor = "multi_thread")]
 async fn mention_routes_by_the_saved_fleet_name() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     let repairer = fixture
         .fleet_saved_as(
-            &document("ci-repairer", CHANNEL, Some("write")),
+            &document("ci-repairer", CHANNEL),
             FleetStatus::Active.as_str(),
             "ci-dev-repairer",
+        )
+        .await;
+    fixture
+        .fleet(
+            &document("responder", CHANNEL),
+            FleetStatus::Active.as_str(),
         )
         .await;
     let router = fixture.router();
@@ -122,23 +125,23 @@ async fn mention_routes_by_the_saved_fleet_name() {
     fixture.cleanup().await;
 }
 
-/// A fleet the channel does not subscribe stays
-/// unreachable by name, and the channel's write-bound fleet is not addressed.
+/// A fleet subscribed only to another channel stays unreachable by name when
+/// the current channel already pins its own fleets.
 #[tokio::test(flavor = "multi_thread")]
 async fn mention_cannot_address_a_fleet_outside_the_channel() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     fixture
         .fleet(
-            &document("agentbob", "C0OTHERCHANNEL", Some("read")),
+            &document("agentbob", "C0OTHERCHANNEL"),
             FleetStatus::Active.as_str(),
         )
         .await;
     fixture
-        .fleet(
-            &document("agentmay", CHANNEL, Some("write")),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("agentmay", CHANNEL), FleetStatus::Active.as_str())
+        .await;
+    fixture
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let router = fixture.router();
 

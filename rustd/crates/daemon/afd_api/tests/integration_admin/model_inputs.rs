@@ -244,7 +244,7 @@ async fn build_run_service(fixture: &Fixture, kek: &Arc<Kek>) -> RunService {
                     .expect("unused vendor boundary"),
             )),
         )),
-        grants: afd_approval::IntegrationGrants::new(database.clone(), Entropy::new()),
+        restrictions: afd_approval::AccessRestrictions::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(database)),
     }
 }

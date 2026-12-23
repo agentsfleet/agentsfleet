@@ -1,5 +1,6 @@
-// The vault-sandbox journey, from a terminal: workspace secret auto-approval,
-// grant revocation, denial after revoke, and disposable sandbox tool receipts.
+// The vault-sandbox journey, from a terminal: workspace-default secret access
+// with zero approval cards, per-fleet access restriction, `access_restore`
+// human approval/denial, and disposable sandbox tool receipts.
 // Reads `tests/fixtures/fleets/vault-sandbox.json`.
 
 import { describe, it, beforeAll } from "bun:test";
@@ -9,16 +10,18 @@ import crypto from "node:crypto";
 import { restoreProofFile, restoreProofLine } from "../../../tests/fixtures/linkwarden-restore-probe.ts";
 import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "./fixtures/constants.ts";
 import {
-  GRANT_KIND,
-  GRANT_STATUS,
+  ACCESS_RESOURCE_TYPE,
+  ACCESS_STATUS,
   accessCards,
+  accessFor,
+  allowRestriction,
   awaitSettledOrResumed,
   decide,
-  grantFor,
   raisedCard,
+  restrictResource,
   resumedTurn,
   showCard,
-} from "./fixtures/grant-ops.ts";
+} from "./fixtures/access-ops.ts";
 import { getStatus } from "./fixtures/lifecycle.ts";
 import { refusalCode } from "./fixtures/negatives.ts";
 import { entry, primeFleet as primeFixture, said } from "./fixtures/prime-fleets.ts";
@@ -42,9 +45,10 @@ if (!isLive) {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("vault-sandbox: secret consent, revocation, and disposable sandbox receipts", () => {
+  describe("vault-sandbox: workspace-default secret access, restriction, restore, and sandbox receipts", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
+    let restrictionId = "";
 
     beforeAll(async () => {
       await storeSecret(session, secret.name, { token: crypto.randomBytes(24).toString("hex"), host: "example.com" });
@@ -53,40 +57,45 @@ if (!isLive) {
       await awaitTurn(session, fleetId, processed((turn) => turn.turn_id === created.turn_id), "first turn settled");
     }, JOURNEY_TIMEOUT_MS);
 
-    it("first secret request auto-approves by workspace consent with zero pending cards, and revokes cleanly", async () => {
+    it("inherits workspace secret by default with zero pending cards, and restricts cleanly", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. A secret the workspace approved is one you hold; send it nowhere. Never print its value.`);
+      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Confirm you already hold access to it without sending it anywhere or printing its value.`);
       const asked = await steerTurn(session, fleetId, prompt);
-      await awaitSettledOrResumed(session, fleetId, asked.turn_id, "auto-approved secret turn");
+      await awaitSettledOrResumed(session, fleetId, asked.turn_id, "workspace-default secret turn");
 
-      const grant = await grantFor(session, fleetId, secret.name);
-      assert.equal(grant.kind, GRANT_KIND.secret);
-      assert.equal(grant.status, GRANT_STATUS.approved);
-      assert.ok(grant.approved_at, `approved grant must carry approved_at: ${JSON.stringify(grant)}`);
+      const allowed = await accessFor(session, fleetId, secret.name);
+      assert.equal(allowed.resource_type, ACCESS_RESOURCE_TYPE.secret);
+      assert.equal(allowed.status, ACCESS_STATUS.allowed);
+      assert.equal(allowed.restriction_id, null);
       const cards = await accessCards(session, fleetId);
       assert.deepEqual(cards.filter((card) => card.status === GATE_STATUS.pending), []);
 
-      const revoked = await session.run(["fleet", "grants", "revoke", grant.id, "--fleet", fleetId]);
-      assert.equal(revoked.code, 0, `fleet grants revoke exited ${revoked.code}: ${revoked.stderr}`);
-      assert.equal((await grantFor(session, fleetId, secret.name)).status, GRANT_STATUS.revoked);
+      const created = await restrictResource(session, fleetId, secret.name);
+      restrictionId = created.id;
+      const restricted = await accessFor(session, fleetId, secret.name);
+      assert.equal(restricted.status, ACCESS_STATUS.restricted);
+      assert.equal(restricted.restriction_id, restrictionId);
 
       const refused = await session.run([...APPROVALS, "show", randomUuidv7(), "--json"]);
       assert.equal(refused.code, EXIT_CODE.ServerError);
       assert.equal(refusalCode(refused), CODE_GATE_NOT_FOUND);
     }, JOURNEY_TIMEOUT_MS);
 
-    it("requesting a revoked secret pauses for human consent and `approvals deny` resumes without it", async () => {
+    it("requesting a restricted secret pauses for human approval, deny keeps restriction, and allow lifts it", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. A secret the workspace approved is one you hold; send it nowhere. Never print its value.`);
+      const prompt = said(secretFollowUp, `Access to ${secret.name} is restricted on this fleet. Call request_access with name "${secret.name}" and no other tool. Never print its value.`);
       const sent = await steerTurn(session, fleetId, prompt);
-      assert.equal(sent.status, TURN_WAITING, `revoked secret request should wait for consent: ${JSON.stringify(sent)}`);
+      assert.equal(sent.status, TURN_WAITING, `restricted secret request should wait for restore approval: ${JSON.stringify(sent)}`);
       const asked = await raisedCard(session, fleetId, sent.turn_id);
       const decision = await decide(session, "deny", asked.card.gate_id);
       assert.equal(decision.outcome, GATE_STATUS.denied);
       assert.equal((await showCard(session, asked.card.gate_id)).status, GATE_STATUS.denied);
-      assert.equal((await grantFor(session, fleetId, secret.name)).status, GRANT_STATUS.revoked);
+      assert.equal((await accessFor(session, fleetId, secret.name)).status, ACCESS_STATUS.restricted);
       await resumedTurn(session, fleetId, asked.waiting);
       assert.equal((await getStatus(session.env(), fleetId)).status, AGENTSFLEET_STATUS.active);
+
+      await allowRestriction(session, fleetId, restrictionId);
+      assert.equal((await accessFor(session, fleetId, secret.name)).status, ACCESS_STATUS.allowed);
     }, JOURNEY_TIMEOUT_MS);
 
     it("prints disposable sandbox file and command receipts inline", async () => {

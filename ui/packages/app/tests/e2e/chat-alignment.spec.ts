@@ -45,19 +45,20 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const backgroundTask = taskButton.locator(".overflow-label");
   const sourceSection = summary.getByRole("region", {name: "Sources"});
   const access = summary.getByRole("region", {name: "Can access"});
+  const repositoriesSection = summary.getByRole("region", {name: "Repositories"});
   const repository = sourceSection.getByText("agentsfleet/docs", {exact: true});
-  const scopeText = "agentsfleet/linkwarden · Read and write";
-  const scope = access.getByText(scopeText, {exact: true});
-  const grantRow = access.getByRole("listitem").filter({hasText: scopeText});
-  await expect(scope).toBeVisible();
+  const accessLabel = access.getByText("GitHub", {exact: true});
+  const accessRow = access.getByRole("listitem").filter({hasText: "GitHub"});
+  await expect(accessLabel).toBeVisible();
+  await expect(repositoriesSection.getByRole("link", {name: "agentsfleet/linkwarden"})).toBeVisible();
   await expect(sourceSection.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
     const [prose, icon, form, railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon] = await Promise.all([
       reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
       summary.getByRole("heading").first().boundingBox(), sourceSection.boundingBox(),
-      scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(), taskButton.locator("svg").first().boundingBox(),
-      sourceSection.locator("summary svg").first().boundingBox(), grantRow.locator("svg").first().boundingBox(),
+      accessLabel.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(), taskButton.locator("svg").first().boundingBox(),
+      sourceSection.locator("summary svg").first().boundingBox(), accessRow.locator("svg").first().boundingBox(),
     ]);
     if (!prose || !icon || !form || !railHeading || !sources || !grant || !source || !task || !taskIcon || !sourceIcon || !grantIcon) {
       throw new Error("Missing fleet layout bounds.");
@@ -77,16 +78,13 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   }
 });
 
-test("long GitHub grants show every repository and expose the access mode on hover", async ({page, chatProbe}) => {
+test("long checkout repository names wrap cleanly without horizontal overflow", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
-  const access = page.getByRole("region", {name: "Can access"});
-  const scope = access.getByText(/agentsfleet\/linkwarden, .* · Read and write/, {exact: true});
-  await expect(scope).toBeVisible();
-  await expect(scope).toHaveAttribute("title", / · Read and write$/);
-  await expect(scope.locator(".sr-only")).toHaveText("· Read and write");
-  expect(await scope.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await expect(access.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"})).toBeVisible();
+  const repositories = page.getByRole("region", {name: "Repositories"});
+  const longLink = repositories.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"});
+  await expect(longLink).toBeVisible();
+  expect(await repositories.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test("fleet Summary is inline and the composer keeps the approved horizontal alignment", async ({page, chatProbe}, info) => {

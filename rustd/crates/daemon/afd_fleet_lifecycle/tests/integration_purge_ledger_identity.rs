@@ -40,10 +40,11 @@ const MODEL: &str = "claude-opus-5";
 
 /// Every table a purge empties, with the rows
 /// [`seed_everything_the_purge_destroys`] gives it.
-pub(crate) const SEEDED: [(&str, i64); 4] = [
+pub(crate) const SEEDED: [(&str, i64); 5] = [
     ("memory.entries", 1),
     ("fleet.approvals", 2),
-    ("connector.integration_grants", 1),
+    ("fleet.access_restrictions", 1),
+    ("fleet.repositories", 1),
     ("loops.threads", 1),
 ];
 
@@ -152,17 +153,28 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
     seed_approval_gates(&mut connection, lane, fleet).await;
 
     sqlx::query(
-        "INSERT INTO connector.integration_grants
-           (id, fleet_id, service, grant_type, status, requested_reason, created_at, updated_at)
-         VALUES ($1, $2, 'github', $3, $4, 'fixture', now(), now())",
+        "INSERT INTO fleet.access_restrictions
+           (id, fleet_id, resource_namespace, resource_name, created_at)
+         VALUES ($1, $2, $3, 'github', now())",
     )
     .bind(mint())
     .bind(fleet)
-    .bind(afd_api_wire::grant::grant_type::INTEGRATION)
-    .bind(afd_api_wire::grant::status::PENDING)
+    .bind(afd_api_wire::access::namespace::VAULT)
     .execute(&mut *connection)
     .await
-    .expect("seeding an integration grant");
+    .expect("seeding an access restriction");
+
+    sqlx::query(
+        "INSERT INTO fleet.repositories
+           (id, fleet_id, provider, repository, base_branch, created_at)
+         VALUES ($1, $2, $3, 'agentsfleet/demo', 'main', now())",
+    )
+    .bind(mint())
+    .bind(fleet)
+    .bind(afd_api_wire::access::provider::GITHUB)
+    .execute(&mut *connection)
+    .await
+    .expect("seeding a fleet repository");
 
     sqlx::query(
         "UPDATE loops.threads SET fencing_token = 0, run_expires_at = now(), updated_at = now()
@@ -184,10 +196,10 @@ async fn seed_approval_gates(connection: &mut sqlx::PgConnection, lane: &Lane, f
             "INSERT INTO fleet.approvals
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
                 approval_type, summary, evidence, impact, expires_at,
-                status, detail, connection_consent, created_at, updated_at)
+                status, detail, created_at, updated_at)
              VALUES ($1, $2, $3, $4, 'shell', $5,
                      'confirm', $5, '{}'::jsonb, 'workspace', now() + interval '1 hour',
-                     'pending', '', false, now(), now())",
+                     'pending', '', now(), now())",
         )
         .bind(mint())
         .bind(fleet)

@@ -2,7 +2,7 @@
 //
 // One declaration per thing a person can type, because the same flag appears
 // on many commands and the wording of its refusal is part of the interface.
-// `--fleet <id>` is declared once here and reused by `grant list`, `logs`,
+// `--fleet <id>` is declared once here and reused by `access list`, `logs`,
 // `memory list` and the rest, rather than each command re-deriving what a
 // Fleet id is and what to say when it is not one.
 //
@@ -315,7 +315,6 @@ export const emailArgument = Argument.String("email").pipe(
 export const inviteArgument = Argument.String("invite").pipe(
   Argument.withDescription("The invite link, or its invite ID"),
 );
-export const grantIdArgument = idArgument("grant_id", "ID from `agentsfleet fleet grants list`");
 export const scheduleIdArgument = idArgument("schedule_id", "Schedule ID");
 export const turnIdArgument = idArgument("turn_id", "Turn ID");
 

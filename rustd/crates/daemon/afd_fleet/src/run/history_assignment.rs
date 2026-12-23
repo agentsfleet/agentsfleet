@@ -12,7 +12,7 @@ use af_wire::{
     tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
-use afd_api_wire::approval::{GATE_TYPE_QUESTION, status};
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION};
 use afd_turns::view::Cursor;
 use sqlx::PgConnection;
 
@@ -39,7 +39,6 @@ struct AskingTurn {
     service: Option<String>,
     call_run_id: Option<Uuid7>,
     call_number: Option<i64>,
-    permits_silent_call: bool,
 }
 
 impl RunService {
@@ -89,8 +88,7 @@ impl RunService {
             .bind(&acquired.fleet_id)
             .bind(&action)
             .bind(&asked)
-            .bind(afd_approval::KIND_INTEGRATION_GRANT)
-            .bind(status::APPROVED)
+            .bind(GATE_TYPE_ACCESS_RESTORE)
             .bind(GATE_TYPE_QUESTION)
             .fetch_optional(&mut *connection)
             .await
@@ -149,7 +147,6 @@ async fn credential_call(
         .bind(ItemStatus::Succeeded.as_str())
         .bind(waiting_for_access(service))
         .bind(service)
-        .bind(asking.permits_silent_call)
         .fetch_all(connection)
         .await
         .map_err(query("read the tool call that asked for access"))?;

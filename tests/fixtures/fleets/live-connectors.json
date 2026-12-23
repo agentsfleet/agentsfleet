@@ -9,11 +9,8 @@
   ],
   "asks_for": [
     {
-      "kind": "integration",
-      "name": "github",
-      "scope": {
-        "access": "read"
-      }
+      "kind": "app",
+      "name": "github"
     }
   ],
   "wakes_on": [
@@ -57,7 +54,7 @@
   "steers": [],
   "repository": "agentsfleet/linkwarden",
   "proves": [
-    "Connected workspace GitHub access auto-approves on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
+    "Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
     "A real GitHub pull request wakes the fleet once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
     "A Slack public-channel mention wakes the fleet and posts the reply in the originating thread.",
     "Slack private-channel mentions and direct messages wake the fleet and post the reply in the originating thread or DM.",

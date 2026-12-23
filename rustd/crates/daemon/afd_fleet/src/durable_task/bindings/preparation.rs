@@ -1,6 +1,5 @@
 //! One binding item's checks and target reads, before the bind transaction.
 
-use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskRequestedTarget};
 
 use super::super::{
@@ -33,8 +32,7 @@ pub(super) async fn prepare(
                 .policy
                 .new_work(title, objective, &parsed)?;
             let questions = decision::compile::questions(&parsed)?;
-            let binding = approved_binding(tasks, run).await?;
-            let target = self::target(tasks, run, target, binding.as_ref()).await?;
+            let target = self::target(tasks, run, target).await?;
             let goal_digest = af_core::etag::sha256_hex(
                 &serde_json::to_vec(&(objective.as_str(), &questions))
                     .map_err(af_core::json::Unreadable::from)?,
@@ -59,21 +57,10 @@ pub(super) async fn prepare(
     }
 }
 
-/// The GitHub scope a person approved for the run's fleet, as it stands now.
-async fn approved_binding(
-    tasks: &DurableTasks,
-    run: DurableTaskRun<'_>,
-) -> Result<Option<RepositoryBinding>> {
-    let scope = guard::run_scope(tasks.runs.pool(), run).await?;
-    let mut connection = tasks.runs.pool().acquire().await?;
-    crate::run::Runs::approved_binding_on(&mut connection, &scope.fleet_id).await
-}
-
 async fn target(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     target: &DurableTaskRequestedTarget,
-    binding: Option<&RepositoryBinding>,
 ) -> Result<serde_json::Value> {
     match target {
         DurableTaskRequestedTarget::ApiOnly => Ok(serde_json::json!({"kind":"api_only"})),
@@ -90,7 +77,7 @@ async fn target(
                 .github
                 .as_ref()
                 .ok_or(DurableTaskRefusal::InvalidTarget)?;
-            serde_json::to_value(github.prepare(run, binding, repository, *number).await?)
+            serde_json::to_value(github.prepare(run, repository, *number).await?)
                 .map_err(|source| af_core::json::Unreadable::from(source).into())
         }
     }

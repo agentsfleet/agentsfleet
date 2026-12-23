@@ -174,7 +174,7 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
   await expect(secrets.getByText("SUPPORT_API_KEY", {exact: true})).toBeVisible();
   await secrets.getByRole("button", {name: "Manage REGISTRY_TOKEN", exact: true}).click();
   const manage = page.getByRole("dialog", {name: "Manage secret", exact: true});
-  await expect(manage.getByText("Available to Release watch.", {exact: true})).toBeVisible();
+  await expect(manage.getByText("Available to all fleets in this workspace.", {exact: true})).toBeVisible();
   await manage.getByRole("button", {name: "Done", exact: true}).click();
 
   await page.getByRole("button", {name: "Add secret", exact: true}).click();

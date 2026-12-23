@@ -81,42 +81,9 @@ fn carries_whitespace(entry: &str) -> bool {
     entry.contains(char::is_whitespace)
 }
 
-/// Bytes a git ref may never contain, beyond the control range.
-const FORBIDDEN_REF_BYTES: &str = "~^:?*[\\";
-/// Sequences a git ref may never contain.
-const FORBIDDEN_REF_SEQUENCES: [&str; 3] = ["..", "//", "@{"];
-/// The suffix a git ref may never end with.
-const FORBIDDEN_REF_SUFFIX: &str = ".lock";
-/// Why a base branch was refused.
-const REASON_NOT_BRANCH: &str = "it is not a git branch name";
-
-/// Refuses a base branch that could reach outside itself.
-///
-/// git's own rules for a ref component, kept because the value reaches a git
-/// command line: a name that slips a `..` or an `@{` past here is a reference
-/// to something other than the branch an operator authorised.
-pub(super) fn is_branch_name(base: &String, (): &()) -> garde::Result {
-    let ends_cleanly = !base.starts_with('/')
-        && !base.starts_with('-')
-        && !base.ends_with('/')
-        && !base.ends_with('.')
-        && !base.ends_with(FORBIDDEN_REF_SUFFIX);
-    let no_sequences = !FORBIDDEN_REF_SEQUENCES
-        .iter()
-        .any(|forbidden| base.contains(forbidden));
-    let bytes_allowed = base
-        .bytes()
-        .all(|byte| byte > 0x20 && byte != 0x7f && !FORBIDDEN_REF_BYTES.contains(char::from(byte)));
-
-    if ends_cleanly && no_sequences && bytes_allowed {
-        return Ok(());
-    }
-    Err(garde::Error::new(REASON_NOT_BRANCH))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{is_branch_name, is_not_reserved_source, is_repository, is_token};
+    use super::{is_not_reserved_source, is_repository, is_token};
 
     #[test]
     fn token_and_reserved_source_predicates_refuse_invalid_values() {
@@ -134,16 +101,6 @@ mod tests {
         }
         assert!(
             is_repository(&"acme-org/repo.name_1".to_owned(), &())
-                .err()
-                .is_none()
-        );
-        assert!(
-            is_branch_name(&"--upload-pack=evil".to_owned(), &())
-                .err()
-                .is_some()
-        );
-        assert!(
-            is_branch_name(&"release/v1.0".to_owned(), &())
                 .err()
                 .is_none()
         );

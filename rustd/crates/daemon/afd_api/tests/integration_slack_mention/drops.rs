@@ -18,7 +18,7 @@ async fn a_mention_by_the_bot_itself_is_dropped() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -76,7 +76,7 @@ async fn wall_still_refuses_before_parsing() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -148,7 +148,7 @@ async fn a_mapped_team_with_no_bot_grant_is_dropped_as_unmapped() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("responder", CHANNEL, Some("read")),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;

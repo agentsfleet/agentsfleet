@@ -75,8 +75,12 @@ impl RunService {
         let (provider, destination) = if let Some(target) = channel {
             (
                 Provider::Slack,
-                self.proactive_slack_destination(&standing.workspace_id, target)
-                    .await?,
+                self.proactive_slack_destination(
+                    &standing.workspace_id,
+                    &standing.fleet_id,
+                    target,
+                )
+                .await?,
             )
         } else {
             let reply = {
@@ -85,6 +89,17 @@ impl RunService {
                     .await?
             }
             .ok_or_else(message_no_channel)?;
+            let mut connection = self.runs.pool().acquire().await?;
+            let restricted = crate::policy::access::is_restricted_on(
+                &mut connection,
+                &standing.fleet_id,
+                afd_api_wire::access::namespace::VAULT,
+                reply.provider.grant_key(),
+            )
+            .await?;
+            if restricted {
+                return Err(crate::error::access_restricted());
+            }
             (reply.provider, reply.address)
         };
         let text = self.masked(&standing, &request.text).await?;
@@ -112,9 +127,20 @@ impl RunService {
     async fn proactive_slack_destination(
         &self,
         workspace_id: &Uuid7,
+        fleet_id: &Uuid7,
         target: &ChannelTarget,
     ) -> Result<String> {
         let mut connection = self.runs.pool().acquire().await?;
+        let restricted = crate::policy::access::is_restricted_on(
+            &mut connection,
+            fleet_id,
+            afd_api_wire::access::namespace::VAULT,
+            Provider::Slack.grant_key(),
+        )
+        .await?;
+        if restricted {
+            return Err(crate::error::access_restricted());
+        }
         let connected = self
             .vault
             .find_on_with_kind(&mut connection, workspace_id, Provider::Slack.grant_key())

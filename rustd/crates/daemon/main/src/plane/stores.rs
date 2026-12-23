@@ -11,7 +11,8 @@ use std::sync::Arc;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_admin::{Models as AdminModels, PlatformKeys};
-use afd_approval::{Inbox, IntegrationGrants};
+use afd_api_tenant::services::FleetAccessStore;
+use afd_approval::{AccessRestrictions, FleetRepositories, Inbox};
 use afd_billing::tenant::Billing;
 use afd_credential::provider::Providers;
 use afd_db::Db;
@@ -97,7 +98,8 @@ pub(super) fn admin(database: &Db) -> Admin {
 #[derive(Debug)]
 pub(super) struct Activity {
     pub(super) approvals: Inbox,
-    pub(super) grants: IntegrationGrants,
+    pub(super) access: FleetAccessStore,
+    pub(super) repositories: FleetRepositories,
     pub(super) events: History,
     pub(super) steering: afd_turns::view::Steer,
     pub(super) ingress: Ingress,
@@ -112,9 +114,14 @@ pub(super) struct Activity {
 /// one table — that one seals and never opens, this one opens exactly one name
 /// and never lists.
 pub(super) fn activity(database: &Db, kek: &Arc<Kek>, turns: &Turns) -> Activity {
+    let approvals = Inbox::new(database.clone(), turns.streams(), turns.clone());
+    let restrictions = AccessRestrictions::new(database.clone(), Entropy::new());
+    let access = FleetAccessStore::new(restrictions, approvals.clone());
+    let repositories = FleetRepositories::new(database.clone(), Entropy::new());
     Activity {
-        approvals: Inbox::new(database.clone(), turns.streams(), turns.clone()),
-        grants: IntegrationGrants::new(database.clone(), Entropy::new()),
+        approvals,
+        access,
+        repositories,
         events: History::new(database.clone()),
         steering: afd_turns::view::Steer::new(turns.clone()),
         ingress: Ingress::new(

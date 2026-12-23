@@ -19,7 +19,7 @@ async fn integration_slack_private_channel_thread_reply() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("private-helper", PRIVATE_CHANNEL, Some("read")),
+            &document("private-helper", PRIVATE_CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -81,7 +81,7 @@ async fn integration_slack_dm_roundtrip() {
     fixture.seed().await;
     fixture
         .fleet(
-            &document("dm-assistant", CHANNEL, Some("read")),
+            &document("dm-assistant", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;

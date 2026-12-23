@@ -84,7 +84,7 @@ use self::halt::Halt;
 use self::identity::Whoami;
 use self::parks::Parks;
 use self::run_loop::Lessee;
-use self::workspace_clone::{GITHUB_ORIGIN, Mirrors};
+use self::workspace_clone::Mirrors;
 
 /// Everything a runner process is made of.
 #[derive(Debug)]
@@ -172,7 +172,7 @@ pub async fn run_fetching_from(
     shutdown: CancellationToken,
 ) -> Result<()> {
     let runner = compose(config, home, engine, agent, probe)?;
-    Box::pin(serve_from_with(runner, origin, None, shutdown)).await
+    Box::pin(serve_from_with(runner, Some(origin), None, shutdown)).await
 }
 
 /// [`run_fetching_from`], routing presigned checkpoint transfers through
@@ -194,7 +194,7 @@ pub async fn run_fetching_with_transfers(
     let runner = compose(config, home, engine, agent, probe)?;
     Box::pin(serve_from_with(
         runner,
-        origin,
+        Some(origin),
         Some(recovery::Transfers::with_client(transfers)),
         shutdown,
     ))
@@ -229,56 +229,20 @@ fn compose(
 
 /// Runs a composed supervisor until `shutdown`, or until the daemon says stop.
 pub(crate) async fn serve(runner: Runner, shutdown: CancellationToken) -> Result<()> {
-    Box::pin(serve_from_with(runner, GITHUB_ORIGIN, None, shutdown)).await
+    Box::pin(serve_from_with(runner, None, None, shutdown)).await
 }
 
-/// [`serve`], with the bound repositories fetched from `origin` and optional
+/// [`serve`], with an optional test mirror `origin` override and optional
 /// custom presigned-transfer HTTP client.
 async fn serve_from_with(
     runner: Runner,
-    origin: &str,
+    origin: Option<&str>,
     transfers: Option<recovery::Transfers>,
     shutdown: CancellationToken,
 ) -> Result<()> {
-    let Runner {
-        plane,
-        downlink,
-        assignments,
-        home,
-        engine,
-        agent,
-        probe,
-        limits,
-        park_resume_timeout,
-        build_cache,
-        clock,
-    } = runner;
-    let recovery =
-        recovery::RecoveryResources::configured(plane.runtime)?.with_build_cache(build_cache);
-    #[cfg(feature = "test-util")]
-    let recovery = match transfers {
-        Some(client) => recovery.with_transfers(client),
-        None => recovery,
-    };
-    #[cfg(not(feature = "test-util"))]
-    let _unused = transfers;
-    let sandboxes = home.sandboxes();
-    let lessee = Arc::new(Lessee {
-        plane,
-        engine,
-        resolver: Box::new(SystemResolver),
-        agent,
-        mirrors: Mirrors::new(home.mirrors(), origin),
-        deliveries: tokio::sync::Notify::new(),
-        staging: home.staging(),
-        limits,
-        park_resume_timeout,
-        parks: Parks::start(Arc::clone(&clock)),
-        clock,
-        halt: Halt::new(shutdown),
-        whoami: Whoami::default(),
-        recovery,
-    });
+    let sandboxes = runner.home.sandboxes();
+    let probe = runner.probe.clone();
+    let (downlink, assignments, lessee) = build_lessee(runner, origin, transfers, shutdown)?;
     let serving = serve_composed(
         Arc::clone(&lessee),
         downlink,
@@ -289,6 +253,50 @@ async fn serve_from_with(
         result = Box::pin(serving) => result,
         never = Box::pin(run_loop::delivery::worker::serve(&lessee)) => match never {},
     }
+}
+
+type BuiltLessee = (
+    downlink::Downlink,
+    tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    Arc<Lessee>,
+);
+
+fn build_lessee(
+    runner: Runner,
+    origin: Option<&str>,
+    transfers: Option<recovery::Transfers>,
+    shutdown: CancellationToken,
+) -> Result<BuiltLessee> {
+    #[cfg_attr(not(feature = "test-util"), expect(unused_mut))]
+    let mut recovery = recovery::RecoveryResources::configured(runner.plane.runtime)?
+        .with_build_cache(runner.build_cache);
+    #[cfg(feature = "test-util")]
+    if let Some(client) = transfers {
+        recovery = recovery.with_transfers(client);
+    }
+    #[cfg(not(feature = "test-util"))]
+    let _unused = transfers;
+    let mirrors = origin.map_or_else(
+        || Mirrors::shipped(runner.home.mirrors()),
+        |override_origin| Mirrors::new(runner.home.mirrors(), override_origin),
+    );
+    let lessee = Arc::new(Lessee {
+        plane: runner.plane,
+        engine: runner.engine,
+        resolver: Box::new(SystemResolver),
+        agent: runner.agent,
+        mirrors,
+        deliveries: tokio::sync::Notify::new(),
+        staging: runner.home.staging(),
+        limits: runner.limits,
+        park_resume_timeout: runner.park_resume_timeout,
+        parks: Parks::start(Arc::clone(&runner.clock)),
+        clock: runner.clock,
+        halt: Halt::new(shutdown),
+        whoami: Whoami::default(),
+        recovery,
+    });
+    Ok((runner.downlink, runner.assignments, lessee))
 }
 
 async fn serve_composed(

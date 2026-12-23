@@ -1,54 +1,31 @@
-//! The person's side of a standing decision: an approval gate, and the grant
-//! an approved access card leaves behind.
+//! The person's side of human approvals, per-fleet access restrictions, and
+//! provider-agnostic checkout repository configuration.
 //!
-//! Two tables, one authority. [`Inbox`] is the queue of questions a person is
-//! being asked; [`IntegrationGrants`] is the memory of the answers, which the
-//! credential mint consults long after the gate is closed. They meet in
-//! `sql::RESOLVE_GATE`, where answering a grant-kind gate moves the grant in
-//! the same statement — a crash between two would leave a gate saying yes over
-//! a grant that never heard.
-//!
-//! # Why this is not a module inside `afd_fleet`
-//!
-//! The runner plane raises a run's question and reads approved grants into a
-//! run's policy. This crate is the PERSON's side, and the two ask different
-//! questions of one table — a run asks about the turn it holds, a person
-//! browses a queue they did not raise and answers rows they must be authorised
-//! for.
-//!
-//! Keeping them apart is what lets the API's approval surface compile without
-//! the runner plane behind it: `afd_fleet` carries runs, money, policy,
-//! bundles, sweepers and the vault reader, and none of that is on the path of
-//! showing a person what a fleet wants to do.
-//!
-//! What the two DO share is one column's vocabulary, and that lives lower down
-//! in [`afd_api_wire::approval::status`] where both read it — a drift between two
-//! copies would make a row one plane wrote the other could not read.
-//!
-//! # The race is Postgres's decision
-//!
-//! Two operators answering one gate both run one UPDATE carrying
-//! `WHERE resolved_at IS NULL`. Exactly one updates a row; the other's
-//! `RETURNING` comes back empty, which is how [`Resolution`] tells "you decided
-//! this" from "somebody already had". A read-then-write would let both believe
-//! they won and both tell their person so.
+//! Three clean responsibilities:
+//! - [`Inbox`]: human approval queue (`question` and `access_restore`) and atomic resolution.
+//! - [`AccessRestrictions`]: per-fleet opt-outs (`fleet.access_restrictions`) of
+//!   workspace-inherited apps, secrets, and MCP servers.
+//! - [`FleetRepositories`]: plain per-fleet checkout repository config (`fleet.repositories`).
 
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
 mod decision;
 pub mod error;
-mod grant;
-mod grant_sql;
 mod inbox;
+mod repository;
+mod repository_sql;
 mod request;
+mod restriction;
+mod restriction_rows;
+mod restriction_sql;
 mod sql;
 
 pub use self::decision::Decision;
 pub use self::error::{Error, Result};
-pub use self::grant::{GrantRow, IntegrationGrants, Revocation};
 pub use self::inbox::{Cursor, Filter, GateRow, Inbox, Resolution, Resolved};
-pub use self::request::{
-    GRANT_DECISION_WINDOW, GrantKind, KIND_INTEGRATION_GRANT, REASON_ASKED_BY_THE_FLEET, Requested,
-    TurnApproval, Wanted,
+pub use self::repository::{
+    AddRepositoryOutcome, FleetRepositories, RemoveRepositoryOutcome, RepositoryRow,
 };
+pub use self::request::{RESTORE_DECISION_WINDOW, Requested, ResourceKind, Wanted};
+pub use self::restriction::{AccessRestrictions, RestoreOutcome, RestrictOutcome, RestrictionRow};

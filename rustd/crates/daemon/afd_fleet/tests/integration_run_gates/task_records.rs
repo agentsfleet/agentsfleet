@@ -15,7 +15,7 @@ use afd_db::test_util::mint_id;
 use serde_json::json;
 
 use super::{
-    assign, bind, decision, drive, read_bound, ready_with_request, seed::seed_provider_resolution,
+    assign, bind_probe, decision, drive, ready_with_request, seed::seed_provider_resolution,
 };
 use crate::support::Fixtures;
 
@@ -231,7 +231,7 @@ async fn integration_a_chat_run_is_handed_each_tasks_record() {
     let workspace = super::seed::workspace_of(&fixtures, &case.fleet).await;
     decision::select(&fixtures, &case.runner, Some(&model.model.id)).await;
     beat_task_capable(&fixtures, &case.runner).await;
-    bind(&fixtures, &case.fleet, read_bound()).await;
+    bind_probe(&fixtures, &case.fleet).await;
     fixtures
         .seed_wallet(&case.tenant, crate::report_seed::DEEP_POOL)
         .await;

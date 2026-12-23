@@ -53,6 +53,8 @@ pub(super) fn bound() -> RunPayload<'static> {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), FIXTURE_BRANCH.into())]),
+        providers: std::collections::BTreeMap::new(),
+        origins: std::collections::BTreeMap::new(),
         repair_branch: None,
     });
     payload

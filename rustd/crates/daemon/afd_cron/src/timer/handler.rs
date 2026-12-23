@@ -100,7 +100,7 @@ impl TurnTimerHandler {
             .await;
         match admitted {
             Ok(admitted) => {
-                if let Some(schedule_id) = spec.retire_once_schedule {
+                if let Some(schedule_id) = spec.retire_schedule {
                     let mut conn = self.turns.database().acquire().await?;
                     let _retired = sqlx::query(crate::sql::DELETE_ONE)
                         .bind(&schedule_id)
@@ -108,7 +108,7 @@ impl TurnTimerHandler {
                         .bind(Some(workspace))
                         .fetch_optional(&mut *conn)
                         .await
-                        .map_err(crate::error::query("retire one-shot schedule"))?;
+                        .map_err(crate::error::query("retire finished schedule"))?;
                 }
                 if !admitted.replayed {
                     afd_turns::view::activity::announce(&self.turns.streams(), fleet).await;
@@ -140,7 +140,7 @@ impl TurnTimerHandler {
                     "message": timer.prompt,
                     "timer_id": timer.id.as_str(),
                 }))?,
-                retire_once_schedule: None,
+                retire_schedule: None,
             }));
         };
         let Some(target) =
@@ -158,7 +158,7 @@ impl TurnTimerHandler {
             actor: crate::schedule_actor(schedule_id),
             key,
             request_json: crate::fire::body(schedule_id, &target)?,
-            retire_once_schedule: target.once.then(|| schedule_id.clone()),
+            retire_schedule: (target.once || timer.exhausted).then(|| schedule_id.clone()),
         }))
     }
 }
@@ -168,7 +168,7 @@ struct TimerTurnSpec {
     actor: String,
     key: String,
     request_json: String,
-    retire_once_schedule: Option<af_core::id::Uuid7>,
+    retire_schedule: Option<af_core::id::Uuid7>,
 }
 
 #[async_trait]

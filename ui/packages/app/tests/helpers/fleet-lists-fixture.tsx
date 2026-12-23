@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FleetDetailSchema, type NativeFleetDetail } from "@/lib/api/fleet-detail";
+import { FleetDetailSchema, type FleetAccessEntry, type NativeFleetDetail } from "@/lib/api/fleet-detail";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetWorkspace } from "@/components/domain/fleet/FleetWorkspace";
 import { FleetNetworkSection } from "@/components/domain/network/FleetNetworkSection";
 import { FleetModelSelect } from "@/components/domain/models/FleetModelSelect";
-import { FLEET_DETAIL, FLEET_ID, GRANT_ID, MODEL, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "./fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "./fleet-fixtures";
 
 const identity = vi.hoisted(() => ({userId: "person" as string | null, isLoaded: true}));
 const router = vi.hoisted(() => ({refresh: vi.fn()}));
@@ -17,21 +17,44 @@ vi.mock("@/lib/auth/client", () => ({useCurrentUser: () => identity}));
 
 export const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets/${FLEET_ID}`;
 export const WEBHOOK = {id: TRIGGER_ID, kind: "webhook", source: "sentry", url: "https://api.example.test/v1/webhooks/fleet/sentry", created_at: "2026-11-24T10:00:00Z"};
-export const GITHUB = {id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope: {repositories: ["org/app", "org/web"], access: "write"}};
-export const SENTRY = {id: "0199a801-1000-7000-8000-0000000000d1", kind: "secret", name: "sentry", status: "approved"};
-export const PENDING = {id: "0199a801-1000-7000-8000-0000000000d3", kind: "secret", name: "grafana", status: "pending"};
+export const GITHUB_ACCESS: FleetAccessEntry = {
+  restriction_id: null, namespace: "vault", resource_type: "app", name: "github", label: "GitHub",
+  host: null, status: "allowed", pending_gate_id: null, restricted_at: null,
+};
+export const SENTRY_ACCESS: FleetAccessEntry = {
+  restriction_id: null, namespace: "vault", resource_type: "secret", name: "sentry", label: "sentry",
+  host: "sentry.io", status: "allowed", pending_gate_id: null, restricted_at: null,
+};
+export const RESTRICTED_GRAFANA: FleetAccessEntry = {
+  restriction_id: RESTRICTION_ID, namespace: "vault", resource_type: "secret", name: "grafana", label: "grafana",
+  host: "randy.grafana.net", status: "restricted", pending_gate_id: null, restricted_at: "2026-11-24T10:00:00Z",
+};
+export const NOTION_MCP: FleetAccessEntry = {
+  restriction_id: null, namespace: "mcp", resource_type: "mcp", name: "notion-mcp", label: "Notion",
+  host: null, status: "allowed", pending_gate_id: null, restricted_at: null,
+};
+export const REPO = {
+  id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z",
+};
 export const PIN = {key: "evidence", content: "Always link the evidence.", category: "core", updated_at: "2026-11-24T10:00:00Z", visibility: "fleet", writer_fleet_id: FLEET_ID};
 type Route = (init: RequestInit) => Response | Promise<Response>;
 let routes: Map<string, Route>;
 export let calls: {method: string; path: string; body?: unknown; headers?: HeadersInit}[];
-export let detail: NativeFleetDetail;
+export let detail: NativeFleetDetail & {access?: readonly FleetAccessEntry[]};
 
 export function serve(method: string, path: string, route: Route) {routes.set(`${method} ${path}`, route);}
-export function lists({schedules = [SCHEDULE], triggers = [WEBHOOK], grants = [GITHUB, PENDING], pinned = [PIN]}: {schedules?: unknown[]; triggers?: unknown[]; grants?: unknown[]; pinned?: unknown[]} = {}) {
-  detail = FleetDetailSchema.parse({...FLEET_DETAIL, schedules, triggers, grants});
+export function lists({
+  schedules = [SCHEDULE],
+  triggers = [WEBHOOK],
+  access = [GITHUB_ACCESS, RESTRICTED_GRAFANA],
+  repositories = [REPO],
+  pinned = [PIN],
+}: {schedules?: unknown[]; triggers?: unknown[]; access?: FleetAccessEntry[]; repositories?: unknown[]; pinned?: unknown[]} = {}) {
+  detail = {...FleetDetailSchema.parse({...FLEET_DETAIL, schedules, triggers, repositories}), access};
   serve("GET", `${BASE}/schedules`, () => response({schedules}));
   serve("GET", `${BASE}/triggers`, () => response({items: triggers}));
-  serve("GET", `${BASE}/integration-grants`, () => response({items: grants}));
+  serve("GET", `${BASE}/access`, () => response({items: access}));
+  serve("GET", `${BASE}/repositories`, () => response({items: repositories}));
   serve("GET", `${BASE}/memories?limit=100`, () => response({items: pinned, total: pinned.length, next_cursor: null}));
 }
 export function page(children: ReactNode = <><FleetListSections /><FleetNetworkSection /><FleetModelSelect label="Saved model" /></>, fleet = detail) {

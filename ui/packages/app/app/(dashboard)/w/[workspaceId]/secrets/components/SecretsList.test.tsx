@@ -195,24 +195,24 @@ describe("the approved secret rows", () => {
     expect(screen.getByText("Access details unavailable")).toBeTruthy();
   });
 
-  it("unavailable_projection_never_becomes_zero: recorded fleets, a recorded none, and unavailable for anything else", async () => {
+  it("unavailable_projection_never_becomes_zero: restricted fleets, empty unrestricted, and unavailable for anything else", async () => {
     const fleet = (index: number) => ({id: `fleet-${index}`, name: `Fleet ${index}`});
-    const withAccess = (name: string, available_to: unknown): Secret => ({...providerSecret(CREATED_AT), name, available_to} as Secret);
+    const withRestrictions = (name: string, restricted_fleets: unknown): Secret => ({...providerSecret(CREATED_AT), name, restricted_fleets} as Secret);
     renderList([
-      withAccess("two", [fleet(1), fleet(2)]), withAccess("four", [fleet(1), fleet(2), fleet(3), fleet(4)]),
-      withAccess("none", []), withAccess("absent", undefined), withAccess("malformed", [{id: "fleet-1"}]),
-      withAccess("blank", [{id: "fleet-1", name: ""}]), withAccess("scalar", "everyone"),
+      withRestrictions("two", [fleet(1), fleet(2)]), withRestrictions("four", [fleet(1), fleet(2), fleet(3), fleet(4)]),
+      withRestrictions("none", []), withRestrictions("absent", undefined), withRestrictions("malformed", [{id: "fleet-1"}]),
+      withRestrictions("blank", [{id: "fleet-1", name: ""}]), withRestrictions("scalar", "everyone"),
     ]);
     const cell = (name: string) => within(screen.getByText(name).closest("tr") as HTMLElement);
-    expect(cell("two").getByText("Fleet 1, Fleet 2")).toBeTruthy();
-    expect(cell("four").getByText("Fleet 1, Fleet 2 +2 more")).toBeTruthy();
-    expect(cell("none").getByText("No access approved")).toBeTruthy();
+    expect(cell("two").getByText("All except Fleet 1, Fleet 2")).toBeTruthy();
+    expect(cell("four").getByText("All except Fleet 1, Fleet 2 +2 more")).toBeTruthy();
+    expect(cell("none").getByText("All fleets")).toBeTruthy();
     for (const name of ["absent", "malformed", "blank", "scalar"]) expect(cell(name).getByText("Access details unavailable")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", {name: "Manage four"}));
-    expect(screen.getByText(/Available to Fleet 1, Fleet 2, Fleet 3, Fleet 4\./)).toBeTruthy();
+    expect(screen.getByText(/Restricted on Fleet 1, Fleet 2, Fleet 3, Fleet 4\. Available to all other fleets\./)).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", {name: "Manage none"}));
-    expect(screen.getByText(/No active fleet is approved to use it\./)).toBeTruthy();
+    expect(screen.getByText(/Available to all fleets in this workspace\./)).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", {name: "Manage absent"}));
     expect(screen.getByText(/Fleet access details are not available here\./)).toBeTruthy();

@@ -24,7 +24,7 @@ interface SecretRow {
   readonly base_url?: string;
   readonly host?: string;
   readonly shape?: string;
-  readonly available_to?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly restricted_fleets?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
 interface SecretsListResponse {
@@ -55,9 +55,9 @@ export const secretListEffect: Effect.Effect<
 
   if (output.format !== OUTPUT_FORMAT.text) {
     yield* output.success(SECRETS_LISTED, {
-      secrets: res.secrets?.map(({name, created_at, kind, provider, base_url, host, shape, available_to}) => ({
+      secrets: res.secrets?.map(({name, created_at, kind, provider, base_url, host, shape, restricted_fleets}) => ({
         name, created_at, kind, provider, base_url, host, shape,
-        available_to: available_to?.map(({id, name}) => ({id, name})),
+        restricted_fleets: restricted_fleets?.map(({id, name}) => ({id, name})),
       })),
     });
     return;

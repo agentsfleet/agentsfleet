@@ -29,7 +29,7 @@
 
 mod announce;
 mod resolve;
-mod row;
+pub(crate) mod row;
 
 use af_core::id::Uuid7;
 use afd_api_wire::approval::GateStatus;

@@ -1,9 +1,5 @@
-//! The `connector.integration_grants` and `connector.installs` rows a suite
-//! seeds, spelled once, the way [`super::FleetSeed`] seeds a fleet.
-//!
-//! A grant is what lets a fleet reach a service, and an install is what maps an
-//! outside account to a workspace. The ingress, mint and callback suites each
-//! need one before they can reach the path they prove.
+//! The `fleet.access_restrictions`, `fleet.repositories`, and `connector.installs`
+//! rows a suite seeds, spelled once, the way [`super::FleetSeed`] seeds a fleet.
 
 use af_core::id::Uuid7;
 use jiff::Timestamp;
@@ -12,102 +8,120 @@ use sqlx::PgExecutor;
 
 use crate::{Result, error};
 
-/// Every column a grant seed sets.
-const INSERT_GRANT: &str = include_str!("sql/insert_grant.sql");
+/// Every column an access-restriction seed sets.
+const INSERT_ACCESS_RESTRICTION: &str = include_str!("sql/insert_access_restriction.sql");
+
+/// Every column a fleet-repository seed sets.
+const INSERT_FLEET_REPOSITORY: &str = include_str!("sql/insert_fleet_repository.sql");
 
 /// Every column an install seed sets.
 const INSERT_INSTALL: &str = include_str!("sql/insert_install.sql");
 
-const CONTEXT_GRANT: &str = "seed an integration grant";
+const CONTEXT_RESTRICTION: &str = "seed an access restriction";
+const CONTEXT_REPOSITORY: &str = "seed a fleet repository";
 const CONTEXT_INSTALL: &str = "seed a connector install";
 
-/// The reason a seeded grant was requested for, when the suite names none.
-const FIXTURE_REASON: &str = "fixture";
-
-/// One fleet's grant over one service, of `grant_type`, in `status`. No scope,
-/// neither approved nor revoked, and stamped by the database's `now()`, unless
-/// the suite says so.
-///
-/// `grant_type` and `status` are arguments for the reason `FleetSeed`'s status is:
-/// their spellings live above this crate, in `afd_api_wire::grant`.
+/// One per-fleet access restriction blocking `(resource_namespace, resource_name)`.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "a seed writes nothing until `insert` runs"]
-pub struct GrantSeed<'a> {
+pub struct AccessRestrictionSeed<'a> {
     fleet_id: &'a Uuid7,
-    service: &'a str,
-    grant_type: &'a str,
-    status: &'a str,
-    scope: Option<&'a str>,
-    approved_at: Option<Timestamp>,
-    revoked_at: Option<Timestamp>,
+    resource_namespace: &'a str,
+    resource_name: &'a str,
     created_at: Option<Timestamp>,
 }
 
-impl<'a> GrantSeed<'a> {
-    /// A grant of `service` to `fleet_id`, of `grant_type`, in `status`.
+impl<'a> AccessRestrictionSeed<'a> {
+    /// A restriction on `fleet_id` blocking `(resource_namespace, resource_name)`.
     pub const fn new(
         fleet_id: &'a Uuid7,
-        service: &'a str,
-        grant_type: &'a str,
-        status: &'a str,
+        resource_namespace: &'a str,
+        resource_name: &'a str,
     ) -> Self {
         Self {
             fleet_id,
-            service,
-            grant_type,
-            status,
-            scope: None,
-            approved_at: None,
-            revoked_at: None,
+            resource_namespace,
+            resource_name,
             created_at: None,
         }
     }
 
-    /// The GitHub scope in force, as the JSON a grant stores.
-    pub const fn scope(mut self, scope: &'a str) -> Self {
-        self.scope = Some(scope);
-        self
-    }
-
-    /// When a person approved it.
-    pub const fn approved(mut self, instant: Timestamp) -> Self {
-        self.approved_at = Some(instant);
-        self
-    }
-
-    /// When it was revoked.
-    pub const fn revoked(mut self, instant: Timestamp) -> Self {
-        self.revoked_at = Some(instant);
-        self
-    }
-
-    /// Stamps both `created_at` and `updated_at` with `instant`.
+    /// Stamps `created_at` with `instant`.
     pub const fn at(mut self, instant: Timestamp) -> Self {
         self.created_at = Some(instant);
         self
     }
 
-    /// Writes the row, answering the grant's minted id.
+    /// Writes the row, answering the restriction's minted id.
     ///
     /// # Errors
-    /// [`crate::Error`] when the insert fails: a missing fleet, or a second
-    /// grant of the same service.
+    /// [`crate::Error`] when the insert fails: a missing fleet or duplicate restriction.
     pub async fn insert<'e>(self, executor: impl PgExecutor<'e>) -> Result<Uuid7> {
         let id = super::mint_id();
-        sqlx::query(INSERT_GRANT)
+        sqlx::query(INSERT_ACCESS_RESTRICTION)
             .bind(&id)
             .bind(self.fleet_id)
-            .bind(self.service)
-            .bind(self.grant_type)
-            .bind(self.status)
-            .bind(self.scope)
-            .bind(FIXTURE_REASON)
-            .bind(self.approved_at.map(Timestamp::to_sqlx))
-            .bind(self.revoked_at.map(Timestamp::to_sqlx))
+            .bind(self.resource_namespace)
+            .bind(self.resource_name)
             .bind(self.created_at.map(Timestamp::to_sqlx))
             .execute(executor)
             .await
-            .map_err(|source| error::query(CONTEXT_GRANT, source))?;
+            .map_err(|source| error::query(CONTEXT_RESTRICTION, source))?;
+        Ok(id)
+    }
+}
+
+/// One provider-agnostic checkout repository configured on a fleet.
+#[derive(Debug, Clone, Copy)]
+#[must_use = "a seed writes nothing until `insert` runs"]
+pub struct FleetRepositorySeed<'a> {
+    fleet_id: &'a Uuid7,
+    provider: &'a str,
+    repository: &'a str,
+    base_branch: Option<&'a str>,
+    created_at: Option<Timestamp>,
+}
+
+impl<'a> FleetRepositorySeed<'a> {
+    /// Configures `repository` on `provider` for `fleet_id`.
+    pub const fn new(fleet_id: &'a Uuid7, provider: &'a str, repository: &'a str) -> Self {
+        Self {
+            fleet_id,
+            provider,
+            repository,
+            base_branch: None,
+            created_at: None,
+        }
+    }
+
+    /// Pins the checkout base branch.
+    pub const fn base_branch(mut self, branch: &'a str) -> Self {
+        self.base_branch = Some(branch);
+        self
+    }
+
+    /// Stamps `created_at` with `instant`.
+    pub const fn at(mut self, instant: Timestamp) -> Self {
+        self.created_at = Some(instant);
+        self
+    }
+
+    /// Writes the row, answering the repository row's minted id.
+    ///
+    /// # Errors
+    /// [`crate::Error`] when the insert fails: a missing fleet or duplicate repository.
+    pub async fn insert<'e>(self, executor: impl PgExecutor<'e>) -> Result<Uuid7> {
+        let id = super::mint_id();
+        sqlx::query(INSERT_FLEET_REPOSITORY)
+            .bind(&id)
+            .bind(self.fleet_id)
+            .bind(self.provider)
+            .bind(self.repository)
+            .bind(self.base_branch)
+            .bind(self.created_at.map(Timestamp::to_sqlx))
+            .execute(executor)
+            .await
+            .map_err(|source| error::query(CONTEXT_REPOSITORY, source))?;
         Ok(id)
     }
 }

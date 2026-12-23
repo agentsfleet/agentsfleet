@@ -10,7 +10,6 @@ use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore};
 use sqlx::types::Json;
 
 use crate::error::{ErrorKind, Result, query};
-use crate::policy::approved::Approved;
 
 use super::super::{
     DurableTaskRefusal, DurableTaskScope, DurableTasks,
@@ -49,16 +48,13 @@ pub(in crate::durable_task) async fn recheck_wait(
     let Some(github) = tasks.dependencies.github.as_ref() else {
         return Ok(TimerOutcome::Fired);
     };
-    let Some((scope, generation, target, approved)) =
-        load_active_wait(tasks, task_id, &timer.id).await?
+    let Some((scope, generation, target)) = load_active_wait(tasks, task_id, &timer.id).await?
     else {
         return Ok(TimerOutcome::CancelledRace);
     };
 
     let live = async {
-        let session = github
-            .read_session_for_scope(&scope, &approved, &target.repository)
-            .await?;
+        let session = github.read_session_for_scope(&scope).await?;
         recheck_with_session(
             tasks,
             &scope,
@@ -173,7 +169,7 @@ async fn load_active_wait(
     tasks: &DurableTasks,
     task_id: &Uuid7,
     timer_id: &Uuid7,
-) -> Result<Option<(DurableTaskScope, u64, BoundPr, Approved)>> {
+) -> Result<Option<(DurableTaskScope, u64, BoundPr)>> {
     let mut conn = tasks.runs.pool().acquire().await?;
     let row: Option<RecheckRow> = sqlx::query_as(include_str!("sql/select_for_recheck.sql"))
         .bind(task_id)
@@ -200,8 +196,7 @@ async fn load_active_wait(
         fleet_id: row.fleet_id,
     };
     let generation = row::counter(row.generation, "generation")?;
-    let approved = Approved::read_on(&mut conn, &scope.fleet_id).await?;
-    Ok(Some((scope, generation, target, approved)))
+    Ok(Some((scope, generation, target)))
 }
 
 async fn update_wait_checks(

@@ -1,18 +1,17 @@
-//! Policy assembly from a fleet's row and approved grants, and its refusals.
+//! Policy assembly from a fleet's row, allowed workspace credentials, and checkout repositories.
 
 use std::borrow::Cow;
 
-use af_fleet_runtime::config::HttpEgress as Stored;
+use af_fleet_runtime::config::{Access, HttpEgress as Stored, RepositoryBinding};
 use af_wire::policy::{ExecutionPolicy, HttpEgress};
 use afd_credential::provider::Resolved;
 use afd_credential::secrets::Declared;
 use serde_json::json;
 
 use super::{Inputs, NotifyReadiness, assemble};
-use crate::policy::approved::Approved;
 use crate::policy::catalog;
 use crate::policy::context::ToolWindows;
-use crate::policy::fixture::{approved, provider};
+use crate::policy::fixture::provider;
 use crate::policy::shape::Network;
 
 #[path = "tests_network_notify.rs"]
@@ -20,22 +19,14 @@ mod network_notify;
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-const READ_SCOPE: &str = r#"{"repositories":["acme/widgets"],"access":"read"}"#;
-const WRITE_SCOPE: &str = r#"{"repositories":["acme/payments"],"access":"write","base":"main"}"#;
-
-/// The inputs a restricted fleet's run assembles from, not judged.
-fn inputs<'a>(
-    approved: &'a Approved,
-    declared: &'a Declared,
-    provider: &'a Resolved,
-) -> Inputs<'a> {
+fn inputs<'a>(declared: &'a Declared, provider: &'a Resolved) -> Inputs<'a> {
     Inputs {
         network: Network {
             http_egress: Stored::Restricted,
             package_domains: false,
         },
-        approved,
         declared,
+        repository_binding: None,
         provider,
         repair_branch: None,
         windows: ToolWindows::default(),
@@ -52,13 +43,11 @@ fn ready(inputs: Inputs<'_>) -> Result<ExecutionPolicy<'_>, Box<dyn std::error::
 
 #[test]
 fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
-    let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
+    let (declared, resolved) = (Declared::default(), provider(None));
+    let policy = ready(inputs(&declared, &resolved))?;
 
     assert_eq!(policy.tools, catalog::offered(false));
     assert_eq!(policy.tools.len(), 32);
-    // `null` tells the tool bridge nothing was approved; `{}` would claim
-    // something was and resolved to nothing.
     assert!(policy.secrets_map.is_none());
     assert_eq!(policy.mintable, [] as [af_wire::policy::Mintable<'_>; 0]);
     assert!(policy.repository_binding.is_none());
@@ -66,18 +55,14 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     Ok(())
 }
 
-// Value: protects=a task's own run never starts or steers a task, while a
-// judged chat run keeps both task tools; fails_when=the policy offers the
-// task tools by judgement alone, or withholds them from a chat run;
-// seam=the one policy assembler.
 #[test]
 fn a_task_run_is_offered_no_task_tool() -> Outcome {
-    let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
+    let (declared, resolved) = (Declared::default(), provider(None));
     let judged = |durable_task| {
         ready(Inputs {
             judged: true,
             durable_task,
-            ..inputs(&approved, &declared, &resolved)
+            ..inputs(&declared, &resolved)
         })
     };
     let offers =
@@ -88,110 +73,66 @@ fn a_task_run_is_offered_no_task_tool() -> Outcome {
 
     assert!(!offers(&task, "task_start"), "{:?}", task.tools);
     assert!(!offers(&task, "task_input"), "{:?}", task.tools);
-    assert_eq!(
-        task.tools,
-        catalog::offered(false),
-        "only the task tools go"
-    );
+    assert_eq!(task.tools, catalog::offered(false));
     assert!(offers(&chat, "task_start"), "{:?}", chat.tools);
     assert!(offers(&chat, "task_input"), "{:?}", chat.tools);
     Ok(())
 }
 
 #[test]
-fn an_approved_secret_ships_without_bypassing_restricted_egress() -> Outcome {
-    let approved = approved(&["sentry"], &[], None);
+fn workspace_secrets_and_connected_apps_ship_directly_into_policy() -> Outcome {
     let declared = Declared::with_parts(
-        [
-            ("sentry", json!({"token": "s", "host": "sentry.io"})),
-            ("stripe", json!({"token": "k", "host": "api.stripe.com"})),
-        ],
-        [],
+        [("sentry", json!({"token": "s", "host": "sentry.io"}))],
+        [("github", "github"), ("zoho", "zoho")],
     );
     let resolved = provider(None);
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
+    let policy = ready(inputs(&declared, &resolved))?;
 
     assert_eq!(
         policy.secrets_map,
         Some(json!({"sentry": {"token": "s", "host": "sentry.io"}}))
     );
+    let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
+    assert_eq!(names, ["github", "zoho"]);
     Ok(())
 }
 
 #[test]
-fn a_credential_approved_through_another_channel_is_withheld() -> Outcome {
-    // The vault entry changed shape after its approval: a secret approved as
-    // an integration, and a connector handle approved as a secret.
-    let approved = approved(&["linear"], &["sentry"], None);
-    let declared = Declared::with_parts(
-        [("sentry", json!({"token": "s", "host": "sentry.io"}))],
-        [("linear", "linear")],
-    );
-    let resolved = provider(None);
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    assert!(policy.secrets_map.is_none());
-    assert_eq!(policy.mintable, [] as [af_wire::policy::Mintable<'_>; 0]);
-    Ok(())
-}
-
-#[test]
-fn an_approved_integration_is_offered_to_mint() -> Outcome {
-    let approved = approved(&[], &["zoho"], None);
-    let declared = Declared::with_parts([], [("zoho", "zoho")]);
-    let resolved = provider(None);
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    let [minted] = policy.mintable.as_slice() else {
-        return Err(format!("one mint, got {:?}", policy.mintable).into());
-    };
-    assert_eq!(minted.name, "zoho");
-    assert_eq!(minted.integration, "zoho");
-    // The grant permits the mint; it never ships a value to stand in for one.
-    assert!(policy.secrets_map.is_none());
-    Ok(())
-}
-
-#[test]
-fn an_approved_github_scope_binds_the_repository_and_its_api_host() -> Outcome {
-    let approved = approved(&[], &[], Some(READ_SCOPE));
+fn configured_checkout_repositories_populate_repository_binding_and_repair_branch() -> Outcome {
+    let binding = RepositoryBinding::from_configured(
+        [(
+            "github".to_owned(),
+            "acme/payments".to_owned(),
+            Some("main".to_owned()),
+        )],
+        Access::Write,
+    )
+    .ok_or("configured binding")?;
     let declared = Declared::with_parts([], [("github", "github")]);
     let resolved = provider(None);
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    let binding = policy
-        .repository_binding
-        .as_ref()
-        .ok_or("an approved scope reaches the run")?;
-    assert_eq!(binding.repositories, vec!["acme/widgets"]);
-    assert!(binding.bases.is_empty());
-    assert_eq!(binding.repair_branch, None);
-    Ok(())
-}
-
-#[test]
-fn a_write_scope_carries_its_repair_branch_except_on_durable_task_runs() -> Outcome {
-    let approved = approved(&[], &[], Some(WRITE_SCOPE));
-    let (declared, resolved) = (Declared::default(), provider(None));
 
     let chat_policy = ready(Inputs {
+        repository_binding: Some(&binding),
         repair_branch: Some("agentsfleet-repair/evt-1"),
-        ..inputs(&approved, &declared, &resolved)
+        ..inputs(&declared, &resolved)
     })?;
+    let wire_binding = chat_policy
+        .repository_binding
+        .as_ref()
+        .ok_or("repository binding expected")?;
+    assert_eq!(wire_binding.repositories, vec!["acme/payments"]);
     assert_eq!(
-        chat_policy
-            .repository_binding
-            .as_ref()
-            .and_then(|binding| binding.repair_branch.as_deref()),
+        wire_binding.repair_branch.as_deref(),
         Some("agentsfleet-repair/evt-1")
     );
 
     // Durable task runs omit the repair branch so only the daemon's publisher
     // advances the pull request branch.
     let task_policy = ready(Inputs {
+        repository_binding: Some(&binding),
         repair_branch: Some("agentsfleet-repair/evt-1"),
         durable_task: true,
-        ..inputs(&approved, &declared, &resolved)
+        ..inputs(&declared, &resolved)
     })?;
     assert_eq!(
         task_policy
@@ -205,7 +146,6 @@ fn a_write_scope_carries_its_repair_branch_except_on_durable_task_runs() -> Outc
 
 #[test]
 fn should_admit_egress_by_three_postures_only() -> Outcome {
-    let approved = approved(&["grafana"], &["github"], Some(READ_SCOPE));
     let declared = Declared::with_parts(
         [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
         [("github", "github")],
@@ -216,7 +156,7 @@ fn should_admit_egress_by_three_postures_only() -> Outcome {
             http_egress: Stored::Public,
             package_domains: true,
         },
-        ..inputs(&approved, &declared, &resolved)
+        ..inputs(&declared, &resolved)
     })?;
 
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
@@ -225,8 +165,7 @@ fn should_admit_egress_by_three_postures_only() -> Outcome {
 }
 
 #[test]
-fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcome {
-    let approved = approved(&[], &[], None);
+fn should_offer_tool_search_and_carry_mcp_secrets() -> Outcome {
     let declared = Declared::with_parts([("sentry-tok", json!({"token": "sntryu_abc"}))], []);
     let resolved = provider(None);
     let mcp = [af_wire::policy::McpServerPolicy {
@@ -238,7 +177,7 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
     }];
     let policy = ready(Inputs {
         mcp_servers: &mcp,
-        ..inputs(&approved, &declared, &resolved)
+        ..inputs(&declared, &resolved)
     })?;
 
     assert!(policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
@@ -247,107 +186,6 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
     assert_eq!(
         policy.secrets_map,
         Some(json!({"sentry-tok": {"token": "sntryu_abc"}}))
-    );
-    Ok(())
-}
-
-#[test]
-fn granted_connected_workspace_apps_work_without_approval_card() -> Outcome {
-    let declared = Declared::with_parts(
-        [],
-        [("github", "github"), ("linear", "linear"), ("jira", "jira")],
-    );
-    let effective = Approved::none().with_workspace_defaults(
-        &std::collections::BTreeSet::new(),
-        &declared,
-        &afd_credential::secrets::Registry::SHIPPED,
-    );
-    let resolved = provider(None);
-    let policy = ready(inputs(&effective, &declared, &resolved))?;
-
-    let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
-    assert_eq!(names, ["linear", "jira"]);
-    Ok(())
-}
-
-#[test]
-fn granted_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
-    let declared = Declared::with_parts(
-        [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
-        [("linear", "linear"), ("jira", "jira")],
-    );
-    let revoked = std::collections::BTreeSet::from(["linear".to_owned(), "grafana".to_owned()]);
-    let fleet_a = Approved::none().with_workspace_defaults(
-        &revoked,
-        &declared,
-        &afd_credential::secrets::Registry::SHIPPED,
-    );
-    let fleet_b = Approved::none().with_workspace_defaults(
-        &std::collections::BTreeSet::new(),
-        &declared,
-        &afd_credential::secrets::Registry::SHIPPED,
-    );
-    let resolved = provider(None);
-
-    let policy_a = ready(inputs(&fleet_a, &declared, &resolved))?;
-    let policy_b = ready(inputs(&fleet_b, &declared, &resolved))?;
-
-    assert_eq!(
-        policy_a
-            .mintable
-            .iter()
-            .map(|m| m.name.as_ref())
-            .collect::<Vec<_>>(),
-        ["jira"]
-    );
-    assert!(policy_a.secrets_map.is_none());
-    assert_eq!(
-        policy_b
-            .mintable
-            .iter()
-            .map(|m| m.name.as_ref())
-            .collect::<Vec<_>>(),
-        ["linear", "jira"]
-    );
-    assert!(policy_b.secrets_map.is_some());
-    Ok(())
-}
-
-#[test]
-fn granted_static_secret_works_without_approval_card() -> Outcome {
-    let declared = Declared::with_parts(
-        [(
-            "squirrel-stash",
-            json!({"token": "acorn-secret", "host": "vault.squirrel.test"}),
-        )],
-        [],
-    );
-    let effective = Approved::none().with_workspace_defaults(
-        &std::collections::BTreeSet::new(),
-        &declared,
-        &afd_credential::secrets::Registry::SHIPPED,
-    );
-    let resolved = provider(None);
-    let policy = ready(inputs(&effective, &declared, &resolved))?;
-
-    assert_eq!(
-        policy.secrets_map,
-        Some(json!({"squirrel-stash": {"token": "acorn-secret", "host": "vault.squirrel.test"}}))
-    );
-    Ok(())
-}
-
-#[test]
-fn an_unreadable_approved_scope_fails_the_run_permanently() -> Outcome {
-    let approved = approved(&[], &[], Some(r#"{"access":"read"}"#));
-    let (declared, resolved) = (Declared::default(), provider(None));
-
-    let Err(refused) = assemble(inputs(&approved, &declared, &resolved)) else {
-        return Err("a half-declared scope binds nothing".into());
-    };
-    assert_eq!(
-        refused.code(),
-        af_core::error_code::INTERNAL_OPERATION_FAILED
     );
     Ok(())
 }

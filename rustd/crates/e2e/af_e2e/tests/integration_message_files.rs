@@ -299,11 +299,11 @@ async fn wait_processed(scene: &Scenario, turn_id: &Uuid7) {
 async fn select_chat_vision_model(scene: &Scenario) -> Uuid7 {
     let (catalogue, entry) = (mint_id(), mint_id());
     let mut conn = scene.booted.database.acquire().await.expect("db");
-    let _ = sqlx::query("DELETE FROM connector.integration_grants WHERE fleet_id = $1")
+    let _ = sqlx::query("DELETE FROM fleet.repositories WHERE fleet_id = $1")
         .bind(&scene.fleet)
         .execute(&mut *conn)
         .await
-        .expect("clear repo grant");
+        .expect("clear fleet repositories");
     let inference = json!({
         "api": "chat", "base_url": format!("https://{MODEL_HOST}/v1"),
         "max_output_tokens": 4096, "inputs": ["text", "image"]

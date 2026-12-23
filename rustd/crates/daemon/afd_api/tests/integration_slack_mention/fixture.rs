@@ -13,11 +13,13 @@
 
 use af_core::id::Uuid7;
 use af_wire::trigger_verb::TriggerKind;
-use afd_api_wire::grant::{grant_type, status as grant_status};
+use afd_api_wire::access::namespace;
 use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{FleetSeed, GrantSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id};
+use afd_db::test_util::{
+    AccessRestrictionSeed, FleetSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id,
+};
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_turns::Producer;
 use afd_vault::{Kind, SecretBody, SecretName};
@@ -36,9 +38,6 @@ pub(super) const BOT_USER: &str = "UBOTFIXTURE";
 
 /// What every fixture person's subject starts with.
 const SUBJECT_PREFIX: &str = "user_live_slack_mention_";
-
-/// The grant a fleet's GitHub reach is approved under.
-const GITHUB: &str = "github";
 
 /// One turn row, as the ledger holds it.
 #[derive(Debug, PartialEq, Eq)]
@@ -198,6 +197,29 @@ impl Fixture {
         self.fleet_in(&self.admin, config, status, None).await
     }
 
+    /// A fleet in the workspace with no channel mention trigger pinned.
+    pub(super) async fn fleet_unpinned(&self, name: &str, status: &str) -> Uuid7 {
+        let fleet = mint_id();
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        FleetSeed::new(&fleet, &self.workspace, &self.tenant, status)
+            .name(name)
+            .at(afd_db::test_util::SEEDED_AT)
+            .insert(&mut *connection)
+            .await
+            .expect("the unpinned fleet row seeds");
+        fleet
+    }
+
+    /// Blocks `slack` access on `fleet` via `fleet.access_restrictions`.
+    pub(super) async fn restrict_slack(&self, fleet: &Uuid7) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        AccessRestrictionSeed::new(fleet, namespace::VAULT, Provider::Slack.grant_key())
+            .at(afd_db::test_util::SEEDED_AT)
+            .insert(&mut *connection)
+            .await
+            .expect("the slack restriction seeds");
+    }
+
     async fn fleet_in(
         &self,
         workspace: &Uuid7,
@@ -213,19 +235,6 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the fleet row seeds");
-        if let Some(scope) = config.scope() {
-            GrantSeed::new(
-                &fleet,
-                GITHUB,
-                grant_type::INTEGRATION,
-                grant_status::APPROVED,
-            )
-            .scope(&scope)
-            .approved(afd_db::test_util::SEEDED_AT)
-            .insert(&mut *connection)
-            .await
-            .expect("the approved GitHub grant seeds");
-        }
         drop(connection);
         harness::triggers::seed(
             &self.database,

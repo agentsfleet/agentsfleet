@@ -8,6 +8,7 @@
 //! enforced here: Pushover's HTTP 429 is reported verbatim to the model and
 //! operator.
 
+mod bags;
 pub mod failure;
 
 use std::sync::Arc;
@@ -17,10 +18,12 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use af_providers::notify::{NotifyFailure, OutboundNotification, Pushover, Vendor};
 use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest, NotifyResponse};
-use afd_connector::{Provider, subscription};
-use afd_vault::bag::{self, Bag, BagFault};
+use afd_connector::Provider;
+use afd_vault::bag;
 use afd_vault::{Classified, Kind, SecretName, SecretSummary};
 use tokio::sync::OnceCell;
+
+use self::bags::{PushoverAppBag, PushoverConnectionBag};
 
 pub use self::failure::Failure;
 use crate::Result;
@@ -94,53 +97,6 @@ pub struct NotifyDelivered {
     pub priority: NotifyPriority,
 }
 
-#[derive(serde::Deserialize)]
-struct StoredAppBag {
-    token: Option<SecretString>,
-    subscription_code: Option<String>,
-}
-
-struct PushoverAppBag {
-    token: SecretString,
-}
-
-impl Bag for PushoverAppBag {
-    type Stored = StoredAppBag;
-
-    fn from_stored(stored: StoredAppBag) -> core::result::Result<Self, BagFault> {
-        let token = bag::secret(stored.token, "token")?;
-        let code = bag::filled(stored.subscription_code, "subscription_code")?;
-        if !subscription::is_valid_code(&code) {
-            return Err(BagFault::Unparsed("subscription_code"));
-        }
-        Ok(Self { token })
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct StoredConnection {
-    integration: Option<String>,
-    user_key: Option<SecretString>,
-}
-
-struct PushoverConnectionBag {
-    user_key: SecretString,
-}
-
-impl Bag for PushoverConnectionBag {
-    const EXPECTED_KIND: Kind = Kind::Connection;
-    type Stored = StoredConnection;
-
-    fn from_stored(stored: StoredConnection) -> core::result::Result<Self, BagFault> {
-        let integration = bag::filled(stored.integration, "integration")?;
-        if integration != Provider::Pushover.id() {
-            return Err(BagFault::Unparsed("integration"));
-        }
-        let user_key = bag::secret(stored.user_key, "user_key")?;
-        Ok(Self { user_key })
-    }
-}
-
 impl RunService {
     /// Reports `(workspace_connected, platform_configured)` for conditional
     /// offering of the `notify` tool at run assembly.
@@ -184,6 +140,19 @@ impl RunService {
         request: &NotifyRequest<'_>,
     ) -> Result<NotifyDelivered> {
         let run_id = standing.run_id.as_str();
+        {
+            let mut connection = self.runs.pool().acquire().await?;
+            let restricted = crate::policy::access::is_restricted_on(
+                &mut connection,
+                &standing.fleet_id,
+                afd_api_wire::access::namespace::VAULT,
+                Provider::Pushover.grant_key(),
+            )
+            .await?;
+            if restricted {
+                return Err(crate::error::access_restricted());
+            }
+        }
         let Some(app_token) = self.pushover_app_token().await? else {
             log_refused(
                 run_id,

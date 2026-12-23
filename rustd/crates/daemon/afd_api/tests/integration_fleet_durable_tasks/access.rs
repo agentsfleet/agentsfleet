@@ -1,11 +1,11 @@
-//! A secret's "available to" list is exactly the credential list a run
-//! resolves: the names a person approved for each runnable fleet.
+//! A secret's `restricted_fleets` list reflects the active fleets blocked from
+//! inheriting that workspace secret via `fleet.access_restrictions`.
 #![expect(clippy::expect_used, reason = "test preconditions fail loudly")]
 
 use af_wire::durable_task::DurableTaskState;
-use afd_api_wire::grant::{grant_type, status};
+use afd_api_wire::access::namespace;
 use afd_auth::scope::{Scope, ScopeSet};
-use afd_db::test_util::{FleetSeed, GrantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{AccessRestrictionSeed, FleetSeed, TestDatabase, mint_id};
 use afd_state::FleetStatus;
 use axum::Router;
 use http::{Method, StatusCode};
@@ -14,14 +14,14 @@ use serde_json::{Value, json};
 use super::fixture::DurableTasks;
 use crate::harness::{Fleet, json_body, send};
 
-/// Asked for by the fleet and waiting on a person: it grants nothing yet.
+/// Unrestricted workspace secret: every active fleet inherits it.
 const ALPHA: &str = "alpha-key";
-/// Approved for the fleet.
+/// Restricted on this workspace's fleet.
 const BETA: &str = "beta-key";
-/// Never asked for.
+/// Unrestricted workspace secret.
 const GAMMA: &str = "gamma-key";
-/// A provider key. It reaches a run through the fleet's model, so a grant
-/// list cannot say who uses it.
+/// A provider key: reaches a run through the fleet's model, not per-fleet
+/// secret inheritance.
 const DELTA: &str = "delta-key";
 
 async fn run(
@@ -45,26 +45,22 @@ async fn run(
         .expect("fixture statement");
 }
 
-/// The fleet's grant of `name` in `status`, as a person's decision leaves it.
-async fn grant(fixture: &DurableTasks<'_>, fleet: &af_core::id::Uuid7, name: &str, at: &str) {
+/// Restricts `name` on `fleet`.
+async fn restrict(fixture: &DurableTasks<'_>, fleet: &af_core::id::Uuid7, name: &str) {
     let mut connection = fixture
         .base
         .database
         .acquire()
         .await
-        .expect("grant connection");
-    let seed = GrantSeed::new(fleet, name, grant_type::SECRET, at);
-    let seed = if at == status::APPROVED {
-        seed.approved(afd_db::test_util::SEEDED_AT)
-    } else {
-        seed
-    };
-    seed.insert(&mut *connection)
+        .expect("restriction connection");
+    AccessRestrictionSeed::new(fleet, namespace::VAULT, name)
+        .at(afd_db::test_util::SEEDED_AT)
+        .insert(&mut *connection)
         .await
-        .expect("the grant seeds");
+        .expect("the restriction seeds");
 }
 
-/// A fleet in another workspace of the same account approved for `ALPHA`.
+/// A fleet in another workspace of the same account restricted from `ALPHA`.
 async fn foreign_fleet(fixture: &DurableTasks<'_>) {
     let workspace = fixture.base.other_workspace().await;
     let fleet = mint_id();
@@ -85,7 +81,7 @@ async fn foreign_fleet(fixture: &DurableTasks<'_>) {
     .await
     .expect("foreign fleet seeds");
     drop(connection);
-    grant(fixture, &fleet, ALPHA, status::APPROVED).await;
+    restrict(fixture, &fleet, ALPHA).await;
 }
 
 fn router(fixture: &DurableTasks<'_>, scopes: &[Scope]) -> Router {
@@ -99,8 +95,11 @@ fn router(fixture: &DurableTasks<'_>, scopes: &[Scope]) -> Router {
     .router()
 }
 
-/// Secret name → the fleet names its `available_to` lists, or `None` when absent.
-async fn access(router: &Router, fixture: &DurableTasks<'_>) -> Vec<(String, Option<Vec<String>>)> {
+/// Secret name → the fleet names its `restricted_fleets` lists, or `None` when absent.
+async fn restricted_projection(
+    router: &Router,
+    fixture: &DurableTasks<'_>,
+) -> Vec<(String, Option<Vec<String>>)> {
     let path = format!("/v1/workspaces/{}/secrets", fixture.base.workspace);
     let response = send(router, Method::GET, &path, Some(&fixture.base.token), "").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -110,7 +109,7 @@ async fn access(router: &Router, fixture: &DurableTasks<'_>) -> Vec<(String, Opt
         .expect("secret list")
         .iter()
         .map(|secret| {
-            let fleets = secret.get("available_to").map(|fleets| {
+            let fleets = secret.get("restricted_fleets").map(|fleets| {
                 fleets
                     .as_array()
                     .expect("fleet list")
@@ -141,23 +140,23 @@ async fn access(router: &Router, fixture: &DurableTasks<'_>) -> Vec<(String, Opt
 async fn secret_access_projection_matches_execution_policy() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;
-    // The fleet asked for ALPHA and a person has not answered; a person
-    // approved BETA. Another workspace's fleet holds ALPHA, which this
-    // workspace's list never shows.
+    // BETA is restricted on this workspace's fleet; ALPHA is restricted only
+    // in another workspace, so this workspace's list never reports it.
     let fleet = fixture.base.fleet.clone();
-    grant(&fixture, &fleet, ALPHA, status::PENDING).await;
-    grant(&fixture, &fleet, BETA, status::APPROVED).await;
+    restrict(&fixture, &fleet, BETA).await;
     foreign_fleet(&fixture).await;
     let owner = router(
         &fixture,
         &[Scope::SecretRead, Scope::SecretWrite, Scope::FleetRead],
     );
-    let token = json!({"token": "fixture-value"});
+    let alpha_secret = json!({"host": "alpha.example.test", "token": "fixture-value"});
+    let beta_secret = json!({"host": "beta.example.test", "token": "fixture-value"});
+    let gamma_secret = json!({"host": "gamma.example.test", "token": "fixture-value"});
     let provider_key = json!({"provider": "anthropic", "api_key": "fixture-value"});
     for (name, kind, data) in [
-        (ALPHA, "custom_secret", &token),
-        (BETA, "custom_secret", &token),
-        (GAMMA, "custom_secret", &token),
+        (ALPHA, "custom_secret", &alpha_secret),
+        (BETA, "custom_secret", &beta_secret),
+        (GAMMA, "custom_secret", &gamma_secret),
         (DELTA, "provider_key", &provider_key),
     ] {
         let path = format!("/v1/workspaces/{}/secrets", fixture.base.workspace);
@@ -174,19 +173,19 @@ async fn secret_access_projection_matches_execution_policy() {
     }
     let fleet = || Some(vec!["Repair progress".to_owned()]);
     assert_eq!(
-        access(&owner, &fixture).await,
+        restricted_projection(&owner, &fixture).await,
         [
             (ALPHA.into(), Some(vec![])),
             (BETA.into(), fleet()),
             (DELTA.into(), None),
             (GAMMA.into(), Some(vec![]))
         ],
-        "only an approved grant lists access: a pending request and another \
-         workspace's grant list nothing, and a provider key claims no access either way"
+        "only restricted active fleets in this workspace appear in restricted_fleets, \
+         and a provider key omits the field"
     );
     let secrets_only = router(&fixture, &[Scope::SecretRead]);
     assert!(
-        access(&secrets_only, &fixture)
+        restricted_projection(&secrets_only, &fixture)
             .await
             .iter()
             .all(|(_, fleets)| fleets.is_none()),
@@ -199,14 +198,14 @@ async fn secret_access_projection_matches_execution_policy() {
     )
     .await;
     assert_eq!(
-        access(&owner, &fixture).await,
+        restricted_projection(&owner, &fixture).await,
         [
             (ALPHA.into(), Some(vec![])),
             (BETA.into(), fleet()),
             (DELTA.into(), None),
             (GAMMA.into(), Some(vec![]))
         ],
-        "finishing the tasks changes nothing; the approved grant still lists"
+        "finishing the tasks changes nothing; the restriction still lists"
     );
     run(
         &fixture,
@@ -215,12 +214,12 @@ async fn secret_access_projection_matches_execution_policy() {
     )
     .await;
     assert!(
-        access(&owner, &fixture)
+        restricted_projection(&owner, &fixture)
             .await
             .iter()
             .filter(|(name, _)| name != DELTA)
             .all(|(_, fleets)| fleets.as_deref() == Some(&[])),
-        "an archived fleet takes no work, so it can read nothing"
+        "an archived fleet takes no work, so it is omitted from restricted_fleets"
     );
     fixture.base.cleanup().await;
 }

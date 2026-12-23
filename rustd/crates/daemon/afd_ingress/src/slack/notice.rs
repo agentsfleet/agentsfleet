@@ -28,17 +28,12 @@ pub fn notice_text(notice: &Notice<'_>) -> String {
             names(fleets)
         ),
         Notice::Choose { fleets } => format!(
-            "Several fleets answer in this channel: {}. Start your message with the name of \
+            "Several fleets can answer here: {}. Start your message with the name of \
              the one you mean.",
             names(fleets)
         ),
-        Notice::AddressIt { fleets } => format!(
-            "The fleets attached here answer only when named: {}. Start your message with one \
-             of those names.",
-            names(fleets)
-        ),
         Notice::Archived { fleet } => format!(
-            "{} is archived and cannot answer. Mention another fleet attached here.",
+            "{} is archived and cannot answer. Mention another fleet.",
             fleet.name
         ),
     }

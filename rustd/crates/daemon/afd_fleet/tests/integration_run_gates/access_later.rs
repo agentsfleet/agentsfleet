@@ -1,24 +1,21 @@
-//! A revoke and a waiting card, each as the fleet's next run sees them.
+//! A restriction and a waiting card, each as the fleet's next run sees them.
 
 use super::access::{Live, SENTRY, answer, holds_sentry, raised};
 use super::*;
 
-use af_crypto::entropy::Entropy;
 use afd_approval::Decision;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-// Value: protects=a revoke reaches the fleet's next run, and a token mint for
-// the revoked name is refused; fails_when=the policy or the mint reads a
-// grant once and keeps it; seam=`IntegrationGrants::revoke`, a delivery and
-// the mint verb over live Postgres.
+// Value: protects=adding a restriction reaches both a live run's mint and the
+// fleet's next run; seam=`AccessRestrictions::restrict`, a delivery and the
+// mint verb over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_revoked_grant_leaves_the_next_run_without_the_secret() {
+async fn a_restriction_leaves_the_next_run_without_the_secret() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     let gate = raised(&fixtures, &live).await;
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
-    let github = json!({"repositories":["agentsfleet/probe"],"access":"read"});
-    fixtures.approve_github(&live.ready.fleet, &github).await;
+    fixtures.connect_github(&live.workspace).await;
     let run = live
         .payload
         .get("run_id")
@@ -27,7 +24,7 @@ async fn a_revoked_grant_leaves_the_next_run_without_the_secret() {
     let before = mint_code(&fixtures, &live, run).await;
 
     for name in [SENTRY, crate::grants::GITHUB] {
-        revoke(&fixtures, &live, name).await;
+        fixtures.restrict_vault(&live.ready.fleet, name).await;
     }
     let after = mint_code(&fixtures, &live, run).await;
     let next = live
@@ -37,10 +34,10 @@ async fn a_revoked_grant_leaves_the_next_run_without_the_secret() {
 
     assert_ne!(
         before,
-        Some(af_core::error_code::GRANT_NOT_FOUND),
-        "approved, it is minted"
+        Some(af_core::error_code::ACCESS_RESTRICTED),
+        "unrestricted, github walks past the restriction gate"
     );
-    assert_eq!(after, Some(af_core::error_code::GRANT_NOT_FOUND));
+    assert_eq!(after, Some(af_core::error_code::ACCESS_RESTRICTED));
     assert_eq!(holds_sentry(&next), (false, false));
     fixtures.cleanup().await;
 }
@@ -61,22 +58,6 @@ async fn mint_code(
         .await
         .err()
         .map(|refused| refused.code())
-}
-
-/// A person's revoke of the fleet's grant of `name`.
-async fn revoke(fixtures: &Fixtures, live: &Live, name: &str) {
-    let grant: Uuid7 = sqlx::query_scalar(
-        "SELECT id FROM connector.integration_grants WHERE fleet_id = $1 AND service = $2",
-    )
-    .bind(&live.ready.fleet)
-    .bind(name)
-    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-    .await
-    .expect("the approved grant");
-    afd_approval::IntegrationGrants::new(fixtures.database.clone(), Entropy::new())
-        .revoke(&live.workspace, &live.ready.fleet, &grant)
-        .await
-        .expect("the person revokes");
 }
 
 // Value: protects=a card open for one turn holds none of the fleet's later

@@ -328,3 +328,36 @@ async fn inspect_slack(
     .next()
     .expect("one inspected Slack entry")
 }
+
+#[tokio::test]
+async fn declared_workspace_defaults_skips_vanished_corrupt_and_unusable_rows() {
+    let fixture = Fixture::create().await;
+    fixture
+        .seed_with_shape(
+            "good-api",
+            br#"{"token":"tok-good","host":"api.good.example"}"#,
+            None,
+            None,
+        )
+        .await;
+    // Corrupt non-JSON payload and unusable scalar JSON payload.
+    fixture.seed("bad-json", b"not-json").await;
+    fixture
+        .seed_with_shape("bad-shape", b"42", None, None)
+        .await;
+
+    let declared = afd_credential::secrets::declared_workspace_defaults(
+        &fixture.vault,
+        &fixture.workspace,
+        &["good-api", "vanished-row", "bad-json", "bad-shape"],
+        &std::collections::BTreeSet::new(),
+        &Registry::SHIPPED,
+    )
+    .await
+    .expect("bad or vanished workspace secrets are skipped instead of failing run assembly");
+    assert!(declared.secrets_map().contains_key("good-api"));
+    assert!(!declared.secrets_map().contains_key("vanished-row"));
+    assert!(!declared.secrets_map().contains_key("bad-json"));
+    assert!(!declared.secrets_map().contains_key("bad-shape"));
+    fixture.cleanup().await;
+}

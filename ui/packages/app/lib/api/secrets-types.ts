@@ -24,9 +24,9 @@ export const SIGN_IN_SHAPE = {
 
 export type SignInShape = (typeof SIGN_IN_SHAPE)[keyof typeof SIGN_IN_SHAPE];
 
-/** The recorded fleets, or `null` when access was not served or is not the served shape. */
-export function fleetAccessOf(secret: Secret): SecretFleet[] | null {
-  const served: unknown = secret.available_to;
+/** The active fleets restricted from this secret, or `null` when not served or malformed. */
+export function restrictedFleetsOf(secret: Secret): SecretFleet[] | null {
+  const served: unknown = secret.restricted_fleets;
   if (!Array.isArray(served)) return null;
   const fleets = served.filter((fleet): fleet is SecretFleet => typeof fleet?.id === "string" && typeof fleet?.name === "string" && fleet.name !== "");
   return fleets.length === served.length ? fleets : null;

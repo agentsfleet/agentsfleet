@@ -155,7 +155,11 @@ pub(crate) async fn list<D: TenantPlane>(
     // still observe an access-store outage on fleet-reader calls.
     let listed = services.secrets().list(&owned.workspace).await;
     let access = if reads_fleets {
-        match services.fleets().secret_access(&owned.workspace).await {
+        match services
+            .fleets()
+            .secret_restrictions(&owned.workspace)
+            .await
+        {
             Ok(access) => Some(access),
             Err(fault) => {
                 let error_code = fault.code();

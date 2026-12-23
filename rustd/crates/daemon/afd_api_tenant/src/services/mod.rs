@@ -5,9 +5,9 @@
 //! private import below lets a handler name them beside these as
 //! `crate::services::…`.
 
+mod access;
 mod billing;
 mod catalogue;
-mod grant;
 mod mail;
 mod memory;
 mod model_entry;
@@ -18,9 +18,9 @@ mod team;
 mod tenant;
 mod vault;
 
+pub use self::access::{FleetAccess, FleetAccessStore, FleetRepositories};
 pub use self::billing::TenantBilling;
 pub use self::catalogue::ModelCatalogue;
-pub use self::grant::FleetGrants;
 pub use self::mail::InviteMail;
 pub use self::memory::FleetMemories;
 pub use self::model_entry::TenantModelEntries;

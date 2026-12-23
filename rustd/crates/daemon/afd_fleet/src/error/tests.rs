@@ -11,7 +11,7 @@ use af_core::error_code::{self, ErrorCode};
 use af_core::error::DETAIL_DATABASE_ERROR;
 
 use super::{
-    DETAIL_GITHUB_RECONNECT, DETAIL_GRANT_REQUIRED, DETAIL_INTEGRATION_NOT_CONNECTED,
+    DETAIL_ACCESS_RESTRICTED, DETAIL_GITHUB_RECONNECT, DETAIL_INTEGRATION_NOT_CONNECTED,
     DETAIL_MINT_FAILED, DETAIL_MINT_UNCONFIGURED, DETAIL_RENEWAL_NO_CREDITS, DETAIL_RUN_LOST,
     DETAIL_RUN_NOT_FOUND, DETAIL_STALE_FENCE, DETAIL_VAULT_DATA_INVALID, Error,
 };
@@ -97,9 +97,9 @@ fn mint_refusals() -> [Expected; 7] {
             super::DETAIL_CONNECTOR_MINT_FAILED,
         ),
         expected(
-            super::grant_required(),
-            error_code::GRANT_NOT_FOUND,
-            DETAIL_GRANT_REQUIRED,
+            super::access_restricted(),
+            error_code::ACCESS_RESTRICTED,
+            DETAIL_ACCESS_RESTRICTED,
         ),
     ]
 }

@@ -161,9 +161,12 @@ async fn publication_context(
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
-    let binding =
-        crate::run::Runs::approved_binding_on(connection, &owned.current.fleet_id).await?;
-    target.target.within(binding.as_ref())?;
+    crate::durable_task::Github::hold_authority(
+        connection,
+        &owned.scope,
+        target.target.installation_id,
+    )
+    .await?;
     let free: bool = sqlx::query_scalar(include_str!("sql/available.sql"))
         .bind(&task)
         .bind("prepared")

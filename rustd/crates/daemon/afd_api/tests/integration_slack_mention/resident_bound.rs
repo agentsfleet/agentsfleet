@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use afd_db::test_util::mint_id;
 
 pub(super) fn owner_document() -> Subscribed {
-    document("notice-carrier", CHANNEL, None)
+    document("notice-carrier", CHANNEL)
 }
 
 pub(super) async fn bind(fixture: &Fixture, fleet: &Uuid7) {
@@ -35,15 +35,12 @@ async fn a_moved_team_uses_its_current_workspaces_notice_carrier() {
     bind(&fixture, &old).await;
     let first = fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
     fixture
-        .fleet(
-            &document("triage", CHANNEL, None),
-            FleetStatus::Active.as_str(),
-        )
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
         .await;
     let body = mention(
         &fixture.team,
@@ -72,7 +69,7 @@ async fn an_archived_subscriber_owes_the_archived_notice_without_a_turn() {
     fixture.seed().await;
     let carrier = fixture
         .fleet(
-            &document("responder", CHANNEL, None),
+            &document("responder", CHANNEL),
             FleetStatus::Active.as_str(),
         )
         .await;
@@ -104,7 +101,7 @@ async fn an_archived_bound_carrier_drops_notices_even_with_active_subscribers() 
     fixture.seed().await;
     for name in ["responder", "triage"] {
         fixture
-            .fleet(&document(name, CHANNEL, None), FleetStatus::Active.as_str())
+            .fleet(&document(name, CHANNEL), FleetStatus::Active.as_str())
             .await;
     }
     let archived = fixture

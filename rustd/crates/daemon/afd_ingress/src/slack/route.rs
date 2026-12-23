@@ -1,10 +1,10 @@
 //! Which one fleet a mention reaches, or which one notice it earns.
 //!
-//! A pure function of the channel's subscribers and the mention's text, so the
-//! routing table in `docs/architecture/scenarios/slack-incident-responder.md`
-//! is proven row by row with no datastore. The verdict is a tagged union
-//! (RULE TGU): each arm names at most one fleet, so no path through here can
-//! admit two events for one mention.
+//! Pure function of candidate fleets and mention text (Perplexity-style):
+//! - Named fleet (first word matching fleet name, case-insensitive, optional `:` / `,`)
+//!   routes directly to that fleet (or `Archived` / `Ambiguous`).
+//! - Unaddressed mention: sole runnable fleet -> `Sole`; multiple runnable fleets -> `Choose`;
+//!   none runnable -> `Unconfigured`.
 
 use super::Subscriber;
 
@@ -14,22 +14,21 @@ const NAME_TERMINATORS: [char; 2] = [':', ','];
 /// Where a mention goes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Route<'s, 'm> {
-    /// The subscriber the mention named, and the message with that name
-    /// removed and the rest kept verbatim.
+    /// The fleet named by the mention, and the remaining message text.
     Addressed {
         /// The fleet named.
         fleet: &'s Subscriber,
         /// What the person asked it.
         message: &'m str,
     },
-    /// The channel's one eligible subscriber, for a mention naming nobody.
+    /// The sole runnable candidate, for an unaddressed mention.
     Sole {
         /// The fleet.
         fleet: &'s Subscriber,
         /// The whole message.
         message: &'m str,
     },
-    /// No saved fleet subscribes to this channel.
+    /// No runnable fleet is available to answer.
     Unconfigured,
     /// No model runs; one fixed text answers in the thread.
     Notice(Notice<'s>),
@@ -43,15 +42,9 @@ pub enum Notice<'s> {
         /// The fleets it could mean.
         fleets: Vec<&'s Subscriber>,
     },
-    /// Several fleets could answer an unaddressed mention.
+    /// Several runnable fleets could answer an unaddressed mention.
     Choose {
         /// The fleets a person can address.
-        fleets: Vec<&'s Subscriber>,
-    },
-    /// Only addressed-only or unrunnable fleets are attached, and the mention
-    /// named none of them.
-    AddressIt {
-        /// The attached fleets.
         fleets: Vec<&'s Subscriber>,
     },
     /// The mention named a fleet that cannot run now: it was archived.
@@ -62,9 +55,7 @@ pub enum Notice<'s> {
 }
 
 impl Route<'_, '_> {
-    /// How this verdict is spelled in the admitted event's body and the log:
-    /// the fleet-reaching arms by name, a notice by its [`Notice::kind`], so
-    /// the one vocabulary is written in one place.
+    /// How this verdict is spelled in the admitted event's body and the log.
     #[must_use]
     pub const fn verdict(&self) -> &'static str {
         match self {
@@ -83,19 +74,12 @@ impl Notice<'_> {
         match self {
             Self::Ambiguous { .. } => "ambiguous",
             Self::Choose { .. } => "choose",
-            Self::AddressIt { .. } => "address_it",
             Self::Archived { .. } => "archived",
         }
     }
 }
 
 /// Routes one mention whose leading bot mention the caller already removed.
-///
-/// A first word equal to one subscriber's name, ignoring case and a trailing
-/// `:` or `,`, addresses it; equal to two, it is ambiguous. A mention naming
-/// no subscriber is unaddressed: nobody attached → unconfigured; exactly one
-/// eligible subscriber (runnable and not addressed-only) → that fleet;
-/// several → choose; none → address it.
 #[must_use]
 pub fn route<'s, 'm>(subscribers: &'s [Subscriber], text: &'m str) -> Route<'s, 'm> {
     let text = text.trim_start();
@@ -119,29 +103,18 @@ pub fn route<'s, 'm>(subscribers: &'s [Subscriber], text: &'m str) -> Route<'s, 
     }
 }
 
-/// A mention naming no subscriber.
 fn unaddressed<'s, 'm>(subscribers: &'s [Subscriber], text: &'m str) -> Route<'s, 'm> {
-    if subscribers.is_empty() {
-        return Route::Unconfigured;
-    }
-    let eligible: Vec<&Subscriber> = subscribers
+    let runnable: Vec<&Subscriber> = subscribers
         .iter()
-        .filter(|subscriber| subscriber.runnable && !subscriber.addressed_only)
+        .filter(|subscriber| subscriber.runnable)
         .collect();
-    match eligible.as_slice() {
+    match runnable.as_slice() {
+        [] => Route::Unconfigured,
         [fleet] => Route::Sole {
             fleet,
             message: text,
         },
-        [] => Route::Notice(Notice::AddressIt {
-            fleets: subscribers.iter().collect(),
-        }),
-        [..] => Route::Notice(Notice::Choose {
-            fleets: subscribers
-                .iter()
-                .filter(|subscriber| subscriber.runnable)
-                .collect(),
-        }),
+        [..] => Route::Notice(Notice::Choose { fleets: runnable }),
     }
 }
 

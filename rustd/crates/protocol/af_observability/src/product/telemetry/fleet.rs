@@ -76,12 +76,11 @@ pub enum FleetStep {
         /// Where the message came from.
         origin: FleetOrigin,
     },
-    /// A grant was requested, approved, denied or revoked.
+    /// Fleet access was restricted, requested for restore, approved, or denied.
     AccessChanged {
-        /// The fleet the grant is for.
+        /// The fleet whose access changed.
         fleet_id: Uuid7,
-        /// `secret`, `integration` or `host`, as `connector.integration_grants.grant_type`
-        /// spells it.
+        /// `app`, `secret`, or `mcp`, matching `afd_api_wire::access::resource_type`.
         kind: &'static str,
         /// What happened to it.
         change: AccessChange,

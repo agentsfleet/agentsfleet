@@ -225,7 +225,6 @@ async fn the_fleet_and_context_verbs_a_seam_leaves_out_refuse_without_a_code() {
         fencing_token: 1,
         call_number: None,
         name: "sentry".into(),
-        scope: None,
     };
     assert_eq!(CLOSED.access(access).await.err(), refused);
     assert_eq!(CLOSED.context_load().await.err(), refused);

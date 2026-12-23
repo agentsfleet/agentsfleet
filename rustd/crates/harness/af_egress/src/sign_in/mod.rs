@@ -122,18 +122,17 @@ impl<'p> Lookup<'p> {
         Self { by_host }
     }
 
-    /// Whether this run holds a scopeless sign-in named `name`.
+    /// Whether this run holds a static host-bound secret named `name`.
     ///
-    /// Repository-scoped connectors (`github`) are excluded so a scopeless
-    /// `request_access` still reaches the daemon for scope validation.
+    /// Mintable workspace apps (`github`, `linear`, `jira`, `zoho`) are checked
+    /// live against `fleet.access_restrictions` on every daemon mint, so they
+    /// are deliberately excluded here: if restricted mid-run, `request_access`
+    /// must reach the daemon to raise a restore card instead of short-circuiting.
     pub(crate) fn holds(&self, name: &str) -> bool {
-        self.by_host.values().flatten().any(|held| match held {
-            HostSignIn::Static { name: held, .. } => *held == name,
-            HostSignIn::Mintable {
-                name: held,
-                integration,
-            } => *held == name && *integration != "github",
-        })
+        self.by_host
+            .values()
+            .flatten()
+            .any(|held| matches!(held, HostSignIn::Static { name: held, .. } if *held == name))
     }
 
     /// Every sign-in that reaches `canonical_host`, connections first.

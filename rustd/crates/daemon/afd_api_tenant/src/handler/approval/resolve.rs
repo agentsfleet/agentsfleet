@@ -12,8 +12,10 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_observability::{AccessChange, FleetStep, Telemetry};
-use afd_api_wire::approval::{GATE_TYPE_QUESTION, ResolveApprovalRequest, ResolvedResponse};
-use afd_approval::{Decision, GateRow, KIND_INTEGRATION_GRANT, Resolution};
+use afd_api_wire::approval::{
+    GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION, ResolveApprovalRequest, ResolvedResponse,
+};
+use afd_approval::{Decision, GateRow, Resolution};
 use afd_http::envelope;
 use axum::Json;
 use axum::body::Bytes;
@@ -22,7 +24,7 @@ use axum::response::{IntoResponse as _, Response};
 
 use super::{DETAIL_ALREADY_RESOLVED, DETAIL_NOT_FOUND, EVENT_RESOLVE, ResolvePath, read_gate};
 use crate::auth::{PersonIdentity, WorkspaceContext};
-use crate::handler::{Refusal, grant::stored_kind};
+use crate::handler::{Refusal, access::stored_resource_type};
 use crate::services::{TenantPlane, WorkspaceApprovals as _};
 
 /// The refusal a decision the path does not spell earns.
@@ -128,9 +130,14 @@ fn report_access<D: TenantPlane>(
     };
     let kind = serde_json::from_str::<serde_json::Value>(&gate.evidence_json)
         .ok()
-        .and_then(|evidence| evidence.get("kind")?.as_str().and_then(stored_kind));
+        .and_then(|evidence| {
+            evidence
+                .get("kind")?
+                .as_str()
+                .and_then(stored_resource_type)
+        });
     let (Resolution::Resolved(_), true, Some(kind)) =
-        (resolution, gate.gate_type == KIND_INTEGRATION_GRANT, kind)
+        (resolution, gate.gate_type == GATE_TYPE_ACCESS_RESTORE, kind)
     else {
         return;
     };

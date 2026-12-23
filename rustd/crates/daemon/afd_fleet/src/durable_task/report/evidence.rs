@@ -32,20 +32,14 @@ pub(super) async fn decide(
             return Ok(None);
         }
     }
-    if let Some(target) = &plan.target {
-        let binding =
-            crate::run::Runs::approved_binding_on(connection, &plan.scope.fleet_id).await?;
-        if target.within(binding.as_ref()).is_err() {
-            return Ok(None);
-        }
-        if let Err(fault) =
+    if let Some(target) = &plan.target
+        && let Err(fault) =
             Github::hold_authority(connection, &plan.scope, target.installation_id).await
-        {
-            if fault.is_datastore_unavailable() {
-                return Err(fault);
-            }
-            return Ok(None);
+    {
+        if fault.is_datastore_unavailable() {
+            return Err(fault);
         }
+        return Ok(None);
     }
     if !current.effects_resolved {
         return Ok(None);

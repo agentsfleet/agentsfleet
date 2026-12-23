@@ -20,18 +20,17 @@ const preview = (detail: string) => call("run_command", {command_line: "bun run 
 const status = (id: number, word: string, extra?: Partial<FleetToolCall>) =>
   call("manage_process", {action: "status", process_id: id}, JSON.stringify({process_id: id, status: word, output_tail: "Earlier output"}), extra);
 
-it("keeps a repository in Sources until Can access already names it", () => {
+it("keeps a repository in Sources until Repositories already names it", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
-  const granted = {
-    id: "0199a801-1000-7000-8000-0000000000e9", name: "github", kind: "integration", status: "approved",
-    scope: {repositories: ["Agentsfleet/Linkwarden"], access: "write"},
+  const attachedRepo = {
+    id: "0199a801-1000-7000-8000-0000000000e9",
+    provider: "github",
+    repository: "Agentsfleet/Linkwarden",
+    base_branch: "main",
+    created_at: "2026-11-24T10:00:00Z",
   };
   const source = (repositories?: string[], files?: {id: string; name: string}[]) =>
-    <FleetListsProvider workspace="workspace" fleet="fleet" initial={{grants: [
-      granted, {...granted, id: "0199a801-1000-7000-8000-0000000000ea", status: "pending",
-        scope: {repositories: ["agentsfleet/docs"], access: "write"}},
-      {id: "0199a801-1000-7000-8000-0000000000eb", name: "sentry", kind: "secret", status: "approved"},
-    ], schedules: [], triggers: []}}>
+    <FleetListsProvider workspace="workspace" fleet="fleet" initial={{repositories: [attachedRepo], access: [], schedules: [], triggers: []}}>
       <WorkSources sources={repositories ? {repositories, access: "read"} : undefined} files={files} />
     </FleetListsProvider>;
   const view = render(source(["agentsfleet/linkwarden", "agentsfleet/docs"]));

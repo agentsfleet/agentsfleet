@@ -29,7 +29,7 @@ describe("resolveCommandPath", () => {
   });
 
   test("flags before the verb do not hide it", () => {
-    expect(resolve(["--json", "fleet", "grants", "list"])).toEqual(["fleet", "grants", "list"]);
+    expect(resolve(["--json", "fleet", "access", "list"])).toEqual(["fleet", "access", "list"]);
   });
 
   test("an `=` flag carries its own value and consumes nothing after it", () => {

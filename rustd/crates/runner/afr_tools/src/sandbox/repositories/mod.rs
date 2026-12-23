@@ -21,6 +21,10 @@ const OWNER_SEPARATOR: char = '/';
 /// One repository a run's workspace holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checkout<'p> {
+    /// Hosting provider (`github`, `gitlab`, ...).
+    pub provider: &'p str,
+    /// Optional connector-supplied clone origin URL (for private/self-hosted instances).
+    pub origin: Option<&'p str>,
     /// `owner/name`, as the binding spells it.
     pub repository: &'p str,
     /// The owner part.
@@ -32,6 +36,14 @@ pub struct Checkout<'p> {
     pub base: Option<&'p str>,
 }
 
+/// Whether `policy` offers at least one tool that executes inside a sandbox.
+#[must_use]
+pub fn uses_sandbox(policy: &ExecutionPolicy<'_>) -> bool {
+    policy.tools.iter().any(|tool| {
+        catalog::published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox)
+    })
+}
+
 /// The repositories a run under `policy` gets checked out: every bound one
 /// when an offered tool runs in the sandbox, where it works in the workspace,
 /// and none for a run that starts no sandbox.
@@ -41,16 +53,22 @@ pub struct Checkout<'p> {
 /// names that would land in one directory: the run is refused rather than
 /// cloned somewhere else.
 pub fn checkouts<'p>(policy: &'p ExecutionPolicy<'_>) -> Result<Vec<Checkout<'p>>> {
-    let in_sandbox = policy.tools.iter().any(|tool| {
-        catalog::published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox)
-    });
+    let in_sandbox = uses_sandbox(policy);
     let Some(binding) = policy.repository_binding.as_ref().filter(|_| in_sandbox) else {
         return Ok(Vec::new());
     };
     let found: Vec<Checkout<'p>> = binding
         .repositories
         .iter()
-        .map(|repository| checkout(repository, binding.base_for(repository)))
+        .map(|repository| {
+            let mut entry = checkout(
+                binding.provider_for(repository),
+                repository,
+                binding.base_for(repository),
+            )?;
+            entry.origin = binding.origin_for(repository);
+            Ok(entry)
+        })
         .collect::<Result<_>>()?;
     match sharing_a_directory(&found) {
         Some((first, second)) => Err(error::shared_directory(first, second)),
@@ -69,13 +87,37 @@ fn sharing_a_directory<'p>(found: &[Checkout<'p>]) -> Option<(&'p str, &'p str)>
     })
 }
 
-/// `repository` at `base`, split into its owner and name.
-fn checkout<'p>(repository: &'p str, base: Option<&'p str>) -> Result<Checkout<'p>> {
-    let (owner, name) = repository
-        .split_once(OWNER_SEPARATOR)
-        .filter(|(owner, name)| segment(owner) && segment(name))
-        .ok_or_else(|| error::invalid_repository(repository))?;
+/// `repository` on `provider` at `base`, split into its validated owner and name.
+///
+/// GitHub repositories require two segments (`owner/name`); other forges (such as
+/// GitLab) allow nested group paths (`group/subgroup/project`).
+///
+/// # Errors
+/// Returns [`error::invalid_repository`] when `provider` or `repository` is not
+/// valid plain path segments.
+pub fn checkout<'p>(
+    provider: &'p str,
+    repository: &'p str,
+    base: Option<&'p str>,
+) -> Result<Checkout<'p>> {
+    if !segment(provider) {
+        return Err(error::invalid_repository(repository));
+    }
+    let split = if provider.eq_ignore_ascii_case(CREDENTIAL_GITHUB) {
+        repository
+            .split_once(OWNER_SEPARATOR)
+            .filter(|(owner, name)| segment(owner) && segment(name))
+    } else {
+        repository
+            .rsplit_once(OWNER_SEPARATOR)
+            .filter(|(owner, name)| {
+                !owner.is_empty() && owner.split(OWNER_SEPARATOR).all(segment) && segment(name)
+            })
+    };
+    let (owner, name) = split.ok_or_else(|| error::invalid_repository(repository))?;
     Ok(Checkout {
+        provider,
+        origin: None,
         repository,
         owner,
         name,

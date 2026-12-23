@@ -100,7 +100,7 @@ impl Exchanger for Vendors {
                         github::mint(github::Exchange {
                             app,
                             handle: ask.handle,
-                            binding: ask.binding,
+                            access: ask.github_access,
                             http: &self.http,
                             now: ask.now,
                             token_ttl: self.lifetimes.installation_token,

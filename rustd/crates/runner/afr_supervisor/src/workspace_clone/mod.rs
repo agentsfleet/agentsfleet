@@ -21,24 +21,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use afr_guest_client::GuestAgent;
 use afr_tools::sandbox::Checkout;
-use base64::Engine as _;
 use tokio_util::sync::CancellationToken;
-use zeroize::Zeroizing;
 
 use crate::error::{self, Result};
 use crate::staging::Staged;
 
 mod checkout;
 mod fetch;
+mod forge;
 
 pub use self::fetch::Fetched;
+pub use self::forge::{Forges, GitForge, GitHub, GitLab};
 
-/// Where repositories are fetched from in production.
-pub const GITHUB_ORIGIN: &str = "https://github.com/";
 /// The suffix a repository's URL and its mirror's directory carry.
 const GIT_SUFFIX: &str = ".git";
-/// The user GitHub reads an installation token under, over git's HTTPS.
-const TOKEN_USER: &str = "x-access-token";
 /// The step a failure names when the mirror would not fetch.
 const STEP_FETCH: &str = "fetched";
 /// The step a failure names when the workspace copy would not check out.
@@ -52,7 +48,8 @@ const WAIT_STOPPED: &str = "stopped while another run held the repository's mirr
 #[derive(Debug)]
 pub struct Mirrors {
     root: PathBuf,
-    origin: String,
+    forges: Forges,
+    origin_override: Option<String>,
     locks: DashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
 }
 
@@ -83,13 +80,43 @@ impl std::fmt::Debug for Request<'_> {
     }
 }
 
+/// Resolved host-side mirror coordinates and fetch credentials for one checkout.
+struct Target {
+    mirror: PathBuf,
+    url: String,
+    header: zeroize::Zeroizing<String>,
+    expected_head: Option<gix::hash::ObjectId>,
+    shallow_branch: Option<String>,
+}
+
 impl Mirrors {
-    /// Mirrors kept under `root`, fetched from `origin`, which ends in `/`.
+    /// Mirrors kept under `root`, resolving each checkout's remote origin and
+    /// auth username dynamically through [`Forges::SHIPPED`].
+    #[must_use]
+    pub fn shipped(root: PathBuf) -> Self {
+        Self::with_forges(root, Forges::SHIPPED)
+    }
+
+    /// Mirrors kept under `root`, resolving remotes through a custom [`Forges`]
+    /// trait registry.
+    #[must_use]
+    pub fn with_forges(root: PathBuf, forges: Forges) -> Self {
+        Self {
+            root,
+            forges,
+            origin_override: None,
+            locks: DashMap::new(),
+        }
+    }
+
+    /// Mirrors kept under `root`, forcing every forge's remote URL onto
+    /// `origin` (which ends in `/`) for local/test fixture mirrors.
     #[must_use]
     pub fn new(root: PathBuf, origin: impl Into<String>) -> Self {
         Self {
             root,
-            origin: origin.into(),
+            forges: Forges::SHIPPED,
+            origin_override: Some(origin.into()),
             locks: DashMap::new(),
         }
     }
@@ -125,26 +152,17 @@ impl Mirrors {
     ) -> Result<Fetched> {
         let Checkout {
             repository,
-            owner,
             name,
             base,
+            ..
         } = request.checkout;
-        let expected_head = request
-            .expected_head
-            .map(|head| {
-                gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
-                    error::boundary("fresh task checkout expected head is invalid", source)
-                })
-            })
-            .transpose()?;
-        let shallow_branch = expected_head.and(base).map(str::to_owned);
-        let mirror = self
-            .root
-            .join(request.scope)
-            .join(owner)
-            .join(format!("{name}{GIT_SUFFIX}"));
-        let url = format!("{}{repository}{GIT_SUFFIX}", self.origin);
-        let header = authorization(request.token);
+        let Target {
+            mirror,
+            url,
+            header,
+            expected_head,
+            shallow_branch,
+        } = self.resolve_target(request)?;
         let lock = self.lock(&mirror);
         // Another run's clone can hold the mirror for as long as it takes;
         // an interrupt ends the wait, and the mirror is never taken.
@@ -192,20 +210,101 @@ impl Mirrors {
         }
     }
 
+    fn resolve_target(&self, request: Request<'_>) -> Result<Target> {
+        let Checkout {
+            provider,
+            origin: checkout_origin,
+            repository,
+            owner,
+            name,
+            base,
+        } = request.checkout;
+        let forge = self
+            .forges
+            .resolve(provider)
+            .ok_or_else(|| error::config("unsupported git provider for repository checkout"))?;
+        let origin = resolve_origin(self.origin_override.as_deref(), checkout_origin, forge)?;
+        let expected_head = request
+            .expected_head
+            .map(|head| {
+                gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
+                    error::boundary("fresh task checkout expected head is invalid", source)
+                })
+            })
+            .transpose()?;
+        let shallow_branch = expected_head.and(base).map(str::to_owned);
+        let mut mirror = self.root.join(request.scope).join(forge.provider());
+        for segment in owner.split('/') {
+            mirror = mirror.join(segment);
+        }
+        mirror = mirror.join(format!("{name}{GIT_SUFFIX}"));
+        let url = forge.remote_url(&origin, repository);
+        let header = forge.authorization_header(request.token);
+        Ok(Target {
+            mirror,
+            url,
+            header,
+            expected_head,
+            shallow_branch,
+        })
+    }
+
     /// The lock for `mirror`, made the first time anyone asks for it.
     fn lock(&self, mirror: &Path) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(&self.locks.entry(mirror.to_owned()).or_default())
     }
 }
 
-/// The header that presents `token` the way GitHub reads one over git's
-/// HTTPS: basic credentials naming the installation-token user. Wiped when
-/// dropped, as the token itself is.
-fn authorization(token: &str) -> Zeroizing<String> {
-    let credentials = Zeroizing::new(format!("{TOKEN_USER}:{token}"));
-    let encoded =
-        Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(credentials.as_bytes()));
-    Zeroizing::new(format!("Authorization: Basic {}", encoded.as_str()))
+/// Resolves the effective clone origin URL: test override, validated dynamic
+/// connector origin (`https://`, public host, no credentials/query/fragment),
+/// or the [`GitForge`]'s default public origin.
+pub(super) fn resolve_origin(
+    origin_override: Option<&str>,
+    checkout_origin: Option<&str>,
+    forge: &dyn GitForge,
+) -> Result<String> {
+    if let Some(overridden) = origin_override {
+        return Ok(overridden.to_owned());
+    }
+    checkout_origin.map_or_else(|| Ok(forge.origin().to_owned()), parse_dynamic_origin)
+}
+
+fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
+    let trimmed = dynamic.trim();
+    if dynamic.chars().any(char::is_control)
+        || trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
+        || !trimmed.starts_with("https://")
+        || trimmed.starts_with("https:///")
+    {
+        return Err(error::config(
+            "connector-supplied git origin must be a valid https:// URL",
+        ));
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_parse| {
+        error::config("connector-supplied git origin must be a valid https URL")
+    })?;
+    let is_localhost = parsed.host_str().is_some_and(|raw| {
+        let host = raw.trim_end_matches('.');
+        host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost")
+    });
+    if parsed.scheme() != "https"
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || is_localhost
+        || af_egress::blocked_literal(&parsed)
+    {
+        return Err(error::config(
+            "connector-supplied git origin must be a public https URL without credentials or query",
+        ));
+    }
+    let mut normalized = parsed.to_string();
+    if !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    Ok(normalized)
 }
 
 /// Runs `work` on a blocking thread. `interrupt` raises `stop`, which the git

@@ -83,7 +83,8 @@ export interface PerFleetReadOnlyCommandRow {
 // it remembers (memory) and what wakes it (schedules and triggers). A fleet
 // that has added none answers each with an empty list.
 export const PER_AGENTSFLEET_READ_ONLY_COMMANDS: ReadonlyArray<PerFleetReadOnlyCommandRow> = [
-  { argsHead: ["fleet", "grants", "list"], fleetAs: "flag", isList: true, itemsKey: "items", group: "grant" },
+  { argsHead: ["fleet", "access", "list"], fleetAs: "flag", isList: true, itemsKey: "items", group: "access" },
+  { argsHead: ["fleet", "repos", "list"], fleetAs: "flag", isList: true, itemsKey: "items", group: "repos" },
   { argsHead: ["fleet", "memory", "list"], fleetAs: "flag", isList: true, itemsKey: "items", group: "memory" },
   { argsHead: ["fleet", "schedule", "list"], fleetAs: "positional", isList: true, itemsKey: "schedules" },
   { argsHead: ["fleet", "triggers", "list"], fleetAs: "positional", isList: true, itemsKey: "items" },
@@ -132,11 +133,10 @@ export const REQUIRES_IDENTIFIER: ReadonlyArray<RequiresIdentifierRow> = [
   // client-side before dialling. A syntactically valid unknown key answers
   // UZ-APIKEY-003 (ERR_APIKEY_NOT_FOUND).
   { args: ["api-keys", "delete"], expectedErrorCode: "UZ-APIKEY-003", argName: "api_key_id", apiHits: true, validatesClient: true, idKind: "api_key" },
-  // grant delete also requires --fleet <id>, so the generic single-ID matrix
-  // cannot exercise the SERVER probe without a live fleet fixture. The
-  // client-side half needs no fixture and was being skipped for no reason:
-  // `grant delete not-a-uuid` answers INVALID_ARGUMENT without dialling.
-  { args: ["fleet", "grants", "revoke"], expectedErrorCode: "UZ-GRANT-001", argName: "grant_id", apiHits: false, validatesClient: true },
+  // access allow and repos remove also require --fleet <id>, so the generic
+  // single-ID matrix exercises client-side UUID validation without dialling.
+  { args: ["fleet", "access", "allow"], argName: "restriction_id", apiHits: false, validatesClient: true },
+  { args: ["fleet", "repos", "remove"], argName: "repository_id", apiHits: false, validatesClient: true },
 ];
 
 export interface RequiresPositionalArgRow {
@@ -187,7 +187,10 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["members", "invite"], missingArgName: "email" },
   { args: ["members", "delete"], missingArgName: "member" },
   { args: ["members", "accept"], missingArgName: "invite" },
-  { args: ["fleet", "grants", "revoke"], missingArgName: "grant_id" },
+  { args: ["fleet", "access", "restrict"], missingArgName: "name" },
+  { args: ["fleet", "access", "allow"], missingArgName: "restriction_id" },
+  { args: ["fleet", "repos", "add"], missingArgName: "repository" },
+  { args: ["fleet", "repos", "remove"], missingArgName: "repository_id" },
   { args: ["fleet", "show"], missingArgName: "fleet_id" },
   { args: ["fleet", "approvals", "show"], missingArgName: "gate_id" },
   { args: ["fleet", "approvals", "approve"], missingArgName: "gate_id" },
@@ -238,7 +241,8 @@ export const GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [
   ["members"],
   ["connections"],
   ["mcp"],
-  ["fleet", "grants"],
+  ["fleet", "access"],
+  ["fleet", "repos"],
   ["fleet", "approvals"],
   ["models"],
   ["usage"],
@@ -265,7 +269,8 @@ export const MISSING_OPTION_VALUE: ReadonlyArray<ReadonlyArray<string>> = [
   ["fleet", "list", "--limit"],
   ["usage", "show", "--limit"],
   ["fleet", "memory", "list", "--fleet"],
-  ["fleet", "grants", "list", "--fleet"],
+  ["fleet", "access", "list", "--fleet"],
+  ["fleet", "repos", "list", "--fleet"],
   ["connections", "list", "--workspace"],
   ["mcp", "list", "--workspace"],
   ["mcp", "add", "docs", "--url"],
@@ -284,7 +289,8 @@ export const MISSING_REQUIRED_OPTION: ReadonlyArray<ReadonlyArray<string>> = [
 // proven to have converged on one shape and one exit code.
 export const HANDLER_VALIDATED_REQUIRED_FLAG: ReadonlyArray<ReadonlyArray<string>> = [
   ["fleet", "logs"],
-  ["fleet", "grants", "list"],
+  ["fleet", "access", "list"],
+  ["fleet", "repos", "list"],
   ["fleet", "memory", "list"],
   ["fleet", "create"],
 ];

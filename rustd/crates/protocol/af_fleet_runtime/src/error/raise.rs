@@ -120,10 +120,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
-        (
-            "invalid repository binding",
-            ErrorKind::InvalidRepositoryBinding { reason: REASON }.into(),
-        ),
     ];
     kinds.extend(lifted_kinds());
     kinds

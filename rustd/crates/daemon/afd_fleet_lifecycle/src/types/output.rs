@@ -1,7 +1,7 @@
 //! What a fleet's create, read and every change answer with.
 
 use af_core::id::Uuid7;
-use afd_approval::GrantRow;
+use afd_approval::{RepositoryRow, RestrictionRow};
 use jiff::Timestamp;
 
 use afd_ingress::trigger::TriggerRow;
@@ -29,8 +29,10 @@ pub struct SavedFleet {
     pub package_domains: bool,
     /// Its `fleet.triggers` rows, oldest first.
     pub triggers: Vec<TriggerRow>,
-    /// Every grant it asked for, newest first.
-    pub grants: Vec<GrantRow>,
+    /// Active per-fleet access restrictions, newest first.
+    pub access_restrictions: Vec<RestrictionRow>,
+    /// Configured checkout repositories, oldest first.
+    pub repositories: Vec<RepositoryRow>,
     /// Whether it reads workspace memories.
     pub memory_reads_workspace: bool,
     /// Whether it publishes workspace memories.

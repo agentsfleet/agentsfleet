@@ -2609,7 +2609,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       "first_message": "You handle live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.",
       "follow_ups": [],
       "proves": [
-        "Connected workspace GitHub access auto-approves on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
+        "Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
         "A real GitHub pull request wakes the fleet once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
         "A Slack public-channel mention wakes the fleet and posts the reply in the originating thread.",
         "Slack private-channel mentions and direct messages wake the fleet and post the reply in the originating thread or DM.",
@@ -2695,15 +2695,15 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
     },
     {
       "name": "vault-sandbox",
-      "first_message": "Acknowledge this instruction in one short line. Requests to hosts listed under Signed in to are authenticated automatically; send plain requests and never write or print credential values. When asked to verify a workspace secret grant, call request_access and never print its value. When asked to verify a disposable sandbox receipt, run the file and command tools explicitly. When asked to use a remote workspace MCP tool, discover it with tool_search before invoking it.",
+      "first_message": "Acknowledge this instruction in one short line. Requests to hosts listed under Signed in to are authenticated automatically; send plain requests and never write or print credential values. When asked to verify a workspace secret, call request_access and never print its value. When asked to verify a disposable sandbox receipt, run the file and command tools explicitly. When asked to use a remote workspace MCP tool, discover it with tool_search before invoking it.",
       "follow_ups": [
         "Use the secret named in this message and tell me whether you could read it.",
         "Run a restore receipt check inside this fleet's disposable workspace. Call file_write with path CAUSE.md and content \"Linkwarden restore acceptance receipt\\n\". Call file_read on CAUSE.md and verify the recorded line. Call run_command with command_line \"cat CAUSE.md\" to independently verify that it exited successfully. Use those three tools explicitly before replying. Leave the result in this workspace. Do not open any URLs, connect to any app, access any repository, or publish anything.",
         "Use tool_search to find the ticket-listing tool on the workspace MCP server, call it once, and summarize the open tickets it returns."
       ],
       "proves": [
-        "Workspace secret access auto-approves by connection consent on first use without blocking on a pending card.",
-        "Revoking the secret grant removes access so a later request waits on human consent, and Deny resumes without it.",
+        "Workspace host-bound secret access is inherited immediately by default without raising an approval card.",
+        "Restricting the secret on this fleet blocks access so a later request waits on a human access_restore card, and Deny resumes without it.",
         "A live disposable sandbox probe records its command and changed file inline.",
         "The complete tool catalog replays against the production Fleet chat renderer."
       ]
@@ -3517,7 +3517,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
     {
       "name": "request_access",
       "fleetName": "Repository write approval",
-      "prompt": "Request scoped write access to agentsfleet/linkwarden before publishing the fix."
+      "prompt": "Request access to restore restricted GitHub access for this fleet."
     },
     {
       "name": "schedule",
@@ -3807,20 +3807,13 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
       "name": "request_access",
       "caseId": "restore-access",
       "fleetName": "Restore write permission",
-      "prompt": "Review the write access recorded for Linkwarden PR 11.",
+      "prompt": "Review the workspace GitHub access recorded for Linkwarden PR 11.",
       "label": "Requested access",
       "arguments": {
-        "name": "github",
-        "scope": {
-          "base": "dev",
-          "access": "write",
-          "repositories": [
-            "agentsfleet/linkwarden"
-          ]
-        }
+        "name": "github"
       },
       "output": [
-        "github is already approved for this fleet, and this run holds it."
+        "github is already available to this fleet, and this run holds it."
       ],
       "status": "succeeded"
     },
@@ -4472,8 +4465,8 @@ const appState = {
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true,linear:false,jira:false,zoho:false},
   secrets: [
-    {name: 'REGISTRY_TOKEN', scope: 'Release watch'},
-    {name: 'SUPPORT_API_KEY', scope: 'Support triage'},
+    {name: 'REGISTRY_TOKEN', restricted: []},
+    {name: 'SUPPORT_API_KEY', restricted: ['Release watch']},
   ],
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
   files: {}, models: {}, lifecycle: {}, accessDenied: false,
@@ -5397,12 +5390,13 @@ function reviewEvidenceSummary(view) {
     ${summaryFact('stack', 'PR #49 cause: write CAUSE.md', '<p>The task could not verify its completion or recovery evidence.</p>', 'Blocked')}
     ${summaryFact('stack', 'PR #49 fix: title-regression check', '<p>The check result was not confirmed for the current pull request head.</p>', 'Blocked')}`) : '';
   const repo = '<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">'
-    + icon('key') + overflowLabel('agentsfleet/linkwarden') + icon('arrow-up-right') + '</a>';
+    + icon('git-branch') + overflowLabel('agentsfleet/linkwarden') + icon('arrow-up-right') + '</a>';
   const access = view === 'many-changed-files' ? '' : summarySection('Can access', (sources
     ? summaryFact('key', 'posthog-analytics', '<p>Workspace secret</p>')
-    : repo) + mcpFleetAccess([{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
+    : summaryFact('key', 'GitHub', '<p>Workspace app</p>')) + mcpFleetAccess([{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
+  const repositories = !sources && view !== 'many-changed-files' ? summarySection('Repositories', repo) : '';
   return `<div class="summary-stack"><aside class="summary compact-summary review-evidence-summary" aria-label="Fleet summary">
-    ${tasks}${content}${fleetList('Wakes on', [], 'Messages only')}${access}${pinnedMemories(view)}
+    ${tasks}${content}${fleetList('Wakes on', [], 'Messages only')}${access}${repositories}${pinnedMemories(view)}
   </aside></div>`;
 }
 
@@ -5436,8 +5430,8 @@ function reviewEvidenceConversation(view) {
           label:'Background task', input:{title:'PR #49: write CAUSE.md'}, duration:'102ms', state:'Attention', summary:'Needs access', output:['The task could not verify its target against the current repository access.'], result:'Needs access',
         }),
         chatToolCall('review-request', 'request_access', {
-          input:{scope:{repositories:['agentsfleet/linkwarden'], access:'write'}}, duration:'264ms',
-          output:['Access requested for agentsfleet/linkwarden.'],
+          input:{name:'github'}, duration:'264ms',
+          output:['Access restore requested for github.'],
         }),
       ], true)}
       <p>The check returned a response. The task remains blocked because its completion or recovery evidence could not be verified.</p>${actions()}</article>${localMessages(view)}`;
@@ -5589,7 +5583,7 @@ function previewReplyBody(reply) {
 const releasePullRequest = 'https://github.com/agentsfleet/platform-images/pull/58';
 const restorePull = 'https://github.com/agentsfleet/linkwarden/pull/11';
 const restoreDevFleet = 'https://app-dev.agentsfleet.net/w/01a23cce-fb0c-70d8-ad13-1c7341f2b4a9/fleets/01a23d6c-f05f-70b3-b68b-cde5342da098';
-const restoreAccessInput = {name: 'github', scope: {base: 'dev', access: 'write', repositories: ['agentsfleet/linkwarden']}};
+const restoreAccessInput = {name: 'github'};
 const linkwardenTask = {
   title:'Fix the title check on PR #11',
   goal:'Verify the restored workspace and run the title regression against the current PR #11 head.',
@@ -5736,11 +5730,9 @@ function approvalActions(context) {
 function accessRequest() {
   const receipt = appState.approvalReceipt;
   if (!receipt && (appState.approved || appState.accessDenied)) return '';
-  const request = `<details ${receipt ? 'open' : ''}><summary class="summary-row" title="Request access to GitHub">${icon('shield-check')}${overflowLabel('Request access to GitHub')}<small class="row-state${receipt ? '' : ' attention'}">${receipt ? receipt.status : 'Pending'}</small>${icon('caret-down')}</summary>
+  const request = `<details ${receipt ? 'open' : ''}><summary class="summary-row" title="Restore access to GitHub">${icon('shield-check')}${overflowLabel('Restore access to GitHub')}<small class="row-state${receipt ? '' : ' attention'}">${receipt ? receipt.status : 'Pending'}</small>${icon('caret-down')}</summary>
     <div class="summary-detail"><dl class="access-details">
       <div><dt>Access</dt><dd>GitHub</dd></div>
-      <div><dt>Repositories</dt><dd>agentsfleet/platform-images</dd></div>
-      <div><dt>Permissions</dt><dd>Read and write</dd></div>
     </dl>${receipt
       ? `<output>Request ${receipt.status.toLowerCase()}.</output><p>Decided <time datetime="${receipt.at.toISOString()}">${esc(receipt.at.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</time> by you.</p><button class="text-button" data-action="check-requests">Check remaining requests</button>`
       : approvalActions('summary')}</div></details>`;
@@ -5841,9 +5833,11 @@ function fleetLists(view) {
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? `Next wake-up at ${wakeupTime(schedule)} UTC` : 'The schedule is paused.', 'Delete schedule: Every 30 minutes','trash',schedule.state === 'paused' ? 'Paused' : '']);
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
-  const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke access: GitHub','lock-key']] : [];
+  const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','Workspace app · Connected in Apps & tools','Restrict access: GitHub','lock-key']] : [];
+  const repositories = release ? summarySection('Repositories', '<a class="summary-row" href="https://github.com/agentsfleet/platform-images" target="_blank" rel="noopener noreferrer">' + icon('git-branch') + overflowLabel('agentsfleet/platform-images · main') + icon('arrow-up-right') + '</a>') : '';
   return fleetList('Wakes on',wake,'Messages only')
-    + fleetList('Can access',access,'No approved access')
+    + fleetList('Can access',access,'No workspace access configured')
+    + repositories
     + pinnedMemories(view)
     + networkSummary(view);
 }
@@ -6664,7 +6658,7 @@ function toolSubject(tool, {target, command, input = {}}) {
     const url = new URL(input.url);
     return {text: `${input.method || 'GET'} ${url.origin}${url.pathname}`};
   }
-  if (tool === 'request_access') return {text: [input.scope?.repositories?.join(', '), input.scope?.access].filter(Boolean).join(' · ')};
+  if (tool === 'request_access') return {text: input.name || ''};
   if (tool === 'manage_process' && input.process_id !== undefined) {
     return {text: 'session ' + input.process_id};
   }
@@ -6922,10 +6916,10 @@ function linkwardenCommands() {
 function restoreApprovalBody(decision = appState.restoreWriteDecision) {
   if (decision) {
     const approved = decision === 'approved';
-    return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub write access ${decision}</p>`;
+    return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub access ${approved ? 'restored' : 'denied'}</p>`;
   }
-  return `<p class="inline-chat-label">${icon('key')}Allow GitHub write access?</p>
-    <p class="request-purpose">The fleet needs to push the fix for PR&nbsp;#11 to <code>agentsfleet/linkwarden</code>.</p>
+  return `<p class="inline-chat-label">${icon('key')}Restore GitHub access?</p>
+    <p class="request-purpose">GitHub is restricted on this fleet. Approve to lift the restriction for future runs.</p>
     ${approvalActions('restore')}`;
 }
 
@@ -6960,7 +6954,7 @@ function linkwardenRestoreConversation(view) {
   return `<div class="day-marker">Restore drill · Sample follow-up</div>
     ${userTurn('Fix the title regression on Linkwarden PR #11. Ask for write access before changing anything.', 'You · 1:13 AM', [{name:'title-regression.log',size:4102}])}
     <article class="assistant-turn">${assistantMeta(view,'1:13 AM')}
-      <section id="restore-write-request" aria-label="GitHub write access" tabindex="-1">${restoreApprovalBody()}</section>
+      <section id="restore-write-request" aria-label="Restore GitHub access" tabindex="-1">${restoreApprovalBody()}</section>
       ${linkwardenCommands()}
     </article>
     <article class="user-turn"><div class="user-bubble formatted-message">
@@ -7054,13 +7048,13 @@ function restoreSummaryStatus(view) {
   return `<small class="row-state${state === 'blocked' ? ' attention' : ''}" data-activity="${state === 'done' ? 'Done' : state === 'running' ? 'Running' : ''}">${trackingTask(view) ? runningIndicator(status) : esc(status)}</small>`;
 }
 function restoreAccessRow() {
-  const repository = restoreAccessInput.scope.repositories[0];
-  const mode = appState.restoreWriteDecision === 'approved' ? 'Read and write' : 'Read only';
-  const scope = `${repository} · ${mode}`;
+  const allowed = appState.restoreWriteDecision === 'approved';
   return `<div class="summary-row" id="restore-access">${icon('key')}
-    <a class="grant-scope" href="https://github.com/${esc(repository)}" target="_blank" rel="noopener noreferrer" title="${esc(scope)}">${esc(repository)}<span class="sr-only"> · ${mode}</span></a>
-    ${appState.restoreWriteDecision === null ? '<button class="text-button" data-action="view-restore-approval" type="button" aria-label="Review write access request">Review</button>'
-      : `<button class="icon-button" data-resource="github" type="button" aria-label="Revoke access: GitHub" title="Revoke access">${icon('lock-key')}</button>`}
+    <span class="grant-scope" title="${allowed ? 'GitHub · Workspace app' : 'GitHub · Restricted'}">GitHub</span>
+    ${allowed ? '' : '<small class="row-state">Restricted</small>'}
+    ${appState.restoreWriteDecision === null ? '<button class="text-button" data-action="view-restore-approval" type="button" aria-label="Review access restore request">Review</button>'
+      : allowed ? `<button class="text-button" data-resource="github" type="button" aria-label="Restrict access: GitHub" title="Restrict access">Restrict</button>`
+      : '<button class="text-button" data-restore-decision="approved" type="button" aria-label="Allow access: GitHub">Allow</button>'}
   </div>`;
 }
 function linkwardenSummary(view) {
@@ -7073,6 +7067,7 @@ function linkwardenSummary(view) {
   });
   const accessRows = (appState.removed[view]?.has('github') ? '' : restoreAccessRow()) + mcpFleetAccess();
   const access = accessRows ? summarySection('Can access', accessRows) : '';
+  const repositories = summarySection('Repositories', `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">${icon('git-branch')}${overflowLabel('agentsfleet/linkwarden · main')}${icon('arrow-up-right')}</a>`);
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `
     <button class="summary-row" data-outcome="files-restored">${icon('file-text')}title-check.txt · 2 versions${icon('caret-right')}</button>
@@ -7080,13 +7075,13 @@ function linkwardenSummary(view) {
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${access}${output}${sources}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${access}${repositories}${output}${sources}
   </aside></div>`;
 }
 function linkwardenLiveAccess() {
   return toolExampleGroup('Worked for 3s · 1 tool', 'check-circle-fill', [
     chatToolCall('live-request-access', 'request_access', {presentation: {...toolPresentation.get('request_access'), glyph: 'shield-check'}, input: restoreAccessInput, duration: '264ms',
-      output: ['github is already approved for this fleet, and this run holds it.'], result: 'Already approved'}),
+      output: ['github is already available to this fleet, and this run holds it.'], result: 'Already available'}),
   ]);
 }
 function linkwardenLiveCommands() {
@@ -7596,13 +7591,13 @@ function securityView() {
   return `<div class="page">${pageHeading('Security','Manage API keys and the devices signed in to your account.')}<div class="section-title"><div><h3>API keys</h3><p>Use a key to connect your tools to agentsfleet.</p></div><button class="primary" data-action="create-key">${icon('plus')}Create API key</button></div><div class="panel">${appState.keys.length?appState.keys.map(name=>`<div class="resource-row"><span class="resource-icon">${icon('key')}</span><div class="resource-copy"><strong>${esc(name)}</strong><p><code>agt_t••••••••7f2a</code> · Created Nov 4</p></div><button class="secondary" data-revoke-key="${esc(name)}">Revoke</button></div>`).join(''):'<div class="resource-row"><p>No API keys. Create one when you need to connect a tool.</p></div>'}</div><p class="page-note">A new key is shown once. Give each tool its own key so you can revoke access independently.</p><div class="section-title"><div><h3>Active sessions</h3><p>Devices currently signed in to your account.</p></div>${appState.sessions.length>1?'<button class="secondary" data-action="revoke-other-sessions">Sign out other sessions</button>':''}</div><div class="panel">${appState.sessions.map((name,i)=>`<div class="resource-row"><span class="resource-icon">${icon(i===0?'monitor':'device-mobile')}</span><div class="resource-copy"><strong>${name}</strong>${i===0?'<span class="label-chip">This device</span>':''}<p>${i===0?'Active now':'Last active 3 hours ago'} · Sample session</p></div>${i===0?'<button class="secondary" data-action="sign-out">Sign out</button>':`<button class="secondary" data-revoke-session="${name}">Sign out</button>`}</div>`).join('')}</div></div>`;
 }
 function secretsView() {
-  return `<div class="page">${pageHeading('Secrets','Saved values stay hidden. A fleet uses one only after it asks and a person approves it once.',
+  return `<div class="page">${pageHeading('Secrets','Saved values stay hidden. Host-bound secrets are available to all fleets in this workspace unless restricted per fleet.',
     `<button class="primary" data-action="add-secret">${icon('plus')}Add secret</button>`)}
     <div class="panel table-scroll secrets-table" role="region" aria-label="Stored secrets" tabindex="0">
       <table class="data-table compact-table"><thead><tr><th scope="col">Name</th><th class="secret-detail" scope="col">Type</th>
         <th class="secret-detail" scope="col">Value</th><th class="secret-detail" scope="col">Available to</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${appState.secrets.map(secret=>`<tr><td><code>${esc(secret.name)}</code></td><td class="secret-detail">Secret</td>
-          <td class="secret-detail muted">${hiddenValue()}</td><td class="secret-detail">${esc(secret.scope || 'No access approved')}</td>
+          <td class="secret-detail muted">${hiddenValue()}</td><td class="secret-detail">${esc(secret.restricted?.length ? `All except ${secret.restricted.join(', ')}` : 'All fleets')}</td>
           <td><button class="text-button" data-variable="${esc(secret.name)}" aria-label="Manage ${esc(secret.name)}">Manage</button></td></tr>`).join('')}</tbody>
       </table>
     </div></div>`;
@@ -7654,7 +7649,7 @@ const catalogToolExamples = [
     ]}, ['Done · Compare digests', 'In progress · Run the check', 'Pending · Review changes']],
     ['ask_user', 'Asked a question', {question: 'Should I re-run the check on the new head?', options: ['Re-run the check', 'Leave it for now']},
       ['Should I re-run the check on the new head?']],
-    ['request_access', 'Requested access', restoreAccessInput, ['GitHub · agentsfleet/linkwarden · Read and write']],
+    ['request_access', 'Requested access', restoreAccessInput, ['Access restored for github.']],
   ]},
   {title: 'Schedules and triggers', glyph: 'clock', panel: 'Schedule or trigger', examples: [
     ['schedule', 'Scheduled a follow-up', {duration_seconds: 1800, prompt: exampleScheduledCheck},
@@ -7799,7 +7794,7 @@ verificationFixtures.preferences.forEach((receipt, index) => registerReceipt('pr
 // Each entry is an answer to the recorded prompt, separate from the saved output.
 // The renderer still uses the case's original arguments, tool identity and result.
 const walkthroughAnswers = {
-  'restore-access': 'The fleet already held write access to agentsfleet/linkwarden for this run.',
+  'restore-access': 'GitHub is already available from workspace connections for this run.',
   'restore-network': 'The registry lookup returned no HTTP response. Bun reported version 1.5.0.',
   'restore-failure': 'The saved title changed when the test read it back. The next run checked the same case again.',
   'restore-interrupt': 'The diff check stopped before it recorded any file totals.',
@@ -7829,7 +7824,7 @@ const walkthroughAnswers = {
   browser: 'I followed the link to the list of reserved domains.',
   screenshot: 'The browser captured the reserved domains page. The sample image is in the tool details.',
   image: 'The title-check.png receipt has no saved preview. I can’t verify the image from this record.',
-  request_access: 'The request covers read and write access to agentsfleet/linkwarden.',
+  request_access: 'The fleet asked to restore restricted GitHub access.',
   http_request: 'GitHub returned HTTP 200. Pull request #11 is open and has not been merged.',
   tool_search: 'The docs connector offers a lookup by guide title.',
   list_mcp_resources: 'The docs server lists a resource called Review guide.',
@@ -8497,7 +8492,7 @@ document.addEventListener('click', e=>{
     const choices = {
       schedule: ['Delete this schedule?', 'The fleet stops waking on this schedule. Earlier activity stays in the chat.', 'Delete schedule'],
       webhook: ['Delete this trigger?', 'This trigger will stop waking the fleet. Earlier activity stays in the chat.', 'Delete trigger'],
-      github: ['Revoke this access?', 'Work already in progress keeps access. The change applies to future work.', 'Revoke access'],
+      github: ['Restrict this access?', 'Work already in progress keeps access. Future runs of this fleet will not use GitHub.', 'Restrict access'],
       memory: ['Remove this pinned memory?', 'Future work will continue without this note.', 'Remove'],
     };
     const [title, copy, label] = choices[b.dataset.resource];
@@ -8515,7 +8510,7 @@ document.addEventListener('click', e=>{
   if(b.dataset.variable){
     const secret=appState.secrets.find(item=>item.name===b.dataset.variable);
     if(!secret)return;
-    dialog('Manage secret',`<p><strong>${esc(secret.name)}</strong></p><p>${secret.scope ? `Available to ${esc(secret.scope)}.` : 'No fleet is approved to use it.'}</p>
+    dialog('Manage secret',`<p><strong>${esc(secret.name)}</strong></p><p>${secret.restricted?.length ? `Restricted on ${esc(secret.restricted.join(', '))}. Available to all other fleets.` : 'Available to all fleets in this workspace.'}</p>
       <p class="subtle">Secret · ${hiddenValue()}</p><div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);
     return;
   }
@@ -8801,7 +8796,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   if(e.target.id==='schedule-form'){scheduleFor().wake=$('#wake-time').value;scheduleFor().state='active';$('#modal').close();showView(appState.view);}
   if(e.target.id==='key-form'){const name=$('#key-name').value.trim();if(!name)return;appState.keys.push(name);$('#modal').close();showView('security');dialog('API key created · Preview',`<p>Copy your key now. It won’t be shown again.</p><div class="tool-output"><pre>af_sample_not_a_real_key_7f2a</pre></div>${previewNote('This is a deliberately invalid sample credential.')}<div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);}
-  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}appState.secrets.push({name});$('#modal').close();showView('secrets');}
+  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}appState.secrets.push({name, restricted: []});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
   if(e.target.matches('.fleet-model-choice')) {

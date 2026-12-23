@@ -133,25 +133,25 @@ The sidebar's **Your Fleets** button shows or hides the workspace's fleet list (
 **Fleet actions** holds **Archive**, permanent **Delete** and **Saved memories**.
 
 The fleet page loads only the lists you can read.
-Schedules require `schedule:read`, triggers require `fleet:read` and grants require `grant:read`.
-The page reads pinned memory separately.
+Schedules require `schedule:read`, triggers and repositories require `fleet:read`, and effective access requires `access:read`.
+The page reads pinned memory and effective access separately.
 
 The lists can refresh after a turn finishes or someone approves a request.
-`components/domain/fleet/FleetListSections.tsx` shows each nonempty list beside the chat.
+`components/domain/fleet/FleetListSections.tsx` shows each list beside the chat.
 In the routes below, `F` stands for the [fleet's API path](./api_resources.md#what-it-is).
 
 | List | Reads | A person's action |
 |---|---|---|
 | **Wakes on** | `GET F/schedules` and `GET F/triggers` | remove a schedule or trigger |
-| **Can access** | approved grants from `GET F/integration-grants` | **Remove** revokes the grant with `DELETE F/integration-grants/{id}` |
+| **Can access** | effective workspace apps, host-bound secrets, and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
+| **Repositories** | checkout repositories from `GET F/repositories` | remove sends `DELETE F/repositories/{id}` |
 | **Remembers** | pinned entries from `GET F/memories` | remove sends `DELETE F/memories/{key}` |
 
-The fleet adds schedules and triggers, pins memories and asks for access.
-You can review or remove entries in these lists.
+The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
+If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).
 
-If `request_access` needs [your decision](user_flow.md#access), the chat shows an access card with **Approve** and **Deny**.
+The chat then shows an access-restore card with **Approve** and **Deny**.
 A 403 response leaves the card open with the error message.
-The workspace connection handles other requests immediately and appears in the approvals history as `Workspace connection (<name>)`.
 
 The [approval reader](../../ui/packages/app/components/domain/approvals/use-fleet-approval.ts) checks the workspace approvals API for pending requests.
 If the lookup fails and the app knows of no pending requests, it shows **Couldn’t check approval status**.

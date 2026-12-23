@@ -10,7 +10,7 @@ use af_core::error_code::{Coded, Logged};
 use af_core::id::Uuid7;
 use afr_engine::Sandbox;
 use afr_guest_client::Unavailable;
-use afr_tools::sandbox::{CREDENTIAL_GITHUB, Checkout, checkouts};
+use afr_tools::sandbox::{CREDENTIAL_GITHUB, Checkout, checkout, checkouts, uses_sandbox};
 use tokio_util::sync::CancellationToken;
 
 use super::Run;
@@ -59,13 +59,28 @@ impl Run<'_> {
                     head,
                     ..
                 } => {
-                    wanted.retain(|checkout| checkout.repository.eq_ignore_ascii_case(repository));
-                    let [checkout] = wanted.as_mut_slice() else {
+                    wanted.retain(|entry| {
+                        entry.provider.eq_ignore_ascii_case(CREDENTIAL_GITHUB)
+                            && entry.repository.eq_ignore_ascii_case(repository)
+                    });
+                    if let [entry] = wanted.as_mut_slice() {
+                        entry.base = Some(branch.as_str());
+                    } else if uses_sandbox(&self.payload.policy)
+                        && self
+                            .payload
+                            .policy
+                            .mintable
+                            .iter()
+                            .any(|entry| entry.integration == CREDENTIAL_GITHUB)
+                    {
+                        let parsed = checkout(CREDENTIAL_GITHUB, repository, Some(branch.as_str()))
+                            .map_err(|refusal| Box::new(self.unready(&refusal)))?;
+                        wanted = vec![parsed];
+                    } else {
                         return Err(Box::new(self.unready(&error::config(
                             "native task repository is outside checkout policy",
                         ))));
-                    };
-                    checkout.base = Some(branch.as_str());
+                    }
                     expected_head = Some(head.as_str());
                 }
             }
@@ -97,23 +112,31 @@ impl Run<'_> {
         plan: &Plan<'_>,
         stop: &CancellationToken,
     ) -> Result<(), Ended> {
-        let minting = credentials::mint(
-            &self.lessee.plane,
-            &self.ids.run,
-            self.payload.fencing_token,
-            CREDENTIAL_GITHUB,
-            None,
-        );
-        // A mint dropped mid-call leaves a short-lived token unused; it lapses.
-        let token = tokio::select! {
-            minted = minting => minted.map_err(|failure| unfinished(&failure))?,
-            () = stop.cancelled() => return Err(Ended::Stopped),
-        };
+        let mut tokens = std::collections::BTreeMap::new();
+        for entry in &plan.wanted {
+            if tokens.contains_key(entry.provider) {
+                continue;
+            }
+            let minting = credentials::mint(
+                &self.lessee.plane,
+                &self.ids.run,
+                self.payload.fencing_token,
+                entry.provider,
+                None,
+            );
+            // A mint dropped mid-call leaves a short-lived token unused; it lapses.
+            let token = tokio::select! {
+                minted = minting => minted.map_err(|failure| unfinished(&failure))?,
+                () = stop.cancelled() => return Err(Ended::Stopped),
+            };
+            tokens.insert(entry.provider, token);
+        }
         each_until_stopped(&plan.wanted, stop, |checkout| {
+            let token = tokens.get(checkout.provider).map_or("", |t| t.expose());
             let request = Request {
                 scope: plan.scope.as_str(),
                 checkout: *checkout,
-                token: token.expose(),
+                token,
                 expected_head: plan.expected_head,
             };
             async move {

@@ -8,7 +8,7 @@ import { Schema } from "effect";
 
 import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
 import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "./fixtures/github-rest.ts";
-import { accessCards, awaitSettledOrResumed } from "./fixtures/grant-ops.ts";
+import { accessCards, awaitSettledOrResumed } from "./fixtures/access-ops.ts";
 import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "./fixtures/prime-connected.ts";
 import { entry, field, primeFleet as primeFixture, wake } from "./fixtures/prime-fleets.ts";
 import { isLive, primeSession } from "./fixtures/prime-session.ts";
@@ -98,7 +98,7 @@ if (!isLive) {
       baseBranch = Schema.decodeUnknownSync(RepositorySchema)(await callGithub(githubToken, "GET", repoPath)).default_branch;
 
       const gh = await primeFleetBeside(githubSession, fixture,
-        `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`);
+        `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"]. GitHub is already connected to this workspace; do not call request_access.`);
       githubFleetId = gh.fleet_id;
       await awaitSettledOrResumed(githubSession, githubFleetId, gh.turn_id, "GitHub setup settles", SETUP_TIMEOUT_MS);
 

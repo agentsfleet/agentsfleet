@@ -54,7 +54,8 @@ use af_crypto::secret::{Kek, SecretBytes};
 use af_observability::Analytics;
 use afd_admin::{Models as AdminModels, PlatformKeys};
 use afd_api::router::{Dependencies, ReadyInputs, build};
-use afd_approval::{Inbox, IntegrationGrants};
+use afd_api_tenant::services::FleetAccessStore;
+use afd_approval::{AccessRestrictions, FleetRepositories, Inbox};
 use afd_auth::directory::{CredentialDirectory, Digest, Liveness, RunnerRecord};
 use afd_auth::error::Unavailable;
 use afd_auth::mock::{MockCapabilities, MockDirectory, MockVerifier};
@@ -243,7 +244,8 @@ pub(crate) struct Fleet {
     dashboard_base: afd_connector::Dashboard,
     onboarding: Onboarding,
     approvals: Inbox,
-    grants: IntegrationGrants,
+    access: FleetAccessStore,
+    repositories: FleetRepositories,
     events: History,
     live: Live,
     analytics: Analytics,

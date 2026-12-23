@@ -1,18 +1,16 @@
 //! Assembling the one value a run hands a runner.
 //!
 //! Everything below has already been decided somewhere else — the fleet row
-//! read, its approved grants read, the provider resolved, the approved names
-//! resolved against the vault. This is the assembly, and it is deliberately
-//! the only place that knows the whole shape: a second assembler would be a
-//! second opinion about what a run is allowed to do.
+//! read, its per-fleet restrictions applied, its checkout repositories projected,
+//! the provider resolved, and the allowed workspace credentials opened from the
+//! vault. This is the single assembly seam.
 
+use af_fleet_runtime::config::RepositoryBinding;
 use af_wire::policy::{ExecutionPolicy, McpServerPolicy, Mintable};
-use afd_api_wire::grant::grant_type;
 use afd_credential::provider::Resolved;
 use afd_credential::secrets::Declared;
 use serde_json::{Map, Value};
 
-use crate::policy::approved::Approved;
 use crate::policy::catalog;
 use crate::policy::context::{self, Overlay};
 use crate::policy::shape::{Network, network, wire_binding};
@@ -20,7 +18,7 @@ use crate::policy::shape::{Network, network, wire_binding};
 /// Whether the two prerequisites for offering the `notify` tool hold.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NotifyReadiness {
-    /// Whether the workspace holds a valid `pushover` connection.
+    /// Whether the workspace holds a valid unrestricted `pushover` connection.
     pub pushover_connected: bool,
     /// Whether the deployment has configured `app-pushover` in the system workspace.
     pub notify_configured: bool,
@@ -39,13 +37,14 @@ impl NotifyReadiness {
 pub struct Inputs<'a> {
     /// The fleet row's two network toggles.
     pub network: Network,
-    /// The grants a person approved for the fleet.
-    pub approved: &'a Approved,
-    /// The approved names the vault answered with, already split by channel.
+    /// The allowed workspace credentials opened from the vault, split by channel.
     pub declared: &'a Declared,
+    /// Checkout repositories configured for this fleet (plus any task/event repo),
+    /// when GitHub is connected and not restricted on this fleet.
+    pub repository_binding: Option<&'a RepositoryBinding>,
     /// The provider this run was billed against.
     pub provider: &'a Resolved,
-    /// The branch a write-bound run may author on, when one was authorised.
+    /// The branch a write run may author on, when checkout repositories are present.
     pub repair_branch: Option<&'a str>,
     /// The deployment's tool-window tiers.
     pub windows: context::ToolWindows,
@@ -54,7 +53,7 @@ pub struct Inputs<'a> {
     pub judged: bool,
     /// Whether this run serves a durable task.
     pub durable_task: bool,
-    /// Enabled remote HTTPS MCP servers configured on the fleet's workspace.
+    /// Enabled remote HTTPS MCP servers available to this fleet.
     pub mcp_servers: &'a [McpServerPolicy<'a>],
     /// Whether `notify` can be offered on this run.
     pub notify: NotifyReadiness,
@@ -63,11 +62,15 @@ pub struct Inputs<'a> {
 /// The policy this run runs under.
 ///
 /// # Errors
-/// An internal failure when an approved repository scope no longer reads back.
+/// Reserved for future assembly refusals; currently infallible over validated inputs.
 pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
-    let binding = inputs.approved.repository_binding()?;
-    let statics = approved_statics(inputs.approved, inputs.declared, inputs.mcp_servers);
-    let mintable = approved_mintables(inputs.approved, inputs.declared);
+    let statics: Map<String, Value> = inputs
+        .declared
+        .secrets_map()
+        .iter()
+        .map(|(name, stored)| (name.clone(), stored.clone()))
+        .collect();
+    let mintable = build_mintable(inputs.declared);
     let repair_branch = (!inputs.durable_task)
         .then_some(inputs.repair_branch)
         .flatten();
@@ -81,7 +84,6 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
             !inputs.mcp_servers.is_empty(),
             inputs.notify.available(),
         ),
-        // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)
             .filter(|statics| !statics.is_empty())
             .map(Value::Object),
@@ -91,8 +93,8 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         api_key: inputs.provider.api_key().expose().into(),
         inference_host: wire.inference_host.into(),
         base_url: wire.base_url.map(Into::into),
-        repository_binding: binding
-            .as_ref()
+        repository_binding: inputs
+            .repository_binding
             .map(|bound| wire_binding(bound, repair_branch)),
         context: context::resolve(Overlay {
             cap_tokens: inputs.provider.context_cap_tokens,
@@ -102,11 +104,10 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
     })
 }
 
-fn approved_mintables<'a>(approved: &Approved, declared: &'a Declared) -> Vec<Mintable<'a>> {
+fn build_mintable(declared: &Declared) -> Vec<Mintable<'_>> {
     declared
         .mintable()
         .iter()
-        .filter(|minted| approved.holds(&minted.name, grant_type::INTEGRATION))
         .map(|granted| Mintable {
             name: granted.name.as_ref().into(),
             integration: granted.integration.as_ref().into(),
@@ -116,25 +117,6 @@ fn approved_mintables<'a>(approved: &Approved, declared: &'a Declared) -> Vec<Mi
                 .map(|host| host.as_ref().into())
                 .collect(),
         })
-        .collect()
-}
-
-/// The stored values of credentials approved as secrets or referenced by an enabled MCP server.
-fn approved_statics(
-    approved: &Approved,
-    declared: &Declared,
-    mcp_servers: &[McpServerPolicy<'_>],
-) -> Map<String, Value> {
-    declared
-        .secrets_map()
-        .iter()
-        .filter(|(name, _stored)| {
-            approved.holds(name, grant_type::SECRET)
-                || mcp_servers
-                    .iter()
-                    .any(|server| server.secret_name.as_deref() == Some(name.as_str()))
-        })
-        .map(|(name, stored)| (name.clone(), stored.clone()))
         .collect()
 }
 

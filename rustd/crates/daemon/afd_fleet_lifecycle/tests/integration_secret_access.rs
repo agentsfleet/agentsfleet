@@ -1,79 +1,74 @@
-//! A secret is available to the runnable fleets a person approved it for.
-//!
-//! The secrets page shows this list beside each secret, and a run resolves the
-//! same approved grants, so a pending request, a revoked grant or an archived
-//! fleet never reads as access.
+//! Active fleets that explicitly restricted a workspace secret or app are
+//! reported by `Fleets::secret_restrictions`, excluding archived fleets and
+//! MCP-namespace restrictions.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_api_wire::grant::{grant_type, status};
-use afd_db::test_util::GrantSeed;
+use afd_api_wire::access::namespace;
+use afd_db::test_util::AccessRestrictionSeed;
 
 use crate::support::Lane;
 
-/// The secret every grant here names.
 const SECRET: &str = "sentry";
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_an_approved_grant_on_a_runnable_fleet_lists_access() {
+async fn only_active_fleets_with_vault_restrictions_are_listed() {
     let lane = Lane::create().await;
-    let approved = lane.fleet().await;
-    let pending = lane.fleet().await;
-    let revoked = lane.fleet().await;
+    let restricted = lane.fleet().await;
+    let mcp_only = lane.fleet().await;
     let archived = lane.fleet().await;
-    for (fleet, grant_status) in [
-        (&approved, status::APPROVED),
-        (&pending, status::PENDING),
-        (&revoked, status::REVOKED),
-        (&archived, status::APPROVED),
-    ] {
-        GrantSeed::new(fleet, SECRET, grant_type::SECRET, grant_status)
-            .insert(&mut *lane.connection().await)
-            .await
-            .expect("seeding a grant");
-    }
+
+    AccessRestrictionSeed::new(&restricted, namespace::VAULT, SECRET)
+        .insert(&mut *lane.connection().await)
+        .await
+        .expect("seeding vault restriction");
+    AccessRestrictionSeed::new(&mcp_only, namespace::MCP, SECRET)
+        .insert(&mut *lane.connection().await)
+        .await
+        .expect("seeding mcp restriction");
+    AccessRestrictionSeed::new(&archived, namespace::VAULT, SECRET)
+        .insert(&mut *lane.connection().await)
+        .await
+        .expect("seeding archived restriction");
     lane.archive(&archived).await;
 
-    let access = lane
+    let restrictions = lane
         .fleets
-        .secret_access(&lane.workspace)
+        .secret_restrictions(&lane.workspace)
         .await
-        .expect("the workspace's access reads");
+        .expect("secret restrictions read");
 
-    let holders: Vec<_> = access
+    let fleets: Vec<_> = restrictions
         .get(SECRET)
-        .expect("the approved grant lists its secret")
+        .expect("restricted fleet is listed")
         .iter()
         .map(|fleet| fleet.id.clone())
         .collect();
-    assert_eq!(holders, [approved]);
-    assert_eq!(access.len(), 1, "no other name is listed");
+    assert_eq!(fleets, [restricted]);
+    assert_eq!(restrictions.len(), 1);
 
     lane.cleanup().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn another_workspaces_grant_lists_no_access_here() {
+async fn another_workspaces_restriction_leaks_nothing() {
     let lane = Lane::create().await;
     let elsewhere = lane.another_workspace().await;
     let foreign = lane.fleet_at(&elsewhere, crate::support::NOW).await;
-    GrantSeed::new(&foreign, SECRET, grant_type::SECRET, status::APPROVED)
+    AccessRestrictionSeed::new(&foreign, namespace::VAULT, SECRET)
         .insert(&mut *lane.connection().await)
         .await
-        .expect("seeding a grant");
+        .expect("seeding foreign restriction");
 
-    let access = lane
+    let restrictions = lane
         .fleets
-        .secret_access(&lane.workspace)
+        .secret_restrictions(&lane.workspace)
         .await
-        .expect("the workspace's access reads");
+        .expect("secret restrictions read");
 
-    assert!(
-        access.is_empty(),
-        "a grant in another workspace leaks nothing"
-    );
+    assert!(restrictions.is_empty());
     lane.cleanup().await;
 }

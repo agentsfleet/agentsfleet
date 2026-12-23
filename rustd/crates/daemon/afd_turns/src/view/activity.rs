@@ -122,8 +122,10 @@ pub async fn record_on(
     })
 }
 
-/// Records access storage on the workspace's fleets that hold a grant for
-/// `service` or a trigger it signs.
+/// Records access storage on active fleets that receive `service`.
+///
+/// Writes to unrestricted active fleets when `workspace_default` is true, and
+/// always to active fleets holding a trigger signed by `service`.
 ///
 /// # Errors
 /// Returns the statement refusal so storing access and its receipt roll back together.
@@ -131,6 +133,7 @@ pub async fn record_access_on(
     connection: &mut PgConnection,
     workspace: &Uuid7,
     service: &str,
+    workspace_default: bool,
 ) -> Result<Announcement, sqlx::Error> {
     let fleets = sqlx::query_scalar(crate::view::sql::INSERT_ACCESS_ACTIVITY)
         .bind(workspace)
@@ -141,8 +144,9 @@ pub async fn record_access_on(
         .bind(sqlx::types::Json(FleetActivity::AccessSaved {
             service: service.into(),
         }))
-        .bind(afd_api_wire::grant::grant_type::SECRET)
-        .bind(afd_api_wire::grant::grant_type::INTEGRATION)
+        .bind(afd_state::FleetStatus::Active.as_str())
+        .bind(afd_api_wire::access::namespace::VAULT)
+        .bind(workspace_default)
         .fetch_all(connection)
         .await?;
     Ok(Announcement { fleets })

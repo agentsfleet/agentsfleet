@@ -1,7 +1,7 @@
 // The access groups: what you may reach, and who approved it.
 //
-// `api-keys` and `connections` sit at the root; `approvals` and `grants`
-// belong to a fleet, so `fleet.command.ts` nests them. Each leaf declares
+// `api-keys` and `connections` sit at the root; `approvals`, `access`, and
+// `repos` belong to a fleet, so `fleet.command.ts` nests them. Each leaf declares
 // its flags from the shared vocabulary and hands the parsed config straight to
 // the command Effect — there is no frame, no options bag and no bridge between
 // the two, because the parser already produced the values the Effect asks for.
@@ -27,10 +27,35 @@ import {
   approvalsDenyEffectFromArgs,
 } from "../../commands/approvals/decide.ts";
 import {
-  grantDeleteEffectFromArgs,
-  grantListEffectFromArgs,
-} from "../../commands/grant/grant.ts";
-import { apiKeyIdArgument, fleetFlag, gateIdArgument, grantIdArgument, keyNameFlag, opt, providerArgument, sortFlag, VERB, workspaceFlag } from "./flags.ts";
+  accessAllowEffectFromArgs,
+  accessListEffectFromArgs,
+  accessRestrictEffectFromArgs,
+} from "../../commands/access/access.ts";
+import {
+  reposAddEffectFromArgs,
+  reposListEffectFromArgs,
+  reposRemoveEffectFromArgs,
+} from "../../commands/access/repos.ts";
+import {
+  apiKeyIdArgument,
+  fleetFlag,
+  gateIdArgument,
+  keyNameFlag,
+  opt,
+  providerArgument,
+  sortFlag,
+  VERB,
+  workspaceFlag,
+} from "./flags.ts";
+import {
+  accessNamespaceFlag,
+  accessResourceNameArgument,
+  repositoryBaseFlag,
+  repositoryIdArgument,
+  repositoryPathArgument,
+  repositoryProviderFlag,
+  restrictionIdArgument,
+} from "./access-flags.ts";
 
 /** An optional flag as the command Effects spell it. */
 
@@ -123,22 +148,67 @@ export const approvalsCommand = () => Command.make("approvals").pipe(
   ]),
 );
 
-// ── grants ──────────────────────────────────────────────────────────
+// ── access ──────────────────────────────────────────────────────────
 
-const grantListCommand = Command.make(VERB.list, { fleet: fleetFlag }).pipe(
-  Command.withDescription("List what a fleet is allowed to use"),
-  guardedHandler(({ fleet }) => grantListEffectFromArgs(undefined, opt(fleet))),
+const accessListCommand = Command.make(VERB.list, { fleet: fleetFlag }).pipe(
+  Command.withDescription("List workspace apps, secrets, and MCP servers a fleet can access"),
+  guardedHandler(({ fleet }) => accessListEffectFromArgs(undefined, opt(fleet))),
 );
 
-const grantRevokeCommand = Command.make("revoke", {
-  grantId: grantIdArgument,
+const accessRestrictCommand = Command.make("restrict", {
+  name: accessResourceNameArgument,
+  fleet: fleetFlag,
+  namespace: accessNamespaceFlag,
+}).pipe(
+  Command.withDescription("Block this fleet from inheriting a workspace app, secret, or MCP server"),
+  guardedHandler(({ name, fleet, namespace }) =>
+    accessRestrictEffectFromArgs(opt(fleet), name, opt(namespace)),
+  ),
+);
+
+const accessAllowCommand = Command.make("allow", {
+  restrictionId: restrictionIdArgument,
   fleet: fleetFlag,
 }).pipe(
-  Command.withDescription("Take back something a fleet was allowed to use"),
-  guardedHandler(({ grantId, fleet }) => grantDeleteEffectFromArgs(opt(fleet), grantId)),
+  Command.withDescription("Remove an access restriction so the fleet inherits workspace access again"),
+  guardedHandler(({ restrictionId, fleet }) =>
+    accessAllowEffectFromArgs(opt(fleet), restrictionId),
+  ),
 );
 
-export const grantsCommand = () => Command.make("grants").pipe(
-  Command.withDescription("See and revoke what a fleet is allowed to use"),
-  Command.withSubcommands([grantListCommand, grantRevokeCommand]),
+export const accessCommand = () => Command.make("access").pipe(
+  Command.withDescription("See, restrict, and restore what a fleet can access"),
+  Command.withSubcommands([accessListCommand, accessRestrictCommand, accessAllowCommand]),
+);
+
+// ── repos ───────────────────────────────────────────────────────────
+
+const reposListCommand = Command.make(VERB.list, { fleet: fleetFlag }).pipe(
+  Command.withDescription("List checkout repositories configured for a fleet"),
+  guardedHandler(({ fleet }) => reposListEffectFromArgs(opt(fleet))),
+);
+
+const reposAddCommand = Command.make("add", {
+  repository: repositoryPathArgument,
+  fleet: fleetFlag,
+  provider: repositoryProviderFlag,
+  base: repositoryBaseFlag,
+}).pipe(
+  Command.withDescription("Attach a checkout repository to a fleet"),
+  guardedHandler(({ repository, fleet, provider, base }) =>
+    reposAddEffectFromArgs(opt(fleet), repository, opt(provider), opt(base)),
+  ),
+);
+
+const reposRemoveCommand = Command.make("remove", {
+  repositoryId: repositoryIdArgument,
+  fleet: fleetFlag,
+}).pipe(
+  Command.withDescription("Remove a checkout repository from a fleet"),
+  guardedHandler(({ repositoryId, fleet }) => reposRemoveEffectFromArgs(opt(fleet), repositoryId)),
+);
+
+export const reposCommand = () => Command.make("repos").pipe(
+  Command.withDescription("Configure checkout repositories for a fleet"),
+  Command.withSubcommands([reposListCommand, reposAddCommand, reposRemoveCommand]),
 );

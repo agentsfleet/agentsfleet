@@ -122,13 +122,13 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await signInAs(page, PRIME_PERSON);
     const token = uniqueTag();
     const wakeMessage = tokenMessage(entry(fixture, fixture.remembers, 0, "memory"), token);
-    // The fleet tool returns a timer. A user-created schedule has its own API row and actor.
+    // Cron-backed fleet schedules admit turns under the unified `cron:<schedule_id>` actor.
     const args = {cron_expression: schedule.cron, timezone: "UTC", prompt: wakeMessage, max_iterations: 1};
     const asked = await say(page, workspaceId, primed().id,
       `${entry(fixture, fixture.follow_ups, 0, "cron follow-up")} Call schedule once with exact arguments:\n${JSON.stringify(args)}`);
     assertPassed(classifyTerminalTurn(asked));
     expect(callTo(asked, "schedule")).toMatchObject(args);
-    const fired = await settledTurn(workspaceId, primed().id, (turn) => turn.actor.startsWith("timer:") && messageOf(turn) === wakeMessage, 360_000);
+    const fired = await settledTurn(workspaceId, primed().id, (turn) => turn.actor.startsWith("cron:") && messageOf(turn) === wakeMessage, 360_000);
     if (fired === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: "fleet timer did not fire"});
     assertPassed(classifyTerminalTurn(fired));
     expect(fired.response_text).toContain(probeReply(token));

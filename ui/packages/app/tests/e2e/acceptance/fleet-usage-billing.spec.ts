@@ -16,7 +16,7 @@ import { modelLabel } from "@/lib/model-labels";
 import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, failWith, JOURNEY_LEG, VERDICT_KIND } from "./fixtures/execution";
-import { chargedToFleets, readTenantBilling } from "./fixtures/grants";
+import { chargedToFleets, readTenantBilling } from "./fixtures/access";
 import { observed, pollFor } from "./fixtures/observation";
 import { createPrimeFleet, PRIME_FLEET, primeFleet, type PrimedFleet } from "./fixtures/prime-fleets";
 import { threadOf } from "./fixtures/prime-walk";

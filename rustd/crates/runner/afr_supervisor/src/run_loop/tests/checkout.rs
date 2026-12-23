@@ -37,6 +37,8 @@ pub(super) fn bound(tools: &[&str], workspace_id: &str) -> RunPayload<'static> {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), FIXTURE_BRANCH.into())]),
+        providers: std::collections::BTreeMap::new(),
+        origins: std::collections::BTreeMap::new(),
         repair_branch: None,
     });
     payload
@@ -110,10 +112,11 @@ async fn a_run_offering_git_has_its_repository_checked_out_before_the_turn() {
         rig.home
             .mirrors()
             .join(WORKSPACE_ID)
+            .join("github")
             .join("acme")
             .join(format!("{NAME}.git"))
             .is_dir(),
-        "the mirror is kept under the workspace's id"
+        "the mirror is kept under the workspace's id and provider"
     );
 }
 

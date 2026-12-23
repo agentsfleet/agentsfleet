@@ -8,10 +8,11 @@
 use serde::Deserialize;
 use serde_json::json;
 
+use super::super::GithubAccess;
 use super::super::api::sign;
 use super::super::exchange::{Exchange, mint_at};
 use super::fake_github::{
-    CREATED, FakeGithub, HOLDS_EVERYTHING, INSTALLATION_ID, NOW, OK, binding, loopback_client,
+    CREATED, FakeGithub, HOLDS_EVERYTHING, INSTALLATION_ID, NOW, OK, loopback_client,
 };
 use crate::credential::outcome::{Outcome, Retry};
 use crate::credential::platform::GithubApp;
@@ -52,12 +53,11 @@ const APP_ID: u64 = 7;
 /// Mints through the App's own signed client, rooted at `base`.
 async fn signed_mint(app: &GithubApp, base: &str) -> Outcome {
     let handle = json!({"integration": "github", "installation_id": INSTALLATION_ID});
-    let binding = binding();
     mint_at(
         Exchange {
             app,
             handle: &handle,
-            binding: Some(&binding),
+            access: GithubAccess::Full,
             http: &loopback_client(),
             now: NOW,
             token_ttl: crate::credential::github::INSTALLATION_TOKEN_TTL,
@@ -85,7 +85,7 @@ async fn a_usable_app_key_signs_both_calls_with_one_backdated_app_jwt() {
 
     let minted = outcome.minted().expect("a signed exchange mints");
     assert_eq!(minted.token.as_str(), "ghs_signed");
-    assert_eq!(github.asked_permissions().len(), 1);
+    assert_eq!(github.asked_bodies(), vec![json!({})]);
     let bearers = github.bearers();
     let [read, posted]: [&String; 2] = bearers
         .iter()

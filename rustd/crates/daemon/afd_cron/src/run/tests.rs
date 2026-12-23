@@ -81,6 +81,18 @@ fn a_one_off_runs_at_its_stored_instant_and_not_after_it() {
 }
 
 #[test]
+fn a_capped_schedule_without_an_armed_timer_has_no_next_run() {
+    let exhausted = Schedule {
+        max_iterations: Some(1),
+        ..schedule(DesiredStatus::Active, "* * * * *", None)
+    };
+    assert_eq!(
+        upcoming(&exhausted, NOW),
+        (RunState::NextRunUnavailable, None)
+    );
+}
+
+#[test]
 fn a_recurring_expression_with_no_future_match_has_no_next_run() {
     let impossible = schedule(DesiredStatus::Active, "0 0 30 2 *", None);
     assert_eq!(

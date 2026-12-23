@@ -519,7 +519,7 @@ async fn sweep_the_seams_the_registry_never_touches(
         reqwest::Method::DELETE,
         &scene.base,
         &format!(
-            "/v1/workspaces/{}/fleets/{}/integration-grants/{}",
+            "/v1/workspaces/{}/fleets/{}/access-restrictions/{}",
             scene.workspace, scene.fleet, scene.fleet
         ),
         &Value::Null,

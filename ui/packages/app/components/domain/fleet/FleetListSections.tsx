@@ -1,14 +1,34 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { ListResource, Removal } from "./FleetListsProvider";
-import { Fragment, useState } from "react";
+import type { AccessToggle, ListResource, Removal } from "./FleetListsProvider";
+import { useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
-import { BrainIcon, CaretRightIcon, ClockIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
-import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
-import { isGithubRepository } from "@/lib/fleet-sources";
+import {
+  ArrowUpRightIcon,
+  BrainIcon,
+  CaretRightIcon,
+  ClockIcon,
+  GitBranchIcon,
+  KeyIcon,
+  LightningIcon,
+  PlugsConnectedIcon,
+  TrashIcon,
+  XIcon,
+} from "@phosphor-icons/react/ssr";
+import {
+  ACCESS_RESOURCE_TYPE,
+  ACCESS_STATUS,
+  TRIGGER_KIND,
+  type FleetAccessEntry,
+  type FleetRepository,
+  type FleetTrigger,
+} from "@/lib/api/fleet-detail";
+import { repositoryHref } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
+import { workspacePath } from "@/lib/workspace-routes";
 import { SummaryValue } from "../shared/summary/SummaryValue";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
@@ -21,57 +41,124 @@ const RecordedWakeups = dynamic(
   { ssr: false },
 );
 
-type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; scope?: GithubScope; removal: Removal; removeLabel: string};
-const DIALOG: Record<Removal["kind"], {title: string; description: string; confirm: string}> = {
-  schedule: {title: "Delete this schedule?", description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.", confirm: "Delete schedule"},
-  trigger: {title: "Delete this trigger?", description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.", confirm: "Delete trigger"},
-  grant: {title: "Revoke this access?", description: "Work already in progress keeps access. The change applies to future work.", confirm: "Revoke access"},
-  memory: {title: "Remove this pinned memory?", description: "Future work will continue without this note.", confirm: "Remove"},
+type PendingAction = Removal | AccessToggle;
+type Row = {
+  key: string;
+  icon: ReactNode;
+  label: string;
+  status?: string;
+  detail?: ReactNode;
+  inlineLabel?: ReactNode;
+  action: PendingAction;
+  actionLabel: string;
 };
-const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, grant: LockKeyIcon, memory: XIcon};
+
+type DialogCopy = {title: string; description: string; confirm: string; intent: "default" | "destructive"};
+
+const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, repository: TrashIcon, memory: XIcon};
 const APP_EVENT_PROVIDERS = new Map<string, string>([
   ["linear", "Linear"],
   ["jira", "Jira"],
   ["zoho", "Zoho Desk"],
 ]);
 
-/** "Wakes on", "Can access" and "Remembers": what the fleet set up or was given, each row removable by a person. */
-export function FleetListSections({mcpAccess, workspace}: {mcpAccess?: ReactNode; workspace?: string}) {
+/** "Wakes on", "Can access", "Repositories" and "Remembers": what the fleet inherits or configured, each row adjustable by a person. */
+export function FleetListSections({workspace}: {workspace?: string}) {
   const lists = useFleetLists();
-  const [removing, setRemoving] = useState<Removal | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!lists) return null;
-  const confirm = async (removal: Removal): Promise<void> => {
-    const refusal = await lists.remove(removal);
+  const confirm = async (action: PendingAction): Promise<void> => {
+    const refusal = action.kind === "restrict" || action.kind === "allow"
+      ? await lists.toggleAccess(action)
+      : await lists.remove(action);
     if (refusal) {setError(refusal); return;}
-    setRemoving(null);
+    setPending(null);
   };
-  const ask = (removal: Removal) => {setError(null); setRemoving(removal);};
-  const dialog = removing ? DIALOG[removing.kind] : DIALOG.memory;
+  const ask = (action: PendingAction) => {setError(null); setPending(action);};
+  const dialog = pending ? dialogFor(pending) : dialogFor({kind: "memory", memory: {key: "", content: "", category: "core", updated_at: "", visibility: "fleet", writer_fleet_id: ""}});
   const schedules = workspace && lists.schedules.kind === "ready" && lists.schedules.items.length
     ? <RecordedWakeups workspace={workspace} schedules={lists.schedules.items} /> : null;
   const wakes = merge(lists.schedules, lists.triggers, schedule => ({
     key: schedule.schedule_id, icon: <ClockIcon className={SUMMARY_ICON} aria-hidden="true" />, label: schedule.description,
     status: schedule.status === "active" ? undefined : scheduleStateText(schedule),
     detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p></>,
-    removal: {kind: "schedule", schedule}, removeLabel: `Delete schedule: ${schedule.description}`,
+    action: {kind: "schedule", schedule}, actionLabel: `Delete schedule: ${schedule.description}`,
   }), triggerRow);
   const wakeRows = schedules && wakes.kind === "ready"
-    ? {...wakes, items: wakes.items.filter(row => row.removal.kind !== "schedule")} : wakes;
+    ? {...wakes, items: wakes.items.filter(row => row.action.kind !== "schedule")} : wakes;
+  const hasMcp = lists.access.kind === "ready" && lists.access.items.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
+  const manageAppsLink = workspace && hasMcp
+    ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
+        href={workspacePath(workspace, "integrations")}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
+    : null;
+  const showRepositories = lists.repositories.kind === "failed"
+    || (lists.repositories.kind === "ready" && lists.repositories.items.length > 0);
   return <>
-    <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakeRows} />
-    <ListSection title="Can access" footer={mcpAccess} empty={mcpAccess ? "" : "No approved access"} unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
-      resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
-    <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}
+    <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
+    <ListSection title="Can access" footer={manageAppsLink} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reload} onAction={ask}
+      resource={rows(lists.access, entry => [accessRow(entry)])} />
+    {showRepositories ? <ListSection title="Repositories" empty="" unavailable="Repositories unavailable" retry={lists.reload} onAction={ask}
+      resource={rows(lists.repositories, repo => [repositoryRow(repo)])} /> : null}
+    <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
       resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,
-        removal: {kind: "memory", memory}, removeLabel: `Remove pinned memory: ${memory.key}`}])} />
-    <ConfirmDialog open={removing !== null} onOpenChange={() => setRemoving(null)} title={dialog.title}
-      description={dialog.description} confirmLabel={dialog.confirm} intent="destructive" errorMessage={error}
-      onConfirm={removing ? () => confirm(removing) : undefined} />
+        action: {kind: "memory", memory}, actionLabel: `Remove pinned memory: ${memory.key}`}])} />
+    <ConfirmDialog open={pending !== null} onOpenChange={() => setPending(null)} title={dialog.title}
+      description={dialog.description} confirmLabel={dialog.confirm} intent={dialog.intent} errorMessage={error}
+      onConfirm={pending ? () => confirm(pending) : undefined} />
   </>;
 }
 
-function ListSection({title, empty, unavailable, resource, retry, onRemove, footer = null}: {title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onRemove: (removal: Removal) => void; footer?: ReactNode}) {
+function dialogFor(action: PendingAction): DialogCopy {
+  switch (action.kind) {
+    case "schedule":
+      return {
+        title: "Delete this schedule?",
+        description: "The fleet stops waking on this schedule. Earlier activity stays in the chat.",
+        confirm: "Delete schedule",
+        intent: "destructive",
+      };
+    case "trigger":
+      return {
+        title: "Delete this trigger?",
+        description: "This trigger will stop waking the fleet. Earlier activity stays in the chat.",
+        confirm: "Delete trigger",
+        intent: "destructive",
+      };
+    case "repository":
+      return {
+        title: "Remove this repository?",
+        description: "Future runs will no longer check out this repository automatically.",
+        confirm: "Remove repository",
+        intent: "destructive",
+      };
+    case "memory":
+      return {
+        title: "Remove this pinned memory?",
+        description: "Future work will continue without this note.",
+        confirm: "Remove",
+        intent: "destructive",
+      };
+    case "restrict":
+      return {
+        title: "Restrict this access?",
+        description: `Work already in progress keeps access. Future runs of this fleet will not use ${action.entry.label}.`,
+        confirm: "Restrict access",
+        intent: "destructive",
+      };
+    case "allow":
+      return {
+        title: "Allow this access?",
+        description: `Future runs of this fleet can use ${action.entry.label} again. Any open restore request for it will be approved.`,
+        confirm: "Allow access",
+        intent: "default",
+      };
+  }
+}
+
+function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null}: {
+  title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onAction: (action: PendingAction) => void; footer?: ReactNode;
+}) {
   return <WorkSection title={title}>
     {resource.kind === "loading" ? <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
       : resource.kind === "failed" ? <SummaryDisclosure label={unavailable}>
@@ -80,18 +167,17 @@ function ListSection({title, empty, unavailable, resource, retry, onRemove, foot
       </SummaryDisclosure>
       : resource.items.length === 0 ? empty && <SummaryValue>{empty}</SummaryValue>
       : <List variant="plain" aria-label={title} className="text-label leading-label">
-        {resource.items.map(row => <ResourceRow key={row.key} row={row} onRemove={onRemove} />)}
+        {resource.items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} />)}
       </List>}
     {footer}
   </WorkSection>;
 }
 
-function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) => void}) {
-  const RemoveIcon = REMOVAL_ICON[row.removal.kind];
+function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingAction) => void}) {
   return <ListItem className={cn(SUMMARY_ROW, "items-start",
-    row.scope && "max-[361px]:gap-sm summary:max-[801px]:gap-sm")}>
+    row.inlineLabel && "max-[361px]:gap-sm summary:max-[801px]:gap-sm")}>
     <span className="flex h-9 shrink-0 items-center max-summary:h-11 pointer-coarse:h-11">{row.icon}</span>
-    {row.scope ? <GithubGrantLabel scope={row.scope} />
+    {row.inlineLabel ? row.inlineLabel
     : <details className="group/resource min-w-0 flex-1">
       <summary onKeyDown={panOverflowLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         <OverflowLabel className={cn("flex-1 font-medium", row.detail && "group-open/resource:*:w-full! group-open/resource:*:transform-none! group-open/resource:*:whitespace-normal! group-open/resource:*:wrap-anywhere")} title={row.label}>{row.label}</OverflowLabel>
@@ -100,25 +186,17 @@ function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) =>
       </summary>
       <div className="space-y-sm pb-md whitespace-pre-wrap wrap-anywhere text-eyebrow leading-eyebrow text-muted-foreground">{row.detail || <p className="text-label leading-label">{row.label}</p>}</div>
     </details>}
-    {row.scope ? <Button variant="ghost" size="compact" aria-label={row.removeLabel} title={row.removeLabel}
-      className="min-h-9 shrink-0 border-0 px-0 text-label text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11" onClick={() => onRemove(row.removal)}>Revoke</Button>
-    : <IconAction variant="ghost" label={row.removeLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onRemove(row.removal)}>
-      <RemoveIcon size={16} aria-hidden="true" />
-    </IconAction>}
+    {row.action.kind === "restrict" || row.action.kind === "allow"
+      ? <Button variant="ghost" size="compact" aria-label={row.actionLabel} title={row.actionLabel}
+          className="min-h-9 shrink-0 border-0 px-0 text-label text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11"
+          onClick={() => onAction(row.action)}>{row.action.kind === "allow" ? "Allow" : "Restrict"}</Button>
+      : (() => {
+          const RemoveIcon = REMOVAL_ICON[row.action.kind];
+          return <IconAction variant="ghost" label={row.actionLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onAction(row.action)}>
+            <RemoveIcon size={16} aria-hidden="true" />
+          </IconAction>;
+        })()}
   </ListItem>;
-}
-
-function GithubGrantLabel({scope}: {scope: GithubScope}) {
-  const repositories = [...new Set(scope.repositories)];
-  const access = scope.access === "write" ? "Read and write" : "Read only";
-  return <span className="min-w-0 flex-1 self-center wrap-anywhere text-eyebrow leading-label font-medium" title={`${repositories.join(", ")} · ${access}`}>
-    {repositories.map((repository, index) => <Fragment key={repository}>
-      {index > 0 ? ", " : null}
-      {isGithubRepository(repository)
-        ? <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{repository}</a>
-        : repository}
-    </Fragment>)}<span className="sr-only">{` · ${access}`}</span>
-  </span>;
 }
 
 function appEventLabel(trigger: FleetTrigger, events?: string): string {
@@ -135,13 +213,58 @@ function triggerRow(trigger: FleetTrigger): Row {
     : trigger.kind === TRIGGER_KIND.appEvent ? appEventLabel(trigger, events)
     : trigger.kind === TRIGGER_KIND.mention ? `Slack · ${trigger.channel ?? "any channel"}` : `${trigger.kind} · ${trigger.source}`;
   const detailEvents = trigger.kind === TRIGGER_KIND.appEvent && trigger.source !== "github" ? undefined : events;
-  return {key: trigger.id, icon, label, detail: [trigger.url, detailEvents].filter(Boolean).join("\n"), removal: {kind: "trigger", trigger}, removeLabel: `Delete trigger: ${label}`};
+  return {key: trigger.id, icon, label, detail: [trigger.url, detailEvents].filter(Boolean).join("\n"), action: {kind: "trigger", trigger}, actionLabel: `Delete trigger: ${label}`};
 }
 
-function grantRow(grant: FleetGrant): Row {
-  return {key: grant.id, icon: <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />, label: grant.name,
-    scope: githubGrantScope(grant) ?? undefined,
-    removal: {kind: "grant", grant}, removeLabel: `Revoke access: ${grant.name}`};
+function accessRow(entry: FleetAccessEntry): Row {
+  const isMcp = entry.resource_type === ACCESS_RESOURCE_TYPE.mcp;
+  const isRestricted = entry.status === ACCESS_STATUS.restricted;
+  const icon = isMcp ? <PlugsConnectedIcon className={SUMMARY_ICON} aria-hidden="true" /> : <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />;
+  const status = isRestricted ? (entry.pending_gate_id ? "Restore requested" : "Restricted") : undefined;
+  const action: AccessToggle = isRestricted ? {kind: "allow", entry} : {kind: "restrict", entry};
+  const actionLabel = isRestricted ? `Allow access: ${entry.label}` : `Restrict access: ${entry.label}`;
+  const badge = isMcp ? "MCP" : undefined;
+  if (entry.host) {
+    return {
+      key: `${entry.namespace}:${entry.name}`,
+      icon,
+      label: entry.label,
+      status,
+      detail: <p className="font-mono">Sends to {entry.host}</p>,
+      action,
+      actionLabel,
+    };
+  }
+  return {
+    key: `${entry.namespace}:${entry.name}`,
+    icon,
+    label: entry.label,
+    inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
+      <span className={cn("min-w-0 flex-1 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
+      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
+      {status ? <span className="shrink-0 text-eyebrow text-muted-foreground">{status}</span> : null}
+    </span>,
+    action,
+    actionLabel,
+  };
+}
+
+function repositoryRow(repo: FleetRepository): Row {
+  const href = repositoryHref(repo.provider, repo.repository);
+  const title = repo.base_branch ? `${repo.repository} · ${repo.base_branch}` : repo.repository;
+  return {
+    key: repo.id,
+    icon: <GitBranchIcon className={SUMMARY_ICON} aria-hidden="true" />,
+    label: repo.repository,
+    inlineLabel: <span className="min-w-0 flex-1 self-center wrap-anywhere text-eyebrow leading-label font-medium" title={title}>
+      {href
+        ? <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{repo.repository}</a>
+        : repo.repository}
+      {repo.base_branch ? <span className="text-muted-foreground">{` · ${repo.base_branch}`}</span> : null}
+    </span>,
+    action: {kind: "repository", repository: repo},
+    actionLabel: `Remove repository: ${repo.repository}`,
+  };
 }
 
 function rows<T>(resource: ListResource<T>, toRows: (item: T) => Row[]): ListResource<Row> {

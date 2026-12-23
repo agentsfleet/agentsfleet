@@ -77,14 +77,8 @@ pub struct RunService {
     /// clone that deep-copied it would give each cloned handle its own — which
     /// is a cache that never hits and a single-flight that never single-flights.
     pub broker: Arc<afd_credential::credential::Broker>,
-    /// The grants a fleet asks for, and the only writer of them.
-    ///
-    /// The run path READS approved grants on every delivery and asks for one
-    /// here only when a run requests access — a different question and,
-    /// deliberately, a different crate. `afd_approval` owns the table because
-    /// its resolve moves a row in the same statement that answers the card; a
-    /// second writer on this path is a row that statement would have to trust.
-    pub grants: afd_approval::IntegrationGrants,
+    /// Per-fleet access restrictions and human `access_restore` cards.
+    pub restrictions: afd_approval::AccessRestrictions,
     /// The fleet's thread, which a chat run carries its earlier turns from.
     pub thread: Arc<dyn crate::run::Thread>,
 }

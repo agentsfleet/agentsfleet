@@ -187,6 +187,16 @@ impl RunService {
                 }
             }
             TriggerKind::AppEvent | TriggerKind::Mention => {
+                if crate::policy::access::is_restricted_on(
+                    connection,
+                    &standing.fleet_id,
+                    afd_api_wire::access::namespace::VAULT,
+                    checked.source,
+                )
+                .await?
+                {
+                    return Err(crate::error::access_restricted());
+                }
                 if provider_connected(connection, &standing.workspace_id, checked.source).await? {
                     Ok(())
                 } else {

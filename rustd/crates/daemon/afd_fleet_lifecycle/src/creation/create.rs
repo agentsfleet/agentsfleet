@@ -177,7 +177,7 @@ impl Creations {
         tx.commit().await.map_err(query(CONTEXT))?;
         self.announce_created(create.access.workspace, &id).await;
         Ok(Attempt::Done(Box::new(CreatedFleet {
-            fleet: read::project(row, Vec::new(), Vec::new())?,
+            fleet: read::project(row, Vec::new(), Vec::new(), Vec::new())?,
             turn_id: admitted.stored.id,
             replayed: false,
         })))

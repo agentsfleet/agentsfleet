@@ -73,11 +73,23 @@ pub(super) fn fetch(
             fs::remove_dir_all(mirror)?;
         } else {
             match gix::open_opts(mirror, options()) {
-                Ok(repository) => return update(&repository, shallow_branch, is_shallow, stop),
-                Err(_unreadable) => fs::remove_dir_all(mirror)?,
+                Ok(repository) if remote_matches(&repository, url) => {
+                    return update(&repository, shallow_branch, is_shallow, stop);
+                }
+                Ok(_) | Err(_) => fs::remove_dir_all(mirror)?,
             }
         }
     }
+    clone_fresh(url, mirror, header, shallow_branch, stop)
+}
+
+fn clone_fresh(
+    url: &str,
+    mirror: &Path,
+    header: &str,
+    shallow_branch: Option<&str>,
+    stop: &AtomicBool,
+) -> GitResult<Fetched> {
     // Clone into a sibling temp directory and swap atomically so an aborted
     // initial fetch never leaves a half-populated bare mirror at `mirror`.
     mirror.parent().map(fs::create_dir_all).transpose()?;
@@ -99,7 +111,7 @@ pub(super) fn fetch(
             &staging,
             gix::create::Kind::Bare,
             gix::create::Options::default(),
-            options(),
+            isolated(header),
         )?
         .configure_remote(move |remote| {
             Ok(remote
@@ -164,6 +176,48 @@ fn preserve_detached_head(
         })
         .transpose()
         .map(|_| ())
+}
+
+/// Whether `repository`'s `origin` fetch URL matches `url`. When a workspace's
+/// connector rotates its git origin URL, the cached mirror must be replaced
+/// instead of sending the new host's authorization header to the old URL.
+fn remote_matches(repository: &gix::Repository, url: &str) -> bool {
+    gix::url::parse(url).is_ok_and(|mut expected| {
+        if expected.scheme == gix::url::Scheme::File
+            && let Some(resolved) = canonical_file_path(expected.path.as_ref())
+            && let Some(text) = resolved.to_str()
+        {
+            expected.path = text.into();
+        }
+        repository
+            .find_remote(ORIGIN)
+            .ok()
+            .and_then(|remote| remote.url(Direction::Fetch).map(ToOwned::to_owned))
+            .is_some_and(|existing| {
+                existing.scheme == expected.scheme
+                    && existing.user() == expected.user()
+                    && existing.host() == expected.host()
+                    && existing.port == expected.port
+                    && existing.path == expected.path
+            })
+    })
+}
+
+/// Canonicalizes a `file://` URL's path the same way `gix::clone::PrepareFetch`
+/// does, falling back to canonicalizing the nearest existing ancestor when the
+/// remote directory itself has been moved away.
+fn canonical_file_path(raw: &[u8]) -> Option<PathBuf> {
+    let mut probe = Path::new(std::str::from_utf8(raw).ok()?);
+    let mut suffix = Vec::new();
+    while !probe.exists() {
+        suffix.push(probe.file_name()?.to_owned());
+        probe = probe.parent()?;
+    }
+    let mut resolved = fs::canonicalize(probe).ok()?;
+    for part in suffix.into_iter().rev() {
+        resolved.push(part);
+    }
+    Some(resolved)
 }
 
 /// Fetches what `repository`'s origin has that it lacks.

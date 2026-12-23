@@ -52,7 +52,7 @@ fn next_match(schedule: &Schedule, now: Timestamp) -> Option<Timestamp> {
         }
         return Some(at);
     }
-    if schedule.once {
+    if schedule.once || schedule.max_iterations.is_some() {
         None
     } else {
         next_fire(&schedule.cron, &schedule.timezone, now)

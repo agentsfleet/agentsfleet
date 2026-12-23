@@ -47,15 +47,6 @@ pub enum Supply {
     OnDemand,
 }
 
-/// Whether a connector's grant asks for an extra scope at access-request time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    /// No scope argument is accepted.
-    None,
-    /// Repository list and read/write access (for example GitHub).
-    Repositories,
-}
-
 /// What the run path needs to know about one connector.
 ///
 /// Object-safe on purpose: a registry holds these as `dyn`, so a declared
@@ -66,7 +57,7 @@ pub enum Scope {
 pub trait Connector: Debug + Send + Sync {
     /// The `integration` value a stored handle names this connector by.
     ///
-    /// Also the value stored in `connector.integration_grants.service` and emitted
+    /// Also the value stored in `fleet.access_restrictions.resource_name` and emitted
     /// on the execution policy, so it is one audited string rather than
     /// whatever a variant rename produces.
     fn name(&self) -> &str;
@@ -82,8 +73,13 @@ pub trait Connector: Debug + Send + Sync {
     /// this connector. Empty fails closed for minted tokens.
     fn allowed_hosts(&self) -> &[&'static str];
 
-    /// Whether requesting access to this connector takes a scope.
-    fn scope(&self) -> Scope;
+    /// Optional workspace-specific git clone origin URL (e.g. for self-hosted
+    /// GitLab, GitHub Enterprise, or private `code.storage`), read from the
+    /// workspace's stored vault connection handle. Returns `None` when the
+    /// forge's default public origin applies.
+    fn git_origin(&self, _stored: &Value) -> Option<String> {
+        None
+    }
 
     /// How its credential reaches the runner.
     ///
@@ -127,12 +123,11 @@ pub trait Connectors: Debug + Send + Sync {
 pub enum Exchange {
     /// Nothing to exchange: the stored handle already holds a usable token.
     Stored,
-    /// A GitHub App JWT exchanged for a repository-scoped installation token.
+    /// A GitHub App JWT exchanged for a run-mode installation token.
     ///
     /// Carries no endpoint because it has no per-provider one — the App
-    /// installation is addressed by an id out of the stored handle, and the
-    /// scoping is the part that varies, which is a property of the FLEET's
-    /// binding rather than of the connector.
+    /// installation is addressed by an id out of the stored handle, and
+    /// read-only vs full reach comes from the run's execution mode.
     GithubApp,
     /// An RFC 6749 §6 `refresh_token` grant, posted to `token_url`.
     OAuthRefresh {
@@ -160,8 +155,6 @@ pub struct Descriptor {
     exchange: Exchange,
     /// See [`Connector::allowed_hosts`].
     allowed_hosts: &'static [&'static str],
-    /// See [`Connector::scope`].
-    scope: Scope,
 }
 
 impl Descriptor {
@@ -169,12 +162,6 @@ impl Descriptor {
     #[must_use]
     pub const fn exchange(&self) -> Exchange {
         self.exchange
-    }
-
-    /// Whether this connector's grant takes a scope.
-    #[must_use]
-    pub const fn scope(&self) -> Scope {
-        self.scope
     }
 }
 
@@ -190,10 +177,6 @@ impl Connector for Descriptor {
     fn allowed_hosts(&self) -> &[&'static str] {
         self.allowed_hosts
     }
-
-    fn scope(&self) -> Scope {
-        self.scope
-    }
 }
 
 impl Descriptor {
@@ -201,13 +184,11 @@ impl Descriptor {
         name: &'static str,
         exchange: Exchange,
         allowed_hosts: &'static [&'static str],
-        scope: Scope,
     ) -> Self {
         Self {
             name,
             exchange,
             allowed_hosts,
-            scope,
         }
     }
 }
@@ -239,14 +220,9 @@ use self::hosts::{GITHUB_API_HOSTS, JIRA_API_HOSTS, LINEAR_API_HOSTS, ZOHO_API_H
 
 const DECLARED: &[Descriptor] = &[
     // A stored personal access token or equivalent, usable as it stands.
-    Descriptor::new("static", Exchange::Stored, &[], Scope::None),
-    // GitHub: an App JWT exchanged for a repository-scoped installation token.
-    Descriptor::new(
-        "github",
-        Exchange::GithubApp,
-        GITHUB_API_HOSTS,
-        Scope::Repositories,
-    ),
+    Descriptor::new("static", Exchange::Stored, &[]),
+    // GitHub: an App JWT exchanged for an installation token sized to run mode.
+    Descriptor::new("github", Exchange::GithubApp, GITHUB_API_HOSTS),
     // Zoho, Jira and Linear: one exchange, three providers, differing by a
     // single URL.
     Descriptor::new(
@@ -256,7 +232,6 @@ const DECLARED: &[Descriptor] = &[
             allowed_accounts_bases: &af_core::credential::ZOHO_ACCOUNTS_SERVERS,
         },
         ZOHO_API_HOSTS,
-        Scope::None,
     ),
     Descriptor::new(
         "jira",
@@ -265,7 +240,6 @@ const DECLARED: &[Descriptor] = &[
             allowed_accounts_bases: &[],
         },
         JIRA_API_HOSTS,
-        Scope::None,
     ),
     Descriptor::new(
         "linear",
@@ -274,7 +248,6 @@ const DECLARED: &[Descriptor] = &[
             allowed_accounts_bases: &[],
         },
         LINEAR_API_HOSTS,
-        Scope::None,
     ),
 ];
 

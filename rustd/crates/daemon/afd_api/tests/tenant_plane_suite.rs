@@ -29,9 +29,9 @@ mod integration_identity_grants;
 #[path = "tenant_current_user.rs"]
 mod tenant_current_user;
 
+#[path = "fleet_access.rs"]
+mod fleet_access;
 mod fleet_durable_tasks;
-#[path = "fleet_grants.rs"]
-mod fleet_grants;
 #[path = "fleet_memories.rs"]
 mod fleet_memories;
 #[path = "fleet_memories_input.rs"]

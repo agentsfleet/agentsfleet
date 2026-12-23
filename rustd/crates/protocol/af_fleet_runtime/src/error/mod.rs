@@ -158,18 +158,6 @@ pub(crate) enum ErrorKind {
         /// Every bound the document broke, with the path of each.
         source: garde::Report,
     },
-
-    /// A GitHub scope is half-declared, names nothing, or pairs its access and
-    /// base in a way that cannot hold.
-    ///
-    /// A list with no access level does not know how far to reach; an access
-    /// level with no list does not know what to reach. Either would fall back
-    /// to the installation's full scope, which is what a scope prevents.
-    #[error("the repository scope is not usable: {reason}")]
-    InvalidRepositoryBinding {
-        /// Which rule it broke.
-        reason: &'static str,
-    },
 }
 
 impl Error {
@@ -196,7 +184,6 @@ impl Error {
             ErrorKind::InvalidTriggerSet { .. }
             | ErrorKind::UnverifiableWebhookSource { .. }
             | ErrorKind::InvalidSignatureConfig { .. } => Some("triggers"),
-            ErrorKind::InvalidRepositoryBinding { .. } => Some("repositories"),
             ErrorKind::InvalidStatement { .. } => Some("statements"),
             ErrorKind::InvalidFieldType { .. }
             | ErrorKind::UnsupportedKey { .. }

@@ -60,7 +60,7 @@ CONN_ID="019b0000-0000-7000-8000-000000000008"
 FLEET_1="019b0000-0000-7000-8000-000000000101"
 TASK_1="019b0000-0000-7000-8000-000000000201"
 ACTION_GROUP_1="019b0000-0000-7000-8000-000000000301"
-GRANT_1="019b0000-0000-7000-8000-000000000401"
+RESTRICTION_1="019b0000-0000-7000-8000-000000000401"
 RUN_1="019b0000-0000-7000-8000-000000000501"
 UNUSED_SECRET_ID="019b0000-0000-7000-8000-000000000601"
 
@@ -178,24 +178,25 @@ SELECT uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}', 'bench-key-' || g, 'value-' ||
        'core', (g <= 25), now(), now()
 FROM generate_series(1, 50) g;
 
-INSERT INTO connector.integration_grants
-  (id, fleet_id, service, grant_type, status, requested_reason, created_at, updated_at)
-VALUES ('${GRANT_1}', '${FLEET_1}', 'github', 'integration', 'pending', 'bench', now(), now());
+INSERT INTO fleet.access_restrictions
+  (id, fleet_id, resource_namespace, resource_name, created_at)
+VALUES ('${RESTRICTION_1}', '${FLEET_1}', 'vault', 'github', now());
 
 INSERT INTO fleet.approvals
-  (id, fleet_id, workspace_id, turn_id, integration_grant_id, call_run_id, call_number, action_id,
+  (id, fleet_id, workspace_id, turn_id, resource_namespace, resource_name, call_run_id, call_number, action_id,
    tool_name, action_name, approval_type, summary, evidence, impact, expires_at,
-   status, detail, connection_consent, created_at, updated_at)
+   status, detail, created_at, updated_at)
 SELECT
   uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}',
   (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
-  CASE WHEN g = 1 THEN '${GRANT_1}'::uuid ELSE NULL END,
+  'vault',
+  CASE WHEN g = 1 THEN 'github' ELSE 'slack-' || g END,
   '${RUN_1}', g, uuidv7(),
   CASE WHEN g = 1 THEN 'github' ELSE 'slack' END,
   CASE WHEN g = 1 THEN 'github' ELSE 'slack' END,
-  'integration_grant', 'access service',
-  jsonb_build_object('service', CASE WHEN g = 1 THEN 'github' ELSE 'slack-' || g END, 'kind', 'integration', 'run_id', '${RUN_1}', 'call_number', g),
-  'workspace', now() + interval '1 hour', 'pending', '', false, now(), now()
+  'access_restore', 'restore access',
+  jsonb_build_object('service', CASE WHEN g = 1 THEN 'github' ELSE 'slack-' || g END, 'namespace', 'vault', 'kind', 'app', 'run_id', '${RUN_1}', 'call_number', g),
+  'workspace', now() + interval '1 hour', 'pending', '', now(), now()
 FROM generate_series(1, 1000) g;
 
 INSERT INTO loops.threads
@@ -304,7 +305,7 @@ bench_query "q1b_tool_calls_batch" 1 \
 bench_query "q2_ready_thread_claim" 1 \
   "WITH host AS MATERIALIZED (SELECT id, platform_owned, tenant_id, COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[]) AS tags FROM runner.runners WHERE id = '${RUNNER_ID}' AND cordon IS NULL) SELECT t.id, f.workspace_id, f.tenant_model_id FROM loops.threads t JOIN fleet.fleets f ON f.id = t.fleet_id CROSS JOIN host WHERE t.ready_at IS NOT NULL AND f.status = 'active' AND (host.platform_owned OR host.tenant_id = f.tenant_id) AND f.required_tags <@ host.tags ORDER BY t.ready_at ASC, t.id ASC LIMIT 1"
 bench_query "q3_open_approval_gate" 1 \
-  "SELECT id, action_id, call_run_id, call_number FROM fleet.approvals WHERE integration_grant_id = '${GRANT_1}' AND resolved_at IS NULL"
+  "SELECT id, action_id, call_run_id, call_number FROM fleet.approvals WHERE fleet_id = '${FLEET_1}' AND resource_namespace = 'vault' AND resource_name = 'github' AND resolved_at IS NULL"
 
 BILLING_BATCH_SQL="INSERT INTO billing.usage_events (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, provider, model, posture, requested_at, input_token_count, cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, charged_nanos, run_opened, created_at) SELECT uuidv7(), '${RUN_1}', g, 'model', '${TENANT_ID}', '${WORKSPACE_ID}', '${FLEET_1}', 'bench-fleet-1', (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1), 'anthropic', 'claude-sonnet', 'platform', now(), 10, 0, 0, 0, 0, 5, 0, 0, 10, false, now() FROM generate_series(100, 119) g"
 bench_query "q4_billing_20_events_insert" 1 "$BILLING_BATCH_SQL"

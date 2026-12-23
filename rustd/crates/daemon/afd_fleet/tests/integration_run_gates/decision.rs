@@ -10,7 +10,7 @@ use afd_runner::RunnerEdit;
 use garde::Validate as _;
 use sqlx::{Connection as _, types::Json};
 
-use super::{Ready, assign, bind, drive, read_bound, ready, seed::seed_provider_resolution};
+use super::{Ready, assign, bind_probe, drive, ready, seed::seed_provider_resolution};
 use crate::support::Fixtures;
 
 /// Bound a real lock-order regression instead of hanging the test process.
@@ -138,7 +138,7 @@ pub(super) async fn select(fixtures: &Fixtures, runner: &Uuid7, model: Option<&U
 }
 
 async fn prepare(fixtures: &Fixtures, case: &Ready) -> afd_db::test_util::PlatformDefault {
-    bind(fixtures, &case.fleet, read_bound()).await;
+    bind_probe(fixtures, &case.fleet).await;
     fixtures
         .seed_wallet(&case.tenant, crate::report_seed::DEEP_POOL)
         .await;

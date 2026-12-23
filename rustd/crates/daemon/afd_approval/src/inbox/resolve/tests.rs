@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
-use afd_api_wire::approval::{GATE_TYPE_QUESTION, status};
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION, status};
 
-use super::{Continues, KIND_INTEGRATION_GRANT};
+use super::Continues;
 
 #[test]
 fn an_answered_question_continues_with_its_answer() {
@@ -17,11 +17,11 @@ fn an_answered_question_continues_with_its_answer() {
 #[test]
 fn an_access_card_continues_whichever_way_a_person_answered() {
     assert_eq!(
-        Continues::of(status::APPROVED, KIND_INTEGRATION_GRANT),
+        Continues::of(status::APPROVED, GATE_TYPE_ACCESS_RESTORE),
         Some(Continues::Access { approved: true })
     );
     assert_eq!(
-        Continues::of(status::DENIED, KIND_INTEGRATION_GRANT),
+        Continues::of(status::DENIED, GATE_TYPE_ACCESS_RESTORE),
         Some(Continues::Access { approved: false })
     );
 }
@@ -30,9 +30,12 @@ fn an_access_card_continues_whichever_way_a_person_answered() {
 fn a_denied_question_or_an_unanswered_card_continues_nothing() {
     assert_eq!(Continues::of(status::DENIED, GATE_TYPE_QUESTION), None);
     assert_eq!(Continues::of(status::APPROVED, GATE_TYPE_QUESTION), None);
-    assert_eq!(Continues::of(status::PENDING, KIND_INTEGRATION_GRANT), None);
     assert_eq!(
-        Continues::of(status::ARCHIVED, KIND_INTEGRATION_GRANT),
+        Continues::of(status::PENDING, GATE_TYPE_ACCESS_RESTORE),
+        None
+    );
+    assert_eq!(
+        Continues::of(status::ARCHIVED, GATE_TYPE_ACCESS_RESTORE),
         None
     );
     assert_eq!(Continues::of(status::APPROVED, ""), None);
@@ -53,7 +56,7 @@ fn an_access_answer_names_what_the_person_decided() -> Result<(), Box<dyn std::e
         resolved_by: "person".to_owned(),
         detail: "the person's note".to_owned(),
         turn_id: Some(turn.clone()),
-        gate_type: KIND_INTEGRATION_GRANT.to_owned(),
+        gate_type: GATE_TYPE_ACCESS_RESTORE.to_owned(),
         continuation_turn_id: None,
     };
     for (continues, message) in [

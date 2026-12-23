@@ -1,11 +1,11 @@
-//! A running fleet asks a person for one secret or integration through the
-//! run it runs under: `POST L/access`.
+//! A running fleet asks a person to restore one restricted workspace secret,
+//! connected app, or MCP server through the run it runs under: `POST L/access`.
 //!
 //! Booted as the schedules suites are (`crate::schedules::Assigned`): the
 //! daemon's own router and run plane over the lane's Postgres and NATS, the
-//! seeded event's run taken. A request raises one card and answers 201; a
-//! repeat while the card is open, and a request the approved grant already
-//! covers, answer 200 and raise none.
+//! seeded event's run taken. Requesting a restricted resource raises one
+//! restore card and answers 201; a repeat while the card is open, and a
+//! request for an unrestricted workspace resource, answer 200 and raise none.
 //!
 //! Named `integration_*` like the rest of the live-service suite; run by
 //! `make test-integration`.
@@ -17,9 +17,10 @@
 )]
 
 use af_crypto::entropy::Entropy;
-use afd_approval::{GrantKind, KIND_INTEGRATION_GRANT};
+use afd_api_wire::access::namespace;
+use afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE;
 use afd_connector::Provider;
-use afd_db::test_util::InstallSeed;
+use afd_db::test_util::{AccessRestrictionSeed, InstallSeed};
 use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -91,30 +92,17 @@ async fn connect_github(held: &Assigned) {
         .expect("the installation maps to the workspace");
 }
 
-/// The held fleet's grants and its access cards.
+/// The held fleet's access restrictions and its restore cards.
 async fn rows(held: &Assigned) -> (i64, i64) {
     sqlx::query_as(
-        "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
+        "SELECT (SELECT count(*) FROM fleet.access_restrictions WHERE fleet_id = $1), \
          (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2)",
     )
     .bind(&held.scene.fleet)
-    .bind(KIND_INTEGRATION_GRANT)
+    .bind(GATE_TYPE_ACCESS_RESTORE)
     .fetch_one(&mut *held.connection().await)
     .await
-    .expect("grant and card counts")
-}
-
-/// The stored `(grant_type, status)` of the held fleet's grant of `name`.
-async fn grant(held: &Assigned, name: &str) -> (String, String) {
-    sqlx::query_as(
-        "SELECT grant_type, status FROM connector.integration_grants \
-         WHERE fleet_id = $1 AND service = $2",
-    )
-    .bind(&held.scene.fleet)
-    .bind(name)
-    .fetch_one(&mut *held.connection().await)
-    .await
-    .expect("the fleet's grant")
+    .expect("restriction and card counts")
 }
 
 /// Answers `(status, error_code)` for one request as the held run.
@@ -123,26 +111,17 @@ async fn refused(held: &Assigned, path: &str, body: &Value) -> (u16, Value) {
     (status, problem["error_code"].clone())
 }
 
-/// A request for a revoked workspace secret sets its grant pending and raises
-/// one card (withholding connection auto-approval); a repeat while that card is
-/// open answers it and raises no second.
+/// A request for a restricted workspace secret raises one restore card; a
+/// repeat while that card is open answers pending and raises no second.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
-    let now = af_core::clock::now();
-    crate::e2e_seed::approve_secret(&held.scene.booted, &held.scene.fleet, SENTRY, now).await;
-    sqlx::query(
-        "UPDATE connector.integration_grants SET status = $3 \
-         WHERE fleet_id = $1 AND service = $2",
-    )
-    .bind(&held.scene.fleet)
-    .bind(SENTRY)
-    .bind(afd_api_wire::grant::status::REVOKED)
-    .execute(&mut *held.connection().await)
-    .await
-    .expect("revoke seeded grant so human approval is required");
+    let restriction_id = AccessRestrictionSeed::new(&held.scene.fleet, namespace::VAULT, SENTRY)
+        .insert(&mut *held.connection().await)
+        .await
+        .expect("seed restriction so human restore is required");
     let request = asking(&held, SENTRY);
 
     let (status, raised) = held
@@ -156,59 +135,54 @@ async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
 
     assert_eq!(status, 200, "{open}");
     assert_eq!(raised["state"], "raised");
+    assert_eq!(raised["restriction_id"], json!(restriction_id.as_str()));
     assert_eq!(open["state"], "pending");
-    assert_eq!(open["grant_id"], raised["grant_id"]);
+    assert_eq!(open["restriction_id"], raised["restriction_id"]);
     assert_eq!(open["gate_id"], raised["gate_id"]);
-    let expected = (GrantKind::Secret.as_str().to_owned(), "pending".to_owned());
-    assert_eq!(grant(&held, SENTRY).await, expected);
     assert_eq!(rows(&held).await, (1, 1));
     held.finish(supervisor).await;
 }
 
-/// A request the fleet's approved grant already covers is answered at once,
-/// with the grant and no card.
+/// A request for an unrestricted workspace resource (secret or connected app
+/// like `github`) is covered at once, with no card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_a_request_the_approved_grant_covers_raises_no_card() {
+async fn test_an_unrestricted_workspace_resource_is_covered_with_no_card() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
-    let now = af_core::clock::now();
-    crate::e2e_seed::approve_secret(&held.scene.booted, &held.scene.fleet, SENTRY, now).await;
+    connect_github(&held).await;
 
-    let (status, covered) = held
-        .call(Method::POST, &access(&held), Some(&asking(&held, SENTRY)))
-        .await;
+    for name in [SENTRY, Provider::GitHub.id()] {
+        let (status, covered) = held
+            .call(Method::POST, &access(&held), Some(&asking(&held, name)))
+            .await;
 
-    assert_eq!(status, 200, "{covered}");
-    assert!(covered["grant_id"].is_string(), "{covered}");
-    assert_eq!(covered["state"], "covered");
-    assert_eq!(
-        covered["gate_id"],
-        Value::Null,
-        "a covered request raises no card"
-    );
-    assert_eq!(rows(&held).await, (1, 0));
+        assert_eq!(status, 200, "{name}: {covered}");
+        assert_eq!(covered["state"], "covered");
+        assert_eq!(covered["restriction_id"], Value::Null);
+        assert_eq!(
+            covered["gate_id"],
+            Value::Null,
+            "a covered request raises no card"
+        );
+    }
+    assert_eq!(rows(&held).await, (0, 0));
     held.finish(supervisor).await;
 }
 
-/// A name the workspace lacks, an unconnected integration, an unscoped GitHub
-/// request, a stale fence, and an unknown run are each refused with nothing written.
+/// A name the workspace lacks, an unconnected integration, a stale fence, and
+/// an unknown run are each refused with nothing written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_access_refuses_missing_unconnected_unscoped_and_unheld_requests() {
+async fn test_access_refuses_missing_unconnected_and_unheld_requests() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);
-    let mut scoped = asking(&held, Provider::GitHub.id());
-    scoped["scope"] = json!({"repositories": ["org/app"], "access": "read"});
 
     let missing = refused(&held, &path, &asking(&held, SENTRY)).await;
-    let unconnected = refused(&held, &path, &scoped).await;
-    connect_github(&held).await;
-    let unscoped = refused(&held, &path, &asking(&held, Provider::GitHub.id())).await;
+    let unconnected = refused(&held, &path, &asking(&held, Provider::GitHub.id())).await;
 
     assert_eq!(missing, (404, json!("UZ-AGT-022")));
     assert_eq!(unconnected, (409, json!("UZ-AGT-023")));
-    assert_eq!(unscoped, (400, json!("UZ-REQ-001")));
 
     store_sentry(&held).await;
     let elsewhere = format!("/v1/runners/me/runs/{UNKNOWN}/access");

@@ -10,29 +10,25 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_wire::runner::NetworkPolicy;
 use af_wire::trigger_verb::TriggerKind;
-use afd_db::test_util::{FleetSeed, GrantSeed};
+use afd_db::test_util::{FleetRepositorySeed, FleetSeed};
 use afd_ingress::trigger::NewTrigger;
 use afd_runner::Runners;
 use afd_state::sql::FLEET_STATUS_ACTIVE;
 use agentsfleetd::serve::Booted;
 use jiff::Timestamp;
-use serde_json::json;
 
 use crate::e2e::unique_ids;
 use crate::e2e_seed::{enrolment, scenario_tag};
 
-/// The connector whose grant mints, and so carries a repository scope.
+/// The provider whose repository bindings seed on corpus fleets.
 const GITHUB_SERVICE: &str = "github";
 
-/// The status a person's approval leaves on a grant.
-const GRANT_APPROVED: &str = "approved";
-
-/// The kinds a grant's channel is stored as.
-const KIND_SECRET: &str = afd_approval::GrantKind::Secret.as_str();
-const KIND_INTEGRATION: &str = afd_approval::GrantKind::Integration.as_str();
-
-/// What a corpus scenario's fleet holds: the GitHub reach a person approved,
-/// the workspace secrets approved beside it, and whether its network is open.
+/// What a corpus scenario's fleet holds: its checkout repository,
+/// workspace secrets, and whether its network is open.
+#[expect(
+    dead_code,
+    reason = "access and secrets document each corpus fixture's setup expectations"
+)]
 struct Holding {
     name: &'static str,
     repository: &'static str,
@@ -206,38 +202,21 @@ async fn insert_fleet_row(
         .expect("the corpus fleet's row inserts");
 }
 
-/// The grants a person's approvals leave: GitHub at the scenario's scope, and
-/// each workspace secret it reads.
+/// Configures the scenario's checkout repository on `fleet`.
+/// Workspace secrets and connected apps are inherited automatically.
 async fn approve(
     connection: &mut sqlx::PgConnection,
     fleet: &Uuid7,
     holding: &Holding,
     at: Timestamp,
 ) {
-    // A read scope names no base, since it opens no Pull Request.
-    let (repositories, access) = ([holding.repository], holding.access);
-    let scope = holding
-        .base
-        .map_or_else(
-            || json!({"repositories": repositories, "access": access}),
-            |base| json!({"repositories": repositories, "access": access, "base": base}),
-        )
-        .to_string();
-    GrantSeed::new(fleet, GITHUB_SERVICE, KIND_INTEGRATION, GRANT_APPROVED)
-        .scope(&scope)
-        .approved(at)
-        .at(at)
-        .insert(&mut *connection)
-        .await
-        .expect("the approved GitHub grant inserts");
-    for name in holding.secrets {
-        GrantSeed::new(fleet, name, KIND_SECRET, GRANT_APPROVED)
-            .approved(at)
-            .at(at)
-            .insert(&mut *connection)
-            .await
-            .expect("the approved secret grant inserts");
+    let mut seed = FleetRepositorySeed::new(fleet, GITHUB_SERVICE, holding.repository).at(at);
+    if let Some(base) = holding.base {
+        seed = seed.base_branch(base);
     }
+    seed.insert(&mut *connection)
+        .await
+        .expect("the checkout repository inserts");
 }
 
 /// The `mention` row a fleet's `trigger_add` writes for `channel`.

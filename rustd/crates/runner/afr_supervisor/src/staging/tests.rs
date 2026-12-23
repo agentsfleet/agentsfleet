@@ -37,6 +37,8 @@ const fn request() -> Request<'static> {
     Request {
         scope: SCOPE,
         checkout: Checkout {
+            provider: "github",
+            origin: None,
             repository: REPOSITORY,
             owner: OWNER,
             name: NAME,

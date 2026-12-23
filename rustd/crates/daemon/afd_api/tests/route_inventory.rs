@@ -78,8 +78,12 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories/{key}",
     // Who reads and publishes the workspace's shared memory.
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/memory-access",
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants",
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants/{grant_id}",
+    // Workspace-default fleet access, per-fleet opt-out restrictions, and checkout repositories.
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/access-restrictions/{access_restriction_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories/{repository_id}",
     // What may wake a fleet besides its schedules: the fleet adds them by
     // tool, and a person lists and removes them.
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers",

@@ -1,8 +1,7 @@
-//! A fleet asks for access from inside a run, a person answers once, and the
-//! answer reaches the fleet's next run.
-//!
-//! Each case issues a real run through the gate chain, asks with that run's
-//! identity, and reads the policy the fleet's next run is delivered.
+//! Workspace secrets, connected apps, and MCP servers are inherited by default.
+//! When a person explicitly restricts a resource on a fleet, `request_access`
+//! raises one `access_restore` card, and Approve lifts the restriction and
+//! resumes the run with access restored.
 
 use super::seed::{seed_provider_resolution, workspace_of};
 use super::*;
@@ -11,7 +10,9 @@ use std::borrow::Cow;
 
 use af_crypto::entropy::Entropy;
 use af_wire::access_verb::AccessRequest;
-use afd_approval::{Decision, Inbox, KIND_INTEGRATION_GRANT, Requested, Resolution};
+use afd_api_wire::access::namespace;
+use afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE;
+use afd_approval::{Decision, Inbox, Requested, Resolution};
 use afd_db::test_util::PlatformDefault;
 use afd_fleet::run::{Committed, Terminal, Verdict};
 use afd_turns::{Producer, Turns};
@@ -25,7 +26,7 @@ const SENTRY_HOST: &str = "sentry.io";
 const REVIEWER: &str = "fixture:person";
 
 /// What a run that asked for access says as it ends.
-const ASKED: &str = "I asked for access to Sentry.";
+const ASKED: &str = "I asked to restore access to Sentry.";
 
 /// The person's instructions that still apply after the card is answered.
 pub(super) const REQUEST: &str = "Request access to Sentry. Reply HELD 52 if approved or SKIPPED 52 if denied. Send nothing to Sentry.";
@@ -70,19 +71,17 @@ impl Live {
             .expect("an issued fencing token")
     }
 
-    /// The run's request for `name`, at `scope`.
+    /// The run's request to restore `name`.
     pub(super) async fn ask(
         &self,
         fixtures: &Fixtures,
         name: &str,
-        scope: Option<Value>,
     ) -> afd_fleet::Result<Requested> {
         let fence = self.payload.get("fencing_token").and_then(Value::as_u64);
         let request = AccessRequest {
             fencing_token: fence.expect("the run's fence"),
             call_number: None,
             name: Cow::Owned(name.to_owned()),
-            scope: scope.and_then(|scope| scope.as_object().cloned()),
         };
         let valid = garde::Unvalidated::new(request)
             .validate()
@@ -134,8 +133,97 @@ impl Live {
     }
 }
 
+/// Reports `Waiting` with an optional tool trace.
+pub(super) async fn report_silent_waiting_with_trace(
+    fixtures: &Fixtures,
+    live: &Live,
+    tool_calls: Option<&str>,
+) -> Committed {
+    let run = live.run_id();
+    let runs = fixtures.runs();
+    let reported = runs
+        .load_for_report(&run, &live.ready.runner)
+        .await
+        .expect("the run loads")
+        .expect("the run is the runner's");
+    let pricing = fixtures.pricing(&run).await;
+    let now = fixtures.metered_since(&live.ready.fleet).await;
+    let priced = (&run, &pricing);
+    let mut waiting =
+        crate::report_commit::report(&run, &live.ready.runner, &reported, priced, "", now);
+    waiting.outcome = Terminal {
+        verdict: Verdict::Waiting,
+        tool_calls,
+        ..waiting.outcome
+    };
+    runs.commit_report(waiting)
+        .await
+        .expect("the silent waiting report commits")
+}
+
+/// Commits an explicit `Waiting` or `Succeeded` report for a delivered run.
+pub(super) async fn report_delivered(
+    fixtures: &Fixtures,
+    ready: &Ready,
+    run_id: &Uuid7,
+    verdict: Verdict<'_>,
+) {
+    let runs = fixtures.runs();
+    let reported = runs
+        .load_for_report(run_id, &ready.runner)
+        .await
+        .expect("the run loads")
+        .expect("the run is the runner's");
+    let pricing = fixtures.pricing(run_id).await;
+    let now = fixtures.metered_since(&ready.fleet).await;
+    let priced = (run_id, &pricing);
+    let mut report =
+        crate::report_commit::report(run_id, &ready.runner, &reported, priced, "", now);
+    report.outcome = Terminal {
+        verdict,
+        ..report.outcome
+    };
+    let committed = runs.commit_report(report).await.expect("report commits");
+    assert!(
+        matches!(committed, Committed::Settled { .. }),
+        "{committed:?}"
+    );
+}
+
+/// Assigns and delivers the fleet's next head.
+pub(super) async fn deliver_next(
+    fixtures: &Fixtures,
+    ready: &Ready,
+    selectable: &str,
+    delivered: &str,
+) -> (Uuid7, Value) {
+    let acquired = crate::seed::select_fleet(&fixtures.runs(), &ready.runner, &ready.fleet)
+        .await
+        .expect(selectable);
+    let turn = acquired.turn_id.clone();
+    let run = Box::pin(drive(fixtures, ready, acquired))
+        .await
+        .expect(delivered);
+    (turn, run)
+}
+
+/// Extracts `(run_id, fencing_token)` from a delivered `RunPayload` JSON value.
+pub(super) fn run_identity(run: &Value) -> (Uuid7, u64) {
+    let run_id = Uuid7::parse(
+        run.get("run_id")
+            .and_then(Value::as_str)
+            .expect("delivered run_id"),
+    )
+    .expect("valid run uuid");
+    let fence = run
+        .get("fencing_token")
+        .and_then(Value::as_u64)
+        .expect("delivered fencing_token");
+    (run_id, fence)
+}
+
 /// Assigns and delivers `ready`'s head, which must issue.
-async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
+pub(super) async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
     let assigned = assign(fixtures, ready).await;
     drive(fixtures, ready, assigned)
         .await
@@ -180,17 +268,33 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
     .expect("the thread is free");
 }
 
-/// `fleet`'s grants and the cards raised for them.
+/// `fleet`'s active restrictions and restore approval cards.
 pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
     sqlx::query_as(
-        "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
+        "SELECT (SELECT count(*) FROM fleet.access_restrictions WHERE fleet_id = $1), \
          (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2)",
     )
     .bind(fleet)
-    .bind(KIND_INTEGRATION_GRANT)
+    .bind(GATE_TYPE_ACCESS_RESTORE)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
     .await
-    .expect("grant and card counts")
+    .expect("restriction and card counts")
+}
+
+/// Whether `fleet` still has an active vault restriction on `name`.
+async fn is_restricted(fixtures: &Fixtures, fleet: &Uuid7, name: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS( \
+             SELECT 1 FROM fleet.access_restrictions \
+             WHERE fleet_id = $1 AND resource_namespace = $2 AND resource_name = $3 \
+         )",
+    )
+    .bind(fleet)
+    .bind(namespace::VAULT)
+    .bind(name)
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("the fleet's restriction check")
 }
 
 /// A person's answer to the card `gate`.
@@ -213,17 +317,7 @@ pub(super) async fn answer(fixtures: &Fixtures, fleet: &Uuid7, gate: &Uuid7, dec
     assert!(matches!(resolved, Resolution::Resolved(_)), "{resolved:?}");
 }
 
-/// The grant's stored `(grant_type, status)`.
-async fn grant(fixtures: &Fixtures, fleet: &Uuid7, name: &str) -> (String, String) {
-    sqlx::query_as("SELECT grant_type, status FROM connector.integration_grants WHERE fleet_id = $1 AND service = $2")
-        .bind(fleet)
-        .bind(name)
-        .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-        .await
-        .expect("the fleet's grant")
-}
-
-/// Whether a delivered policy holds `name` in its secrets, and whether an
+/// Whether a delivered policy holds `sentry` in its secrets, and whether an
 /// unexpected `network_policy.allow` field is present (must always be `false`).
 pub(super) fn holds_sentry(payload: &Value) -> (bool, bool) {
     let secrets = payload.pointer("/policy/secrets_map");
@@ -232,27 +326,22 @@ pub(super) fn holds_sentry(payload: &Value) -> (bool, bool) {
     (held, allowed)
 }
 
-/// Raises the Sentry card from a live run, and answers the card's id.
+/// Stores `sentry`, restricts it on `live`'s fleet, and raises its restore card.
 pub(super) async fn raised(fixtures: &Fixtures, live: &Live) -> Uuid7 {
     let body = json!({"host": SENTRY_HOST, "token": "sentry-fixture-token"});
     fixtures.store_secret(&live.workspace, SENTRY, &body).await;
+    fixtures.restrict_vault(&live.ready.fleet, SENTRY).await;
     match live
-        .ask(fixtures, SENTRY, None)
+        .ask(fixtures, SENTRY)
         .await
         .expect("the request is recorded")
     {
         Requested::Raised { gate, .. } => Some(gate),
-        Requested::Pending { .. } | Requested::Covered { .. } => None,
+        Requested::Pending { .. } | Requested::Covered => None,
     }
-    .expect("a first request raises a card")
+    .expect("a restricted resource raises a restore card")
 }
 
-// Value: protects=a run's request raises one card carrying its turn and leaves
-// the grant pending as a secret, asking again raises no second card, and the
-// run's `Waiting` report settles the turn waiting on that card alone;
-// fails_when=a repeat raises another card, the card names no turn, or the
-// report raises a question beside the card; seam=`RunService::request_access`
-// and `Runs::commit_report` from an issued run over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_request_access_raises_one_card_and_waits() {
     let fixtures = Fixtures::create().await;
@@ -260,16 +349,13 @@ async fn a_request_access_raises_one_card_and_waits() {
     let gate = raised(&fixtures, &live).await;
 
     let again = live
-        .ask(&fixtures, SENTRY, None)
+        .ask(&fixtures, SENTRY)
         .await
         .expect("a repeat is answered");
 
     assert!(matches!(again, Requested::Pending { .. }), "{again:?}");
     assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 1));
-    assert_eq!(
-        grant(&fixtures, &live.ready.fleet, SENTRY).await,
-        ("secret".to_owned(), "pending".to_owned())
-    );
+    assert!(is_restricted(&fixtures, &live.ready.fleet, SENTRY).await);
     let turn: Option<Uuid7> =
         sqlx::query_scalar("SELECT turn_id FROM fleet.approvals WHERE id = $1")
             .bind(&gate)
@@ -329,12 +415,8 @@ pub(super) fn assert_credential_continuation(live: &Live, delivered: &Value, dec
     assert_eq!(answer.message, decision);
 }
 
-// Value: protects=Approve hands the fleet's next run the secret and its host,
-// and no other workspace secret; fails_when=the policy declares every vault
-// entry, or the approval writes no answer turn; seam=the card's resolve and a
-// second delivery over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_approved_request_resumes_the_turn_with_the_secret() {
+async fn an_approved_restore_resumes_the_turn_with_the_secret() {
     let fixtures = Fixtures::create().await;
     let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;
     assert_eq!(
@@ -358,26 +440,18 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
         .await
         .expect("the answer turn is delivered");
 
-    assert_eq!(
-        grant(&fixtures, &live.ready.fleet, SENTRY).await.1,
-        "approved"
+    assert!(
+        !is_restricted(&fixtures, &live.ready.fleet, SENTRY).await,
+        "approving the restore card lifts the restriction"
     );
     assert_eq!(answers, 1, "one answer turn resumes the fleet");
     assert_credential_continuation(&live, &resumed, "approved");
     assert_eq!(holds_sentry(&resumed), (true, false));
-    let declared = resumed
-        .pointer("/policy/secrets_map")
-        .and_then(Value::as_object)
-        .map_or(0, serde_json::Map::len);
-    assert_eq!(declared, 1, "no other workspace secret is declared");
     fixtures.cleanup().await;
 }
 
-// Value: protects=Deny leaves the grant revoked and the next run without the
-// secret; fails_when=a denied grant is read as access; seam=the card's resolve
-// and a second delivery over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_denied_request_resumes_the_turn_without_access() {
+async fn a_denied_restore_resumes_the_turn_without_access() {
     let fixtures = Fixtures::create().await;
     let live = Live::with_request(&fixtures, &json!({"message": REQUEST}).to_string()).await;
     let gate = raised(&fixtures, &live).await;
@@ -388,9 +462,9 @@ async fn a_denied_request_resumes_the_turn_without_access() {
         .await
         .expect("the answer turn is delivered");
 
-    assert_eq!(
-        grant(&fixtures, &live.ready.fleet, SENTRY).await.1,
-        "revoked"
+    assert!(
+        is_restricted(&fixtures, &live.ready.fleet, SENTRY).await,
+        "denying leaves the restriction in place"
     );
     assert_eq!(holds_sentry(&resumed), (false, false));
     assert_credential_continuation(&live, &resumed, "denied");

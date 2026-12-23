@@ -58,9 +58,13 @@ const geometryMessages: ThreadMessageLike[] = [
     {type: "text", text: "The title regression passed on retry."},
   ]},
 ];
-const geometryGrants = [{
-  id: "0199a801-1000-7000-8000-0000000000e9", kind: "integration", name: "github", status: "approved",
-  scope: {repositories: ["agentsfleet/linkwarden"], access: "write"},
+const geometryAccess = [{
+  restriction_id: null, namespace: "vault", resource_type: "app", name: "github", label: "GitHub",
+  host: null, status: "allowed" as const, pending_gate_id: null, restricted_at: null,
+}];
+const geometryRepositories = [{
+  id: "0199a801-1000-7000-8000-0000000000e9", provider: "github", repository: "agentsfleet/linkwarden",
+  base_branch: "main", created_at: "2026-11-24T10:00:00Z",
 }];
 const SCALE_PATCHES: ThreadMessageLike = {
   id: "scale-patches", role: "assistant", content: Array.from({length: 100}, (_, index) => ({
@@ -110,9 +114,15 @@ export function ChatAlignmentFixture() {
   const geometry = query.has("geometry");
   const scaleWork = query.has("scaleWork");
   const toolCases = query.get("toolCases");
-  const grants = query.has("longScope") ? geometryGrants.map(grant => ({...grant, scope: {...grant.scope,
-    repositories: ["agentsfleet/linkwarden", "agentsfleet/repository-with-a-long-name", "agentsfleet/another-repository-with-a-long-name"],
-  }})) : geometryGrants;
+  const repositories = query.has("longScope")
+    ? [
+        ...geometryRepositories,
+        {id: "0199a801-1000-7000-8000-0000000000ea", provider: "github", repository: "agentsfleet/repository-with-a-long-name", base_branch: null, created_at: "2026-11-24T10:00:00Z"},
+        {id: "0199a801-1000-7000-8000-0000000000eb", provider: "github", repository: "agentsfleet/another-repository-with-a-long-name", base_branch: "develop", created_at: "2026-11-24T10:00:00Z"},
+      ]
+    : toolCases === "linkwarden"
+      ? []
+      : geometryRepositories;
   const [receiptTurns] = useState(() => toolCases ? [toolReceiptTurn(toolCases)] : []);
   const [messages, setMessages] = useState(() => query.has("emptyChat") ? [] : toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: query.get("scale") === "long" ? 25 : 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
@@ -129,7 +139,7 @@ export function ChatAlignmentFixture() {
     <FleetThreadPanel>
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime} config={toolCases ? FLEET_CHAT_CONFIG : undefined}><FleetConversationLayout work={geometry
-      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: toolCases === "restore" ? [{...SCHEDULE, description: "Daily check", next_run_at: "2026-12-08T12:30:00Z"}] : [], triggers: [], grants}}>{work}</FleetListsProvider>
+      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: toolCases === "restore" ? [{...SCHEDULE, description: "Daily check", next_run_at: "2026-12-08T12:30:00Z"}] : [], triggers: [], access: geometryAccess, repositories}}>{work}</FleetListsProvider>
       : work}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />

@@ -28,10 +28,14 @@ async fn configured(
     // Each installation belongs to one workspace, including concurrent fixture cases.
     let installation = installation();
     install(fixture, installation).await;
-    let scope = json!({"repositories":["example/linkwarden"],"access":"write","base":"main"});
     case.held
         .fixtures
-        .approve_github(&case.held.fleet, &scope)
+        .add_repository(
+            &case.held.fleet,
+            "github",
+            "example/linkwarden",
+            Some("main"),
+        )
         .await;
     let mut plane = case.held.fixtures.plane();
     let platform = platform(fixture, server, installation, access).await;

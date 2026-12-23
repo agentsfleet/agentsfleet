@@ -50,7 +50,7 @@ it("replays Linkwarden’s captured approval and restore sequence in order", () 
     fireEvent.click(within(cell).getByRole("button"));
     return cell.textContent ?? "";
   });
-  expect(evidence[0]).toContain("github is already approved for this fleet");
+  expect(evidence[0]).toContain("github is already available to this fleet");
   expect(evidence[1]).toContain(restoreCommand);
   expect(evidence[1]).toContain("rc=6");
   expect(evidence[2]).toContain("exit 1");

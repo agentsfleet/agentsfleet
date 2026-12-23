@@ -8,7 +8,7 @@ const review = (view: string) => new URL(`../../../../../docs/human_app.html#${v
 
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
-  const approval = page.getByRole("region", {name: "GitHub write access", exact: true});
+  const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   const approve = approval.getByRole("button", {name: "Approve"});
   const deny = approval.getByRole("button", {name: "Deny"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
@@ -46,13 +46,12 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
   await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
   const access = summary.getByRole("region", {name: "Can access"});
-  await expect(access.getByText("agentsfleet/linkwarden · Read only", {exact: true})).toBeVisible();
-  await access.getByRole("button", {name: "Review write access request"}).click();
-  const approval = page.getByRole("region", {name: "GitHub write access", exact: true});
+  await expect(access.getByText(/GitHub\s+Restricted/)).toBeVisible();
+  await access.getByRole("button", {name: "Review access restore request"}).click();
+  const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   await approval.getByRole("button", {name: "Approve", exact: true}).click();
-  const scope = access.getByText("agentsfleet/linkwarden · Read and write", {exact: true});
-  await expect(scope).toBeVisible();
-  await expect(scope).toHaveAttribute("title", "agentsfleet/linkwarden · Read and write");
+  await expect(access.getByTitle("GitHub · Workspace app")).toBeVisible();
+  await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
   await page.locator("#watch-capture > summary").click();
   const capture = page.getByRole("region", {name: "Browser screenshot"});
@@ -107,7 +106,7 @@ test("the restore drill and separate tool reference share one receipt presentati
   await chat.locator("#live-request-access > summary").click();
   const access = chat.locator("#live-request-access");
   await expect(access.locator(".log-meta")).toHaveText("Duration 264ms");
-  await expect(access.locator("footer")).toHaveText("Already approved");
+  await expect(access.locator("footer")).toHaveText("Already available");
   await expect(page).toHaveURL(review("linkwarden-restore"));
 });
 
@@ -126,7 +125,7 @@ test("questions and approvals say who needs to act before expansion", async ({pa
   await expect(question.locator("summary .row-state")).toHaveText("Waiting for an answer");
   const access = page.locator("#pending-access");
   await expect(access.locator("summary .row-state")).toHaveText("Waiting for approval");
-  await expect(access.locator("summary .tool-target")).toContainText("agentsfleet/linkwarden");
+  await expect(access.locator("summary .tool-target")).toContainText("github");
   await expect(question.locator(".trace-detail > *")).toHaveCount(0);
   if (isMobile) {
     const clipped = await question.locator("summary .tool-target").evaluate(el => el.scrollWidth > el.clientWidth);
@@ -245,7 +244,7 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
   await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
-  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No approved access");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No workspace access configured");
   await expect(page.getByRole("region", {name: "Remembers"})).toContainText("No pinned memories");
   await expect(page.getByRole("switch", {name: "Allow all public internet access"})).not.toBeChecked();
   await expect(page.getByRole("switch", {name: "Packages"})).not.toBeChecked();

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FLEET_DETAIL, FLEET_ID, GRANT_ID, SCHEDULE, TRIGGER_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 import { ApiError } from "./errors";
-import { FleetListSchema, githubScope } from "./fleet-detail";
+import { FleetListSchema } from "./fleet-detail";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -82,8 +82,9 @@ describe("native fleet detail", () => {
   });
   it("reads the fleet's model, network, rows and permissions with exact nanos", async () => {
     const trigger = {id: TRIGGER_ID, kind: "webhook", source: "sentry", url: "https://api.example.test/v1/webhooks/fleet/sentry", created_at: "1970-01-01T00:00:00Z"};
-    const grant = {id: GRANT_ID, kind: "integration", name: "github", status: "approved", scope: {repositories: ["org/app"], access: "read"}, approved_at: null};
-    fetchMock.mockResolvedValue(answer({...detail, http_egress: "public", package_domains: true, schedules: [SCHEDULE], triggers: [trigger], grants: [grant]}));
+    const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "github", created_at: "1970-01-01T00:00:00Z"};
+    const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "1970-01-01T00:00:00Z"};
+    fetchMock.mockResolvedValue(answer({...detail, http_egress: "public", package_domains: true, schedules: [SCHEDULE], triggers: [trigger], access_restrictions: [restriction], repositories: [repo]}));
     const {getFleet} = await import("./fleets");
     const result = await getFleet(WORKSPACE, FLEET_ID, "tok");
     expect(result.etag).toBe(ETAG);
@@ -91,18 +92,21 @@ describe("native fleet detail", () => {
       budget_used_nanos: "9007199254740993", pending_approvals: 2, memory_access: {read: true, publish: false}});
     expect(result.fleet.schedules).toEqual([SCHEDULE]);
     expect(result.fleet.triggers).toEqual([trigger]);
-    expect(githubScope(result.fleet.grants[0]?.scope)).toEqual({repositories: ["org/app"], access: "read"});
+    expect(result.fleet.access_restrictions).toEqual([restriction]);
+    expect(result.fleet.repositories).toEqual([repo]);
   });
-  it.each([{http_egress: "read_only"}, {model_ref: ""}, {package_domains: "yes"}, {grants: [{id: GRANT_ID, kind: "secret", name: "", status: "pending"}]},
-    {triggers: [{id: "not-a-uuid", kind: "webhook", source: "sentry", created_at: "1970-01-01T00:00:00Z"}]}])("refuses a fleet field outside its wire shape %o", async (field) => {
+  it.each([
+    {http_egress: "read_only"},
+    {model_ref: ""},
+    {package_domains: "yes"},
+    {access_restrictions: [{id: RESTRICTION_ID, namespace: "vault", name: "", created_at: "1970-01-01T00:00:00Z"}]},
+    {repositories: [{id: "not-a-uuid", provider: "github", repository: "org/app", base_branch: null, created_at: "1970-01-01T00:00:00Z"}]},
+    {triggers: [{id: "not-a-uuid", kind: "webhook", source: "sentry", created_at: "1970-01-01T00:00:00Z"}]},
+  ])("refuses a fleet field outside its wire shape %o", async (field) => {
     fetchMock.mockResolvedValue(answer({...detail, ...field}));
     const {getFleet} = await import("./fleets");
     await expect(getFleet(WORKSPACE, FLEET_ID, "tok")).rejects.toThrow();
   });
-  it.each([null, {repositories: [], access: "read"}, {repositories: ["org/app"]}, {repositories: ["org/app"], access: "admin"}])(
-    "reads no GitHub scope from %j", (scope) => {
-      expect(githubScope(scope)).toBeNull();
-    });
   it.each(["", "   "])("refuses an empty ETag %j", async (etag) => {
     fetchMock.mockResolvedValue(answer(detail, etag));
     const {getFleet, FLEET_ETAG_REQUIRED} = await import("./fleets");
@@ -120,7 +124,7 @@ describe("native fleet detail", () => {
     await expect(getFleet(WORKSPACE, FLEET_ID, "tok")).rejects.toThrow("disagree");
   });
   it.each([{...detail, schedules: undefined}, {...detail, budget_used_nanos: Number.MAX_SAFE_INTEGER + 1},
-    {...detail, grants: undefined}])("refuses malformed native projections", async (invalid) => {
+    {...detail, access_restrictions: undefined}, {...detail, repositories: undefined}])("refuses malformed native projections", async (invalid) => {
     fetchMock.mockResolvedValue(answer(invalid));
     const {getFleet} = await import("./fleets");
     await expect(getFleet(WORKSPACE, FLEET_ID, "tok")).rejects.toThrow();

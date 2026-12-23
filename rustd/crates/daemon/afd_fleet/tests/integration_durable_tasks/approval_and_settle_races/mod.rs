@@ -102,13 +102,13 @@ async fn durable_task_human_approval_resumes_task_lane_and_wakes_blocked_task() 
 }
 
 // Value: protects=a task approval resolved before the waiting run commits its
-// report (e.g. connection consent) keeps the task `ready` at its next
-// generation and advances the queued `QuestionAnswer` continuation rather than
-// stranding the task `blocked`; fails_when=`settle_missing` blocks the task or
-// leaves the continuation at a stale generation; seam=`Inbox::resolve` ->
-// `RunService::report` (Waiting) over Postgres.
+// report (e.g. an early access-restore approval) keeps the task `ready` at its
+// next generation and advances the queued `QuestionAnswer` continuation rather
+// than stranding the task `blocked`; fails_when=`settle_missing` blocks the
+// task or leaves the continuation at a stale generation; seam=`Inbox::resolve`
+// -> `RunService::report` (Waiting) over Postgres.
 #[tokio::test]
-async fn durable_task_connection_consent_before_waiting_report_keeps_task_ready() {
+async fn durable_task_access_restore_before_waiting_report_keeps_task_ready() {
     exercise(async |case| {
         let task_id = start_and_bind_task_turn(case, "consent-before-wait").await;
         let action = raise_secret_card(case, "sentry").await;

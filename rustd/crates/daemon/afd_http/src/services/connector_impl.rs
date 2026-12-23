@@ -133,16 +133,6 @@ impl WorkspaceConnectors for Connectors {
         Self::thread(self, token, thread)
     }
 
-    fn post_slack_ephemeral(
-        &self,
-        token: &SecretString,
-        channel: &str,
-        user: &str,
-        text: &str,
-    ) -> impl Future<Output = ()> + Send {
-        Self::post_slack_ephemeral(self, token, channel, user, text)
-    }
-
     fn mcp(&self) -> McpServers {
         Self::mcp(self)
     }

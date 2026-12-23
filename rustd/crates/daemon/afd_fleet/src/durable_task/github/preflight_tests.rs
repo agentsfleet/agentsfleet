@@ -6,7 +6,6 @@
     reason = "a fixture definition or target the test builds fails the test loudly"
 )]
 
-use af_fleet_runtime::config::RepositoryBinding;
 use serde_json::json;
 
 use crate::{
@@ -37,62 +36,11 @@ fn target() -> BoundPr {
     }
 }
 
-/// The fleet's approved GitHub scope, binding `repository` for write
-/// publication with an optional `base`.
-fn config(repository: &str, base: Option<&str>) -> RepositoryBinding {
-    let scope = base.map_or_else(
-        || json!({"repositories": [repository], "access": "write"}),
-        |base| json!({"repositories": [repository], "access": "write", "base": base}),
-    );
-    RepositoryBinding::parse(&scope.to_string()).expect("an approved repository scope")
-}
-
 fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
     match result.err()?.kind() {
         ErrorKind::DurableTaskRefused { reason } => Some(*reason),
         _ => None,
     }
-}
-
-// Value: protects=a target is published only while the fleet still binds its
-// repository for write, at the pull request's own base whatever base the
-// binding names; fails_when=the repository or write check is dropped from
-// `within`, or a binding's base refuses a pull request into another; seam=the
-// target's own check against a stored fleet definition; no_claim=the remote
-// re-read.
-#[test]
-fn a_target_outside_the_fleets_repository_binding_is_refused() {
-    let target = target();
-    assert!(
-        target
-            .within(Some(&config("Example/Linkwarden", Some("main"))))
-            .is_ok(),
-        "the bound repository matches without regard to case"
-    );
-    assert!(
-        target
-            .within(Some(&config("example/linkwarden", None)))
-            .is_ok(),
-        "a write binding without a base allows existing-PR publication"
-    );
-    assert!(
-        target
-            .within(Some(&config("example/linkwarden", Some("release"))))
-            .is_ok(),
-        "a task keeps its pull request's own base, whatever base the binding names"
-    );
-    assert_eq!(
-        refusal(target.within(Some(&config("example/other", Some("main"))))),
-        Some(DurableTaskRefusal::InvalidTarget)
-    );
-    let read_only = RepositoryBinding::parse(
-        &json!({"repositories": ["example/linkwarden"], "access": "read"}).to_string(),
-    )
-    .expect("read scope");
-    assert_eq!(
-        refusal(target.within(Some(&read_only))),
-        Some(DurableTaskRefusal::InvalidTarget)
-    );
 }
 
 /// The open pull request from `repair` into `main` at `head`.

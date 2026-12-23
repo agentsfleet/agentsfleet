@@ -114,7 +114,69 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
         (Provider::Slack, "ops")
     );
     assert_eq!(prepared.text, "proactive update");
+
+    // Restricting Slack on the fleet refuses proactive delivery immediately.
+    let fleet = plane
+        .standing(
+            &silent.runner,
+            silent.issued.run_id.clone(),
+            silent.fence.as_u64(),
+        )
+        .await
+        .expect("standing")
+        .fleet_id;
+    silent
+        .fixtures
+        .restrict_vault(&fleet, Provider::Slack.grant_key())
+        .await;
+    let blocked = plane
+        .message(
+            &silent.runner,
+            silent.issued.run_id.clone(),
+            &request,
+            Some(&target),
+        )
+        .await
+        .err()
+        .map(|error| error.code());
+    assert_eq!(blocked, Some(af_core::error_code::ACCESS_RESTRICTED));
     silent.fixtures.cleanup().await;
+}
+
+/// A fleet restricted from Slack cannot reply back onto its Slack thread either.
+#[tokio::test]
+async fn test_restricted_slack_refuses_reply_message() {
+    let stage = stage().await;
+    let reply = Reply::To {
+        connector: Provider::Slack.id(),
+        address: THREAD,
+    };
+    let _turn = stage.admit(Producer::Webhook, "restricted", reply).await;
+    let (run_id, run) = stage.assign_next(stage.fixtures.enrolled_at()).await;
+    stage
+        .fixtures
+        .restrict_vault(&stage.fleet, Provider::Slack.grant_key())
+        .await;
+    let refused = stage
+        .fixtures
+        .plane()
+        .message(
+            &stage.runner,
+            run_id,
+            &MessageRequest {
+                fencing_token: run.fence.as_u64(),
+                item_id: Cow::Borrowed("0199a0b0-0000-7000-8000-0000000000cc"),
+                call_number: 1,
+                text: Cow::Borrowed("blocked reply"),
+                channel: None,
+            },
+            None,
+        )
+        .await
+        .err()
+        .map(|error| error.code());
+    assert_eq!(refused, Some(af_core::error_code::ACCESS_RESTRICTED));
+    stage.fixtures.cleanup().await;
 }
 
 /// `replayed_effect` replays both same-run calls and `OncePerTurn` calls

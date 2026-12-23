@@ -33,7 +33,6 @@ mod repository;
 mod trigger;
 
 pub use self::repository::Access;
-pub(crate) use self::repository::{Bases, Scope};
 pub(crate) use self::trigger::{Trigger, Verifier};
 
 /// Longest one event name may be.
@@ -42,8 +41,6 @@ const MAX_EVENT_LEN: usize = 64;
 const MAX_REPOSITORY_LEN: usize = 255;
 /// Longest one credential reference may be (matches the vault secret name bound).
 const MAX_CREDENTIAL_LEN: usize = 64;
-/// Longest a base branch may be.
-const MAX_BASE_BRANCH_LEN: usize = 255;
 /// Longest a trigger source or other authored reference may be.
 const MAX_REFERENCE_LEN: usize = 255;
 /// How many channels one mention trigger names: exactly one.

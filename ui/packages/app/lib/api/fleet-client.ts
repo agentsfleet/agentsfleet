@@ -1,12 +1,24 @@
 // What the browser asks of one fleet, through the same-origin `/live` proxy:
-// create it from a first message, change one field, and read and trim the
+// create it from a first message, change one field, and read and update the
 // lists beside its chat. Every call takes its caller's signal and names the
 // exact body the daemon's Interfaces declare.
 
 import { z } from "zod";
 import { Instant } from "./decode";
 import { fleetPath } from "./fleet-paths";
-import { FleetDetailSchema, GrantSchema, TriggerSchema, type FleetGrant, type FleetTrigger, type HttpEgress, type NativeFleetDetail } from "./fleet-detail";
+import {
+  AccessEntrySchema,
+  AccessRestrictionSchema,
+  FleetDetailSchema,
+  FleetRepositorySchema,
+  TriggerSchema,
+  type FleetAccessEntry,
+  type FleetAccessRestriction,
+  type FleetRepository,
+  type FleetTrigger,
+  type HttpEgress,
+  type NativeFleetDetail,
+} from "./fleet-detail";
 import { liveRequest, RequestFailed, REQUEST_METHOD } from "./live-request";
 import { walkList } from "./list-walk";
 import { ScheduleSchema, type Schedule } from "./schedule-types";
@@ -23,13 +35,15 @@ export type CreateFleet = {message: string; operation_id: string; model_ref?: st
 export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
 export type FleetChange = {name: string} | {model_ref: string} | {http_egress: HttpEgress} | {package_domains: boolean};
 export type PinnedMemory = z.infer<typeof MemoryEntrySchema>;
+export type CreateRestriction = {namespace?: string; name: string};
 
 // The answer names a whole fleet; the page reads that fleet itself, so only
 // its id is held here and a field the page does not need cannot fail a create.
 const CreatedSchema = z.object({fleet: z.object({id: z.uuidv7()}), accepted: z.object({turn_id: z.uuidv7()}), replayed: z.boolean()});
 const SchedulesSchema = z.object({schedules: z.array(ScheduleSchema)});
 const TriggersSchema = z.object({items: z.array(TriggerSchema)});
-const GrantsSchema = z.object({items: z.array(GrantSchema)});
+const AccessSchema = z.object({items: z.array(AccessEntrySchema)});
+const RepositoriesSchema = z.object({items: z.array(FleetRepositorySchema)});
 const MemoryEntrySchema = z.object({key: z.string(), content: z.string(), category: z.string(), updated_at: Instant,
   visibility: z.enum(["fleet", "workspace"]), writer_fleet_id: z.string()});
 const MemoryPageSchema = z.object({items: z.array(MemoryEntrySchema), total: z.number().int().nonnegative().nullable(), next_cursor: z.string().nullable()});
@@ -75,8 +89,24 @@ export async function readTriggers(workspace: string, fleet: string, signal: Abo
   return (await liveRequest({path: livePath(workspace, fleet, "triggers")}, TriggersSchema, signal)).items;
 }
 
-export async function readGrants(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetGrant[]> {
-  return (await liveRequest({path: livePath(workspace, fleet, "integration-grants")}, GrantsSchema, signal)).items;
+export async function readAccess(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetAccessEntry[]> {
+  return (await liveRequest({path: livePath(workspace, fleet, "access")}, AccessSchema, signal)).items;
+}
+
+export async function restrictAccess(workspace: string, fleet: string, body: CreateRestriction, signal: AbortSignal): Promise<FleetAccessRestriction> {
+  return liveRequest({path: livePath(workspace, fleet, "access-restrictions"), method: REQUEST_METHOD.post, body}, AccessRestrictionSchema, signal);
+}
+
+export async function allowAccess(workspace: string, fleet: string, restrictionId: string, signal: AbortSignal): Promise<void> {
+  await liveRequest({path: livePath(workspace, fleet, "access-restrictions", restrictionId), method: REQUEST_METHOD.delete}, z.null(), signal);
+}
+
+export async function readRepositories(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetRepository[]> {
+  return (await liveRequest({path: livePath(workspace, fleet, "repositories")}, RepositoriesSchema, signal)).items;
+}
+
+export async function removeRepository(workspace: string, fleet: string, id: string, signal: AbortSignal): Promise<void> {
+  await liveRequest({path: livePath(workspace, fleet, "repositories", id), method: REQUEST_METHOD.delete}, z.null(), signal);
 }
 
 /** The fleet's own `core` entries: other categories and other fleets' shared entries are never pinned for it. */
@@ -91,10 +121,6 @@ export async function readPinnedMemory(workspace: string, fleet: string, signal:
 
 export async function removeTrigger(workspace: string, fleet: string, id: string, signal: AbortSignal): Promise<void> {
   await liveRequest({path: livePath(workspace, fleet, "triggers", id), method: REQUEST_METHOD.delete}, z.null(), signal);
-}
-
-export async function revokeGrant(workspace: string, fleet: string, id: string, signal: AbortSignal): Promise<void> {
-  await liveRequest({path: livePath(workspace, fleet, "integration-grants", id), method: REQUEST_METHOD.delete}, z.null(), signal);
 }
 
 export async function forgetPinnedMemory(workspace: string, fleet: string, key: string, signal: AbortSignal): Promise<void> {

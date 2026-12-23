@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_api_wire::approval::{GATE_TYPE_QUESTION, GateStatus};
+use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION, GateStatus};
 use jiff::Timestamp;
 use sqlx::PgConnection;
 
@@ -49,7 +49,7 @@ impl Runs {
         let asked_for_access: bool = sqlx::query_scalar(GRANT_CARD_ON_TURN)
             .bind(&run.fleet_id)
             .bind(&run.turn_id)
-            .bind(afd_approval::KIND_INTEGRATION_GRANT)
+            .bind(GATE_TYPE_ACCESS_RESTORE)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_QUESTION))?;
