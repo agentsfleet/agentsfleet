@@ -10,7 +10,6 @@ pub(crate) struct StoredRestriction {
     pub(crate) id: Option<Uuid7>,
     pub(crate) resource_namespace: Option<String>,
     pub(crate) resource_name: Option<String>,
-    pub(crate) actor: Option<String>,
     pub(crate) created_at: Option<jiff_sqlx::Timestamp>,
     pub(crate) pending_gate_id: Option<Uuid7>,
 }
@@ -21,7 +20,6 @@ impl StoredRestriction {
             id: self.id?.into(),
             resource_namespace: self.resource_namespace?,
             resource_name: self.resource_name?,
-            actor: self.actor?,
             created_at: self.created_at?.to_jiff(),
             pending_gate_id: self.pending_gate_id.map(Into::into),
         })
@@ -33,7 +31,6 @@ pub(crate) struct InsertedRestriction {
     pub(crate) id: Option<Uuid7>,
     pub(crate) resource_namespace: Option<String>,
     pub(crate) resource_name: Option<String>,
-    pub(crate) actor: Option<String>,
     pub(crate) created_at: Option<jiff_sqlx::Timestamp>,
     pub(crate) created: Option<bool>,
 }
@@ -45,7 +42,6 @@ impl InsertedRestriction {
                 id: self.id?.into(),
                 resource_namespace: self.resource_namespace?,
                 resource_name: self.resource_name?,
-                actor: self.actor?,
                 created_at: self.created_at?.to_jiff(),
                 pending_gate_id: None,
             },

@@ -96,7 +96,6 @@ pub(crate) async fn create_restriction<D: TenantPlane>(
             &fleet,
             request.namespace.as_str(),
             request.name.as_ref(),
-            person.subject(),
             services.now(),
         )
         .await

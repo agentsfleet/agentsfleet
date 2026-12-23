@@ -5,7 +5,7 @@
 pub(crate) const SELECT_FLEET_RESTRICTIONS: &str = include_str!("select_fleet_restrictions.sql");
 
 /// Inserts a restriction idempotently without UPDATE (append-only table).
-/// `$1` id, `$2` `fleet_id`, `$3` `workspace_id`, `$4` namespace, `$5` name, `$6` actor.
+/// `$1` id, `$2` `fleet_id`, `$3` `workspace_id`, `$4` namespace, `$5` name.
 pub(crate) const INSERT_RESTRICTION: &str = include_str!("insert_restriction.sql");
 
 /// Deletes a restriction and atomically resolves any open restore card for it.

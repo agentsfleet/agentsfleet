@@ -238,8 +238,8 @@ async fn commit_time_github_evidence_edges(case: &Case) {
         &plane,
         &task_a,
         &run_a,
-        "INSERT INTO fleet.access_restrictions (id, fleet_id, resource_namespace, resource_name, actor, created_at) \
-         VALUES (gen_random_uuid(), $1, 'vault', 'github', 'fixture', now())",
+        "INSERT INTO fleet.access_restrictions (id, fleet_id, resource_namespace, resource_name, created_at) \
+         VALUES (gen_random_uuid(), $1, 'vault', 'github', now())",
         &case.scope.fleet_id,
     ))
     .await;

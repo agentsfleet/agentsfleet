@@ -21,9 +21,6 @@ const CONTEXT_RESTRICTION: &str = "seed an access restriction";
 const CONTEXT_REPOSITORY: &str = "seed a fleet repository";
 const CONTEXT_INSTALL: &str = "seed a connector install";
 
-/// Default actor recorded on fixture-seeded restrictions.
-const FIXTURE_ACTOR: &str = "fixture";
-
 /// One per-fleet access restriction blocking `(resource_namespace, resource_name)`.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "a seed writes nothing until `insert` runs"]
@@ -31,7 +28,6 @@ pub struct AccessRestrictionSeed<'a> {
     fleet_id: &'a Uuid7,
     resource_namespace: &'a str,
     resource_name: &'a str,
-    actor: &'a str,
     created_at: Option<Timestamp>,
 }
 
@@ -46,7 +42,6 @@ impl<'a> AccessRestrictionSeed<'a> {
             fleet_id,
             resource_namespace,
             resource_name,
-            actor: FIXTURE_ACTOR,
             created_at: None,
         }
     }
@@ -68,7 +63,6 @@ impl<'a> AccessRestrictionSeed<'a> {
             .bind(self.fleet_id)
             .bind(self.resource_namespace)
             .bind(self.resource_name)
-            .bind(self.actor)
             .bind(self.created_at.map(Timestamp::to_sqlx))
             .execute(executor)
             .await

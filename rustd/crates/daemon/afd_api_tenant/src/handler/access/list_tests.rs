@@ -25,7 +25,6 @@ fn restriction(ns: &str, name: &str, gate: Option<&str>) -> RestrictionRow {
         id: format!("res-{ns}-{name}"),
         resource_namespace: ns.to_owned(),
         resource_name: name.to_owned(),
-        actor: "user_1".to_owned(),
         created_at: Timestamp::UNIX_EPOCH,
         pending_gate_id: gate.map(str::to_owned),
     }

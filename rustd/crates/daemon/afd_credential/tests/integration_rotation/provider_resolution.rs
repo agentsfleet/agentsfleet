@@ -343,7 +343,7 @@ async fn declared_workspace_defaults_skips_vanished_corrupt_and_unusable_rows() 
     // Corrupt non-JSON payload and unusable scalar JSON payload.
     fixture.seed("bad-json", b"not-json").await;
     fixture
-        .seed_with_shape("bad-shape", br#"42"#, None, None)
+        .seed_with_shape("bad-shape", b"42", None, None)
         .await;
 
     let declared = afd_credential::secrets::declared_workspace_defaults(

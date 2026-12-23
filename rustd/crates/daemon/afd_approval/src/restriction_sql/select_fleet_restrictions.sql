@@ -1,4 +1,4 @@
-SELECT r.id, r.resource_namespace, r.resource_name, r.actor, r.created_at,
+SELECT r.id, r.resource_namespace, r.resource_name, r.created_at,
        open_card.id AS pending_gate_id
 FROM fleet.fleets f
 LEFT JOIN fleet.access_restrictions r ON r.fleet_id = f.id

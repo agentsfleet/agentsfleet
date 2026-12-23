@@ -31,7 +31,6 @@ pub trait FleetAccess: Send + Sync + std::fmt::Debug + 'static {
         fleet: &Uuid7,
         namespace: &str,
         name: &str,
-        actor: &str,
         now: Timestamp,
     ) -> impl Future<Output = ApprovalResult<RestrictOutcome>> + Send;
 
@@ -83,11 +82,10 @@ impl FleetAccess for FleetAccessStore {
         fleet: &Uuid7,
         namespace: &str,
         name: &str,
-        actor: &str,
         now: Timestamp,
     ) -> impl Future<Output = ApprovalResult<RestrictOutcome>> + Send {
         self.restrictions
-            .restrict(workspace, fleet, namespace, name, actor, now)
+            .restrict(workspace, fleet, namespace, name, now)
     }
 
     fn restore(

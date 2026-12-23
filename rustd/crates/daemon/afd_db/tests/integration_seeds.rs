@@ -217,7 +217,6 @@ async fn the_optional_builders_write_the_column_they_name() {
         .await
         .expect("the fleet seed");
     let restriction = AccessRestrictionSeed::new(&fleet, VAULT, &scene.provider)
-        .actor("user_seed")
         .at(SEEDED_AT)
         .insert(&mut *connection)
         .await
@@ -239,8 +238,8 @@ async fn the_optional_builders_write_the_column_they_name() {
         .await
         .expect("the runner seed");
 
-    let (restricted_actor, restricted_at): (String, jiff_sqlx::Timestamp) =
-        sqlx::query_as("SELECT actor, created_at FROM fleet.access_restrictions WHERE id = $1")
+    let restricted_at: jiff_sqlx::Timestamp =
+        sqlx::query_scalar("SELECT created_at FROM fleet.access_restrictions WHERE id = $1")
             .bind(&restriction)
             .fetch_one(&mut *connection)
             .await
@@ -265,7 +264,6 @@ async fn the_optional_builders_write_the_column_they_name() {
             .expect("the runner reads back");
     drop(connection);
 
-    assert_eq!(restricted_actor, "user_seed");
     assert_eq!(restricted_at.to_jiff(), SEEDED_AT);
     assert_eq!(base_branch.as_deref(), Some("main"));
     assert_eq!(joined.to_jiff(), SEEDED_AT);

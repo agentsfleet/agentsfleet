@@ -145,44 +145,36 @@ async fn deleting_a_restriction_lifts_it_and_resolves_the_open_restore_card() {
 
     // Repeating DELETE returns idempotent 204; repeat POST returns 200;
     // MCP & app restrictions report their analytics kinds; absent fleet returns 404.
-    let repeat_delete = send(&f.router(), Method::DELETE, &restore, Some(&f.token), "").await;
-    assert_eq!(repeat_delete.status(), StatusCode::NO_CONTENT);
+    assert_restriction_edge_cases(&f, &person, &fleet, &restriction, &restore).await;
+    f.cleanup().await;
+}
 
-    let restrict_url = format!("{}/access-restrictions", f.fleet(fleet.as_str()));
-    let github_body = json!({"namespace": namespace::VAULT, "name": "github"}).to_string();
+async fn assert_restriction_edge_cases(
+    f: &Fixture,
+    person: &Router,
+    fleet: &Uuid7,
+    restriction: &Uuid7,
+    restore: &str,
+) {
     assert_eq!(
-        send(
-            &person,
-            Method::POST,
-            &restrict_url,
-            Some(SESSION),
-            &github_body
-        )
-        .await
-        .status(),
-        StatusCode::CREATED
+        send(&f.router(), Method::DELETE, restore, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
     );
-    assert_eq!(
-        send(
-            &person,
-            Method::POST,
-            &restrict_url,
-            Some(SESSION),
-            &github_body
-        )
-        .await
-        .status(),
-        StatusCode::OK
-    );
-    let mcp_body = json!({"namespace": namespace::MCP, "name": "notion-mcp"}).to_string();
-    let mcp_created = send(
-        &person,
-        Method::POST,
-        &restrict_url,
-        Some(SESSION),
-        &mcp_body,
-    )
-    .await;
+
+    let url = format!("{}/access-restrictions", f.fleet(fleet.as_str()));
+    let gh = json!({"namespace": namespace::VAULT, "name": "github"}).to_string();
+    for expected in [StatusCode::CREATED, StatusCode::OK] {
+        assert_eq!(
+            send(person, Method::POST, &url, Some(SESSION), &gh)
+                .await
+                .status(),
+            expected
+        );
+    }
+    let mcp = json!({"namespace": namespace::MCP, "name": "notion-mcp"}).to_string();
+    let mcp_created = send(person, Method::POST, &url, Some(SESSION), &mcp).await;
     assert_eq!(mcp_created.status(), StatusCode::CREATED);
     let mcp_id = json_body(mcp_created).await["id"]
         .as_str()
@@ -192,7 +184,7 @@ async fn deleting_a_restriction_lifts_it_and_resolves_the_open_restore_card() {
         send(
             &f.router(),
             Method::DELETE,
-            &format!("{restrict_url}/{mcp_id}"),
+            &format!("{url}/{mcp_id}"),
             Some(&f.token),
             ""
         )
@@ -200,41 +192,25 @@ async fn deleting_a_restriction_lifts_it_and_resolves_the_open_restore_card() {
         .status(),
         StatusCode::NO_CONTENT
     );
-
-    // Malformed body -> 400; absent fleet -> 404; archived fleet delete -> 409.
     assert_eq!(
-        send(
-            &person,
-            Method::POST,
-            &restrict_url,
-            Some(SESSION),
-            r#"{"name":"   "}"#
-        )
-        .await
-        .status(),
+        send(person, Method::POST, &url, Some(SESSION), r#"{"name":" "}"#)
+            .await
+            .status(),
         StatusCode::BAD_REQUEST
     );
-    let absent_fleet = afd_db::test_util::mint_id();
+    let absent = afd_db::test_util::mint_id();
+    let absent_url = format!("{}/access-restrictions", f.fleet(absent.as_str()));
     assert_eq!(
-        send(
-            &person,
-            Method::POST,
-            &format!("{}/access-restrictions", f.fleet(absent_fleet.as_str())),
-            Some(SESSION),
-            &github_body
-        )
-        .await
-        .status(),
+        send(person, Method::POST, &absent_url, Some(SESSION), &gh)
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
         send(
             &f.router(),
             Method::DELETE,
-            &format!(
-                "{}/access-restrictions/{restriction}",
-                f.fleet(absent_fleet.as_str())
-            ),
+            &format!("{absent_url}/{restriction}"),
             Some(&f.token),
             ""
         )
@@ -243,17 +219,16 @@ async fn deleting_a_restriction_lifts_it_and_resolves_the_open_restore_card() {
         StatusCode::NOT_FOUND
     );
     sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
-        .bind(&fleet)
+        .bind(fleet)
         .execute(&mut *f.db.acquire().await.expect("conn"))
         .await
         .expect("archive fleet");
     assert_eq!(
-        send(&f.router(), Method::DELETE, &restore, Some(&f.token), "")
+        send(&f.router(), Method::DELETE, restore, Some(&f.token), "")
             .await
             .status(),
         StatusCode::CONFLICT
     );
-    f.cleanup().await;
 }
 
 /// Checkout repositories can be added, listed, and removed without approval cards.

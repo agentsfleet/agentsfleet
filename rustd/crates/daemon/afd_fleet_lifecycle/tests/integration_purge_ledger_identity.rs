@@ -154,8 +154,8 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
 
     sqlx::query(
         "INSERT INTO fleet.access_restrictions
-           (id, fleet_id, resource_namespace, resource_name, actor, created_at)
-         VALUES ($1, $2, $3, 'github', 'fixture', now())",
+           (id, fleet_id, resource_namespace, resource_name, created_at)
+         VALUES ($1, $2, $3, 'github', now())",
     )
     .bind(mint())
     .bind(fleet)

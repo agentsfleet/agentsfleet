@@ -36,7 +36,6 @@ async fn restrict_list_and_restore_round_trip_with_idempotence() {
     };
     assert_eq!(first.resource_namespace, namespace::VAULT);
     assert_eq!(first.resource_name, GITHUB);
-    assert_eq!(first.actor, REVIEWER);
     assert_eq!(first.pending_gate_id, None);
 
     // Repeating the same restriction is idempotent and preserves row id.
@@ -114,14 +113,7 @@ async fn absent_and_cross_workspace_fleets_are_indistinguishable() {
     );
     assert_eq!(
         restrictions(&mine)
-            .restrict(
-                &mine.workspace,
-                &other.fleet,
-                namespace::VAULT,
-                SENTRY,
-                REVIEWER,
-                NOW
-            )
+            .restrict(&mine.workspace, &other.fleet, namespace::VAULT, SENTRY, NOW)
             .await
             .expect("cross-workspace restrict"),
         RestrictOutcome::FleetAbsent

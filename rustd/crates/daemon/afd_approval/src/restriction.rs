@@ -32,8 +32,6 @@ pub struct RestrictionRow {
     pub resource_namespace: String,
     /// The restricted resource name (`github`, `sandbox-secret`, MCP slug, etc.).
     pub resource_name: String,
-    /// Subject who created the restriction.
-    pub actor: String,
     /// When the restriction was created.
     pub created_at: Timestamp,
     /// Open `access_restore` approval card id when the fleet asked to lift this
@@ -146,7 +144,6 @@ impl AccessRestrictions {
         fleet: &Uuid7,
         namespace: &str,
         name: &str,
-        actor: &str,
         now: Timestamp,
     ) -> Result<RestrictOutcome> {
         let id = self.entropy.uuid7(now)?;
@@ -170,7 +167,6 @@ impl AccessRestrictions {
             .bind(workspace)
             .bind(namespace)
             .bind(name)
-            .bind(actor)
             .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESTRICT))?;

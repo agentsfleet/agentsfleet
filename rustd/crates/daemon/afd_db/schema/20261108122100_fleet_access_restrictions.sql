@@ -5,14 +5,12 @@
 -- `resource_namespace` separates the vault/app namespace (`vault`, shared by apps and secrets)
 -- from the MCP server slug namespace (`mcp`), spelled by `afd_api_wire::access::namespace`, so
 -- deleting a secret and connecting an app of the same name cannot bypass an existing block.
--- `actor` records who created the restriction (`SQL-ACTOR`). Rows are never updated: restoring
--- access deletes the row (`SQL-IMMUTABLE`).
+-- Rows are never updated: restoring access deletes the row (`SQL-IMMUTABLE`).
 CREATE TABLE fleet.access_restrictions (
     id                 UUID PRIMARY KEY,
     fleet_id           UUID NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
     resource_namespace TEXT NOT NULL,
     resource_name      TEXT NOT NULL,
-    actor              TEXT NOT NULL,
     created_at         TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_fleet_access_restrictions_fleet_resource
         UNIQUE (fleet_id, resource_namespace, resource_name)

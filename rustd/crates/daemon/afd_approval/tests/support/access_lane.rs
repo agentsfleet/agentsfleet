@@ -41,7 +41,7 @@ pub(crate) fn repositories(lane: &Lane) -> FleetRepositories {
 /// Restricts `(namespace, name)` on the lane's fleet.
 pub(crate) async fn restrict(lane: &Lane, namespace: &str, name: &str) -> RestrictOutcome {
     restrictions(lane)
-        .restrict(&lane.workspace, &lane.fleet, namespace, name, REVIEWER, NOW)
+        .restrict(&lane.workspace, &lane.fleet, namespace, name, NOW)
         .await
         .expect("restrict must succeed")
 }

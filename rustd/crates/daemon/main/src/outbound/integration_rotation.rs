@@ -174,6 +174,53 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
             .await,
         TokenLookup::Retryable("connector_grant_load_failed")
     ));
+    let mut split = BrokerTokens {
+        restrictions: source.restrictions,
+        grants: source.grants,
+        vault: dead_vault,
+        broker: Some(broker(Outcome::Ok(Minted {
+            token: String::from("rotated-token").into(),
+            expires_at: NEVER_EXPIRES,
+            rotated_refresh_token: Some(String::from("new-refresh").into()),
+        }))),
+    };
+    assert!(matches!(
+        split.resolve(&workspace, None, Provider::Linear).await,
+        TokenLookup::Ready(_)
+    ));
+    let _ = &mut split;
+    cleanup.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn fleet_access_restriction_blocks_outbound_token_resolution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (workspace, source, mut cleanup) = workspace_source().await?;
+    grant(
+        &source,
+        &workspace,
+        Provider::Zoho,
+        r#"{"integration":"zoho","access_token":"direct","org_id":"my-org","api_domain":"https://desk.zoho.eu"}"#,
+    )
+    .await?;
+    let dead_env = af_core::env::MapEnv::from_pairs([
+        (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
+        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+    ]);
+    let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, DbRole::Api)?;
+    let dead_db = Db::unreachable(&dead_pool);
+    let dead_vault = Vault::new(
+        dead_db.clone(),
+        Arc::new(af_crypto::secret::Kek::from_bytes([7; 32])),
+        Entropy::new(),
+    );
+    let dead_grants = BrokerTokens {
+        restrictions: AccessRestrictions::new(dead_db.clone(), Entropy::new()),
+        grants: Grants::new(dead_vault.clone(), dead_db, Entropy::new()),
+        vault: dead_vault,
+        broker: None,
+    };
     let (r_tenant, r_workspace, fleet) = (mint_id(), mint_id(), mint_id());
     cleanup.record(
         "DELETE FROM identity.workspaces WHERE id = $1",
@@ -212,21 +259,6 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
             .await,
         TokenLookup::Ready(_)
     ));
-    let mut split = BrokerTokens {
-        restrictions: source.restrictions,
-        grants: source.grants,
-        vault: dead_vault,
-        broker: Some(broker(Outcome::Ok(Minted {
-            token: String::from("rotated-token").into(),
-            expires_at: NEVER_EXPIRES,
-            rotated_refresh_token: Some(String::from("new-refresh").into()),
-        }))),
-    };
-    assert!(matches!(
-        split.resolve(&workspace, None, Provider::Linear).await,
-        TokenLookup::Ready(_)
-    ));
-    let _ = &mut split;
     cleanup.finish().await?;
     Ok(())
 }
