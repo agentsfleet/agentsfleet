@@ -222,10 +222,12 @@ async fn a_run_cut_short_still_names_the_server_that_stopped_with_it() -> crate:
 
     let output = execute(&script, &agent, &Kept::default(), (None, None)).await?;
 
-    assert!(
-        matches!(output.result.outcome, crate::ResultOutcome::Failed(_)),
-        "{:?}",
-        output.result.outcome
+    assert_eq!(
+        output.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the run was stopped before it finished".into(),
+        })
     );
     assert_eq!(agent.killed(), [ProcessId::new(1)]);
     let saved = output.recovery.ok_or_else(crate::decision::unavailable)?;
@@ -253,8 +255,12 @@ async fn a_saved_servers_command_line_holds_no_key() -> crate::Result<()> {
     assert_eq!(saves.len(), 2, "one mid-run save, and the run's end");
     for saved in &saves {
         let history = String::from_utf8_lossy(&saved.history);
-        assert!(history.contains("\"stopped_daemons\""), "{history}");
         assert!(!history.contains(crate::fixture::API_KEY), "{history}");
+        let read: serde_json::Value = serde_json::from_slice(&saved.history)?;
+        assert_eq!(
+            read.pointer("/root/stopped_daemons/0/command_line"),
+            Some(&serde_json::json!("KEY=«secret:llm.api_key» npm run dev"))
+        );
     }
     Ok(())
 }
