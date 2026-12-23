@@ -168,7 +168,8 @@ export const openTurnTail = (
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
     const buffer = makePreIdBuffer();
     const { promise: opened, resolve: markOpened } = Promise.withResolvers<void>();
-    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened })
+    // Three missed 15s server heartbeats hand a silent tail back to durable polling.
+    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: 45_000 })
       .then((): SteerOutcome | null => null)
       .catch(
         (err): SteerOutcome => ({

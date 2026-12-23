@@ -205,6 +205,14 @@ describe("a replayed send", () => {
 });
 
 describe("a running reply that stops hearing frames", () => {
+  it("ignores fleet-wide traffic without a turn id when watching for stalled replies", async () => {
+    const release = subscribe(WS, Z_A, [], () => {});
+    sourceAt(0).emitRaw(JSON.stringify({kind: "fleet.notice"}));
+    await keepaliveFor(REPLY_STALL_MS);
+    expect(getFleetTurnActionMock).not.toHaveBeenCalled();
+    release();
+  });
+
   it("test_lost_completion_stops_the_thought_clock", async () => {
     const release = subscribe(WS, Z_A, [], () => {});
     const source = sourceAt(0);

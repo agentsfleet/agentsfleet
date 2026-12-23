@@ -86,7 +86,10 @@ describe("FleetMarkdown", () => {
     );
     expect(container.querySelector("table")).toBeTruthy();
     expect(container.querySelectorAll("th")).toHaveLength(2);
-    expect(container.querySelector("div.overflow-x-auto")).toBeTruthy();
+    const scroll = container.querySelector("table")?.parentElement;
+    expect(scroll?.classList.contains("overflow-x-auto")).toBe(true);
+    expect(scroll?.tabIndex).toBe(0);
+    expect(scroll?.getAttribute("aria-label")).toBe("Table");
   });
 
   it("respects GFM column alignment, list starts, tasks and reference images", () => {

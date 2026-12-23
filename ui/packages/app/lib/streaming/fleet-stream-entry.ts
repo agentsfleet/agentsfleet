@@ -66,6 +66,7 @@ export type Entry = {
   replyRecoveries: Set<string>;
   /** Per running turn, when this tab last heard a frame for it. */
   replyHeard: Map<string, number>;
+  oldestPossibleReplyMs: number;
   /** Running turns whose saved row is known to exist: a frame named it, or a
    * server read showed it. Only for these does a 404 mean the row is gone; an
    * turn still queued has no row yet. */
@@ -131,6 +132,7 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
     savedReads: new AbortController(),
     replyRecoveries: new Set(),
     replyHeard: new Map(),
+    oldestPossibleReplyMs: -Infinity,
     replyExists: new Set(),
     runningReads: new Map(),
     bodyReads: new Set(),

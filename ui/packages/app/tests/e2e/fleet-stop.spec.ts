@@ -74,12 +74,13 @@ test("composer swaps Send for Stop until the user drafts a follow-up", async ({p
   const attach = composer.getByRole("button", {name: "Attach files"});
   const mention = composer.getByRole("button", {name: "Address a workspace fleet"});
   const model = composer.getByRole("combobox", {name: "Fleet model"});
-  await expectComposerRow([attach, mention, model, stop, send], isMobile);
+  await expect(stop).toHaveCount(0);
+  await expectComposerRow([attach, mention, model, send], isMobile);
   expect(await composer.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   if (isMobile) {
     const selectedModel = "Claude Sonnet 4.7 Extended Thinking";
     await expect(model).toHaveAccessibleDescription(selectedModel);
-    await expect(model.locator('[data-composer-part="model-name"]')).toHaveCSS("width", "1px");
+    await expect(model.locator('[data-composer-part="model-name"]')).not.toHaveCSS("width", "1px");
     await model.click();
     await expect(page.getByRole("option", {name: selectedModel})).toBeVisible();
     await page.keyboard.press("Escape");
@@ -89,13 +90,17 @@ test("composer swaps Send for Stop until the user drafts a follow-up", async ({p
   // Its answer lands. The queued turn behind it is next, so Stop stays for it.
   saved.set(STOP_TURNS.running, {status: "processed", response_text: ANSWER});
   await expect(log.getByText(ANSWER)).toBeVisible();
+  await expect(draft).toHaveValue("Keep this follow-up");
+  await expect(stop).toHaveCount(0);
+  await draft.clear();
+  await expect(send).toHaveCount(0);
   await expect(stop).toBeVisible();
 
   // Stop sends the PATCH for the queued turn, which reads Stopped; no turn runs, so Stop goes.
   await stop.click();
   await expect(log.getByText("Stopped.")).toBeVisible();
   await expect(stop).toHaveCount(0);
-  await expect(draft).toHaveValue("Keep this follow-up");
+  await expect(draft).toHaveValue("");
   await expect(send).toBeVisible();
   expect(stops).toEqual([{turn: STOP_TURNS.queued, body: {status: "cancelled"}}]);
   expect(errors).toEqual([]);
@@ -105,7 +110,11 @@ test("composer swaps Send for Stop until the user drafts a follow-up", async ({p
     const time = new Date("2026-11-15T12:00:00Z");
     await page.clock.install({time});
     await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
-    await page.goto(new URL("../../../../../docs/human_app.html#conversation", import.meta.url).href);
+    const referenceUrl = new URL("/human_app.html", chatProbe);
+    await page.route(referenceUrl.href, route => route.fulfill({
+      path: new URL("../../../../../docs/human_app.html", import.meta.url).pathname,
+    }));
+    await page.goto(referenceUrl.href + "#conversation");
     const reference = page.locator(".composer");
     await reference.locator("textarea").fill("Check the staging deploy");
     const referenceSend = reference.getByRole("button", {name: "Send message", exact: true});
@@ -115,20 +124,24 @@ test("composer swaps Send for Stop until the user drafts a follow-up", async ({p
     await expect(referenceSend).toBeHidden();
     await reference.locator("textarea").fill("Keep this follow-up");
     await expect(referenceSend).toBeVisible();
+    await expect(referenceStop).toBeHidden();
     const referenceModel = reference.getByRole("combobox", {name: "Fleet model"});
     await expectComposerRow([reference.locator('[data-action="attach"]'), reference.locator('[data-action="mention"]'),
-      referenceModel, referenceStop, referenceSend], true);
+      referenceModel, referenceSend], true);
     await expect(referenceModel).toHaveAccessibleDescription("MiniMax M3.1 Flash");
-    await expect(referenceModel).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await expect(referenceModel).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
     const modelRight = await referenceModel.evaluate(node => node.getBoundingClientRect().right);
     expect(await referenceModel.locator("selectedcontent").evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(modelRight);
-    expect(modelRight).toBeLessThan(await referenceStop.evaluate(node => node.getBoundingClientRect().left));
+    expect(modelRight).toBeLessThan(await referenceSend.evaluate(node => node.getBoundingClientRect().left));
     expect(await reference.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    await referenceStop.scrollIntoViewIfNeeded();
+    await referenceSend.scrollIntoViewIfNeeded();
     await page.screenshot({path: info.outputPath("running-reference-320px.png"), scale: "css"});
     const nextModel = await referenceModel.locator("option:not(:checked):not(:disabled)").first().innerText();
     await referenceModel.selectOption({label: nextModel});
     await expect(referenceModel).toHaveAccessibleDescription(nextModel);
+    await reference.locator("textarea").clear();
+    await expect(referenceStop).toBeVisible();
+    await expect(referenceSend).toBeHidden();
     await page.clock.runFor(4_000);
     await expect(referenceStop).toBeHidden();
     await expect(referenceModel).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");

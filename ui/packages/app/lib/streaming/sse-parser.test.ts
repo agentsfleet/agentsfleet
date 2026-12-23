@@ -11,10 +11,11 @@ describe("createSseParser", () => {
     // Split a 4-byte emoji (🦉 = F0 9F A6 89) across two chunks.
     const owl = enc.encode("🦉");
     parser.feed(enc.encode(": comment ignored\r\nevent: chunk\r\ndata: line 1\r\ndata: "));
-    parser.feed(owl.slice(0, 2));
+    parser.feed(owl.slice(0, 1));
+    parser.feed(owl.slice(1, 2));
     parser.feed(owl.slice(2));
-    parser.feed(enc.encode("\r\n\r\ndata:default message\n\nevent: heartbeat\ndata: {}\n\n"));
-    parser.flush();
+    parser.feed(enc.encode("\r"));
+    parser.feed(enc.encode("\n\r\ndata:default message\r\revent: heartbeat\ndata: {}\n\n"));
 
     expect(received).toEqual([
       ["chunk", "line 1\n🦉"],
@@ -23,16 +24,14 @@ describe("createSseParser", () => {
     ]);
   });
 
-  it("flushes a trailing frame without a final blank line, ignores unknown fields, and handles colonless lines", () => {
+  it("discards truncated completions, ignores unknown fields and handles colonless lines", () => {
     const received: Array<[string, string]> = [];
     const parser = createSseParser((event, data) => received.push([event, data]));
 
     parser.feed(enc.encode("\n\nevent: only-name\n\nid: 42\nretry: 1000\ndata\n\nevent: turn_complete\ndata: final"));
-    parser.flush();
 
     expect(received).toEqual([
       ["message", ""],
-      ["turn_complete", "final"],
     ]);
   });
 });

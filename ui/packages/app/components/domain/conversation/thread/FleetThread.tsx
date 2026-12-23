@@ -53,9 +53,8 @@ export type FleetThreadProps = {
   /** The console's own fleet — the name a fleet reply is labelled with. */
   senderLabel: string;
   /**
-   * Server-rendered initial turn rows. The browser holds no credential —
-   * this data is fetched in the parent Server Component and passed as a
-   * prop; live updates arrive over the cookie-authed SSE route handler.
+   * The parent Server Component supplies the initial rows. ChatConnection
+   * owns the authenticated live stream and its same-origin fallback.
    */
   initial: TurnRow[];
   historyCursor?: string | null;

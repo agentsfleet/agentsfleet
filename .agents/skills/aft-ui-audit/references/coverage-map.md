@@ -1,7 +1,7 @@
 # `aft-ui-audit` Coverage Map
 
-- **Approved reference:** `docs/human_app.html` at commit `86cef41a665466f0bd605e166fb04379c10ed1d7`
-- **Verified SHA-256:** `87c9577f7db6be9c80f4401cc0b349f9a7d3f7a87211b40cfec216f609ca6f11`
+- **Approved reference:** `docs/human_app.html` at commit `d54059e48375f2c04acf67e53d14cfcce9e2b16e`
+- **Verified SHA-256:** `565758a96fa5bc33950d349f95f23ecc4e32b1752462b4ba00774131afcf3a87`
 - **Sidebar fleets:** 3 (`Restore and verify` (`#linkwarden-restore`), `Chat outcomes` (`#chat-outcomes`), `Tool walkthrough` (`#tool-audit`))
 - **Original routes preserved:** 126 (zero added sidebar entries; zero repeated audit cases counted as new routes)
 - **Tool walkthrough cases:** 77 across 5 chapters (63 distinct visible tools + 10 restore examples + 4 private memory cases)

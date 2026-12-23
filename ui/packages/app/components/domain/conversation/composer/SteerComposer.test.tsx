@@ -334,9 +334,11 @@ describe("SteerComposer", () => {
     expect(screen.queryByRole("button", { name: SEND })).toBeNull();
     fireEvent.click(button);
     expect(stop).toHaveBeenCalledOnce();
+    viewed.rerender(view([], { turnStop: { visible: true, stopping: true, stop } }));
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", true);
     composer.setText("Try the smaller change");
     viewed.rerender(view([], { turnStop: { visible: true, stopping: true, stop } }));
-    expect((screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     const send = screen.getByRole("button", { name: SEND });
     send.focus();
     viewed.rerender(view([], { turnStop: { visible: false, stopping: false, stop } }));
