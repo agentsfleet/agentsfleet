@@ -233,7 +233,16 @@ async fn open_connection(gateway: &Gateway, enrolled: &afd_runner::Enrolled) -> 
 
 #[tokio::test]
 async fn integration_undelivered_assignment_releases_run_back_to_queue() {
-    let lane = TestDatabase::shared();
+    // A runner takes any work its labels allow, and a fleet with no required
+    // tag allows every runner, so on the shared database this one could be
+    // handed another test's.
+    let lane = TestDatabase::create().await;
+    let migrator = lane.open(DbRole::Migrator, &[]).await;
+    afd_db::Migrator::new()
+        .run(&migrator)
+        .await
+        .expect("a schema of its own");
+    migrator.close().await;
     let database = lane.open(DbRole::Api, &[]).await;
     let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
     let mut cleanup = OwnedRows::new(&lane);
@@ -271,4 +280,5 @@ async fn integration_undelivered_assignment_releases_run_back_to_queue() {
     );
     conn2.close().await;
     cleanup.finish().await.expect("cleanup rows");
+    lane.cleanup().await;
 }

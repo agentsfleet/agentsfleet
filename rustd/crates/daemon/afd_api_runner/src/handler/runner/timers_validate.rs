@@ -24,8 +24,8 @@ const DETAIL_CRON_NEVER: &str = "cron_expression has no upcoming fire instant";
 
 /// Maximum allowed one-shot timer delay (365 days in seconds).
 const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
-/// Maximum prompt byte length.
-const MAX_PROMPT_BYTES: usize = 4_096;
+/// Maximum prompt length, in characters, as the runner's tool counts it.
+const MAX_PROMPT_CHARS: usize = 4_096;
 
 pub(super) struct ValidatedTimer<'a> {
     pub(super) timer_type: TimerType,
@@ -42,7 +42,9 @@ pub(super) fn validate_create<'a>(
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
     let prompt = request.prompt.trim();
-    if prompt.is_empty() || request.prompt.len() > MAX_PROMPT_BYTES || request.prompt.contains('\0')
+    if prompt.is_empty()
+        || request.prompt.chars().count() > MAX_PROMPT_CHARS
+        || request.prompt.contains('\0')
     {
         return Err(Refusal::malformed(DETAIL_PROMPT));
     }

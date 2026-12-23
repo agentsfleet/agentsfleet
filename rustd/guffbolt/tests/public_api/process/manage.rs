@@ -230,5 +230,39 @@ async fn manage_process_reports_kill_refusals_and_retains_the_session() {
         assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
         assert_eq!(*lock(&fake.killed), [1]);
         assert_eq!(sessions.drain_events(), []);
+
+        fake.end(1, Ending::Exited(0));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let record = sessions.status(ProcessId::new(1), 0).expect("retained");
+        assert_eq!(
+            record.exit_kind,
+            Some(ProcessExitKind::Exited),
+            "no kill was done, so it ended by itself"
+        );
     }
+}
+
+/// The environment accepted the kill, and the call was dropped while it waited
+/// to hear the end: however the end is told later, the command was killed.
+#[tokio::test(start_paused = true)]
+async fn a_kill_call_dropped_after_the_kill_was_accepted_still_reads_as_killed() {
+    let fake = Fake {
+        leave_killed_open: true,
+        grace: Duration::from_secs(5),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let command = json!({"command_line": "job", "wait_ms_before_async": 25});
+    let opened = call(&tools, "run_command", command).await;
+    assert!(opened.text.contains("process_id 1"));
+
+    let kill = manage(&tools, json!({"action": "kill", "process_id": 1}));
+    let dropped = tokio::time::timeout(Duration::from_secs(1), kill).await;
+    assert!(dropped.is_err(), "it was still waiting for the end");
+    fake.end(1, Ending::Exited(0));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let record = sessions.status(ProcessId::new(1), 0).expect("retained");
+    assert_eq!(record.exit_kind, Some(ProcessExitKind::Killed));
 }

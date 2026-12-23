@@ -165,28 +165,6 @@ impl Route {
         let encoded = self.encode_stream(model, request)?;
         Ok(super::json::json_request(encoded.request)?.into_body())
     }
-
-    /// Reserves input space before setting the physical call's output allowance.
-    ///
-    /// # Errors
-    /// The SDK cannot encode the request or the complete input exhausts context.
-    #[cfg(test)]
-    pub(crate) fn bound_output(
-        &self,
-        model: &str,
-        mut request: CompletionRequest,
-    ) -> Result<CompletionRequest> {
-        let input = self.measure_input(model, &request)?;
-        let remaining = u64::from(self.context_tokens()).saturating_sub(input);
-        if remaining == 0 {
-            return Err(crate::error::ErrorKind::ContextLimit.into());
-        }
-        let output = u64::from(self.max_output_tokens())
-            .min(request.max_tokens.unwrap_or(u64::MAX))
-            .min(remaining);
-        request.max_tokens = Some(output);
-        Ok(request)
-    }
 }
 
 #[cfg(test)]

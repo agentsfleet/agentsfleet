@@ -211,7 +211,9 @@ impl Agents {
     /// Ends every child with the loop: each life is cancelled, so each
     /// running turn stops. A running child ends interrupted, keeping its
     /// transcript as its last finished turn left it, or closed when it was
-    /// closing; an idle child keeps the status its last turn left.
+    /// closing; an idle child keeps the status its last turn left. A message
+    /// no turn read stays in the child's inbox, so a run saved after this
+    /// still holds what it accepted.
     pub(super) fn end_all(&self) {
         self.0.root.cancel();
         let mut book = self.book();
@@ -220,7 +222,6 @@ impl Agents {
             child.turn = None;
             child.begun = false;
             child.owed = false;
-            child.inbox.clear();
             if *child.status.borrow() == Status::Running {
                 child.status.send_replace(Status::Interrupted);
                 if child.closing {

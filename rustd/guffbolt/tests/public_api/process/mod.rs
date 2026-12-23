@@ -26,13 +26,16 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 mod abandoned;
+mod closing;
 mod env_types;
 mod exec_fake;
 mod exec_host;
 mod git;
 mod local_env;
+mod local_env_dropped;
 mod manage;
 mod pipe;
+mod pruned;
 mod sessions;
 mod shell_fake;
 mod shell_host;

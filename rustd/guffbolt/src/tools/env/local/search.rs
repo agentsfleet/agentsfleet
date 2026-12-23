@@ -4,14 +4,15 @@
 //! The walk skips a `.git` directory and what a `.gitignore` or
 //! `.git/info/exclude` names, inside a repository or not, and follows no
 //! link; dotfiles are searched. The host user's global ignore file is not
-//! read, so a search answers the same on every host.
+//! read, so a search answers the same on every host. A NUL byte marks a file
+//! binary and stops its search at the read that holds the byte.
 
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use grep_regex::RegexMatcher;
-use grep_searcher::{Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
+use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
 use ignore::WalkBuilder;
 use tokio::task::JoinHandle;
 
@@ -23,6 +24,8 @@ use crate::tools::env::{
 
 /// The directory a walk never enters.
 const SKIPPED: &str = ".git";
+/// The byte that marks a file binary: its search stops where this is found.
+const BINARY: u8 = 0;
 
 impl LocalEnv {
     /// Answers `search` from the files under the root.
@@ -166,6 +169,7 @@ fn lines(
     let mut found = Found::default();
     let mut searcher = SearcherBuilder::new()
         .line_number(true)
+        .binary_detection(BinaryDetection::quit(BINARY))
         .before_context(pattern.context)
         .after_context(pattern.context)
         .build();
@@ -192,7 +196,8 @@ fn lines(
     found
 }
 
-/// Matching lines and their context from one file. A read error or non-text line skips the file.
+/// Matching lines and their context from one file. A read error or non-text
+/// line skips the file, and a NUL byte stops its search.
 fn matched(
     searcher: &mut Searcher,
     file: &File,

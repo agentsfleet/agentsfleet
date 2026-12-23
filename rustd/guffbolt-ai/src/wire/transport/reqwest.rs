@@ -68,7 +68,7 @@ impl Reqwest {
     fn failed(&self, failure: reqwest::Error) -> SendError {
         if self.refused.is_some_and(|refused| refused(&failure)) {
             SendError::Refused(Box::new(failure))
-        } else if failure.is_connect() || failure.is_timeout() {
+        } else if failure.is_request() || failure.is_timeout() {
             SendError::Unanswered(Box::new(failure))
         } else {
             SendError::Failed(Box::new(failure))

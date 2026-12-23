@@ -25,9 +25,9 @@ test("the launch review Summary shows the recorded output, people, processes and
   }
   await server.focus();
   await page.keyboard.press("Enter");
-  await expect(processes.getByText(/Process running with session ID 12/)).toBeVisible();
+  await expect(processes.getByText(/https:\/\/preview\.example\.test\/launch/)).toBeVisible();
   await page.keyboard.press("Space");
-  await expect(processes.getByText(/Process running with session ID 12/)).toBeHidden();
+  await expect(processes.getByText(/https:\/\/preview\.example\.test\/launch/)).toBeHidden();
   const attachments = sources.locator("summary").filter({hasText:"2 attached files"});
   await attachments.focus();
   await page.keyboard.press("Enter");

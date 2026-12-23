@@ -268,7 +268,7 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(result.stdout).toContain("Plan · 1/3 complete");
     expect(result.stdout).toContain("The digests match.\n  Untracked files were included.");
     expect(result.stdout).not.toContain('"agent_id":');
-    for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running with session ID 67",
+    for (const output of ["github is already approved", "rc=6", "Exit 1", "Process running in background with process_id 67",
       "1 test passed", "CAUSE.md", "The pull request head changed during validation"]) {
       expect(result.stdout).toContain(output);
     }

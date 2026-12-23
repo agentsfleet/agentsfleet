@@ -226,10 +226,12 @@ where
         // The alternate form: an error that carries more than its sentence,
         // such as a code or a backtrace, keeps that form for the sentence.
         Ending::Failed(failure) => Status::Failed(format!("{failure:#}")),
-        Ending::Stopped => Status::Interrupted,
+        Ending::Stopped => {
+            no_person(seated, state);
+            Status::Interrupted
+        }
         Ending::Waiting(waiting) => {
-            let refused = ToolOutput::failed(ErrorCode::QUESTION_PENDING, NO_PERSON);
-            state.resume(seated.transcript(), refused.text);
+            no_person(seated, state);
             Status::Failed(format!(
                 "asked a question only the person can answer: {}",
                 waiting.question
@@ -241,6 +243,14 @@ where
             Status::Done(text)
         }
     }
+}
+
+/// Answers the question a child's turn left waiting, if it left one: no
+/// person reads a child, and a state still waiting would end its next turn
+/// before the model is called.
+fn no_person<C: Conversation>(seated: &mut Seated<'_, C>, state: &mut DriveState) {
+    let refused = ToolOutput::failed(ErrorCode::QUESTION_PENDING, NO_PERSON);
+    state.resume(seated.transcript(), refused.text);
 }
 
 /// Answers every call of the transcript's last step that has no result, as

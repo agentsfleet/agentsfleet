@@ -322,9 +322,10 @@ async fn a_cut_turn_that_ends_whole_on_its_second_opening_answers() {
 }
 
 #[tokio::test]
-async fn a_provider_error_mid_stream_ends_the_turn_as_a_transport_loss() {
+async fn a_provider_that_stays_overloaded_mid_stream_ends_the_turn_as_a_transport_loss() {
     let error = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n";
-    let fake = Fake::serve(vec![Reply::Stream(vec![error.to_owned()])]).await;
+    let overloaded = || Reply::Stream(vec![error.to_owned()]);
+    let mut fake = Fake::serve(vec![overloaded(), overloaded(), overloaded()]).await;
     let held = payload(&Wire::Messages.provider(), &[], "hello");
 
     let (output, _frames) = run(&engine(&fake), &held).await;
@@ -343,4 +344,5 @@ async fn a_provider_error_mid_stream_ends_the_turn_as_a_transport_loss() {
         "{}",
         failure.detail
     );
+    assert_eq!(fake.seen().len(), 3, "each opening met the same overload");
 }

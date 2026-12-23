@@ -1,6 +1,6 @@
 //! A live run on Fireworks' GLM 5.3 Flash, by hand only: guffbolt-ai alone,
-//! then guffbolt over it. No test target, workflow or make recipe runs it
-//! (`M253_004` Dimension 13.2), so no key ever reaches a CI secret.
+//! then guffbolt over it. No test target or workflow runs it, so no key ever
+//! reaches a CI secret.
 //!
 //! 1. guffbolt-ai alone: one step streamed through [`Model::stream`], each
 //!    chunk printed as it arrives.
@@ -38,8 +38,8 @@ const MODEL: &str = "accounts/fireworks/models/glm-5p3-flash";
 const INPUT_NANO_DOLLARS: u64 = 150;
 const OUTPUT_NANO_DOLLARS: u64 = 500;
 
-// $2.00: the most Indy allowed one manual run to spend (Nov 22, 2026). It is
-// this program's safety stop, not a cap the product sets on a provider.
+// $2.00: this program's safety stop for one manual run, not a cap the crates
+// set on a provider.
 const BUDGET_NANO_DOLLARS: u64 = 2_000_000_000;
 
 /// Why a metered step failed: the budget was reached before it began, or

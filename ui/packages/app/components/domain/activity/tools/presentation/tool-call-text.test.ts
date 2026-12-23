@@ -71,9 +71,9 @@ describe("tool-call-text", () => {
     expect(firstString({ content: "hi", text: "first" }, ["text", "content"])).toBe("first");
     expect(firstString({ content: "hi" }, ["text", "content"])).toBe("hi");
     expect(firstString({ text: 3 }, ["text"])).toBeUndefined();
-    expect(scalarArg({ session_id: 7 }, "session_id")).toBe("7");
-    expect(scalarArg({ session_id: "s1" }, "session_id")).toBe("s1");
-    expect(scalarArg({ session_id: true }, "session_id")).toBeUndefined();
+    expect(scalarArg({ process_id: 7 }, "process_id")).toBe("7");
+    expect(scalarArg({ process_id: "s1" }, "process_id")).toBe("s1");
+    expect(scalarArg({ process_id: true }, "process_id")).toBeUndefined();
   });
 
   it("names a text by its first line, marked when more follows or it was cut", () => {

@@ -16,11 +16,15 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 mod apply_patch;
+mod apply_patch_moves;
 mod apply_patch_refusals;
 mod attachment;
+mod faulty_disk;
 mod grep;
+mod grep_binary;
 mod image;
 mod listing;
+mod named_pipe;
 mod path_gate;
 mod read;
 mod read_only_disk;

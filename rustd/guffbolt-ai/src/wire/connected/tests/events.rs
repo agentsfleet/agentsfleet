@@ -29,7 +29,7 @@ async fn a_silent_runtime_call_records_deadline_and_cancellation_once() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_truncated_turn_reopens_without_an_observer() {
     let (mut connected, physical, _) = turns_with_stream(Generation::Truncated);
     connected.observer = None;
@@ -47,7 +47,7 @@ async fn a_truncated_turn_reopens_without_an_observer() {
 }
 
 /// Serves the supplied chunks as one streamed provider response.
-struct Events(Vec<String>);
+pub(super) struct Events(pub(super) Vec<String>);
 
 impl Sender for Events {
     fn send(&self, _: http::Request<Bytes>) -> Sent {

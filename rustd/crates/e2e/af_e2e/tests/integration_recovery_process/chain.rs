@@ -21,6 +21,9 @@ const SEED_DIRECTORY: &str = "seeded";
 /// Each seeded name's length: long, so the bytes a page holds bound how many
 /// entries it lists.
 const SEED_NAME_BYTES: usize = 200;
+/// The number the first seeded name ends in. Every later one is as wide, so the
+/// shell pads each with one string and starts no process to name a file.
+const FIRST_SEED: usize = 100_000;
 /// The deltas the drill needs over its full manifest before the kill.
 const DELTAS: usize = 3;
 /// The tool rounds the drill takes at most to reach them, and then to save
@@ -148,10 +151,11 @@ fn count_command() -> String {
 /// Makes the empty files whose long names fill more manifest pages than the
 /// deltas the drill keeps, and counts them.
 fn seed_command() -> String {
-    let count = seed_count();
+    let end = FIRST_SEED + seed_count();
+    let padding = "0".repeat(SEED_NAME_BYTES - FIRST_SEED.to_string().len());
     format!(
-        "mkdir {SEED_DIRECTORY} && cd {SEED_DIRECTORY} && i=0 && \
-         while [ $i -lt {count} ]; do : > \"$(printf '%0{SEED_NAME_BYTES}d' $i)\"; i=$((i+1)); done && \
+        "mkdir {SEED_DIRECTORY} && cd {SEED_DIRECTORY} && i={FIRST_SEED} && \
+         while [ $i -lt {end} ]; do : > {padding}$i; i=$((i+1)); done && \
          cd .. && {}",
         count_command()
     )

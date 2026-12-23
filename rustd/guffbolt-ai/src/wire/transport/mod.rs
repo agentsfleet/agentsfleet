@@ -9,10 +9,8 @@
 
 use std::error::Error as StdError;
 use std::fmt::{self, Debug};
-use std::sync::{
-    Arc,
-    atomic::{AtomicU16, Ordering},
-};
+use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use futures_util::stream::BoxStream;
@@ -23,6 +21,7 @@ use rig_core::http_client::{
 };
 use rig_core::wasm_compat::WasmCompatSend;
 
+use super::stream::READ_TIMEOUT;
 use crate::Error;
 use crate::error::{ErrorKind, Result};
 
@@ -61,8 +60,8 @@ pub enum SendError {
     /// The embedder's guard refused the destination. No retry or reopening
     /// repeats it: it would be refused the same way.
     Refused(Cause),
-    /// No answer came: the connection was refused or timed out. Another send
-    /// may be answered.
+    /// No answer came: the connection was refused, timed out or closed before
+    /// the response began. Another send may be answered.
     Unanswered(Cause),
     /// Anything else, a body cut mid-read included.
     Failed(Cause),
@@ -110,6 +109,20 @@ impl StdError for SendError {
     }
 }
 
+/// What `read` gives, or the failure of a provider that sent nothing for
+/// `idle`. Only the wait itself is timed: a retry's wait, or a reader that
+/// paused, takes nothing from it.
+pub(super) async fn within<T>(
+    idle: Duration,
+    read: impl Future<Output = Result<T, SendError>>,
+) -> Result<T, SendError> {
+    let read = tokio::time::timeout(idle, read).await;
+    read.unwrap_or_else(|_silent| {
+        let expired = Error::from(ErrorKind::StreamDeadline);
+        Err(SendError::Failed(Box::new(expired)))
+    })
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -118,15 +131,13 @@ mod tests;
 #[derive(Clone)]
 pub(crate) struct HttpTransport {
     physical: Arc<dyn Sender>,
-    status: Arc<AtomicU16>,
+    idle: Duration,
     bound: Option<usize>,
 }
 
 impl Debug for HttpTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HttpTransport")
-            .field("status", &self.status())
-            .finish_non_exhaustive()
+        f.debug_struct("HttpTransport").finish_non_exhaustive()
     }
 }
 
@@ -136,7 +147,7 @@ impl HttpTransport {
     pub(crate) fn new(physical: Arc<dyn Sender>) -> Self {
         Self {
             physical,
-            status: Arc::new(AtomicU16::new(0)),
+            idle: READ_TIMEOUT,
             bound: None,
         }
     }
@@ -148,10 +159,11 @@ impl HttpTransport {
         self
     }
 
-    /// Observed HTTP status; zero means no response head arrived.
+    /// The same adapter, failing a reply that sends nothing for `idle`.
     #[must_use]
-    pub(crate) fn status(&self) -> u16 {
-        self.status.load(Ordering::Relaxed)
+    pub(crate) const fn with_idle(mut self, idle: Duration) -> Self {
+        self.idle = idle;
+        self
     }
 
     async fn streaming(
@@ -166,14 +178,13 @@ impl HttpTransport {
             // (`Refused`/`Failed`) is non-retryable. Mark permanent so the
             // mid-stream reopening pass does not multiply `attempts * openings`.
             .map_err(|failure| Box::new(rig_http::Error::permanent(failure)))?;
-        self.status
-            .store(response.status().as_u16(), Ordering::Relaxed);
         let (parts, body) = response.into_parts();
-        let body = body.map_err(SendError::into_rig);
+        let (idle, bound) = (self.idle, self.bound);
         let body = futures_util::stream::try_unfold(
-            (body, 0_usize, self.bound),
-            async |(mut body, read, bound)| {
-                let Some(chunk) = body.try_next().await? else {
+            (body, 0_usize, idle, bound),
+            async |(mut body, read, idle, bound)| {
+                let next = within(idle, body.try_next()).await;
+                let Some(chunk) = next.map_err(SendError::into_rig)? else {
                     return Ok(None);
                 };
                 let read = read.saturating_add(chunk.len());
@@ -182,7 +193,7 @@ impl HttpTransport {
                         ErrorKind::ReplyTooLarge,
                     )));
                 }
-                Ok(Some((chunk, (body, read, bound))))
+                Ok(Some((chunk, (body, read, idle, bound))))
             },
         );
         Ok(Response::from_parts(parts, Box::pin(body)))

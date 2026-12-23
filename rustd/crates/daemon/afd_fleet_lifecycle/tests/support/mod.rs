@@ -124,6 +124,11 @@ impl Lane {
         self.database.cleanup().await;
     }
 
+    /// The lane's owner URL, for a change to a table of its schema.
+    pub(crate) fn url(&self) -> String {
+        self.database.url()
+    }
+
     /// A pool as the lane's owner, for the scene a test sets around the code
     /// under test: rows `api_runtime` may not write, DDL, and the counts of
     /// tables it may not read. The caller closes it.

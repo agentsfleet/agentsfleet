@@ -43,12 +43,12 @@ impl Agents {
 
     /// Queues `message` for child `id`: a running child reads it on its next
     /// step, an idle one with its next turn. Whether it was taken, which a
-    /// closed child never does; `None` for an id no child has.
+    /// child closed or closing never does; `None` for an id no child has.
     #[must_use]
     pub fn send(&self, id: u64, message: String) -> Option<bool> {
         let mut book = self.book();
         let child = book.children.get_mut(&id)?;
-        let open = *child.status.borrow() != Status::Closed;
+        let open = !child.closing && *child.status.borrow() != Status::Closed;
         if open {
             child.inbox.push(message);
         }
@@ -59,8 +59,8 @@ impl Agents {
     /// Hands child `id` `message` as another task: an idle child runs a turn
     /// over its transcript, a running one reads it on its next step, or in
     /// a turn of its own when the running one ends first. Whether
-    /// it was taken, which a closed child, or an idle one while the children
-    /// are paused, never does; `None` for an id no child has.
+    /// it was taken, which a child closed or closing, or an idle one while the
+    /// children are paused, never does; `None` for an id no child has.
     #[must_use]
     pub fn follow_up(&self, id: u64, message: String) -> Option<bool> {
         let mut book = self.book();
@@ -69,6 +69,7 @@ impl Agents {
         let status = child.status.borrow().clone();
         let taken = match status {
             Status::Closed => false,
+            Status::Running if child.closing => false,
             Status::Running => {
                 child.inbox.push(message);
                 child.owed = true;

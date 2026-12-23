@@ -271,8 +271,8 @@ async fn overlapping_secrets_and_location_headers_are_masked_longest_first() {
         address,
         root.clone(),
     )
-    .with_secret("a", "short", "secret")
-    .with_secret("b", "long", "secret-token-long");
+    .with_secret("secret")
+    .with_secret("secret-token-long");
 
     let answer = sent(&outbound, "https://public.test/start")
         .await

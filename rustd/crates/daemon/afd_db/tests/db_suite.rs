@@ -50,6 +50,7 @@ mod integration_pool_retry;
 mod integration_pool_tls;
 #[path = "integration_seeds.rs"]
 mod integration_seeds;
+mod integration_shared_table;
 mod integration_turns_queue;
 #[path = "integration_uuid_text.rs"]
 mod integration_uuid_text;

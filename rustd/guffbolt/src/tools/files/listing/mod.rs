@@ -10,6 +10,7 @@
 mod grep;
 
 use std::borrow::Cow;
+use std::path::{Component, Path};
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -143,9 +144,18 @@ async fn find(env: &dyn Env, arguments: &Search) -> Answer {
 /// The path a call starts from: the model's, checked, or the root.
 fn start<'p>(env: &dyn Env, path: Option<&'p str>) -> Result<&'p str, ToolOutput> {
     match path {
-        Some(path) if !path.is_empty() && path != HERE => inside(env, path),
+        Some(path) if !names_root(env, path) => inside(env, path),
         _root => Ok(HERE),
     }
+}
+
+/// Whether `path` names the root itself: nothing but `.` is left of it once
+/// the root's own path, which is the one the model is told, is taken off.
+/// The file gate refuses such a path, since it names no file.
+fn names_root(env: &dyn Env, path: &str) -> bool {
+    let given = Path::new(path);
+    let relative = given.strip_prefix(env.root()).unwrap_or(given);
+    relative.components().all(|part| part == Component::CurDir)
 }
 
 /// `glob` as a search matches it, against whole relative paths: a glob with

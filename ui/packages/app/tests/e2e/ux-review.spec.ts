@@ -323,8 +323,8 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(session.locator("footer")).toHaveText(["Process running when recorded · session 67", "Exit 0"]);
   await session.getByText("Command options", {exact: true}).click();
   const options = session.locator("#verify-call-input");
-  await expect(options).toContainText('"yield_time_ms": 1000');
-  await expect(options).not.toContainText('"cmd"');
+  await expect(options).toContainText('"wait_ms_before_async": 1000');
+  await expect(options).not.toContainText('"command_line"');
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

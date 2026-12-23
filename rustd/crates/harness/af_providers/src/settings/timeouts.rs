@@ -16,7 +16,7 @@ pub struct TimeoutSettings {
     /// Maximum time to establish a physical provider connection.
     #[garde(range(min = 1, max = 120))]
     pub connect_timeout_seconds: u64,
-    /// Maximum silence between parsed provider events or transport reads.
+    /// Longest a provider may send no byte: before its answer, or during it.
     #[garde(range(min = 1, max = 3600))]
     pub stream_idle_timeout_seconds: u64,
 }

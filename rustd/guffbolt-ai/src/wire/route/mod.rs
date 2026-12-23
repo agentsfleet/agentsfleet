@@ -13,6 +13,9 @@ use rig_core::{
 };
 use serde::Serialize;
 
+mod untimed;
+
+use self::untimed::untimed;
 use super::media::{self, Encoded as EncodedMedia};
 use crate::Inputs;
 use crate::error::{ErrorKind, Result};
@@ -164,13 +167,6 @@ impl Route {
         &self.settings
     }
 
-    /// Whether the selected wire can carry tool calls for `model`.
-    #[must_use]
-    pub fn supports_tools(&self, model: &str) -> bool {
-        self.inspect_replay(model, |target| target.accepts(model).tools)
-            .unwrap_or(false)
-    }
-
     /// The input kinds the selected wire can carry for `model`.
     #[must_use]
     pub fn inputs(&self, model: &str) -> Inputs {
@@ -226,7 +222,7 @@ impl Route {
     }
 
     /// A rig model over a caller-owned physical transport, without rig's
-    /// own retries.
+    /// own retries or idle timer.
     pub(crate) fn with_transport<T>(
         &self,
         model: &str,
@@ -241,13 +237,13 @@ impl Route {
     {
         match self.dialect {
             Dialect::Chat(dialect) | Dialect::Responses(dialect) => {
-                rig_core::Model::new(self.openai(dialect, model, key), transport).erase()
+                untimed(self.openai(dialect, model, key), transport).erase()
             }
             Dialect::Messages(dialect) => {
-                rig_core::Model::new(self.messages(dialect, model, key), transport).erase()
+                untimed(self.messages(dialect, model, key), transport).erase()
             }
-            Dialect::Gemini => rig_core::Model::new(self.gemini(model, key), transport).erase(),
-            Dialect::Ollama => rig_core::Model::new(self.ollama(model, key), transport).erase(),
+            Dialect::Gemini => untimed(self.gemini(model, key), transport).erase(),
+            Dialect::Ollama => untimed(self.ollama(model, key), transport).erase(),
         }
     }
 

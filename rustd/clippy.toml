@@ -9,6 +9,7 @@ disallowed-methods = [
     { path = "std::env::var_os", reason = "read a knob through af_core::env (optional, or an EnvSource)" },
     { path = "reqwest::Client::new", reason = "build a client that must ignore an environment proxy with afd_identity::direct; any other client names its bounds on a builder" },
     { path = "reqwest::Client::builder", reason = "build a client that must ignore an environment proxy with afd_identity::direct" },
+    { path = "rig_core::Model::new", reason = "it starts a second idle timer on the wall clock; build a wire's model with guffbolt-ai's route::untimed, so Timeouts is the one idle deadline" },
 ]
 
 # A test prints its measured evidence into the lane log, so the print lints

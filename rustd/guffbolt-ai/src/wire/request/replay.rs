@@ -72,9 +72,7 @@ pub(super) fn restore(
 /// The runtime kept `call` as the provider sent it: the same name and
 /// arguments, whatever spelling of its identity came back.
 fn same_call(replacement: &AssistantContent, call: &rig_core::message::ToolCall) -> bool {
-    matches!(replacement, AssistantContent::ToolCall(kept)
-        if kept.function.name == call.function.name
-            && kept.function.arguments == call.function.arguments)
+    matches!(replacement, AssistantContent::ToolCall(kept) if kept.function == call.function)
 }
 
 #[cfg(test)]
@@ -111,6 +109,19 @@ mod tests {
             serde_json::to_value(restored.content)?,
             serde_json::to_value([kept, replaced, AssistantContent::text("public answer")])?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_scrubbed_call_whose_arguments_were_never_json_replaces_the_original()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let name = ToolName::new("lookup")?;
+        let written = |text: &str| AssistantContent::tool_call("call", name.clone(), json!(text));
+        let native = AssistantMessage::new(vec![written("key=sk-live")]);
+
+        let restored = restore(&native, "", vec![written("key=[masked]")]);
+
+        assert_eq!(restored.content, [written("key=[masked]")]);
         Ok(())
     }
 }

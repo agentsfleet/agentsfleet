@@ -22,6 +22,7 @@ use self::book::{
     AbortGuard, Book, LiveState, ProcessLifecycle, SessionEntry, StopIntent, render_tail,
     snapshot_finished, snapshot_open,
 };
+pub(crate) use self::lifecycle::kill_refused;
 use self::tail::TailBuffer;
 pub use self::types::{
     DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord, StartedProcess,
@@ -32,7 +33,8 @@ use crate::tools::process::saturating_millis;
 
 /// Maximum concurrent open background processes per run unless overridden.
 pub const SESSIONS_PER_RUN_MAX: usize = 64;
-/// Most recently used open processes protected from capacity pruning.
+/// Most recently used open processes protected from capacity pruning, or all
+/// but one of a registry that holds no more than this.
 pub const SESSIONS_PROTECTED: usize = 8;
 /// Event emitted when a background process opens.
 pub const EVENT_STARTED: &str = "exec_session_started";
@@ -42,6 +44,9 @@ pub const EVENT_COMPLETED: &str = "exec_session_completed";
 pub const EVENT_KILL_REFUSED: &str = "exec_session_kill_refused";
 
 /// The background processes a run keeps open across calls.
+///
+/// The loop never ends them: the embedder calls [`Sessions::close_all`] when
+/// the run ends, which kills every command still open.
 pub struct Sessions {
     book: Arc<Mutex<Book>>,
     max: usize,
@@ -108,10 +113,13 @@ impl Sessions {
     }
 
     /// True when at least one non-daemon background process is currently live.
+    /// A command still in its inline wait is not one: the call that waits
+    /// hears its end, and no event tells of it.
     #[must_use]
     pub fn has_active_ephemeral(&self) -> bool {
         let book = self.lock_book();
-        book.open.values().any(|entry| !entry.daemon)
+        let mut open = book.open.values();
+        open.any(|entry| entry.backgrounded && !entry.daemon)
     }
 
     /// True when at least one unread [`ProcessEvent`] is waiting in the queue.
@@ -170,17 +178,22 @@ impl Sessions {
         }
     }
 
-    /// Reserves capacity for one process, pruning an older unprotected one if full.
+    /// Reserves capacity for one process, killing an older unprotected one if
+    /// full: a backgrounded one killed for it has its exit event queued. One
+    /// the environment refuses to kill may still run, so it stays open, for
+    /// [`Sessions::close_all`] to end with the run.
     pub async fn make_room(&self, env: &dyn Env) -> Slot<'_> {
         let pruned = {
             let mut book = self.lock_book();
             book.reserved += 1;
-            let full = book.open.len() + book.reserved > self.max;
-            full.then(|| book.prune_candidate()).flatten()
+            let full = book.staying() + book.reserved > self.max;
+            full.then(|| book.prune_candidate(self.max)).flatten()
         };
         let slot = Slot(Some(self));
-        if let Some((id, entry)) = pruned {
-            self.terminate_entry(env, id, entry, false).await;
+        match pruned {
+            Some((id, Some(ended))) => self.pruned(id, ended),
+            Some((id, None)) => self.prune(env, id).await,
+            None => {}
         }
         slot
     }

@@ -103,7 +103,6 @@ fn an_owned_route_keeps_validated_routing_after_its_input_is_dropped() {
     };
     assert!(route.accepts_endpoint(Some("https://inference.example/custom/v1")));
     assert!(!route.accepts_endpoint(Some("https://unrelated.example/v1")));
-    assert!(route.supports_tools("configured-model"));
     assert_eq!(route.into_host().as_ref(), "inference.example");
 }
 

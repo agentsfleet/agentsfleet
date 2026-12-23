@@ -115,17 +115,8 @@ impl<'run> Harness<'_, 'run> {
     /// The root as a checkpoint saves it: its transcript and loop progress.
     async fn root_snapshot(&self, driver: &DriveState) -> Result<RootRecovery> {
         let driver = driver.clone();
-        let stopped_daemons = self
-            .shared
-            .run
-            .sessions
-            .running_daemons()
-            .into_iter()
-            .map(|daemon| StoppedDaemon {
-                process_id: daemon.process_id,
-                command_line: self.shared.mask_owned(daemon.command_line),
-            })
-            .collect();
+        let mut stopped_daemons = self.stopped_daemons.clone();
+        stopped_daemons.extend(self.running_daemons());
         let root = RootRecovery {
             messages: self.transcript.messages().to_vec(),
             driver,
@@ -137,6 +128,18 @@ impl<'run> Harness<'_, 'run> {
         };
         root.check()?;
         Ok(root)
+    }
+
+    /// The servers running now, which stop when this run does.
+    pub(super) fn running_daemons(&self) -> Vec<StoppedDaemon> {
+        let running = self.shared.run.sessions.running_daemons();
+        running
+            .into_iter()
+            .map(|daemon| StoppedDaemon {
+                process_id: daemon.process_id,
+                command_line: self.shared.mask_owned(daemon.command_line),
+            })
+            .collect()
     }
 
     /// A boundary's save, its time told to the sink as save time.

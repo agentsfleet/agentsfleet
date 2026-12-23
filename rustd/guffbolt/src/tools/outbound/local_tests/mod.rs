@@ -25,6 +25,7 @@ use crate::tools::outbound::{
 };
 
 mod answers;
+mod cut;
 mod refusals;
 
 /// The public name the fake server stands in for.
@@ -54,7 +55,7 @@ impl LocalOutbound {
             lookup,
             allowlist: Allowlist::Any,
             sign_ins: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: Vec::new(),
             timeout: REQUEST_TIMEOUT,
         }
     }

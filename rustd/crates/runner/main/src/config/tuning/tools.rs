@@ -17,9 +17,6 @@ pub(in crate::config) struct ToolsTuning {
     /// How long a shell command runs when the model names no timeout.
     #[garde(range(min = 1, max = SHELL_TIMEOUT_SECONDS_MAX))]
     pub default_shell_timeout_seconds: u64,
-    /// Shortest wait for a running command's output.
-    #[garde(range(min = 1, max = self.max_command_output_wait_ms))]
-    pub min_command_output_wait_ms: u64,
     /// Longest wait for a running command's output.
     #[garde(range(min = 1))]
     pub max_command_output_wait_ms: u64,
@@ -67,7 +64,6 @@ impl Default for ToolsTuning {
         let tools = run.tools;
         Self {
             default_shell_timeout_seconds: tools.default_timeout.as_secs(),
-            min_command_output_wait_ms: millis(tools.min_yield),
             max_command_output_wait_ms: millis(tools.max_yield),
             max_shell_processes_per_run: run.max_sessions,
             default_file_read_lines: tools.default_read_lines,
@@ -93,7 +89,6 @@ impl ToolsTuning {
         afr_agent::RunLimits {
             tools: guffbolt::tools::Limits {
                 default_timeout: Duration::from_secs(self.default_shell_timeout_seconds),
-                min_yield: Duration::from_millis(self.min_command_output_wait_ms),
                 max_yield: Duration::from_millis(self.max_command_output_wait_ms),
                 default_read_lines: self.default_file_read_lines,
                 max_image_dimension: self.max_image_dimension_px,

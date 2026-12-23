@@ -85,8 +85,11 @@ impl Workspace {
         })
     }
 
+    /// The guest agent runs on Linux alone. Another host only builds and tests
+    /// this crate, so it judges the path and then refuses every file.
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn artifact(&self, _path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
+    pub(super) fn artifact(&self, path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
+        self.inside(path)?;
         Err(error::path_refused())
     }
 

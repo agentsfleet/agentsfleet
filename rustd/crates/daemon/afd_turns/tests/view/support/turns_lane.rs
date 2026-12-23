@@ -94,11 +94,9 @@ impl TurnsLane {
         afd_turns::Turns::for_tests(database, self.bus.clone())
     }
 
-    /// A connection as the lane's owner, which may lock any table.
-    pub(crate) async fn owner(&self) -> sqlx::PgConnection {
-        <sqlx::PgConnection as sqlx::Connection>::connect(&self.lane.url())
-            .await
-            .expect("the lane owner must accept a connection")
+    /// The URL of the lane's owner, which may lock any table.
+    pub(crate) fn url(&self) -> String {
+        self.lane.url()
     }
 
     /// A pooled connection, or a failed test.

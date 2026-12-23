@@ -2,7 +2,7 @@
 //! embedder prices apart.
 //!
 //! rig counts every prompt token inside `input_tokens`: cache reads and cache
-//! writes included, on every wire (rig-core 0.44 `completion/request.rs`,
+//! writes included, on every wire (rig-core 0.47.2 `completion/request.rs`,
 //! `Usage`). An embedder prices uncached input, cache reads and each class of
 //! cache write at its own rate, so both come out of the prompt total here,
 //! once, where every wire meets.

@@ -69,9 +69,14 @@ fn compute_replacements(
         }
 
         if chunk.old_lines.is_empty() {
-            // `SourceFile` only exposes real source lines, so its insertion
-            // point is always after the final line.
-            let insertion_idx = original_lines.len();
+            // Lines added under a context marker go after the line it names.
+            // With no line named, or at the end-of-file marker, they go after
+            // the final line: `SourceFile` only exposes real source lines.
+            let insertion_idx = if chunk.change_context.is_some() && !chunk.is_end_of_file {
+                line_index
+            } else {
+                original_lines.len()
+            };
             replacements.push((insertion_idx, 0, chunk.new_lines.clone()));
             continue;
         }

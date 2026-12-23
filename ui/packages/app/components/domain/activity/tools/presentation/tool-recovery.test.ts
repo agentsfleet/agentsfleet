@@ -12,12 +12,12 @@ describe("a later step that makes a failed one good", () => {
     expect(makesGood(failed, call(TOOL_NAME.HTTP_REQUEST, {method: "POST", url: "https://example.com"}))).toBe(false);
   });
 
-  it("names a process by its session when it has no process ID, and by nothing when it has neither", () => {
-    const bySession = call(TOOL_NAME.MANAGE_PROCESS, {session_id: "s1"});
-    expect(makesGood(bySession, call(TOOL_NAME.MANAGE_PROCESS, {session_id: "s1"}))).toBe(true);
-    expect(makesGood(bySession, call(TOOL_NAME.MANAGE_PROCESS, {session_id: "s2"}))).toBe(false);
+  it("names a process by its process ID, and by nothing when it has none", () => {
+    const byProcess = call(TOOL_NAME.MANAGE_PROCESS, {process_id: 1});
+    expect(makesGood(byProcess, call(TOOL_NAME.MANAGE_PROCESS, {process_id: 1}))).toBe(true);
+    expect(makesGood(byProcess, call(TOOL_NAME.MANAGE_PROCESS, {process_id: 2}))).toBe(false);
     expect(makesGood(call(TOOL_NAME.MANAGE_PROCESS), call(TOOL_NAME.MANAGE_PROCESS))).toBe(true);
-    expect(makesGood(call(TOOL_NAME.MANAGE_PROCESS), bySession)).toBe(false);
+    expect(makesGood(call(TOOL_NAME.MANAGE_PROCESS), byProcess)).toBe(false);
   });
 
   it("keeps a git call without a subcommand apart from one with a subcommand", () => {

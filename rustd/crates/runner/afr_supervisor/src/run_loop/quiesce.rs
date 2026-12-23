@@ -13,7 +13,7 @@
 use af_chunk_store::Change;
 use af_core::id::Uuid7;
 use afr_agent::{FileRecoveryPermit, RecoverySkip};
-use afr_engine::{FREEZE_TENANT, PausedWork, Quiesced, Sandbox};
+use afr_engine::{FREEZE_TENANT, PausedWork, Quiesced, Quiescence, Sandbox};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream::BoxStream};
 
 use crate::{Result, error, recovery::ChangeSource};
@@ -145,5 +145,19 @@ impl super::Run<'_> {
                 Err(failure)
             }
         }
+    }
+}
+
+/// Refuses a capture or restore while a tenant process remains.
+pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
+    match sandbox
+        .quiesce()
+        .await
+        .map_err(|source| error::boundary("cannot prove tenant quiescence", source))?
+    {
+        Quiescence::Quiet => Ok(()),
+        Quiescence::Busy => Err(error::config(
+            "a tenant process still owns the recovery workspace",
+        )),
     }
 }

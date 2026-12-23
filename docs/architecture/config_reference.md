@@ -440,7 +440,6 @@ Every build reads this section. Only the Firecracker engine uses these settings 
 | Key | Default | Change it when… |
 |---|---|---|
 | `default_shell_timeout_seconds` | 10 | Commands without a timeout are cut off too early |
-| `min_command_output_wait_ms` | 250 | Models poll running commands too often |
 | `max_command_output_wait_ms` | 30,000 | Models wait too long for output from running commands |
 | `max_shell_processes_per_run` | 64 | Runs need more interactive shells, or use too many |
 | `default_file_read_lines` | 2,000 | File reads without a limit return too much or too little |
@@ -493,7 +492,7 @@ For an invalid file, `agentsfleetd` reports `UZ-STARTUP-001` and names `AGENTSFL
 | daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |
 | daemon | `[auth]` lifetimes over one day or provider calls over 60 seconds | each would weaken sign-in |
 | daemon | `installation_token_ttl_minutes` over 60 | GitHub's own ceiling |
-| runner | `min_command_output_wait_ms` above `max_command_output_wait_ms` or `[egress] connect_timeout_seconds` above `request_timeout_seconds` | the minimum must fit within the maximum |
+| runner | `[egress] connect_timeout_seconds` above `request_timeout_seconds` | connecting is part of the request |
 | runner | `default_shell_timeout_seconds` over 2,147,483 | the longest timer tokio holds |
 | runner | `max_shell_processes_per_run` of 8 or fewer | the 8 newest shells are never closed to make room |
 | runner | `max_subagent_depth` over 2 or `[daemon] call_timeout_seconds` of 12 or less | subagents can nest only twice and the daemon needs time to answer |

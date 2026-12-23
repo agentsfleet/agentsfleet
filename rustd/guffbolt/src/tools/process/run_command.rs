@@ -11,7 +11,7 @@ use super::output::{self, Collected};
 use super::sessions::Sessions;
 use super::{command, oneshot, saturating_millis};
 use crate::tool::ToolOutput;
-use crate::tools::env::{Ending, Env, Spawn};
+use crate::tools::env::{Ending, Env, Process, Spawn};
 use crate::tools::files::failed;
 use crate::tools::{Context, Handler, Limits, Schema};
 
@@ -106,7 +106,7 @@ impl Handler for RunCommand<'_> {
     async fn run(&self, arguments: RunCommandArgs, context: Context<'_>) -> ToolOutput {
         let slot = self.sessions.make_room(self.env).await;
         let spawn = build_spawn(&arguments);
-        let mut process = match self.env.spawn(&spawn).await {
+        let process = match self.env.spawn(&spawn).await {
             Ok(process) => process,
             Err(failure) => return failed(&failure),
         };
@@ -120,28 +120,30 @@ impl Handler for RunCommand<'_> {
             edge_bytes,
         );
 
-        let wait = wait_duration(arguments.wait_ms_before_async, self.max_wait);
-        let mut collected = Collected::default();
-        let deadline = Instant::now() + wait;
-        let ended = collected.until(&mut process, deadline).await;
-        let budget = output::budget(arguments.max_output_tokens, edge_bytes);
-
-        if let Some(ending) = ended {
-            self.sessions.finish_inline(id);
-            return inline_reply(context.run_id, &collected, ending, budget);
-        }
-
         let notification_timeout = (!arguments.daemon).then(|| {
             arguments
                 .notification_timeout_ms
                 .map_or(DEFAULT_NOTIFICATION_TIMEOUT, Duration::from_millis)
                 .min(oneshot::TIMEOUT_MAX)
         });
-        let initial_bytes = collected.raw_bytes();
-        self.sessions
-            .promote_background(id, process, initial_bytes, notification_timeout);
+        let mut inline = Inline {
+            sessions: self.sessions,
+            process: Some(process),
+            collected: Collected::default(),
+            notification_timeout,
+        };
+        let wait = wait_duration(arguments.wait_ms_before_async, self.max_wait);
+        let ended = inline.until(Instant::now() + wait).await;
+        let budget = output::budget(arguments.max_output_tokens, edge_bytes);
 
-        let initial_text = collected.text(budget);
+        if let Some(ending) = ended {
+            inline.process = None;
+            self.sessions.finish_inline(id);
+            return inline_reply(context.run_id, &inline.collected, ending, budget);
+        }
+        let initial_text = inline.collected.text(budget);
+        drop(inline);
+
         let status_line = if arguments.daemon {
             format!(
                 "Process running in background with process_id {} (daemon=true). \
@@ -157,6 +159,38 @@ impl Handler for RunCommand<'_> {
             )
         };
         ToolOutput::succeeded(output::with_line(initial_text, &status_line))
+    }
+}
+
+/// A command in its inline wait. Dropped with the process still running, once
+/// the wait is over or because a stop dropped the call, it hands the process to
+/// the background, so its end is always heard.
+struct Inline<'run> {
+    sessions: &'run Sessions,
+    /// The process, until it ends inline.
+    process: Option<Process>,
+    collected: Collected,
+    notification_timeout: Option<Duration>,
+}
+
+impl Inline<'_> {
+    /// Waits for the process to end, until `deadline`.
+    async fn until(&mut self, deadline: Instant) -> Option<Ending> {
+        let process = self.process.as_mut()?;
+        self.collected.until(process, deadline).await
+    }
+}
+
+impl Drop for Inline<'_> {
+    fn drop(&mut self) {
+        // With the runtime gone there is nothing left to watch it.
+        if let Some(process) = self.process.take()
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            let (id, said) = (process.id, self.collected.raw_bytes());
+            let timeout = self.notification_timeout;
+            self.sessions.promote_background(id, process, said, timeout);
+        }
     }
 }
 

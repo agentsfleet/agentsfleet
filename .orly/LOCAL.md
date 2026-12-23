@@ -126,8 +126,11 @@ repository:
   `agentsfleet-guest` is a `[[bin]]` of `afg_entry`, built only into the
   guest's `guest.cpio`. Every other folder is its crate's name.
   `af_e2e/tests/layers.rs` enforces these rules from the manifests.
-  `rustd/guffbolt` is the one crate outside `rustd/crates/`: a standalone
-  published crate that depends on no workspace crate, so it packages alone.
+  `rustd/guffbolt` and `rustd/guffbolt-ai` are the two crates outside
+  `rustd/crates/`: the agent harness and its provider side, each packaged for
+  crates.io on its own. Neither depends on a `crates/` crate. `guffbolt`
+  depends on `guffbolt-ai`, never the reverse, so `guffbolt-ai` publishes
+  first.
 - **Until the first production deploy, nothing is backward compatible.** The
   daemon, runner, app and CLI ship from one commit, so the runner protocol has
   one `VERSION` and a hello naming any other is refused; a wire, API, config or

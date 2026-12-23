@@ -15,12 +15,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
+use guffbolt::tools::builder::BuildError;
 use guffbolt::tools::env::{
     Ending, Env, EnvError, EnvErrorKind, EnvFuture, Feed, FileContent, Found, Listing, Process,
     ProcessId, Search, Spawn, Stream, pipe,
 };
 use guffbolt::tools::mcp::{
-    ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
+    CALL_TIMEOUT, ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
 };
 use guffbolt::tools::outbound::{
     Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Redirects, Refused, Request,
@@ -117,6 +118,7 @@ impl Outbound for Canned {
         Box::pin(std::future::ready(Ok(Admitted {
             url: url.to_owned(),
             headers: Vec::new(),
+            secrets: Vec::new(),
         })))
     }
 }

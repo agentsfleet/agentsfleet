@@ -14,6 +14,8 @@
 
 use std::borrow::Cow;
 
+use imara_diff::{Algorithm, Diff, InternedInput};
+
 use super::{ApplyPatch, FileEdit, FileWrite};
 use crate::tools::Handler;
 use crate::tools::env::Env;
@@ -39,11 +41,14 @@ impl Change {
     /// `path` going from `before` to `after`, counted by a line diff.
     #[must_use]
     pub fn between(path: &str, before: &str, after: &str) -> Self {
-        let (added, removed) = line_counts(before, after);
+        let mut lines = InternedInput::default();
+        lines.update_before(before.lines());
+        lines.update_after(after.lines());
+        let diff = Diff::compute(Algorithm::Myers, &lines);
         Self {
             path: path.to_owned(),
-            added,
-            removed,
+            added: diff.count_additions().into(),
+            removed: diff.count_removals().into(),
         }
     }
 
@@ -124,68 +129,6 @@ pub(crate) async fn before(env: &dyn Env, path: &str) -> Option<String> {
         Err(failure) if failure.is_not_found() => Some(String::new()),
         Err(_unread) => None,
     }
-}
-
-/// Lines `after` adds to `before` and lines it removes, by the shortest line
-/// diff between them.
-fn line_counts(before: &str, after: &str) -> (u64, u64) {
-    let old: Vec<&str> = before.lines().collect();
-    let new: Vec<&str> = after.lines().collect();
-    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let (old, new) = (
-        old.get(head..).unwrap_or_default(),
-        new.get(head..).unwrap_or_default(),
-    );
-    let tail = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let old = old.get(..old.len() - tail).unwrap_or_default();
-    let new = new.get(..new.len() - tail).unwrap_or_default();
-    let common = shared_lines(old, new).unwrap_or_default();
-    let count = |lines: usize| u64::try_from(lines - common).unwrap_or(u64::MAX);
-    (count(new.len()), count(old.len()))
-}
-
-/// The most lines `old` and `new` share in order, by Myers' greedy search for
-/// the shortest edit script.
-fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
-    let (n, m) = (
-        i64::try_from(old.len()).ok()?,
-        i64::try_from(new.len()).ok()?,
-    );
-    let limit = n + m;
-    let offset = limit + 1;
-    let slot = |diagonal: i64| usize::try_from(diagonal + offset).ok();
-    let line = |lines: &[&'a str], at: i64| -> Option<&'a str> {
-        lines.get(usize::try_from(at).ok()?).copied()
-    };
-    // The furthest `x` each diagonal `x - y` reached.
-    let mut furthest = vec![0_i64; usize::try_from(2 * limit + 3).ok()?];
-    for edits in 0..limit {
-        for diagonal in (-edits..=edits).step_by(2) {
-            let down = *furthest.get(slot(diagonal + 1)?)?;
-            let right = *furthest.get(slot(diagonal - 1)?)?;
-            let mut x = if diagonal == -edits || (diagonal != edits && right < down) {
-                down
-            } else {
-                right + 1
-            };
-            let mut y = x - diagonal;
-            while x < n && y < m && line(old, x) == line(new, y) {
-                x += 1;
-                y += 1;
-            }
-            *furthest.get_mut(slot(diagonal)?)? = x;
-            if x >= n && y >= m {
-                return usize::try_from((n + m - edits) / 2).ok();
-            }
-        }
-    }
-    // The only script left deletes every old line and inserts every new one.
-    Some(0)
 }
 
 #[cfg(test)]

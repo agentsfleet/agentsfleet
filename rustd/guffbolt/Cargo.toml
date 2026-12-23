@@ -4,7 +4,10 @@ description = "An agent harness: the loop of model calls and tool calls over a c
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The workspace's MIT, and the Apache License 2.0 the vendored patch parser is
+# under (`vendor/apply_patch/LICENSE`): a package declares every licence it
+# ships.
+license = "MIT AND Apache-2.0"
 authors.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -12,6 +15,10 @@ readme = "README.md"
 # agentsfleet.
 keywords = ["agent", "llm", "ai", "harness", "tool-calling"]
 categories = ["asynchronous"]
+
+# docs.rs documents every feature: most of the public API sits behind one.
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true
@@ -23,6 +30,7 @@ workspace = true
 # backend it calls when `tools::ToolsBuilder` builds it, with host-process
 # defaults for a standalone harness.
 tools = [
+    "dep:aho-corasick",
     "dep:bytes",
     "dep:globset",
     "dep:grep-regex",
@@ -30,7 +38,9 @@ tools = [
     "dep:html2text",
     "dep:ignore",
     "dep:image",
+    "dep:imara-diff",
     "dep:jiff",
+    "dep:percent-encoding",
     "dep:philiprehberger-cron-parser",
     "dep:reqwest",
     "dep:rmcp",
@@ -49,6 +59,8 @@ tools = [
 # `Model` trait, re-exported under guffbolt's own paths. Its default build is
 # the types alone, so the loop links no wire.
 guffbolt-ai.workspace = true
+# Every credential hidden in one pass over the text a model may read.
+aho-corasick = { workspace = true, optional = true }
 # The bytes a tool's process, file or server answers with.
 bytes = { workspace = true, optional = true }
 # A model step streams as a `futures` stream of chunks.
@@ -72,6 +84,8 @@ html2text = { workspace = true, optional = true }
 # `image` decodes a picture and scales one longer than its configured side
 # down to fit before the model sees it.
 image = { workspace = true, optional = true }
+# The lines an edit added and removed, which its answer reports.
+imara-diff = { workspace = true, optional = true }
 # `current_time` writes the instant as RFC 3339, in UTC; `schedule` reads a
 # moment, and `LocalScheduler` reads an expression in its zone and keeps each
 # job's next moment.
@@ -83,9 +97,11 @@ globset = { workspace = true, optional = true }
 ignore = { workspace = true, optional = true }
 grep-searcher = { workspace = true, optional = true }
 grep-regex = { workspace = true, optional = true }
+# A secret percent-encoded in a server's URL is found by reading the URL plain.
+percent-encoding = { workspace = true, optional = true }
 # `LocalScheduler` finds an expression's next moment. Zero dependencies; the
 # same grammar and version the workspace checks a schedule with.
-philiprehberger-cron-parser = { version = "0.3.0", optional = true }
+philiprehberger-cron-parser = { workspace = true, optional = true }
 # The local outbound default sends the web tools' requests, and an MCP server
 # over streamable HTTP is reached through the same client.
 reqwest = { workspace = true, optional = true }
@@ -117,6 +133,8 @@ rustls.workspace = true
 tokio-rustls.workspace = true
 # A directory `LocalScheduler` keeps its jobs in, gone when the case ends.
 tempfile.workspace = true
+# The layer that keeps what the crate logs, for a test to read back.
+tracing-subscriber.workspace = true
 # `start_paused`, so a budget runs out at once and a test never waits on it;
 # a socket a fake server listens on.
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

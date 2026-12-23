@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::tools::builder::BuildError;
 use crate::tools::mcp::tool_name;
 use crate::tools::outbound::Allowlist;
 use crate::tools::{Context, ContextTool, Handler, Local, ToolsConfig, Typed, code};

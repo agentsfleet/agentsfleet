@@ -9,20 +9,10 @@
 //! The setup suite and the router suite both drive it from here, so they
 //! drive the same fault rather than two copies drifting apart.
 
-use sqlx::{AssertSqlSafe, Connection as _};
+use super::shared_table;
 
 /// The event a trigger that could not be removed is logged under.
 const NOT_REMOVED: &str = "test_refusal_not_removed";
-/// One advisory lock every fixture trigger install and removal takes first.
-///
-/// Two `DROP TRIGGER`s on one table, run at once by two tests in the shared
-/// lane, can deadlock each other; Postgres then aborts one, the trigger stays,
-/// and the next test step meets a refusal it never asked for. Taking this
-/// lock in the same transaction serialises fixture DDL, so that cycle cannot
-/// form. The value is arbitrary; only its being one value matters.
-const FIXTURE_DDL_LOCK: i64 = 0x6166_645f_6974;
-/// Takes [`FIXTURE_DDL_LOCK`] for the rest of the transaction.
-const TAKE_DDL_LOCK: &str = "SELECT pg_advisory_xact_lock($1)";
 
 /// One installed refusal: its trigger and function, dropped with the guard.
 #[derive(Debug)]
@@ -58,13 +48,7 @@ impl Refusal {
             table,
         };
         let name = &guard.name;
-        let mut owner = sqlx::PgConnection::connect(url).await?;
-        let mut tx = owner.begin().await?;
-        sqlx::query(TAKE_DDL_LOCK)
-            .bind(FIXTURE_DDL_LOCK)
-            .execute(&mut *tx)
-            .await?;
-        for statement in [
+        let install = [
             format!(
                 "CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ \
                  BEGIN {effect}; END $$"
@@ -73,12 +57,8 @@ impl Refusal {
                 "CREATE TRIGGER {name} BEFORE UPDATE ON {table} FOR EACH ROW \
                  WHEN ({when}) EXECUTE FUNCTION public.{name}()"
             ),
-        ] {
-            sqlx::query(AssertSqlSafe(statement))
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
+        ];
+        shared_table::change(url, &install).await?;
         Ok(guard)
     }
 }
@@ -104,23 +84,11 @@ fn remove(url: &str, name: &str, table: &str) -> sqlx::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(async {
-        let mut owner = sqlx::PgConnection::connect(url).await?;
-        let mut tx = owner.begin().await?;
-        sqlx::query(TAKE_DDL_LOCK)
-            .bind(FIXTURE_DDL_LOCK)
-            .execute(&mut *tx)
-            .await?;
-        for statement in [
-            format!("DROP TRIGGER IF EXISTS {name} ON {table}"),
-            format!("DROP FUNCTION IF EXISTS public.{name}()"),
-        ] {
-            sqlx::query(AssertSqlSafe(statement))
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await
-    })
+    let lift = [
+        format!("DROP TRIGGER IF EXISTS {name} ON {table}"),
+        format!("DROP FUNCTION IF EXISTS public.{name}()"),
+    ];
+    runtime.block_on(shared_table::change(url, &lift))
 }
 
 #[cfg(test)]
