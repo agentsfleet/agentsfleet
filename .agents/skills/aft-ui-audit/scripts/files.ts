@@ -1,6 +1,6 @@
 import type {Browser, Locator, Page} from "@playwright/test";
 import {deepStrictEqual, equal, ok} from "node:assert/strict";
-import {createServer} from "node:http";
+import {withHumanAppDownloads} from "../../../../tests/fixtures/human-app-downloads";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {coreResult, message, recordError, type Options, type Result} from "./model";
@@ -52,29 +52,7 @@ async function exercise(page: Page, theme: string, touch: boolean, document: str
 }
 
 export async function checkFiles(browser: Browser, options: Options, emit: (r: Result) => void) {
-  // Chromium handles native attachment downloads outside Playwright route interception.
-  const server = createServer((req, res) => {
-    const route = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (route === "/docs/human_app.html") {
-      res.writeHead(200, {"Content-Type": "text/html; charset=utf-8"});
-      res.end(readFileSync(options.reference));
-    } else if (route === "/docs/ux-assets/iana-reserved-domains.png" || route === "/docs/ux-assets/domain-review.zip") {
-      res.writeHead(200, {"Content-Type": route.endsWith(".png") ? "image/png" : "application/zip"});
-      res.end(readFileSync(resolve(import.meta.dirname, "../../../..", "." + route)));
-    } else {
-      res.writeHead(204);
-      res.end();
-    }
-  });
-  await new Promise<void>((ready, reject) => server.once("error", reject).listen(0, "127.0.0.1", ready));
-  try {
-    const address = server.address();
-    ok(address && typeof address === "object");
-    await matrix(browser, options, emit, "http://127.0.0.1:" + address.port);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await withHumanAppDownloads(options.reference, origin => matrix(browser, options, emit, origin));
 }
 
 async function matrix(browser: Browser, options: Options, emit: (r: Result) => void, origin: string) {

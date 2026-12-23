@@ -1,3 +1,6 @@
+import {readFile} from "node:fs/promises";
+import {fileURLToPath} from "node:url";
+import {withHumanAppDownloads} from "../../../../../tests/fixtures/human-app-downloads";
 import {expect, test} from "@playwright/test";
 import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
 
@@ -200,30 +203,33 @@ test("the public search conversation keeps the page read and the other search re
 });
 
 test("the browser conversation saves a screenshot and keeps the search links", async ({page}) => {
-  await page.goto(review("nosy-magpie"));
-  await expect(page.getByRole("button", {name: "Conversation", exact: true})).toHaveAttribute("aria-current", "page");
-  const chat = page.getByRole("region", {name: "Fleet conversation"});
-  const destination = "IANA-managed Reserved Domains";
-  const screenshotRow = chat.locator("#domain-browser-capture");
-  await screenshotRow.locator(":scope > summary").click();
-  const thumbnail = screenshotRow.getByRole("link", {name: "Save screenshot as reserved-domains.png"});
-  const sources = page.getByRole("region", {name: "Sources", exact: true});
-  const destinationUrl = "https://www.iana.org/domains/reserved";
-  const preview = thumbnail.locator("img");
-  await expect(preview).toHaveJSProperty("naturalWidth", 960);
-  await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
-  const results = chat.getByRole("list", {name: "Search results"});
-  await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
-  await expect(results.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
-  await expect(thumbnail).toHaveAttribute("download", "reserved-domains.png");
-  await expect(thumbnail).toHaveAttribute("href", (await preview.getAttribute("src"))!);
-  const [download] = await Promise.all([page.waitForEvent("download"), thumbnail.click()]);
-  expect(download.suggestedFilename()).toBe("reserved-domains.png");
-  expect(await download.failure()).toBeNull();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.reload();
-  await expect(screenshotRow.locator(":scope > summary")).toBeVisible();
-  await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
+  await withHumanAppDownloads(fileURLToPath(review("")), async origin => {
+    await page.goto(origin + "/docs/human_app.html#nosy-magpie");
+    await expect(page.getByRole("button", {name: "Conversation", exact: true})).toHaveAttribute("aria-current", "page");
+    const chat = page.getByRole("region", {name: "Fleet conversation"});
+    const destination = "IANA-managed Reserved Domains";
+    const screenshotRow = chat.locator("#domain-browser-capture");
+    await screenshotRow.locator(":scope > summary").click();
+    const thumbnail = screenshotRow.getByRole("link", {name: "Save screenshot as reserved-domains.png"});
+    const sources = page.getByRole("region", {name: "Sources", exact: true});
+    const destinationUrl = "https://www.iana.org/domains/reserved";
+    const preview = thumbnail.locator("img");
+    await expect(preview).toHaveJSProperty("naturalWidth", 960);
+    await chat.getByText("Searched the web IANA example domains", {exact: true}).click();
+    const results = chat.getByRole("list", {name: "Search results"});
+    await expect(results.getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", "https://www.iana.org/help/example-domains");
+    await expect(results.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
+    await expect(thumbnail).toHaveAttribute("download", "reserved-domains.png");
+    await expect(thumbnail).toHaveAttribute("href", (await preview.getAttribute("src"))!);
+    const [download] = await Promise.all([page.waitForEvent("download"), thumbnail.click()]);
+    expect(download.suggestedFilename()).toBe("reserved-domains.png");
+    expect(await download.failure()).toBeNull();
+    expect(await readFile(await download.path())).toEqual(await readFile(new URL("./ux-assets/iana-reserved-domains.png", review(""))));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.reload();
+    await expect(screenshotRow.locator(":scope > summary")).toBeVisible();
+    await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
+  });
 });
 
 test("the reference opens a fleet chat from its first message", async ({page}) => {
