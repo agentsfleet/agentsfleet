@@ -170,7 +170,8 @@ Some [API operations](api_resources.md) still use HTTP under `/v1/runners/me/run
 
 A completed chat reports [generated files](../designs/workspace-file-delivery.md) by slot, producing call, reference, size and SHA-256.
 After settlement, the runner uses `POST /artifacts` under the same run URL to probe, append or interrupt a transfer.
-A newline terminates the JSON header with the fencing token, slot and action. An append carries a byte offset and up to one mebibyte of raw bytes. The response gives the durable offset and state.
+
+A newline ends the JSON header with the fencing token, slot and action. An append carries a byte offset and up to one mebibyte of raw bytes. The response gives the durable offset and state.
 
 A retry sends the original snapshot. A refusal leaves the text reply intact.
 

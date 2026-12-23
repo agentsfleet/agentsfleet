@@ -97,13 +97,21 @@ For production, a sent upload must belong to the visible turn and have a confirm
 
 ## Records and recovery
 
-The runner seals private local snapshots before releasing the guest. The completion report carries a manifest of references, sizes, digests and producing calls. The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql) under the reporting fence. Neither a storage request nor an upload retry holds the chat open.
+The runner seals private local snapshots before releasing the guest. The completion report carries a manifest of references, sizes, digests and producing calls.
 
-After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory. Each one-mebibyte block has its own create-only object. The daemon verifies each block and checks the full digest before making the download available. A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
+The daemon reserves the slots in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql) under the reporting fence. Neither a storage request nor an upload retry holds the chat open.
+
+After settlement, the [background worker](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/worker.rs) probes for the durable byte offset. It resumes after restarts from the same private directory.
+
+Each one-mebibyte block has its own create-only object. The daemon verifies each block and checks the full digest before making the download available.
+
+A losing fence cannot write. A conflicting retry cannot overwrite stored bytes.
 
 Only the winning, settled answer exposes its file bindings. The daemon batches these lookups with the turn page. Generated files stay separate from future guest inputs.
 
-If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** retires unfinished blocks. Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue.
+If retries run out, the worker requests an interruption. **Retry** resumes the saved offset on the next worker scan. **Cancel** retires unfinished blocks.
+
+Pending copies expire after seven days. Successful downloads remain available with the parent turn. Deletion schedules removal through the existing object purge queue.
 
 ## Reader API
 

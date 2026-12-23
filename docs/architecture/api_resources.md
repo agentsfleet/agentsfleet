@@ -120,6 +120,7 @@ Use `GET F/turns/{turn_id}/artifacts/{artifact_id}/download` with current `fleet
 The reference matches a link in the answer. It is never a download parameter.
 
 Both endpoints accept a single byte range, returning 206 or 416.
+
 With current `fleet:write` access, send `PATCH` to the generated file URL with the JSON string `"cancel"` or `"retry"`. A successful change returns 204. Retry resumes an interrupted transfer from the last confirmed offset.
 
 The daemon checks the turn, fleet and workspace before reading private storage.

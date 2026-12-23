@@ -9,9 +9,13 @@ executable: false
 
 ## Background delivery
 
-An automated runner test stalls the file endpoint, finishes a second chat on the same fleet, then restarts the worker and checks that it sends only the remaining bytes. The runner still has to seal local snapshots before releasing the guest. The wait for remote storage happens separately.
+A runner test stalls the file endpoint and finishes another chat on the same fleet. After restart the worker sends only the remaining bytes.
 
-The following loopback rerun used the same harness and delay rules described below with one block per file. Three repetitions per case produced these median batch times in seconds. The adaptive column uses the runner window with its default starting width of two. Compilers and browser tests shared this host, so small differences and the high variance in the healthy cases warrant a repeat on production-like hardware.
+The runner still has to seal local snapshots before releasing the guest. The wait for remote storage happens separately.
+
+The following loopback rerun used the same harness and delay rules described below with one block per file. Three repetitions per case produced these median batch times in seconds.
+
+The adaptive column uses the runner window with its default starting width of two. Compilers and browser tests shared this host, so small differences and the high variance in the healthy cases warrant a repeat on production-like hardware.
 
 | Batch | Response | 1 | 2 | 4 | 8 | Adaptive |
 |---|---|---:|---:|---:|---:|---:|
@@ -20,7 +24,9 @@ The following loopback rerun used the same harness and delay rules described bel
 | 24 × 1 MiB | Healthy | 0.486 | 0.403 | 2.443 | 1.239 | 0.966 |
 | 24 × 1 MiB | Delayed | 2.972 | 2.496 | 1.428 | 1.651 | 1.426 |
 
-No single width won all four cases. The worker retains the configurable starting width, then adjusts by observed throughput and congestion. In-flight memory scales with block size and active jobs. These measurements exclude remote storage and multi-block verification.
+No single width won all four cases. The worker retains the configurable starting width, then adjusts by observed throughput and congestion.
+
+In-flight memory scales with block size and active jobs. These measurements exclude remote storage and multi-block verification.
 
 ## Historical baseline
 
