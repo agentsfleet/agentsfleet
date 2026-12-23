@@ -16,6 +16,7 @@ use afd_auth::scope::{Scope, ScopeSet};
 use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
+use afd_db::test_util::shared_table::change;
 use afd_db::test_util::{TestDatabase, mint_id};
 use afd_tenant::workspace::access::Grant;
 use afd_vault::{Kind, SecretBody, SecretName};
@@ -191,68 +192,51 @@ impl Fixture {
     /// write of the landing transaction, which is the one place a stub cannot
     /// reach: the property under test is that the FIRST write unwinds with it.
     pub(crate) async fn refuse_seals(&self) -> RefusedSeals {
-        let migrator = self.lane.open(DbRole::Migrator, &[]).await;
         let name = format!(
             "fixture_refuse_seal_{}",
             mint_id().as_str().replace('-', "")
         );
-        let mut connection = migrator.acquire().await.expect("a migrator connection");
-        // `AssertSqlSafe`: DDL takes no bind parameter, and every interpolated
-        // value is this fixture's own — a minted identifier and a workspace id
-        // it minted — never a caller's.
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "CREATE FUNCTION {name}() RETURNS trigger AS $$ BEGIN \
-               IF NEW.workspace_id = '{}'::uuid THEN \
-                 RAISE EXCEPTION 'fixture: the vault refuses this seal'; \
-               END IF; \
-               RETURN NEW; \
-             END $$ LANGUAGE plpgsql",
-            self.workspace.as_str()
-        )))
-        .execute(&mut *connection)
-        .await
-        .expect("the refusing function installs");
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "CREATE TRIGGER {name} BEFORE INSERT ON vault.secrets \
-             FOR EACH ROW EXECUTE FUNCTION {name}()"
-        )))
-        .execute(&mut *connection)
-        .await
-        .expect("the refusing trigger installs");
-        drop(connection);
-        RefusedSeals { migrator, name }
+        let install = [
+            format!(
+                "CREATE FUNCTION {name}() RETURNS trigger AS $$ BEGIN \
+                   IF NEW.workspace_id = '{}'::uuid THEN \
+                     RAISE EXCEPTION 'fixture: the vault refuses this seal'; \
+                   END IF; \
+                   RETURN NEW; \
+                 END $$ LANGUAGE plpgsql",
+                self.workspace.as_str()
+            ),
+            format!(
+                "CREATE TRIGGER {name} BEFORE INSERT ON vault.secrets \
+                 FOR EACH ROW EXECUTE FUNCTION {name}()"
+            ),
+        ];
+        let url = self.lane.url();
+        change(&url, &install)
+            .await
+            .expect("the refusing trigger installs");
+        RefusedSeals { url, name }
     }
 }
 
 /// A vault refusal in force — see [`Fixture::refuse_seals`]. Lifted by
 /// [`Self::lift`], which a test calls before its cleanup.
 pub(crate) struct RefusedSeals {
-    migrator: Db,
+    url: String,
     name: String,
 }
 
 impl RefusedSeals {
     /// Removes the trigger and its function.
     pub(crate) async fn lift(self) {
-        let mut connection = self
-            .migrator
-            .acquire()
+        let Self { url, name } = self;
+        let lift = [
+            format!("DROP TRIGGER IF EXISTS {name} ON vault.secrets"),
+            format!("DROP FUNCTION IF EXISTS {name}()"),
+        ];
+        change(&url, &lift)
             .await
-            .expect("a migrator connection");
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP TRIGGER IF EXISTS {} ON vault.secrets",
-            self.name
-        )))
-        .execute(&mut *connection)
-        .await
-        .expect("the refusing trigger lifts");
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DROP FUNCTION IF EXISTS {}()",
-            self.name
-        )))
-        .execute(&mut *connection)
-        .await
-        .expect("the refusing function lifts");
+            .expect("the refusing trigger lifts");
     }
 }
 

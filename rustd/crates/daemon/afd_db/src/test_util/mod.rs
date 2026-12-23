@@ -67,6 +67,7 @@ pub mod refusal;
 mod rows;
 mod runner;
 // Statements a test's window sent, from `pg_stat_statements`.
+pub mod shared_table;
 pub mod statements;
 mod unreachable;
 
