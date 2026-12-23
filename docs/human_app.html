@@ -262,9 +262,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media(max-width:680px),(pointer:coarse){.composer-footer .icon-button,.composer-footer .send{flex-shrink:0;width:44px;height:44px}.composer-footer .model-control{min-width:44px}}
 @media(width < 22.5rem){
   .workspace > .chat{margin-inline:calc(-1 * var(--s2))}
-  .composer-footer:has(.stop-turn:not([hidden]) + .send:not([hidden])){--composer-control-gap:calc(var(--s1) / 2)}
 }
-@container composer (width < 16rem){.composer-footer:has(.stop-turn:not([hidden])) .fleet-model-choice{color:transparent}.fleet-model-choice option{color:var(--text)}}
 @media(pointer:fine){.summary .summary-row{min-height:32px}}
 @media(pointer:coarse){.summary .summary-row{min-height:44px}}
 .empty-workspace .composer-caption>span:only-child{display:block}
@@ -5957,7 +5955,7 @@ function summary(view) {
   }
   return `<aside class="summary" aria-label="Fleet summary">${work.join('')}${fleetLists(view)}</aside>`;
 }
-// Stop shows beside Send only while a turn of this conversation runs or waits.
+// Stop occupies the Send slot while a turn runs and the draft is empty.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
 function turnRuns(view) {return !!pendingPreviewReply(view);}
 function composerModel(view) {
@@ -5997,7 +5995,8 @@ function wakeStrip(view) {
 function composer(empty=false) {
   const view=appState.view;
   const attachLabel='Attach files';
-  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  const showStop = !empty && turnRuns(view) && !appState.files[view]?.length;
+  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -6315,8 +6314,9 @@ function syncConversationReviewControls() {
   const {state} = conversationReview;
   const stop = $('[data-action="stop-turn"]', $('.composer-wrap'));
   const input = $('#message');
-  stop.hidden = !['queued','running','thinking','context','active','writing'].includes(state);
-  $('#send-message').hidden = !stop.hidden && !input.value.trim() && !appState.files[appState.view]?.length;
+  const running = ['queued','running','thinking','context','active','writing'].includes(state);
+  stop.hidden = !running || !!input.value.trim() || !!appState.files[appState.view]?.length;
+  $('#send-message').hidden = !stop.hidden;
   input.placeholder = state === 'question' ? 'Reply to the fleet’s question…' : 'Message your fleet…';
   $('#summary-toggle').classList.toggle('needs-reply', ['question','failure','provider-interruption','reconnect'].includes(state));
 }
@@ -8259,8 +8259,8 @@ function syncPreviewControls(view) {
   const stop=$('[data-action="stop-turn"]');
   const send=$('#send-message');
   const retry=$('[data-action="retry-model-reply"]');
-  if(stop)stop.hidden=!running;
-  if(send)send.hidden=!!stop && running && !$('#message')?.value.trim() && !appState.files[view]?.length;
+  if(stop)stop.hidden=!running || !!$('#message')?.value.trim() || !!appState.files[view]?.length;
+  if(send)send.hidden=!!stop && !stop.hidden;
   if(retry)retry.disabled=running;
 }
 function runPreviewReply(view, message) {
