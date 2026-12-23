@@ -22,6 +22,13 @@ async fn a_move_onto_another_name_of_the_same_file_keeps_the_file() -> std::io::
         "the file the link names is still there, updated"
     );
     assert_eq!(desk.text("link.txt").as_deref(), Some("b\n"));
+    assert!(
+        moved.text.ends_with(
+            "\n\"link.txt\" and \"target.txt\" are two names of one file. It was edited, not renamed."
+        ),
+        "the model is told the old name stayed: {}",
+        moved.text
+    );
     Ok(())
 }
 
@@ -47,13 +54,44 @@ async fn a_move_that_changes_no_text_onto_a_name_holding_the_same_text_is_refuse
         assert_eq!(
             refused.text,
             format!(
-                "[patch_invalid] target.txt and {to} hold the same text and may be one file \
-                 under two names; nothing was moved"
+                "[patch_invalid] Nothing was changed. \"{to}\" already has the same text and may \
+                 be the same file as \"target.txt\". If it is a separate copy, delete \
+                 \"target.txt\" instead."
             )
         );
         assert_eq!(desk.text("target.txt").as_deref(), Some("a\n"));
         assert_eq!(desk.text(to).as_deref(), Some("a\n"));
     }
+    Ok(())
+}
+
+/// A hunk before the move wrote through a link, so only landing shows the new
+/// name holding the same text. That hunk stays written, and the refusal does
+/// not say otherwise.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_move_refused_as_it_lands_says_only_that_it_was_not_made() -> std::io::Result<()> {
+    let desk = Desk::new();
+    desk.put("old.txt", "a\n");
+    desk.put("new.txt", "x\n");
+    std::os::unix::fs::symlink(desk.path("new.txt"), desk.path("link.txt"))?;
+    let tools = desk.tools(false);
+    let patch = wrapped(
+        "*** Update File: link.txt\n@@\n-x\n+a\n\
+         *** Update File: old.txt\n*** Move to: new.txt\n@@\n-a\n+a",
+    );
+
+    let refused = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+    assert!(
+        refused
+            .text
+            .starts_with("[patch_invalid] This move was not made. \"new.txt\" already has"),
+        "{}",
+        refused.text
+    );
+    assert_eq!(desk.text("new.txt").as_deref(), Some("a\n"));
+    assert_eq!(desk.text("old.txt").as_deref(), Some("a\n"));
     Ok(())
 }
 
@@ -143,7 +181,8 @@ async fn a_move_whose_old_name_cannot_be_read_back_leaves_both_and_says_so() {
 
     assert_eq!(
         failed.text,
-        "[sandbox_unavailable] the disk is failing; new.txt was written and old.txt is still there"
+        "[sandbox_unavailable] the disk is failing. \"new.txt\" was written, but \"old.txt\" was \
+         not removed: both are there now."
     );
     assert_eq!(desk.text("old.txt").as_deref(), Some("a\n"));
     assert_eq!(desk.text("new.txt").as_deref(), Some("b\n"));

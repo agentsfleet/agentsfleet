@@ -28,11 +28,17 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
         .unwrap_or_else(PoisonError::into_inner)
         .lifecycle = ending;
 
-    let finished = book.prune_candidate().map(|(process, _entry)| process);
-    let oldest = book.prune_candidate().map(|(process, _entry)| process);
+    let finished = book.prune_candidate();
+    let oldest = book.prune_candidate();
 
-    assert_eq!(finished, Some(id));
-    assert_eq!(oldest, Some(ProcessId::new(1)));
+    assert!(
+        matches!(&finished, Some((process, Some(_entry))) if *process == id),
+        "one that ended leaves the table at once: {finished:?}"
+    );
+    assert!(
+        matches!(&oldest, Some((process, None)) if *process == ProcessId::new(1)),
+        "one that runs stays until its kill is answered: {oldest:?}"
+    );
     assert!(
         book.prune_candidate().is_none(),
         "every remaining process is protected"

@@ -49,7 +49,10 @@ pub struct LocalScheduler {
 
 impl LocalScheduler {
     /// The scheduler whose timers are kept under `directory`, holding whatever
-    /// an earlier one kept there. It holds the directory until it is dropped.
+    /// an earlier one kept there. It holds the directory until it is dropped
+    /// and any save it had begun is written: a `schedule` call dropped midway
+    /// finishes its save, so opening the directory again right after can still
+    /// find it held.
     ///
     /// # Errors
     /// The directory cannot be made or locked, another scheduler holds it
@@ -91,7 +94,7 @@ impl LocalScheduler {
             match timer.cron_expression.as_deref() {
                 Some(cron) if !exhausted => {
                     let tz = timer.timezone.as_deref().unwrap_or(UTC);
-                    timer.fire_at = next_after(cron, tz, now).map_err(refused_io)?;
+                    timer.fire_at = next_after(cron, tz, now, Some(at)).map_err(refused_io)?;
                 }
                 _ => retired.push(idx),
             }
@@ -159,7 +162,7 @@ fn draft(call: &CallRef, request: &TimerRequest<'_>) -> Result<Kept, Refusal> {
             }
             (None, Some(cron)) => {
                 let tz = request.timezone.unwrap_or(UTC).to_owned();
-                let at = next_after(cron, &tz, now)?;
+                let at = next_after(cron, &tz, now, None)?;
                 ("cron".to_owned(), at, Some(cron.to_owned()), Some(tz))
             }
             _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),

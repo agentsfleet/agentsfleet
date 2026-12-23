@@ -173,7 +173,7 @@ fn cron_rejects_a_date_that_never_occurs_and_one_beyond_the_calendar() {
         ("0 0 1 1 *", Timestamp::MAX),
     ];
     for (cron, from) in cases {
-        let refusal = super::moment::next_after(cron, "UTC", from)
+        let refusal = super::moment::next_after(cron, "UTC", from, None)
             .expect_err("there is no representable next date");
 
         assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
@@ -216,9 +216,25 @@ fn a_repeated_hour_answers_the_later_moment_never_one_at_or_before_from() {
     let second_pass: Timestamp = "2026-11-01T06:00:00Z".parse().expect("a timestamp");
     let expected: Timestamp = "2026-11-01T06:15:00Z".parse().expect("a timestamp");
 
-    let next = super::moment::next_after("*/15 * * * *", "America/New_York", second_pass);
+    let next = super::moment::next_after("*/15 * * * *", "America/New_York", second_pass, None);
 
     assert_eq!(next, Ok(expected));
+}
+
+#[test]
+fn a_clock_time_that_fired_is_not_due_again_when_the_clock_goes_back_over_it() {
+    // 05:30Z is 01:30 in New York before its clocks go back; 06:05Z is 01:05
+    // after they did, with 01:30 still to come a second time at 06:30Z.
+    let fired: Timestamp = "2026-11-01T05:30:00Z".parse().expect("a timestamp");
+    let polled: Timestamp = "2026-11-01T06:05:00Z".parse().expect("a timestamp");
+    for (cron, expected) in [
+        ("30 1 * * *", "2026-11-02T06:30:00Z"),
+        ("*/15 * * * *", "2026-11-01T06:45:00Z"),
+    ] {
+        let next = super::moment::next_after(cron, "America/New_York", polled, Some(fired));
+
+        assert_eq!(next, Ok(expected.parse().expect("a timestamp")), "{cron}");
+    }
 }
 
 #[test]
@@ -228,7 +244,7 @@ fn a_skipped_hour_answers_the_moment_after_the_gap() {
     let before_the_gap: Timestamp = "2026-03-08T06:00:00Z".parse().expect("a timestamp");
     let expected: Timestamp = "2026-03-08T07:30:00Z".parse().expect("a timestamp");
 
-    let next = super::moment::next_after("30 2 8 3 *", "America/New_York", before_the_gap);
+    let next = super::moment::next_after("30 2 8 3 *", "America/New_York", before_the_gap, None);
 
     assert_eq!(next, Ok(expected));
 }

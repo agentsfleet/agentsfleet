@@ -16,45 +16,53 @@ use crate::tool::ToolOutput;
 use crate::tools::code;
 use crate::tools::env::Env;
 
-/// What a move that cannot be told from a rename of a file onto itself reads
-/// back, after both paths.
-const MAY_BE_ONE: &str =
-    "hold the same text and may be one file under two names; nothing was moved";
+/// How a refusal starts when no hunk was written.
+pub(super) const NOTHING_CHANGED: &str = "Nothing was changed.";
+/// How a refusal starts when hunks before it were.
+const NOT_MOVED: &str = "This move was not made.";
 
-/// The refusal of a move whose two names may be one file.
-pub(super) fn may_be_one(from: &str, to: &str) -> ToolOutput {
-    let detail = format!("{from} and {to} {MAY_BE_ONE}");
+/// The refusal of a move that cannot be told from a rename of a file onto
+/// itself: `state` says what was done, then what to do instead.
+pub(super) fn may_be_one(state: &str, from: &str, to: &str) -> ToolOutput {
+    let detail = format!(
+        "{state} \"{to}\" already has the same text and may be the same file as \"{from}\". \
+         If it is a separate copy, delete \"{from}\" instead."
+    );
     ToolOutput::failed(code::PATCH_INVALID, &detail)
 }
 
 /// Leaves `text` at `to` and removes `from`, whose text was `before`. `from`
-/// stays when it is `to` under another name.
+/// stays when it is `to` under another name, and the answer is then what the
+/// model reads of it.
 pub(super) async fn land(
     env: &dyn Env,
     from: &str,
     to: &str,
     before: &str,
     text: &str,
-) -> Result<(), ToolOutput> {
+) -> Result<Option<String>, ToolOutput> {
     if text == before && holds(env, to, before).await? {
-        return Err(may_be_one(from, to));
+        return Err(may_be_one(NOT_MOVED, from, to));
     }
     env.write_file(to, Bytes::copy_from_slice(text.as_bytes()))
         .await
         .map_err(|failure| failed(&failure))?;
     let both_left = |mut refused: ToolOutput| {
         refused.text = format!(
-            "{}; {to} was written and {from} is still there",
+            "{}. \"{to}\" was written, but \"{from}\" was not removed: both are there now.",
             refused.text
         );
         refused
     };
     if text != before && holds(env, from, text).await.map_err(both_left)? {
         // The write reached the old name too: one file, holding the new text.
-        return Ok(());
+        return Ok(Some(format!(
+            "\"{to}\" and \"{from}\" are two names of one file. It was edited, not renamed."
+        )));
     }
     let removed = env.delete_file(from).await;
-    removed.map_err(|failure| both_left(failed(&failure)))
+    removed.map_err(|failure| both_left(failed(&failure)))?;
+    Ok(None)
 }
 
 /// Whether the file at `path` holds exactly `text`. A path with no file holds

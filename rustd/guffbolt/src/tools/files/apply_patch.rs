@@ -125,10 +125,12 @@ async fn apply(env: &dyn Env, patch: &str) -> Answer {
     for hunk in &hunks {
         planned.push(plan(env, &mut overlay, hunk).await?);
     }
+    let mut notes = Vec::new();
     for step in &planned {
-        land(env, step).await?;
+        notes.extend(land(env, step).await?);
     }
-    Ok(ToolOutput::succeeded(summary(&planned)))
+    notes.insert(0, summary(&planned));
+    Ok(ToolOutput::succeeded(notes.join("\n")))
 }
 
 /// A patch that does not parse, or a hunk whose lines are not in its file.
@@ -191,7 +193,7 @@ async fn plan_update<'hunk>(
         && updated.contents == original
         && overlay.holds(env, to, &original).await?
     {
-        return Err(moved::may_be_one(path, to));
+        return Err(moved::may_be_one(moved::NOTHING_CHANGED, path, to));
     }
     overlay.update(path, moved_to, &updated.contents);
     Ok(Planned::Update {
@@ -222,11 +224,12 @@ fn fits(env: &dyn Env, path: &str, text: &str) -> Result<(), ToolOutput> {
 /// Lands one planned hunk. An update applies its chunks to its file as it is
 /// now rather than writing the text planned for it: hunks through a link and
 /// through its target were each planned from the file before either landed,
-/// so the second's planned text would undo the first.
-async fn land(env: &dyn Env, planned: &Planned<'_>) -> Result<(), ToolOutput> {
+/// so the second's planned text would undo the first. Answers what the model
+/// reads beside the summary, when the hunk left something it would not say.
+async fn land(env: &dyn Env, planned: &Planned<'_>) -> Result<Option<String>, ToolOutput> {
     match planned {
-        Planned::Add { path, contents } => write(env, path, contents).await,
-        Planned::Delete { path, .. } => delete(env, path).await,
+        Planned::Add { path, contents } => write(env, path, contents).await?,
+        Planned::Delete { path, .. } => delete(env, path).await?,
         Planned::Update {
             path,
             moved_to,
@@ -238,12 +241,13 @@ async fn land(env: &dyn Env, planned: &Planned<'_>) -> Result<(), ToolOutput> {
             // Planning held each spelling under the cap; two spellings of one
             // file, a link and its target, can still cross it together here.
             fits(env, moved_to.unwrap_or(path), &updated.contents)?;
-            match moved_to {
-                Some(to) => moved::land(env, path, to, &now, &updated.contents).await,
-                None => write(env, path, &updated.contents).await,
+            if let Some(to) = moved_to {
+                return moved::land(env, path, to, &now, &updated.contents).await;
             }
+            write(env, path, &updated.contents).await?;
         }
     }
+    Ok(None)
 }
 
 /// Writes `text` to `path`; a refusal reads in the environment's words.

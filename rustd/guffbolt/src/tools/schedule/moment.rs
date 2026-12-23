@@ -15,18 +15,23 @@ const NEVER: &str = "cron never matches a moment";
 const BAD_ZONE: &str = "timezone is not an IANA zone:";
 
 /// The first moment after `from` that `cron` matches, read in `timezone`, or
-/// why it has none.
+/// why it has none. `fired` is the moment a timer just fired for, if one did:
+/// the clock time it names is not matched again when clocks go back over it.
 pub(super) fn next_after(
     cron: &str,
     timezone: &str,
     from: Timestamp,
+    fired: Option<Timestamp>,
 ) -> Result<Timestamp, Refusal> {
     let invalid = |detail: String| Refusal::new(code::INVALID_ARGUMENTS, detail);
     let expression =
         CronExpr::parse(cron).map_err(|refused| invalid(format!("{BAD_CRON}: {refused}")))?;
     let zone =
         TimeZone::get(timezone).map_err(|_unknown| invalid(format!("{BAD_ZONE} {timezone}")))?;
-    let civil = from.to_zoned_datetime(zone.clone()).datetime();
+    let civil = |at: Timestamp| at.to_zoned_datetime(zone.clone()).datetime();
+    // Clocks that go back read earlier than the time the timer fired for, so
+    // the search starts from whichever of the two reads later.
+    let civil = fired.map_or_else(|| civil(from), |fired| civil(from).max(civil(fired)));
     let after = CronTime {
         year: i32::from(civil.year()),
         month: u8::try_from(civil.month()).unwrap_or_default(),
@@ -67,7 +72,7 @@ mod tests {
     fn a_job_whose_next_fire_is_beyond_the_timestamp_range_is_refused() {
         let from = Timestamp::MAX;
 
-        let next = next_after("0 0 1 1 *", "UTC", from);
+        let next = next_after("0 0 1 1 *", "UTC", from, None);
 
         assert_eq!(
             next,
@@ -80,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_schedule_that_cannot_match_a_calendar_day_is_refused() {
-        let next = next_after("0 0 31 2 *", "UTC", Timestamp::UNIX_EPOCH);
+        let next = next_after("0 0 31 2 *", "UTC", Timestamp::UNIX_EPOCH, None);
 
         assert_eq!(
             next,

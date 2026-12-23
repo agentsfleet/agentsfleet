@@ -173,18 +173,22 @@ impl Sessions {
         }
     }
 
-    /// Reserves capacity for one process, pruning an older unprotected one if
-    /// full: a backgrounded one killed for it has its exit event queued.
+    /// Reserves capacity for one process, killing an older unprotected one if
+    /// full: a backgrounded one killed for it has its exit event queued. One
+    /// the environment refuses to kill may still run, so it stays open, for
+    /// [`Sessions::close_all`] to end with the run.
     pub async fn make_room(&self, env: &dyn Env) -> Slot<'_> {
         let pruned = {
             let mut book = self.lock_book();
             book.reserved += 1;
-            let full = book.open.len() + book.reserved > self.max;
+            let full = book.staying() + book.reserved > self.max;
             full.then(|| book.prune_candidate()).flatten()
         };
         let slot = Slot(Some(self));
-        if let Some((id, entry)) = pruned {
-            self.terminate_entry(env, id, entry, false).await;
+        match pruned {
+            Some((id, Some(ended))) => self.pruned(id, ended),
+            Some((id, None)) => self.prune(env, id).await,
+            None => {}
         }
         slot
     }

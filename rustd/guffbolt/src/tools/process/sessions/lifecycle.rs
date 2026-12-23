@@ -9,7 +9,7 @@ use super::book::{
 };
 use super::watcher::EVENT_TAIL_BYTES;
 use super::{EVENT_KILL_REFUSED, ProcessEvent, ProcessExitKind, Sessions};
-use crate::tools::env::{Ending, Env, ProcessId};
+use crate::tools::env::{Ending, Env, EnvError, ProcessId};
 use crate::tools::process::saturating_millis;
 
 impl Sessions {
@@ -116,64 +116,90 @@ impl Sessions {
         entry.exit_done.notify_waiters();
     }
 
+    /// Kills `id` for another process to take its place, and records it as
+    /// killed unless its watcher records how it ended first.
+    ///
+    /// It stays open until the kill is answered, so a run that ends meanwhile
+    /// still ends it. A process the environment no longer holds is gone, and
+    /// recorded so. One it refuses to kill may still run: it stays open and
+    /// its exit is told when it comes.
+    pub(super) async fn prune(&self, env: &dyn Env, id: ProcessId) {
+        if let Err(refused) = env.kill(id).await
+            && !refused.is_unknown_process()
+        {
+            kill_refused(id, &refused);
+            self.kill_failed(id);
+            return;
+        }
+        let gone = self.lock_book().open.remove(&id);
+        if let Some(entry) = gone {
+            self.pruned(id, entry);
+        }
+    }
+
+    /// Records `entry`, which gave its place up and left the open table, as
+    /// killed, unless it had ended by itself.
+    pub(super) fn pruned(&self, id: ProcessId, entry: SessionEntry) {
+        let (ending, exit_kind) = (Ending::Interrupted, ProcessExitKind::Killed);
+        self.retire(id, entry, ending, exit_kind, true);
+    }
+
+    /// Forgets that `id` was to be killed, once the environment refused to:
+    /// when it ends, it ended by itself. It counts as just used, so the next
+    /// process to need room asks for another's place first.
+    pub fn kill_failed(&self, id: ProcessId) {
+        let mut book = self.lock_book();
+        book.stop_as(id, StopIntent::None);
+        let used = book.used();
+        if let Some(entry) = book.open.get_mut(&id) {
+            entry.used = used;
+        }
+    }
+
     /// Kills every open session at run end and returns how many were running.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
         let open = std::mem::take(&mut self.lock_book().open);
         let mut running = 0;
         for (id, entry) in open {
-            if self.terminate_entry(env, id, entry, true).await {
+            if self.close(env, id, entry).await {
                 running += 1;
             }
         }
         running
     }
 
-    pub(super) async fn terminate_entry(
-        &self,
-        env: &dyn Env,
-        id: ProcessId,
-        entry: SessionEntry,
-        on_run_end: bool,
-    ) -> bool {
+    /// Kills `entry`, already taken from the open table, as the run ends, and
+    /// answers whether it was running. The caller reads the count, so no exit
+    /// event is queued.
+    async fn close(&self, env: &dyn Env, id: ProcessId, entry: SessionEntry) -> bool {
+        let (intent, exit_kind) = if entry.daemon {
+            (StopIntent::Migrate, ProcessExitKind::Migrated)
+        } else {
+            (StopIntent::Kill, ProcessExitKind::Killed)
+        };
         let still_running = {
             let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
             match &mut guard.lifecycle {
                 ProcessLifecycle::Running { stop } => {
-                    *stop = if on_run_end && entry.daemon {
-                        StopIntent::Migrate
-                    } else {
-                        StopIntent::Kill
-                    };
+                    *stop = intent;
                     true
                 }
                 ProcessLifecycle::Finished { .. } => false,
             }
         };
-        let refused = if still_running {
-            env.kill(id).await.err()
-        } else {
-            None
-        };
-        if let Some(refused) = &refused {
-            let session_id = id.get();
-            let (error_code, reason) = (refused.log_code(), refused.log_reason());
-            tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+        if still_running && let Err(refused) = env.kill(id).await {
+            kill_refused(id, &refused);
         }
-        let exit_kind = if on_run_end && entry.daemon {
-            ProcessExitKind::Migrated
-        } else {
-            ProcessExitKind::Killed
-        };
-        // The watcher may have seen Ended while kill was pending, and queued
-        // the event itself. Otherwise the exit is recorded here: a model
-        // waiting on a command killed to make room is told by the event,
-        // while `close_all` answers its caller the count and queues none. A
-        // command whose kill was refused may still run, so no event says it
-        // exited.
-        let notify = !on_run_end && refused.is_none();
-        self.retire(id, entry, Ending::Interrupted, exit_kind, notify);
+        self.retire(id, entry, Ending::Interrupted, exit_kind, false);
         still_running
     }
+}
+
+/// Logs that the environment would not kill `id`.
+fn kill_refused(id: ProcessId, refused: &EnvError) {
+    let session_id = id.get();
+    let (error_code, reason) = (refused.log_code(), refused.log_reason());
+    tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
 }
 
 fn mark_recorded(

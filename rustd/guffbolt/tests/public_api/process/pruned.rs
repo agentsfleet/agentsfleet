@@ -98,11 +98,60 @@ async fn a_run_end_close_queues_no_exit_event_for_a_session_it_kills() {
 }
 
 /// A command the environment would not kill may still be running, so the
-/// model is not told it exited.
+/// model is not told it exited: it stays open, and the run's end tries again.
 #[tokio::test(start_paused = true)]
-async fn a_session_whose_kill_is_refused_queues_no_exit_event() {
+async fn a_session_whose_kill_is_refused_stays_open_until_the_run_ends() {
     let fake = Fake {
         refuse_kill: Some(EnvErrorKind::Unavailable),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+
+    let slot = sessions.make_room(&fake).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(*lock(&fake.killed), [1], "it was asked to");
+    assert_eq!(sessions.drain_events(), []);
+    assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
+    let another = sessions.make_room(&fake).await;
+    assert_eq!(*lock(&fake.killed), [1, 2], "the next asks another's place");
+    drop((slot, another));
+    let closed = sessions.close_all(&fake).await;
+    assert_eq!(closed, SESSIONS_PER_RUN_MAX);
+    assert_eq!(lock(&fake.killed).iter().filter(|id| **id == 1).count(), 2);
+}
+
+/// A command that ends by itself after a refused kill was not killed, and its
+/// exit says so.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_ends_after_its_kill_was_refused_exited_by_itself() {
+    let fake = Fake {
+        refuse_kill: Some(EnvErrorKind::Unavailable),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+    let _slot = sessions.make_room(&fake).await;
+
+    fake.end(1, Ending::Exited(0));
+    tokio::time::sleep(SETTLED).await;
+
+    let events = sessions.drain_events();
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::Exited {
+            process_id, exit_kind: ProcessExitKind::Exited, exit_code: Some(0), ..
+        }] if process_id.get() == 1),
+        "{events:?}"
+    );
+}
+
+/// The environment no longer holds the command, which ended before its kill
+/// arrived: its exit is told, though no ending ever came.
+#[tokio::test(start_paused = true)]
+async fn a_session_gone_before_it_is_killed_queues_its_exit_event() {
+    let fake = Fake {
+        refuse_kill: Some(EnvErrorKind::UnknownProcess),
         ..Fake::default()
     };
     let sessions = Sessions::default();
@@ -111,6 +160,32 @@ async fn a_session_whose_kill_is_refused_queues_no_exit_event() {
     let _slot = sessions.make_room(&fake).await;
     tokio::time::sleep(SETTLED).await;
 
-    assert_eq!(*lock(&fake.killed), [1], "it was asked to");
-    assert_eq!(sessions.drain_events(), []);
+    let events = sessions.drain_events();
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::Exited { process_id, .. }]
+            if process_id.get() == 1),
+        "{events:?}"
+    );
+    assert_eq!(sessions.is_running(ProcessId::new(1)), Some(false));
+}
+
+/// A call dropped while it waits for a kill to be answered leaves the command
+/// in the table, so the run's end still ends it.
+#[tokio::test(start_paused = true)]
+async fn a_call_dropped_while_it_makes_room_leaves_the_command_to_the_runs_end() {
+    let fake = Fake {
+        kill_observed: Some(Arc::new(Notify::new())),
+        leave_killed_open: true,
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+
+    let waited = Duration::from_millis(1);
+    let dropped = tokio::time::timeout(waited, sessions.make_room(&fake)).await;
+
+    assert!(dropped.is_err(), "the kill was still pending");
+    assert_eq!(*lock(&fake.killed), [1]);
+    assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
+    assert_eq!(sessions.list().len(), SESSIONS_PER_RUN_MAX);
 }

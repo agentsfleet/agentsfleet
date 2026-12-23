@@ -226,8 +226,14 @@ impl ManageProcess<'_> {
                 }
                 ToolOutput::succeeded(format!("Killed process {}", id.get()))
             }
-            Err(failure) if failure.is_unknown_process() => already_exited(id, "kill"),
-            Err(failure) => unavailable(&failure),
+            Err(failure) => {
+                self.sessions.kill_failed(id);
+                if failure.is_unknown_process() {
+                    already_exited(id, "kill")
+                } else {
+                    unavailable(&failure)
+                }
+            }
         }
     }
 }

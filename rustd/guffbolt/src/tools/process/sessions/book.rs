@@ -41,6 +41,15 @@ impl ProcessLifecycle {
         matches!(self, Self::Running { .. })
     }
 
+    pub(super) const fn is_being_killed(self) -> bool {
+        matches!(
+            self,
+            Self::Running {
+                stop: StopIntent::Kill
+            }
+        )
+    }
+
     pub(super) const fn exit_code(self) -> Option<i32> {
         match self {
             Self::Running { .. } => None,
@@ -100,6 +109,13 @@ pub(super) struct SessionEntry {
     pub(super) watcher: Option<AbortGuard>,
 }
 
+impl SessionEntry {
+    fn lifecycle(&self) -> ProcessLifecycle {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.lifecycle
+    }
+}
+
 /// Completed process metadata retained for `manage_process(list | status)`.
 #[derive(Debug)]
 pub(super) struct FinishedEntry {
@@ -125,28 +141,50 @@ impl Book {
         self.uses
     }
 
-    pub(super) fn prune_candidate(&mut self) -> Option<(ProcessId, SessionEntry)> {
+    /// How many open processes are not being killed: one that is gives its
+    /// place up already.
+    pub(super) fn staying(&self) -> usize {
+        let going = |entry: &&SessionEntry| entry.lifecycle().is_being_killed();
+        self.open.len() - self.open.values().filter(going).count()
+    }
+
+    /// The process to give up for another: the least recently used one that
+    /// has ended, else the least recently used, of those that are neither
+    /// protected nor being killed already. One that has ended leaves the
+    /// table here, with its entry. One that runs stays in it, marked as being
+    /// killed, until its kill is answered.
+    pub(super) fn prune_candidate(&mut self) -> Option<(ProcessId, Option<SessionEntry>)> {
         let mut by_use: Vec<(u64, ProcessId, bool)> = self
             .open
             .iter()
-            .map(|(id, entry)| {
-                let running = entry
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .lifecycle
-                    .is_running();
-                (entry.used, *id, !running)
-            })
+            .map(|(id, entry)| (entry.used, *id, entry.lifecycle()))
+            .filter(|(_used, _id, lifecycle)| !lifecycle.is_being_killed())
+            .map(|(used, id, lifecycle)| (used, id, !lifecycle.is_running()))
             .collect();
         by_use.sort_unstable();
         let unprotected = by_use.len().saturating_sub(SESSIONS_PROTECTED);
         let candidates = by_use.get(..unprotected).unwrap_or_default();
-        let (_used, id, _ended) = candidates
+        let &(_used, id, ended) = candidates
             .iter()
             .find(|(_used, _id, ended)| *ended)
             .or_else(|| candidates.first())?;
-        self.open.remove(id).map(|entry| (*id, entry))
+        if ended {
+            return Some((id, self.open.remove(&id)));
+        }
+        self.stop_as(id, StopIntent::Kill);
+        Some((id, None))
+    }
+
+    /// Records why `id` is about to end, or with [`StopIntent::None`] that it
+    /// is not. A process that ended already keeps how it did.
+    pub(super) fn stop_as(&self, id: ProcessId, intent: StopIntent) {
+        let Some(entry) = self.open.get(&id) else {
+            return;
+        };
+        let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
+            *stop = intent;
+        }
     }
 
     #[expect(clippy::too_many_arguments, reason = "internal book insertion helper")]

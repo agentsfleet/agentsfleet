@@ -230,5 +230,14 @@ async fn manage_process_reports_kill_refusals_and_retains_the_session() {
         assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
         assert_eq!(*lock(&fake.killed), [1]);
         assert_eq!(sessions.drain_events(), []);
+
+        fake.end(1, Ending::Exited(0));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let record = sessions.status(ProcessId::new(1), 0).expect("retained");
+        assert_eq!(
+            record.exit_kind,
+            Some(ProcessExitKind::Exited),
+            "no kill was done, so it ended by itself"
+        );
     }
 }
