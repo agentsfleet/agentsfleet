@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 
-const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} secrets={[]} />;
+const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} />;
 
 it("recovers unavailable lists, saves a new server, edits it, and removes the confirmed row", async () => {
   const view = render(renderSection(null));
@@ -38,12 +38,13 @@ it("recovers unavailable lists, saves a new server, edits it, and removes the co
   await click(button("Delete server"));
   await waitFor(() => expect(document.activeElement).toBe(button("Add MCP server")));
   expect(screen.getByText("No MCP servers yet.")).toBeTruthy();
+  expect(actions.names).not.toHaveBeenCalled();
 });
 
 it("joins hosted entries using both slug and secret name and keeps the other rows editable", () => {
   const owned = {...server, slug: notion.id, secret_name: notion.id};
   const custom = {...server, id: "other", slug: notion.id, display_name: "Custom Notion", secret_name: "MY_KEY"};
-  render(<McpServersSection workspace={workspace} servers={[server, custom, owned]} secrets={null} hosted={[notion]} />);
+  render(<McpServersSection workspace={workspace} servers={[server, custom, owned]} hosted={[notion]} />);
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
   expect(within(screen.getByRole("listitem", {name: "Custom Notion"})).getByRole("button", {name: "Edit Custom Notion"})).toBeTruthy();
 });

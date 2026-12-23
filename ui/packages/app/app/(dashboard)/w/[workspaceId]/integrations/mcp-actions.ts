@@ -1,7 +1,15 @@
 "use server";
 
+import { z } from "zod";
+import { listSecrets } from "@/lib/api/secrets";
 import { withToken } from "@/lib/actions/with-token";
 import { createMcpServer, deleteMcpServer, patchMcpServer, probeMcpServer, type McpCreate, type McpPatch } from "@/lib/api/mcp-servers";
+
+export async function mcpSecretNames(workspace: string) {
+  if (!z.uuid().safeParse(workspace).success) return null;
+  const result = await withToken(token => listSecrets(workspace, token));
+  return result.ok ? result.data.secrets.filter(secret => secret.kind === "custom_secret").map(secret => secret.name) : null;
+}
 
 export async function addMcpServer(workspace: string, data: McpCreate) {
   return withToken(token => createMcpServer(workspace, data, token));

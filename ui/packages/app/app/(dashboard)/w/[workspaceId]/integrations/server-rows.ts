@@ -11,6 +11,7 @@ export function serverRows(hosted: ConnectorCatalogEntry[], servers: McpServer[]
     const server = managed.get(entry.id);
     return entry.connected && server ? {server, provider: entry.id} : {entry};
   });
-  const custom = servers.filter(server => !hosted.some(entry => managed.get(entry.id) === server));
+  const reserved = new Set(hosted.map(entry => managed.get(entry.id)));
+  const custom = servers.filter(server => !reserved.has(server));
   return [...rows, ...custom.map(server => ({server}))];
 }

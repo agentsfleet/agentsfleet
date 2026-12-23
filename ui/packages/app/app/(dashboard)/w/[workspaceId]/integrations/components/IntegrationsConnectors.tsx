@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, EmptyState, Section } from "@agentsfleet/design-system";
-import { useTransition } from "react";
+import { useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspaceNotice, WorkspaceNotice } from "@/components/layout/WorkspaceNotice";
 import { PlugsConnectedIcon } from "@phosphor-icons/react/ssr";
@@ -36,6 +36,10 @@ export default function IntegrationsConnectors({
   const { notice, showNotice } = useWorkspaceNotice();
   const [refreshing, startRefresh] = useTransition();
   const router = useRouter();
+  const cards = useMemo(() => catalog.map(entry => (
+    <OAuthConnectorRow key={entry.id} entry={entry} workspaceId={workspaceId}
+      onRequest={() => showNotice("success", CONNECTOR_REQUESTED_MESSAGE)} />
+  )), [catalog, workspaceId, showNotice]);
 
   return (
     <Section aria-label="App connections" data-testid="integrations-connectors">
@@ -54,14 +58,7 @@ export default function IntegrationsConnectors({
         />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-lg">
-          {catalog.map((entry) => (
-            <OAuthConnectorRow
-              key={entry.id}
-              entry={entry}
-              workspaceId={workspaceId}
-              onRequest={() => showNotice("success", CONNECTOR_REQUESTED_MESSAGE)}
-            />
-          ))}
+          {cards}
         </div>
       )}
       <WorkspaceNotice notice={notice} />

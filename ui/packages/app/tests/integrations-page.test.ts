@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   auth.mockResolvedValue({ getToken: vi.fn().mockResolvedValue("session-token") });
   getCatalog.mockResolvedValue(CATALOG);
+  listMcpServers.mockResolvedValue({items: []});
 });
 
 describe("workspace connector loading", () => {
@@ -55,15 +56,13 @@ describe("workspace connector loading", () => {
     expect(getCatalog).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])("composes the registry's hosted entries with independent MCP list and secret reads (available=%s)", async available => {
+  it.each([true, false])("composes the registry's hosted entries with the MCP list without reading secrets (available=%s)", async available => {
     const hosted = {id: "notion-mcp", connected: false, label: null};
     getCatalog.mockResolvedValue([...CATALOG, hosted]);
     if (available) {
       listMcpServers.mockResolvedValue({items: [{slug: "support"}]});
-      listSecrets.mockResolvedValue({secrets: [{name: "ELIGIBLE", kind: "custom_secret"}, {name: "EXCLUDED", kind: "provider_key"}]});
     } else {
       listMcpServers.mockRejectedValue(new Error("list unavailable"));
-      listSecrets.mockRejectedValue(new Error("vault unavailable"));
     }
     const shell = await load();
     expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
@@ -74,20 +73,20 @@ describe("workspace connector loading", () => {
     const wrapper = document.createElement("div");
     wrapper.innerHTML = markup;
     expect(JSON.parse(wrapper.querySelector("output")!.textContent!)).toEqual({workspace: WORKSPACE, hosted: [hosted],
-      servers: available ? [{slug: "support"}] : null, secrets: available ? ["ELIGIBLE"] : null});
+      servers: available ? [{slug: "support"}] : null});
+    expect(listSecrets).not.toHaveBeenCalled();
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
-  it.each(["jira", "linear", "zoho"])("shows %s before unrelated server and vault reads finish", async provider => {
+  it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {
     getCatalog.mockResolvedValueOnce([{id:provider, connected:true, label:"Connected"}]);
     const delayed = Promise.withResolvers<never>();
     listMcpServers.mockReturnValueOnce(delayed.promise);
-    listSecrets.mockReturnValueOnce(delayed.promise);
     try {
       const shell = await load();
       expect(renderToStaticMarkup(shell.props.children[0])).toContain("Connected");
       expect(listMcpServers).toHaveBeenCalledOnce();
-      expect(listSecrets).toHaveBeenCalledOnce();
+      expect(listSecrets).not.toHaveBeenCalled();
     } finally {
       delayed.reject(new Error("unavailable"));
     }
