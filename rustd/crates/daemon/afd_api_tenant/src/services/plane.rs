@@ -2,7 +2,10 @@
 
 use af_core::id::Uuid7;
 use af_observability::Analytics;
+use afd_auth::scope_grant::MCP_GRANT_SCOPES;
 use afd_connector::Dashboard;
+use afd_http::auth::Challenge;
+use afd_http::route::{MCP_DISCOVERY_PATH, MCP_PATH};
 use afd_http::services::{
     FleetSchedules, FleetSteering, Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
     WorkspaceFleets, WorkspaceTurns,
@@ -24,6 +27,68 @@ pub struct CliOAuthConfig {
     pub client_id: Box<str>,
     /// Web application origin (`[server] app_url`).
     pub app_url: Box<str>,
+}
+
+/// The MCP server AI apps connect to (`[mcp] resource_url`), read once at boot.
+///
+/// A value of this type names a usable address, so no route checks it again.
+#[derive(Debug, Clone)]
+pub struct McpConfig {
+    resource: Box<str>,
+    host: Box<str>,
+    issuer: Box<str>,
+    challenge: Challenge,
+}
+
+impl McpConfig {
+    /// `None` unless `resource` is exactly `https://<host>/mcp`. A token names
+    /// it as its audience byte for byte, so any second spelling would admit no
+    /// token at all.
+    #[must_use]
+    pub fn parse(resource: &str, issuer: &str) -> Option<Self> {
+        let url = url::Url::parse(resource).ok()?;
+        let host = url.authority();
+        // Written back from its parts, so a query, another path or a second
+        // spelling fails the comparison.
+        let exact = url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && resource == format!("https://{host}{MCP_PATH}");
+        if !exact {
+            return None;
+        }
+        let discovery = format!("https://{host}{MCP_DISCOVERY_PATH}");
+        Some(Self {
+            resource: resource.into(),
+            host: host.into(),
+            issuer: issuer.into(),
+            challenge: Challenge::new(&discovery, &MCP_GRANT_SCOPES).ok()?,
+        })
+    }
+
+    /// The address an app is given, and the audience its token must name.
+    #[must_use]
+    pub const fn resource(&self) -> &str {
+        &self.resource
+    }
+
+    /// The host, with its port when it names one, that calls arrive under.
+    #[must_use]
+    pub const fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// The identity provider an app sends the person to (`[identity] issuer`).
+    #[must_use]
+    pub const fn issuer(&self) -> &str {
+        &self.issuer
+    }
+
+    /// What a refused app is told, so that it can start sign-in.
+    #[must_use]
+    pub const fn challenge(&self) -> &Challenge {
+        &self.challenge
+    }
 }
 
 /// The tenant plane: a person's account, workspaces, fleets and the
@@ -78,6 +143,10 @@ pub trait TenantPlane: Shared {
 
     /// Public OAuth 2.0 CLI login discovery parameters, or `None` when `[identity] client_id` is unset.
     fn cli_oauth_config(&self) -> Option<&CliOAuthConfig>;
+
+    /// The MCP server this deployment serves, or `None` when `[mcp]
+    /// resource_url` is unset and none of its routes are mounted.
+    fn mcp(&self) -> Option<&McpConfig>;
 
     /// The workspace's fleets surface.
     type Fleets: WorkspaceFleets;

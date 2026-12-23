@@ -20,6 +20,132 @@
     }
   ],
   "paths": {
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Get MCP server sign-in details at the root address",
+        "description": "Returns the same document as `/.well-known/oauth-protected-resource/mcp`, for apps that look at the root address first.",
+        "operationId": "get_protected_resource",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectedResource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Get MCP server sign-in details",
+        "description": "Returns the MCP server's address, who issues tokens for it and the scopes they carry, as RFC 9728 defines. Returns 404 where no MCP server is configured.",
+        "operationId": "get_mcp_protected_resource",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectedResource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -41,6 +167,119 @@
           }
         },
         "security": []
+      }
+    },
+    "/mcp": {
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Call the MCP server",
+        "description": "Takes one JSON-RPC message of the Model Context Protocol and returns its answer. A notification has none, and gets an empty 202. Requires an access token issued for this server; a 401 names where to sign in, in its `WWW-Authenticate` header. Returns 404 where no MCP server is configured.",
+        "operationId": "call_mcp_server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "McpBearerAuth": []
+          }
+        ]
       }
     },
     "/readyz": {
@@ -12989,7 +13228,8 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-mcp-tool": true
       }
     },
     "/v1/users/me": {
@@ -14789,7 +15029,8 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-mcp-tool": true
       },
       "post": {
         "tags": [
@@ -16984,7 +17225,8 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-mcp-tool": true
       }
     },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories": {
@@ -18540,7 +18782,8 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-mcp-tool": true
       }
     },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream": {
@@ -18763,7 +19006,8 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-mcp-tool": true
       },
       "patch": {
         "tags": [
@@ -30223,6 +30467,48 @@
           }
         }
       },
+      "ProtectedResource": {
+        "type": "object",
+        "description": "What an app needs to know before it can ask for a token.",
+        "required": [
+          "resource",
+          "authorization_servers",
+          "scopes_supported",
+          "bearer_methods_supported",
+          "resource_name"
+        ],
+        "properties": {
+          "authorization_servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The identity providers that issue tokens for it."
+          },
+          "bearer_methods_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where a token may be presented."
+          },
+          "resource": {
+            "type": "string",
+            "description": "The MCP server's address, which a token must be requested for."
+          },
+          "resource_name": {
+            "type": "string",
+            "description": "The name to show the person."
+          },
+          "scopes_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every scope a token for this server can carry."
+          }
+        }
+      },
       "ProviderMode": {
         "type": "string",
         "description": "The `mode` a client sends and reads back.",
@@ -34565,6 +34851,12 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Send a dashboard or CLI OpenID Connect (OIDC) token, or a Clerk account API key (`ak_`), as a Bearer token. Each endpoint lists accepted credential types."
+      },
+      "McpBearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Send an OAuth 2.0 access token issued for this MCP server. An app obtains one by reading `/.well-known/oauth-protected-resource/mcp` and signing its person in there. API keys and dashboard or CLI tokens are refused."
       },
       "RunnerBearerAuth": {
         "type": "http",

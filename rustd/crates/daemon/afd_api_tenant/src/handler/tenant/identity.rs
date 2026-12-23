@@ -100,15 +100,17 @@ fn scopes_of(person: &Person) -> Vec<Cow<'static, str>> {
 
 /// The wire word for the class that proved this caller.
 ///
-/// Total over [`PersonCredential`], so a fourth credential class does not
+/// Total over [`PersonCredential`], so a fifth credential class does not
 /// compile until somebody has said what this route calls it. A session token's
 /// workspace ceiling is ignored on purpose: a session narrowed to one workspace
-/// is still a session, and the field names the CLASS rather than its reach.
+/// is still a session, and the field names the CLASS rather than its reach. An
+/// MCP grant takes the session's word because a person signed in to give it; no
+/// tool reaches this route, so no client reads it.
 const fn class_of(credential: &PersonCredential) -> &'static str {
     match credential {
-        PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
-            credential_class::SESSION_TOKEN
-        }
+        PersonCredential::SessionToken { .. }
+        | PersonCredential::CliSession
+        | PersonCredential::McpGrant { .. } => credential_class::SESSION_TOKEN,
         PersonCredential::TenantApiKey => credential_class::TENANT_API_KEY,
     }
 }

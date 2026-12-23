@@ -54,7 +54,7 @@ const UNSERVED: StatusCode = StatusCode::METHOD_NOT_ALLOWED;
 /// The methods `route`'s own mount answers, discovered by probing each verb.
 async fn mounted(state: &Arc<Fleet>, route: Route) -> BTreeSet<Verb> {
     let template = route.meta().template;
-    let handler = unlayered_mount::<Fleet>(route)
+    let handler = unlayered_mount::<Fleet>(route, state)
         .unwrap_or_else(|| panic!("{template} is tabled but has no mounted handler"));
     let router = Router::new()
         .route(template, handler)

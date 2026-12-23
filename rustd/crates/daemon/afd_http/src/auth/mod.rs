@@ -1,6 +1,8 @@
 //! Proving a credential at the HTTP edge, and carrying it to a handler.
 
 mod guard;
+#[cfg(test)]
+mod guard_tests;
 mod identity;
 mod ownership;
 mod person;
@@ -17,14 +19,14 @@ use afd_auth::{Error, Plane};
 
 use crate::route::Guard;
 
-pub use self::guard::{Gate, prove, reject};
+pub use self::guard::{Challenge, Gate, prove, reject};
 pub use self::identity::RunnerIdentity;
 pub use self::ownership::{
     Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, authorize_workspace, own,
 };
 pub use self::person::PersonIdentity;
 pub use self::request::{
-    AuthenticationResult, BearerAuthentication, RequestAuthentication, bearer_header,
+    AlreadyProven, AuthenticationResult, BearerAuthentication, RequestAuthentication, bearer_header,
 };
 pub use self::runner_stream::{
     AuthenticatedRunnerCredential, AuthenticatedRunnerStream, ConnectionAuthenticationResult,
@@ -51,6 +53,7 @@ pub trait Authenticator: Send + Sync + std::fmt::Debug + 'static {
 pub struct Planes<D, C, V = NoVerifier, K = NoApiKeyVerifier> {
     tenant: Registry<D, C, V, K>,
     runner: Registry<D, C, V, K>,
+    mcp: Registry<D, C, V, K>,
 }
 
 impl<D, C, V> Planes<D, C, V, NoApiKeyVerifier>
@@ -59,7 +62,7 @@ where
     C: CapabilitySource + Clone,
     V: TokenVerifier + Clone,
 {
-    /// Builds both planes with no external API-key verifier configured.
+    /// Builds every plane with no external API-key verifier configured.
     pub fn new(directory: D, capabilities: C, verifier: V) -> Self {
         Self::with_api_keys(directory, capabilities, verifier, NoApiKeyVerifier)
     }
@@ -72,7 +75,7 @@ where
     V: TokenVerifier + Clone,
     K: ApiKeyVerifier + Clone,
 {
-    /// Builds both planes over one set of seams, including an API-key verifier.
+    /// Builds every plane over one set of seams, including an API-key verifier.
     pub fn with_api_keys(directory: D, capabilities: C, verifier: V, api_keys: K) -> Self {
         Self {
             tenant: Registry::with_api_keys(
@@ -84,11 +87,12 @@ where
             ),
             runner: Registry::with_api_keys(
                 Plane::Runner,
-                directory,
-                capabilities,
-                verifier,
-                api_keys,
+                directory.clone(),
+                capabilities.clone(),
+                verifier.clone(),
+                api_keys.clone(),
             ),
+            mcp: Registry::with_api_keys(Plane::Mcp, directory, capabilities, verifier, api_keys),
         }
     }
 
@@ -96,6 +100,7 @@ where
         match plane {
             Plane::Tenant => &self.tenant,
             Plane::Runner => &self.runner,
+            Plane::Mcp => &self.mcp,
         }
     }
 }
@@ -122,6 +127,7 @@ pub const fn plane_of(guard: Guard) -> Option<Plane> {
     match guard {
         Guard::Bearer => Some(Plane::Tenant),
         Guard::RunnerBearer => Some(Plane::Runner),
+        Guard::McpBearer => Some(Plane::Mcp),
         Guard::Open | Guard::WebhookHmac | Guard::WebhookSignature | Guard::PayloadSigned => None,
     }
 }

@@ -10,6 +10,7 @@ use afd_auth::api_key::NoApiKeyVerifier;
 use afd_auth::capability::{CapabilitySource, NoCapabilitySource};
 use afd_auth::credential::Presented;
 use afd_auth::error::Unavailable;
+use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::scope::ScopeSet;
 use afd_auth::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifyError};
@@ -106,7 +107,7 @@ impl CapabilitySource for Capabilities {
     }
 }
 
-/// Whether a session token or CLI OAuth `id_token` is genuine.
+/// Whether a signed token is genuine, and what it was issued for.
 #[derive(Debug, Clone)]
 pub enum Sessions {
     /// A configured issuer, verified against its published key set.
@@ -116,10 +117,14 @@ pub enum Sessions {
 }
 
 impl TokenVerifier for Sessions {
-    async fn verify(&self, presented: &Presented) -> Result<VerifiedClaims, VerifyError> {
+    async fn verify(
+        &self,
+        plane: Plane,
+        presented: &Presented,
+    ) -> Result<VerifiedClaims, VerifyError> {
         match self {
-            Self::Jwks(verifier) => verifier.verify(presented).await,
-            Self::Unconfigured(absent) => absent.verify(presented).await,
+            Self::Jwks(verifier) => verifier.verify(plane, presented).await,
+            Self::Unconfigured(absent) => absent.verify(plane, presented).await,
         }
     }
 }
@@ -302,7 +307,8 @@ where
         Ok(key_set) => {
             let mut config =
                 VerifierConfig::new(identity.issuer.clone(), identity.audience.clone())
-                    .with_client_id(identity.client_id.clone());
+                    .with_client_id(identity.client_id.clone())
+                    .with_mcp_resource(identity.mcp.as_ref().map(|mcp| mcp.resource().into()));
             config.ttl = timing.key_set_ttl;
             config.stale_grace = timing.key_set_stale_grace;
             config.refresh_min_interval = timing.key_set_refresh_min_interval;

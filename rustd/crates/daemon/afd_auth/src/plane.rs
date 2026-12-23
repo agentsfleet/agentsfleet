@@ -52,18 +52,21 @@ pub enum Plane {
     Tenant,
     /// `/v1/runners/me/*` — the machine plane, and nothing else.
     Runner,
+    /// `/mcp`: an AI app acting for the person who consented to it.
+    Mcp,
 }
 
 impl Plane {
     /// Every plane, for the exhaustive walks the tests do.
-    pub const ALL: [Self; 2] = [Self::Tenant, Self::Runner];
+    pub const ALL: [Self; 3] = [Self::Tenant, Self::Runner, Self::Mcp];
 
     /// The classes this plane will consider.
     ///
-    /// Disjoint across planes by construction, and
-    /// `test_planes_partition_the_catalogue` proves it: every
-    /// [`CredentialKind`] belongs to exactly one plane, so there is no class
-    /// that two planes both accept and none that nothing accepts.
+    /// A runner token and an API key each belong to one plane. A signed token
+    /// is considered on two, and its AUDIENCE decides between them: the
+    /// verifier admits one issued for the MCP server on [`Self::Mcp`] alone,
+    /// and refuses it on [`Self::Tenant`] whatever else it names. No token
+    /// works on both. `the_plane_table_is_exact` states every cell.
     #[must_use]
     pub const fn accepts(self) -> &'static [CredentialKind] {
         match self {
@@ -72,6 +75,7 @@ impl Plane {
                 CredentialKind::TenantApiKey,
             ],
             Self::Runner => &[CredentialKind::RunnerToken],
+            Self::Mcp => &[CredentialKind::OidcSessionToken],
         }
     }
 
@@ -95,7 +99,7 @@ impl Plane {
     #[must_use]
     pub const fn refusal(self) -> Error {
         match self {
-            Self::Tenant => Error::InvalidOrMissingToken,
+            Self::Tenant | Self::Mcp => Error::InvalidOrMissingToken,
             Self::Runner => Error::InvalidRunnerToken,
         }
     }

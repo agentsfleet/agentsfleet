@@ -179,6 +179,8 @@ pub mod tag {
     pub const MEMBERS: &str = "Members";
     /// Signed inbound deliveries.
     pub const WEBHOOKS: &str = "Webhooks";
+    /// The server AI apps connect to.
+    pub const MCP: &str = "MCP";
     /// The approval inbox.
     pub const APPROVALS: &str = "Approvals";
     /// The priced model catalogue.

@@ -52,7 +52,8 @@ guffbolt-ai = { workspace = true, features = ["test-util"] }
 # The value and wire layers the suites seed and read through.
 af_context.workspace = true
 af_core = { workspace = true, features = ["test-util"] }
-af_crypto.workspace = true
+# Also the signer behind the issuer the MCP suite starts.
+af_crypto = { workspace = true, features = ["test-util"] }
 # The recovery bench measures RustCrypto's and BoringSSL's AES-256-GCM beside
 # the AWS-LC one `af_crypto` ships. No shipped crate seals with either.
 aes-gcm.workspace = true
@@ -98,6 +99,8 @@ hyper-util.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
 reqwest.workspace = true
+# The official Model Context Protocol (MCP) client, against the booted daemon.
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

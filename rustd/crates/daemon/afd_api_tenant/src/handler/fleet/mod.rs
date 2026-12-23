@@ -62,6 +62,7 @@ pub const DETAIL_INVALID_CURSOR: &str = "Invalid cursor format";
     path = "/v1/workspaces/{workspace_id}/fleets",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "list_fleets",
+    extensions(("x-mcp-tool" = json!(true))),
     summary = "List fleets in a workspace",
     description = concat!(
         "Returns visible fleets with the newest fleet first. Omit ",

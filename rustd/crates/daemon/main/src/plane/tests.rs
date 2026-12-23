@@ -84,6 +84,7 @@ fn plane_storing(
         memory_client: reqwest::Client::new(),
         login: LoginConfig {
             cli_oauth: None,
+            mcp: None,
             app_url: afd_connector::Dashboard::parse(DASHBOARD)
                 .expect("the fixture dashboard is a URL"),
             api_url: DEPLOYMENT.into(),

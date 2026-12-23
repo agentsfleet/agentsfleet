@@ -11,7 +11,7 @@ use afd_auth::mock::{MockApiKeyVerifier, MockCapabilities, MockDirectory, MockVe
 use afd_auth::plane::Plane;
 use afd_auth::principal::PersonCredential;
 use afd_auth::scope::{Scope, parse_claim};
-use afd_auth::verifier::{NoVerifier, VerifiedClaims, VerifyError};
+use afd_auth::verifier::{NoVerifier, TokenUse, VerifiedClaims, VerifyError};
 
 use super::{BODY, TENANT, WORKSPACE, block_on, present, subject, uuid, verified_key};
 
@@ -106,7 +106,7 @@ fn test_a_session_token_reads_its_capabilities_off_the_token() {
             tenant: Some(uuid(TENANT)),
             workspace_scope: Some(uuid(WORKSPACE)),
             scope_claim: Some("fleet:admin".into()),
-            is_cli_oauth: false,
+            issued_for: TokenUse::BrowserSession,
         }),
     );
 
@@ -137,7 +137,7 @@ fn test_a_cli_oauth_id_token_resolves_tenant_and_live_scopes() {
             tenant: None,
             workspace_scope: None,
             scope_claim: None,
-            is_cli_oauth: true,
+            issued_for: TokenUse::CliIdentity,
         }),
     );
 
@@ -162,13 +162,43 @@ fn test_a_cli_oauth_id_token_for_an_unprovisioned_user_fails_closed() {
             tenant: None,
             workspace_scope: None,
             scope_claim: None,
-            is_cli_oauth: true,
+            issued_for: TokenUse::CliIdentity,
         }),
     );
 
     let refused = block_on(registry.authenticate(&present("eyJhbGciOiJSUzI1NiJ9.e30.sig")))
         .expect_err("unprovisioned CLI user must not authenticate");
     assert_eq!(refused, Error::InvalidOrMissingToken);
+}
+
+/// An app's token names the person, and both the person's live scopes and what
+/// they granted bound what it may do.
+#[test]
+fn an_mcp_grant_resolves_the_person_and_narrows_what_they_hold() {
+    let capabilities =
+        MockCapabilities::new().with(&subject(), parse_claim("fleet:admin billing:read"));
+    let registry = Registry::new(
+        Plane::Mcp,
+        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        capabilities.clone(),
+        MockVerifier::accepting(VerifiedClaims {
+            subject: subject(),
+            tenant: None,
+            workspace_scope: None,
+            scope_claim: Some("openid fleet:read billing:read".into()),
+            issued_for: TokenUse::McpGrant,
+        }),
+    );
+
+    let principal = block_on(registry.authenticate(&present("eyJhbGciOiJSUzI1NiJ9.e30.sig")))
+        .expect("a token issued for this server");
+
+    let person = principal.person().expect("a person");
+    assert_eq!(person.tenant().as_str(), TENANT);
+    assert_eq!(person.grant(), Some(parse_claim("fleet:read")));
+    assert_eq!(principal.scopes(), parse_claim("fleet:read"));
+    assert_eq!(person.workspace_scope(), None);
+    assert_eq!(capabilities.resolves(), 1, "the person's scopes are live");
 }
 
 #[test]
@@ -211,7 +241,7 @@ fn test_a_token_without_a_tenant_claim_does_not_authenticate() {
             tenant: None,
             workspace_scope: None,
             scope_claim: None,
-            is_cli_oauth: false,
+            issued_for: TokenUse::BrowserSession,
         }),
     );
 

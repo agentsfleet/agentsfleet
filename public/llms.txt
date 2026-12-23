@@ -31,6 +31,7 @@ A tripped gate archives the fleet.
 - get_tenant_billing_report: GET /v1/tenants/me/billing/reports/current
 - get_model_library:      GET /v1/models    # paged; ?limit=&starting_after=&q=&provider= — ETag/If-None-Match
 - list_tenant_model_entries: GET /v1/tenants/me/models   # paged; the tenant's own model registry
+- call_mcp_server: POST /mcp   # Model Context Protocol (MCP) server for AI apps; 404 where a deployment configures none
 - runner_web_search: POST /v1/runners/me/runs/{run_id}/searches   # held public fleet run; one fenced search with a tool call number
 - runner_web_extract: POST /v1/runners/me/runs/{run_id}/extracts   # held public fleet run; one fenced HTTPS page read with a tool call number
 
@@ -39,6 +40,7 @@ A client that reads only the first page silently loses everything past it.
 
 ## Authentication
 Bearer token: Authorization: Bearer <api_key>
+`POST /mcp` takes only an access token issued for that server (McpBearerAuth). `/.well-known/oauth-protected-resource/mcp` names where an app signs its person in.
 The two runner web operations require the assigned runner's bearer token (RunnerBearerAuth). The platform supplies the web vendor credentials.
 
 ## Execution model

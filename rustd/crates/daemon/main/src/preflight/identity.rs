@@ -1,13 +1,15 @@
 //! Identity provider knob readers (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`,
-//! `CLERK_API_BASE`, `CLERK_SECRET_KEY`, and explicit proxy transport).
+//! `MCP_RESOURCE_URL`, `CLERK_API_BASE`, `CLERK_SECRET_KEY`, and explicit proxy transport).
 
 use af_core::env::{EnvSource, optional};
+use afd_api_tenant::services::McpConfig;
 use afd_identity::ProviderSecret;
 
 use super::knobs::{
-    IDENTITY_HTTP_PROXY_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB,
-    OIDC_JWKS_URL_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, WHY_API_BASE,
-    WHY_API_BASE_UNSAFE, WHY_AUDIENCE, WHY_IDENTITY_PROXY, WHY_ISSUER, WHY_SECRET,
+    IDENTITY_HTTP_PROXY_URL_KNOB, MCP_RESOURCE_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB,
+    OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
+    WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_AUDIENCE, WHY_IDENTITY_PROXY, WHY_ISSUER,
+    WHY_MCP_AUDIENCE, WHY_MCP_RESOURCE_URL, WHY_SECRET,
 };
 use super::read::{carries_a_token_safely, classify, required, required_secret};
 use super::{Fault, IdentityConfig};
@@ -52,7 +54,14 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         });
         return None;
     }
+    let mcp = mcp(
+        env,
+        faults,
+        &issuer,
+        [Some(&*audience), client_id.as_deref()],
+    );
     Some(IdentityConfig {
+        mcp,
         issuer: issuer.into(),
         audience: audience.into(),
         client_id,
@@ -61,6 +70,34 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         secret,
         transport,
     })
+}
+
+/// Reads the MCP server's address, refusing one that `taken` already names.
+///
+/// `taken` is every other audience this daemon accepts. A shared value would
+/// make one token good both for an AI app and for the person's own account.
+fn mcp<E: EnvSource + ?Sized>(
+    env: &E,
+    faults: &mut Vec<Fault>,
+    issuer: &str,
+    taken: [Option<&str>; 2],
+) -> Option<McpConfig> {
+    let raw = optional(env, MCP_RESOURCE_URL_KNOB)?;
+    let read = if taken.contains(&Some(&*raw)) {
+        Err(WHY_MCP_AUDIENCE)
+    } else {
+        McpConfig::parse(&raw, issuer).ok_or(WHY_MCP_RESOURCE_URL)
+    };
+    match read {
+        Ok(config) => Some(config),
+        Err(why) => {
+            faults.push(Fault::Invalid {
+                knob: MCP_RESOURCE_URL_KNOB,
+                why: why.to_owned(),
+            });
+            None
+        }
+    }
 }
 
 /// Reads the explicit identity route once; ordinary proxy variables do not opt in.

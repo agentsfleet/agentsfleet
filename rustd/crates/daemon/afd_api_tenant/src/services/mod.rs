@@ -25,7 +25,7 @@ pub use self::mail::InviteMail;
 pub use self::memory::FleetMemories;
 pub use self::model_entry::TenantModelEntries;
 pub use self::onboarding::WorkspaceOnboarding;
-pub use self::plane::{CliOAuthConfig, TenantPlane};
+pub use self::plane::{CliOAuthConfig, McpConfig, TenantPlane};
 pub use self::provider::TenantProviders;
 pub use self::team::TenantTeam;
 pub use self::tenant::{TenantKeys, TenantWorkspaces};

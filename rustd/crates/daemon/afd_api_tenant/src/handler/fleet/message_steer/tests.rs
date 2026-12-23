@@ -43,8 +43,9 @@ fn person(credential: PersonCredential) -> Person {
     )
 }
 
-/// A steer from a browser session or a terminal credential names its human; a
-/// tenant api-key names the machine, because a key is automation even though
+/// A steer from a browser session, a terminal credential or an AI app the
+/// person let in names its human, so it joins a live run as theirs; a tenant
+/// api-key names the machine, because a key is automation even though
 /// a person created it.
 #[test]
 fn a_steer_is_attributed_to_a_person_only_when_one_sent_it() {
@@ -54,6 +55,10 @@ fn a_steer_is_attributed_to_a_person_only_when_one_sent_it() {
     });
     assert_eq!(actor_for(&session), human);
     assert_eq!(actor_for(&person(PersonCredential::CliSession)), human);
+    let app = person(PersonCredential::McpGrant {
+        granted: ScopeSet::EMPTY,
+    });
+    assert_eq!(actor_for(&app), human);
     assert_eq!(
         actor_for(&person(PersonCredential::TenantApiKey)),
         afd_turns::view::ACTOR_MACHINE

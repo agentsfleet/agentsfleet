@@ -10,7 +10,6 @@
 //! and that the facts in the table are internally coherent — a template that
 //! is really a template, a stream that is really long-lived, a scope ladder
 //! that never asks for MORE on a read than on the write beside it.
-//!
 //! The last of those is the one worth having. A table that answered with an
 //! `else` arm would need a runtime walk over hand-maintained name lists to
 //! catch a missed route; the whole point of keeping every fact in one
@@ -22,8 +21,8 @@
 use std::collections::HashSet;
 
 use afd_http::route::{
-    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, OpsRoute, RunnerOpsRoute, RunnerRoute,
-    TenantRoute, WebhookRoute, WorkspaceRoute,
+    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, McpRoute, OpsRoute, RunnerOpsRoute,
+    RunnerRoute, TenantRoute, WebhookRoute, WorkspaceRoute,
 };
 use afd_http::route::{Guard, Route, RouteClass};
 
@@ -167,6 +166,8 @@ const ACCESS_AND_REPOSITORY_ADDITIONS: usize = 3;
 const TURN_UPLOAD_DOWNLOAD_ADDITIONS: usize = 1;
 /// Fenced runner publication and authorized turn download.
 const ARTIFACT_ADDITIONS: usize = 2;
+/// The MCP server AI apps connect to, and its two discovery addresses.
+const MCP_ENDPOINT_ADDITIONS: usize = 3;
 
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
@@ -199,7 +200,8 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     - RETIRED_AUTH_SESSION_ROUTES
     - RETIRED_CLI_CREDENTIAL_ROUTES
     + TURN_UPLOAD_DOWNLOAD_ADDITIONS
-    + ARTIFACT_ADDITIONS;
+    + ARTIFACT_ADDITIONS
+    + MCP_ENDPOINT_ADDITIONS;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.
@@ -234,7 +236,8 @@ fn test_every_route_is_walked_exactly_once() {
         + FleetRoute::ALL.len()
         + ConnectorRoute::ALL.len()
         + RunnerRoute::ALL.len()
-        + RunnerOpsRoute::ALL.len();
+        + RunnerOpsRoute::ALL.len()
+        + McpRoute::ALL.len();
     assert_eq!(
         walked.len(),
         family_totals,

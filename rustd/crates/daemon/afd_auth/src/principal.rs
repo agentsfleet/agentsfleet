@@ -19,9 +19,9 @@
 //!
 //! # A subject is not a user id
 //!
-//! All three person credentials resolve to the identity provider's SUBJECT:
-//! `sub` on a session token, `oidc_subject` on a command-line credential row,
-//! and `created_by` on an api-key row. Storing that in a field called
+//! Every person credential resolves to the identity provider's SUBJECT:
+//! `sub` on a session token or an app's grant, `oidc_subject` on a command-line
+//! credential row, and `created_by` on an api-key row. Storing that in a field called
 //! `user_id` needs a comment at each site explaining the name is wrong.
 //!
 //! [`Subject`] is that fix. A provider subject and an `identity.users` primary key
@@ -101,6 +101,12 @@ pub enum PersonCredential {
     /// An `ak_` API key verified by the identity provider. Resolves to its
     /// owning user's live capabilities and home tenant.
     TenantApiKey,
+    /// An access token a person granted an AI app for the MCP server.
+    McpGrant {
+        /// What the person let the app do, before their own live capabilities
+        /// narrow it. Kept so a refusal can say which of the two was short.
+        granted: ScopeSet,
+    },
 }
 
 /// A person, whatever they proved it with.
@@ -171,7 +177,24 @@ impl Person {
     pub const fn workspace_scope(&self) -> Option<&Uuid7> {
         match &self.credential {
             PersonCredential::SessionToken { workspace_scope } => workspace_scope.as_ref(),
-            PersonCredential::CliSession | PersonCredential::TenantApiKey => None,
+            PersonCredential::CliSession
+            | PersonCredential::TenantApiKey
+            | PersonCredential::McpGrant { .. } => None,
+        }
+    }
+
+    /// What this person let the app acting for them do, when one is.
+    ///
+    /// `None` for a credential a person uses themself. A caller short a scope
+    /// is asked to consent again only when the GRANT lacks it: asking again
+    /// for something the person does not hold would never end.
+    #[must_use]
+    pub const fn grant(&self) -> Option<ScopeSet> {
+        match &self.credential {
+            PersonCredential::McpGrant { granted } => Some(*granted),
+            PersonCredential::SessionToken { .. }
+            | PersonCredential::CliSession
+            | PersonCredential::TenantApiKey => None,
         }
     }
 }
@@ -216,7 +239,7 @@ impl Runner {
 /// An authenticated caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Principal {
-    /// A person, through any of the three person credentials.
+    /// A person, through any of the four person credentials.
     Person(Person),
     /// A host runner.
     Runner(Runner),

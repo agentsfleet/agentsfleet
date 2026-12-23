@@ -115,7 +115,7 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 |------|--------|-----|
 | `docs/v2/pending/M275_001_P1_API_DOCS_INFRA_OBS_AI_TOOLS_DRIVE_FLEETS_OVER_MCP.md` | MOVE to `active/`, then close into Notion | this spec |
 | `docs/v2/pending/M275_002_P1_DOCS_INFRA_OBS_UI_CONNECT_AI_TOOLS_BY_URL.md` | CREATE | the follow-up this spec names, queued with it |
-| `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/guffbolt/Cargo.toml`, `rustd/crates/daemon/afd_api/Cargo.toml` | EDIT | §1: every crate at its newest version, apart from those held. §1, §3: `rmcp` keeps no features at the workspace; `guffbolt` names its client ones and `afd_api` the server ones. `rmcp-openapi` arrives under the `openapi` feature only |
+| `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/guffbolt/Cargo.toml`, `rustd/crates/daemon/{afd_api,afd_api_tenant}/Cargo.toml` | EDIT | §1: every crate at its newest version, apart from those held. §1, §3: `rmcp` keeps no features at the workspace; `guffbolt` names its client ones and `afd_api` the server ones. `rmcp-openapi` arrives under the `openapi` feature only |
 | `rustd/crates/daemon/afd_api/src/mcp/**`, including the generated `tools.json` | CREATE | §1, §3: discovery document, endpoint, tool list, tool call |
 | `rustd/crates/daemon/afd_api/src/openapi/mcp_tools.rs`, `rustd/crates/daemon/afd_api/src/router/tools.rs`, `rustd/crates/daemon/afd_auth/src/scope_grant.rs`, `rustd/crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/actor.rs`, `rustd/crates/daemon/afd_api/tests/route_inventory_mcp.rs` | CREATE | §2, §3: the generator, the private router, the grant's limit, the sender label, the new routes' roster |
 | `rustd/crates/daemon/afd_api/src/lib.rs`, `rustd/crates/daemon/afd_api/src/router/{mod,mount}.rs`, `rustd/crates/daemon/afd_api/src/openapi/mod.rs` | EDIT | §1, §3: mount the endpoint when configured; build the tool router; publish the routes and their security scheme |
@@ -124,19 +124,19 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 | `rustd/crates/daemon/afd_api_tenant/src/services/{mod,plane}.rs` | EDIT | §1: carry the setting |
 | `rustd/crates/daemon/afd_http/src/route/mcp.rs` | CREATE | §1: the route family |
 | `rustd/crates/daemon/afd_http/src/route/{mod,identity,tenant}.rs` | EDIT | §1: the family and `Guard::McpBearer`. §3: the permission for listing workspaces |
-| `rustd/crates/daemon/afd_http/src/auth/{mod,guard,request}.rs` | EDIT | §1 to §3: the challenge header; the strategy for a person already proven |
-| `rustd/crates/daemon/afd_auth/src/{plane,verifier,authenticate,principal,scope,mock}.rs` | EDIT | §2: `Plane::Mcp`, what a token is for, the grant and its limit |
+| `rustd/crates/daemon/afd_http/src/auth/{mod,guard,guard_tests,request,person}.rs` | EDIT | §1 to §3: the challenge header; the strategy for a person already proven |
+| `rustd/crates/daemon/afd_auth/src/{lib,plane,verifier,authenticate,principal,scope,mock}.rs` | EDIT | §2: `Plane::Mcp`, what a token is for, the grant and its limit |
 | `rustd/crates/daemon/afd_auth/tests/bearer_prefix_routing/{classification,session_token}.rs` | EDIT | §2: the exact plane table |
 | `rustd/crates/daemon/afd_identity/src/jwks/{verifier,claims}.rs` | EDIT | §2: the MCP audience and the granted scopes |
 | `rustd/crates/daemon/afd_identity/tests/{claim_shapes,cache_refresh,jwks_lifetime,capability_windows}.rs`, `rustd/crates/daemon/afd_identity/tests/jwks_verify_negative_paths/{mod,header_and_keys}.rs`, `rustd/crates/daemon/afd_identity/tests/support/signing.rs` | EDIT | §2: callers of the changed `verify`; the narrowing window |
-| `rustd/crates/daemon/afd_api/tests/{route_inventory,route_meta_total,route_meta_scopes,route_auth_walk,route_verbs,openapi_codes,tenant_plane_suite,tenant_workspaces}.rs` | EDIT | §1, §3: route roster, guard match, suite registration, the changed permission |
-| `rustd/crates/daemon/afd_api/tests/harness/{mod,services,fleet_access,fleet_seams}.rs`, `rustd/crates/daemon/afd_api/tests/harness/fleet/mod.rs` | EDIT | §1, §2: test services, with an MCP resource configured by default |
+| `rustd/crates/daemon/afd_api/tests/{route_inventory,route_meta_total,route_meta_scopes,route_auth_walk,route_verbs,openapi_codes,http_substrate_suite,tenant_plane_suite,tenant_workspaces}.rs` | EDIT | §1, §3: route roster, guard match, suite registration, the changed permission |
+| `rustd/crates/daemon/afd_api/tests/harness/{mod,app,services,fleet_access,fleet_seams}.rs`, `rustd/crates/daemon/afd_api/tests/harness/fleet/mod.rs` | EDIT | §1, §2: test services, with an MCP resource configured by default, and an AI app that calls it |
 | `rustd/crates/daemon/afd_api/tests/integration_mcp_server/**`, `rustd/crates/daemon/afd_api/tests/mcp_tools.rs` | CREATE | §3: tool suites with and without live datastores |
 | `docker-compose.yml`, `make/test-infra.mk` | EDIT | §2: the Rauthy container in the integration lane |
 | `rustd/crates/daemon/main/tests/integration_mcp_tokens/**` | CREATE | §1, §2: a live daemon, real signed tokens, two providers |
-| `rustd/crates/daemon/main/tests/{daemon_suite,preflight_optional}.rs`, `rustd/crates/daemon/main/tests/cli/{mod,openapi}.rs`, `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/{mod,mock_clerk}.rs` | EDIT | §1 to §3: register the suite; open the rig to it; the new subcommand |
+| `rustd/crates/daemon/main/tests/{daemon_suite,preflight_optional}.rs`, `rustd/crates/daemon/main/tests/cli/{mod,openapi}.rs`, `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/{mod,mock_clerk,sign_in}.rs` | EDIT | §1 to §3: register the suite; open the rig to it; the new subcommand |
 | `rustd/crates/e2e/af_e2e/tests/integration_mcp_round_trip.rs` | CREATE | §3: the goal, end to end |
-| `rustd/crates/e2e/af_e2e/tests/e2e_suite.rs`, `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | §3: register that suite and its MCP client |
+| `rustd/crates/e2e/af_e2e/tests/e2e_suite.rs`, `rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`, `rustd/crates/e2e/af_e2e/Cargo.toml` | EDIT | §3: register that suite and its MCP client. §2: the sender label's site follows it to `actor.rs` |
 | `rustd/crates/daemon/main/src/cli.rs`, `rustd/crates/daemon/main/src/main.rs` | EDIT | §3: `agentsfleetd mcp-tools`, beside `openapi` |
 | `rustd/crates/daemon/main/src/config/settings/{mod,services}.rs`, `rustd/crates/daemon/main/src/config/{values,tests}.rs` | EDIT | §1: the `[mcp]` section |
 | `rustd/crates/daemon/main/src/preflight/{identity,knobs,mod,config}.rs` | EDIT | §1: refuse a resource that blurs audiences |
@@ -164,7 +164,7 @@ One rule meets an exception, recorded here so it is not found in review:
 |------|--------|-----------------------|
 | `triggers.decided` | yes | The owner decides each of these through `orly note` before its first edit: the new credential plane; `GET /v1/tenants/me/workspaces` needing `fleet:read`; the `rmcp-openapi` dependency; the public routes; the development setting |
 | Route roster and counts | yes, §1 | `route_inventory.rs` and `route_meta_total.rs` change with the routes |
-| Credential-class test (`layers/credential_class.rs`) | yes, §2 | Its five listed files stay the only ones that name a credential variant; the guard reads the grant through an accessor |
+| Credential-class test (`layers/credential_class.rs`) | yes, §2 | Its list stays at five files, with the sender label's entry following it to `actor.rs`; the guard reads the grant through an accessor |
 | `docs.language` | yes, docs pages | Checked by `orly gate verify` |
 | `make lint-all`, coverage floors | yes | Each Section lands with its tests |
 | File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | `scope.rs`, `message_steer/mod.rs`, `router/mod.rs`, `route_inventory.rs` and `route_meta_total.rs` are at or near the cap, so each new part goes in a sibling file |
@@ -207,12 +207,12 @@ Our guard runs first, then the library's Host and Origin checks. `allowed_hosts`
 
 The endpoint removes the `Authorization` header before it calls the library, which would otherwise hand every request header to the tool code. In `openapi.json` the endpoint has its own security scheme, `McpBearerAuth`, because `BearerAuth` tells callers to send tokens it refuses.
 
-- **Dimension 1.1** — a caller with no token learns where to sign in → Test `an_unsigned_call_is_pointed_at_discovery` (integration): `POST /mcp` without a header returns `401 UZ-AUTH-002` with both scopes in its challenge; following it returns the configured resource and issuer, and both discovery addresses answer alike
-- **Dimension 1.2** — an unset resource serves nothing → Test `an_unset_resource_mounts_no_mcp_route` (unit): with no `[mcp]` section all three paths return `404`
-- **Dimension 1.3** — a resource that would blur audiences refuses boot → Test `boot_refuses_a_resource_equal_to_another_audience` (unit): the API audience, the `client_id`, an `http` URL, a path other than `/mcp` and a trailing slash each stop boot and name the setting
-- **Dimension 1.4** — a foreign Host or a browser Origin is refused → Test `a_foreign_host_or_origin_is_refused` (integration): the API's host and `Origin: https://evil.example`, each with a good token, return `403` and no tool runs
-- **Dimension 1.5** — the library never sees the token → Test `the_token_stops_at_the_guard` (unit): a stand-in for the library's service receives the person and no `Authorization` header
-- **Dimension 1.6** — replicas share no state → Test `two_daemons_answer_one_conversation` (integration): list tools on one daemon and call one on another; it succeeds with no session header
+- **Dimension 1.1** — DONE — a caller with no token learns where to sign in → Test `an_unsigned_call_is_pointed_at_discovery` (integration): `POST /mcp` without a header returns `401 UZ-AUTH-002` with both scopes in its challenge; following it returns the configured resource and issuer, and both discovery addresses answer alike
+- **Dimension 1.2** — DONE — an unset resource serves nothing → Test `an_unset_resource_mounts_no_mcp_route` (unit): with no `[mcp]` section all three paths return `404`
+- **Dimension 1.3** — DONE — a resource that would blur audiences refuses boot → Test `boot_refuses_a_resource_equal_to_another_audience` (unit): the API audience, the `client_id`, an `http` URL, a path other than `/mcp` and a trailing slash each stop boot and name the setting
+- **Dimension 1.4** — DONE — a foreign Host or a browser Origin is refused → Test `a_foreign_host_or_origin_is_refused` (integration): the API's host and `Origin: https://evil.example`, each with a good token, return `403` and no tool runs
+- **Dimension 1.5** — DONE — the library never sees the token → Test `the_token_stops_at_the_guard` (unit): the request handed to the library keeps the person and has no `Authorization` header
+- **Dimension 1.6** — DONE — replicas share no state → Test `two_daemons_answer_one_conversation` (integration): list tools on one daemon and call one on another; it succeeds with no session header
 
 ### §2 — A token is admitted only if it was issued for this server, whoever issued it
 
@@ -240,10 +240,10 @@ A shortfall has two causes, and the answer differs. When the grant lacks `fleet:
 | Setup | How |
 |---|---|
 | Starts with the lane only | A `docker-compose.yml` service behind a Compose profile. `_ensure-test-infra` names it, so Continuous Integration (CI) and a laptop run the same thing. `make up` copies this file too, and the profile keeps Rauthy out of the shared development stack. Its variables have `:-` defaults, because `make up` sets none of them. It listens on the API port plus 3, a free place in each checkout's slot |
-| Holds no secret in the repository | `make` derives its keys from the checkout's name, so nothing secret-shaped is committed |
+| Holds no secret in the repository | `make` derives its keys from the checkout's path, so nothing secret-shaped is committed |
 | Is ready | The suite waits for its discovery document, because no health command is documented |
-| Issues a token with no person present | `make` derives a bootstrap API key that may manage clients, and exports it with Rauthy's address; the suite fails when either is unset. The suite creates a confidential client, allowed this resource and both scopes and signing with `RS256`. The client's identifier carries the process identifier, because the container outlives a run and only Postgres is reset. It then asks for a token by `client_credentials` with `resource` |
-| Names a person | `CLIENT_CREDENTIALS_MAP_SUB` is on, and the suite seeds a user whose subject is that token's `sub` |
+| Issues a token with no person present | The Compose file declares one confidential client, both scopes and one API key in the files Rauthy reads at its first start. The client may use `client_credentials` alone and signs with `RS256`. Those files cannot name a resource, so the suite adds ours with one update call, then asks for a token with `resource`. `make` exports Rauthy's address and the client's secret, and the suite fails when either is unset |
+| Names a person | `CLIENT_CREDENTIALS_MAP_SUB` is on, so the token's `sub` is the client's fixed name. The suite seeds that person in a database of its own |
 
 The daemon takes the issuer and key address from Rauthy's own discovery document. So a real provider supplies what a stand-in could get wrong: an issuer with a path, a key set at another address holding key types we do not use, and an array `aud`.
 
@@ -251,14 +251,14 @@ The daemon takes the issuer and key address from Rauthy's own discovery document
 
 Clerk has no container, so its shape keeps the issuer rig in `daemon/main/tests`, which signs real tokens.
 
-- **Dimension 2.1** — each credential is admitted only where it belongs → Test `each_token_reaches_only_its_own_plane` (integration): MCP token, browser session, CLI identity token, `ak_` key, `agt_r` token, and a token naming both audiences, against `/mcp` and `GET /v1/users/me`. All twelve verdicts are stated literally
-- **Dimension 2.2** — the plane table is exact → Test `the_plane_table_is_exact` (unit): every credential kind against every plane, all nine cells literal
-- **Dimension 2.3** — a token from a real second provider works → Test `a_real_rauthy_token_is_admitted` (integration): a Rauthy token for this resource lists the person's fleets; the same token is refused at `GET /v1/users/me`; a Rauthy token without `resource` is refused at `/mcp`
-- **Dimension 2.4** — a grant narrows, stays within two scopes and never widens → Test `a_grant_never_exceeds_the_person` (unit): `fleet:write` granted to a person holding `fleet:read` yields only `fleet:read`; `fleet:admin`, `workspace:any` and an unknown name each add nothing to a person who holds them
-- **Dimension 2.5** — a token that grants nothing is challenged → Test `a_token_without_scopes_is_challenged` (integration): `403 UZ-AUTH-022` with `error="insufficient_scope"`, both scopes and `resource_metadata`
-- **Dimension 2.6** — a person short of a scope is not sent in a loop → Test `a_person_without_the_scope_gets_no_challenge` (integration): the grant holds `fleet:read` and the person does not; `403 UZ-AUTH-022` with no challenge header
-- **Dimension 2.7** — removing a person's access stops their app → Test `a_narrowed_person_loses_tools_after_the_capability_window` (unit, in `capability_windows.rs`, on its injected clock): the grant still holds both scopes and live scopes drop to none; past the 60-second capability cache the person holds nothing
-- **Dimension 2.8** — an issuer outage is not reported as a bad token → Test `an_unreachable_key_set_is_unavailable` (integration): `503 UZ-AUTH-004` with no challenge header
+- **Dimension 2.1** — DONE — each credential is admitted only where it belongs → Test `each_token_reaches_only_its_own_plane` (integration): MCP token, browser session, CLI identity token, `ak_` key, `agt_r` token, and a token naming both audiences, against `/mcp` and `GET /v1/users/me`. All twelve verdicts are stated literally
+- **Dimension 2.2** — DONE — the plane table is exact → Test `the_plane_table_is_exact` (unit): every credential kind against every plane, all nine cells literal
+- **Dimension 2.3** — DONE — a token from a real second provider works → Test `a_real_rauthy_token_is_admitted` (integration): a Rauthy token for this resource lists the person's fleets; the same token is refused at `GET /v1/users/me`; a Rauthy token without `resource` is refused at `/mcp`
+- **Dimension 2.4** — DONE — a grant narrows, stays within two scopes and never widens → Test `a_grant_never_exceeds_the_person` (unit): `fleet:write` granted to a person holding `fleet:read` yields only `fleet:read`; `fleet:admin`, `workspace:any` and an unknown name each add nothing to a person who holds them
+- **Dimension 2.5** — DONE — a token that grants nothing is challenged → Test `a_token_without_scopes_is_challenged` (integration): `403 UZ-AUTH-022` with `error="insufficient_scope"`, both scopes and `resource_metadata`
+- **Dimension 2.6** — DONE — a person short of a scope is not sent in a loop → Test `a_person_without_the_scope_gets_no_challenge` (integration): the grant holds `fleet:read` and the person does not; `403 UZ-AUTH-022` with no challenge header
+- **Dimension 2.7** — DONE — removing a person's access stops their app → Test `a_narrowed_person_loses_tools_after_the_capability_window` (unit, in `capability_windows.rs`, on its injected clock): the grant still holds both scopes and live scopes drop to none; past the 60-second capability cache the person holds nothing
+- **Dimension 2.8** — DONE — an issuer outage is not reported as a bad token → Test `an_unreachable_key_set_is_unavailable` (integration): `503 UZ-AUTH-004` with no challenge header
 
 ### §3 — The tools are the API's own operations, generated and run as they are
 
@@ -299,15 +299,15 @@ The route still returns only workspaces in accounts the person belongs to. Owner
 
 No tool decides an approval. That is a limit of this spec and not an access rule: approving follows the person (`docs/AUTH.md`). The server's instructions to the app say that approvals are decided in the dashboard and give its address.
 
-- **Dimension 3.1** — the tools are what the API declares → Test `the_committed_tools_are_current` (unit): generating them again gives the committed file, and the failure prints the command that rewrites it; their routes need exactly the two scopes §2 admits
-- **Dimension 3.2** — no tool reaches another account → Test `every_workspace_tool_refuses_a_foreign_workspace` (integration): the test walks the embedded file. Each tool with a `workspace_id`, given another tenant's workspace and then an unknown one, returns the same `UZ-AUTH-001`
-- **Dimension 3.3** — only marked operations can be called → Test `an_unmarked_operation_is_not_a_tool` (unit): creating a fleet, which shares a path with `list_fleets`, and deleting one are each refused as unknown tools
-- **Dimension 3.4** — a tool answers as its route does → Test `a_tool_returns_its_routes_answer` (integration): for each tool, a good call, a malformed identifier and another workspace's fleet give the body and `error_code` the route gives the same person. Each tool is compared on the identifiers it takes, and the send without `turn_id` and `replayed`; the sent message's actor is the person
-- **Dimension 3.5** — offered tools follow scopes → Test `a_read_only_person_is_not_offered_send` (integration): `post_fleet_message` is absent from the list, and calling it by name returns `UZ-AUTH-022`
-- **Dimension 3.6** — the changed permission admits readers and nobody else → Test `a_fleet_reader_lists_only_their_workspaces` (integration, on the route): with `fleet:read` alone, two joined accounts appear and a foreign one does not; without it, `403 UZ-AUTH-022`
-- **Dimension 3.7** — arguments stay in their place → Test `an_argument_cannot_leave_its_segment` (unit): an identifier of `x/../../users` stays one encoded segment; a missing path value, an empty one and an unknown name are each refused by name
-- **Dimension 3.8** — a tool call is visible as its route → Test `a_tool_call_is_recorded_as_its_route` (unit): one call records one request under the route's template and status, and a refusal carries the `x-request-id` of the outer response
-- **Dimension 3.9** — the whole path works → Test `an_mcp_client_sends_and_reads_a_reply` (integration, in `af_e2e`): the official client connects over HTTP to a running daemon, finds a fleet and sends a message. The test answers it through the runner's own routes, and `get_fleet_turn` returns that reply. The suite seeds the person and starts its own issuer with `af_crypto`'s test signer, which also answers the user API with their scopes. It passes both addresses and the resource through `scenario_with`'s extra settings, and resolves the resource's host to the daemon's port
+- **Dimension 3.1** — DONE — the tools are what the API declares → Test `the_committed_tools_are_current` (unit): generating them again gives the committed file, and the failure prints the command that rewrites it; their routes need exactly the two scopes §2 admits
+- **Dimension 3.2** — DONE — no tool reaches another account → Test `every_workspace_tool_refuses_a_foreign_workspace` (integration): the test walks the embedded file. Each tool with a `workspace_id`, given another tenant's workspace and then an unknown one, returns the same `UZ-AUTH-001`
+- **Dimension 3.3** — DONE — only marked operations can be called → Test `an_unmarked_operation_is_not_a_tool` (unit): creating a fleet, which shares a path with `list_fleets`, and deleting one are each refused as unknown tools
+- **Dimension 3.4** — DONE — a tool answers as its route does → Test `a_tool_returns_its_routes_answer` (integration): for each tool, a good call, a malformed identifier and another workspace's fleet give the body and `error_code` the route gives the same person. Each tool is compared on the identifiers it takes, and the send without `turn_id` and `replayed`; the sent message's actor is the person
+- **Dimension 3.5** — DONE — offered tools follow scopes → Test `a_read_only_person_is_not_offered_send` (integration): `post_fleet_message` is absent from the list, and calling it by name returns `UZ-AUTH-022`
+- **Dimension 3.6** — DONE — the changed permission admits readers and nobody else → Test `a_fleet_reader_lists_only_their_workspaces` (integration, on the route): with `fleet:read` alone, two joined accounts appear and a foreign one does not; without it, `403 UZ-AUTH-022`
+- **Dimension 3.7** — DONE — arguments stay in their place → Test `an_argument_cannot_leave_its_segment` (unit): an identifier of `x/../../users` stays one encoded segment; a missing path value, an empty one and an unknown name are each refused by name
+- **Dimension 3.8** — DONE — a tool call is visible as its route → Test `a_tool_call_is_recorded_as_its_route` (unit): one call records one request under the route's template and status, and a refusal carries the `x-request-id` of the outer response
+- **Dimension 3.9** — DONE — the whole path works → Test `an_mcp_client_sends_and_reads_a_reply` (integration, in `af_e2e`): the official client connects over HTTP to a running daemon, finds a fleet and sends a message. The test answers it through the runner's own routes, and `get_fleet_turn` returns that reply. The suite seeds the person and starts its own issuer with `af_crypto`'s test signer, which also answers the user API with their scopes. It passes both addresses and the resource through `scenario_with`'s extra settings, and resolves the resource's host to the daemon's port
 
 ## Interfaces
 
@@ -489,5 +489,6 @@ S3 runs first, because it writes the log that R1 to R5 read.
     - The rewrite also removed three smaller ones: a tool's own `limit` rule, its own workspace list and its latency metric.
     - One was accepted in part: Grok's sign-in is recorded in `M275_002` and blocks nothing, because the owner asked about it.
   - Fresh reviewer on the rewritten text, claude-opus-5-6: no Blockers, 3 Majors and 10 Nits, all in this spec. All were applied, in the reviewer's words where it gave them. The crate updates in §1 were written after it.
+- **Found while building** — A turn cannot be read until a runner opens it, on the API as well, so an app that reads too soon is told it was not found. The server's instructions say to wait and read again. `mimalloc` has not moved yet; it waits for the comparison the owner asked for.
 - **Open blockers** — the owner's decisions under Applicable Gates that are not in Approvals: the development setting and the workflow's log step.
 - **Deferrals and transfers** — none.

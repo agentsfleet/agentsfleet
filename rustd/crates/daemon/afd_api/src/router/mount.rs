@@ -15,8 +15,14 @@ use super::{Serving, probes};
 /// Returns the handler for `route`, or `None` when this daemon does not serve it.
 ///
 /// The top-level match is total so a new route family cannot silently inherit
-/// another plane's authentication or admission policy.
-pub(super) fn handler_for<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D>>> {
+/// another plane's authentication or admission policy. `services` and
+/// `max_request_body` are read by the MCP server alone, which mounts some of
+/// these same routes again for its tools.
+pub(super) fn handler_for<D: Serving>(
+    route: Route,
+    services: &Arc<D>,
+    max_request_body: usize,
+) -> Option<MethodRouter<Arc<D>>> {
     match route {
         Route::Ops(verb) => Some(match verb {
             crate::route::OpsRoute::Healthz => get(probes::healthz),
@@ -40,5 +46,6 @@ pub(super) fn handler_for<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D
         Route::Connector(verb) => afd_api_tenant::connector_handler_for::<D>(verb)
             .or_else(|| afd_api_ingress::connector_handler_for::<D>(verb)),
         Route::Webhook(verb) => Some(afd_api_ingress::webhook_handler_for::<D>(verb)),
+        Route::Mcp(verb) => crate::mcp::handler_for::<D>(verb, services, max_request_body),
     }
 }

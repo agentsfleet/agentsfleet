@@ -101,6 +101,8 @@ mod integration_e2e_manage_process_subagents;
 mod integration_e2e_packed_cas;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
+#[path = "integration_mcp_round_trip.rs"]
+mod integration_mcp_round_trip;
 mod integration_message_files;
 #[path = "integration_native_schedules_e2e.rs"]
 mod integration_native_schedules_e2e;

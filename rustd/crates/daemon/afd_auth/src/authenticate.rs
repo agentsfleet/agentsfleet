@@ -1,9 +1,11 @@
-//! Total credential routing across runner tokens, provider API keys, and OIDC tokens.
+//! Total credential routing across runner tokens, provider API keys, and OIDC
+//! tokens, whose audience then says what each was issued for.
 //!
 //! Dispatch is an exhaustive `match` on [`CredentialKind`] rather than a runtime
 //! registry: adding a credential class fails the build until it is wired here,
 //! preventing silent 401 wiring bugs in production.
 
+use af_core::id::Uuid7;
 use af_core::lower_hex;
 
 use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier};
@@ -12,9 +14,10 @@ use crate::credential::{CredentialKind, Presented, RUNNER_TOKEN_PREFIX, TENANT_A
 use crate::directory::{CredentialDirectory, Digest, Liveness};
 use crate::error::{Error, Result};
 use crate::plane::Plane;
-use crate::principal::{Person, PersonCredential, Principal, Runner};
+use crate::principal::{Person, PersonCredential, Principal, Runner, Subject};
 use crate::scope::{ScopeSet, parse_claim};
-use crate::verifier::{NoVerifier, TokenVerifier, VerifyError};
+use crate::scope_grant::{mcp_grant, narrowed};
+use crate::verifier::{NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifyError};
 
 /// Hex characters in a minted runner token body (`32` random bytes as lower-hex).
 const RUNNER_BODY_HEX_LEN: usize = 64;
@@ -161,39 +164,60 @@ where
         )))
     }
 
-    /// Authenticates an OIDC JWT: either a browser session token (whose tenant
-    /// and scopes ride on the JWT) or a CLI OAuth `id_token` (whose tenant and
-    /// live scopes resolve from `identity.users` and the capability source).
+    /// Authenticates an OIDC JWT, by what it was issued for.
+    ///
+    /// A browser session carries its own tenant and scopes. A CLI `id_token`
+    /// and an MCP grant carry neither: both resolve from `identity.users` and
+    /// the capability source, and a grant then narrows what was found.
     async fn authenticate_token(&self, presented: &Presented) -> Result<Principal> {
-        let claims = match self.verifier.verify(presented).await {
+        let claims = match self.verifier.verify(self.plane, presented).await {
             Ok(claims) => claims,
             Err(err) => return Err(Self::redact(err, self.refusal())),
         };
-        if claims.is_cli_oauth {
-            let Some(tenant) = self.directory.resolve_subject(&claims.subject).await? else {
-                return Err(self.refusal());
-            };
-            let scopes = self.capabilities.capabilities(&claims.subject).await?;
-            return Ok(Principal::Person(Person::new(
-                PersonCredential::CliSession,
-                tenant,
-                claims.subject,
-                scopes,
-            )));
-        }
+        let person = match claims.issued_for {
+            TokenUse::BrowserSession => self.session(claims)?,
+            TokenUse::CliIdentity => {
+                let (tenant, live) = self.resolve_live(&claims.subject).await?;
+                Person::new(PersonCredential::CliSession, tenant, claims.subject, live)
+            }
+            TokenUse::McpGrant => {
+                let (tenant, live) = self.resolve_live(&claims.subject).await?;
+                let granted = mcp_grant(claims.scope_claim.as_deref());
+                Person::new(
+                    PersonCredential::McpGrant { granted },
+                    tenant,
+                    claims.subject,
+                    narrowed(live, granted),
+                )
+            }
+        };
+        Ok(Principal::Person(person))
+    }
+
+    /// A browser session, whose tenant and scopes ride on the token.
+    fn session(&self, claims: VerifiedClaims) -> Result<Person> {
         let scopes = claims
             .scope_claim
             .as_deref()
             .map_or(ScopeSet::EMPTY, parse_claim);
         let tenant = claims.tenant.ok_or_else(|| self.refusal())?;
-        Ok(Principal::Person(Person::new(
+        Ok(Person::new(
             PersonCredential::SessionToken {
                 workspace_scope: claims.workspace_scope,
             },
             tenant,
             claims.subject,
             scopes,
-        )))
+        ))
+    }
+
+    /// The home tenant and live capabilities of a token's subject.
+    async fn resolve_live(&self, subject: &Subject) -> Result<(Uuid7, ScopeSet)> {
+        let Some(tenant) = self.directory.resolve_subject(subject).await? else {
+            return Err(self.refusal());
+        };
+        let live = self.capabilities.capabilities(subject).await?;
+        Ok((tenant, live))
     }
 
     /// Maps an external API-key verification failure into the client-visible error.

@@ -13,8 +13,8 @@
     reason = "integration proofs fail loudly on unmet preconditions"
 )]
 
-mod mock_clerk;
-mod sign_in;
+pub(crate) mod mock_clerk;
+pub(crate) mod sign_in;
 mod sign_in_revoke;
 mod vault;
 

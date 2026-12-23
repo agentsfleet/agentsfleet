@@ -119,6 +119,11 @@ fn identity(values: &mut Values, settings: &ConfigToml) {
     insert(values, "CLERK_API_BASE", identity.api.as_ref());
     insert(
         values,
+        crate::preflight::MCP_RESOURCE_URL_KNOB,
+        settings.mcp.resource_url.as_ref(),
+    );
+    insert(
+        values,
         "PLATFORM_ADMIN_WORKSPACE_ID",
         identity.platform_admin_workspace_id.as_ref(),
     );

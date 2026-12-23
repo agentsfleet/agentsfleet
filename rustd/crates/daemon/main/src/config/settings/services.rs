@@ -1,4 +1,4 @@
-//! `[nats]`, `[identity]` and `[connectors]`.
+//! `[nats]`, `[identity]`, `[mcp]` and `[connectors]`.
 
 use garde::Validate;
 use serde::Deserialize;
@@ -45,6 +45,15 @@ pub(in crate::config) struct Identity {
     pub api: Option<String>,
     #[garde(skip)]
     pub platform_admin_workspace_id: Option<String>,
+}
+
+/// `[mcp]`: the server AI apps connect to. Unset serves none.
+#[derive(Default, Deserialize, Validate)]
+#[serde(default, deny_unknown_fields)]
+pub(in crate::config) struct Mcp {
+    /// The server's public address, which its tokens name as their audience.
+    #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
+    pub resource_url: Option<String>,
 }
 
 #[derive(Default, Deserialize, Validate)]

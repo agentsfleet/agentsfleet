@@ -205,6 +205,42 @@ fn every_documented_log_level_reaches_bootstrap_without_fallback() -> TestResult
     Ok(())
 }
 
+/// The MCP server's address is one exact spelling of one public place, and never
+/// an audience this daemon already takes another kind of token for.
+#[test]
+fn boot_refuses_a_resource_equal_to_another_audience() -> TestResult {
+    let knob = crate::preflight::MCP_RESOURCE_URL_KNOB;
+    let mcp = "https://mcp.fixture.test/mcp";
+    let refused_for = |audience: &str, client_id: &str, resource: &str| {
+        let environment = MapEnv::from_pairs(crate::test_util::IDENTITY.into_iter().chain([
+            ("OIDC_AUDIENCE", audience),
+            ("OIDC_CLIENT_ID", client_id),
+            (knob, resource),
+        ]));
+        let refusal = ConfigBuilder::new(&environment).build()?.preflight().err();
+        let faults = refusal.ok_or("this environment names no datastore")?;
+        Ok::<bool, Box<dyn std::error::Error>>(faults.faults().iter().any(
+            |fault| matches!(fault, crate::Fault::Invalid { knob: named, .. } if *named == knob),
+        ))
+    };
+    assert!(!refused_for("api", "cli", mcp)?, "a public address boots");
+    assert!(refused_for(mcp, "cli", mcp)?, "the API's audience");
+    assert!(refused_for("api", mcp, mcp)?, "the CLI's client identifier");
+    for resource in [
+        "http://mcp.fixture.test/mcp",
+        "https://mcp.fixture.test/",
+        "https://mcp.fixture.test/mcp/",
+        "https://mcp.fixture.test/v1/mcp",
+        "https://mcp.fixture.test/mcp?team=1",
+        "https://MCP.fixture.test/mcp",
+        "https://user@mcp.fixture.test/mcp",
+        "https:///mcp",
+    ] {
+        assert!(refused_for("api", "cli", resource)?, "{resource}");
+    }
+    Ok(())
+}
+
 const COMPLETE_SETTINGS: &str = r#"
 [server]
 port = 3001
@@ -241,6 +277,8 @@ audience = "https://api.example.com"
 jwks_url = "https://identity.example.com/keys"
 api = "https://api.clerk.com/v1"
 platform_admin_workspace_id = "01890a5d-ac96-774b-bcce-b302099a8062"
+[mcp]
+resource_url = "https://mcp.example.com/mcp"
 [connectors]
 slack_api_url = "https://slack.com/api"
 [telemetry]

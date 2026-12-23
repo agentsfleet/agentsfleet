@@ -130,7 +130,7 @@ scopes! {
     ApprovalResolve => "approval:resolve",
     /// Read the tenant's billing snapshot, charges and metering periods.
     BillingRead => "billing:read",
-    /// Create workspaces, and list the tenant's workspaces.
+    /// Create workspaces, and manage the account's invites and members.
     WorkspaceAdmin => "workspace:admin",
     // ── Runner credential (machine identity, minted onto the agt_r token) ──
     /// The runner's own plane. Carried ONLY by a runner-token principal, which
@@ -321,9 +321,10 @@ pub fn signup_owner_claim() -> String {
 
 /// Parses a space-delimited claim into a held set.
 ///
-/// The OAuth `scope` convention, and the one parser all three person
-/// credential paths feed. Each hands over a single string: a session token's
-/// `scopes` claim decodes as one, so an array there fails verification as
+/// The OAuth `scope` convention, and the one parser of what a PERSON holds; an
+/// app's grant is read by [`crate::scope_grant::mcp_grant`]. Each caller hands
+/// over a single string: a session token's `scopes` claim decodes as one, so an
+/// array there fails verification as
 /// [`crate::verifier::VerifyError::Malformed`], and an array under the
 /// provider's `public_metadata.scopes` reads as the unprovisioned claim, which
 /// grants nothing.

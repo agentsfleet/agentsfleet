@@ -15,9 +15,11 @@ fn test_only_rs256_is_accepted() {
         let header = URL_SAFE_NO_PAD.encode(format!(
             "{{\"alg\":\"{alg}\",\"typ\":\"JWT\",\"kid\":\"{TEST_KID}\"}}"
         ));
-        let refused =
-            block_on(verifier.verify(&token(&header, TEST_PAYLOAD_VALID, TEST_SIG_VALID)))
-                .expect_err("only RS256 is accepted");
+        let refused = block_on(verifier.verify(
+            Plane::Tenant,
+            &token(&header, TEST_PAYLOAD_VALID, TEST_SIG_VALID),
+        ))
+        .expect_err("only RS256 is accepted");
         assert_eq!(refused, VerifyError::UnsupportedAlgorithm, "alg={alg}");
     }
 }
@@ -27,8 +29,11 @@ fn test_only_rs256_is_accepted() {
 fn test_a_header_without_a_key_id_is_refused() {
     let verifier = verifier(key_set(TEST_KID), now_after_expiry());
     let header = URL_SAFE_NO_PAD.encode("{\"alg\":\"RS256\",\"typ\":\"JWT\"}");
-    let refused = block_on(verifier.verify(&token(&header, TEST_PAYLOAD_VALID, TEST_SIG_VALID)))
-        .expect_err("no key id, no key");
+    let refused = block_on(verifier.verify(
+        Plane::Tenant,
+        &token(&header, TEST_PAYLOAD_VALID, TEST_SIG_VALID),
+    ))
+    .expect_err("no key id, no key");
     assert_eq!(refused, VerifyError::MissingKeyId);
 }
 
@@ -46,8 +51,9 @@ fn test_a_malformed_token_is_refused_before_any_key_is_read() {
         "a.b.",
         "!!!.b.c",
     ] {
-        let refused = block_on(verifier.verify(&Presented::new(bad).expect("non-blank")))
-            .expect_err("malformed");
+        let refused =
+            block_on(verifier.verify(Plane::Tenant, &Presented::new(bad).expect("non-blank")))
+                .expect_err("malformed");
         assert_eq!(refused, VerifyError::Malformed, "{bad:?}");
     }
     assert_eq!(
@@ -91,7 +97,8 @@ fn test_an_unusable_key_beside_a_usable_one_is_skipped() {
          {{\"kty\":\"RSA\",\"kid\":\"{TEST_KID}\",\"n\":\"{TEST_RSA_N}\",\"e\":\"AQAB\"}}]}}"
     );
     let verifier = verifier(document, now_after_expiry());
-    block_on(verifier.verify(&valid_token())).expect("the usable key still verifies");
+    block_on(verifier.verify(Plane::Tenant, &valid_token()))
+        .expect("the usable key still verifies");
 }
 
 // ── Configuration ────────────────────────────────────────────────────────

@@ -218,7 +218,7 @@ pub(crate) async fn start() -> (String, Arc<MockClerkState>, tokio::task::JoinHa
         .route(
             "/v1/users/{sub}",
             get(async |Path(sub): Path<String>| match sub.as_str() {
-                LIVE_SUBJECT | UNPROVISIONED_SUBJECT => (
+                s if s == UNPROVISIONED_SUBJECT || s.starts_with(LIVE_SUBJECT) => (
                     StatusCode::OK,
                     Json(json!({
                         "id": sub,

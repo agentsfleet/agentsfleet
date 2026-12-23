@@ -4,6 +4,8 @@
 //! `request` part (requiring a `UUIDv7` `operation_id`) followed by `file` parts up
 //! to 20 MiB each, stored sequentially before the turn is admitted.
 
+mod actor;
+
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -28,6 +30,7 @@ use http::StatusCode;
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::services::{FleetSteering, TenantPlane, WorkspaceFleets as _};
 
+use self::actor::actor_for;
 use super::detail::{FleetPath, parse_fleet_id};
 
 const EVENT_STEER: &str = "fleet_steer_failed";
@@ -54,6 +57,7 @@ const SENTENCES: Sentences = Sentences::new(
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "post_fleet_message",
+    extensions(("x-mcp-tool" = json!(true))),
     summary = "Post a chat message to a fleet",
     description = concat!(
         "Sends a message from JSON or `multipart/form-data` and returns its event identifier. ",
@@ -295,16 +299,6 @@ fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
         Refusal::conflict_at(EVENT_STEER, STATE_ADMITTED)(error)
     } else {
         Refusal::at(EVENT_STEER)(error)
-    }
-}
-
-fn actor_for(person: &afd_auth::principal::Person) -> String {
-    use afd_auth::principal::PersonCredential;
-    match person.credential() {
-        PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
-            afd_turns::view::steer_actor(person.subject().as_str())
-        }
-        PersonCredential::TenantApiKey => afd_turns::view::ACTOR_MACHINE.to_owned(),
     }
 }
 

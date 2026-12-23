@@ -20,6 +20,21 @@ pub const OIDC_CLIENT_ID_KNOB: &str = "OIDC_CLIENT_ID";
 /// An explicit key-set endpoint, overriding the one derived from the issuer.
 pub const OIDC_JWKS_URL_KNOB: &str = "OIDC_JWKS_URL";
 
+/// The MCP server's public address (`[mcp] resource_url`).
+///
+/// Optional, and its absence serves no MCP route at all. A token issued for the
+/// server names this address as its audience, compared exactly.
+pub const MCP_RESOURCE_URL_KNOB: &str = "MCP_RESOURCE_URL";
+
+/// Why an MCP address that is set is still refused.
+pub(super) const WHY_MCP_RESOURCE_URL: &str = "an https URL whose path is exactly /mcp, with a \
+     lowercase host and no credentials, query or fragment; AI apps are given it, and every token \
+     issued for this server names it";
+
+/// Why the MCP address may not double as another audience.
+pub(super) const WHY_MCP_AUDIENCE: &str = "must differ from OIDC_AUDIENCE and OIDC_CLIENT_ID so a \
+     token granted to an AI app stays isolated from API and CLI tokens";
+
 /// The provider's API base, read for a subject's capability claim.
 pub const PROVIDER_API_BASE_KNOB: &str = "CLERK_API_BASE";
 

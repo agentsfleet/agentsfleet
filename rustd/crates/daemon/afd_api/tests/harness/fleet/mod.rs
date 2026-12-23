@@ -104,6 +104,10 @@ impl Fleet {
                 client_id: "fixture-cli-client-id".into(),
                 app_url: FIXTURE_APP_URL.into(),
             }),
+            mcp: afd_api_tenant::services::McpConfig::parse(
+                FIXTURE_MCP_RESOURCE,
+                "https://identity.example.test",
+            ),
             fleets: clients::fleets(&database),
             secrets: vault(database.clone()),
             connectors: connectors(&database),

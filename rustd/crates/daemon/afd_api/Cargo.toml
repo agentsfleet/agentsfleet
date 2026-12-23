@@ -31,6 +31,7 @@ test-util = [
 # directly as well as through the planes, because the merge test reads schemas
 # this crate's own annotations reference.
 openapi = [
+  "dep:rmcp-openapi",
   "dep:utoipa",
   "dep:af_wire",
   "af_wire/openapi",
@@ -59,6 +60,17 @@ afd_auth.workspace = true
 af_wire = { workspace = true, optional = true }
 # The document generator, reachable only under `openapi`.
 utoipa = { workspace = true, optional = true }
+# The MCP server: the protocol, over streamable HTTP and with no session.
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
+# Turns this API's own operations into tools, only under `openapi`: neither it
+# nor its web framework ships in the daemon.
+rmcp-openapi = { workspace = true, optional = true }
+# A tool's arguments become a path and a query in one place, and are encoded.
+percent-encoding.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 # The attribute vocabulary a span carries. The dependency points this way on
 # purpose: a route template is a fact here and a string there.
 af_observability.workspace = true
@@ -154,8 +166,6 @@ afd_runner.workspace = true
 afd_sse.workspace = true
 afd_tenant = { workspace = true, features = ["test-util"] }
 afd_vault = { workspace = true, features = ["test-util"] }
-serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 # The envelope suite renders through axum's own IntoResponse and reads the body
 # back, and the admission suite needs REAL parallelism to put more requests in

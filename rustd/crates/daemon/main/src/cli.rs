@@ -96,6 +96,10 @@ pub enum Command {
     /// annotations, so it needs no datastore and no runtime.
     #[cfg(feature = "openapi")]
     Openapi,
+    /// Print the tools the MCP server offers, and exit. Generated from the same
+    /// document as `openapi`; `afd_api/src/mcp/tools.json` is this, redirected.
+    #[cfg(feature = "openapi")]
+    McpTools,
 }
 
 /// How the runtime is built, as a parameter rather than a call.
@@ -118,7 +122,9 @@ where
     let port = match cli.command {
         // The document needs no configuration, so it is printed before any is read.
         #[cfg(feature = "openapi")]
-        Some(Command::Openapi) => return openapi(),
+        Some(Command::Openapi) => return openapi_to(&mut std::io::stdout().lock()),
+        #[cfg(feature = "openapi")]
+        Some(Command::McpTools) => return mcp_tools_to(&mut std::io::stdout().lock()),
         Some(Command::Serve { port }) => port,
         Some(Command::Migrate) | None => None,
     };
@@ -150,7 +156,8 @@ where
         Some(&Command::Migrate) => on_runtime(runtime, migrate(&source)),
         // No subcommand: preflight only. Useful as a container healthcheck and
         // as the thing an operator runs to find out what is missing before
-        // taking the trouble to start anything. `openapi` returned above.
+        // taking the trouble to start anything. `openapi` and `mcp-tools`
+        // returned above.
         _ => check(&source),
     }
 }
@@ -284,32 +291,40 @@ pub async fn migrate<E: EnvSource + ?Sized + Sync>(config: &crate::config::Confi
     }
 }
 
-/// Writes the generated `OpenAPI` document to stdout.
+/// Writes the generated `OpenAPI` document to `out`.
 ///
-/// The one subcommand that is command OUTPUT rather than a log: what a caller
-/// asked for IS the document, so it goes to stdout and the exit status says
-/// whether it could be written. `public/openapi.json` is this, redirected.
-#[cfg(feature = "openapi")]
-#[must_use]
-pub fn openapi() -> u8 {
-    openapi_to(&mut std::io::stdout().lock())
-}
-
-/// [`openapi`], written to `out`.
-///
-/// FAILURE when the document does not reach `out` whole, so
-/// `agentsfleetd openapi > /dev/full` cannot exit 0 having written nothing.
+/// Command OUTPUT rather than a log: what a caller asked for IS the document,
+/// and `public/openapi.json` is this, redirected.
 #[cfg(feature = "openapi")]
 #[must_use]
 pub fn openapi_to(out: &mut impl std::io::Write) -> u8 {
-    let written = afd_api::openapi::document()
-        .to_pretty_json()
-        .map_err(std::io::Error::from)
-        .and_then(|document| writeln!(out, "{document}"));
+    let document = afd_api::openapi::document().to_pretty_json();
+    print_to(out, document.map(|document| format!("{document}\n")))
+}
+
+/// Writes the MCP server's generated tools to `out`.
+#[cfg(feature = "openapi")]
+#[must_use]
+pub fn mcp_tools_to(out: &mut impl std::io::Write) -> u8 {
+    print_to(out, afd_api::openapi::mcp_tools::render())
+}
+
+/// Writes a generated document to `out`.
+///
+/// FAILURE when it could not be generated, or did not reach `out` whole, so
+/// `agentsfleetd openapi > /dev/full` cannot exit 0 having written nothing.
+#[cfg(feature = "openapi")]
+fn print_to<E: std::error::Error + 'static>(
+    out: &mut impl std::io::Write,
+    generated: Result<String, E>,
+) -> u8 {
+    let written = generated
+        .map_err(Box::<dyn std::error::Error>::from)
+        .and_then(|text| Ok(out.write_all(text.as_bytes())?));
     match written {
         Ok(()) => SUCCESS,
         Err(error) => {
-            crate::fatal::die(&error);
+            crate::fatal::die(&*error);
             FAILURE
         }
     }

@@ -9,7 +9,7 @@
 # container side of each is the server default 4222.
 #
 # The second number is the daemon container's API port; mailpit's SMTP port and
-# web page are the two after it (make/test-infra.mk).
+# web page are the two after it, and Rauthy the third (make/test-infra.mk).
 #
 # Prints only. It deliberately writes no file: an earlier version wrote `.env`,
 # which Compose reads automatically — convenient locally, but in CI the make
@@ -63,8 +63,8 @@ DEFAULT_PG=5432
 DEFAULT_API=7006
 DEFAULT_NATS=4222
 
-# Sixteen ports per slot: Postgres, the daemon API, mailpit's two and the
-# three NATS nodes, with spares. Slot offsets 1-7 stay unused so no port moved
+# Sixteen ports per slot: Postgres, the daemon API, mailpit's two, Rauthy and
+# the three NATS nodes, with spares. Slot offsets 1-7 stay unused so no port moved
 # when retired services went. 750 slots keep the whole range inside 20000-28999.
 SLOT_STRIDE=16
 SLOT_COUNT=750

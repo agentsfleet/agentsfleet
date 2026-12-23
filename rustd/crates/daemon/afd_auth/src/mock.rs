@@ -14,6 +14,7 @@ use crate::capability::CapabilitySource;
 use crate::credential::Presented;
 use crate::directory::{CredentialDirectory, Digest, RunnerRecord};
 use crate::error::Unavailable;
+use crate::plane::Plane;
 use crate::principal::Subject;
 use crate::scope::ScopeSet;
 use crate::verifier::{TokenVerifier, VerifiedClaims, VerifyError};
@@ -201,6 +202,7 @@ impl MockVerifier {
 impl TokenVerifier for MockVerifier {
     fn verify(
         &self,
+        _plane: Plane,
         _presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
         let answer = self

@@ -42,6 +42,8 @@ The egress guard attaches those headers automatically when a fleet sends a plain
 
 ### Remote HTTPS MCP servers
 
+This is a fleet calling other servers. For AI apps calling `agentsfleet`, see “AI apps over MCP” in `docs/AUTH.md`.
+
 To make remote tools available to a workspace, register a Model Context Protocol (`MCP`) server that supports Streamable HTTP.
 Use `agentsfleet mcp add` or the `/v1/workspaces/{workspace_id}/mcp-servers*` routes.
 The daemon saves the settings in `connector.mcp_servers`.

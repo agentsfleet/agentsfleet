@@ -13,23 +13,37 @@ use serde_json::{Value, json};
 
 use super::{AUDIENCE, CLIENT_ID, GOOD_KEK, SIGN_IN_SUBJECT, direct_client, mock_clerk};
 
-pub(super) struct Harness {
+pub(crate) struct Harness {
     lane: TestDatabase,
     provider_task: tokio::task::JoinHandle<()>,
     supervisor: Supervisor,
-    pub(super) booted: Booted,
-    pub(super) client: reqwest::Client,
-    pub(super) base: String,
+    pub(crate) booted: Booted,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base: String,
+    /// The stand-in for Clerk: the issuer of `token`, and the user API.
+    pub(crate) provider: String,
+    pub(crate) subject: String,
     pub(super) token: String,
-    pub(super) workspace: Uuid7,
-    pub(super) fleet: Uuid7,
+    pub(crate) tenant: Uuid7,
+    pub(crate) workspace: Uuid7,
+    pub(crate) fleet: Uuid7,
 }
 
 impl Harness {
     pub(super) async fn start() -> Self {
+        let subject = format!("{SIGN_IN_SUBJECT}_{}", mint_id());
+        Self::start_as(TestDatabase::shared(), subject, &[]).await
+    }
+
+    /// The daemon with `subject` signed up in `lane`, and `further` settings in
+    /// place of its own.
+    pub(crate) async fn start_as(
+        lane: TestDatabase,
+        subject: String,
+        further: &[(&str, &str)],
+    ) -> Self {
         install_subscriber();
         let (provider_base, _clerk, provider_task) = mock_clerk::start().await;
-        let lane = TestDatabase::shared();
         let owner = lane.open(DbRole::Migrator, &[]).await;
         let (tenant_id, user_id, workspace, fleet) = (mint_id(), mint_id(), mint_id(), mint_id());
         let mut conn = owner.acquire().await.expect("owner conn");
@@ -41,7 +55,6 @@ impl Harness {
             .insert(&mut *conn)
             .await
             .expect("workspace");
-        let subject = format!("{SIGN_IN_SUBJECT}_{user_id}");
         UserSeed::new(
             &user_id,
             &tenant_id,
@@ -73,6 +86,7 @@ impl Harness {
         ]
         .into_iter()
         .chain(agentsfleetd::test_util::runner_stream::environment())
+        .chain(further.iter().copied())
         .collect();
 
         let mut supervisor = Supervisor::new();
@@ -91,7 +105,10 @@ impl Harness {
             booted,
             client: direct_client(),
             base,
+            provider: provider_base,
+            subject,
             token,
+            tenant: tenant_id,
             workspace,
             fleet,
         }
@@ -133,7 +150,7 @@ impl Harness {
         resp.json().await.expect("list json")
     }
 
-    pub(super) async fn shutdown(self) {
+    pub(crate) async fn shutdown(self) {
         assert!(self.supervisor.shutdown().await.is_clean());
         self.provider_task.abort();
         drop(self.booted);

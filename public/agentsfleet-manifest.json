@@ -35,6 +35,13 @@
       "actionClass": "critical"
     },
     {
+      "operationId": "call_mcp_server",
+      "method": "POST",
+      "path": "/mcp",
+      "description": "Model Context Protocol (MCP) server for AI apps: lists a person's workspaces, fleets and turns, and sends a fleet a message. Takes an access token issued for this server. Returns 404 where a deployment configures none.",
+      "actionClass": "sensitive"
+    },
+    {
       "operationId": "post_fleet_message",
       "method": "POST",
       "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",

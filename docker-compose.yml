@@ -1,7 +1,8 @@
 # agentsfleet datastores: Postgres, Mailpit, and three NATS nodes. One
 # definition serves both users: the integration lane runs it from this checkout
 # (make/test-infra.mk), and `make up` copies it once into the shared
-# development stack (scripts/local-dev-state.sh), which keeps that copy.
+# development stack (scripts/local-dev-state.sh), which keeps that copy. Rauthy
+# is the lane's alone: its profile keeps it out of the development stack.
 #
 # The services carry NO `container_name`, so several git worktrees can run
 # `make test-integration` at once. Compose namespaces containers and volumes by
@@ -134,6 +135,61 @@ services:
       - --no_advertise=true
     ports:
       - "127.0.0.1:${AGENTSFLEET_NATS_PORT_3:-4224}:4222"
+
+  # A second OpenID provider, so that the daemon's sign-in is proven on one it
+  # was not written for. The files it reads at first start declare one client,
+  # which asks for its own tokens; the test then allows it our MCP server's
+  # address, the one setting those files cannot hold.
+  # make/test-infra.mk derives every key below from the checkout's path.
+  rauthy:
+    image: ghcr.io/sebadob/rauthy:0.38.4
+    profiles: [identity]
+    ports:
+      - "127.0.0.1:${AGENTSFLEET_RAUTHY_PORT:-7009}:8080"
+    environment:
+      LISTEN_SCHEME: http
+      PUB_URL: "127.0.0.1:${AGENTSFLEET_RAUTHY_PORT:-7009}"
+      RP_ID: localhost
+      RP_ORIGIN: "http://localhost:${AGENTSFLEET_RAUTHY_PORT:-7009}"
+      HQL_NODE_ID: "1"
+      HQL_SECRET_RAFT: "raft${AGENTSFLEET_RAUTHY_SEED:-}"
+      HQL_SECRET_API: "api${AGENTSFLEET_RAUTHY_SEED:-}"
+      # Base64 of 32 bytes, which the seed's 40 hexadecimal digits are 30 of.
+      ENC_KEYS: "lane/${AGENTSFLEET_RAUTHY_SEED:-}AAA="
+      ENC_KEY_ACTIVE: lane
+      # A client's own token names it as the person, as a real one names a user.
+      CLIENT_CREDENTIALS_MAP_SUB: "true"
+      BOOTSTRAP_DIR: /app/bootstrap
+    configs:
+      - source: rauthy-keys
+        target: /app/bootstrap/api_keys.json
+      - source: rauthy-scopes
+        target: /app/bootstrap/scopes.json
+      - source: rauthy-clients
+        target: /app/bootstrap/clients.json
+
+configs:
+  rauthy-keys:
+    content: |
+      [{"name": "lane", "secret": {"Plain": "${TEST_RAUTHY_SECRET:-}"},
+        "access": [{"group": "Clients", "access_rights": ["read", "update"]}]}]
+  rauthy-scopes:
+    content: |
+      [{"name": "fleet:read"}, {"name": "fleet:write"}]
+  rauthy-clients:
+    content: |
+      [{"id": "user_live_sign_in_secrets_rauthy",
+        "secret": {"Plain": "${TEST_RAUTHY_SECRET:-}"},
+        "redirect_uris": ["http://localhost"],
+        "enabled": true,
+        "flows_enabled": ["client_credentials"],
+        "access_token_alg": "RS256",
+        "id_token_alg": "RS256",
+        "auth_code_lifetime": 60,
+        "access_token_lifetime": 300,
+        "scopes": ["fleet:read", "fleet:write"],
+        "default_scopes": ["fleet:read", "fleet:write"],
+        "force_mfa": false}]
 
 volumes:
   postgres-data:

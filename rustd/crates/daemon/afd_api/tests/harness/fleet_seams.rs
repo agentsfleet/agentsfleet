@@ -215,7 +215,7 @@ impl Fleet {
             tenant: None,
             workspace_scope: None,
             scope_claim: None,
-            is_cli_oauth: true,
+            issued_for: afd_auth::verifier::TokenUse::CliIdentity,
         };
         self.authenticator = Planes::with_api_keys(
             self.directory.clone(),

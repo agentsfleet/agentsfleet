@@ -36,13 +36,14 @@ pub const IDENTITY: [(&str, &str); 4] = [
 /// negative case green on their machine and nowhere else. `OIDC_JWKS_URL` is
 /// here and absent from [`IDENTITY`] on purpose — it is optional, derived from
 /// the issuer, and still has to be cleared.
-pub const IDENTITY_KNOBS: [&str; 6] = [
+pub const IDENTITY_KNOBS: [&str; 7] = [
     "OIDC_ISSUER",
     "OIDC_AUDIENCE",
     "OIDC_CLIENT_ID",
     "OIDC_JWKS_URL",
     "CLERK_API_BASE",
     "CLERK_SECRET_KEY",
+    "MCP_RESOURCE_URL",
 ];
 
 /// Installs a subscriber so event macros actually run.

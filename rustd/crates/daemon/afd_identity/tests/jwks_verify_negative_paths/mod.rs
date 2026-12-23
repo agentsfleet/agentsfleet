@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use af_core::clock::{Clock, FixedClock};
 use afd_auth::credential::Presented;
+use afd_auth::plane::Plane;
 use afd_auth::verifier::{TokenVerifier, VerifyError};
 use afd_identity::jwks::source::KeySetSource;
 use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig, jwks_url};
@@ -102,7 +103,8 @@ fn block_on<F: Future>(future: F) -> F::Output {
 #[test]
 fn test_a_valid_token_verifies_against_the_published_key_set() {
     let verifier = verifier(key_set(TEST_KID), now_after_expiry());
-    let claims = block_on(verifier.verify(&valid_token())).expect("the fixture token is valid");
+    let claims = block_on(verifier.verify(Plane::Tenant, &valid_token()))
+        .expect("the fixture token is valid");
 
     assert_eq!(claims.subject.as_str(), "user_test");
     // The fixture carries no `scopes` claim, which is the fail-closed default.
@@ -126,10 +128,10 @@ fn test_expiry_is_decided_by_the_clock_and_not_by_the_signature() {
     let expiring = token(TEST_HEADER, TEST_PAYLOAD_EXPIRED, TEST_SIG_EXPIRED);
 
     let before = verifier(key_set(TEST_KID), now_before_expiry());
-    block_on(before.verify(&expiring)).expect("not yet expired");
+    block_on(before.verify(Plane::Tenant, &expiring)).expect("not yet expired");
 
     let after = verifier(key_set(TEST_KID), now_after_expiry());
-    let refused = block_on(after.verify(&expiring)).expect_err("now expired");
+    let refused = block_on(after.verify(Plane::Tenant, &expiring)).expect_err("now expired");
     assert_eq!(refused, VerifyError::Expired);
 }
 
@@ -144,9 +146,11 @@ fn test_a_token_expiring_exactly_now_is_expired() {
         jiff::Timestamp::from_second(EXPIRED_EXP_S).expect("a fixture instant is in range"),
     ));
     let verifier = verifier(key_set(TEST_KID), at_the_boundary);
-    let refused =
-        block_on(verifier.verify(&token(TEST_HEADER, TEST_PAYLOAD_EXPIRED, TEST_SIG_EXPIRED)))
-            .expect_err("exp <= now is expired");
+    let refused = block_on(verifier.verify(
+        Plane::Tenant,
+        &token(TEST_HEADER, TEST_PAYLOAD_EXPIRED, TEST_SIG_EXPIRED),
+    ))
+    .expect_err("exp <= now is expired");
     assert_eq!(refused, VerifyError::Expired);
 }
 
@@ -158,15 +162,20 @@ fn test_a_tampered_signature_is_refused() {
     // One character changed, in a segment that still decodes.
     let mut tampered = TEST_SIG_VALID.to_owned();
     tampered.replace_range(0..1, "q");
-    let refused = block_on(verifier.verify(&token(TEST_HEADER, TEST_PAYLOAD_VALID, &tampered)))
-        .expect_err("a changed signature must not verify");
+    let refused = block_on(verifier.verify(
+        Plane::Tenant,
+        &token(TEST_HEADER, TEST_PAYLOAD_VALID, &tampered),
+    ))
+    .expect_err("a changed signature must not verify");
     assert_eq!(refused, VerifyError::SignatureInvalid);
 
     // And a payload swapped under a signature made for a different one — the
     // attack the signing input exists to prevent.
-    let swapped =
-        block_on(verifier.verify(&token(TEST_HEADER, TEST_PAYLOAD_EXPIRED, TEST_SIG_VALID)))
-            .expect_err("a signature is over this payload, not any payload");
+    let swapped = block_on(verifier.verify(
+        Plane::Tenant,
+        &token(TEST_HEADER, TEST_PAYLOAD_EXPIRED, TEST_SIG_VALID),
+    ))
+    .expect_err("a signature is over this payload, not any payload");
     assert_eq!(swapped, VerifyError::SignatureInvalid);
 }
 
@@ -182,8 +191,8 @@ fn test_a_token_for_another_audience_is_refused() {
         VerifierConfig::new(ISSUER, "https://storage.agentsfleet.net"),
         now_after_expiry(),
     );
-    let refused =
-        block_on(verifier.verify(&valid_token())).expect_err("minted for a different service");
+    let refused = block_on(verifier.verify(Plane::Tenant, &valid_token()))
+        .expect_err("minted for a different service");
     assert_eq!(refused, VerifyError::AudienceMismatch);
 }
 
@@ -198,7 +207,8 @@ fn test_a_token_from_another_issuer_is_refused() {
         VerifierConfig::new("https://clerk.other.example", AUDIENCE),
         now_after_expiry(),
     );
-    let refused = block_on(verifier.verify(&valid_token())).expect_err("a different issuer");
+    let refused =
+        block_on(verifier.verify(Plane::Tenant, &valid_token())).expect_err("a different issuer");
     assert_eq!(refused, VerifyError::IssuerMismatch);
 }
 
@@ -215,13 +225,15 @@ fn test_a_key_id_miss_triggers_exactly_one_refresh() {
     // Published under the WRONG kid, so the token's key is never in the set.
     let verifier = verifier(key_set("wrong-kid"), now_after_expiry());
 
-    let first = block_on(verifier.verify(&valid_token())).expect_err("the key is not published");
+    let first = block_on(verifier.verify(Plane::Tenant, &valid_token()))
+        .expect_err("the key is not published");
     assert_eq!(first, VerifyError::KeyNotFound);
     let after_first = verifier.source().fetches();
     assert_eq!(after_first, 1, "priming the empty cache is the one fetch");
 
     for _ in 0..5 {
-        let refused = block_on(verifier.verify(&valid_token())).expect_err("still not published");
+        let refused = block_on(verifier.verify(Plane::Tenant, &valid_token()))
+            .expect_err("still not published");
         assert_eq!(refused, VerifyError::KeyNotFound);
     }
     assert_eq!(
@@ -272,8 +284,8 @@ fn test_a_failed_refresh_serves_the_previously_held_key_set() {
         now_after_expiry(),
     );
 
-    block_on(verifier.verify(&valid_token())).expect("the first fetch succeeds");
-    block_on(verifier.verify(&valid_token()))
+    block_on(verifier.verify(Plane::Tenant, &valid_token())).expect("the first fetch succeeds");
+    block_on(verifier.verify(Plane::Tenant, &valid_token()))
         .expect("the provider is gone and the held key set still verifies");
 }
 

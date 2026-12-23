@@ -63,6 +63,7 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
 #[derive(Debug)]
 pub(super) struct Login {
     pub(super) cli_oauth: Option<afd_api_tenant::services::CliOAuthConfig>,
+    pub(super) mcp: Option<afd_api_tenant::services::McpConfig>,
     pub(super) app_url: afd_connector::Dashboard,
     pub(super) api_url: Box<str>,
 }
@@ -71,6 +72,7 @@ pub(super) struct Login {
 pub(super) fn login(login: LoginConfig) -> Login {
     Login {
         cli_oauth: login.cli_oauth,
+        mcp: login.mcp,
         app_url: login.app_url,
         api_url: login.api_url,
     }

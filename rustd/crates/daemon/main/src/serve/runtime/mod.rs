@@ -218,6 +218,7 @@ fn login_config(config: &BootConfig) -> crate::plane::LoginConfig {
     });
     crate::plane::LoginConfig {
         cli_oauth,
+        mcp: config.identity().mcp.clone(),
         app_url: config.app_url().clone(),
         api_url: config.api_url().into(),
     }

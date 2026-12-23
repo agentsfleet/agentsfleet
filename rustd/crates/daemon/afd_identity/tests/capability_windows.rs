@@ -17,13 +17,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_core::clock::{Clock, FixedClock};
+use af_core::id::Uuid7;
+use afd_auth::authenticate::Registry;
 use afd_auth::capability::CapabilitySource;
+use afd_auth::mock::{MockDirectory, MockVerifier};
+use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::scope::{Scope, ScopeSet, parse_claim};
+use afd_auth::verifier::{TokenUse, VerifiedClaims};
 use afd_identity::ProviderCapabilities;
 use afd_identity::capability::{ClaimSource, DEFAULT_STALE_CEILING, DEFAULT_TTL};
 use afd_identity::error::ClaimUnavailable;
 
+use crate::support::signing::TENANT;
 use crate::support::{CLOCK_ORIGIN, ONE_MS};
 
 const CLAIM: &str = "fleet:admin billing:read";
@@ -150,6 +156,42 @@ fn test_narrowing_at_the_provider_reaches_the_next_request() {
         "what the provider took away is gone"
     );
     assert_eq!(capabilities.source().calls(), 2);
+}
+
+/// An app a person let in loses its tools once they lose their scopes, though
+/// its own token still grants both.
+#[test]
+fn a_narrowed_person_loses_tools_after_the_capability_window() {
+    let (capabilities, clock) = resolver(
+        Provider::answering("fleet:read fleet:write"),
+        clock_at(CLOCK_ORIGIN),
+    );
+    let app = Registry::new(
+        Plane::Mcp,
+        MockDirectory::new().with_subject(
+            &subject(),
+            Uuid7::parse(TENANT).expect("the fixture tenant is canonical"),
+        ),
+        capabilities.clone(),
+        MockVerifier::accepting(VerifiedClaims {
+            subject: subject(),
+            tenant: None,
+            workspace_scope: None,
+            scope_claim: Some("fleet:read fleet:write".into()),
+            issued_for: TokenUse::McpGrant,
+        }),
+    );
+    let held = || {
+        block_on(app.authenticate_header("Bearer fixture-app-token"))
+            .expect("the token itself stays good")
+            .scopes()
+    };
+    assert_eq!(held(), parse_claim("fleet:write"));
+
+    capabilities.source().set(Ok(String::new()));
+    clock.advance(DEFAULT_TTL + ONE_MS);
+
+    assert_eq!(held(), ScopeSet::EMPTY);
 }
 
 // ── Stale, and the ceiling ───────────────────────────────────────────────

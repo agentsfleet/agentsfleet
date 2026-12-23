@@ -26,6 +26,9 @@ const CLAIM_WORKSPACE_ID: &str = "workspace_id";
 /// level would find it on no production token at all.
 const CLAIM_METADATA: &str = "metadata";
 
+/// The standard OAuth 2.0 claim an access token names its scopes in.
+const CLAIM_GRANTED_SCOPES: &str = "scope";
+
 /// The claims this daemon reads. Everything else the issuer sends is ignored.
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct Claims {
@@ -116,6 +119,16 @@ impl Claims {
     pub(crate) fn identifier(&self, name: &str) -> Option<Uuid7> {
         let raw = self.raw_claim(name)?;
         Uuid7::parse(raw).ok()
+    }
+
+    /// The scopes an access token was granted, from the standard `scope` claim.
+    ///
+    /// Top level only, and read for an MCP grant alone. A browser session names
+    /// its scopes in `scopes`, and a reader that tried both would not know
+    /// which of the two it trusted. A value that is not a string reads as
+    /// absent, which grants nothing.
+    pub(crate) fn granted_scopes(&self) -> Option<&str> {
+        self.rest.get(CLAIM_GRANTED_SCOPES)?.as_str()
     }
 
     /// The workspace ceiling — absent when unset, an ERROR when unreadable.

@@ -30,7 +30,7 @@ use afd_state::Credentials;
 use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
 use crate::probes::LiveDependencies;
 
-/// The authenticator this daemon serves both planes through.
+/// The authenticator this daemon serves every plane through.
 pub type Authenticator = Planes<Credentials, Capabilities, Sessions, ApiKeysBackend>;
 
 /// Everything one request is served through, in production.

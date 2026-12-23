@@ -105,6 +105,8 @@ pub struct PlaneParts {
 pub struct LoginConfig {
     /// Public OAuth 2.0 CLI login discovery payload, or `None` when `[identity] client_id` is unset.
     pub cli_oauth: Option<afd_api_tenant::services::CliOAuthConfig>,
+    /// The MCP server AI apps connect to, or `None` when `[mcp] resource_url` is unset.
+    pub mcp: Option<afd_api_tenant::services::McpConfig>,
     /// Where a person goes for the `agentsfleet` web facade.
     pub app_url: Dashboard,
     /// This deployment's own base URL, as a minted credential records it.
