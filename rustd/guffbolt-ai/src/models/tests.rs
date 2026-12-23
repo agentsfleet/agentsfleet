@@ -7,11 +7,13 @@
 use std::collections::HashSet;
 
 use super::{Models, Provider, Spec};
+use crate::Inputs;
+#[cfg(feature = "minimax")]
+use crate::Kind;
 #[cfg(feature = "minimax")]
 use crate::Model as _;
 #[cfg(any(feature = "minimax", feature = "gemini", feature = "fireworks"))]
 use crate::providers;
-use crate::{Inputs, Kind};
 
 #[cfg(feature = "minimax")]
 const FLASH: &str = "MiniMax-M3.1-Flash";

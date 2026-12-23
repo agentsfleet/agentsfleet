@@ -47,7 +47,8 @@ fn issue() -> io::Result<(CertifiedIssuer<'static, KeyPair>, TlsAcceptor)> {
     Ok((issuer, TlsAcceptor::from(Arc::new(config))))
 }
 
-/// A client trusting only `root`, resolving [`HOST`] to `address`.
+/// A client trusting `root` beside its default roots, resolving [`HOST`] to
+/// `address`.
 ///
 /// # Errors
 /// The client cannot be built; the failure keeps its source.

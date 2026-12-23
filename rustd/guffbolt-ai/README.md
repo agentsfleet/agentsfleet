@@ -129,10 +129,13 @@ A model for a real provider sends the same chunks, in the order the provider str
 | `Chunk::Text` | For each piece of the answer, or of the model's reasoning, as it arrives |
 | `Chunk::Call` | Once per tool call, when its arguments are complete |
 | `Chunk::Usage` | When the provider reports the tokens the call spent |
-| `Chunk::End` | Last, with `cut` set when the reply stopped at its output limit |
+| `Chunk::End` | Last, with `cut` set unless the reply ended as a whole answer or a whole set of tool calls |
 
 `End::replay` carries whatever the provider needs back on the next call, such as signed reasoning blocks.
 The loop keeps that record with the answer and returns it unopened.
+
+A reply that hit its output limit may hold a tool call with half its arguments.
+The loop runs no tool call from a reply marked `cut`.
 
 ## Connect a provider
 

@@ -203,7 +203,7 @@ fn debug_formatting_covers_every_variant_without_echoing_secrets() {
     let empty_tool = rig_core::message::ToolName::new(String::new())
         .err()
         .unwrap_or_else(|| unreachable!());
-    let mut kinds = vec![
+    let kinds = vec![
         ErrorKind::Document { source: json_err() },
         ErrorKind::Encode {
             source: rig_core::error::EncodeError::request("x"),
@@ -237,7 +237,7 @@ fn debug_formatting_covers_every_variant_without_echoing_secrets() {
         ErrorKind::Unreadable { source: json_err() },
     ];
     #[cfg(feature = "reqwest")]
-    push_reqwest_kinds(&mut kinds, json_err);
+    let kinds = with_reqwest_kinds(kinds, json_err);
     for kind in kinds {
         let kind_dbg = format!("{kind:?}");
         assert_ne!(kind_dbg, "");
@@ -247,8 +247,13 @@ fn debug_formatting_covers_every_variant_without_echoing_secrets() {
     }
 }
 
+/// `kinds`, and after them the kinds only a build with the default transport
+/// has.
 #[cfg(feature = "reqwest")]
-fn push_reqwest_kinds(kinds: &mut Vec<ErrorKind>, json_err: fn() -> serde_json::Error) {
+fn with_reqwest_kinds(
+    mut kinds: Vec<ErrorKind>,
+    json_err: fn() -> serde_json::Error,
+) -> Vec<ErrorKind> {
     #[expect(
         clippy::disallowed_methods,
         reason = "unit test forces a reqwest client builder error without network IO"
@@ -273,4 +278,5 @@ fn push_reqwest_kinds(kinds: &mut Vec<ErrorKind>, json_err: fn() -> serde_json::
         },
         ErrorKind::Client { source: client_err },
     ]);
+    kinds
 }
