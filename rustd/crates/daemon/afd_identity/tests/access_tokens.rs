@@ -1,10 +1,6 @@
 //! An access token is what a person granted an app, and the app chose its
 //! audience. It proves a sign-in on no plane but the MCP server's, whatever it
 //! names there.
-#![expect(
-    clippy::expect_used,
-    reason = "test target: an unmet precondition should fail the test loudly"
-)]
 
 use afd_auth::plane::Plane;
 use afd_auth::verifier::{TokenUse, VerifyError};
@@ -59,10 +55,16 @@ fn a_token_another_client_holds_is_no_cli_sign_in() {
     }
 }
 
-/// A browser session names the page it was made on there, and is no app's.
+/// A browser session names the page it was made on as its holder, and no client.
 #[test]
-fn a_browser_session_keeps_its_origin() {
-    let session = token_for(AUDIENCE, ",\"azp\":\"https://app.agentsfleet.net\"");
-    let admitted = issued_for(Plane::Tenant, "JWT", &session).expect("a browser session");
-    assert_eq!(admitted, TokenUse::BrowserSession);
+fn a_browser_session_keeps_its_origin_and_has_no_client() {
+    let verdict = |rest: &str| issued_for(Plane::Tenant, "JWT", &token_for(AUDIENCE, rest));
+    assert_eq!(
+        verdict(",\"azp\":\"https://app.agentsfleet.net\""),
+        Ok(TokenUse::BrowserSession)
+    );
+    assert_eq!(
+        verdict(",\"client_id\":\"some_app\""),
+        Err(VerifyError::AudienceMismatch)
+    );
 }

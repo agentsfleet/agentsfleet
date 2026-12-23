@@ -154,9 +154,10 @@ impl<S: KeySetSource> JwksVerifier<S> {
     /// others refuse anything with it, even a token that also names the API
     /// audience or the CLI's `client_id`, so no token is good on two planes.
     ///
-    /// An app chooses the audience of the access token it asks for. The other
-    /// planes therefore take no access token at all, or one asked for in the
-    /// CLI's name would carry everything the person holds.
+    /// An app chooses the audience of the token it asks for, so one asked for in
+    /// the CLI's name would carry everything the person holds. The other planes
+    /// therefore refuse a token that says it is an access token, and one that
+    /// names any client but the CLI as its holder.
     fn issued_for(
         &self,
         plane: Plane,
@@ -174,32 +175,30 @@ impl<S: KeySetSource> JwksVerifier<S> {
             }
             (Plane::Tenant | Plane::Runner, false) => {}
         }
-        if header.is_access_token() {
+        let holder = claims.client_id.as_deref();
+        if header.is_access_token() || holder.is_some_and(|holder| !self.is_the_cli(holder)) {
             return Err(VerifyError::AudienceMismatch);
         }
         if claims.audience_contains(&self.audience) {
             return Ok(TokenUse::BrowserSession);
         }
-        let Some(client_id) = self
+        let for_cli = self
             .client_id
             .as_deref()
-            .filter(|client_id| claims.audience_contains(client_id))
-        else {
-            return Err(VerifyError::AudienceMismatch);
-        };
-        if claims.has_multiple_audiences() && claims.azp.is_none() {
-            return Err(VerifyError::AudienceMismatch);
+            .is_some_and(|client_id| claims.audience_contains(client_id));
+        // A browser session puts its page in `azp`; an identity token, its client.
+        let held_by_cli = claims.azp.as_deref().map_or_else(
+            || !claims.has_multiple_audiences(),
+            |holder| self.is_the_cli(holder),
+        );
+        if for_cli && held_by_cli {
+            return Ok(TokenUse::CliIdentity);
         }
-        // Whoever a token says it was issued to must be the CLI itself.
-        let holders = [claims.azp.as_deref(), claims.client_id.as_deref()];
-        if holders
-            .into_iter()
-            .flatten()
-            .any(|holder| holder != client_id)
-        {
-            return Err(VerifyError::AudienceMismatch);
-        }
-        Ok(TokenUse::CliIdentity)
+        Err(VerifyError::AudienceMismatch)
+    }
+
+    fn is_the_cli(&self, client: &str) -> bool {
+        self.client_id.as_deref() == Some(client)
     }
 
     /// Checks `iss`, `aud` for `plane`, `exp`, `nbf`, and a non-empty `sub`.

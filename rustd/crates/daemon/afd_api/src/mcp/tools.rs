@@ -61,13 +61,13 @@ impl Tools {
         request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let Some(operation) = self.catalogue.named(&request.name) else {
-            refused("unknown_tool", None);
+            refused(caller, "unknown_tool", None);
             return Err(ErrorData::invalid_params(DETAIL_UNKNOWN_TOOL, None));
         };
         let mut inner = match call::request(operation, request.arguments.unwrap_or_default()) {
             Ok(inner) => inner,
             Err(sentence) => {
-                refused("unusable_input", Some(&operation.tool.name));
+                refused(caller, "unusable_input", Some(&operation.tool.name));
                 return Ok(CallToolResult::error(vec![ContentBlock::text(sentence)]));
             }
         };
@@ -80,26 +80,33 @@ impl Tools {
             inner.extensions_mut().insert(id.clone());
         }
         let Ok(response) = self.router.clone().oneshot(inner).await;
-        answer(response).await
+        answer(caller, response).await
     }
+}
+
+/// The request a call came in on, by the name its response gave it. The library
+/// runs a tool in a task of its own, where no current request is known.
+fn request_id(caller: &Extensions) -> Option<&str> {
+    caller.get::<RequestId>()?.header_value().to_str().ok()
 }
 
 /// Records a call refused before any route saw it. The tool is named from our
 /// own list, and nothing the app wrote is.
-fn refused(reason: &'static str, tool: Option<&str>) {
+fn refused(caller: &Extensions, reason: &'static str, tool: Option<&str>) {
+    let request_id = request_id(caller);
     let error_code = error_code::INVALID_REQUEST.as_str();
     let event = "mcp_tool_call_refused";
-    tracing::info!(error_code, event, reason, tool);
+    tracing::info!(error_code, event, reason, tool, request_id);
 }
 
 /// The route's own body, sent once. A refusal is a result too, so a model reads
 /// the `error_code` any other caller would.
-async fn answer(response: Response) -> Result<CallToolResult, ErrorData> {
+async fn answer(caller: &Extensions, response: Response) -> Result<CallToolResult, ErrorData> {
     let succeeded = response.status().is_success();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
-        .map_err(|error| unreadable(&error))?;
-    let text = String::from_utf8(body.into()).map_err(|error| unreadable(&error))?;
+        .map_err(|error| unreadable(caller, &error))?;
+    let text = String::from_utf8(body.into()).map_err(|error| unreadable(caller, &error))?;
     let content = vec![ContentBlock::text(text)];
     Ok(if succeeded {
         CallToolResult::success(content)
@@ -108,10 +115,11 @@ async fn answer(response: Response) -> Result<CallToolResult, ErrorData> {
     })
 }
 
-fn unreadable(error: &dyn Error) -> ErrorData {
+fn unreadable(caller: &Extensions, error: &dyn Error) -> ErrorData {
+    let request_id = request_id(caller);
     let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
     let event = "mcp_tool_answer_unreadable";
-    tracing::warn!(error_code, event, reason = %error);
+    tracing::warn!(error_code, event, reason = %error, request_id);
     ErrorData::internal_error(DETAIL_UNREADABLE, None)
 }
 

@@ -68,6 +68,8 @@ rmcp-openapi = { workspace = true, optional = true }
 # A tool's arguments become a path and a query in one place, and are encoded.
 percent-encoding.workspace = true
 url.workspace = true
+# How many values one message may hold.
+garde.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The attribute vocabulary a span carries. The dependency points this way on
@@ -110,7 +112,6 @@ tokio-util.workspace = true
 # The in-process bus a live suite's publishers and streams share, and the
 # unreachable one the harness builds every other store over.
 afd_bus = { workspace = true, features = ["test-util"] }
-garde.workspace = true
 # The text ceiling the ceiling suite fills, through the served routes.
 af_validate.workspace = true
 af_context.workspace = true

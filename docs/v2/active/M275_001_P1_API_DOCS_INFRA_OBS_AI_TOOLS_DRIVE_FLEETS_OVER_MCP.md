@@ -205,7 +205,7 @@ The library runs without sessions: `legacy_session_mode` false and `json_respons
 
 Our guard runs first, then the library's Host and Origin checks. `allowed_hosts` holds the resource host. `allowed_origins` stays empty and `enforce_origin_validation()` is called, so a browser Origin is refused. `/mcp` therefore also answers `401` on the API's hostname, and a good token gets no further there.
 
-The endpoint reads each message before the library does. The library copies every JSON value several times: a 12.6 MB body of zeros cost it 2 GB, measured on Dec 24, 2026. So a message may hold only as many values as cost what the longest text does, and a tool stops when its app disconnects.
+The endpoint reads each message before the library does. The library copies every JSON value several times: a 12.6 MB body of zeros cost it 2 GB, measured on Dec 24, 2026. So a message may hold only as many values as cost what the longest text does (19,686, from `TEXT_BODY_BYTES_MAX` and that measurement), and a tool stops when its app disconnects.
 
 The endpoint removes the `Authorization` header before it calls the library, which would otherwise hand every request header to the tool code. In `openapi.json` the endpoint has its own security scheme, `McpBearerAuth`, because `BearerAuth` tells callers to send tokens it refuses.
 
@@ -222,7 +222,7 @@ A new plane, `Plane::Mcp`, considers signed tokens only. `verify` takes the plan
 
 - On `Mcp`, `aud` must contain `resource_url` exactly, as a string or inside an array.
 - On `Tenant`, a token whose `aud` contains `resource_url` is refused, even when it also holds the API audience or `client_id`. The two rules together leave no token that works on both.
-- On `Tenant`, an access token (`typ` `at+jwt`) is refused whatever it names, and so is a CLI token whose `azp` or `client_id` names another client. An app chooses the `aud` it asks for, so one asking in the CLI's name would otherwise hold everything the person does. `access_tokens.rs` proves both.
+- On `Tenant`, an access token (`typ` `at+jwt`) is refused whatever it names, and so is a token whose `client_id`, or a CLI token whose `azp`, names another client. An app chooses the `aud` it asks for, so one asking in the CLI's name would otherwise hold everything the person does. `access_tokens.rs` proves both.
 
 Issuer, signature, algorithm, expiry and subject checks stay the ones every signed token passes. The verifier reports what a token is for as one of three values: a browser session, a CLI identity or an MCP grant. That replaces the boolean `is_cli_oauth`, and CLI sign-in behaves as before.
 
@@ -381,7 +381,7 @@ Clerk's access tokens last a day, and a locally checked token stays valid until 
 
 ## Metrics & Observability
 
-N/A: no new metric or event. The private router carries the layers that record API requests, so each tool call appears in the request metric under its route's template and status. A refusal inside a tool sends the `auth_rejected` or `api_error` event the API sends.
+No new metric or product event. The private router carries the layers that record API requests, so each tool call appears in the request metric under its route's template and status. A refusal inside a tool sends the `auth_rejected` or `api_error` event the API sends. Three log lines are new, each with its request's identifier and nothing an app wrote: `mcp_tool_call_refused` for a call no route saw, `mcp_tool_answer_unreadable`, and `mcp_library_failed`.
 
 The endpoint itself is recorded as `/mcp`, which gives the total from AI apps. Neither record holds an identifier, a name or a message. `a_tool_call_is_recorded_as_its_route` proves it.
 

@@ -118,6 +118,7 @@ async fn an_answer_that_cannot_be_read_is_our_fault() {
 
 #[tokio::test]
 async fn a_plain_refusal_gets_a_code_and_the_protocols_own_passes() {
+    let capture = Capture::install();
     let plain = |status: StatusCode| (status, "in the library's words").into_response();
     for (status, expected) in [
         (StatusCode::FORBIDDEN, "UZ-AUTH-001"),
@@ -133,6 +134,8 @@ async fn a_plain_refusal_gets_a_code_and_the_protocols_own_passes() {
             "{status}"
         );
     }
+    let failed = |event: &CapturedEvent| event.field("event") == Some("mcp_library_failed");
+    assert_eq!(capture.events().into_iter().filter(failed).count(), 1);
 
     let protocol = (
         StatusCode::NOT_FOUND,

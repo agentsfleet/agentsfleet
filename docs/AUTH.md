@@ -185,7 +185,7 @@ The `read < write < admin` ladder is stored as data. Holding a higher scope sati
 
 ### Provisioning grants
 
-Capabilities reach a principal as an explicit `scopes` claim. The identity provider is the single authority for every credential that names a person. Code carries exactly three scope constants: one written *to* the provider at signup and one read for the machine plane (`scope.rs`), and one that limits what an AI app can be granted (`scope_grant.rs`).
+Capabilities reach a principal as an explicit `scopes` claim. The identity provider is the single authority for every credential that names a person. Code carries exactly three scope constants, listed below.
 
 **None is checked at a gate**, since gates take `Scope` values. All other capability sets are set **manually** at the identity provider.
 
@@ -838,7 +838,11 @@ sequenceDiagram
 
 **Sign-in.** A call with no usable token gets `401` and a `WWW-Authenticate` header. That header names `/.well-known/oauth-protected-resource/mcp`, which names the identity provider. The app signs the person in there and asks for a token for this server.
 
-**One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API. An app chooses the `aud` it asks for, so every other route also refuses any OAuth 2.0 access token (`typ` `at+jwt`), and any CLI token whose `azp` or `client_id` names another client. API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a `resource_url` equal to `OIDC_AUDIENCE` or `OIDC_CLIENT_ID`.
+**One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API.
+
+An app chooses the `aud` it asks for. Every other route therefore refuses an OAuth 2.0 access token (`typ` `at+jwt`), and a token whose `client_id` is not the CLI's. A CLI token is refused as well when its `azp` names another client.
+
+API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a `resource_url` equal to `OIDC_AUDIENCE` or `OIDC_CLIENT_ID`.
 
 **What an app may do.** The person's live scopes, narrowed by the token's `scope` claim, and never more than `fleet:read` and `fleet:write` (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). A `403` asks for more scope only when the grant is short, because asking again cannot help a person who lacks the scope.
 

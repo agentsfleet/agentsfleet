@@ -7,6 +7,7 @@ use af_core::error_code;
 use afd_api_tenant::services::McpConfig;
 use afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX;
 use afd_http::handler::{Refusal, reject};
+use afd_http::request_id::RequestId;
 use axum::Extension;
 use axum::body::Body;
 use axum::extract::Request;
@@ -120,10 +121,13 @@ fn coded(response: Response) -> Response {
         return response;
     }
     if status.is_server_error() {
-        let error_code = error_code::INTERNAL_OPERATION_FAILED;
+        let code = error_code::INTERNAL_OPERATION_FAILED;
+        let error_code = code.as_str();
         let event = "mcp_library_failed";
-        tracing::error!(error_code = error_code.as_str(), event);
-        return reject(error_code, af_core::error::DETAIL_OPERATION_FAILED);
+        let request_id = RequestId::current();
+        let request_id = request_id.as_str();
+        tracing::error!(error_code, event, request_id);
+        return reject(code, af_core::error::DETAIL_OPERATION_FAILED);
     }
     if status == StatusCode::FORBIDDEN {
         return reject(error_code::AUTH_FORBIDDEN, DETAIL_WRONG_ADDRESS);

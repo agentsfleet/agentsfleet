@@ -25,16 +25,17 @@ const DETAIL_TOO_MANY_VALUES: &str = "The message holds too many values";
 /// The message in `body`, once it is known to be JSON of a bearable shape.
 pub(super) async fn read(body: Body) -> Result<Bytes, Refusal> {
     let message = read_bounded_body(body, TEXT_BODY_BYTES_MAX).await?;
-    let Values(count) = serde_json::from_slice(&message)
+    let values: Values = serde_json::from_slice(&message)
         .map_err(|_unreadable| Refusal::malformed(DETAIL_NOT_JSON))?;
-    if count > VALUES_MAX {
-        return Err(Refusal::malformed(DETAIL_TOO_MANY_VALUES));
-    }
+    garde::Unvalidated::new(values)
+        .validate()
+        .map_err(|_too_many| Refusal::malformed(DETAIL_TOO_MANY_VALUES))?;
     Ok(message)
 }
 
 /// How many values a document holds, itself among them. Counting keeps none.
-struct Values(usize);
+#[derive(garde::Validate)]
+struct Values(#[garde(range(max = VALUES_MAX))] usize);
 
 impl<'de> Deserialize<'de> for Values {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -100,15 +101,21 @@ mod tests {
     )]
 
     use axum::response::IntoResponse as _;
-    use http::StatusCode;
+    use serde_json::{Value, json};
 
     use super::*;
 
-    async fn verdict(message: String) -> StatusCode {
-        match read(Body::from(message)).await {
-            Ok(_read) => StatusCode::OK,
-            Err(refusal) => refusal.into_response().status(),
-        }
+    const DETAIL_TOO_LARGE: &str = "The request body exceeds this endpoint's size limit";
+
+    /// Why `message` was refused, or null for one that was read.
+    async fn refusal(message: String) -> Value {
+        let Err(refused) = read(Body::from(message)).await else {
+            return Value::Null;
+        };
+        let body = axum::body::to_bytes(refused.into_response().into_body(), usize::MAX).await;
+        let problem: Value =
+            serde_json::from_slice(&body.expect("a body in memory")).expect("a problem document");
+        problem.get("detail").cloned().unwrap_or_default()
     }
 
     #[test]
@@ -121,14 +128,17 @@ mod tests {
     #[tokio::test]
     async fn a_message_of_many_small_values_is_refused_and_a_long_text_is_not() {
         let zeros = |count: usize| format!("[{}0]", "0,".repeat(count - 1));
-        assert_eq!(verdict(zeros(VALUES_MAX - 1)).await, StatusCode::OK);
-        assert_eq!(verdict(zeros(VALUES_MAX)).await, StatusCode::BAD_REQUEST);
+        assert_eq!(refusal(zeros(VALUES_MAX - 1)).await, Value::Null);
+        assert_eq!(
+            refusal(zeros(VALUES_MAX)).await,
+            json!(DETAIL_TOO_MANY_VALUES)
+        );
 
         let text = |bytes: usize| format!("\"{}\"", "x".repeat(bytes - 2));
-        assert_eq!(verdict(text(TEXT_BODY_BYTES_MAX)).await, StatusCode::OK);
+        assert_eq!(refusal(text(TEXT_BODY_BYTES_MAX)).await, Value::Null);
         assert_eq!(
-            verdict(text(TEXT_BODY_BYTES_MAX + 1)).await,
-            StatusCode::PAYLOAD_TOO_LARGE
+            refusal(text(TEXT_BODY_BYTES_MAX + 1)).await,
+            json!(DETAIL_TOO_LARGE)
         );
     }
 
@@ -136,6 +146,6 @@ mod tests {
     #[tokio::test]
     async fn a_message_broken_at_its_end_never_reaches_the_library() {
         let broken = format!("[{}", "0,".repeat(VALUES_MAX * 2));
-        assert_eq!(verdict(broken).await, StatusCode::BAD_REQUEST);
+        assert_eq!(refusal(broken).await, json!(DETAIL_NOT_JSON));
     }
 }

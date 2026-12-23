@@ -55,8 +55,13 @@ pub(super) struct Catalogue(Arc<[Operation]>);
 impl Catalogue {
     /// The embedded file. `every_committed_tool_is_served` keeps an entry that
     /// names no route from being dropped here in silence.
+    #[expect(
+        clippy::expect_used,
+        reason = "the file is part of the build, and every_committed_tool_is_served reads it"
+    )]
     pub(super) fn embedded() -> Self {
-        let declared: Vec<Declared> = serde_json::from_str(EMBEDDED).unwrap_or_default();
+        let declared: Vec<Declared> =
+            serde_json::from_str(EMBEDDED).expect("the embedded tools parse");
         Self(declared.into_iter().filter_map(Operation::bind).collect())
     }
 
