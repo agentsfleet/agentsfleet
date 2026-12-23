@@ -1,16 +1,18 @@
-//! The step whose calls are running, held outside the loop's own future.
+//! The step whose calls are running or whose answer is being judged, held
+//! outside the loop's own future.
 //!
 //! A budget that runs out drops that future wherever it is. A call that
 //! already answered did its work, and its observer heard it end, so the step
 //! and those answers must outlive the drop: a run resumed without them would
-//! do the work again, and number its next calls over the ones that ran.
+//! do the work again, and number its next calls over the ones that ran. An
+//! answer the model gave is kept the same way.
 
 use super::DriveState;
 use super::call::{CallsOutcome, Place, run_calls};
 use crate::conversation::Conversation;
 use crate::step::Step;
 
-/// The step whose calls are running and what they answered so far; none
+/// The step the loop is not done with and what its calls answered so far; none
 /// between steps.
 #[derive(Default)]
 pub(super) struct Underway(Option<(Step, CallsOutcome)>);
@@ -26,6 +28,16 @@ impl Underway {
     ) {
         let (step, outcome) = self.0.insert((step, CallsOutcome::default()));
         run_calls(conversation, step, at, outcome).await;
+    }
+
+    /// Holds `step`, which called nothing, while its answer is judged.
+    pub(super) fn hold(&mut self, step: Step) {
+        self.0 = Some((step, CallsOutcome::default()));
+    }
+
+    /// Lets the step go, kept nowhere.
+    pub(super) fn forget(&mut self) {
+        self.0 = None;
     }
 
     /// Keeps the step and its answers in the transcript, counts it, and keeps

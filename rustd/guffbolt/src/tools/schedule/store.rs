@@ -45,7 +45,9 @@ pub(super) struct Kept {
     pub(super) max_iterations: Option<u32>,
     pub(super) fired_count: u32,
     pub(super) persistent: bool,
-    /// The call that created it, so a retry of that call adds nothing.
+    /// The run whose call created it, and that call, so a retry of it adds
+    /// nothing.
+    pub(super) run_id: String,
     pub(super) added_by: CallRef,
 }
 

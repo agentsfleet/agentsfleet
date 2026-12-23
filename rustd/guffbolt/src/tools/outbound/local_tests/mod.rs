@@ -55,7 +55,7 @@ impl LocalOutbound {
             lookup,
             allowlist: Allowlist::Any,
             sign_ins: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: Vec::new(),
             timeout: REQUEST_TIMEOUT,
         }
     }

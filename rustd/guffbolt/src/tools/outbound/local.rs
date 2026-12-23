@@ -49,7 +49,7 @@ pub struct LocalOutbound {
     lookup: Arc<dyn Resolve>,
     allowlist: Allowlist,
     sign_ins: BTreeMap<String, Vec<Carried>>,
-    secrets: BTreeMap<String, BTreeMap<String, String>>,
+    secrets: Vec<String>,
     timeout: Duration,
 }
 
@@ -81,7 +81,7 @@ impl LocalOutbound {
             lookup,
             allowlist,
             sign_ins: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: Vec::new(),
             timeout: REQUEST_TIMEOUT,
         })
     }
@@ -138,18 +138,11 @@ impl LocalOutbound {
         )
     }
 
-    /// Holds `value` as `field` of the secret `name`.
+    /// Hides `value` as a sign-in is hidden: wherever an answer repeats it, the
+    /// model reads `[masked]`. It is sent nowhere.
     #[must_use]
-    pub fn with_secret(
-        mut self,
-        name: impl Into<String>,
-        field: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
-        self.secrets
-            .entry(name.into())
-            .or_default()
-            .insert(field.into(), value.into());
+    pub fn with_secret(mut self, value: impl Into<String>) -> Self {
+        self.secrets.push(value.into());
         self
     }
 

@@ -28,8 +28,8 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
         .unwrap_or_else(PoisonError::into_inner)
         .lifecycle = ending;
 
-    let finished = book.prune_candidate();
-    let oldest = book.prune_candidate();
+    let finished = book.prune_candidate(SESSIONS_PER_RUN_MAX);
+    let oldest = book.prune_candidate(SESSIONS_PER_RUN_MAX);
 
     assert!(
         matches!(&finished, Some((process, Some(_entry))) if *process == id),
@@ -40,7 +40,7 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
         "one that runs stays until its kill is answered: {oldest:?}"
     );
     assert!(
-        book.prune_candidate().is_none(),
+        book.prune_candidate(SESSIONS_PER_RUN_MAX).is_none(),
         "every remaining process is protected"
     );
 }
@@ -142,4 +142,21 @@ fn a_recorded_exit_in_the_open_table_keeps_its_kind_during_a_concurrent_kill() {
     assert_eq!(retained.exit_kind, Some(ProcessExitKind::Exited));
     assert_eq!(sessions.drain_events(), []);
     assert_eq!(format!("{sessions:?}"), "Sessions { max: 12, .. }");
+}
+
+/// A registry smaller than the count protected still has a place to give, or a
+/// full one would open past its size.
+#[test]
+fn a_registry_smaller_than_the_protected_count_gives_up_its_oldest() {
+    let sessions = Sessions::new(2);
+    for raw in 1..=2 {
+        sessions.register_starting(Slot(None), ProcessId::new(raw), "job", false, 1024);
+    }
+
+    let given = sessions.lock_book().prune_candidate(2);
+
+    assert!(
+        matches!(&given, Some((process, None)) if *process == ProcessId::new(1)),
+        "{given:?}"
+    );
 }

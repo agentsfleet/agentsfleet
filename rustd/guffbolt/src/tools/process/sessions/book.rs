@@ -152,8 +152,12 @@ impl Book {
     /// has ended, else the least recently used, of those that are neither
     /// protected nor being killed already. One that has ended leaves the
     /// table here, with its entry. One that runs stays in it, marked as being
-    /// killed, until its kill is answered.
-    pub(super) fn prune_candidate(&mut self) -> Option<(ProcessId, Option<SessionEntry>)> {
+    /// killed, until its kill is answered. A table of `max` places always has
+    /// one to give.
+    pub(super) fn prune_candidate(
+        &mut self,
+        max: usize,
+    ) -> Option<(ProcessId, Option<SessionEntry>)> {
         let mut by_use: Vec<(u64, ProcessId, bool)> = self
             .open
             .iter()
@@ -162,7 +166,9 @@ impl Book {
             .map(|(used, id, lifecycle)| (used, id, !lifecycle.is_running()))
             .collect();
         by_use.sort_unstable();
-        let unprotected = by_use.len().saturating_sub(SESSIONS_PROTECTED);
+        let unprotected = by_use
+            .len()
+            .saturating_sub(SESSIONS_PROTECTED.min(max.saturating_sub(1)));
         let candidates = by_use.get(..unprotected).unwrap_or_default();
         let &(_used, id, ended) = candidates
             .iter()

@@ -62,18 +62,14 @@ pub(super) struct Carried {
 /// The secrets a connection to `url` carrying `headers` gives its server: its
 /// sign-in, and each secret held that the URL spells out. No other can come
 /// back from it, and one hidden for nothing would hide the server's own words.
-pub(super) fn carried_secrets(
-    secrets: &BTreeMap<String, BTreeMap<String, String>>,
-    headers: &[Carried],
-    url: &Url,
-) -> Vec<String> {
+pub(super) fn carried_secrets(secrets: &[String], headers: &[Carried], url: &Url) -> Vec<String> {
     let plain = percent_decode_str(url.as_str()).decode_utf8_lossy();
     let spelled = [url.as_str(), &*plain];
     let in_url = |value: &&String| {
         let mut spelled = spelled.iter();
         !value.is_empty() && spelled.any(|url| url.contains(value.as_str()))
     };
-    let held = secrets.values().flat_map(BTreeMap::values).filter(in_url);
+    let held = secrets.iter().filter(in_url);
     let signed = headers.iter().filter(|header| header.secret);
     held.chain(signed.map(|header| &header.value))
         .cloned()
@@ -82,11 +78,11 @@ pub(super) fn carried_secrets(
 
 /// `text` with every secret and every sign-in value masked.
 pub(super) fn mask_values(
-    secrets: &BTreeMap<String, BTreeMap<String, String>>,
+    secrets: &[String],
     sign_ins: &BTreeMap<String, Vec<Carried>>,
     text: String,
 ) -> String {
-    let held = secrets.values().flat_map(BTreeMap::values);
+    let held = secrets.iter();
     let signed = sign_ins.values().flatten().filter(|header| header.secret);
     let tokens = signed
         .clone()
@@ -226,11 +222,7 @@ mod tests {
 
     #[test]
     fn mask_values_does_not_corrupt_sentinel_with_shorter_secret() {
-        let mut secrets = BTreeMap::new();
-        let mut group = BTreeMap::new();
-        group.insert("a".into(), "supersecret".into());
-        group.insert("b".into(), "mask".into());
-        secrets.insert("k".into(), group);
+        let secrets = ["supersecret".to_owned(), "mask".to_owned()];
         let out = mask_values(&secrets, &BTreeMap::new(), "x supersecret mask y".into());
         assert_eq!(out, "x [masked] [masked] y");
     }

@@ -177,7 +177,8 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
             break ending;
         }
         if step.calls.is_empty() {
-            match answered(conversation, extension, step, number, state).await {
+            let answer = Answered { step, number };
+            match answered(conversation, extension, answer, underway, state).await {
                 Next::End(ending) => break ending,
                 Next::Again => continue,
                 Next::Done => break Ending::Answered(state.answers.join(ANSWER_JOIN)),
@@ -274,13 +275,19 @@ fn remember<C: Conversation + ?Sized>(
     saved
 }
 
-/// Deals with step `number`, which asked for no call: an answer, unless it is
+/// A step that asked for no call, and which step it was.
+struct Answered {
+    step: Step,
+    number: u64,
+}
+
+/// Deals with a step that asked for no call: an answer, unless it is
 /// the silence of a model that said nothing.
 async fn answered<C, E>(
     conversation: &mut C,
     extension: &mut E,
-    step: Step,
-    number: u64,
+    Answered { mut step, number }: Answered,
+    underway: &mut Underway,
     state: &mut DriveState,
 ) -> Next<C::Failure>
 where
@@ -291,37 +298,34 @@ where
     if number == 1 && step.text.trim().is_empty() {
         return Next::End(Ending::Failed(conversation.silent(step.cut)));
     }
-    let (said, pending_step) = if conversation.has_active_background_work() {
+    let said = if conversation.has_active_background_work() {
         let said = remember(conversation, step, Vec::new());
         state.completed();
         match event_wait::wait_for_event(conversation, state, number).await {
-            Next::Done => (said, None),
+            Next::Done => said,
             other => return other,
         }
     } else {
-        let mut step = step;
         conversation.scrub(&mut step.text, &mut step.calls);
-        (step.text.clone(), Some(step))
+        let said = step.text.clone();
+        underway.hold(step);
+        said
     };
     match extension.on_answer(conversation, &said).await {
         Answer::Accept => {}
-        Answer::End(ending) => return Next::End(ending),
+        Answer::End(ending) => {
+            underway.forget();
+            return Next::End(ending);
+        }
         Answer::Continue(why) => {
-            if let Some(step) = pending_step {
-                remember(conversation, step, Vec::new());
-                state.completed();
-            }
+            underway.settle(conversation, state);
             conversation
                 .transcript()
                 .push(Message::user(harness_text(&why)));
             return Next::Again;
         }
     }
-    let said = pending_step.map_or(said, |step| {
-        let said = remember(conversation, step, Vec::new());
-        state.completed();
-        said
-    });
+    underway.settle(conversation, state);
     if !said.trim().is_empty() {
         state.answers.push(said);
     }

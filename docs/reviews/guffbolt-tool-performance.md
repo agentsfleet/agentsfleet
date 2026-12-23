@@ -95,7 +95,7 @@ A limit on retained bytes stays open.
 The complete list is `file_read`, `find`, `ls`, `grep`, `web_search` and `manage_process` list or status.
 
 A write or unclassified tool separates groups.
-[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L29) permits eight futures.
+[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L19) permits eight futures.
 
 Its ordered buffer held completed work behind one slow call.
 The whole group finishes before the loop records results and awaits each `called()` hook.
@@ -188,12 +188,12 @@ Complexity describes visible application work and excludes opaque remote systems
 | Files, processes and browser | Cost and recommendation |
 |---|---|
 | `file_edit` | [Each requested edit](../../rustd/guffbolt/src/tools/files/edit.rs#L106) searches the full input for uniqueness. E edits can scan B bytes E times, followed by O(E log E) ordering and the same diff as a write. Consider a single multi-pattern pass for large batches, preserving overlapping-match and first-error semantics. |
-| `apply_patch` | [Plans hunks against an overlay](../../rustd/guffbolt/src/tools/files/apply_patch.rs#L120), then applies them in order and rechecks changed originals. Prefetch distinct initial files under a byte budget. Keep revalidation, moves, dependent hunks and writes ordered. |
+| `apply_patch` | [Plans hunks against an overlay](../../rustd/guffbolt/src/tools/files/apply_patch.rs#L123), then applies them in order and rechecks changed originals. Prefetch distinct initial files under a byte budget. Keep revalidation, moves, dependent hunks and writes ordered. |
 | `ls`, `find`, `grep` | Library read-batch members. Absent from the default fleet list. Cost tracks entries, paths or searched bytes. Multiple independent scans can saturate storage. Measure traversal and deduplicate identical requests before adding workers. |
 | `image` | [Reads the bounded source and decodes synchronously](../../rustd/guffbolt/src/tools/files/image_codec.rs#L119), even when returning original bytes. Cost scales with pixels, encoding and resize. The decoder allows 128 MiB per image. Eight such allowances sum to 1 GiB before other buffers. Offload with a shared memory budget and a bounded CPU pool. Preserve malformed-image rejection and metadata. |
 | `browser_open`, `browser`, `screenshot` | [Operate on shared page state](../../rustd/guffbolt/src/tools/browser.rs#L106). Keep navigation, input and capture ordered. Only overlap independent work after capturing immutable bytes. |
-| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L155) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
-| `manage_process` | List and status qualify for batching. [List](../../rustd/guffbolt/src/tools/process/sessions/mod.rs#L293) holds the book lock while collecting and sorting open and finished records. Merge two ordered maps in O(N) or sort after unlocking. Status looks up a tree entry, renders a bounded tail and **mutates** usage and poll counters. Keep per-process ordering for exact poll warnings. Send input and kill are barriers. |
+| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L156) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
+| `manage_process` | List and status qualify for batching. [List](../../rustd/guffbolt/src/tools/process/sessions/mod.rs#L297) holds the book lock while collecting and sorting open and finished records. Merge two ordered maps in O(N) or sort after unlocking. Status looks up a tree entry, renders a bounded tail and **mutates** usage and poll counters. Keep per-process ordering for exact poll warnings. Send input and kill are barriers. |
 
 | Memory, timing and coordination | Cost and recommendation |
 |---|---|
@@ -215,7 +215,7 @@ Complexity describes visible application work and excludes opaque remote systems
   Preserve server order for ties.
   Search updates which schemas the model will see.
 * [Router specs](../../rustd/crates/runner/afr_agent/src/router/mod.rs#L75) scan every held tool, locking the loaded-name set once per lookup.
-  [Dispatch](../../rustd/guffbolt/src/tool/mod.rs#L165) linearly searches offered then held tools.
+  [Dispatch](../../rustd/guffbolt/src/tool/mod.rs#L182) linearly searches offered then held tools.
 
   Snapshot loaded names once, index by name and keep ordered vectors for deterministic prompts.
   Test sanitized and truncated name collisions before changing precedence.

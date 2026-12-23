@@ -152,15 +152,18 @@ impl Sessions {
     }
 
     /// Kills every open session at run end and returns how many were running.
+    /// Dropped midway, it leaves the ones it did not reach for the next call.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
-        let open = std::mem::take(&mut self.lock_book().open);
         let mut running = 0;
-        for (id, entry) in open {
+        loop {
+            let next = self.lock_book().open.pop_first();
+            let Some((id, entry)) = next else {
+                return running;
+            };
             if self.close(env, id, entry).await {
                 running += 1;
             }
         }
-        running
     }
 
     /// Kills `entry`, already taken from the open table, as the run ends, and

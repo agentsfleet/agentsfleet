@@ -33,10 +33,6 @@ mod codec;
 
 use codec::{PictureFormat, fitted, sniff_format};
 
-/// How a PNG begins.
-pub const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
-/// How a JPEG begins.
-pub const JPEG_MAGIC: &[u8] = &[0xff, 0xd8, 0xff];
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
 

@@ -10,7 +10,7 @@
 //!    │ installs an Extension: what a run of its kind adds, or Plain
 //!    │ implements Raise: the conversation each child's turn runs over, polled beside the root
 //!    ▼
-//!  drive(conversation, extension, state) ──► Ending: Answered | Failed | Stopped | Waiting
+//!  drive(conversation, extension, state) ──► Ending: Answered | Failed | Stopped | Waiting | Sleeping
 //!    every step:  take input ─► before_model ─► window ─► model call ─► after_step
 //!    no calls:    on_answer ─► remember ─► take input again: more input runs another step
 //!    calls:       run them ─► remember ─► after_group
@@ -113,6 +113,9 @@ pub use self::transcript::{CallRef, Transcript};
 pub use self::window::{Fitted, Window};
 /// The provider side's types, under guffbolt's own paths: guffbolt-ai owns
 /// them, so a provider crate implements [`Model`] without the loop.
+/// What stops a loop, re-exported so an embedder names the version it links.
+pub use tokio_util::sync::CancellationToken;
+
 pub use guffbolt_ai::{
     Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, Replay, Request,
     TextKind, ToolSpec, Usage,

@@ -61,3 +61,23 @@ async fn the_callback_streams_an_answer_with_tool_guidance_and_optional_chat_ins
         assert_eq!(*lock(&sent), [(expected, vec!["note".to_owned()])]);
     }
 }
+
+#[tokio::test]
+async fn a_chat_says_whether_its_last_answer_was_cut_short() {
+    let mut cut = answering("The crate is to");
+    cut.pop();
+    cut.push(Ok(Chunk::End(End {
+        cut: true,
+        ..End::default()
+    })));
+    let mut chat = Chat::new(Script::new([cut, answering("toml")]), INSTRUCTIONS);
+
+    assert!(!chat.cut(), "nothing was answered yet");
+    assert_eq!(
+        answered(&chat.prompt(QUESTION).await),
+        Some("The crate is to")
+    );
+    assert!(chat.cut());
+    assert_eq!(answered(&chat.prompt("Go on.").await), Some("toml"));
+    assert!(!chat.cut());
+}

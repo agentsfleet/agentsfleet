@@ -16,6 +16,9 @@ use super::{LocalScheduler, Scheduler, TimerCondition, TimerRequest};
 use crate::CallRef;
 use crate::tools::code;
 
+/// The run whose calls these are.
+const RUN: &str = "run-1";
+
 fn call(id: &str) -> CallRef {
     CallRef {
         step: 1,
@@ -26,6 +29,7 @@ fn call(id: &str) -> CallRef {
 
 fn daily(timezone: &str, max_iterations: Option<u32>) -> TimerRequest<'_> {
     TimerRequest {
+        run_id: RUN,
         prompt: "daily check",
         duration_seconds: None,
         timer_condition: None,
@@ -40,6 +44,7 @@ fn daily(timezone: &str, max_iterations: Option<u32>) -> TimerRequest<'_> {
 
 fn one_shot(duration_seconds: u64) -> TimerRequest<'static> {
     TimerRequest {
+        run_id: RUN,
         prompt: "check deploy",
         duration_seconds: Some(duration_seconds),
         timer_condition: Some(TimerCondition::Any),
@@ -149,6 +154,7 @@ async fn the_local_scheduler_rejects_an_ambiguous_timer_without_arming_it() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let scheduler = LocalScheduler::open(directory.path()).expect("opens");
     let ambiguous = TimerRequest {
+        run_id: RUN,
         duration_seconds: Some(10),
         ..daily("UTC", None)
     };
@@ -257,7 +263,7 @@ async fn a_cron_polled_inside_a_repeated_hour_is_due_once_and_moves_past_the_pol
         "cancel_condition": "never", "cancel_sender_id": null,
         "cron_expression": "*/10 * * * *", "timezone": "America/New_York",
         "exact_timing": false, "max_iterations": null, "fired_count": 0, "persistent": false,
-        "added_by": {"step": 1, "index": 0, "call_id": "c"}
+        "run_id": "run-1", "added_by": {"step": 1, "index": 0, "call_id": "c"}
     }]});
     std::fs::write(directory.path().join("schedules.json"), book.to_string()).expect("written");
     let scheduler = LocalScheduler::open(directory.path()).expect("the file reads");
@@ -273,4 +279,64 @@ async fn a_cron_polled_inside_a_repeated_hour_is_due_once_and_moves_past_the_pol
         fire_at_of(&listed["timers"][0]).to_string(),
         "2026-11-01T06:10:00Z"
     );
+}
+
+/// Calls are numbered within their run, so the first call of a later run can
+/// look like the first of an earlier one. It is a new request, and one from the
+/// same run is a retry.
+#[tokio::test]
+async fn the_same_call_of_another_run_arms_a_timer_of_its_own() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    let later = TimerRequest {
+        run_id: "run-2",
+        ..one_shot(60)
+    };
+
+    for request in [one_shot(60), one_shot(60), later] {
+        scheduler
+            .create(&call("call-1"), request)
+            .await
+            .expect("armed");
+    }
+
+    let listed = read(&scheduler.list().await.expect("listed"));
+    let timers = listed["timers"].as_array().expect("timers").len();
+    assert_eq!(timers, 2, "one for each run");
+}
+
+/// A timer told to wake early on a reply is done once the reply arrives, or its
+/// work would run again when it fires. One told never to stays.
+#[tokio::test]
+async fn a_message_retires_the_timers_that_waited_for_one() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    let from_ada = TimerRequest {
+        timer_condition: Some(TimerCondition::Sender),
+        cancel_sender_id: Some("ada"),
+        ..one_shot(60)
+    };
+    let fixed = TimerRequest {
+        timer_condition: None,
+        ..one_shot(60)
+    };
+    for (id, request) in [("any", one_shot(60)), ("ada", from_ada), ("fixed", fixed)] {
+        scheduler.create(&call(id), request).await.expect("armed");
+    }
+
+    let left = async || {
+        let listed = read(&scheduler.list().await.expect("listed"));
+        listed["timers"].as_array().expect("timers").len()
+    };
+    scheduler.message_arrived(Some("grace")).expect("saved");
+    assert_eq!(left().await, 2, "any message wakes the first");
+    scheduler.message_arrived(None).expect("saved");
+    assert_eq!(left().await, 2, "nobody named is not ada");
+    scheduler.message_arrived(Some("ada")).expect("saved");
+    assert_eq!(left().await, 1);
+
+    drop(scheduler);
+    let reopened = LocalScheduler::open(directory.path()).expect("reopens");
+    let kept = read(&reopened.list().await.expect("listed"));
+    assert_eq!(kept["timers"][0]["cancel_condition"], "never", "{kept}");
 }

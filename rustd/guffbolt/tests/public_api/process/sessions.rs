@@ -308,3 +308,20 @@ async fn background_process_reports_an_interrupted_stream_and_accounts_for_upstr
     assert_eq!(record.exit_kind, Some(ProcessExitKind::Exited));
     assert!(sessions.is_quiescent());
 }
+
+/// A run that ends is itself often on a deadline, so a close cut short leaves
+/// what it did not reach for the next one to end.
+#[tokio::test(start_paused = true)]
+async fn a_close_cut_short_leaves_the_rest_for_the_next() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    open_hanging(&sessions, &fake, 3, false).await;
+
+    let mut closing = Box::pin(sessions.close_all(&fake));
+    let _cut = futures_util::poll!(closing.as_mut());
+    drop(closing);
+    sessions.close_all(&fake).await;
+
+    assert_eq!(*lock(&fake.killed), [1, 2, 3]);
+    assert!(sessions.is_quiescent());
+}

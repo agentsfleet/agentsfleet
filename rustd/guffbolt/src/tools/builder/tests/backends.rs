@@ -65,7 +65,6 @@ fn the_builders_limits_are_what_the_model_reads() {
     let (agents, _requests) = crate::agents::Agents::new(crate::agents::Caps { depth: 1, open: 1 });
     let limits = crate::tools::Limits {
         default_timeout: std::time::Duration::from_millis(4_321),
-        min_yield: std::time::Duration::from_millis(111),
         max_yield: std::time::Duration::from_millis(7_777),
         default_read_lines: 1_234,
         max_image_dimension: 999,

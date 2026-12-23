@@ -13,10 +13,8 @@ use std::time::Duration;
 pub struct Limits {
     /// How long `git` runs a command when the model names no timeout.
     pub default_timeout: Duration,
-    /// Minimum yield bound for interactive process waits.
-    pub min_yield: Duration,
     /// Maximum inline wait (`wait_ms_before_async`) before `run_command`
-    /// auto-backgrounds; at least `min_yield`.
+    /// auto-backgrounds.
     pub max_yield: Duration,
     /// Lines `file_read` returns when the model names no limit.
     pub default_read_lines: usize,
@@ -34,7 +32,6 @@ impl Limits {
     /// The bounds the tools held before an embedder could choose them.
     pub const DEFAULT: Self = Self {
         default_timeout: Duration::from_secs(10),
-        min_yield: Duration::from_millis(250),
         max_yield: Duration::from_secs(30),
         default_read_lines: 2000,
         // The longest side the image wires take without scaling it again.

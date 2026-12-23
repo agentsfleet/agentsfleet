@@ -229,7 +229,7 @@ Start a new `Chat` to continue.
 
 | Ending | What your program does next |
 | --- | --- |
-| `Ending::Answered(text)` | Show the answer, or send a follow-up prompt on the same `Chat`. |
+| `Ending::Answered(text)` | Show the answer, or send a follow-up prompt on the same `Chat`. `chat.cut()` says whether it stopped at the output limit. |
 | `Ending::Waiting(waiting)` | Show `waiting.question`, then pass the person's reply to the next `prompt`. |
 | `Ending::Sleeping(sleeping)` | Keep `sleeping.summary`, and prompt again when your timer fires. |
 | `Ending::Stopped` | Start a new `Chat` if the caller wants to retry. |
@@ -247,46 +247,151 @@ cargo add guffbolt --features tools
       Adding guffbolt v<varies> to dependencies
 ```
 
-A tool that reaches files, commands or the network calls a backend that you supply, so your program chooses where it runs.
-`ask_user`, `update_plan`, `current_time` and `sleep` need none.
-`LocalEnv` is the backend for the machine your program runs on.
+`tools::Local` gathers what they need on your machine: the files under one directory, commands, HTTPS requests and memory.
+`ToolsConfig` names the tools to offer, and `ToolsConfig::coding()` is a ready set for reading, editing and running code.
 
 > [!WARNING]
-> `LocalEnv` keeps file tools inside its directory.
+> `Local` keeps file tools inside its directory.
 > It does not limit what a command does once the model runs one.
 > Use it on a machine you would let the model use, or supply your own `Env`.
 
-`ToolsConfig` names the tools to build, and each call carries a `Context`.
+`Chat` lends its tools nothing, so built-in tools run under a `Conversation` of your own.
+This one is a coding agent.
+It checks its wiring by default, and works on the current directory when you pass `--live`.
 
 ```rust
-use guffbolt::tools::{Context, ToolsConfig};
-use guffbolt::{CallRef, Tools};
-use serde_json::json;
+use std::future::ready;
+
+use guffbolt::tools::outbound::Allowlist;
+use guffbolt::tools::{ContextTool, Local, ToolsConfig};
+use guffbolt::{
+    Call, CallRef, CancellationToken, Conversation, DriveState, Ending, Input, Plain, Request,
+    RuntimeEvent, ToolFuture, ToolSpec, Tools, Transcript, Unobserved, Window, drive,
+    format_process_event,
+};
+use guffbolt_ai::wire::Connected;
+use guffbolt_ai::{Models, providers};
+
+struct Coder<'a> {
+    model: Connected,
+    local: &'a Local,
+    tools: Tools<ContextTool<'a>>,
+    transcript: Transcript,
+    inbox: Vec<Input>,
+    stop: CancellationToken,
+}
+
+impl Conversation for Coder<'_> {
+    type Failure = guffbolt_ai::Error;
+    type Model = Connected;
+    type Observer = Unobserved;
+
+    fn transcript(&mut self) -> &mut Transcript {
+        &mut self.transcript
+    }
+
+    // New messages, read before every model call.
+    fn take_input(&mut self) -> impl Future<Output = Vec<Input>> + Send {
+        ready(std::mem::take(&mut self.inbox))
+    }
+
+    fn model(&self) -> &Connected {
+        &self.model
+    }
+
+    fn observer(&self) -> &Unobserved {
+        &Unobserved
+    }
+
+    fn offered(&self) -> Vec<ToolSpec<'_>> {
+        self.tools.specs().collect()
+    }
+
+    fn request<'a>(&'a self, window: &'a Window, tools: &'a [ToolSpec<'a>]) -> Request<'a> {
+        Request {
+            model: "",
+            instructions: "You are a careful coding agent. Read before you edit.",
+            messages: &window.messages,
+            tools,
+            cache_key: &self.local.run_id,
+            max_output_tokens: window.max_output_tokens,
+            single_attempt: false,
+        }
+    }
+
+    // Adds each tool's own guidance to the instructions.
+    fn instructions<'a>(&'a self, request: &Request<'a>) -> std::borrow::Cow<'a, str> {
+        self.tools.instruct(request)
+    }
+
+    fn dispatch<'a>(&'a self, call: &'a Call, call_ref: &'a CallRef) -> ToolFuture<'a> {
+        let context = self.local.context(call_ref);
+        self.tools.dispatch(&call.name, &call.arguments, context)
+    }
+
+    fn stop(&self) -> &CancellationToken {
+        &self.stop
+    }
+
+    fn silent(&self, cut: bool) -> guffbolt_ai::Error {
+        guffbolt_ai::Error::silent(cut)
+    }
+
+    // A long command runs on in the background, and its end wakes the loop.
+    fn has_active_background_work(&self) -> bool {
+        self.local.sessions.has_pending_work()
+    }
+
+    async fn next_runtime_event(&mut self) -> Option<RuntimeEvent> {
+        let event = self.local.sessions.next_event().await;
+        Some(RuntimeEvent::Process(format_process_event(&event)))
+    }
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config = ToolsConfig::new(["ask_user"])?;
-    let tools = Tools::builder().build(&config)?;
+    let mut local = Local::new("coder-1", ".", Allowlist::Any)?;
+    // Commands start with a cleared environment, so name what your tools need.
+    for name in ["PATH", "HOME"] {
+        if let Ok(value) = std::env::var(name) {
+            local.env = local.env.with_variable(name, value);
+        }
+    }
 
-    let call = CallRef {
-        step: 1,
-        index: 0,
-        call_id: "build-choice".into(),
+    let models = Models::new().with(providers::minimax());
+    let live = std::env::args().nth(1).as_deref() == Some("--live");
+    let model = if live {
+        models.connect("minimax", "MiniMax-M3.1-Flash")?
+    } else {
+        models.connect_with_key("minimax", "MiniMax-M3.1-Flash", "demo-key")?
     };
-    let context = Context {
-        call_ref: &call,
-        run_id: "release-scout",
-        wake: None,
+    let mut coder = Coder {
+        model,
+        local: &local,
+        tools: local.builder().build(&ToolsConfig::coding())?,
+        transcript: Transcript::default(),
+        inbox: vec![Input::from("Run the tests and fix what fails.".to_owned())],
+        stop: CancellationToken::new(),
     };
-    let args = json!({"question": "Which build should I check?"});
-    let result = tools.dispatch("ask_user", &args, context).await;
-    assert_eq!(result.asks.as_deref(), Some("Which build should I check?"));
+    if !live {
+        assert!(coder.offered().iter().any(|tool| tool.name == "run_command"));
+        return Ok(());
+    }
+
+    let mut state = DriveState::default();
+    let ending = drive(&mut coder, &mut Plain, &mut state).await;
+    // No command outlives the run.
+    local.sessions.close_all(&local.env).await;
+    match ending {
+        Ending::Answered(text) => println!("{text}"),
+        other => eprintln!("The run ended {}.", other.kind()),
+    }
     Ok(())
 }
 ```
 
-Built-in tools take a `Context`, so they run under your own `Conversation` in place of `Chat`.
-[The guide](GUIDE.md#write-a-custom-conversation) shows how to write one.
+For the next message, push it to `inbox`, call `state.begin_turn()` and run `drive` again with the same `state`.
+Add a scheduler, sub-agents, MCP servers or tools of your own on `local.builder()` before `build`.
 
 ## Go further
 
@@ -297,7 +402,7 @@ Built-in tools take a `Context`, so they run under your own `Conversation` in pl
 | Write a `Model` for your own provider | [Write your own model](../guffbolt-ai/README.md#write-your-own-model) |
 | Control files, commands or web access | [Use built-in tools](GUIDE.md#use-built-in-tools) |
 | Save a run and resume it after a restart | [Save and resume a session](GUIDE.md#save-and-resume-a-session) |
-| Bring your own storage or budgets | [Write a custom conversation](GUIDE.md#write-a-custom-conversation) |
+| Bring your own storage or time limits | [Write a custom conversation](GUIDE.md#write-a-custom-conversation) |
 | Run child agents beside the main one | [Sub-agents](GUIDE.md#sub-agents) |
 
 ## Versions and license

@@ -145,9 +145,9 @@ async fn local_outbound_carries_a_plain_header_and_masks_only_the_sign_in() {
 async fn local_outbound_names_the_secrets_one_connection_carries() {
     let outbound = LocalOutbound::resolving(Allowlist::Any, Arc::new(Fixed::default()))
         .expect("the client builds")
-        .with_secret("docs", "key", "K3Y/+=")
-        .with_secret("docs", "user", "ada")
-        .with_secret("wiki", "key", "a%2Fb")
+        .with_secret("K3Y/+=")
+        .with_secret("ada")
+        .with_secret("a%2Fb")
         .with_bearer("docs.test", "s3cret")
         .with_bearer("other.test", "0ther");
 
@@ -187,9 +187,9 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
         Arc::<Fixed>::clone(&lookup),
     )
     .expect("the client builds")
-    .with_secret("api", "token", "s3cret")
-    .with_secret("api", "user", "ada")
-    .with_secret("blank", "value", "");
+    .with_secret("s3cret")
+    .with_secret("ada")
+    .with_secret("");
 
     let masked = outbound
         .mask("ada sent s3cret, and s3cret again".to_owned())

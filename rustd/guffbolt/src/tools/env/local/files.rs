@@ -47,9 +47,12 @@ pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> R
     let mut entries = std::pin::pin!(entries);
     let mut listing = Listing::default();
     while let Some(entry) = entries.try_next().await.map_err(failed)? {
-        let metadata = tokio::fs::symlink_metadata(entry.path())
-            .await
-            .map_err(failed)?;
+        let metadata = match tokio::fs::symlink_metadata(entry.path()).await {
+            Ok(metadata) => metadata,
+            // Removed since the directory named it, so it is not in it.
+            Err(gone) if gone.kind() == io::ErrorKind::NotFound => continue,
+            Err(failure) => return Err(failed(failure)),
+        };
         let kind = if metadata.is_symlink() {
             EntryKind::Symlink
         } else if metadata.is_dir() {
@@ -91,7 +94,7 @@ mod tests {
         clippy::expect_used,
         reason = "the file must exist before exercising disappearance"
     )]
-    async fn directory_iteration_and_entry_disappearance_report_distinct_host_errors() {
+    async fn a_listing_reports_a_failed_read_and_leaves_out_an_entry_removed_meanwhile() {
         let root = tempfile::tempdir().expect("a scratch directory");
         let file = root.path().join("entry");
         tokio::fs::write(&file, b"test")
@@ -133,16 +136,9 @@ mod tests {
             .await
             .expect("fixture entry disappears");
         let entries = futures_util::stream::iter(vec![Ok(entry)]);
-        let missing_entry = list(entries).await;
+        let without_it = list(entries).await;
 
-        assert_eq!(
-            missing_entry.err().map(|error| error.kind()),
-            Some(EnvErrorKind::NotFound)
-        );
-        assert_eq!(
-            list(futures_util::stream::iter(Vec::new())).await.ok(),
-            Some(Listing::default())
-        );
+        assert_eq!(without_it.ok(), Some(Listing::default()));
     }
 
     #[cfg(unix)]

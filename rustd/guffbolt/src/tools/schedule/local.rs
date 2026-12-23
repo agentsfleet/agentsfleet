@@ -8,6 +8,11 @@
 //! moves on to its next moment after `now` (skipping missed downtime ticks)
 //! until `max_iterations` is reached; a one-shot timer retires after firing.
 //! Every change is written through before the call answers.
+//!
+//! It keeps no task either, so a cron's `persistent` is kept and listed, and
+//! every cron lasts until it is cancelled or spent. A program that serves
+//! several conversations opens one directory for each, since a message in one
+//! wakes the timers of them all.
 
 use std::io;
 use std::path::Path;
@@ -113,13 +118,41 @@ impl LocalScheduler {
         *book = changed;
         Ok(due)
     }
+
+    /// Retires every one-shot timer that was to wake early on a message, now
+    /// that one arrived from `sender`. Call it when a message reaches the
+    /// conversation, or the timer still fires after the reply it waited for.
+    /// It writes the file on the calling thread when a timer is retired.
+    ///
+    /// # Errors
+    /// The file could not be written; then nothing is retired.
+    pub fn message_arrived(&self, sender: Option<&str>) -> io::Result<()> {
+        let mut book = self.store.held();
+        let waits = |timer: &&Kept| match timer.cancel_condition {
+            TimerCondition::Never => true,
+            TimerCondition::Any => false,
+            TimerCondition::Sender => timer.cancel_sender_id.as_deref() != sender,
+        };
+        let timers: Vec<Kept> = book.timers.iter().filter(waits).cloned().collect();
+        if timers.len() < book.timers.len() {
+            let changed = Book {
+                next_id: book.next_id,
+                timers,
+            };
+            self.store.write(&changed)?;
+            *book = changed;
+        }
+        Ok(())
+    }
 }
 
 impl Scheduler for LocalScheduler {
     fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a> {
         let (call, drafted) = (call.clone(), draft(call, &request));
+        let run_id = request.run_id.to_owned();
         Box::pin(Arc::clone(&self.store).changed(move |book| {
-            if let Some(added) = book.timers.iter().find(|kept| kept.added_by == call) {
+            let asked = |kept: &&Kept| kept.run_id == run_id && kept.added_by == call;
+            if let Some(added) = book.timers.iter().find(asked) {
                 return Ok(added.view().to_string());
             }
             let named = drafted?;
@@ -171,6 +204,7 @@ fn draft(
             _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),
         };
     let (prompt, added_by) = (request.prompt.to_owned(), call.clone());
+    let run_id = request.run_id.to_owned();
     let cancel_condition = request.timer_condition.unwrap_or(TimerCondition::Never);
     let cancel_sender_id = request.cancel_sender_id.map(str::to_owned);
     let (exact_timing, persistent) = (request.exact_timing, request.persistent);
@@ -188,6 +222,7 @@ fn draft(
         max_iterations,
         fired_count: 0,
         persistent,
+        run_id,
         added_by,
     })
 }
@@ -231,6 +266,7 @@ mod tests {
             call_id: "call-1".to_owned(),
         };
         let request = TimerRequest {
+            run_id: "run-1",
             prompt: "check deploy",
             duration_seconds: Some(60),
             timer_condition: None,

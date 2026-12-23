@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::extension::{Budget, Extension};
+use crate::extension::{Answer, Budget, Extension};
 use crate::step::{Ending, Waiting};
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::transcript::CallRef;
@@ -15,7 +15,7 @@ use guffbolt_ai::{Message, ToolSpec};
 
 use super::drive;
 use super::fixture::{Lent, Scripted};
-use super::script::{Cue, TOOL, answer, asking, calling, naming, result};
+use super::script::{Cue, Failure, TOOL, answer, asking, calling, naming, result, said};
 
 /// The tool whose call never answers.
 const WATCH: &str = "watch";
@@ -196,4 +196,35 @@ async fn a_budget_spent_in_a_batch_of_reads_keeps_those_before_the_first_unfinis
         Some(&[result("call-1-0"), result("call-1-1")][..]),
         "the fourth read answered past the gap, so it is not kept"
     );
+}
+
+/// Thirty seconds, spent judging the first answer.
+struct Judging;
+
+impl Extension<Scripted> for Judging {
+    fn budget(&self, _conversation: &Scripted) -> Budget {
+        Budget::Within(Duration::from_secs(30))
+    }
+
+    fn on_answer(
+        &mut self,
+        _conversation: &mut Scripted,
+        _answer: &str,
+    ) -> impl Future<Output = Answer<Failure>> + Send {
+        pending()
+    }
+}
+
+/// The model answered, so a budget that runs out while the answer is judged
+/// keeps it: the next run reads what was said and does not ask again.
+#[tokio::test(start_paused = true)]
+async fn a_budget_spent_while_an_answer_is_judged_keeps_the_answer() {
+    let mut run = watching([answer("Deployed.")]);
+    let mut state = DriveState::default();
+
+    let ending = drive(&mut run, &mut Judging, &mut state).await;
+
+    assert!(matches!(ending, Ending::Stopped), "{ending:?}");
+    assert_eq!(run.messages().last(), Some(&said("Deployed.")));
+    assert_eq!(state.completed_steps(), 1);
 }

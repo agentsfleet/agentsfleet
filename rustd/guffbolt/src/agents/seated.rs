@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Agents, Me};
 use crate::conversation::Conversation;
-use crate::drive::Input;
+use crate::drive::{Input, RuntimeEvent};
 use crate::tool::{ToolFuture, ToolOutput};
 use crate::transcript::{CallRef, Transcript};
 use crate::window::{Fitted, Window};
@@ -110,6 +110,14 @@ impl<C: Conversation> Conversation for Seated<'_, C> {
 
     fn silent(&self, cut: bool) -> Self::Failure {
         self.inner.silent(cut)
+    }
+
+    fn has_active_background_work(&self) -> bool {
+        self.inner.has_active_background_work()
+    }
+
+    fn next_runtime_event(&mut self) -> impl Future<Output = Option<RuntimeEvent>> + Send {
+        self.inner.next_runtime_event()
     }
 
     async fn called(&mut self) {

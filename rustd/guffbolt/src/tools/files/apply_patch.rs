@@ -36,6 +36,9 @@ use self::grammar::{Hunk, UpdateFileChunk};
 
 /// How the answer starts, worded as models are trained to read it.
 const UPDATED: &str = "Success. Updated the following files:";
+/// What a patch refused as it landed reads after why, before the files its
+/// earlier hunks changed.
+const PART_WAY: &str = "The hunks before this one were written. Send only the rest:";
 /// How each file is listed: added, modified, deleted.
 const ADDED: char = 'A';
 const MODIFIED: char = 'M';
@@ -126,8 +129,11 @@ async fn apply(env: &dyn Env, patch: &str) -> Answer {
         planned.push(plan(env, &mut overlay, hunk).await?);
     }
     let mut notes = Vec::new();
-    for step in &planned {
-        notes.extend(land(env, step).await?);
+    for (landed, step) in planned.iter().enumerate() {
+        let note = land(env, step).await;
+        notes.extend(
+            note.map_err(|refused| part_way(refused, planned.get(..landed).unwrap_or_default()))?,
+        );
     }
     notes.insert(0, summary(&planned));
     Ok(ToolOutput::succeeded(notes.join("\n")))
@@ -264,10 +270,19 @@ async fn delete(env: &dyn Env, path: &str) -> Result<(), ToolOutput> {
         .map_err(|failure| failed(&failure))
 }
 
-/// What the model reads back: the summary, then each file's lines added
-/// and removed, a file several hunks touched counted once.
-fn summary(planned: &[Planned<'_>]) -> String {
-    let mut text = UPDATED.to_owned();
+/// `refused`, naming the files the hunks before it changed. Read alone, it
+/// would have the model send the whole patch again.
+fn part_way(mut refused: ToolOutput, landed: &[Planned<'_>]) -> ToolOutput {
+    if !landed.is_empty() {
+        refused.text.push('\n');
+        refused.text.push_str(&listing(PART_WAY, landed));
+    }
+    refused
+}
+
+/// `head`, then each file `planned` leaves, under its mark.
+fn listing(head: &str, planned: &[Planned<'_>]) -> String {
+    let mut text = head.to_owned();
     for mark in [ADDED, MODIFIED, DELETED] {
         for (_mark, path) in planned
             .iter()
@@ -280,6 +295,13 @@ fn summary(planned: &[Planned<'_>]) -> String {
             text.push_str(path);
         }
     }
+    text
+}
+
+/// What the model reads back: the summary, then each file's lines added
+/// and removed, a file several hunks touched counted once.
+fn summary(planned: &[Planned<'_>]) -> String {
+    let text = listing(UPDATED, planned);
     let mut changes: Vec<Change> = Vec::new();
     for hunk in planned {
         let (_mark, path) = hunk.listed();

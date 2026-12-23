@@ -21,6 +21,7 @@ mod fork;
 mod interrupts;
 mod messages;
 mod seats;
+mod waits;
 
 /// The caps the cases run under, unless one says otherwise.
 const CAPS: Caps = Caps { depth: 2, open: 2 };

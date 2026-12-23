@@ -140,3 +140,49 @@ async fn run_command_reports_oom_and_frees_slot_on_refused_spawn() {
     assert_eq!(out.text, "[sandbox_unavailable] no room");
     assert!(sessions.is_quiescent());
 }
+
+/// A call waiting for its command hears the command's end itself, so the run
+/// has nothing to wait for beside it.
+#[tokio::test(start_paused = true)]
+async fn a_command_in_its_inline_wait_is_no_background_work() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let arguments = json!({"command_line": "job", "wait_ms_before_async": 5000});
+    let mut waiting = Box::pin(call(&tools, "run_command", arguments));
+
+    let _started = futures_util::poll!(waiting.as_mut());
+    let during = sessions.has_pending_work();
+    fake.end(1, Ending::Exited(0));
+    let output = waiting.await;
+
+    assert!(!during, "the call waits, not the run");
+    assert_eq!(output.exit_code, Some(0));
+    assert!(!sessions.has_pending_work());
+}
+
+/// A stop drops the call where it waits, and the command runs on. It joins the
+/// background, so the run hears its end and never waits on one nobody watches.
+#[tokio::test(start_paused = true)]
+async fn a_command_whose_call_is_dropped_is_heard_to_its_end() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let arguments = json!({"command_line": "job", "wait_ms_before_async": 5000});
+    let mut waiting = Box::pin(call(&tools, "run_command", arguments));
+
+    let _started = futures_util::poll!(waiting.as_mut());
+    fake.say(1, "half");
+    drop(waiting);
+    let running = sessions.has_pending_work();
+    fake.end(1, Ending::Exited(3));
+    let event = tokio::time::timeout(Duration::from_secs(5), sessions.next_event()).await;
+
+    assert!(running, "it runs on in the background");
+    let ended = event.expect("its end is told");
+    assert!(
+        matches!(&ended, guffbolt::tools::process::ProcessEvent::Exited { exit_code: Some(3), output_tail, .. } if output_tail == "half"),
+        "{ended:?}"
+    );
+    assert!(sessions.is_quiescent());
+}

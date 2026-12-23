@@ -33,7 +33,8 @@ use crate::tools::process::saturating_millis;
 
 /// Maximum concurrent open background processes per run unless overridden.
 pub const SESSIONS_PER_RUN_MAX: usize = 64;
-/// Most recently used open processes protected from capacity pruning.
+/// Most recently used open processes protected from capacity pruning, or all
+/// but one of a registry that holds no more than this.
 pub const SESSIONS_PROTECTED: usize = 8;
 /// Event emitted when a background process opens.
 pub const EVENT_STARTED: &str = "exec_session_started";
@@ -112,10 +113,13 @@ impl Sessions {
     }
 
     /// True when at least one non-daemon background process is currently live.
+    /// A command still in its inline wait is not one: the call that waits
+    /// hears its end, and no event tells of it.
     #[must_use]
     pub fn has_active_ephemeral(&self) -> bool {
         let book = self.lock_book();
-        book.open.values().any(|entry| !entry.daemon)
+        let mut open = book.open.values();
+        open.any(|entry| entry.backgrounded && !entry.daemon)
     }
 
     /// True when at least one unread [`ProcessEvent`] is waiting in the queue.
@@ -183,7 +187,7 @@ impl Sessions {
             let mut book = self.lock_book();
             book.reserved += 1;
             let full = book.staying() + book.reserved > self.max;
-            full.then(|| book.prune_candidate()).flatten()
+            full.then(|| book.prune_candidate(self.max)).flatten()
         };
         let slot = Slot(Some(self));
         match pruned {

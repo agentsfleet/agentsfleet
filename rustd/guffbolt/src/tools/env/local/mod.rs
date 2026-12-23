@@ -22,6 +22,7 @@ mod search;
 mod terminal;
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,9 +63,9 @@ struct Running {
 ///   holds `..` or is absolute outside the root, and by link when the deepest
 ///   part of it that exists resolves outside the root.
 /// - **A process starts with a cleared environment.** It gets a fixed search
-///   path, `/usr/local/bin:/usr/bin:/bin`, and the variables its [`Spawn`]
-///   names, which may replace that path. Nothing of the harness's own
-///   environment reaches it.
+///   path, `/usr/local/bin:/usr/bin:/bin`, and the variables given to
+///   [`LocalEnv::with_variable`] or named by its [`Spawn`], which may replace
+///   that path. Nothing else of the harness's own environment reaches it.
 /// - **A command is otherwise unconfined.** It runs as the user that runs the
 ///   harness, so it can read, write and connect to whatever that user can,
 ///   outside the root included. Use `LocalEnv` on a machine you would let the
@@ -77,9 +78,10 @@ struct Running {
 ///   nothing here ends it.
 ///
 /// Dropping a `LocalEnv` ends every process it still tracks, as a kill does.
-#[derive(Debug)]
 pub struct LocalEnv {
     root: PathBuf,
+    /// What every process gets beside its search path.
+    variables: BTreeMap<String, String>,
     shown: String,
     running: Arc<Mutex<BTreeMap<ProcessId, Running>>>,
     next: AtomicU64,
@@ -96,10 +98,21 @@ impl LocalEnv {
         let shown = root.display().to_string();
         Ok(Self {
             root,
+            variables: BTreeMap::new(),
             shown,
             running: Arc::default(),
             next: AtomicU64::new(1),
         })
+    }
+
+    /// The same environment, every process it starts given the variable `name`
+    /// as `value`: a `PATH` that finds the user's own tools, or the `HOME` their
+    /// settings are under. The model can print it, so give it no secret the
+    /// model must not read.
+    #[must_use]
+    pub fn with_variable(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.variables.insert(name.into(), value.into());
+        self
     }
 
     /// The processes still running.
@@ -159,7 +172,7 @@ impl LocalEnv {
             Some(cwd) => self.resolve(cwd).await?,
             None => self.root.clone(),
         };
-        let command = process::command(program, args, &cwd, spawn);
+        let command = process::command(program, args, &cwd, &self.variables, spawn);
         let (input, queued) = mpsc::unbounded_channel();
         let (output, said) = mpsc::unbounded_channel();
         #[cfg(unix)]
@@ -203,6 +216,15 @@ impl LocalEnv {
             id,
             events: Box::new(events),
         })
+    }
+}
+
+/// Shows no variable: one may hold a credential.
+impl fmt::Debug for LocalEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocalEnv")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
     }
 }
 

@@ -144,7 +144,7 @@ fn due_refuses_a_kept_timer_whose_expression_no_longer_reads() {
         "cancel_condition": "never", "cancel_sender_id": null,
         "cron_expression": "not a cron", "timezone": "UTC",
         "exact_timing": false, "max_iterations": null, "fired_count": 0, "persistent": false,
-        "added_by": {"step": 1, "index": 0, "call_id": "c"}
+        "run_id": "run-1", "added_by": {"step": 1, "index": 0, "call_id": "c"}
     }]});
     std::fs::write(directory.path().join("schedules.json"), book.to_string()).expect("written");
     let scheduler = LocalScheduler::open(directory.path()).expect("the file reads");

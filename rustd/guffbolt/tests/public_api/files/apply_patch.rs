@@ -204,7 +204,9 @@ async fn apply_patch_through_a_link_lands_each_hunk_on_the_file_as_it_is() {
     assert_eq!(code(&output), None, "{}", output.text);
     assert_eq!(landed.as_deref(), Some("A\nB\n"));
     assert_eq!(
-        half.text, "[patch_invalid] Failed to find expected lines in alias.txt:\nA",
+        half.text,
+        "[patch_invalid] Failed to find expected lines in alias.txt:\nA\n\
+         The hunks before this one were written. Send only the rest:\nM real.txt",
         "the second hunk no longer applies once the first landed"
     );
     assert_eq!(
@@ -231,6 +233,8 @@ async fn apply_patch_reports_a_write_refused_as_it_lands_and_keeps_what_landed()
         "{}",
         output.text
     );
+    let told = "The hunks before this one were written. Send only the rest:\nA first.txt";
+    assert!(output.text.ends_with(told), "{}", output.text);
     assert_eq!(desk.text("first.txt").as_deref(), Some("one\n"));
     assert!(desk.path("taken").is_dir(), "the directory stays");
 }

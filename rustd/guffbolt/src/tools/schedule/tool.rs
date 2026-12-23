@@ -15,8 +15,8 @@ use crate::tools::{Context, Handler, code};
 
 /// Maximum one-shot delay allowed (365 days in seconds).
 const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
-/// Maximum prompt byte length.
-const MAX_PROMPT_BYTES: usize = 4_096;
+/// Maximum prompt length, in characters.
+const MAX_PROMPT_CHARS: usize = 4_096;
 
 const DETAIL_PROMPT: &str = "prompt must be 1 to 4096 characters with no NUL";
 const DETAIL_MODE: &str = "specify exactly one of duration_seconds or cron_expression";
@@ -163,7 +163,7 @@ impl Schedule<'_> {
     }
 
     async fn run_create(&self, args: &ScheduleArguments, context: Context<'_>) -> ToolOutput {
-        let request = match validate_create(args) {
+        let request = match validate_create(args, context.run_id) {
             Ok(request) => request,
             Err(detail) => return ToolOutput::failed(code::INVALID_ARGUMENTS, detail),
         };
@@ -204,12 +204,15 @@ fn has_non_action_fields(args: &ScheduleArguments) -> bool {
     args.timer_id.is_some() || has_create_fields(args)
 }
 
-fn validate_create(args: &ScheduleArguments) -> Result<TimerRequest<'_>, &'static str> {
+fn validate_create<'a>(
+    args: &'a ScheduleArguments,
+    run_id: &'a str,
+) -> Result<TimerRequest<'a>, &'static str> {
     if args.timer_id.is_some() {
         return Err(DETAIL_MODE);
     }
     let prompt = args.prompt.as_deref().map_or("", str::trim);
-    if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES || prompt.contains('\0') {
+    if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS || prompt.contains('\0') {
         return Err(DETAIL_PROMPT);
     }
     match (args.duration_seconds, args.cron_expression.as_deref()) {
@@ -225,6 +228,7 @@ fn validate_create(args: &ScheduleArguments) -> Result<TimerRequest<'_>, &'stati
                 (_, None) => None,
             };
             Ok(TimerRequest {
+                run_id,
                 prompt,
                 duration_seconds: Some(duration),
                 timer_condition: Some(condition),
@@ -247,6 +251,7 @@ fn validate_create(args: &ScheduleArguments) -> Result<TimerRequest<'_>, &'stati
                 return Err(DETAIL_MAX_ITERATIONS);
             }
             Ok(TimerRequest {
+                run_id,
                 prompt,
                 duration_seconds: None,
                 timer_condition: None,
