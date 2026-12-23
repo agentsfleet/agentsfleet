@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useDeferredValue, useLayoutEffect, useId, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
 import { Section } from "@agentsfleet/design-system";
 import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { useFleetScope } from "../../conversation/stream/FleetScope";
+import { useOptionalFleetStreams } from "../../conversation/stream/FleetStreamProvider";
 import { MessageExpansion } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
 import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
@@ -138,18 +140,27 @@ const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
   p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
-export function FleetReplyMarkdown({length, running, streaming}: {
-  length: number;
+export function FleetReplyMarkdown({text, turnId, running, streaming}: {
+  text: string;
+  turnId: string;
   running: boolean;
   streaming: boolean;
 }) {
   const scope = useId();
+  const streams = useOptionalFleetStreams();
+  const fleet = useFleetScope();
+  // Keep the deferred text and its commit measurement in the same render.
+  // The primitive still owns Markdown parsing and block identity.
+  const deferred = useDeferredValue(text);
+  useLayoutEffect(() => {
+    if (streaming && fleet) streams?.answerRendered(fleet.fleetId, turnId, deferred.length);
+  }, [deferred, streaming, streams, fleet, turnId]);
   return (
     <DocumentId value={scope}>
       <Streaming value={streaming}>
-        <MessageExpansion length={length} running={running}>{display =>
+        <MessageExpansion length={text.length} running={running}>{display =>
           <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS}
-            components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />
+            components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} preprocess={streaming ? () => deferred : display} smooth={false} />
         }</MessageExpansion>
       </Streaming>
     </DocumentId>

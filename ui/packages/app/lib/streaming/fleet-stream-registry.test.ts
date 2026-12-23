@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { __resetRegistryForTests, CONNECTION_STATUS, appendOptimistic, getSnapshot, reconcileServerRows, subscribe } from "@/tests/helpers/fleet-streams";
+import { __resetRegistryForTests, CONNECTION_STATUS, appendOptimistic, getSnapshot, reconcileServerRows, streams, subscribe } from "@/tests/helpers/fleet-streams";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
@@ -15,6 +15,28 @@ describe("fleet-stream-registry — subscribe lifecycle", () => {
     expect(sourceAt(0).closed).toBe(false);
     a();
     b();
+  });
+
+  it("applies render feedback only to the matching live reply", () => {
+    const release = subscribe(WS, Z_A, [], () => {});
+    const send = (turn_id: string, text: string) => sourceAt(0).emit({
+      kind: FRAME_KIND.CHUNK, turn_id, text, text_kind: "answer",
+    });
+    const reply = (id: string) => getSnapshot(Z_A).turns.find(turn => turn.id === id)?.reply;
+    send("slow", "a");
+    send("fast", "a");
+    vi.advanceTimersByTime(50);
+    streams.answerRendered("other", "fast", 1);
+    streams.answerRendered(Z_A, "gone", 1);
+    streams.answerRendered(Z_A, "slow", 1);
+    send("slow", "b");
+    send("fast", "b");
+    vi.advanceTimersByTime(50);
+    expect(reply("slow")).toBe("a");
+    expect(reply("fast")).toBe("ab");
+    vi.advanceTimersByTime(100);
+    expect(reply("slow")).toBe("ab");
+    release();
   });
 
   it("notifies every active listener when the snapshot changes", () => {

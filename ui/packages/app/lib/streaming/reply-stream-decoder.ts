@@ -1,10 +1,10 @@
 import type { StreamTextKind } from "@/lib/api/turns";
 
 const RENDER_INTERVAL_MS = 50;
-// The Markdown renderer parses the whole answer on each change. Space out
-// bursts once a parse starts competing with the ordinary 50 ms batch window.
-const LONG_ANSWER_CHARS = 8 * 1024;
-const LONG_ANSWER_INTERVAL_MS = 200;
+// Aim to spend a quarter of the interval rendering. At the browser's 50 ms
+// long-task threshold this reaches the previous 200 ms burst cadence.
+const RENDER_SHARE = 0.25;
+const MAX_RENDER_INTERVAL_MS = 200;
 export const MAX_PENDING_CHARS = 64 * 1024;
 
 export type ReplyDelta = {
@@ -19,7 +19,9 @@ export class ReplyStreamDecoder {
   #needsFinalReply = false;
   #publishedFirst = false;
   #answerChars = 0;
-  #nextAnswerAt = 0;
+  #publishedAt = 0;
+  #intervalMs = 0;
+  #measured = false;
   #pendingKind: StreamTextKind | null = null;
   #pending: string[] = [];
   #pendingChars = 0;
@@ -29,6 +31,14 @@ export class ReplyStreamDecoder {
 
   get needsFinalReply(): boolean {
     return this.#needsFinalReply;
+  }
+
+  answerRendered(length: number): void {
+    // React can skip intermediate answers or mount the same answer twice.
+    if (length !== this.#answerChars || this.#measured) return;
+    this.#measured = true;
+    const elapsed = performance.now() - this.#publishedAt;
+    this.#intervalMs = Math.min(MAX_RENDER_INTERVAL_MS, elapsed / RENDER_SHARE);
   }
 
   markGap(): void {
@@ -54,7 +64,7 @@ export class ReplyStreamDecoder {
     if (this.#renderTimer === null) {
       // Measure from the previous publish so sparse chunks keep the normal delay.
       const delay = kind === "answer"
-        ? Math.max(RENDER_INTERVAL_MS, this.#nextAnswerAt - performance.now())
+        ? Math.max(RENDER_INTERVAL_MS, this.#publishedAt + this.#intervalMs - performance.now())
         : RENDER_INTERVAL_MS;
       this.#renderTimer = setTimeout(() => this.#flushPending(), delay);
     }
@@ -63,7 +73,8 @@ export class ReplyStreamDecoder {
   #emit(chunk: string, kind: StreamTextKind): void {
     if (kind === "answer") {
       this.#answerChars += chunk.length;
-      if (this.#answerChars >= LONG_ANSWER_CHARS) this.#nextAnswerAt = performance.now() + LONG_ANSWER_INTERVAL_MS;
+      this.#publishedAt = performance.now();
+      this.#measured = false;
     }
     this.onDelta({
       answer: kind === "answer" ? chunk : "",

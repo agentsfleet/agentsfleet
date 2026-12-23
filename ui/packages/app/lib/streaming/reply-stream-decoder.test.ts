@@ -81,36 +81,62 @@ describe("ReplyStreamDecoder", () => {
     await decoder.finish();
   });
 
-  it("spaces rapid changes to a long answer without postponing a slow chunk or the ending", async () => {
+  it("paces changes by the committed render, ignoring duplicate and obsolete measurements", async () => {
     vi.useFakeTimers();
     const { decoder, deltas } = collect();
-    const prefix = "x".repeat(8191);
-    decoder.write(prefix, "answer");
-    expect(deltas[0]?.answer).toBe(prefix);
     decoder.write("a", "answer");
-    vi.advanceTimersByTime(50);
-    expect(deltas[1]?.answer).toBe("a");
+    vi.advanceTimersByTime(30);
+    decoder.answerRendered(1);
+    vi.advanceTimersByTime(10);
+    decoder.answerRendered(1);
     decoder.write("b", "answer");
-    vi.advanceTimersByTime(150);
-    decoder.write("c", "answer");
-    vi.advanceTimersByTime(49);
-    expect(deltas).toHaveLength(2);
+    vi.advanceTimersByTime(79);
+    expect(deltas).toHaveLength(1);
     vi.advanceTimersByTime(1);
-    expect(deltas[2]?.answer).toBe("bc");
-    vi.advanceTimersByTime(300);
-    decoder.write("d", "answer");
+    expect(deltas[1]?.answer).toBe("b");
+
+    // This faster commit restores ordinary batching even for a large answer.
+    vi.advanceTimersByTime(5);
+    decoder.answerRendered(1);
+    decoder.answerRendered(2);
+    decoder.write("x".repeat(12000), "answer");
     vi.advanceTimersByTime(50);
-    expect(deltas[3]?.answer).toBe("d");
-    decoder.write("e", "answer");
+    expect(deltas).toHaveLength(3);
+    vi.advanceTimersByTime(8);
+    decoder.answerRendered(12002);
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[3]?.answer).toBe("c");
     await decoder.finish();
-    expect(deltas[4]?.answer).toBe("e");
+  });
+
+  it("bounds slow renders, keeps sparse chunks responsive and drains immediately on completion", async () => {
+    vi.useFakeTimers();
+    const { decoder, deltas } = collect();
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(80);
+    decoder.answerRendered(1);
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(119);
+    expect(deltas).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(deltas[1]?.answer).toBe("b");
+    vi.advanceTimersByTime(300);
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(50);
+    expect(deltas[2]?.answer).toBe("c");
+    decoder.write("d", "answer");
+    await decoder.finish();
+    expect(deltas[3]?.answer).toBe("d");
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("keeps long answers separate from reasoning and discards pending text on a gap", async () => {
+  it("keeps reasoning at the ordinary cadence and discards pending text on a gap", async () => {
     vi.useFakeTimers();
     const { decoder, deltas } = collect();
-    decoder.write("x".repeat(8192), "answer");
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(60);
+    decoder.answerRendered(1);
     decoder.write("last", "answer");
     decoder.write("thinking", "reasoning");
     expect(deltas[1]?.answer).toBe("last");

@@ -36,7 +36,7 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
     case "text": {
       const streaming = reply.running && !reply.held;
       return <>
-        <FleetReplyMarkdown length={part.text.length} running={reply.running} streaming={streaming} />
+        <FleetReplyMarkdown text={part.text} turnId={reply.turnId} running={reply.running} streaming={streaming} />
         {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}
       </>;
     }

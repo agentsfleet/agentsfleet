@@ -31,6 +31,7 @@ export class ReplyStream {
     return true;
   }
 
+  answerRendered(length: number): void { this.#decoder.answerRendered(length); }
   markGap(): void { this.#decoder.markGap(); }
   finish(): Promise<void> { this.#closed = true; return this.#decoder.finish(); }
   dispose(): void { this.#closed = true; this.#decoder.dispose(); }
