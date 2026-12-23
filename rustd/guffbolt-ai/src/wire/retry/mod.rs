@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use backon::{BackoffBuilder as _, ExponentialBuilder, Retryable as _};
-use bytes::Bytes;
-use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use bytes::{Bytes, BytesMut};
+use futures_util::{StreamExt as _, stream};
 use http::header::HeaderMap;
 use http::{Response, StatusCode};
 use rig_core::error::{ErrorReport, ProviderError};
@@ -38,6 +38,8 @@ const BACKOFF: Duration = Duration::from_secs(1);
 /// The longest `Retry-After` waited: 60 s, the window a per-minute rate
 /// limit resets in. A provider that asks for longer is out of quota, not busy.
 const WAIT_CEILING: Duration = Duration::from_secs(60);
+/// The most of a refusal's body rig reads, so no more is read here.
+const REFUSAL_MAX_BYTES: usize = 1 << 20;
 
 /// How often a turn's request is sent and its stream opened. Totals include
 /// the first send or opening.
@@ -103,17 +105,20 @@ impl Retry {
         self
     }
 
-    /// The openings a turn may have.
-    pub(crate) const fn openings(self) -> usize {
-        self.openings
-    }
-
-    /// The wait before a turn whose opening `attempt` failed, from 1, is
-    /// opened again: what a send that failed as often would wait.
-    pub(crate) fn before_reopening(self, attempt: usize) -> Duration {
-        let mut waits = self.backoffs(self.openings).build();
-        let wait = waits.nth(attempt.saturating_sub(1)).unwrap_or_default();
-        wait.min(self.longest_backoff())
+    /// The wait before a turn whose opening `attempt`, from 1, ended in
+    /// `failure` is opened again: what the provider asks, or else what a send
+    /// that failed as often would wait. `None` when the openings are spent or
+    /// the wait is past the ceiling.
+    pub(crate) fn before_reopening(
+        self,
+        failure: &ProviderError,
+        attempt: usize,
+    ) -> Option<Duration> {
+        let mut backoffs = self.backoffs(self.openings).build();
+        let backoff = backoffs.nth(attempt.saturating_sub(1))?;
+        let backoff = backoff.min(self.longest_backoff());
+        let wait = asked(&failure.report()).unwrap_or(backoff);
+        (wait <= self.wait_ceiling).then_some(wait)
     }
 
     /// The waits between `tries` tries, each about twice the last.
@@ -179,7 +184,9 @@ impl Retried {
     }
 
     /// The same sender, failing a send the provider leaves in silence for
-    /// `idle`, and reading no more than about `bound` bytes of a refusal.
+    /// `idle`, and reading no more than about `bound` bytes of a refusal. A
+    /// refusal is read for no longer than the first backoff: one slower than
+    /// that costs more than it tells.
     #[must_use]
     pub(crate) const fn within(mut self, idle: Duration, bound: Option<usize>) -> Self {
         self.idle = idle;
@@ -193,6 +200,7 @@ impl Sender for Retried {
         let inner = Arc::clone(&self.inner);
         let observer = self.observer.clone();
         let (retry, idle, bound) = (self.retry, self.idle, self.bound);
+        let grace = retry.backoff.max(BACKOFF);
         Box::pin(async move {
             let (parts, body) = request.into_parts();
             let mut attempt = 0;
@@ -200,7 +208,7 @@ impl Sender for Retried {
                 let request = http::Request::from_parts(parts.clone(), body.clone());
                 match within(idle, inner.send(request)).await {
                     Ok(response) if response.status().is_success() => Ok(response),
-                    Ok(refusal) => Err(Unanswered::refused(refusal, idle, bound).await),
+                    Ok(refusal) => Err(Unanswered::refused(refusal, grace, bound).await),
                     Err(failure) => Err(Unanswered::Transport(failure)),
                 }
             })
@@ -240,23 +248,30 @@ enum Unanswered {
 }
 
 impl Unanswered {
-    /// `response`, a refusal, read for what it says of sending again. It is
-    /// handed on whole: what was read of its body, then the rest.
-    async fn refused(response: Response<Body>, idle: Duration, bound: Option<usize>) -> Self {
+    /// `response`, a refusal, read for what it says of sending again: no more
+    /// than rig reads of one, or `bound` when that is less, and for no longer
+    /// than `grace`. It is handed on with whatever was left unread.
+    async fn refused(response: Response<Body>, grace: Duration, bound: Option<usize>) -> Self {
         let (parts, mut body) = response.into_parts();
-        let (mut text, mut read) = (Vec::new(), Vec::new());
-        while bound.is_none_or(|bound| text.len() <= bound)
-            && let Some(chunk) = within(idle, body.try_next()).await.transpose()
-        {
-            let cut = chunk.is_err();
-            text.extend(chunk.iter().flatten());
-            read.push(chunk);
-            if cut {
-                break;
+        let most = bound.map_or(REFUSAL_MAX_BYTES, |bound| bound.min(REFUSAL_MAX_BYTES));
+        let mut read = BytesMut::new();
+        let reading = async {
+            while read.len() < most {
+                let Some(Ok(chunk)) = body.next().await else {
+                    return true;
+                };
+                read.extend_from_slice(&chunk);
             }
-        }
-        let report = report(parts.status, &parts.headers, &text);
-        let body = stream::iter(read).chain(body).boxed();
+            false
+        };
+        let ended = tokio::time::timeout(grace, reading).await.unwrap_or(false);
+        let report = report(parts.status, &parts.headers, &read);
+        let head = stream::once(std::future::ready(Ok(read.freeze())));
+        let body = if ended {
+            head.boxed()
+        } else {
+            head.chain(body).boxed()
+        };
         Self::Status {
             retryable: report.is_retryable(),
             retry_after: asked(&report),

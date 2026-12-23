@@ -8,6 +8,7 @@ use rmcp::RoleClient;
 use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
 
+use crate::tools::code;
 use crate::tools::env::{Env, EnvError, EnvErrorKind, Process, ProcessEvent, Stream};
 
 /// What ends one message.
@@ -93,11 +94,14 @@ impl Transport<RoleClient> for EnvStdio {
                     stream: Stream::Stderr,
                     ..
                 } => {}
-                // The line cut here is no longer a message, so the call it
-                // answered waits out its timeout.
+                // No message holds a NUL byte, so the line cut here is passed
+                // over even when what is left of it would read as one. The call
+                // it answered waits out its timeout.
                 ProcessEvent::Omitted { bytes } => {
+                    self.pending.push(0);
                     let (event, session_id) = (EVENT_OUTPUT_LOST, self.process.id.get());
-                    tracing::warn!(event, session_id, bytes);
+                    let error_code = code::MCP_FAILED.as_str();
+                    tracing::warn!(event, session_id, bytes, error_code);
                 }
                 ProcessEvent::Ended { .. } => return None,
             }
@@ -114,7 +118,8 @@ mod tests {
     use std::error::Error as _;
 
     use super::*;
-    use crate::tools::env::{LocalEnv, ProcessId, pipe};
+    use crate::tools::env::{EDGE_BYTES, LocalEnv, ProcessId, pipe};
+    use crate::tools::logged::Logged;
 
     #[test]
     fn a_message_that_will_not_serialize_is_unavailable_with_its_cause() {
@@ -155,6 +160,49 @@ mod tests {
             assert_eq!(stdio.line().as_deref(), line);
             assert_eq!(stdio.searched, searched);
         }
+        Ok(())
+    }
+
+    /// Output lost in the middle of a message leaves that message unreadable.
+    /// It is said so, and the next one is still read.
+    #[tokio::test]
+    async fn a_message_cut_by_lost_output_is_warned_of_and_the_next_is_read() -> std::io::Result<()>
+    {
+        let (feed, events) = pipe();
+        let id = ProcessId::new(7);
+        let process = Process {
+            id,
+            events: Box::new(events),
+        };
+        let mut stdio = EnvStdio::new(Arc::new(LocalEnv::new(".")?), process);
+        let said = |data: Vec<u8>| feed.output(Stream::Stdout, data.into());
+        said(br#"{"jsonrpc":"2.0","id":1,"result":{"text":""#.to_vec());
+        said(vec![b'x'; 2 * EDGE_BYTES]);
+        said(b"\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n".to_vec());
+        let logged = Arc::new(Logged::default());
+        let _logging = tracing::subscriber::set_default(Arc::clone(&logged));
+
+        let read = stdio.receive().await;
+
+        let answered = serde_json::to_value(&read)?;
+        assert_eq!(answered.get("id"), Some(&serde_json::json!(2)));
+        let lines = logged.take();
+        let lost = lines.first().map(|(level, fields)| {
+            let field = |name| fields.get(name).map(String::as_str);
+            (
+                *level,
+                field("event"),
+                field("session_id"),
+                field("error_code"),
+            )
+        });
+        let expected = (
+            tracing::Level::WARN,
+            Some(EVENT_OUTPUT_LOST),
+            Some("7"),
+            Some(code::MCP_FAILED.as_str()),
+        );
+        assert_eq!((lines.len(), lost), (1, Some(expected)));
         Ok(())
     }
 }

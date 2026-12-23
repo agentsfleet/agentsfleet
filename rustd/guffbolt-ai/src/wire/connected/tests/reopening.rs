@@ -153,15 +153,55 @@ async fn a_spent_quota_is_not_sent_again_and_keeps_its_name() {
     assert_eq!(left.0.lock().unwrap().len(), 1, "not sent again");
 }
 
-// Value: a refusal whose body never ends is read no further than the
-// embedder's bound, so it still ends the turn, with its status.
+// Value: a provider can tell how long to wait inside a reply as well.
 #[tokio::test(start_paused = true)]
-async fn a_refusal_past_the_reply_bound_is_read_no_further() {
-    let flood = stream::repeat_with(|| Ok(Bytes::from_static(&[b' '; 1024])));
-    let endless = |status| reply(status, "").map(|_| flood.clone().boxed());
-    let (model, _left) = answering((0..3).map(|_| endless(503)).collect());
+async fn a_wait_named_inside_a_reply_is_honoured_up_to_the_ceiling() {
+    for (named, took) in [("11s", Some(11)), ("2m0s", None)] {
+        let limited = format!(
+            "data: {{\"error\":{{\"code\":\"rate_limit_exceeded\",\"message\":\"Please try again in {named}.\"}}}}\n\n"
+        );
+        let body = stream::iter([Ok(Bytes::from(limited))]).boxed();
+        let (model, left) = answering(vec![reply(200, "").map(|_| body), reply(200, ANSWER)]);
 
-    let (chunks, _took) = timed(&model.with_reply_bound(64 * 1024)).await;
+        let (chunks, waited) = timed(&model).await;
 
-    assert_eq!(failure(chunks).status(), Some(503));
+        assert_eq!(left.0.lock().unwrap().is_empty(), took.is_some(), "{named}");
+        assert_eq!(waited, Duration::from_secs(took.unwrap_or(0)), "{chunks:?}");
+    }
+}
+
+// Value: a refusal whose body never ends is read no further than the bound, the
+// embedder's or the wire library's own, so it still ends the turn with its
+// status.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_never_ends_is_read_no_further_than_its_bound() {
+    let flood = stream::repeat_with(|| Ok(Bytes::from_static(&[b' '; 8 * 1024])));
+    for bound in [None, Some(64 * 1024)] {
+        let endless = |_| reply(503, "").map(|_| flood.clone().boxed());
+        let (mut model, _left) = answering((0..3).map(endless).collect());
+        model.reply_bound = bound;
+
+        let (chunks, _took) = timed(&model).await;
+
+        assert_eq!(failure(chunks).status(), Some(503), "{bound:?}");
+    }
+}
+
+// Value: a refusal whose body stalls costs a second and not the idle deadline,
+// since its status alone says enough. One built by hand is read once it ended
+// and never again, as a stream that panics on that allows.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_stalls_is_sent_again_and_an_ended_one_is_read_once() {
+    let once = stream::unfold(Some(Bytes::new()), async |left| Some((Ok(left?), None)));
+    let (model, _left) = answering(vec![
+        reply(503, "").map(|_| stream::pending().boxed()),
+        reply(503, "").map(|_| once.boxed()),
+        reply(200, ANSWER),
+    ]);
+
+    let (chunks, took) = timed(&model).await;
+
+    assert_eq!(answered(&chunks), "Hi", "{chunks:?}");
+    let longest = Duration::from_secs(1 + 2 + 4);
+    assert!(took <= longest, "{took:?}");
 }

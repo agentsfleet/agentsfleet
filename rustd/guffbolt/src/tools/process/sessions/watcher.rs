@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 use super::book::{
-    Book, LiveState, ProcessLifecycle, StopIntent, completed, move_to_finished, push_event,
-    render_tail,
+    Book, LiveState, ProcessLifecycle, StopIntent, completed, push_event, render_tail,
 };
 use super::{ProcessEvent, ProcessExitKind, ProcessExitObserver};
 use crate::tools::env::{Ending, Process, ProcessEvent as EnvEvent, ProcessId};
@@ -138,11 +137,6 @@ fn finalize_watcher(target: &WatchTarget, ending: Ending) {
         guard.status_polls_since_event = 0;
         (exit_kind, render_tail(&guard.tail, EVENT_TAIL_BYTES))
     };
-    move_to_finished(&target.book, target.id, ending, exit_kind, elapsed_ms);
-    completed(target.id, ending);
-    if let Some(observer) = &target.observer {
-        observer(target.daemon, exit_kind);
-    }
     let event = ProcessEvent::Exited {
         process_id: target.id,
         command_line: target.command_line.clone(),
@@ -153,6 +147,18 @@ fn finalize_watcher(target: &WatchTarget, ending: Ending) {
         elapsed_ms,
         output_tail: tail,
     };
+    // Told and moved under one lock, so a run that asks whether anything is
+    // pending always finds the process or its exit.
+    let mut book = target
+        .book
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     push_event(&target.events, &target.event_notify, event);
+    book.finish(target.id, ending, exit_kind, elapsed_ms);
+    drop(book);
+    completed(target.id, ending);
+    if let Some(observer) = &target.observer {
+        observer(target.daemon, exit_kind);
+    }
     target.exit_done.notify_waiters();
 }

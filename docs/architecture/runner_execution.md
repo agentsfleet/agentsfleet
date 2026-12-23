@@ -388,9 +388,11 @@ By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harne
 
 `af_providers` opens each model turn through `guffbolt_ai::wire::Connected`. Rig streams the reply as a `StreamTurn`. `HttpTransport` uses the runner's [pooled client](../../rustd/crates/harness/af_providers/src/transport/mod.rs), which rejects private or reserved destinations without retrying.
 
-A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between stream events in the [configuration reference](config_reference.md#inference-provider-provider_retries).
+A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between bytes in the [configuration reference](config_reference.md#inference-provider-provider_retries).
 
-`TurnControl` carries the caller's absolute deadline and cancellation signal. Neither triggers a retry. To avoid duplicate charges or text, the runner retries only before it knows the cost or displays any text.
+A caller cancels a turn, or ends it at its own deadline, by dropping it. A provider that sends no byte for `stream_idle_timeout_seconds` ends it too. None of these is retried.
+
+To avoid duplicate charges or text, the runner retries only before it knows the cost or displays any text.
 
 If a provider omits usage, the runner reads the raw response again for token counts only. A failed answer still counts as a failure.
 

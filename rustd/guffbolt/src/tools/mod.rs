@@ -125,7 +125,8 @@ pub struct Context<'a> {
     /// Where the call sits in its conversation; a backend that acts outside
     /// the process derives its idempotency key from it.
     pub call_ref: &'a CallRef,
-    /// What names the run on the tools' log lines.
+    /// What names the run: on the tools' log lines, and to a scheduler that
+    /// tells a retried call from another run's. Give each run its own.
     pub run_id: &'a str,
     /// Woken when new input reaches the run, so `sleep` wakes early.
     pub wake: Option<&'a Wake>,

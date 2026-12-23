@@ -181,6 +181,31 @@ impl Book {
         Some((id, None))
     }
 
+    /// Moves `id`, which its watcher saw end, to the finished history.
+    pub(super) fn finish(
+        &mut self,
+        id: ProcessId,
+        ending: Ending,
+        exit_kind: ProcessExitKind,
+        elapsed_ms: u64,
+    ) {
+        let Some(mut entry) = self.open.remove(&id) else {
+            return;
+        };
+        if let Some(watcher) = entry.watcher.as_mut() {
+            watcher.disarm();
+        }
+        self.insert_finished(
+            id,
+            entry.command_line,
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
+        );
+    }
+
     /// Records why `id` is about to end, or with [`StopIntent::None`] that it
     /// is not. A process that ended already keeps how it did.
     pub(super) fn stop_as(&self, id: ProcessId, intent: StopIntent) {
@@ -219,30 +244,6 @@ impl Book {
                 exit_kind,
                 state,
             },
-        );
-    }
-}
-
-pub(super) fn move_to_finished(
-    book: &Mutex<Book>,
-    id: ProcessId,
-    ending: Ending,
-    exit_kind: ProcessExitKind,
-    elapsed_ms: u64,
-) {
-    let mut book = book.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(mut entry) = book.open.remove(&id) {
-        if let Some(watcher) = entry.watcher.as_mut() {
-            watcher.disarm();
-        }
-        book.insert_finished(
-            id,
-            entry.command_line,
-            entry.daemon,
-            elapsed_ms,
-            ending.exit_code(),
-            exit_kind,
-            entry.state,
         );
     }
 }

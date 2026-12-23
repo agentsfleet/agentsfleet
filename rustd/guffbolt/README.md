@@ -229,7 +229,7 @@ Start a new `Chat` to continue.
 
 | Ending | What your program does next |
 | --- | --- |
-| `Ending::Answered(text)` | Show the answer, or send a follow-up prompt on the same `Chat`. `chat.cut()` says whether it stopped at the output limit. |
+| `Ending::Answered(text)` | Show the answer, or send a follow-up prompt on the same `Chat`. `chat.cut()` says whether it was cut short. |
 | `Ending::Waiting(waiting)` | Show `waiting.question`, then pass the person's reply to the next `prompt`. |
 | `Ending::Sleeping(sleeping)` | Keep `sleeping.summary`, and prompt again when your timer fires. |
 | `Ending::Stopped` | Start a new `Chat` if the caller wants to retry. |
@@ -290,8 +290,12 @@ impl Conversation for Coder<'_> {
         &mut self.transcript
     }
 
-    // New messages, read before every model call.
+    // New messages, and the end of each background command, read before every
+    // model call.
     fn take_input(&mut self) -> impl Future<Output = Vec<Input>> + Send {
+        let ended = self.local.sessions.drain_events();
+        let told = ended.iter().map(format_process_event).map(Input::from);
+        self.inbox.extend(told);
         ready(std::mem::take(&mut self.inbox))
     }
 
@@ -391,7 +395,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 For the next message, push it to `inbox`, call `state.begin_turn()` and run `drive` again with the same `state`.
+If you offer `ask_user` and `state.waiting()` holds a question, pass the reply to `state.resume(&mut coder.transcript, reply)` in place of `inbox`.
+
 Add a scheduler, sub-agents, MCP servers or tools of your own on `local.builder()` before `build`.
+A tool is offered only when the config names it, and `coding()` names its own set, so list the names you want with `ToolsConfig::new`.
 
 ## Go further
 

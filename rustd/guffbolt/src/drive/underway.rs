@@ -30,14 +30,17 @@ impl Underway {
         run_calls(conversation, step, at, outcome).await;
     }
 
-    /// Holds `step`, which called nothing, while its answer is judged.
-    pub(super) fn hold(&mut self, step: Step) {
+    /// Holds `step`, which called nothing, while its answer is judged, and
+    /// answers what it said, scrubbed by the embedder.
+    pub(super) fn hold<C: Conversation + ?Sized>(
+        &mut self,
+        conversation: &C,
+        mut step: Step,
+    ) -> String {
+        conversation.scrub(&mut step.text, &mut step.calls);
+        let said = step.text.clone();
         self.0 = Some((step, CallsOutcome::default()));
-    }
-
-    /// Lets the step go, kept nowhere.
-    pub(super) fn forget(&mut self) {
-        self.0 = None;
+        said
     }
 
     /// Keeps the step and its answers in the transcript, counts it, and keeps

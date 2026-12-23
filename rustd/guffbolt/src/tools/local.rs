@@ -42,7 +42,8 @@ pub struct Local {
     pub sessions: Sessions,
     /// What a new message pokes, so a sleeping call wakes.
     pub wake: Wake,
-    /// What names the run on the tools' log lines.
+    /// What names the run: on the tools' log lines, and to a scheduler that
+    /// tells a retried call from another run's. Give each run its own.
     pub run_id: String,
     /// Whether the model's wire takes an image with a call's result.
     pub image_input: bool,

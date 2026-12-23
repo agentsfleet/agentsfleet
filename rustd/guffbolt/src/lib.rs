@@ -111,11 +111,11 @@ pub use self::step::{Ending, Listen, Sleeping, Step, Waiting};
 pub use self::tool::{Describe, ErrorCode, Source, Tool, ToolFuture, ToolOutput, Tools};
 pub use self::transcript::{CallRef, Transcript};
 pub use self::window::{Fitted, Window};
-/// The provider side's types, under guffbolt's own paths: guffbolt-ai owns
-/// them, so a provider crate implements [`Model`] without the loop.
 /// What stops a loop, re-exported so an embedder names the version it links.
 pub use tokio_util::sync::CancellationToken;
 
+/// The provider side's types, under guffbolt's own paths: guffbolt-ai owns
+/// them, so a provider crate implements [`Model`] without the loop.
 pub use guffbolt_ai::{
     Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, Replay, Request,
     TextKind, ToolSpec, Usage,

@@ -286,7 +286,7 @@ struct Answered {
 async fn answered<C, E>(
     conversation: &mut C,
     extension: &mut E,
-    Answered { mut step, number }: Answered,
+    Answered { step, number }: Answered,
     underway: &mut Underway,
     state: &mut DriveState,
 ) -> Next<C::Failure>
@@ -306,17 +306,11 @@ where
             other => return other,
         }
     } else {
-        conversation.scrub(&mut step.text, &mut step.calls);
-        let said = step.text.clone();
-        underway.hold(step);
-        said
+        underway.hold(conversation, step)
     };
     match extension.on_answer(conversation, &said).await {
         Answer::Accept => {}
-        Answer::End(ending) => {
-            underway.forget();
-            return Next::End(ending);
-        }
+        Answer::End(ending) => return Next::End(ending),
         Answer::Continue(why) => {
             underway.settle(conversation, state);
             conversation

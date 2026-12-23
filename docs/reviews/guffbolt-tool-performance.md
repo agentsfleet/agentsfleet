@@ -46,7 +46,8 @@ Production latency, throughput and memory under load remain unmeasured.
 This is done, for full replacements too: `imara-diff` counts the lines, and its search is capped.
 The text and the first table describe `3421893bfa`.
 
-On one machine, a full replacement of 4,000 lines fell from 217 ms to 0.7 ms, and of 8,000 lines from 806 ms to 0.9 ms.
+Both counters were timed in one run of an optimized build, as the median of 11 passes each.
+A full replacement of 4,000 lines fell from 217 ms to 0.7 ms, and of 8,000 lines from 806 ms to 0.9 ms.
 A new file of 4,000 lines takes 0.4 ms.
 When a large file is mostly reordered, the count can be slightly above the smallest possible: 3,930 lines each way against 3,918.
 
@@ -95,7 +96,7 @@ A limit on retained bytes stays open.
 The complete list is `file_read`, `find`, `ls`, `grep`, `web_search` and `manage_process` list or status.
 
 A write or unclassified tool separates groups.
-[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L19) permits eight futures.
+[The queue](../../rustd/guffbolt/src/drive/parallel.rs#L20) permits eight futures.
 
 Its ordered buffer held completed work behind one slow call.
 The whole group finishes before the loop records results and awaits each `called()` hook.
@@ -192,7 +193,7 @@ Complexity describes visible application work and excludes opaque remote systems
 | `ls`, `find`, `grep` | Library read-batch members. Absent from the default fleet list. Cost tracks entries, paths or searched bytes. Multiple independent scans can saturate storage. Measure traversal and deduplicate identical requests before adding workers. |
 | `image` | [Reads the bounded source and decodes synchronously](../../rustd/guffbolt/src/tools/files/image_codec.rs#L119), even when returning original bytes. Cost scales with pixels, encoding and resize. The decoder allows 128 MiB per image. Eight such allowances sum to 1 GiB before other buffers. Offload with a shared memory budget and a bounded CPU pool. Preserve malformed-image rejection and metadata. |
 | `browser_open`, `browser`, `screenshot` | [Operate on shared page state](../../rustd/guffbolt/src/tools/browser.rs#L106). Keep navigation, input and capture ordered. Only overlap independent work after capturing immutable bytes. |
-| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L156) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
+| `run_command`, `git` | Commands may mutate the checkout. [A command can background](../../rustd/guffbolt/src/tools/process/run_command.rs#L106) and continue during later calls. Avoid speculative execution. [Run-end session cleanup](../../rustd/guffbolt/src/tools/process/sessions/lifecycle.rs#L157) waits for each termination in sequence. Test bounded cleanup of independent processes with a shared shutdown deadline and exactly one exit event per process. |
 | `manage_process` | List and status qualify for batching. [List](../../rustd/guffbolt/src/tools/process/sessions/mod.rs#L297) holds the book lock while collecting and sorting open and finished records. Merge two ordered maps in O(N) or sort after unlocking. Status looks up a tree entry, renders a bounded tail and **mutates** usage and poll counters. Keep per-process ordering for exact poll warnings. Send input and kill are barriers. |
 
 | Memory, timing and coordination | Cost and recommendation |

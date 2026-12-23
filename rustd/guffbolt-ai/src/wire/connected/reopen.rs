@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 
 use rig_core::completion::{CompletionResponse, FinishReason};
 use rig_core::error::ProviderError;
-use rig_core::message::AssistantContent;
+use rig_core::message::{AssistantContent, StopReason};
 use rig_core::streaming::StreamEvent;
 
 use super::super::route::Api;
@@ -98,22 +98,22 @@ impl Reading {
     /// Known spend leaves before the failure, and prevents reopening a paid attempt.
     async fn finished(self: Box<Self>, connected: &Connected) -> Step {
         let api = connected.route.api();
+        // Nothing of it was shown, so another opening repeats nothing.
+        let (again, attempt) = (self.reopen && !self.shown, self.attempt);
         let result = self.stream.finish().await;
         let reported = &result.response.usage;
         let known = reported.is_reported();
         match result.failure {
             None => Step::Continue(Pass::Ending(Box::new(ending(api, result.response)))),
             Some(TurnFailure::Provider(failure))
-                if self.reopen
+                if again
                     && !known
-                    && !self.shown
-                    && self.attempt < connected.retry.openings()
-                    && reopens(&failure) =>
+                    && reopens(&failure)
+                    && let Some(wait) = connected.retry.before_reopening(&failure, attempt) =>
             {
-                let wait = connected.retry.before_reopening(self.attempt);
-                connected.reopened(self.attempt, *failure);
+                connected.reopened(attempt, *failure);
                 tokio::time::sleep(wait).await;
-                Step::Continue(Pass::Opening(self.attempt + 1))
+                Step::Continue(Pass::Opening(attempt + 1))
             }
             Some(failure) => {
                 let spent = usage::spent(api, reported, &result.response.raw);
@@ -173,17 +173,29 @@ fn reopens(failure: &ProviderError) -> bool {
 /// The chunks a finished turn on `api` ends on: what it spent, then its end.
 /// The end carries the turn's own message as its replay; one that will not
 /// encode fails the turn after its spend is sent, never drops the record.
+///
+/// A turn can end with a call it never finished, or filtered, or for a reason
+/// nobody knows. rig records it as failed and leaves it, and every result
+/// answering it, out of the next request. With a call in it such a turn fails
+/// here too: its calls must not run, and a loop that answered them as not run
+/// would send the same request again.
 fn ending(api: Api, response: CompletionResponse) -> Ending {
-    // A turn can stop to call tools with one of its calls unfinished. rig
-    // records it as failed and leaves it, and every result answering it, out
-    // of the next request, so none of its calls may run.
-    let failed = response.stop().is_failure();
-    let cut = failed
-        || !matches!(
-            response.finish_reason(),
-            Some(FinishReason::Stop | FinishReason::ToolCalls)
-        );
-    let spent = usage::spent(api, &response.usage, &response.raw);
+    let spent = Ok(Chunk::Usage(usage::spent(
+        api,
+        &response.usage,
+        &response.raw,
+    )));
+    let stop = response.stop();
+    if let StopReason::Error(reason) = stop
+        && response.tool_calls().next().is_some()
+    {
+        let failed = Error::provider(ProviderError::Provider(reason));
+        return [spent, Err(failed)].into_iter();
+    }
+    let cut = !matches!(
+        response.finish_reason(),
+        Some(FinishReason::Stop | FinishReason::ToolCalls)
+    );
     let message = response.head().with_content(response.choice);
     let end = serde_json::to_value(&message)
         .map(|record| {
@@ -193,5 +205,5 @@ fn ending(api: Api, response: CompletionResponse) -> Ending {
             })
         })
         .map_err(Error::unreadable);
-    [Ok(Chunk::Usage(spent)), end].into_iter()
+    [spent, end].into_iter()
 }

@@ -58,16 +58,23 @@ fn calls(chunks: &[crate::Result<Chunk>]) -> Vec<&str> {
         .collect()
 }
 
-// Value: the wire library records a turn whose provider gave no reason for
-// stopping as failed, and leaves that turn and the results answering it out
-// of the next request. A call from it must not run: nothing would carry its
-// result back.
-#[tokio::test]
-async fn a_turn_whose_provider_names_no_reason_for_stopping_is_cut() {
-    let chunks = called(None).await;
+/// Whether the turn failed after telling what it spent.
+fn failed(chunks: &[crate::Result<Chunk>]) -> bool {
+    matches!(chunks, [.., Ok(Chunk::Usage(_)), Err(_)])
+}
 
-    assert_eq!(calls(&chunks), ["lookup"], "{chunks:?}");
-    assert_eq!(cut(&chunks), Some(true), "{chunks:?}");
+// Value: the wire library records a turn that called a tool and ended for no
+// known reason as failed, and leaves that turn and the results answering it out
+// of the next request. It fails here too: run, its call's result would reach
+// nobody, and answered as not run, the same request would go out again.
+#[tokio::test]
+async fn a_turn_that_called_and_ended_for_no_known_reason_fails() {
+    for reason in [None, Some("unload")] {
+        let chunks = called(reason).await;
+
+        assert_eq!(calls(&chunks), ["lookup"], "{chunks:?}");
+        assert!(failed(&chunks), "{reason:?}: {chunks:?}");
+    }
 }
 
 #[tokio::test]
@@ -78,23 +85,19 @@ async fn a_turn_that_stopped_normally_is_not_cut() {
     assert_eq!(cut(&chunks), Some(false), "{chunks:?}");
 }
 
-// Value: a call of a turn stopped at its output limit, or for a reason not
-// known to be a normal stop, may be missing its end.
+// Value: a call of a turn stopped at its output limit may be missing its end.
 #[tokio::test]
-async fn a_turn_stopped_at_its_output_limit_or_for_an_unknown_reason_is_cut() {
-    for reason in ["length", "unload"] {
-        let chunks = called(Some(reason)).await;
+async fn a_turn_stopped_at_its_output_limit_is_cut() {
+    let chunks = called(Some("length")).await;
 
-        assert_eq!(cut(&chunks), Some(true), "{reason}: {chunks:?}");
-    }
+    assert_eq!(cut(&chunks), Some(true), "{chunks:?}");
 }
 
-// Value: a turn can stop to call tools with one call unfinished. The wire
-// library leaves that turn and every result answering it out of the next
-// request, so the call that did finish must not run: the model would not see
-// that it did, and could ask for it again.
+// Value: a turn can stop to call tools with one call unfinished. The call that
+// did finish must not run: the wire library leaves the turn out of the next
+// request, so the model would not see that it ran, and could ask for it again.
 #[tokio::test]
-async fn a_turn_that_left_a_call_unfinished_is_cut_though_another_finished() {
+async fn a_turn_that_left_a_call_unfinished_fails_though_another_finished() {
     let opened = |index: u8, id: &str| {
         json!({"type": "content_block_start", "index": index, "content_block":
             {"type": "tool_use", "id": id, "name": "lookup", "input": {}}})
@@ -123,5 +126,5 @@ async fn a_turn_that_left_a_call_unfinished_is_cut_though_another_finished() {
 
     let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
 
-    assert_eq!(cut(&chunks), Some(true), "{chunks:?}");
+    assert!(failed(&chunks), "{chunks:?}");
 }

@@ -42,9 +42,11 @@ fn header(value: &str) -> HeaderMap {
 }
 
 #[test]
-fn should_retry_a_rate_limit_and_a_server_fault_and_nothing_else_answered() {
+fn should_retry_a_busy_provider_and_nothing_else_answered() {
     assert!(status(StatusCode::TOO_MANY_REQUESTS, None).retryable());
     assert!(status(StatusCode::SERVICE_UNAVAILABLE, None).retryable());
+    assert!(status(StatusCode::REQUEST_TIMEOUT, None).retryable());
+    assert!(status(StatusCode::TOO_EARLY, None).retryable());
     assert!(!status(StatusCode::UNAUTHORIZED, None).retryable());
     assert!(!status(StatusCode::BAD_REQUEST, None).retryable());
 }

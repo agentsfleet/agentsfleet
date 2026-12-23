@@ -140,7 +140,7 @@ If a config entry offers a name that two added tools share, the builder returns 
 | Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or Hypertext Transfer Protocol (HTTP). |
 
 `Server::tools` lists what an MCP server offers.
-It leaves out tools of one server that would share a name, names them in a warning, and keeps the rest.
+It leaves out tools of one server that would share a name, counts them and names the first few in a warning, and keeps the rest.
 Add each tool with `ToolsBuilder::with_tool`, and offer the server's tools with a pattern such as `mcp__docs__*` in `ToolsConfig`.
 
 Give a server's credential to `LocalOutbound::with_bearer` or `with_sign_in`, and the model reads `[masked]` wherever the server repeats it.
@@ -253,6 +253,7 @@ Implement `Conversation` when you need built-in tools, custom storage, context c
 3. List offered tools in `offered`, build each `Request` in `request`, and route calls in `dispatch`.
 4. Start with `DriveState::default()` and run `drive(&mut conversation, &mut Plain, &mut state).await`.
 5. Keep the same `state` for the next message, and call `state.begin_turn()` before you run `drive` again.
+6. When `state.waiting()` holds a question, pass the reply to `state.resume(&mut transcript, reply)` before you run `drive` again.
 
 `Plain` adds no time limit.
 Implement `Extension` to add budgets, goal checks, or checkpoints between steps.
@@ -328,8 +329,8 @@ To save a run with children, pass the pause that `end_all` returns to `agents.sa
 `agents.pause()` and `agents.quiet()` are for a hook inside the running loop.
 Only `beside` answers them, so neither returns if you call it after `beside` has.
 
-Give each child `Sessions` of its own if it runs background commands.
-Loops that share one take each other's events.
+A child's turn ends with its answer, even while a command it started still runs.
+The root hears that command end when both use the same `Sessions`.
 
 For children in separate processes, configure `ToolsBuilder::with_subagents` with a `SubagentBackend`.
 Enable the sub-agent tools your workflow uses: `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`.

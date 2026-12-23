@@ -38,7 +38,7 @@ use self::grammar::{Hunk, UpdateFileChunk};
 const UPDATED: &str = "Success. Updated the following files:";
 /// What a patch refused as it landed reads after why, before the files its
 /// earlier hunks changed.
-const PART_WAY: &str = "The hunks before this one were written. Send only the rest:";
+const PART_WAY: &str = "Send only the rest of the patch. These files are already written:";
 /// How each file is listed: added, modified, deleted.
 const ADDED: char = 'A';
 const MODIFIED: char = 'M';

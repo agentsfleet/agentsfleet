@@ -152,24 +152,41 @@ impl Sessions {
     }
 
     /// Kills every open session at run end and returns how many were running.
-    /// Dropped midway, it leaves the ones it did not reach for the next call.
+    /// Dropped midway, it leaves the one it was closing and the ones it did not
+    /// reach for the next call.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
         let mut running = 0;
         loop {
             let next = self.lock_book().open.pop_first();
-            let Some((id, entry)) = next else {
+            let Some(taken) = next else {
                 return running;
             };
-            if self.close(env, id, entry).await {
+            let closing = Closing {
+                sessions: self,
+                taken: Some(taken),
+            };
+            if closing.close(env).await {
                 running += 1;
             }
         }
     }
+}
 
-    /// Kills `entry`, already taken from the open table, as the run ends, and
-    /// answers whether it was running. The caller reads the count, so no exit
-    /// event is queued.
-    async fn close(&self, env: &dyn Env, id: ProcessId, entry: SessionEntry) -> bool {
+/// A process taken from the open table to be ended with the run. Dropped before
+/// its kill is answered, it goes back, so the next close ends and records it.
+struct Closing<'a> {
+    sessions: &'a Sessions,
+    taken: Option<(ProcessId, SessionEntry)>,
+}
+
+impl Closing<'_> {
+    /// Kills the process and answers whether it was running. The caller reads
+    /// the count, so no exit event is queued.
+    async fn close(mut self, env: &dyn Env) -> bool {
+        let Some((id, entry)) = &self.taken else {
+            return false;
+        };
+        let id = *id;
         let (intent, exit_kind) = if entry.daemon {
             (StopIntent::Migrate, ProcessExitKind::Migrated)
         } else {
@@ -188,8 +205,19 @@ impl Sessions {
         if still_running && let Err(refused) = env.kill(id).await {
             kill_refused(id, &refused);
         }
-        self.retire(id, entry, Ending::Interrupted, exit_kind, false);
+        if let Some((id, entry)) = self.taken.take() {
+            let ending = Ending::Interrupted;
+            self.sessions.retire(id, entry, ending, exit_kind, false);
+        }
         still_running
+    }
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        if let Some((id, entry)) = self.taken.take() {
+            self.sessions.lock_book().open.insert(id, entry);
+        }
     }
 }
 

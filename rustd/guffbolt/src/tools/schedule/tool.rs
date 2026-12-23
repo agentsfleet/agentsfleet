@@ -216,53 +216,69 @@ fn validate_create<'a>(
         return Err(DETAIL_PROMPT);
     }
     match (args.duration_seconds, args.cron_expression.as_deref()) {
-        (Some(duration), None) => {
-            if duration == 0 || duration > MAX_DURATION_SECONDS {
-                return Err(DETAIL_DURATION);
-            }
-            let condition = args.timer_condition.unwrap_or(TimerCondition::Never);
-            let cancel_sender_id = match (condition, args.cancel_sender_id.as_deref()) {
-                (TimerCondition::Sender, Some(id)) if !id.trim().is_empty() => Some(id.trim()),
-                (TimerCondition::Sender, _) => return Err(DETAIL_SENDER_REQUIRED),
-                (_, Some(_)) => return Err(DETAIL_SENDER_FORBIDDEN),
-                (_, None) => None,
-            };
-            Ok(TimerRequest {
-                run_id,
-                prompt,
-                duration_seconds: Some(duration),
-                timer_condition: Some(condition),
-                cancel_sender_id,
-                cron_expression: None,
-                timezone: None,
-                exact_timing: false,
-                max_iterations: None,
-                persistent: false,
-            })
-        }
-        (None, Some(cron)) => {
-            if cron.trim().is_empty() {
-                return Err(DETAIL_MODE);
-            }
-            if args.timer_condition.is_some() || args.cancel_sender_id.is_some() {
-                return Err(DETAIL_SENDER_FORBIDDEN);
-            }
-            if matches!(args.max_iterations, Some(0)) {
-                return Err(DETAIL_MAX_ITERATIONS);
-            }
-            Ok(TimerRequest {
-                run_id,
-                prompt,
-                duration_seconds: None,
-                timer_condition: None,
-                cancel_sender_id: None,
-                cron_expression: Some(cron.trim()),
-                timezone: args.timezone.as_deref(),
-                exact_timing: args.exact_timing.unwrap_or(false),
-                max_iterations: args.max_iterations,
-                persistent: args.persistent.unwrap_or(false),
-            })
-        }
+        (Some(duration), None) => one_shot(args, run_id, prompt, duration),
+        (None, Some(cron)) => recurring(args, run_id, prompt, cron.trim()),
         _ => Err(DETAIL_MODE),
     }
+}
+
+/// A timer that fires once, `duration` seconds from now.
+fn one_shot<'a>(
+    args: &'a ScheduleArguments,
+    run_id: &'a str,
+    prompt: &'a str,
+    duration: u64,
+) -> Result<TimerRequest<'a>, &'static str> {
+    if duration == 0 || duration > MAX_DURATION_SECONDS {
+        return Err(DETAIL_DURATION);
+    }
+    let condition = args.timer_condition.unwrap_or(TimerCondition::Never);
+    let cancel_sender_id = match (condition, args.cancel_sender_id.as_deref()) {
+        (TimerCondition::Sender, Some(id)) if !id.trim().is_empty() => Some(id.trim()),
+        (TimerCondition::Sender, _) => return Err(DETAIL_SENDER_REQUIRED),
+        (_, Some(_)) => return Err(DETAIL_SENDER_FORBIDDEN),
+        (_, None) => None,
+    };
+    Ok(TimerRequest {
+        run_id,
+        prompt,
+        duration_seconds: Some(duration),
+        timer_condition: Some(condition),
+        cancel_sender_id,
+        cron_expression: None,
+        timezone: None,
+        exact_timing: false,
+        max_iterations: None,
+        persistent: false,
+    })
+}
+
+/// A timer that fires each time `cron` matches.
+fn recurring<'a>(
+    args: &'a ScheduleArguments,
+    run_id: &'a str,
+    prompt: &'a str,
+    cron: &'a str,
+) -> Result<TimerRequest<'a>, &'static str> {
+    if cron.is_empty() {
+        return Err(DETAIL_MODE);
+    }
+    if args.timer_condition.is_some() || args.cancel_sender_id.is_some() {
+        return Err(DETAIL_SENDER_FORBIDDEN);
+    }
+    if matches!(args.max_iterations, Some(0)) {
+        return Err(DETAIL_MAX_ITERATIONS);
+    }
+    Ok(TimerRequest {
+        run_id,
+        prompt,
+        duration_seconds: None,
+        timer_condition: None,
+        cancel_sender_id: None,
+        cron_expression: Some(cron),
+        timezone: args.timezone.as_deref(),
+        exact_timing: args.exact_timing.unwrap_or(false),
+        max_iterations: args.max_iterations,
+        persistent: args.persistent.unwrap_or(false),
+    })
 }

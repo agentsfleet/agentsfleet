@@ -123,6 +123,19 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
 }
 
 #[test]
+fn a_silent_model_is_named_by_whether_its_limit_cut_it_short() {
+    assert_eq!(
+        Error::silent(false).to_string(),
+        "the model answered nothing"
+    );
+    assert_eq!(
+        Error::silent(true).to_string(),
+        "the model reached its output limit before it answered"
+    );
+    assert_eq!(Error::silent(true).failure(), None, "no provider failed");
+}
+
+#[test]
 fn the_kind_is_the_text_and_its_source_the_cause() {
     let source = serde_json::from_str::<serde_json::Value>("{").err();
     let failure = source.map(Error::unreadable);
@@ -223,6 +236,7 @@ fn wire_kinds(json_err: fn() -> serde_json::Error) -> Vec<ErrorKind> {
         ErrorKind::Body,
         ErrorKind::OutputLimit,
         ErrorKind::ReplyTooLarge,
+        ErrorKind::Silent { cut: false },
         ErrorKind::StreamDeadline,
         ErrorKind::Multipart,
         ErrorKind::ContextLimit,

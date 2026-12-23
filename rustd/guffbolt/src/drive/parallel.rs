@@ -14,8 +14,9 @@ use crate::transcript::CallRef;
 
 /// The most read-only calls of one step that run at once.
 ///
-/// It keeps one step from opening a request for every call a model writes. No
-/// provider or transport forces eight.
+/// It keeps one step from opening a request for every call a model writes.
+/// Eight is the width this crate's owner chose; no provider or transport
+/// forces it.
 pub const MAX_PARALLEL_READ_CALLS: usize = 8;
 
 /// True when `call` is side-effect-free and safe to execute concurrently with

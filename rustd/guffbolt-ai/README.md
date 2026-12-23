@@ -127,10 +127,11 @@ A provider that is busy (408, 425, 429 or a 5xx status), or whose connection fai
 The first wait is one to two seconds and the next is twice as long, unless the provider names its own.
 A wait over 60 seconds, a spent quota or any other refusal ends the call.
 
-A reply that breaks before it showed anything is opened up to three times, with the same waits.
+A reply that breaks before it showed anything or reported any tokens is opened up to three times, with the same waits.
 Set `Request::single_attempt` for a request that must be sent once.
 
 A provider that sends nothing for 300 seconds ends the call with an error.
+A keep-alive counts as something, so set a time limit of your own if a call must end sooner.
 A request whose estimated input fills the model's context window is refused before it is sent.
 
 ### Look up a model
