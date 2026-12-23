@@ -223,7 +223,7 @@ pub(super) fn run_identity(run: &Value) -> (Uuid7, u64) {
 }
 
 /// Assigns and delivers `ready`'s head, which must issue.
-async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
+pub(super) async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
     let assigned = assign(fixtures, ready).await;
     drive(fixtures, ready, assigned)
         .await

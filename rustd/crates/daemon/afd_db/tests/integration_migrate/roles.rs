@@ -67,7 +67,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.task_items` and `fleet.task_inputs` on their
 /// receipt columns and `fleet.task_commits` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 60] = [
+const ROLE_PRIVILEGES: [(&str, &str, &[Verb]); 60] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -166,8 +166,8 @@ async fn test_every_table_grants_exactly_its_role() {
     let mut connection = db.acquire().await.unwrap();
 
     assert_money_is_integral(&mut connection).await;
-    assert_every_table_has_a_grant_row(&mut connection).await;
-    for (table, owner, granted) in GRANTS {
+    assert_every_table_has_a_privilege_row(&mut connection).await;
+    for (table, owner, granted) in ROLE_PRIVILEGES {
         for role in RUNTIME_ROLES {
             for verb in EVERY_VERB {
                 let allowed = probe(&mut connection, role, table, verb).await;
@@ -245,8 +245,8 @@ async fn assert_money_is_integral(connection: &mut PgConnection) {
     }
 }
 
-/// The catalog's product tables and the grant rows above are the same set.
-async fn assert_every_table_has_a_grant_row(connection: &mut PgConnection) {
+/// The catalog's product tables and the privilege rows above are the same set.
+async fn assert_every_table_has_a_privilege_row(connection: &mut PgConnection) {
     let found: BTreeSet<String> = sqlx::query_scalar(PRODUCT_TABLES)
         .bind(&PRODUCT_SCHEMAS[..])
         .fetch_all(&mut *connection)
@@ -254,11 +254,14 @@ async fn assert_every_table_has_a_grant_row(connection: &mut PgConnection) {
         .unwrap()
         .into_iter()
         .collect();
-    let declared: BTreeSet<String> = GRANTS
+    let declared: BTreeSet<String> = ROLE_PRIVILEGES
         .iter()
         .map(|(table, _, _)| (*table).to_owned())
         .collect();
-    assert_eq!(found, declared, "every product table carries one grant row");
+    assert_eq!(
+        found, declared,
+        "every product table carries one privilege row"
+    );
 }
 
 /// Whether `role` may run `verb` on `table`: `true` when Postgres runs the

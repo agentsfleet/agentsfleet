@@ -149,6 +149,7 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 
 The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
 If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).
+
 The chat then shows an access-restore card with **Approve** and **Deny**.
 A 403 response leaves the card open with the error message.
 

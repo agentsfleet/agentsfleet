@@ -256,3 +256,57 @@ async fn integration_notify_sends_once_and_replays() {
     );
     fixtures.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restricted_pushover_refuses_notify_and_omits_delivery_readiness() {
+    let fixtures = Fixtures::create().await;
+    let ready = super::ready_with_request(&fixtures, super::REQUEST_JSON).await;
+    let _default = super::seed::seed_provider_resolution(&fixtures, &ready.fleet).await;
+    let workspace = super::seed::workspace_of(&fixtures, &ready.fleet).await;
+    fixtures
+        .store_secret_kind(
+            &workspace,
+            "pushover",
+            Kind::Connection,
+            &json!({"integration": "pushover", "user_key": USER_KEY, "connected_at_ms": 1_700_000_000_000_i64}),
+        )
+        .await;
+    fixtures.restrict_vault(&ready.fleet, "pushover").await;
+
+    let payload = super::access::delivered(&fixtures, &ready).await;
+    let tools = payload["policy"]["tools"]
+        .as_array()
+        .expect("policy tools array");
+    assert!(
+        !tools.iter().any(|tool| tool.as_str() == Some("notify")),
+        "restricted pushover must not offer notify tool: {tools:?}"
+    );
+
+    let run_id = Uuid7::parse(payload["run_id"].as_str().expect("run id")).expect("uuid");
+    let fence = payload["fencing_token"].as_u64().expect("fence");
+    let notifier = FakeNotifier::replying(vec![Ok(())]);
+    let mut plane = fixtures.plane();
+    plane.runs = plane
+        .runs
+        .with_notifier(Arc::clone(&notifier) as Arc<dyn Vendor>);
+    let standing = plane
+        .standing(&ready.runner, run_id, fence)
+        .await
+        .expect("live standing");
+    let item = mint_id();
+    let req = NotifyRequest {
+        fencing_token: fence,
+        item_id: Cow::Borrowed(item.as_str()),
+        call_number: 1,
+        message: Cow::Borrowed("Blocked alert"),
+        title: Some(Cow::Borrowed("Deploy")),
+        priority: NotifyPriority::High,
+    };
+    let err = plane
+        .notify(&standing, &req)
+        .await
+        .expect_err("restricted pushover must refuse notify");
+    assert_eq!(err.code(), error_code::ACCESS_RESTRICTED);
+    assert!(notifier.sent().is_empty());
+    fixtures.cleanup().await;
+}

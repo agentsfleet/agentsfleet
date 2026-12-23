@@ -1059,6 +1059,7 @@ There is no upload or import route.
 
 The route scopes live in `afd_http/src/route/{workspace,fleet}.rs`.
 A run inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers minus active `fleet.access_restrictions` rows.
+
 Secret values ride the runner run envelope described above.
 Each static secret is sent only to its own `host` field, whichever fleet uses it.
 
@@ -1461,6 +1462,7 @@ The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_s
 
 The GitHub private key signs outbound App identity, and the webhook secret verifies deliveries.
 The client credentials exchange user-authorization codes.
+
 The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear).
 `app-pushover` holds `{token, subscription_code}` (`platform_key`).
 

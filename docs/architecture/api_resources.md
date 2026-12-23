@@ -44,7 +44,11 @@ Your browser session, command-line interface (CLI) credential and API key have t
 An API key acts as its creator (see “One person, three credentials” in `docs/AUTH.md`).
 
 Fleet reads need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
-Schedules use `schedule:read` and `schedule:write`. Effective access and per-fleet restrictions use `access:read` and `access:write`; lifting a restriction (`DELETE F/access-restrictions/{id}`) uses `approval:resolve`. Checkout repositories use `fleet:read` and `fleet:write`.
+Schedules use `schedule:read` and `schedule:write`.
+
+Effective access and per-fleet restrictions use `access:read` and `access:write`.
+Lifting a restriction (`DELETE F/access-restrictions/{id}`) uses `approval:resolve`.
+Checkout repositories use `fleet:read` and `fleet:write`.
 
 ### Example: creating a fleet
 
@@ -195,6 +199,7 @@ After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
 `POST F/access-restrictions` opts a fleet out of one workspace app, host-bound secret, or MCP server.
 `DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
+
 A live run [keeps the access it already has](./user_flow.md#access).
 `GET F/repositories`, `POST F/repositories`, and `DELETE F/repositories/{id}` manage plain checkout repositories (`github`, `gitlab`).
 

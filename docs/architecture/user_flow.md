@@ -69,6 +69,7 @@ Optional checkout repositories live in `fleet.repositories` as plain configurati
 
 A person can opt one fleet out of any workspace app, host-bound secret, or MCP server under **Can access**.
 Use **Restrict**, `POST F/access-restrictions`, or `agentsfleet fleet access restrict`.
+
 Restricting one fleet leaves other fleets unchanged.
 A live run keeps credentials it already received, and the restriction takes effect on the next mint and run.
 
