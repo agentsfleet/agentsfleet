@@ -1636,6 +1636,7 @@ dependencies = [
  "garde",
  "gix",
  "guffbolt",
+ "hex",
  "http",
  "http-body-util",
  "hyper",

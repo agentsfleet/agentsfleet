@@ -11,21 +11,32 @@ use zeroize::Zeroizing;
 
 use crate::{Result, error};
 
-pub(crate) fn encode(request: &ReportRequest<'_>) -> Result<Zeroizing<Vec<u8>>> {
-    let encode = |report: &ReportRequest<'_>| {
-        serde_json::to_vec(report)
-            .map(Zeroizing::new)
-            .map_err(error::encode)
-    };
-    let Some(raw) = request.tool_calls else {
-        return encode(request);
-    };
+fn fits(request: &ReportRequest<'_>) -> bool {
     // The request id is assigned later; its longest encoding bounds every send.
     let envelope = Up::Report {
         request_id: NonZeroU64::MAX,
         request: Box::new(Cow::Borrowed(request)),
     };
-    if af_validate::serialized_within(&envelope, MESSAGE_BYTES_MAX) {
+    af_validate::serialized_within(&envelope, MESSAGE_BYTES_MAX)
+}
+
+pub(crate) fn encode(request: &mut ReportRequest<'_>) -> Result<Zeroizing<Vec<u8>>> {
+    let encode = |report: &ReportRequest<'_>| {
+        serde_json::to_vec(report)
+            .map(Zeroizing::new)
+            .map_err(error::encode)
+    };
+    // A normal report needs at most one frame check, even with both files and sources.
+    if !request.artifacts.is_empty() {
+        if fits(request) {
+            return encode(request);
+        }
+        request.artifacts.clear();
+    }
+    let Some(raw) = request.tool_calls else {
+        return encode(request);
+    };
+    if fits(request) {
         return encode(request);
     }
     let Ok(mut trace) = raw.narrow() else {
@@ -66,8 +77,16 @@ mod tests {
         report.response_text = Cow::Owned("a".repeat(MESSAGE_BYTES_MAX));
         for trace in [r#"{"calls":[]}"#, r#"{"calls":"unreadable"}"#] {
             report.tool_calls = Some(serde_json::from_str(trace)?);
-            let encoded = encode(&report)?;
+            report.artifacts.push(af_wire::artifact::Manifest {
+                slot: 0,
+                call_number: 1,
+                reference: "/workspace/report.csv".into(),
+                size_bytes: 0,
+                sha256: af_core::etag::sha256_hex(b""),
+            });
+            let encoded = encode(&mut report)?;
             let preserved: ReportRequest<'_> = serde_json::from_slice(&encoded)?;
+            assert!(preserved.artifacts.is_empty());
             assert_eq!(preserved.tool_calls, report.tool_calls);
             assert_eq!(preserved.response_text.len(), report.response_text.len());
         }
@@ -93,8 +112,8 @@ mod tests {
             Value::String("b".repeat(MESSAGE_BYTES_MAX / 2)),
         );
         let raw = serde_json::to_vec(&report)?;
-        let wire: ReportRequest<'_> = serde_json::from_slice(&raw)?;
-        let saved = encode(&wire)?;
+        let mut wire: ReportRequest<'_> = serde_json::from_slice(&raw)?;
+        let saved = encode(&mut wire)?;
         let compact: ReportRequest<'_> = serde_json::from_slice(&saved)?;
         assert_eq!(wire.response_text, compact.response_text);
         let trace = compact

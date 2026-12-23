@@ -111,7 +111,7 @@ async fn finish(f: &Fixture, turn: &Uuid7) {
         .expect("settle run");
 }
 
-async fn reads(f: &Fixture, router: &Router, path: &str) {
+async fn reads(f: &Fixture, router: &Router, path: &str, data: &[u8]) {
     assert_eq!(
         send(&f.router(), Method::GET, path, Some(&f.token), "")
             .await
@@ -129,11 +129,11 @@ async fn reads(f: &Fixture, router: &Router, path: &str) {
             .ends_with("domains.csv")
     );
     assert_eq!(
-        axum::body::to_bytes(saved.into_body(), CSV.len())
+        axum::body::to_bytes(saved.into_body(), data.len())
             .await
             .expect("file")
             .as_ref(),
-        CSV
+        data
     );
     let partial = get(&[(RANGE, "bytes=1-3")]).await;
     assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
@@ -142,10 +142,12 @@ async fn reads(f: &Fixture, router: &Router, path: &str) {
             .await
             .expect("range")
             .as_ref(),
-        b"ame"
+        &data[1..4]
     );
     assert_eq!(
-        get(&[(RANGE, "bytes=999-")]).await.status(),
+        get(&[(RANGE, &format!("bytes={}-", data.len()))])
+            .await
+            .status(),
         StatusCode::RANGE_NOT_SATISFIABLE
     );
     assert_eq!(
@@ -195,7 +197,7 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
             .expect("binding");
     let detail = format!("{}/turns/{turn}", f.fleet(fleet.as_str()));
     let path = format!("{detail}/artifacts/{artifact}/download");
-    let get = |url| send(&router, Method::GET, url, Some(&f.token), "");
+    let get = async |url: &str| send(&router, Method::GET, url, Some(&f.token), "").await;
     assert_eq!(get(&path).await.status(), StatusCode::NOT_FOUND);
     finish(&f, &turn).await;
     assert_eq!(get(&path).await.status(), StatusCode::NOT_FOUND);
@@ -233,6 +235,7 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
         &f,
         &router,
         &format!("{detail}/artifacts/{last_id}/download"),
+        CSV,
     )
     .await;
     let history = format!("{}/messages", f.fleet(fleet.as_str()));
@@ -245,20 +248,10 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
             .any(|item| item["turn_id"] == turn.as_str()
                 && item["artifacts"][0]["id"] == artifact.as_str())
     );
-    reads(&f, &router, &path).await;
+    reads(&f, &router, &path, CSV).await;
     for wrong in [&turn, &fleet, &artifact] {
-        assert_eq!(
-            send(
-                &router,
-                Method::GET,
-                &path.replace(wrong.as_str(), mint().as_str()),
-                Some(&f.token),
-                ""
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
+        let other = path.replace(wrong.as_str(), mint().as_str());
+        assert_eq!(get(&other).await.status(), StatusCode::NOT_FOUND);
     }
     for file in objects.lock().expect("bucket").values_mut() {
         file[0] ^= 1;
@@ -489,19 +482,10 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
     };
     assert_eq!(patch(1, "bad").await, StatusCode::BAD_REQUEST);
     let denied = f.services(&[]).router();
-    assert_eq!(
-        send(
-            &denied,
-            Method::PATCH,
-            &url(1),
-            Some(&f.token),
-            r#""cancel""#
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(patch(1, r#""cancel""#).await, StatusCode::NO_CONTENT);
+    let cancel = r#""cancel""#;
+    let refused = send(&denied, Method::PATCH, &url(1), Some(&f.token), cancel).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(patch(1, cancel).await, StatusCode::NO_CONTENT);
     assert_eq!(patch(1, r#""retry""#).await, StatusCode::NOT_FOUND);
     let pause = transfer(&router, &token, &run, request(0, Action::Interrupt), &[]).await;
     assert_eq!(json_body(pause).await["state"], "interrupted");
@@ -516,14 +500,7 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
         StatusCode::OK
     );
     assert_eq!(json_body(probe().await).await["state"], "ready");
-    let response = send(&router, Method::GET, &url(0), Some(&f.token), "").await;
-    assert_eq!(
-        axum::body::to_bytes(response.into_body(), data.len())
-            .await
-            .expect("saved")
-            .as_ref(),
-        data
-    );
+    reads(&f, &router, &url(0), &data).await;
     let response = send_with_headers(
         &router,
         Method::GET,

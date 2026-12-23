@@ -197,7 +197,7 @@ async fn generated_file_stalled_bucket_never_holds_the_next_chat_and_resumes_aft
         atomic::{AtomicBool, Ordering},
     };
     let stalled = Arc::new(AtomicBool::new(true));
-    let gate = stalled.clone();
+    let gate = Arc::clone(&stalled);
     let mut rig = Rig::new(
         daemon(move |call| {
             if call.verb != Verb::Artifacts {

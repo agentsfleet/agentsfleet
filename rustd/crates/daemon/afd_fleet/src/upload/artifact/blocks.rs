@@ -8,7 +8,6 @@ use af_core::{clock, id::Uuid7};
 use af_crypto::digest::Sha256;
 use af_wire::artifact::BLOCK_BYTES;
 use bytes::Bytes;
-use std::fmt::Write as _;
 
 #[derive(Debug, sqlx::FromRow)]
 struct Block {
@@ -42,7 +41,7 @@ impl ArtifactReader {
         let start = usize::try_from(block.start_byte).map_err(|_invalid| unavailable())?;
         let skip = offset.checked_sub(start).ok_or_else(unavailable)?;
         let data = self.store.read_block(&self.workspace, block).await?;
-        if skip > data.len() || (data.is_empty() && self.size != 0) {
+        if skip > data.len() || (skip == data.len() && offset < self.size) {
             return Err(unavailable());
         }
         Ok(data.slice(skip..))
@@ -134,11 +133,7 @@ impl Uploads {
                 cursor += block.size_bytes;
             }
         }
-        let mut hex = String::new();
-        for byte in digest.finish() {
-            write!(hex, "{byte:02x}").map_err(|_fmt| unavailable())?;
-        }
-        if cursor != file.size_bytes || hex != file.sha256 {
+        if cursor != file.size_bytes || hex::encode(digest.finish()) != file.sha256 {
             return Err(rejected("Generated file digest mismatch"));
         }
         Ok(())

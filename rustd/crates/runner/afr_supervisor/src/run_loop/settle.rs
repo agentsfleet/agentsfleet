@@ -58,18 +58,7 @@ impl Run<'_> {
         request.share_overlay = share_overlay;
         request.telemetry.segments = Some(self.timeline.reported(settling.elapsed()));
         request.artifacts = mem::take(&mut *self.artifacts.lock());
-        // An optional manifest must never make an otherwise valid reply exceed the wire frame.
-        if !request.artifacts.is_empty() {
-            use af_wire::protocol::{MESSAGE_BYTES_MAX, Up};
-            let envelope = Up::Report {
-                request_id: std::num::NonZeroU64::MAX,
-                request: Box::new(std::borrow::Cow::Borrowed(&request)),
-            };
-            if !af_validate::serialized_within(&envelope, MESSAGE_BYTES_MAX) {
-                request.artifacts.clear();
-            }
-        }
-        let bytes = crate::report::sources::encode(&request)?;
+        let bytes = crate::report::sources::encode(&mut request)?;
         let response =
             until_acknowledged(&self.lessee.halt, self.lessee.plane.runtime, async || {
                 self.lessee.plane.report(&bytes).await.map(Some)

@@ -152,16 +152,22 @@ pub(crate) async fn generated<D: TenantPlane>(
     ))
 }
 
-/// Pause no other transfers or turns when the owner changes this file.
-#[cfg_attr(feature="openapi",utoipa::path(
-    patch,path="/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download",
-    tag=afd_http::openapi::tag::FLEETS,operation_id="control_fleet_turn_artifact",
-    summary="Cancel or retry one generated file",
-    params(afd_http::openapi::path::Turn,("artifact_id"=String,Path)),
-    request_body=af_wire::artifact::Control,
-    responses((status=204,description=afd_http::openapi::NO_CONTENT),
-    (status=400,description=afd_http::openapi::BAD_REQUEST),
-    (status=404,description=afd_http::openapi::NOT_FOUND),afd_http::openapi::GuardedFailures,)
+/// Apply a control to one pending file without stopping the turn.
+#[cfg_attr(feature = "openapi", utoipa::path(
+    patch,
+    path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download",
+    tag = afd_http::openapi::tag::FLEETS,
+    operation_id = "control_fleet_turn_artifact",
+    summary = "Cancel or retry one generated file",
+    params(afd_http::openapi::path::Turn, ("artifact_id" = String, Path)),
+    request_body = af_wire::artifact::Control,
+    responses(
+        (status = 204, description = afd_http::openapi::NO_CONTENT),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
+        (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
+        afd_http::openapi::GuardedFailures,
+    ),
 ))]
 pub(crate) async fn control<D: TenantPlane>(
     State(services): State<Arc<D>>,

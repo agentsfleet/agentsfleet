@@ -4,7 +4,6 @@ use af_guest_wire::protocol::ArtifactVersion;
 use af_secrets::{RunCredentials, Scrub};
 use af_wire::policy::ExecutionPolicy;
 use afr_guest_client::GuestAgent;
-use std::fmt::Write as _;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 use zeroize::Zeroizing;
 
@@ -112,13 +111,9 @@ pub(super) async fn copy(
             break;
         }
     }
-    let mut sha256 = String::new();
-    for b in digest.finish() {
-        write!(sha256, "{b:02x}").ok()?;
-    }
     Some(Snapshot {
         size: offset,
-        sha256,
+        sha256: hex::encode(digest.finish()),
     })
 }
 

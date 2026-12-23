@@ -22,6 +22,7 @@ test-util = ["dep:axum", "dep:tower", "af_stream/test-util"]
 
 [dependencies]
 af_stream.workspace = true
+hex.workspace = true
 http.workspace = true
 parking_lot.workspace = true
 dashmap.workspace = true

@@ -3475,7 +3475,7 @@
         "tags": [
           "Runners"
         ],
-        "summary": "Save one generated file under the active run lease",
+        "summary": "Resume a reported file with an LF-terminated JSON transfer header followed by raw block bytes",
         "operationId": "runner_publish_artifact",
         "parameters": [
           {
@@ -3490,17 +3490,24 @@
         ],
         "requestBody": {
           "content": {
-            "application/json": {
+            "application/octet-stream": {
               "schema": {
-                "$ref": "#/components/schemas/Publish"
+                "type": "string"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No content"
+          "200": {
+            "description": "Durable byte cursor and transfer state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Progress"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is invalid",
@@ -10489,7 +10496,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v12"
+            "example": "agentsfleet.runner.v13"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -18527,6 +18534,150 @@
             "BearerAuth": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Cancel or retry one generated file",
+        "operationId": "control_fleet_turn_artifact",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn_id",
+            "in": "path",
+            "description": "Turn identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Control"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/items/{item_id}": {
@@ -21290,7 +21441,8 @@
           "reference",
           "size_bytes",
           "sha256",
-          "available"
+          "available",
+          "progress"
         ],
         "properties": {
           "available": {
@@ -21300,6 +21452,10 @@
           "id": {
             "type": "string",
             "description": "Opaque identifier used only in the parent turn."
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress",
+            "description": "Current state and durable byte offset."
           },
           "reference": {
             "type": "string",
@@ -23265,6 +23421,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "Control": {
+        "type": "string",
+        "description": "A user action on one unfinished transfer.",
+        "enum": [
+          "cancel",
+          "retry"
+        ]
       },
       "CordonReason": {
         "type": "string",
@@ -29348,6 +29512,26 @@
           }
         }
       },
+      "Progress": {
+        "type": "object",
+        "description": "Result of a runner operation.",
+        "required": [
+          "received_bytes",
+          "state"
+        ],
+        "properties": {
+          "received_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified prefix length.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/State",
+            "description": "File lifecycle."
+          }
+        }
+      },
       "ProviderMode": {
         "type": "string",
         "description": "The `mode` a client sends and reads back.",
@@ -29355,51 +29539,6 @@
           "platform",
           "self_managed"
         ]
-      },
-      "Publish": {
-        "type": "object",
-        "description": "Runner-only transfer. Never serialize this body into a receipt, log or transcript.",
-        "required": [
-          "fencing_token",
-          "slot",
-          "call_number",
-          "reference",
-          "sha256",
-          "data"
-        ],
-        "properties": {
-          "call_number": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Successful producing tool call on this run.",
-            "minimum": 0
-          },
-          "data": {
-            "type": "string",
-            "description": "Standard padded base64. Decode before enforcing the binary bound."
-          },
-          "fencing_token": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The run's current lease.",
-            "minimum": 0
-          },
-          "reference": {
-            "type": "string",
-            "description": "Exact decoded workspace reference."
-          },
-          "sha256": {
-            "type": "string",
-            "description": "Digest of the bytes at the trust boundary."
-          },
-          "slot": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Stable index in the final answer.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
       },
       "Readiness": {
         "type": "object",
@@ -31230,6 +31369,18 @@
         "type": "string",
         "description": "A whole number of nanos (10⁻⁹ US dollars) as a decimal string, negative for a debt.",
         "pattern": "^(0|-?[1-9][0-9]*)$"
+      },
+      "State": {
+        "type": "string",
+        "description": "Status shared by the worker and chat.",
+        "enum": [
+          "preparing",
+          "uploading",
+          "ready",
+          "interrupted",
+          "cancelled",
+          "expired"
+        ]
       },
       "Status": {
         "type": "string",

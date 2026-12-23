@@ -48,9 +48,7 @@ pub(crate) async fn drain(owner: &Lessee) -> io::Result<()> {
             let Some(entry) = entries.next_entry().await? else {
                 break;
             };
-            if entry.file_type().await?.is_file() {
-                active.push(deliver(plane, entry.path()));
-            }
+            active.push(deliver(plane, entry.path()));
         }
         let Some(result) = active.next().await else {
             break;
@@ -112,7 +110,10 @@ fn identify<'a>(plane: &'a ControlPlane, path: &Path) -> Option<Job<'a>> {
 }
 
 async fn deliver(plane: &ControlPlane, path: PathBuf) -> io::Result<Option<(u64, bool)>> {
-    let meta = fs::metadata(&path).await?;
+    let meta = fs::symlink_metadata(&path).await?;
+    if !meta.is_file() {
+        return Ok(None);
+    }
     if meta
         .modified()?
         .elapsed()
