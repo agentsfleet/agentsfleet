@@ -46,7 +46,7 @@ check-models:  ## Check the curated model catalogue: identities, context evidenc
 # The version CI installs too (`.github/workflows/test-unit-rustd.yml`).
 CARGO_SHEAR_VERSION := 1.14.0
 
-lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbolt and guffbolt-ai standalone, warnings are errors)
+lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbolt and guffbolt-ai standalone and their docs, warnings are errors)
 	@$(_RUSTD_NEED_CARGO)
 	@$(call _need,cargo-shear,mise use -g cargo:cargo-shear@$(CARGO_SHEAR_VERSION))
 	@python3 scripts/rustd_coverage_test.py
@@ -61,6 +61,14 @@ lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbo
 	@# from crates.io only. guffbolt is verified against the packaged guffbolt-ai,
 	@# which cargo serves from a local registry under target/package.
 	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt standalone" -- cargo publish -p guffbolt-ai -p guffbolt --dry-run --allow-dirty --locked
+	@# Both crates are documented for outside readers, and most of their API sits
+	@# behind a feature. No other step builds the docs, and a link from
+	@# always-built docs to a gated item breaks only with the feature off.
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt docs, default features" -- cargo doc --locked --no-deps -p guffbolt-ai -p guffbolt
+	@# `reqwest` alone builds the providers module with no provider in it, where a
+	@# factory's name in the module's table has nothing to link to.
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt-ai docs, no provider" -- cargo doc --locked --no-deps -p guffbolt-ai --features reqwest
+	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt docs, all features" -- cargo doc --locked --no-deps --all-features -p guffbolt-ai -p guffbolt
 	@# guffbolt-ai's default build links only the four crates its types are written
 	@# in; every wire crate waits behind a feature (M253_004 Dimension 1.3).
 	@# The Fireworks live example spends money on a real key, so it runs by hand

@@ -1,8 +1,7 @@
-//! Codex's `apply_patch` grammar and chunk matching, copied from
-//! `openai/codex` at `2e5fea64eefcaa19f48458b2386011b619f69c70`
-//! (`codex-rs/apply-patch/src/`), Apache-2.0; `NOTICE` beside this file lists
-//! what was left out and what changed. The copy keeps Codex's names, shape
-//! and style so a later pull from upstream diffs cleanly, which is why the
+//! The `apply_patch` grammar and chunk matching, a vendored copy under the
+//! Apache License 2.0. `NOTICE` beside this file names its source and commit
+//! and lists what was left out and what changed. The copy keeps upstream's
+//! names, shape and style so a later pull diffs cleanly, which is why the
 //! workspace's lints are allowed here rather than met.
 
 #![allow(
@@ -31,7 +30,7 @@
     clippy::match_same_arms,
     clippy::items_after_statements,
     clippy::doc_paragraphs_missing_punctuation,
-    reason = "vendored from openai/codex at 2e5fea64e and kept as copied; see NOTICE"
+    reason = "vendored and kept as copied; see NOTICE"
 )]
 
 mod file_update;

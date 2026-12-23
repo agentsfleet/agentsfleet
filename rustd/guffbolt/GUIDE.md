@@ -15,15 +15,49 @@ This guide walks through the five steps to build a Rust agent harness that answe
 ## 1. Connect a model
 
 Use Rust 1.100.1 or later.
-Create a binary crate outside any Rust workspace and add these dependencies to `Cargo.toml`.
+Create a binary crate, then add its dependencies.
 
-```toml
-bytes = "1"
-guffbolt = { git = "https://github.com/agentsfleet/agentsfleet", features = ["tools"] }
-guffbolt-ai = { git = "https://github.com/agentsfleet/agentsfleet", features = ["minimax"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt"] }
-```
+1. Add the loop and its built-in tools.
+
+   ```bash
+   cargo add guffbolt --features tools
+   ```
+
+   ```text
+         Adding guffbolt v<varies> to dependencies
+   ```
+
+2. Add the model side, with one provider.
+
+   ```bash
+   cargo add guffbolt-ai --features minimax
+   ```
+
+   ```text
+         Adding guffbolt-ai v<varies> to dependencies
+   ```
+
+3. Add the runtime.
+
+   ```bash
+   cargo add tokio --features macros,rt
+   ```
+
+   ```text
+         Adding tokio v<varies> to dependencies
+   ```
+
+4. Add the crates the examples use.
+
+   ```bash
+   cargo add bytes serde_json tracing
+   ```
+
+   ```text
+         Adding bytes v<varies> to dependencies
+         Adding serde_json v<varies> to dependencies
+         Adding tracing v<varies> to dependencies
+   ```
 
 `guffbolt` runs the conversation loop and tools.
 The `minimax` feature adds MiniMax to `guffbolt-ai`.
@@ -90,44 +124,27 @@ Implement `Tool` to check arguments and return a `ToolOutput`.
 
 ### Use built-in tools
 
-Enable the `tools` feature on `guffbolt` to build standard tools with `Tools::builder()`.
-Each built-in tool accepts a `tools::Context` carrying the call reference, run identifier, and optional wake signal.
-
-```rust
-use guffbolt::tools::{Context, ToolsConfig};
-use guffbolt::{CallRef, Tools};
-use serde_json::json;
-
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config = ToolsConfig::new(["ask_user"])?;
-    let tools = Tools::builder().build(&config)?;
-    let call = CallRef {
-        step: 1,
-        index: 0,
-        call_id: "build-choice".into(),
-    };
-    let context = Context {
-        call_ref: &call,
-        run_id: "release-scout",
-        wake: None,
-    };
-    let args = json!({"question": "Which build should I check?"});
-    let result = tools.dispatch("ask_user", &args, context).await;
-    assert_eq!(result.asks.as_deref(), Some("Which build should I check?"));
-    Ok(())
-}
-```
+Turn on the `tools` feature, and build the tools with `Tools::builder()` or, for your own machine, `Local::builder()`.
+Each built-in tool takes a `tools::Context`, so `Chat` cannot hold one.
+[The coding agent in the README](README.md#use-the-built-in-tools) runs them under a `Conversation`.
 
 Supply a backend for each built-in tool group you turn on.
-If you name a tool without its backend, the builder returns `MissingBackend`.
+If you name a tool without its backend, the builder returns `BuildError::MissingBackend`.
+If a config entry offers a name that two added tools share, the builder returns `BuildError::DuplicateTool`.
 
 | Task | Backend to supply |
 | --- | --- |
-| Read files | `LocalEnv` for the working directory. Your app enforces isolation. |
-| Run or follow a command | `LocalEnv` and `Sessions` for `run_command` and `manage_process`. Poll `Sessions::has_pending_work` and `Sessions::next_event` for wake-ups. |
-| Check another build later | `LocalScheduler` for jobs on disk. Your app calls `due` to collect ready jobs. |
+| Read files | `LocalEnv` for the working directory. Your app enforces isolation. Give commands a `PATH` or `HOME` with `LocalEnv::with_variable`. |
+| Run or follow a command | `LocalEnv` and `Sessions` for `run_command` and `manage_process`. Poll `Sessions::has_pending_work` and `Sessions::next_event` for wake-ups. Call `Sessions::close_all` when the run ends, so no background command outlives it. |
+| Check another build later | `LocalScheduler` for jobs on disk. Your app calls `due` to collect ready jobs, and `message_arrived` when a message comes, so a timer that waits for a reply is retired. |
 | Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or Hypertext Transfer Protocol (HTTP). |
+
+`Server::tools` lists what an MCP server offers.
+It leaves out tools of one server that would share a name, counts them and names the first few in a warning, and keeps the rest.
+Add each tool with `ToolsBuilder::with_tool`, and offer the server's tools with a pattern such as `mcp__docs__*` in `ToolsConfig`.
+
+Give a server's credential to `LocalOutbound::with_bearer` or `with_sign_in`, and the model reads `[masked]` wherever the server repeats it.
+Give a header that is no secret to `with_header`.
 
 <a id="ask-a-model"></a>
 
@@ -228,12 +245,15 @@ Each call to `prompt` adds to the transcript.
 
 ### Write a custom conversation
 
-Implement `Conversation` when you need custom storage, context compaction, or shared tool state.
+Implement `Conversation` when you need built-in tools, custom storage, context compaction, or shared tool state.
+[The coding agent in the README](README.md#use-the-built-in-tools) is a complete one.
 
 1. Keep a `Transcript` and deliver new messages through `take_input`.
 2. Supply a `Model`, a cancellation token, and an `Observe` implementation (or `Unobserved`).
 3. List offered tools in `offered`, build each `Request` in `request`, and route calls in `dispatch`.
 4. Start with `DriveState::default()` and run `drive(&mut conversation, &mut Plain, &mut state).await`.
+5. Keep the same `state` for the next message, and call `state.begin_turn()` before you run `drive` again.
+6. When `state.waiting()` holds a question, pass the reply to `state.resume(&mut transcript, reply)` before you run `drive` again.
 
 `Plain` adds no time limit.
 Implement `Extension` to add budgets, goal checks, or checkpoints between steps.
@@ -282,21 +302,43 @@ When `drive` returns `Ending::Waiting`, save `transcript.messages()` and `DriveS
 Load both values together, rebuild history with `Transcript::resumed(messages)`, and call `state.resume(&mut transcript, answer)`.
 Pass the restored transcript and state back to `drive`.
 
+A stop or a spent budget can end the run after a call asked a question and before anyone saw it.
+`drive` then returns `Ending::Stopped`, and `state.waiting()` still holds the question.
+
+Show it to the person, or call `state.resume` with a note that nobody was asked.
+Otherwise the next message you pass to `state.resume` becomes the answer.
+
 Use `Extension::before_model` to save progress and `after_step` to record calls before they run.
 Give every external write a stable idempotency key derived from the run identifier and `CallRef`.
 
 ## Sub-agents
 
-Implement `agents::Raise` to run child loops beside the root.
-Before saving a run with children, pause them with `agents.pause().await`, then call `agents.save(&pause, &mut state)`.
-Only the root should wait for children with `agents.quiet().await`.
+A child agent is a loop of its own, polled beside the root in the same process.
+
+1. Create the registry with `Agents::new(caps)`, which also returns the `Requests` its children are started through.
+2. Give the registry to `ToolsBuilder::with_agents`, and offer `spawn_agent`, `wait_agent` and the others you need.
+3. Implement `agents::Raise`. Its `child` builds the `Conversation` one child runs over.
+4. Create `Children::new(requests)`, and run the root with `children.beside(&raise, drive(&mut root, &mut Plain, &mut state)).await`.
+5. Call `children.end_all(&agents)` once the root ends.
+
+Without `beside`, `spawn_agent` returns an identifier and the child never runs.
+
+To save a run with children, pass the pause that `end_all` returns to `agents.save(&pause, &mut state)`.
+`Agents::restored` brings them back from that state.
+
+`agents.pause()` and `agents.quiet()` are for a hook inside the running loop.
+Only `beside` answers them, so neither returns if you call it after `beside` has.
+
+A child's turn ends with its answer, even while a command it started still runs.
+The root hears that command end when both use the same `Sessions`.
+Let only the root call `drain_events`: a child that does takes the root's events too.
 
 For children in separate processes, configure `ToolsBuilder::with_subagents` with a `SubagentBackend`.
 Enable the sub-agent tools your workflow uses: `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`.
 
 ## Your own provider
 
-Choose a [provider feature](../guffbolt-ai/README.md#1-connect-a-model) and register it with `Models`.
+Choose a [provider feature](../guffbolt-ai/README.md#connect-a-provider) and register it with `Models`.
 For custom servers, choose the layer that matches your endpoint.
 
 | Server | What to implement |

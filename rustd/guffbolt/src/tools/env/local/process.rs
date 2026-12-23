@@ -7,6 +7,7 @@
 //! only itself. Its output is fed on as it arrives, and its ending is said
 //! last.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -38,15 +39,23 @@ pub(super) type Said = mpsc::UnboundedSender<(Stream, Bytes)>;
 /// What the calls queue for a process's input.
 pub(super) type Queued = mpsc::UnboundedReceiver<Bytes>;
 
-/// `program` with `args`, run in `cwd`, holding a search path and then the
-/// variables `spawn` names, which may replace it, and nothing else.
-pub(super) fn command(program: &str, args: &[String], cwd: &Path, spawn: &Spawn) -> Command {
+/// `program` with `args`, run in `cwd`, holding a search path, then the
+/// `variables` every process gets and then those `spawn` names, each replacing
+/// one before it, and nothing else.
+pub(super) fn command(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    variables: &BTreeMap<String, String>,
+    spawn: &Spawn,
+) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
         .current_dir(cwd)
         .env_clear()
         .env(PATH_VARIABLE, DEFAULT_PATH)
+        .envs(variables)
         .envs(spawn.environment())
         .kill_on_drop(true);
     command

@@ -92,6 +92,7 @@ async fn a_job_added_through_a_run_is_due_once_after_the_scheduler_reopens() {
     let far = SystemTime::UNIX_EPOCH + FAR;
     let due = reopened.due(far).expect("the file is written through");
     let again = reopened.due(far).expect("nothing more is due");
+    drop(reopened);
     let third = LocalScheduler::open(directory.path()).expect("the kept file opens");
     let after_the_third = third.due(far).expect("written through");
 
@@ -213,5 +214,23 @@ fn a_scheduler_with_nothing_kept_has_nothing_due() {
     assert!(
         !directory.path().join("nested/schedules.json").exists(),
         "nothing was written"
+    );
+}
+
+/// Two schedulers over one directory would each rewrite the file from what
+/// it read at its own start, losing the other's timers and reusing its ids.
+#[test]
+fn a_directory_one_scheduler_holds_refuses_a_second_until_the_first_is_dropped() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let first = LocalScheduler::open(directory.path()).expect("an empty directory opens");
+
+    let refused = LocalScheduler::open(directory.path()).expect_err("the first holds it");
+    drop(first);
+    let _reopened = LocalScheduler::open(directory.path()).expect("the hold went with the first");
+
+    assert_eq!(refused.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        refused.to_string(),
+        "another scheduler holds this directory's timers"
     );
 }

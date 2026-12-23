@@ -111,6 +111,7 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
     assert_eq!(sent.len(), 3);
     assert!(sent.last().is_some_and(|request| {
         request.tools.is_empty()
+            && !request.single_attempt
             && request
                 .instructions
                 .contains("Do not declare the task complete")

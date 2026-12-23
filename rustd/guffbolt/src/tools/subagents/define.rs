@@ -48,19 +48,19 @@ impl Handler for DefineSubagent<'_> {
 
     async fn run(&self, arguments: DefineSubagentArguments, context: Context<'_>) -> ToolOutput {
         let name = arguments.name.trim();
-        if name.is_empty() || name.len() > MAX_NAME_LEN || name.contains('\0') {
+        if name.is_empty() || name.chars().count() > MAX_NAME_LEN || name.contains('\0') {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_NAME);
         }
         let description = arguments.description.trim();
         if description.is_empty()
-            || description.len() > MAX_DESCRIPTION_LEN
+            || description.chars().count() > MAX_DESCRIPTION_LEN
             || description.contains('\0')
         {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_DESCRIPTION);
         }
         let system_prompt = arguments.system_prompt.trim();
         if system_prompt.is_empty()
-            || system_prompt.len() > MAX_PROMPT_LEN
+            || system_prompt.chars().count() > MAX_PROMPT_LEN
             || system_prompt.contains('\0')
         {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_SYSTEM_PROMPT);

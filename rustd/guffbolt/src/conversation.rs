@@ -104,7 +104,9 @@ pub trait Conversation: Send + Sync {
 
     /// True when non-daemon background processes or pending runtime events
     /// should park the loop in zero-token `EventWait` instead of ending when a
-    /// step has no tool calls.
+    /// step has no tool calls. Only the root is asked: a child that parked would
+    /// read no message its parent sends it, and would hold back a question the
+    /// root has for the person.
     fn has_active_background_work(&self) -> bool {
         false
     }

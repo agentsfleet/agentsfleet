@@ -4,16 +4,23 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CheckpointMode, CheckpointPlan, DurableTaskDisposition, DurableTaskTarget,
 };
-use afr_agent::{DurableTaskRecovery, PreparedDurableTask};
-use afr_engine::{Quiesced, Quiescence, Sandbox};
+use afr_agent::{DurableTaskRecovery, PreparedDurableTask, ResultOutcome};
+use afr_engine::{Quiesced, Sandbox};
 use zeroize::Zeroizing;
 
-use super::{Run, build::Build, durable_task_workspace::is_missing_reused_base_chunk};
+use super::{
+    Run, build::Build, durable_task_workspace::is_missing_reused_base_chunk,
+    quiesce::prove_quiescent,
+};
 use crate::{
     Result, error,
     recovery::{Capture, FileSlot, Lineage, Restore, Taken},
     report::Ending,
 };
+
+/// What a person reads after a question whose run could not be saved.
+const UNSAVED: &str =
+    "This task's latest progress could not be saved, so some of it may be done again.";
 
 #[derive(Debug, Default)]
 pub(super) struct DurableTaskState {
@@ -294,7 +301,14 @@ pub(super) fn capture_unavailable(ending: &mut Ending) {
             task.checkpoint_id = None;
         }
         output.recovery = None;
-        output.result.content = "The task is blocked because its durable state could not be saved. No automatic continuation was authorized.".into();
+        // The person is asked what the run asked, in its words: a save before
+        // this one may hold the question, and would take their reply as its
+        // answer. A run that waits goes on only when they reply.
+        output.result.content = if output.result.outcome == ResultOutcome::Waiting {
+            format!("{}\n\n{UNSAVED}", output.result.content).into()
+        } else {
+            "The task is blocked because its durable state could not be saved. No automatic continuation was authorized.".into()
+        };
     }
 }
 
@@ -317,20 +331,6 @@ pub(super) fn recovered_history(
 #[cfg(test)]
 #[path = "tests/recovery/ownership.rs"]
 mod ownership_tests;
-
-/// Refuses a capture or restore while a tenant process remains.
-pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
-    match sandbox
-        .quiesce()
-        .await
-        .map_err(|source| error::boundary("cannot prove tenant quiescence", source))?
-    {
-        Quiescence::Quiet => Ok(()),
-        Quiescence::Busy => Err(error::config(
-            "a tenant process still owns the recovery workspace",
-        )),
-    }
-}
 
 /// Holds `sandbox`'s workspace for a task save against `parent`, spooled under `spools`.
 pub(super) async fn quiesce_task<'a>(

@@ -44,7 +44,7 @@ impl ErrorKind {
             Self::OutputLimit => "OutputLimit",
             Self::ReplyTooLarge => "ReplyTooLarge",
             Self::StreamDeadline => "StreamDeadline",
-            Self::StreamCancelled => "StreamCancelled",
+            Self::Silent { .. } => "Silent",
             Self::Multipart => "Multipart",
             Self::ContextLimit => "ContextLimit",
             Self::Provider { .. } => "Provider",
@@ -108,14 +108,6 @@ impl From<url::ParseError> for Error {
     }
 }
 
-impl From<Error> for ProviderError {
-    fn from(source: Error) -> Self {
-        // Retryable, as a transport's own failure was before rig split
-        // transient from permanent.
-        Self::from_transport_error(rig_core::http_client::Error::transient(source))
-    }
-}
-
 #[cfg(feature = "reqwest")]
 impl Error {
     /// An HTTP client failed to build the provider transport.
@@ -155,6 +147,14 @@ pub(crate) fn walks(
 /// Whether the transport ended `failure`'s read at the embedder's byte bound.
 pub(crate) fn oversize(failure: &ProviderError) -> bool {
     walks(failure, is_bound)
+}
+
+/// Whether `failure` is a provider that sent nothing for the idle deadline.
+pub(crate) fn expired(failure: &ProviderError) -> bool {
+    walks(failure, |source| {
+        let ours = source.downcast_ref::<Error>().map(Error::kind);
+        matches!(ours, Some(ErrorKind::StreamDeadline))
+    })
 }
 
 /// Whether the embedder's guard refused `failure`'s destination.

@@ -6,6 +6,7 @@
 )]
 
 use af_core::error_code;
+use afd_db::test_util::shared_table::change;
 
 use crate::support::{Lane, NOW};
 
@@ -66,34 +67,6 @@ async fn a_purge_commits_its_database_deletion() {
     lane.cleanup().await;
 }
 
-/// Serialises fixture DDL with every other suite's, so two trigger installs on
-/// one table cannot deadlock; the value is the one every fixture takes.
-const FIXTURE_DDL_LOCK: i64 = 0x6166_645f_6974;
-
-/// Runs `statements` as one transaction under [`FIXTURE_DDL_LOCK`], as the
-/// lane's owner: a trigger on `fleet.fleets` is the table owner's to install.
-async fn fixture_ddl(lane: &Lane, statements: [String; 2]) {
-    let owner = lane.owner().await;
-    let mut connection = owner.acquire().await.expect("an owner connection");
-    let mut tx = sqlx::Connection::begin(&mut *connection)
-        .await
-        .expect("a fixture DDL transaction");
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(FIXTURE_DDL_LOCK)
-        .execute(&mut *tx)
-        .await
-        .expect("serialise fixture DDL");
-    for statement in statements {
-        sqlx::query(sqlx::AssertSqlSafe(statement))
-            .execute(&mut *tx)
-            .await
-            .expect("the fixture DDL applies");
-    }
-    tx.commit().await.expect("the fixture DDL commits");
-    drop(connection);
-    owner.close().await;
-}
-
 /// A purge whose parent delete removes no row is refused and commits nothing,
 /// even though the lock and the tag both passed: the delete's own row count
 /// is the last word. The delete is skipped by a trigger scoped to this fleet.
@@ -105,9 +78,9 @@ async fn a_purge_whose_delete_removes_no_row_is_refused_and_rolled_back() {
     // The identifier is minted, never input, which is what makes naming the
     // trigger after it and comparing against it in the DDL safe.
     let name = format!("afd_it_skip_{}", fleet.as_str().replace('-', ""));
-    fixture_ddl(
-        &lane,
-        [
+    change(
+        &lane.url(),
+        &[
             format!(
                 "CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql AS $$ \
                  BEGIN RETURN NULL; END $$"
@@ -118,21 +91,23 @@ async fn a_purge_whose_delete_removes_no_row_is_refused_and_rolled_back() {
             ),
         ],
     )
-    .await;
+    .await
+    .expect("the skipping trigger installs");
 
     let refused = lane
         .delete(&lane.workspace, &fleet)
         .await
         .expect_err("a delete that removed nothing is not a purge");
 
-    fixture_ddl(
-        &lane,
-        [
+    change(
+        &lane.url(),
+        &[
             format!("DROP TRIGGER IF EXISTS {name} ON fleet.fleets"),
             format!("DROP FUNCTION IF EXISTS public.{name}()"),
         ],
     )
-    .await;
+    .await
+    .expect("the skipping trigger lifts");
     assert_eq!(refused.code(), error_code::AGENTSFLEET_NOT_FOUND);
     assert_eq!(
         lane.fleet_column(&fleet, "status").await.as_deref(),

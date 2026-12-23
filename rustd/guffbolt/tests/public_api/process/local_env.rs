@@ -329,3 +329,22 @@ async fn local_env_refuses_a_delete_its_directory_forbids() {
     );
     assert!(locked.join("keep.txt").is_file(), "the file is still there");
 }
+
+/// A command finds the user's own tools and settings once the program names
+/// where they are, and what a spawn names still wins.
+#[cfg(unix)]
+#[tokio::test]
+async fn every_process_gets_the_variables_the_program_gave_the_environment() {
+    let (_directory, env) = local();
+    let env = env
+        .with_variable("HOME", "/home/ada")
+        .with_variable("PATH", "/opt/cargo/bin:/usr/bin:/bin");
+    let sessions = Sessions::default();
+    let tools = tools(&env, &sessions, None);
+    let print = json!({"command_line": "printf '%s %s' \"$HOME\" \"$PATH\""});
+
+    let output = call(&tools, "run_command", print).await;
+
+    assert_eq!(output.text, "/home/ada /opt/cargo/bin:/usr/bin:/bin");
+    assert!(!format!("{env:?}").contains("ada"), "{env:?}");
+}

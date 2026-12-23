@@ -26,8 +26,6 @@ const OUTPUT_TOKENS_DEFAULT: usize = 10_000;
 pub const DEFAULT_BYTES: usize = OUTPUT_TOKENS_DEFAULT * BYTES_PER_TOKEN;
 /// How a process that exited reads.
 const EXITED: &str = "Process exited with code";
-/// How a session still running reads.
-pub const RUNNING: &str = "Process running with session ID";
 /// How a process a signal ended reads.
 const SIGNALED: &str = "Process killed by signal";
 /// How a process the environment killed at its timeout reads.

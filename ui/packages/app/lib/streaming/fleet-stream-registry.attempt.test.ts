@@ -39,6 +39,8 @@ function validActivityFrames(): ActivityLiveFrame[] {
     {kind: FRAME_KIND.TOOL_CALL_PROGRESS, turn_id: TURN, call_id: "1:0", name: "shell", elapsed_ms: 10},
     {kind: FRAME_KIND.TOOL_CALL_COMPLETED, turn_id: TURN, call_id: "1:0", name: "shell", ms: 10, status: "succeeded"},
     {kind: FRAME_KIND.CONTEXT_PROGRESS, turn_id: TURN, generation: 1, state: "summarizing"},
+    {kind: FRAME_KIND.PROCESS_STARTED, turn_id: TURN, process_id: "0", parent_lane_id: "fleet", status: "running"},
+    {kind: FRAME_KIND.PROCESS_EXITED, turn_id: TURN, process_id: "0", parent_lane_id: "fleet", status: "exited", exit_code: 0},
     {kind: FRAME_KIND.DURABLE_TASK_DECISION_STARTED, turn_id: TURN, progress},
     {kind: FRAME_KIND.DURABLE_TASK_DECISION_COMPLETED, turn_id: TURN, progress: {...progress, phase: "recorded"}},
     {kind: FRAME_KIND.DURABLE_TASK_TRANSFER_PROGRESS, turn_id: TURN,
@@ -67,6 +69,18 @@ describe("attempt ownership on the live tail", () => {
     expect(entry.snapshot.turns[0]).toMatchObject({runRestarted: true, replyRecovering: false,
       tools: [{done: true, status: "interrupted"}]});
     expect(entry.replyAttempts.get(TURN)).toBe("9007199254740993");
+  });
+
+  it("a restart forgets the earlier attempt's processes, whose numbers the new attempt uses again", () => {
+    const entry = live();
+    onFrame(entry, Z_A, hint("1"));
+    const seen = {turn_id: TURN, process_id: "0", parent_lane_id: "fleet"};
+    onFrame(entry, Z_A, {kind: FRAME_KIND.PROCESS_EXITED, ...seen, fencing_token: "1", status: "exited", exit_code: 0});
+    expect(entry.snapshot.turns[0]?.processes).toMatchObject([{status: "exited", exitCode: 0}]);
+    onFrame(entry, Z_A, hint("2"));
+    onFrame(entry, Z_A, {kind: FRAME_KIND.PROCESS_STARTED, ...seen, fencing_token: "2", status: "running"});
+    expect(entry.snapshot.turns[0]?.processes).toMatchObject([{status: "running"}]);
+    expect(entry.snapshot.turns[0]?.processes?.[0]?.exitCode).toBeUndefined();
   });
 
   it("silently initializes from ordinary output but marks a first explicit restart", async () => {

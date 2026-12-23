@@ -8,6 +8,7 @@ import {WorkSources} from "./WorkContextSections";
 import {AttachedSources, PreviewOutputs, RunResources} from "./RunResources";
 import {FleetListsProvider} from "@/components/domain/fleet/FleetListsProvider";
 import {assignmentPreview, titleReport} from "@/tests/helpers/subagent-title-comparison";
+import {daemonLeftRunning, leftRunning} from "@/tests/helpers/background-process";
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 const href = "https://preview.example.test/launch";
@@ -15,7 +16,9 @@ const call = (name: string, args: FleetToolCall["args"], outputHead?: string, ex
   ({name, args, done: true, startedAtMs: 1, ms: 1, status: "succeeded", outputHead, ...extra});
 const spawn = (task?: string) => call("spawn", {task: task ?? ""}, '{"child_id":7}');
 const wait = (outputHead: string) => call("wait_agent", {child_id: 7}, outputHead);
-const preview = (detail: string) => call("run_command", {cmd: "bun run preview"}, detail, {outputTail: "Process running with session ID 12"});
+const preview = (detail: string) => call("run_command", {command_line: "bun run preview"}, detail, {outputTail: leftRunning(12)});
+const status = (id: number, word: string, extra?: Partial<FleetToolCall>) =>
+  call("manage_process", {action: "status", process_id: id}, JSON.stringify({process_id: id, status: word, output_tail: "Earlier output"}), extra);
 
 it("keeps a repository in Sources until Can access already names it", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
@@ -102,11 +105,11 @@ it("correlates observed children and sessions with their own run, and links a pr
 
 it("groups interleaved session and child receipts by kind, preserving order and hiding each empty group", () => {
   const tools = [
-    call("run_command", {cmd: "worker"}, "Process running with session ID 7"),
+    call("run_command", {command_line: "worker"}, leftRunning(7)),
     spawn("worker"),
     preview("Ready"),
     call("spawn", {task: "Second helper"}, '{"child_id":12}'),
-    call("run_command", {cmd: "one-shot check"}, "ok", {exitCode: 0}),
+    call("run_command", {command_line: "one-shot check"}, "ok", {exitCode: 0}),
   ];
   const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
   const view = render(<RunResources rows={rows} />);
@@ -127,10 +130,10 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
     call("unrelated", {}), call("spawn", {}, "", {status: "failed"}), call("spawn", {}, undefined),
     ...['null','[]','{','2','{"child_id":-1}','{}'].map(output => call("spawn", {}, output)),
     spawn(), wait('{"status":false}'), wait('{"status":"new-status"}'), wait('{"status":"running"}'),
-    call("run_command", {}, "Process running with session ID 1"), call("run_command",{cmd:""},"Process running with session ID 4"),
-    call("run_command",{cmd:"task\nsecond"},"Process running with session ID 2"), call("manage_process",{session_id:3},""),
-    call("manage_process",{session_id:2},""), call("manage_process",{},""), call("manage_process",undefined,""), call("manage_process",{session_id:"2"},"",{exitCode:0}), call("manage_process",{session_id:2},"",{status:"interrupted"}), call("manage_process",{session_id:2},"",{status:"failed",exitCode:1}),
-    preview("Ready"), call("manage_process",{session_id:12},"",{exitCode:0}),
+    call("run_command", {}, leftRunning(1)), call("run_command",{command_line: ""},leftRunning(4)),
+    call("run_command",{command_line: "task\nsecond"},leftRunning(2)), call("manage_process",{process_id:3},""),
+    status(2,"running"), call("manage_process",{},""), call("manage_process",undefined,""), call("manage_process",{process_id:"2"},"",{exitCode:0}), call("manage_process",{process_id:2},"",{status:"interrupted"}), status(2,"exited",{exitCode:1}),
+    preview("Ready"), status(12,"exited",{exitCode:0}),
   ];
   expect(recordedRunResources(ev({actor:"operator",role:"user",})).rows).toEqual([]);
   const event=ev({actor:"operator",role:"user",status:"processed",tools});
@@ -162,9 +165,17 @@ it("rejects uncorroborated URLs, malformed hosts and credentials", () => {
 
 it("accepts a preview URL printed by a later poll of the same session", () => {
   const run = ev({actor: "operator", role: "user", reply: "[Launch preview](" + href + ")"});
-  const poll = (session_id: number) => call("manage_process", {session_id}, href);
+  // The status quotes the command's own output, so the address stands between escapes.
+  const poll = (id: number) => call("manage_process", {action: "status", process_id: id},
+    JSON.stringify({process_id: id, status: "running", output_tail: `Ready\n${href}\n`}));
   expect(recordedRunResources({...run, tools: [preview("Starting"), poll(6)]}).previews).toEqual([]);
   expect(recordedRunResources({...run, tools: [preview("Starting"), poll(12), poll(12)]}).previews).toEqual([href]);
+  // The command line names the address too, in both ends of an answer a little over what the runner saves.
+  const named = (output_tail: string) => JSON.stringify({process_id: 12, status: "running", command_line: `bun run preview --base ${href}`, output_tail});
+  const ends = (answer: string) => call("manage_process", {action: "status", process_id: 12}, answer.slice(0, 1024),
+    answer.length > 1024 ? {outputTail: answer.slice(-1024)} : {});
+  for (const [output, found] of [["Ready", []], ["x".repeat(940), []], ["Ready\n" + href, [href]]] as const)
+    expect(recordedRunResources({...run, tools: [preview("Starting"), ends(named(output))]}).previews).toEqual(found);
 });
 
 it("recognizes the leading native status when a child's long answer is clipped across output edges", () => {
@@ -179,16 +190,25 @@ it("recognizes the leading native status when a child's long answer is clipped a
   }
 });
 
-it("records explicit process endings without an exit code and keeps an unknown poll failure inconclusive", () => {
+it("reads how a background command ended from its status, from a kill and from its own event", () => {
   const run = ev({actor: "operator", role: "user", status: "received"});
-  for (const [ending, state] of [
-    ["Process timed out", "Failed"], ["Process interrupted before its ending arrived", "Interrupted"], ["Session is busy", "Running"], [undefined, "Running"],
-  ] as const) {
-    const close = call("manage_process", {session_id: 12}, ending, {status: "failed"});
-    expect(recordedRunResources({...run, tools: [preview("Starting"), close]}).rows[0]?.state).toBe(state);
-  }
-  const tail = call("manage_process", {session_id: 12}, "Earlier output", {status: "failed", outputTail: "Output\nProcess timed out"});
-  expect(recordedRunResources({...run, tools: [preview("Starting"), tail]}).rows[0]?.detail).toContain("Process timed out");
+  const kill = call("manage_process", {action: "kill", process_id: 12}, "Killed process 12");
+  const states = (last: FleetToolCall) => recordedRunResources({...run, tools: [preview("Starting"), last]}).rows[0]?.state;
+  expect([status(12, "running"), status(12, "killed", {exitCode: 137}), status(12, "migrated", {exitCode: 137}), status(12, "exited"), kill].map(states))
+    .toEqual(["Running", "Closed", "Interrupted", "Interrupted", "Closed"]);
+  expect(states({...kill, status: "failed", outputHead: "process 12 was not found"})).toBe("Running");
+  const ended = (word: string, exitCode?: number) => recordedRunResources({...run, tools: [preview("Starting")], processes: [
+    {processId: "12", parentLaneId: "fleet", daemon: false, role: "root", workspaceMode: "root", status: word, exitCode},
+    {processId: "99", parentLaneId: "fleet", daemon: false, role: "root", workspaceMode: "root", status: "exited", exitCode: 1},
+  ]}).rows.map(row => row.state);
+  // A card can keep the exit code of an earlier process of the same number.
+  expect(ended("running", 0)).toEqual(["Running"]);
+  expect([ended("running"), ended("exited", 0), ended("exited", 2), ended("killed", 137)]).toEqual([["Running"], ["Done"], ["Failed"], ["Closed"]]);
+});
+
+it("lists a daemon by its command and leaves the runner's advice to the model out of its detail", () => {
+  const run = ev({actor: "operator", role: "user", status: "received", tools: [call("run_command", {command_line: "npm run dev", daemon: true}, `Listening\n${daemonLeftRunning(3)}`)]});
+  expect(recordedRunResources(run).rows).toMatchObject([{label: "npm run dev", state: "Running", detail: "npm run dev\nListening"}]);
 });
 
 it("the run summary links only web sources", () => {

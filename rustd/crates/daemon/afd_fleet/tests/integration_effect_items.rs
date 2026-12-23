@@ -1,4 +1,4 @@
-//! A retried effect lands once: a message, schedule or cron call names its
+//! A retried effect lands once: a message or schedule call names its
 //! item, `(run_id, call_number)`, and its key, the turn, tool and what it
 //! asks; the first request writes the item with its answer, and a retry reads
 //! that answer back and acts on nothing. A superseded holder is refused before any item is read, and a run

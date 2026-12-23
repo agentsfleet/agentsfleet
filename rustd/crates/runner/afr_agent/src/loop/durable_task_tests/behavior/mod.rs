@@ -27,8 +27,10 @@ mod recovery_fixture;
 mod recovery_steer;
 mod replies;
 mod replies_fixture;
+mod stopped_servers;
 mod task_boundary;
 mod tool_evidence;
+mod unasked_question;
 
 #[derive(Debug)]
 struct Goals {

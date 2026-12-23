@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::future::ready;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
@@ -14,7 +15,7 @@ use tracing::Span;
 
 use crate::drive::{DriveState, Input, drive};
 use crate::extension::Plain;
-use crate::observe::{CallEnd, Observe};
+use crate::observe::{CallEnd, Observe, StepEnd, StepOutcome};
 use crate::step::{Ending, Listen};
 use crate::tool::{Tool, ToolFuture, Tools};
 use crate::transcript::{CallRef, Transcript};
@@ -40,6 +41,8 @@ pub struct Chat<M, F = fn(&str)> {
     /// its first step.
     inbox: Vec<Input>,
     stop: CancellationToken,
+    /// Whether the last step read was cut short.
+    cut: AtomicBool,
     callback: F,
 }
 
@@ -74,6 +77,7 @@ where
             state: DriveState::default(),
             inbox: Vec::new(),
             stop: CancellationToken::new(),
+            cut: AtomicBool::new(false),
             callback: |_| {},
         }
     }
@@ -109,6 +113,7 @@ where
             state: self.state,
             inbox: self.inbox,
             stop: self.stop,
+            cut: self.cut,
             callback,
         }
     }
@@ -131,6 +136,14 @@ where
         let ending = drive(self, &mut Plain, &mut state).await;
         self.state = state;
         ending
+    }
+
+    /// Whether the last answer was cut short, at the model's output limit or by
+    /// its provider's filter. [`Ending::Answered`] then holds what it said until
+    /// there.
+    #[must_use]
+    pub fn cut(&self) -> bool {
+        self.cut.load(Ordering::Relaxed)
     }
 
     /// The token that stops this chat: clone it before [`Chat::prompt`] and
@@ -188,18 +201,7 @@ where
     }
 
     fn instructions<'a>(&'a self, request: &Request<'a>) -> std::borrow::Cow<'a, str> {
-        let mut text = std::borrow::Cow::Borrowed(request.instructions);
-        for guidance in request
-            .tools
-            .iter()
-            .filter_map(|spec| self.tools.guidance_for(spec.name))
-        {
-            if !text.is_empty() {
-                text.to_mut().push_str("\n\n");
-            }
-            text.to_mut().push_str(guidance);
-        }
-        text
+        self.tools.instruct(request)
     }
 
     fn dispatch<'a>(&'a self, call: &'a Call, _call_ref: &'a CallRef) -> ToolFuture<'a> {
@@ -231,6 +233,12 @@ impl<M: Sync, E, F: Fn(&str) + Sync> Observe<E> for Chat<M, F> {
     }
 
     fn call_ended(&self, (): (), _end: CallEnd<'_>) {}
+
+    fn step_ended(&self, end: StepEnd<'_, E>) {
+        if let StepOutcome::Read(step) = end.outcome {
+            self.cut.store(step.cut, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Why a chat's prompt failed: its model's own error, or a first step that

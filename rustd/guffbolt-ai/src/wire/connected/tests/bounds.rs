@@ -88,7 +88,7 @@ fn asked(messages: &[Message]) -> Request<'_> {
 }
 
 #[tokio::test]
-async fn a_shared_client_reuses_one_connection_for_two_providers() {
+async fn one_client_and_its_connection_serve_every_model_of_a_collection() {
     use axum::extract::ConnectInfo;
 
     let peers = Arc::new(Mutex::new(Vec::new()));
@@ -109,27 +109,64 @@ async fn a_shared_client_reuses_one_connection_for_two_providers() {
         .build()
         .unwrap();
     let ids = ["first", "second"];
-    let models = ids
-        .into_iter()
-        .fold(crate::Models::new().with_client(client), |models, id| {
-            let provider = crate::Provider::openai_compatible(id, base.clone(), "FIXTURE_API_KEY")
-                .with_spec(crate::Spec {
-                    id: MODEL.to_owned(),
-                    max_output_tokens: 37,
-                    context_tokens: 128_000,
-                    inputs: Inputs::TEXT,
-                });
-            models.with(provider)
-        });
     let messages = [Message::user("hello")];
-    for id in ids {
-        let model = models.connect_with_key(id, MODEL, KEY).unwrap();
-        let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
-        assert_eq!(answered(&chunks), "Hi 🌿", "{chunks:?}");
+    let given = crate::Models::new().with_client(client);
+    for collection in [given, crate::Models::new()] {
+        let models = ids.into_iter().fold(collection, |models, id| {
+            // Named by a string the program read, as from its configuration.
+            let provider = crate::Provider::openai_compatible(
+                id.to_owned(),
+                base.clone(),
+                "FIXTURE_API_KEY".to_owned(),
+            );
+            models.with(provider.with_spec(crate::Spec {
+                id: MODEL.to_owned(),
+                max_output_tokens: 37,
+                context_tokens: 128_000,
+                inputs: Inputs::TEXT,
+            }))
+        });
+        for id in ids {
+            let model = models.connect_with_key(id, MODEL, KEY).unwrap();
+            let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
+            assert_eq!(answered(&chunks), "Hi 🌿", "{chunks:?}");
+        }
+        let peers = std::mem::take(&mut *peers.lock().unwrap());
+        assert_eq!(peers.len(), 2);
+        assert_eq!(peers.first(), peers.last());
     }
-    let peers = peers.lock().unwrap();
-    assert_eq!(peers.len(), 2);
-    assert_eq!(peers.first(), peers.last());
+}
+
+// Value: a kept connection the provider closes as a request is written answers
+// nothing, so the request is sent again on another.
+#[tokio::test]
+async fn a_connection_closed_before_the_answer_began_is_sent_again() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = tokio::spawn(async move {
+        let mut taken = vec![0; MIB];
+        let (mut closed, _) = listener.accept().await.unwrap();
+        assert!(closed.read(&mut taken).await.unwrap() > 0);
+        drop(closed);
+        let (mut answering, _) = listener.accept().await.unwrap();
+        assert!(answering.read(&mut taken).await.unwrap() > 0);
+        let body = [TEXT, USAGE, STOP].concat();
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        answering.write_all(reply.as_bytes()).await.unwrap();
+    });
+    let retry = Retry::DEFAULT.with_backoff(Duration::from_millis(1));
+    let model = connected(Api::Chat, address).with_retry(retry);
+    let messages = [Message::user("hello")];
+
+    let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
+
+    assert_eq!(answered(&chunks), "Hi 🌿", "{chunks:?}");
+    served.await.unwrap();
 }
 
 // Value: guffbolt-ai has no reply bound of its own, so a reply past the

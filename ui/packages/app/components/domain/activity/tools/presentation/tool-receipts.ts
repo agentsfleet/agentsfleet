@@ -1,32 +1,65 @@
-import { ScheduleSchema } from "@/lib/api/schedule-types";
+import { z } from "zod";
+import { Instant } from "@/lib/api/decode";
 import { TOOL_NAME } from "./tool-call-shape";
 import type { ToolResult } from "../../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
-// Guffbolt's process output ends with this line when a session was returned.
-const OPEN_SESSION = /(?:^|\n)Process running with session ID (\d+)\r?\n?$/;
+// What a receipt reads of a call, live or saved.
+type Recorded = Pick<ToolResult, "status" | "exitCode" | "outputHead" | "outputTail" | "outputLineCount">;
+
+// What the daemon answers a new timer or recurring schedule with (`af_wire::schedule_verb::TimerCreated`).
+const TimerCreatedSchema = z.object({timer_id: z.string(), fire_at: Instant});
+// `run_command` ends its answer with this line when it leaves the command running.
+const OPEN_SESSION = /(?:^|\n)Process running in background with process_id (\d+)(?: \(daemon=true\))?\. [^\r\n]*$/;
+// `manage_process` answers a status with one JSON object, these fields first.
+const PROCESS_STATUS = /^\{"process_id":(\d+),"status":"([a-z_]+)"/;
+const StatusSchema = z.object({process_id: z.number(), output_tail: z.string()});
 const HTTP_STATUS = /^(?:\[upstream_status\] )?Status: ([1-5]\d{2})(?: [^\r\n]*)?\r?\n/;
 
-function sessionEvidence(outcome: ToolResult | undefined): {id: string; edge: string} | undefined {
+function sessionEvidence(outcome: Recorded | undefined): {id: string; line: string; before: string} | undefined {
   if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.exitCode !== undefined) return undefined;
-  const edge = outcome.outputTail ?? outcome.outputHead;
-  if (edge === undefined) return undefined;
-  const id = OPEN_SESSION.exec(edge)?.[1];
-  return id === undefined ? undefined : {id, edge};
+  const edge = outcome.outputTail ?? outcome.outputHead ?? "";
+  const [line, id] = OPEN_SESSION.exec(edge) ?? [];
+  return line === undefined || id === undefined ? undefined : {id, line, before: edge.slice(0, -line.length)};
 }
 
 export function recordedSessionId(outcome: ToolResult | undefined): string | undefined {
   return sessionEvidence(outcome)?.id;
 }
 
-export function sessionReceipt(outcome: ToolResult | undefined): {id: string; output: ToolResult} | undefined {
-  if (outcome === undefined) return undefined;
+export function sessionReceipt<T extends Recorded>(outcome: T | undefined): {id: string; output: T} | undefined {
   const session = sessionEvidence(outcome);
-  if (session === undefined) return undefined;
-  const {id, edge} = session;
+  if (outcome === undefined || session === undefined) return undefined;
+  const {id, line, before} = session;
   return {id, output: withoutReceipt(outcome, outcome.outputTail === undefined
-    ? {outputHead: edge.replace(OPEN_SESSION, "")}
-    : {outputTail: edge.replace(OPEN_SESSION, "")})};
+    ? {outputHead: before}
+    : {outputHead: withoutCutLine(outcome.outputHead ?? "", line), outputTail: before})};
+}
+
+/** The head of a clipped answer can end partway into the line its tail holds whole. */
+function withoutCutLine(head: string, line: string): string {
+  const last = head.lastIndexOf("\n");
+  return last >= 0 && line.startsWith(head.slice(last)) ? head.slice(0, last) : head;
+}
+
+/** Which process a `manage_process` status speaks of, and what it says. */
+export function processStatus(outcome: Recorded | undefined): {id: string; status: string} | undefined {
+  const [, id, status] = PROCESS_STATUS.exec(outcome?.outputHead ?? "") ?? [];
+  return id === undefined || status === undefined ? undefined : {id, status};
+}
+
+/** The lines a process printed, out of the status that quotes them. A clipped status is no longer whole, and stays as recorded. */
+export function printedLines(name: string, answer: string | undefined): string | undefined {
+  if (name !== TOOL_NAME.MANAGE_PROCESS || answer === undefined) return undefined;
+  try {
+    return StatusSchema.parse(JSON.parse(answer)).output_tail;
+  } catch {return undefined;}
+}
+
+/** `outcome` as its reader sees it: a whole status gives way to the lines it quotes. */
+export function withPrintedLines(name: string, outcome: ToolResult | undefined): ToolResult | undefined {
+  const lines = printedLines(name, outcome?.outputHead);
+  return lines === undefined ? outcome : {...outcome, outputHead: lines, outputLineCount: undefined};
 }
 
 export function httpReceipt(outcome: ToolResult | undefined): {status: string; output: ToolResult} | undefined {
@@ -37,17 +70,17 @@ export function httpReceipt(outcome: ToolResult | undefined): {status: string; o
   return {status: `HTTP ${status}`, output: withoutReceipt(outcome, {outputHead: head.replace(HTTP_STATUS, "")})};
 }
 
-function withoutReceipt(outcome: ToolResult, edge: Partial<ToolResult>): ToolResult {
+function withoutReceipt<T extends Recorded>(outcome: T, edge: Partial<Recorded>): T {
   const count = outcome.outputLineCount;
   return {...outcome, ...edge, outputLineCount: count === undefined ? count : Math.max(0, count - 1)};
 }
 
-/** A successful request can return a schedule still awaiting registration or removal. */
-export function scheduleReceipt(name: string, outcome: ToolResult | undefined) {
-  if (name !== TOOL_NAME.SCHEDULE && name !== TOOL_NAME.CRON_ADD && name !== TOOL_NAME.CRON_UPDATE && name !== TOOL_NAME.CRON_REMOVE) return;
-  if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.outputTail !== undefined || !outcome.outputHead?.startsWith("{")) return;
+/** When a schedule the call set first fires. A list, a cancel and a clipped answer stay as recorded. */
+export function scheduleReceipt(name: string, outcome: ToolResult | undefined): {fireAt: string; raw: string} | undefined {
+  if (name !== TOOL_NAME.SCHEDULE) return undefined;
+  if (outcome?.status !== TOOL_CALL_STATUS.SUCCEEDED || outcome.outputTail !== undefined || !outcome.outputHead?.startsWith("{")) return undefined;
   try {
-    const result = ScheduleSchema.safeParse(JSON.parse(outcome.outputHead));
-    return result.success ? {...result.data, raw: outcome.outputHead} : undefined;
+    const result = TimerCreatedSchema.safeParse(JSON.parse(outcome.outputHead));
+    return result.success ? {fireAt: result.data.fire_at, raw: outcome.outputHead} : undefined;
   } catch {return undefined;}
 }

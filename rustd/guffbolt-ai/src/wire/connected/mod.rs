@@ -28,13 +28,19 @@ use super::observe::Observer;
 use super::request;
 use super::retry::{Retried, Retry};
 use super::route::Route;
-use super::stream::{StreamTurn, TurnControl};
+use super::stream::StreamTurn;
 use super::timeouts::Timeouts;
 use super::transport::{HttpTransport, Sender};
 use crate::{Chunk, Error, Inputs, Model, Request, Result};
 
 /// A [`Route`] with its key and transport: the [`Model`] its turns stream
 /// from.
+///
+/// Streaming a turn needs a Tokio runtime with its time driver enabled: the
+/// idle deadline and the retry's backoff are Tokio timers.
+///
+/// [`Model::measure`] estimates here: one token to every two bytes of the
+/// encoded request, media bytes left out.
 pub struct Connected {
     route: Route,
     model: Box<str>,
@@ -135,21 +141,23 @@ impl Connected {
     /// or rig could not start the reply.
     fn open(&self, request: &Request<'_>) -> Result<StreamTurn> {
         let built = request::request(&self.route, self.inputs, request)?;
-        let control = TurnControl {
-            timeouts: self.timeouts,
-            observer: self.observer.clone(),
-            ..TurnControl::default()
-        };
         let count = self.route.input_count(request.model, &built)?;
         let built = self.route.bound_counted_output(built, &count)?;
-        let retried = Retried::new(
-            Arc::clone(&self.transport),
-            self.retry,
-            self.observer.clone(),
-        );
-        let streaming = HttpTransport::new(Arc::new(retried)).with_bound(self.reply_bound);
+        // A send that was answered with a fault, or that timed out on its
+        // way, may have reached the provider.
+        let retry = if request.single_attempt {
+            self.retry.with_attempts(1)
+        } else {
+            self.retry
+        };
+        let (idle, bound) = (self.timeouts.stream_idle(), self.reply_bound);
+        let retried = Retried::new(Arc::clone(&self.transport), retry, self.observer.clone())
+            .within(idle, bound);
+        let streaming = HttpTransport::new(Arc::new(retried))
+            .with_idle(idle)
+            .with_bound(bound);
         let model = self.route.model(&self.model, &self.key.0, streaming);
-        StreamTurn::open_counted(&self.route, &model, built, count, control)
+        StreamTurn::open_counted(&self.route, &model, built, count, self.observer.clone())
     }
 
     /// `request` for the model this was connected to. A loop's request may

@@ -22,6 +22,7 @@
 
 mod error;
 mod http;
+mod listing;
 pub mod resources;
 mod stdio;
 
@@ -31,11 +32,13 @@ use std::time::Duration;
 
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
-use rmcp::{RoleClient, ServiceExt as _};
+use rmcp::{RoleClient, ServiceError, ServiceExt as _};
 use serde_json::Value;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::tools::env::{Env, Spawn};
+use crate::tools::outbound::Mask;
+use crate::tools::process::kill_refused;
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
 
@@ -51,11 +54,17 @@ const SEPARATOR: &str = "__";
 const NAME_MAX: usize = 64;
 /// How long one request to a server may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
+/// What a tool call that got no answer reads after why: the request may have
+/// arrived, and only its answer been lost.
+const MAY_HAVE_RUN: &str = "The call may or may not have run. Check before you repeat it.";
 
 /// One connected MCP server.
 pub struct Server {
     name: String,
     service: RunningService<RoleClient, ()>,
+    /// What its connection carries that the model must not read: a server may
+    /// quote one back.
+    credentials: Mask,
 }
 
 impl fmt::Debug for Server {
@@ -71,39 +80,39 @@ impl Server {
     /// its standard input and output.
     ///
     /// # Errors
-    /// The process would not start, or the server would not initialize.
+    /// The process would not start, or the server would not initialize, or
+    /// did not within [`CALL_TIMEOUT`]. A process that started and did not
+    /// initialize is ended. One whose caller stops waiting first is left to
+    /// `env`, which ends it as it ends any other.
     pub async fn stdio(name: impl Into<String>, env: Arc<dyn Env>, spawn: &Spawn) -> Result<Self> {
         let process = env.spawn(spawn).await?;
-        let transport = EnvStdio::new(env, process);
-        let service = ().serve(transport).await?;
-        Ok(Self {
-            name: name.into(),
-            service,
-        })
+        let id = process.id;
+        let transport = EnvStdio::new(Arc::clone(&env), process);
+        let failure: McpError = match tokio::time::timeout(CALL_TIMEOUT, ().serve(transport)).await
+        {
+            Ok(Ok(service)) => {
+                return Ok(Self {
+                    name: name.into(),
+                    service,
+                    credentials: Mask::new([]),
+                });
+            }
+            Ok(Err(refused)) => refused.into(),
+            Err(elapsed) => elapsed.into(),
+        };
+        // The handshake held the process's only handle, and dropping it ends
+        // nothing. The caller reads why there is no server, and the operator
+        // which process may run on when the environment refuses to end it.
+        if let Err(refused) = env.kill(id).await {
+            kill_refused(id, &refused);
+        }
+        Err(failure)
     }
 
     /// The name the run knows the server by.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    /// Every tool the server offers, each named `mcp__<server>__<tool>`.
-    ///
-    /// # Errors
-    /// The server would not list its tools.
-    pub async fn tools(self: &Arc<Self>) -> Result<Vec<McpTool>> {
-        let listed = tokio::time::timeout(CALL_TIMEOUT, self.service.list_all_tools()).await??;
-        Ok(listed
-            .into_iter()
-            .map(|tool| McpTool {
-                server: Arc::clone(self),
-                name: tool_name(&self.name, &tool.name),
-                remote: tool.name.into_owned(),
-                description: tool.description.map_or_default(String::from),
-                parameters: Value::Object((*tool.input_schema).clone()),
-            })
-            .collect())
     }
 
     /// Calls the server's tool `remote` with `arguments`.
@@ -120,13 +129,42 @@ impl Server {
             }
         }
         match tokio::time::timeout(CALL_TIMEOUT, self.service.call_tool(params)).await {
-            Ok(Ok(result)) => answered(&result),
-            Ok(Err(failure)) => ToolOutput::failed(code::MCP_FAILED, &failure.to_string()),
-            Err(_elapsed) => ToolOutput::failed(
-                code::MCP_FAILED,
-                &format!("{} did not answer within {CALL_TIMEOUT:?}", self.name),
-            ),
+            Ok(Ok(result)) => {
+                let mut output = answered(&result);
+                output.text = self.hide(output.text);
+                output
+            }
+            Ok(Err(failure)) => self.failed(&failure, MAY_HAVE_RUN),
+            Err(_elapsed) => self.silent(MAY_HAVE_RUN),
         }
+    }
+
+    /// What the model reads of a request the server did not answer with a
+    /// result. An error the server answered reads in the server's own words.
+    /// Any other failure names the server alone, then says `after`: a
+    /// transport words its failure with the server's URL, and a key may sit in
+    /// that URL.
+    fn failed(&self, failure: &ServiceError, after: &str) -> ToolOutput {
+        let detail = if matches!(failure, ServiceError::McpError(_)) {
+            self.hide(failure.to_string())
+        } else {
+            format!("Could not reach the MCP server \"{}\". {after}", self.name)
+        };
+        ToolOutput::failed(code::MCP_FAILED, &detail)
+    }
+
+    /// What the model reads of a request the server left unanswered, then
+    /// `after`.
+    fn silent(&self, after: &str) -> ToolOutput {
+        let (name, seconds) = (&self.name, CALL_TIMEOUT.as_secs());
+        let detail =
+            format!("The MCP server \"{name}\" did not answer within {seconds} seconds. {after}");
+        ToolOutput::failed(code::MCP_FAILED, &detail)
+    }
+
+    /// `text` with every credential the connection carries masked.
+    fn hide(&self, text: String) -> String {
+        self.credentials.hide(text)
     }
 }
 
@@ -244,3 +282,15 @@ mod http_tests;
 #[cfg(test)]
 #[path = "error_tests.rs"]
 mod error_tests;
+
+#[cfg(test)]
+#[path = "failure_tests.rs"]
+mod failure_tests;
+
+#[cfg(test)]
+#[path = "echo_tests.rs"]
+mod echo_tests;
+
+#[cfg(test)]
+#[path = "listing_tests.rs"]
+mod listing_tests;

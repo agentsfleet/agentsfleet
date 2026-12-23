@@ -1,5 +1,5 @@
-//! One provider attempt: rig's stream read under the caller's cancellation,
-//! its total deadline and the idle bound, folded into one result.
+//! One provider attempt: rig's stream read to its end and folded into one
+//! result. A caller cancels a turn by dropping it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,43 +12,19 @@ use rig_core::completion::{CompletionRequest, CompletionResponse};
 use rig_core::operation::Completion;
 use rig_core::streaming::{CompletionStream, Item, StreamEvent};
 use rig_core::{DynModel, ProviderError};
-use tokio::time::{Instant, timeout_at};
-use tokio_util::sync::CancellationToken;
 
 use super::count::InputCount;
 use super::document::Recovery;
 use super::observe::{FailureCause, Observer};
 use super::route::Route;
-use super::timeouts::Timeouts;
 use crate::Error;
 use crate::error::{ErrorKind, Result};
 
-/// A silent provider cannot retain a worker indefinitely: 300 s, the stream
-/// idle default of the reference agent CLIs.
+/// How long a provider may send nothing before its turn ends, so a silent one
+/// never holds a run open for good: 300 s, for a reasoning model that sends
+/// nothing while it thinks. A default; `Timeouts` sets another.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(300);
 const CAUSE_FIELD: &str = "cause";
-
-/// Caller-owned cancellation and total deadline; neither causes a second attempt.
-#[derive(Clone, Default)]
-pub(crate) struct TurnControl {
-    /// Checked transport and semantic inactivity policy for this caller.
-    pub(crate) timeouts: Timeouts,
-    /// The caller's absolute attempt deadline, when it has one.
-    pub(crate) deadline: Option<Instant>,
-    /// Cancels the physical response when the turn stops being polled.
-    pub(crate) cancellation: CancellationToken,
-    /// Receives content-free timing once, including cancellation and failed streams.
-    pub(crate) observer: Option<Arc<dyn Observer>>,
-}
-
-impl std::fmt::Debug for TurnControl {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TurnControl")
-            .field("timeouts", &self.timeouts)
-            .field("deadline", &self.deadline)
-            .finish_non_exhaustive()
-    }
-}
 
 #[cfg(test)]
 mod tests;
@@ -57,20 +33,34 @@ mod tests;
 pub(crate) enum TurnFailure {
     /// The provider or transport failed the turn.
     Provider(Box<ProviderError>),
-    /// The caller's total deadline or stream idle bound expired.
+    /// The provider sent nothing for the idle deadline.
     Deadline,
-    /// The caller cancelled the turn.
-    Cancelled,
 }
 
 impl TurnFailure {
-    /// Converts this turn failure into the public crate error without
-    /// round-tripping local deadlines or cancellations through `ProviderError`.
+    /// `failure` as the turn's: the transport reports an idle provider as a
+    /// failure of its own.
+    fn of(failure: ProviderError) -> Self {
+        if crate::error::expired(&failure) {
+            Self::Deadline
+        } else {
+            Self::Provider(Box::new(failure))
+        }
+    }
+
+    /// What an observer is told of it.
+    const fn cause(&self) -> FailureCause {
+        match self {
+            Self::Provider(_) => FailureCause::Provider,
+            Self::Deadline => FailureCause::Deadline,
+        }
+    }
+
+    /// The failure as the crate's own error.
     pub(crate) fn into_error(self) -> Error {
         match self {
             Self::Provider(failure) => Error::provider(*failure),
             Self::Deadline => Error::from(ErrorKind::StreamDeadline),
-            Self::Cancelled => Error::from(ErrorKind::StreamCancelled),
         }
     }
 }
@@ -81,11 +71,14 @@ pub(crate) struct TurnResult {
     pub(crate) response: CompletionResponse,
     /// A partial reply must never be interpreted as successful completion.
     pub(crate) failure: Option<TurnFailure>,
-    /// Safe coarse cause for purpose-specific diagnostics.
-    pub(crate) cause: Option<FailureCause>,
 }
 
 impl TurnResult {
+    /// The coarse cause of its failure, if it failed.
+    fn cause(&self) -> Option<FailureCause> {
+        self.failure.as_ref().map(TurnFailure::cause)
+    }
+
     /// Runtime consumers require a completed reply, while accounting can inspect partial facts.
     ///
     /// # Errors
@@ -101,19 +94,18 @@ pub(crate) struct StreamTurn {
     inner: Option<CompletionStream>,
     recovery: Recovery,
     trace: Option<TurnTrace>,
-    control: TurnControl,
+    observer: Option<Arc<dyn Observer>>,
     failure: Option<TurnFailure>,
-    cause: Option<FailureCause>,
     ended: bool,
-    last_event: Instant,
     measurement: InputCount,
 }
 
 impl std::fmt::Debug for StreamTurn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cause = self.failure.as_ref().map(TurnFailure::cause);
         f.debug_struct("StreamTurn")
             .field("ended", &self.ended)
-            .field(CAUSE_FIELD, &self.cause)
+            .field(CAUSE_FIELD, &cause)
             .finish_non_exhaustive()
     }
 }
@@ -121,7 +113,7 @@ impl std::fmt::Debug for StreamTurn {
 impl std::fmt::Debug for TurnResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TurnResult")
-            .field(CAUSE_FIELD, &self.cause)
+            .field(CAUSE_FIELD, &self.cause())
             .finish_non_exhaustive()
     }
 }
@@ -140,7 +132,7 @@ impl StreamTurn {
         configured: &Route,
         model: &DynModel<Completion>,
         request: CompletionRequest,
-        control: TurnControl,
+        observer: Option<Arc<dyn Observer>>,
     ) -> Result<Self> {
         let count = configured.input_count(
             request
@@ -150,7 +142,7 @@ impl StreamTurn {
                 .unwrap_or_default(),
             &request,
         )?;
-        Self::open_counted(configured, model, request, count, control)
+        Self::open_counted(configured, model, request, count, observer)
     }
 
     /// Opens the request whose input has just been measured and bounded.
@@ -162,7 +154,7 @@ impl StreamTurn {
         model: &DynModel<Completion>,
         request: CompletionRequest,
         count: InputCount,
-        control: TurnControl,
+        observer: Option<Arc<dyn Observer>>,
     ) -> Result<Self> {
         let model_name = request
             .model
@@ -174,17 +166,15 @@ impl StreamTurn {
         Ok(Self {
             inner: Some(model.stream(request).map_err(Error::provider)?),
             recovery,
-            trace: Some(TurnTrace::start(&label, control.observer.clone())),
-            control,
+            trace: Some(TurnTrace::start(&label, observer.clone())),
+            observer,
             failure: None,
-            cause: None,
             ended: false,
-            last_event: Instant::now(),
             measurement: count,
         })
     }
 
-    /// Reads one normalized event under shared cancellation, inactivity and total bounds.
+    /// Reads one normalized event.
     ///
     /// # Errors
     /// Yields one safe cause; `finish` retains the original error and any partial usage.
@@ -193,69 +183,35 @@ impl StreamTurn {
     /// An internal ownership invariant is violated; public calls cannot consume the fields early.
     pub(crate) async fn next(&mut self) -> Option<Result<StreamEvent, FailureCause>> {
         while !self.ended {
-            let inactivity = self
-                .last_event
-                .checked_add(self.control.timeouts.stream_idle());
-            let deadline = match (self.control.deadline, inactivity) {
-                (Some(end), Some(idle)) => Some(end.min(idle)),
-                (Some(end), None) => Some(end),
-                (None, idle) => idle,
-            };
-            let read = tokio::select! {
-                biased;
-                () = self.control.cancellation.cancelled() => {
-                    return Some(Err(self.stop(FailureCause::Cancelled, TurnFailure::Cancelled)));
-                }
-                read = read_until(deadline, self.inner.as_mut().expect("unfinished turn owns its stream").next()) => read,
-            };
+            let inner = self
+                .inner
+                .as_mut()
+                .expect("unfinished turn owns its stream");
+            let read = inner.next().await;
+            let trace = self.trace.as_mut().expect("unfinished turn owns its trace");
             match read {
-                Ok(Some(Ok(Item::Event(event)))) => {
-                    self.last_event = Instant::now();
+                Some(Ok(Item::Event(event))) => {
                     if let StreamEvent::Text { text, .. } = &event {
-                        self.trace
-                            .as_mut()
-                            .expect("unfinished turn owns its trace")
-                            .text(text.len());
+                        trace.text(text.len());
                     }
                     return Some(Ok(event));
                 }
-                Ok(Some(Ok(Item::Unknown(_)))) => {
-                    self.last_event = Instant::now();
-                }
-                Ok(Some(Err(error))) => {
-                    self.trace
-                        .as_mut()
-                        .expect("unfinished turn owns its trace")
-                        .terminal(Some(FailureCause::Provider));
-                    self.failure = Some(TurnFailure::Provider(Box::new(error)));
-                    self.cause = Some(FailureCause::Provider);
+                Some(Ok(Item::Unknown(_))) => {}
+                Some(Err(error)) => {
+                    let failure = TurnFailure::of(error);
+                    let cause = failure.cause();
+                    trace.terminal(Some(cause));
+                    self.failure = Some(failure);
                     self.ended = true;
-                    return Some(Err(FailureCause::Provider));
+                    return Some(Err(cause));
                 }
-                Ok(None) => {
-                    self.trace
-                        .as_mut()
-                        .expect("unfinished turn owns its trace")
-                        .terminal(None);
+                None => {
+                    trace.terminal(None);
                     self.ended = true;
-                }
-                Err(()) => {
-                    return Some(Err(self.stop(FailureCause::Deadline, TurnFailure::Deadline)));
                 }
             }
         }
         None
-    }
-
-    fn stop(&mut self, cause: FailureCause, failure: TurnFailure) -> FailureCause {
-        self.trace
-            .as_mut()
-            .expect("unfinished turn owns its trace")
-            .terminal(Some(cause));
-        self.failure = Some(failure);
-        self.cause = Some(cause);
-        self.ended = true;
-        cause
     }
 
     /// Completes the fold, preserving partial usage even if reading or finalization failed.
@@ -272,17 +228,16 @@ impl StreamTurn {
         let result = if let Some(failure) = self.failure.take() {
             self.recovery.usage(&mut partial).await;
             trace.usage(&partial.usage);
-            trace.end(self.cause);
+            trace.end(Some(failure.cause()));
             TurnResult {
                 response: partial,
                 failure: Some(failure),
-                cause: self.cause,
             }
         } else {
             finish_response(inner.finish().await, partial, &self.recovery, trace).await
         };
         self.measurement
-            .observe(&result.response.usage, self.control.observer.as_deref());
+            .observe(&result.response.usage, self.observer.as_deref());
         result
     }
 }
@@ -294,13 +249,6 @@ impl Drop for StreamTurn {
         if let (Some(inner), Some(trace)) = (&self.inner, &mut self.trace) {
             trace.usage(&inner.partial().usage);
         }
-    }
-}
-
-async fn read_until<F: Future>(deadline: Option<Instant>, fut: F) -> Result<F::Output, ()> {
-    match deadline {
-        Some(at) => timeout_at(at, fut).await.map_err(|_elapsed| ()),
-        None => Ok(fut.await),
     }
 }
 
@@ -317,18 +265,17 @@ async fn finish_response(
             TurnResult {
                 response,
                 failure: None,
-                cause: None,
             }
         }
         Err(failure) => {
-            trace.terminal(Some(FailureCause::Provider));
+            let failure = TurnFailure::of(failure);
+            trace.terminal(Some(failure.cause()));
             recovery.usage(&mut partial).await;
             trace.usage(&partial.usage);
-            trace.end(Some(FailureCause::Provider));
+            trace.end(Some(failure.cause()));
             TurnResult {
                 response: partial,
-                failure: Some(TurnFailure::Provider(Box::new(failure))),
-                cause: Some(FailureCause::Provider),
+                failure: Some(failure),
             }
         }
     }

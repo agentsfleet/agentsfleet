@@ -41,7 +41,7 @@ export function ToolCallContent({kind, name, args, argsText, outcome, state, set
     <FleetToolOutput scope={scope} turnId={turnId} callId={callId} name={name} outcome={outcome} embedded />
   </Suspense> : null;
   if (card === null) {
-    const key = name === TOOL_NAME.RUN_COMMAND ? "cmd" : "command";
+    const key = name === TOOL_NAME.RUN_COMMAND ? "command_line" : "command";
     const recorded = stringArg(args, key);
     const input = Object.entries(args ?? {}).filter(([field]) => field !== key || recorded === undefined);
     const extra = input.length ? JSON.stringify(Object.fromEntries(input), null, 2) : undefined;

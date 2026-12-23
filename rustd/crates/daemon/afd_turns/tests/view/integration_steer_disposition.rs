@@ -15,7 +15,7 @@ use std::error::Error;
 
 use af_core::turn::status;
 use af_wire::turn::SteerDisposition;
-use afd_db::test_util::{RunnerPolicy, RunnerSeed, mint_id};
+use afd_db::test_util::{RunnerPolicy, RunnerSeed, mint_id, shared_table};
 use afd_turns::view::disposition::Placed;
 use afd_turns::view::{Steer, Steered, steer_actor};
 
@@ -224,15 +224,11 @@ async fn a_send_whose_placement_cannot_be_read_stands_as_queued() -> Outcome {
     let capture = af_core::test_util::trace::Capture::install();
     let lane = TurnsLane::open().await;
     let steer = Steer::new(lane.turns_waiting_at_most(SHORT_LOCK_WAIT).await);
-    let mut owner = lane.owner().await;
-    let mut holder = sqlx::Connection::begin(&mut owner).await?;
     // The placement read joins `loops.runs`; the send itself never touches it.
-    sqlx::query("LOCK TABLE loops.runs IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *holder)
-        .await?;
+    let holder = shared_table::hold(&lane.url(), "loops.runs").await?;
 
     let sent = send(&steer, &lane, None).await;
-    holder.rollback().await?;
+    sqlx::Connection::close(holder).await?;
 
     let sent = sent?;
     assert_eq!(sent.placed, placed(SteerDisposition::Queued, None));

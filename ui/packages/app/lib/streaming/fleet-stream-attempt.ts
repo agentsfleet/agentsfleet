@@ -14,7 +14,7 @@ const FENCE = v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,18}$/u),
 /** The run's output frames: each carries the attempt's fence, and one without it is dropped. */
 export const OUTPUT_KINDS: ReadonlySet<string> = new Set([
   FRAME_KIND.CHUNK, FRAME_KIND.TOOL_CALL_STARTED, FRAME_KIND.TOOL_CALL_PROGRESS,
-  FRAME_KIND.TOOL_CALL_COMPLETED, FRAME_KIND.CONTEXT_PROGRESS,
+  FRAME_KIND.TOOL_CALL_COMPLETED, FRAME_KIND.CONTEXT_PROGRESS, FRAME_KIND.PROCESS_STARTED, FRAME_KIND.PROCESS_EXITED,
   FRAME_KIND.DURABLE_TASK_DECISION_STARTED, FRAME_KIND.DURABLE_TASK_DECISION_COMPLETED,
   FRAME_KIND.DURABLE_TASK_TRANSFER_PROGRESS, FRAME_KIND.RUN_RESTARTED,
 ]);
@@ -54,6 +54,7 @@ function restart(entry: Entry, turnId: string, fence: string, apply: ApplyTurns)
     ...interruptOpenCalls(turn), runRestarted: true, restartAttempt: fence, reply: "", reasoning: "",
     thinking: false, reasoningStartedAtMs: undefined, reasoningEndedAtMs: undefined,
     replyRecovering: false, awaitingActivity: undefined, contextProgress: undefined, contextProgressHidden: undefined,
-    durableTaskActivity: undefined,
+    // A new attempt numbers its processes from the start again.
+    durableTaskActivity: undefined, processes: undefined,
   } : turn), {});
 }

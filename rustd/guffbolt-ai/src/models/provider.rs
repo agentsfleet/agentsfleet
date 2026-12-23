@@ -1,6 +1,7 @@
 //! One provider: where its wire is, the variable its key is read from, and
 //! the catalogue rows of the models it serves.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
 use serde::Deserialize;
@@ -53,10 +54,10 @@ impl Catalog {
 }
 
 /// Where a provider's key is read from.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Key {
     /// The environment variable holding it.
-    pub(crate) variable: &'static str,
+    pub(crate) variable: Cow<'static, str>,
     /// Every request needs it, so a model is not connected without it. A
     /// local server takes requests with none.
     pub(crate) required: bool,
@@ -68,11 +69,11 @@ impl Key {
     /// # Errors
     /// A required key's variable is unset or empty; the error names the
     /// variable, never a value.
-    pub(crate) fn resolve(self, value: Option<String>) -> Result<String> {
+    pub(crate) fn resolve(&self, value: Option<String>) -> Result<String> {
         match value.filter(|key| !key.is_empty()) {
             Some(key) => Ok(key),
             None if self.required => Err(ErrorKind::MissingKey {
-                variable: self.variable,
+                variable: self.variable.to_string(),
             }
             .into()),
             None => Ok(String::new()),
@@ -84,7 +85,7 @@ impl Key {
 /// base URL, key variable and catalogue.
 #[derive(Debug, Clone)]
 pub struct Provider {
-    id: &'static str,
+    id: Cow<'static, str>,
     api: Api,
     dialect: Option<&'static str>,
     base_url: String,
@@ -98,19 +99,22 @@ impl Provider {
     /// read from `variable` and needed when `required`, its rows the JSON
     /// `catalog`.
     pub(crate) fn new(
-        id: &'static str,
+        id: impl Into<Cow<'static, str>>,
         api: Api,
         dialect: Option<&'static str>,
         base_url: impl Into<String>,
-        (variable, required): (&'static str, bool),
+        (variable, required): (impl Into<Cow<'static, str>>, bool),
         catalog: &'static Catalog,
     ) -> Self {
         Self {
-            id,
+            id: id.into(),
             api,
             dialect,
             base_url: base_url.into(),
-            key: Key { variable, required },
+            key: Key {
+                variable: variable.into(),
+                required,
+            },
             catalog,
             added: Vec::new(),
         }
@@ -121,9 +125,9 @@ impl Provider {
     /// Add the models it serves with [`Self::with_spec`].
     #[must_use]
     pub fn openai_compatible(
-        id: &'static str,
+        id: impl Into<Cow<'static, str>>,
         base_url: impl Into<String>,
-        api_key_env: &'static str,
+        api_key_env: impl Into<Cow<'static, str>>,
     ) -> Self {
         Self::new(
             id,
@@ -179,8 +183,8 @@ impl Provider {
 
     /// The id the provider is found by.
     #[must_use]
-    pub const fn id(&self) -> &'static str {
-        self.id
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// The base URL its requests are sent under.
@@ -191,8 +195,8 @@ impl Provider {
 
     /// The variable the provider's key is read from.
     #[must_use]
-    pub const fn key_variable(&self) -> &'static str {
-        self.key.variable
+    pub fn key_variable(&self) -> &str {
+        &self.key.variable
     }
 
     /// Every row the provider serves: its catalogue's, then those added.
@@ -200,7 +204,7 @@ impl Provider {
     /// # Errors
     /// The compiled-in catalogue is not the rows it should hold.
     pub fn specs(&self) -> Result<Vec<Spec>> {
-        let rows = self.catalog.rows(self.id)?;
+        let rows = self.catalog.rows(&self.id)?;
         Ok(rows
             .iter()
             .filter(|row| self.added.iter().all(|added| added.id != row.id))
@@ -211,7 +215,7 @@ impl Provider {
 
     /// The row of model `id`.
     pub(crate) fn spec(&self, id: &str) -> Result<Spec> {
-        let rows = self.catalog.rows(self.id)?;
+        let rows = self.catalog.rows(&self.id)?;
         self.added
             .iter()
             .chain(rows)
@@ -219,23 +223,18 @@ impl Provider {
             .cloned()
             .ok_or_else(|| {
                 Error::from(ErrorKind::UnknownModel {
-                    provider: self.id.into(),
+                    provider: self.id.as_ref().into(),
                     model: id.into(),
                 })
             })
     }
 
-    pub(crate) const fn key(&self) -> Key {
-        self.key
+    pub(crate) const fn key(&self) -> &Key {
+        &self.key
     }
 
     /// The model `spec` names, authorized by `key` and using the selected transport.
-    pub(crate) fn connect(
-        &self,
-        spec: &Spec,
-        key: &str,
-        transport: Option<&Reqwest>,
-    ) -> Result<Connected> {
+    pub(crate) fn connect(&self, spec: &Spec, key: &str, transport: Reqwest) -> Result<Connected> {
         let route = Route::new(
             self.api,
             &self.base_url,
@@ -243,13 +242,7 @@ impl Provider {
             spec.max_output_tokens,
             spec.context_tokens,
         )?;
-        transport
-            .cloned()
-            .map_or_else(Reqwest::new, Ok)
-            .map_err(Error::client)
-            .map(|transport| {
-                Connected::new(route, &spec.id, key, transport).with_inputs(spec.inputs)
-            })
+        Ok(Connected::new(route, &spec.id, key, transport).with_inputs(spec.inputs))
     }
 }
 

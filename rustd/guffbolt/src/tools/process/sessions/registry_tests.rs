@@ -6,7 +6,19 @@
 )]
 
 use super::*;
+use crate::tools::LocalEnv;
 use crate::tools::env::Ending;
+
+/// Records that `id`, still in the open table, exited with `code`: what its
+/// watcher saw and has not moved to the history yet.
+fn exited(book: &Book, id: ProcessId, code: i32) {
+    let entry = book.open.get(&id).expect("registered process");
+    let mut state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+    state.lifecycle = ProcessLifecycle::Finished {
+        ending: Ending::Exited(code),
+        exit_kind: ProcessExitKind::Exited,
+    };
+}
 
 #[test]
 fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
@@ -16,27 +28,44 @@ fn capacity_pruning_prefers_an_unprotected_process_that_has_already_finished() {
     }
     let mut book = sessions.lock_book();
     let id = ProcessId::new(2);
-    let ending = ProcessLifecycle::Finished {
-        ending: Ending::Exited(0),
-        exit_kind: ProcessExitKind::Exited,
-    };
-    book.open
-        .get(&id)
-        .expect("registered process")
-        .state
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .lifecycle = ending;
+    exited(&book, id, 0);
 
-    let finished = book.prune_candidate().map(|(process, _entry)| process);
-    let oldest = book.prune_candidate().map(|(process, _entry)| process);
+    let finished = book.prune_candidate(SESSIONS_PER_RUN_MAX);
+    let oldest = book.prune_candidate(SESSIONS_PER_RUN_MAX);
 
-    assert_eq!(finished, Some(id));
-    assert_eq!(oldest, Some(ProcessId::new(1)));
     assert!(
-        book.prune_candidate().is_none(),
+        matches!(&finished, Some((process, Some(_entry))) if *process == id),
+        "one that ended leaves the table at once: {finished:?}"
+    );
+    assert!(
+        matches!(&oldest, Some((process, None)) if *process == ProcessId::new(1)),
+        "one that runs stays until its kill is answered: {oldest:?}"
+    );
+    assert!(
+        book.prune_candidate(SESSIONS_PER_RUN_MAX).is_none(),
         "every remaining process is protected"
     );
+}
+
+/// A process that ended by itself needs no kill to give its place up, and
+/// neither a late kill nor the new process changes how it is said to have ended.
+#[tokio::test]
+async fn a_process_that_ended_makes_room_and_keeps_how_it_ended() -> std::io::Result<()> {
+    let env = LocalEnv::new(".")?;
+    let sessions = Sessions::new(1);
+    let id = ProcessId::new(1);
+    sessions.register_starting(Slot(None), id, "job", false, 1024);
+    exited(&sessions.lock_book(), id, 3);
+
+    let killed = sessions.lock_book().stop_as(id, StopIntent::Kill);
+    let _room = sessions.make_room(&env).await;
+
+    assert!(!killed, "nothing runs to be killed");
+    assert!(sessions.lock_book().open.is_empty(), "its place is free");
+    let record = sessions.status(id, 0).expect("kept in the history");
+    let ended = (record.running, record.exit_code, record.exit_kind);
+    assert_eq!(ended, (false, Some(3), Some(ProcessExitKind::Exited)));
+    Ok(())
 }
 
 #[test]
@@ -136,4 +165,21 @@ fn a_recorded_exit_in_the_open_table_keeps_its_kind_during_a_concurrent_kill() {
     assert_eq!(retained.exit_kind, Some(ProcessExitKind::Exited));
     assert_eq!(sessions.drain_events(), []);
     assert_eq!(format!("{sessions:?}"), "Sessions { max: 12, .. }");
+}
+
+/// A registry smaller than the count protected still has a place to give, or a
+/// full one would open past its size.
+#[test]
+fn a_registry_smaller_than_the_protected_count_gives_up_its_oldest() {
+    let sessions = Sessions::new(2);
+    for raw in 1..=2 {
+        sessions.register_starting(Slot(None), ProcessId::new(raw), "job", false, 1024);
+    }
+
+    let given = sessions.lock_book().prune_candidate(2);
+
+    assert!(
+        matches!(&given, Some((process, None)) if *process == ProcessId::new(1)),
+        "{given:?}"
+    );
 }

@@ -86,12 +86,6 @@ impl Configured {
             endpoint.trim_end_matches('/') == self.base_url.trim_end_matches('/')
         })
     }
-
-    /// Whether the selected SDK wire can carry tool calls for this model.
-    #[must_use]
-    pub fn supports_tools(&self, model: &str) -> bool {
-        self.route.supports_tools(model)
-    }
 }
 
 /// The API `api` names, as the wires spell it: the one place a saved API

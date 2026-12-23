@@ -196,7 +196,7 @@ export function inventory(file: string): Manifest {
   const auditSet = new Set(auditRoutes);
   if (auditSet.size !== auditRoutes.length) issues.push("Duplicate case inside Tool walkthrough chapters");
 
-  // Consolidate all 126 original routes onto the exact 3 approved sidebar fleets
+  // Consolidate all 120 original routes onto the exact 3 approved sidebar fleets
   // without adding sidebar entries or counting repeated audit cases as new routes.
   const restoreSections: {name: string; cases: string[]}[] = [];
   const outcomeSections: {name: string; cases: string[]}[] = [];

@@ -3,7 +3,7 @@
 //! # The expression check is the fleet runtime's
 //!
 //! [`cron`] delegates to [`af_fleet_runtime::config::check_schedule`], the one
-//! cron check the person's route and the fleet's own `cron_add` verb both go
+//! cron check the person's route and the fleet's own `schedule` tool both go
 //! through, so the two cannot disagree on what a schedule may say: the parser,
 //! the alias and name refusals, the step guard and the range guard all live
 //! there, once, and its module note says why each exists.

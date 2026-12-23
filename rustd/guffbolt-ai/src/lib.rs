@@ -14,6 +14,8 @@
 //! A step's [`Replay`] is the one provider-owned value: the loop keeps it with
 //! the step and hands it back unopened.
 //!
+//! # Features
+//!
 //! The default build is the types alone. Feature `wire` adds the wires:
 //! a [`wire::Route`] names the API, base URL and limits of one model, and a
 //! [`wire::Connected`] streams its turns through a [`wire::transport::Sender`]
@@ -25,6 +27,19 @@
 //! catalogue rows; `all` adds every one. [`Models`] holds the providers a
 //! program registered and connects a model by provider and id, its key read
 //! from the provider's variable.
+//!
+// A build without a feature has no item for these names to resolve to, so
+// each links to the section above, which says the feature that adds it. The
+// empty line before them ends the paragraph: a link definition cannot
+// interrupt one.
+#![cfg_attr(
+    not(feature = "wire"),
+    doc = "[`wire::Route`]: crate#features\n[`wire::Connected`]: crate#features\n[`wire::transport::Sender`]: crate#features"
+)]
+#![cfg_attr(
+    not(feature = "reqwest"),
+    doc = "[`providers`]: crate#features\n[`Models`]: crate#features"
+)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
@@ -55,7 +70,8 @@ pub use self::logs::log_filter;
 #[cfg(feature = "reqwest")]
 pub use self::models::{Models, Provider, Spec};
 
-/// The provider setup example, checked with the transport it uses.
-#[cfg(all(doctest, feature = "reqwest"))]
+/// The README's examples, checked with the provider they connect: `minimax`
+/// brings the wire and the default transport with it.
+#[cfg(all(doctest, feature = "minimax"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;

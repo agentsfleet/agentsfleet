@@ -5,5 +5,5 @@
   {"id": "grok-4.5", "context_tokens": 500000, "max_output_tokens": 500000, "inputs": ["text", "image"]},
   {"id": "grok-4.6", "context_tokens": 500000, "max_output_tokens": 500000, "inputs": ["text", "image"]},
   {"id": "grok-4.7", "context_tokens": 500000, "max_output_tokens": 500000, "inputs": ["text", "image"]},
-  {"id": "grok-build-0.1", "context_tokens": 256000, "max_output_tokens": 256000, "inputs": ["text", "image"]}
+  {"id": "grok-build-0.1", "context_tokens": 500000, "max_output_tokens": 500000, "inputs": ["text", "image"]}
 ]

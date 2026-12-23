@@ -94,7 +94,7 @@ async function verifyHeading(cell: Locator, control: Locator, sample: Locator | 
     const group = sample.locator("xpath=ancestor::details[1]");
     if (!await group.evaluate(node => node.hasAttribute("open"))) await group.locator(":scope > summary").press("Enter");
     if (tool.name === "shell" || tool.name === "run_command") {
-      await expect(sample.locator("summary .tool-target")).toHaveText(String(tool.arguments.command ?? tool.arguments.cmd));
+      await expect(sample.locator("summary .tool-target")).toHaveText(String(tool.arguments.command ?? tool.arguments.command_line));
     }
     await expect(sample.locator(":scope > summary .row-state"), tool.name).toHaveCount(0);
     await compareToolSize(cell, sample, tool.name + " collapsed");
@@ -109,8 +109,7 @@ async function verifyHeading(cell: Locator, control: Locator, sample: Locator | 
   if (scenario === "catalog") {
     if (tool.name === "manage_process") await expect(control).toContainText("session 67");
     if (tool.name === "file_read" || tool.name === "file_write" || tool.name === "file_edit") await expect(control).toContainText("CAUSE.md");
-    if (tool.name === "schedule" || tool.name === "cron_add") await expect(control).toContainText("Check Linkwarden pull request #11.");
-    if (tool.name === "cron_remove") await expect(control).toContainText(String(tool.arguments.schedule_id));
+    if (tool.name === "schedule") await expect(control).toContainText("Check Linkwarden pull request #11.");
   }
 }
 
@@ -141,7 +140,7 @@ async function verifyExpandedSample(cell: Locator, sample: Locator, tool: ToolCa
     }
   }
   await compareToolSize(cell, sample, tool.name + " expanded");
-  if (tool.name === "cron_remove" || tool.name === "notify") {
+  if (tool.name === "notify") {
     const copy = cell.locator("[data-compact-result] [data-slot=copy-button]");
     const recorded = cell.getByRole("button", {name: "Recorded input"});
     await expect(copy).toBeVisible();

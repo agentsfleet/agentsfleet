@@ -135,13 +135,11 @@ impl Harness<'_, '_> {
         })
     }
 
-    /// A restored driver returns its saved question before it reaches the model
-    /// or the regular input hook. Read the task's accepted inputs before that
-    /// exit. Only `ask_user` can take a steer as its answer; access requests
-    /// continue through their own decision path.
-    pub(super) async fn take_waiting_task_input(&mut self) -> bool {
-        let Some(waiting) = self.driver.waiting().filter(|_| self.task.is_some()) else {
-            return true;
+    /// Whether the run waits on a question `ask_user` put, rather than on an
+    /// access request or on nothing.
+    pub(super) fn asks_the_person(&self) -> bool {
+        let Some(waiting) = self.driver.waiting() else {
+            return false;
         };
         let call = self.transcript.messages().iter().rev().find_map(|message| {
             if let Message::Assistant { calls, .. } = message {
@@ -150,7 +148,15 @@ impl Harness<'_, '_> {
                 None
             }
         });
-        if call.is_none_or(|call| call.name != afr_tools::catalog::ASK_USER.name()) {
+        call.is_some_and(|call| call.name == afr_tools::catalog::ASK_USER.name())
+    }
+
+    /// A restored driver returns its saved question before it reaches the model
+    /// or the regular input hook. Read the task's accepted inputs before that
+    /// exit. Only `ask_user` can take a steer as its answer; access requests
+    /// continue through their own decision path.
+    pub(super) async fn take_waiting_task_input(&mut self) -> bool {
+        if self.task.is_none() || !self.asks_the_person() {
             return true;
         }
         let Some(budget) = self.durable_task_execution_budget() else {

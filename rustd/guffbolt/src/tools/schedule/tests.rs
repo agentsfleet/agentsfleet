@@ -230,3 +230,18 @@ async fn a_sender_timer_trims_the_sender_id_and_sets_its_wire_condition() {
     );
     assert_eq!(TimerCondition::Sender.as_str(), "sender");
 }
+
+/// The limit the refusal names is in characters, so a prompt within it in any
+/// script is taken, and the model can act on the refusal of a longer one.
+#[tokio::test]
+async fn a_prompts_length_is_counted_in_characters() {
+    let fake = Fake::answering(Ok(ANSWER.to_owned()));
+    let asked =
+        |characters: usize| json!({"duration_seconds": 30, "prompt": "確".repeat(characters)});
+
+    let taken = called(&fake, asked(4_096)).await;
+    let refused = called(&fake, asked(4_097)).await;
+
+    assert_eq!(taken.error_code, None, "{}", taken.text);
+    assert_eq!(refused.error_code, Some(code::INVALID_ARGUMENTS));
+}

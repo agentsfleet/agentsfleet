@@ -72,7 +72,7 @@ pub struct Run<'run> {
 /// Each open call's number in its run, by the provider's id for the call.
 ///
 /// The run's ledger numbers a call when it opens and forgets it when it
-/// ends; a message, schedule or cron call sends its number so `agentsfleetd`
+/// ends; a message or schedule call sends its number so `agentsfleetd`
 /// keys the effect by the call's item, and a retry lands once.
 #[derive(Debug, Default)]
 pub struct CallNumbers {

@@ -1,6 +1,8 @@
 //! Per-call read-only classification and bounded parallel execution for
 //! contiguous read-only tool calls within a single model step.
 
+use std::collections::VecDeque;
+
 use futures_util::stream::{self, StreamExt as _};
 use guffbolt_ai::{Call, Message};
 use serde_json::Value;
@@ -10,8 +12,11 @@ use crate::conversation::Conversation;
 use crate::tool::ToolOutput;
 use crate::transcript::CallRef;
 
-/// Maximum number of contiguous read-only calls run concurrently, matching the
-/// guest vsock concurrency limit.
+/// The most read-only calls of one step that run at once.
+///
+/// It keeps one step from opening a request for every call a model writes.
+/// Eight is the width this crate's owner chose; no provider or transport
+/// forces it.
 pub const MAX_PARALLEL_READ_CALLS: usize = 8;
 
 /// True when `call` is side-effect-free and safe to execute concurrently with
@@ -44,53 +49,47 @@ async fn run_one<'a, C: Conversation + ?Sized>(
         index,
         call_id: call.id.clone(),
     };
-    let lent = Lent {
-        call_ref: &call_ref,
-        mark: at.mark,
-        me: at.me,
-        history,
-    };
+    let lent = Lent::to(&call_ref, at, history);
     run(conversation, call, lent, false).await
 }
 
-/// Runs a contiguous slice of read-only calls concurrently up to
-/// [`MAX_PARALLEL_READ_CALLS`], returning completed outputs in exact input
-/// index order. Returns `(outputs, stopped)` where `stopped` is `true` when
-/// cancellation aborted the batch.
+/// Runs a contiguous slice of read-only calls, at most
+/// [`MAX_PARALLEL_READ_CALLS`] at once, holding each output in `held` at its
+/// call's place, and answers whether the loop's stop cut the batch short.
+///
+/// A waiting call starts the moment any running one ends, whichever it is, so
+/// a slow call holds its own place and never the calls behind it. The caller
+/// holds the outputs, so what answered outlives this future when a budget
+/// drops it. A call that started and did not finish is dropped here, which
+/// ends it interrupted and leaves its place empty.
 pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
     conversation: &C,
     batch: &[Call],
     first_index: u64,
     at: Place<'_>,
     history: &[Message],
-) -> (Vec<ToolOutput>, bool) {
+    held: &mut VecDeque<Option<ToolOutput>>,
+) -> bool {
     let stop = conversation.stop();
-    let mut futs = Vec::with_capacity(batch.len());
-    for (index, call) in (first_index..).zip(batch) {
-        futs.push(run_one(conversation, index, call, at, history));
+    let mut calls = Vec::with_capacity(batch.len());
+    for (place, (index, call)) in (first_index..).zip(batch).enumerate() {
+        calls.push(async move { (place, run_one(conversation, index, call, at, history).await) });
     }
-    let mut stream = stream::iter(futs).buffered(MAX_PARALLEL_READ_CALLS);
-
-    let mut completed = Vec::with_capacity(batch.len());
-    let mut stopped = false;
+    let mut finished = stream::iter(calls).buffer_unordered(MAX_PARALLEL_READ_CALLS);
     loop {
         let next = tokio::select! {
             biased;
-            () = stop.cancelled() => {
-                stopped = true;
-                break;
+            () = stop.cancelled() => return true,
+            next = finished.next() => next,
+        };
+        match next {
+            None => return false,
+            Some((_place, None)) => return true,
+            Some((place, output)) => {
+                if let Some(kept) = held.get_mut(place) {
+                    *kept = output;
+                }
             }
-            item = stream.next() => item,
-        };
-        let Some(output) = next else {
-            break;
-        };
-        let Some(output) = output else {
-            stopped = true;
-            break;
-        };
-        completed.push(output);
+        }
     }
-    drop(stream);
-    (completed, stopped)
 }

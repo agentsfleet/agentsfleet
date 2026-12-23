@@ -9,7 +9,7 @@ use super::book::{
 };
 use super::watcher::EVENT_TAIL_BYTES;
 use super::{EVENT_KILL_REFUSED, ProcessEvent, ProcessExitKind, Sessions};
-use crate::tools::env::{Ending, Env, ProcessId};
+use crate::tools::env::{Ending, Env, EnvError, ProcessId};
 use crate::tools::process::saturating_millis;
 
 impl Sessions {
@@ -60,6 +60,24 @@ impl Sessions {
         let Some(entry) = self.lock_book().open.remove(&id) else {
             return;
         };
+        self.retire(id, entry, ending, exit_kind, true);
+    }
+
+    /// Moves `entry`, already taken from the open table, to the finished
+    /// history as `ending` and `exit_kind`, unless its watcher recorded an
+    /// exit first, which is then the one kept.
+    ///
+    /// Whichever side records the exit is the one that logs it, tells the
+    /// observer and queues the exit event, so a backgrounded process gets
+    /// each once. With `notify` unset, an exit recorded here queues no event.
+    fn retire(
+        &self,
+        id: ProcessId,
+        entry: SessionEntry,
+        ending: Ending,
+        exit_kind: ProcessExitKind,
+        notify: bool,
+    ) {
         let elapsed_ms = saturating_millis(entry.started_at.elapsed());
         let (ending, exit_kind, tail) = mark_recorded(&entry.state, ending, exit_kind);
         self.lock_book().insert_finished(
@@ -77,92 +95,147 @@ impl Sessions {
                 if let Some(observer) = &self.observer {
                     observer(entry.daemon, exit_kind);
                 }
-                push_event(
-                    &self.events,
-                    &self.event_notify,
-                    ProcessEvent::Exited {
-                        process_id: id,
-                        command_line: entry.command_line,
-                        daemon: entry.daemon,
-                        exit_kind,
-                        exit_code: ending.exit_code(),
-                        ending,
-                        elapsed_ms,
-                        output_tail: tail,
-                    },
-                );
+                if notify {
+                    push_event(
+                        &self.events,
+                        &self.event_notify,
+                        ProcessEvent::Exited {
+                            process_id: id,
+                            command_line: entry.command_line,
+                            daemon: entry.daemon,
+                            exit_kind,
+                            exit_code: ending.exit_code(),
+                            ending,
+                            elapsed_ms,
+                            output_tail: tail,
+                        },
+                    );
+                }
             }
         }
         entry.exit_done.notify_waiters();
+    }
+
+    /// Kills `id` for another process to take its place, and records it as
+    /// killed unless its watcher records how it ended first.
+    ///
+    /// It stays open until the kill is answered, so a run that ends meanwhile
+    /// still ends it. A process the environment no longer holds is gone, and
+    /// recorded so. One it refuses to kill may still run: it stays open and
+    /// its exit is told when it comes.
+    pub(super) async fn prune(&self, env: &dyn Env, id: ProcessId) {
+        let _asked = self.kill_asked(id);
+        if let Err(refused) = env.kill(id).await
+            && kill_refused(id, &refused)
+        {
+            return;
+        }
+        let gone = self.lock_book().open.remove(&id);
+        if let Some(entry) = gone {
+            self.pruned(id, entry);
+        }
+    }
+
+    /// Records `entry`, which gave its place up and left the open table, as
+    /// killed, unless it had ended by itself.
+    pub(super) fn pruned(&self, id: ProcessId, entry: SessionEntry) {
+        let (ending, exit_kind) = (Ending::Interrupted, ProcessExitKind::Killed);
+        self.retire(id, entry, ending, exit_kind, true);
+    }
+
+    /// Holds that `id` is being killed, until the kill is answered.
+    pub(in crate::tools::process) const fn kill_asked(&self, id: ProcessId) -> KillAsked<'_> {
+        KillAsked {
+            sessions: self,
+            pending: Some(id),
+        }
     }
 
     /// Kills every open session at run end and returns how many were running.
+    /// Each stays open until its kill is answered, so a call dropped midway
+    /// leaves the rest, and the one it was ending, for the next.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
-        let open = std::mem::take(&mut self.lock_book().open);
         let mut running = 0;
-        for (id, entry) in open {
-            if self.terminate_entry(env, id, entry, true).await {
+        loop {
+            let first = self
+                .lock_book()
+                .open
+                .first_key_value()
+                .map(|(id, entry)| (*id, entry.daemon));
+            let Some((id, daemon)) = first else {
+                return running;
+            };
+            if self.close(env, id, daemon).await {
                 running += 1;
             }
         }
-        running
     }
 
-    pub(super) async fn terminate_entry(
-        &self,
-        env: &dyn Env,
-        id: ProcessId,
-        entry: SessionEntry,
-        on_run_end: bool,
-    ) -> bool {
-        let still_running = {
-            let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-            match &mut guard.lifecycle {
-                ProcessLifecycle::Running { stop } => {
-                    *stop = if on_run_end && entry.daemon {
-                        StopIntent::Migrate
-                    } else {
-                        StopIntent::Kill
-                    };
-                    true
-                }
-                ProcessLifecycle::Finished { .. } => false,
-            }
-        };
-        if still_running && let Err(refused) = env.kill(id).await {
-            let session_id = id.get();
-            let (error_code, reason) = (refused.log_code(), refused.log_reason());
-            tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
-        }
-        let exit_kind = if on_run_end && entry.daemon {
-            ProcessExitKind::Migrated
+    /// Kills `id` as the run ends and answers whether it was running. The
+    /// caller reads the count, so an exit recorded here queues no event.
+    async fn close(&self, env: &dyn Env, id: ProcessId, daemon: bool) -> bool {
+        let (intent, exit_kind) = if daemon {
+            (StopIntent::Migrate, ProcessExitKind::Migrated)
         } else {
-            ProcessExitKind::Killed
+            (StopIntent::Kill, ProcessExitKind::Killed)
         };
-        let elapsed_ms = saturating_millis(entry.started_at.elapsed());
-        let (ending, exit_kind, tail) = mark_recorded(&entry.state, Ending::Interrupted, exit_kind);
-        // The watcher may have seen Ended while kill was pending. It can emit
-        // the event, but only the owner of the removed entry can retain it.
-        self.lock_book().insert_finished(
-            id,
-            entry.command_line,
-            entry.daemon,
-            elapsed_ms,
-            ending.exit_code(),
-            exit_kind,
-            entry.state,
-        );
-        if tail.is_some() {
-            completed(id, ending);
-            if entry.backgrounded
-                && let Some(observer) = &self.observer
-            {
-                observer(entry.daemon, exit_kind);
-            }
+        let still_running = self.lock_book().stop_as(id, intent);
+        if still_running && let Err(refused) = env.kill(id).await {
+            kill_refused(id, &refused);
         }
-        entry.exit_done.notify_waiters();
+        let ended = self.lock_book().open.remove(&id);
+        if let Some(entry) = ended {
+            self.retire(id, entry, Ending::Interrupted, exit_kind, false);
+        }
         still_running
     }
+}
+
+/// A kill asked of the environment. Dropped with the process still open, the
+/// kill was refused or nobody waited for its answer: the process may run on, so
+/// it takes its place back, and when it ends it ended by itself. It counts as
+/// just used, so the next to need room asks for another's place first.
+#[derive(Debug)]
+pub(in crate::tools::process) struct KillAsked<'a> {
+    sessions: &'a Sessions,
+    /// The process, until its kill is accepted.
+    pending: Option<ProcessId>,
+}
+
+impl KillAsked<'_> {
+    /// The environment killed it: however its end is heard, it was killed.
+    pub(in crate::tools::process) fn accepted(mut self) {
+        self.pending = None;
+    }
+}
+
+impl Drop for KillAsked<'_> {
+    fn drop(&mut self) {
+        let Some(id) = self.pending else {
+            return;
+        };
+        let mut book = self.sessions.lock_book();
+        book.stop_as(id, StopIntent::None);
+        let used = book.used();
+        if let Some(entry) = book.open.get_mut(&id) {
+            entry.used = used;
+        }
+    }
+}
+
+/// Logs why the environment would not kill `id`, and answers whether it may
+/// still run. One the environment no longer holds had ended already, so only
+/// the others warn.
+pub(crate) fn kill_refused(id: ProcessId, refused: &EnvError) -> bool {
+    let session_id = id.get();
+    let (error_code, reason) = (refused.log_code(), refused.log_reason());
+    let may_run = !refused.is_unknown_process();
+    if may_run {
+        tracing::warn!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    } else {
+        tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    }
+    may_run
 }
 
 fn mark_recorded(

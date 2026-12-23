@@ -93,7 +93,7 @@ describe("toReplyMessage", () => {
     // object misses the memo of every cell and fold that holds it.
     const argsOf = (turn: FleetTurn) => replyParts(turn).flatMap((part) => (part.type === "tool-call" ? [part.args] : []));
     const tools = [
-      { name: "cron_list", startedAtMs: STARTED, ms: null, done: false },
+      { name: "trigger_list", startedAtMs: STARTED, ms: null, done: false },
       { name: "fly_apps", startedAtMs: STARTED, ms: null, done: false },
     ];
     const [first, sibling] = argsOf(evt({ id: "e1:reply", reply: "Step 1", tools }));

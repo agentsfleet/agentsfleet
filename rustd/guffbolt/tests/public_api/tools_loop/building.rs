@@ -64,7 +64,7 @@ fn a_missing_backend_refuses_at_build() {
         ("invoke_subagent", Backend::Subagents),
     ];
 
-    let refused: Vec<(String, Backend)> = cases
+    let refused: Vec<(String, Option<Backend>)> = cases
         .iter()
         .map(|(name, backend)| {
             let config = ToolsConfig::new([*name]).expect("a name");
@@ -79,9 +79,9 @@ fn a_missing_backend_refuses_at_build() {
         })
         .collect();
 
-    let expected: Vec<(String, Backend)> = cases
+    let expected: Vec<(String, Option<Backend>)> = cases
         .iter()
-        .map(|(name, backend)| ((*name).to_owned(), *backend))
+        .map(|(name, backend)| ((*name).to_owned(), Some(*backend)))
         .collect();
     assert_eq!(refused, expected);
 }
@@ -100,7 +100,7 @@ fn a_missing_backend_names_the_tool_and_backend_in_words() {
 
         assert_eq!(
             (missing.tool(), missing.backend()),
-            (tool, Backend::Sessions)
+            (tool, Some(Backend::Sessions))
         );
         assert_eq!(
             missing.to_string(),

@@ -96,7 +96,7 @@ describe("a reply's settling", () => {
   it("holds the last confirmed tool and text until activity resumes", () => {
     const status = AGENTSFLEET_TURN_STATUS.RECEIVED;
     const tools: NonNullable<FleetTurn["tools"]> = [{
-      name: "run_command", args: {cmd: "bun test"}, startedAtMs: 0, ms: null, done: false,
+      name: "run_command", args: {command_line: "bun test"}, startedAtMs: 0, ms: null, done: false,
     }];
     const reply = (paused: boolean, awaitingActivity = false) => <FleetLiveUpdates paused={paused}>
       <Transcriptless status={status} fields={{tools, awaitingActivity: awaitingActivity ? true : undefined}} />
