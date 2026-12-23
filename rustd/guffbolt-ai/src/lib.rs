@@ -70,7 +70,8 @@ pub use self::logs::log_filter;
 #[cfg(feature = "reqwest")]
 pub use self::models::{Models, Provider, Spec};
 
-/// The provider setup example, checked with the transport it uses.
-#[cfg(all(doctest, feature = "reqwest"))]
+/// The README's examples, checked with the provider they connect: `minimax`
+/// brings the wire and the default transport with it.
+#[cfg(all(doctest, feature = "minimax"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;

@@ -1,17 +1,142 @@
 # guffbolt-ai
 
-`guffbolt-ai` connects a Rust application to a model provider.
-A `Request` carries messages and tool descriptions.
-The model streams back `Chunk` values with text, tool calls, usage, and the turn ending.
+`guffbolt-ai` is the model side of [Guffbolt](../guffbolt/README.md), a Rust library for building agent harnesses.
+It defines what one model call is asked, the chunks the call streams back, and the `Model` trait a provider implements.
 
-The default build exports the shared types and the `Model` trait.
-To run tools and feed results back in a loop, use [`guffbolt`](../guffbolt/README.md).
+Use this crate alone to call a model once, or to add a provider.
+Use [`guffbolt`](../guffbolt/README.md) to run tools and repeat calls until the model answers.
 
-## 1. Connect a model
+## How a model call works
 
-Enable the Cargo feature for each provider and set its Application Programming Interface (API) key variable.
-Use `Models::new().with(...)` for one provider or `Models::builtin()` for every enabled provider.
-`connect` reads the key from the environment, and `connect_with_key` takes a key directly.
+```text
+ Request ──► Model::stream ──► Chunk::Text ─► Chunk::Call ─► Chunk::Usage ─► Chunk::End
+```
+
+| Type | What it holds |
+| --- | --- |
+| `Request` | The instructions, the messages so far and the tools the model may call |
+| `Message` | One user message, one model answer, or one tool result, built from `Part` values |
+| `Chunk` | One piece of the streamed reply: text, a tool call, token usage, or the end |
+| `Model` | The trait a provider implements: `stream`, `measure` and `inputs` |
+| `Models` and `Provider` | The providers your program registered, and how each is reached |
+
+The default build holds these types and nothing else.
+The provider wires sit behind features, so a crate that only implements `Model` links no HTTP client.
+
+## Install
+
+`guffbolt-ai` needs Rust 1.100.1 or later.
+The built-in providers also need a Tokio runtime with its time driver on.
+
+```bash
+cargo add guffbolt-ai --features minimax
+cargo add tokio --features macros,rt
+cargo add futures-util serde_json bytes
+```
+
+## Write your own model
+
+A model is any type that implements `Model`.
+This program writes one with no provider behind it, sends it a request and reads the stream.
+It runs with no network and no key.
+
+```rust
+use std::convert::Infallible;
+
+use futures_util::StreamExt as _;
+use futures_util::stream::{self, BoxStream};
+use guffbolt_ai::{Chunk, End, Inputs, Message, Model, Part, Request, TextKind, Usage};
+
+/// A model that answers with the last thing it was asked, in capitals.
+#[derive(Debug)]
+struct Shout;
+
+impl Model for Shout {
+    type Error = Infallible;
+
+    fn measure(&self, request: Request<'_>) -> Result<u64, Infallible> {
+        Ok(u64::try_from(asked(&request).len()).unwrap_or(u64::MAX))
+    }
+
+    fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, Result<Chunk, Infallible>> {
+        let text = asked(&request).to_uppercase();
+        let usage = Usage {
+            input: 2,
+            output: 2,
+            ..Usage::default()
+        };
+        stream::iter([
+            Ok(Chunk::Text {
+                kind: TextKind::Answer,
+                text,
+            }),
+            Ok(Chunk::Usage(usage)),
+            Ok(Chunk::End(End::default())),
+        ])
+        .boxed()
+    }
+
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT
+    }
+}
+
+/// The text of the newest user message.
+fn asked(request: &Request<'_>) -> String {
+    match request.messages.last() {
+        Some(Message::User { parts }) => parts.iter().filter_map(Part::as_text).collect(),
+        _ => String::new(),
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let messages = [Message::user("ship it")];
+    let request = Request {
+        model: "shout",
+        instructions: "Repeat the request in capitals.",
+        messages: &messages,
+        tools: &[],
+        cache_key: "demo",
+        max_output_tokens: None,
+        single_attempt: false,
+    };
+
+    let model = Shout;
+    let mut stream = model.stream(request);
+    let mut answer = String::new();
+    let mut spent = Usage::default();
+    while let Some(Ok(chunk)) = stream.next().await {
+        match chunk {
+            Chunk::Text {
+                kind: TextKind::Answer,
+                text,
+            } => answer.push_str(&text),
+            Chunk::Text { .. } | Chunk::Call(_) => {}
+            Chunk::Usage(usage) => spent += usage,
+            Chunk::End(end) => assert!(!end.cut),
+        }
+    }
+    assert_eq!(answer, "SHIP IT");
+    assert_eq!(spent.total(), 4);
+}
+```
+
+A model for a real provider sends the same chunks, in the order the provider streams them.
+
+| Chunk | When a model sends it |
+| --- | --- |
+| `Chunk::Text` | For each piece of the answer, or of the model's reasoning, as it arrives |
+| `Chunk::Call` | Once per tool call, when its arguments are complete |
+| `Chunk::Usage` | When the provider reports the tokens the call spent |
+| `Chunk::End` | Last, with `cut` set when the reply stopped at its output limit |
+
+`End::replay` carries whatever the provider needs back on the next call, such as signed reasoning blocks.
+The loop keeps that record with the answer and returns it unopened.
+
+## Connect a provider
+
+Turn on the feature for each provider you use, and set its key variable.
 
 | Feature | Key variable |
 | --- | --- |
@@ -29,8 +154,32 @@ Use `Models::new().with(...)` for one provider or `Models::builtin()` for every 
 | `together` | `TOGETHER_API_KEY` |
 | `xai` | `XAI_API_KEY` |
 
-`Models::get` returns a model's catalogue row with its context window, output limit, and accepted `inputs`.
-For another chat endpoint, pass its base Uniform Resource Locator (URL) to `Provider::openai_compatible`.
+`Models::new().with(...)` registers one provider, and `Models::builtin()` registers every provider whose feature is on.
+`connect` reads the key from the environment, and `connect_with_key` takes it from your code.
+The value either one returns implements `Model`.
+
+```rust
+use guffbolt_ai::{Kind, Model as _, Models, providers};
+
+fn main() -> guffbolt_ai::Result<()> {
+    let models = Models::new().with(providers::minimax());
+
+    let spec = models.get("minimax", "MiniMax-M3.1-Flash")?;
+    assert!(spec.context_tokens > spec.max_output_tokens);
+
+    let model = models.connect_with_key("minimax", "MiniMax-M3.1-Flash", "demo-key")?;
+    assert!(model.inputs().contains(Kind::Image));
+    Ok(())
+}
+```
+
+Each provider ships a list of its models, fixed when this crate was released.
+`Models::get` returns a model's row: its context window, its output limit and the input kinds it reads.
+
+### Add a model or an endpoint
+
+`Provider::with_spec` adds a model the list lacks.
+`Provider::openai_compatible` reaches any server that speaks the OpenAI chat completions API.
 
 ```rust
 use guffbolt_ai::{Inputs, Kind, Model as _, Models, Provider, Spec};
@@ -49,50 +198,37 @@ fn main() -> guffbolt_ai::Result<()> {
     });
     let models = Models::new().with(provider);
     let model = models.connect_with_key("example", "your-model-id", "example-key")?;
-    assert!(model.inputs().contains(Kind::Image));
+    assert!(model.inputs().contains(Kind::Pdf));
     Ok(())
 }
 ```
 
-## 2. Send text and a file
+## Send text and a file
 
-A `Message::User` carries a list of `Part` values.
-Each part is either `Part::Text` or `Part::Media` with a closed `MediaType`, bytes, and an optional file name.
-`Model::inputs` returns the kinds both the model settings and the provider wire support.
+A user message is a list of `Part` values.
+Each part is text, or media with a `MediaType`, its bytes and an optional file name.
 
-When a part's kind is missing from `Model::inputs`, request building replaces that part with one text line.
-That line names the kind and file while leaving the caller's message unchanged.
+`Model::inputs` lists the kinds a connected model reads.
+A part of any other kind is replaced in the request by one line of text that names the kind and the file.
+Your message stays as you wrote it.
 
 ```rust
 use bytes::Bytes;
-use guffbolt_ai::{
-    Inputs, Kind, Media, MediaType, Message, Model as _, Models, Part, Provider, Request, Spec,
-};
+use guffbolt_ai::{Media, MediaType, Message, Model as _, Models, Part, Request, providers};
 
 fn main() -> guffbolt_ai::Result<()> {
-    let provider = Provider::openai_compatible(
-        "example",
-        "https://example.com/v1",
-        "EXAMPLE_API_KEY",
-    )
-    .with_spec(Spec {
-        id: "your-model-id".into(),
-        context_tokens: 32_768,
-        max_output_tokens: 4_096,
-        inputs: Inputs::TEXT_AND_IMAGE.with(Kind::Pdf),
-    });
     let model = Models::new()
-        .with(provider)
-        .connect_with_key("example", "your-model-id", "example-key")?;
+        .with(providers::minimax())
+        .connect_with_key("minimax", "MiniMax-M3.1-Flash", "demo-key")?;
 
-    let report = Media::new(MediaType::Pdf, Bytes::from_static(b"%PDF-1.4"))
-        .with_name("q3.pdf");
+    let capture = Media::new(MediaType::Png, Bytes::from_static(b"\x89PNG\r\n\x1a\n"))
+        .with_name("build.png");
     let messages = [Message::user_parts(vec![
-        Part::text("Summarize the attached Portable Document Format (PDF) report."),
-        Part::media(report),
+        Part::text("What does this build screen show?"),
+        Part::media(capture),
     ])];
     let request = Request {
-        model: "your-model-id",
+        model: "MiniMax-M3.1-Flash",
         instructions: "Answer in one sentence.",
         messages: &messages,
         tools: &[],
@@ -105,14 +241,17 @@ fn main() -> guffbolt_ai::Result<()> {
 }
 ```
 
-## 3. Add a tool
+`Model::measure` estimates the input tokens of a request before you send it.
+The built-in providers count two bytes of the encoded request as one token, and leave media bytes out of the count.
 
-Describe each tool with a `ToolSpec` holding its name, purpose, and JavaScript Object Notation (JSON) input schema.
-Pass the tool list in `Request::tools` and feed results back as `Message::ToolResult`.
-On Chat Completions, request building moves a tool's picture into a following user message.
+## Offer a tool
+
+A `ToolSpec` tells the model a tool's name, its purpose and the JSON schema of its arguments.
+Pass the specs in `Request::tools`.
+When the model streams a `Chunk::Call`, run the tool and send its output back as a tool result.
 
 ```rust
-use guffbolt_ai::{Message, ToolSpec};
+use guffbolt_ai::{Call, Message, ToolSpec};
 use serde_json::json;
 
 let parameters = json!({
@@ -126,53 +265,54 @@ let spec = ToolSpec {
     description: "Read one build log file.",
     parameters: &parameters,
 };
-let reply = Message::tool_result("call-1", "export timed out after 30 seconds");
-assert_eq!(spec.name, "read_log");
-assert!(matches!(reply, Message::ToolResult { .. }));
+
+// What the model streams back when it wants the tool.
+let call = Call {
+    id: "call-1".into(),
+    name: spec.name.into(),
+    arguments: json!({"path": "export.log"}),
+};
+let result = Message::tool_result(&call.id, "export timed out after 30 seconds");
+assert!(matches!(result, Message::ToolResult { ref call_id, .. } if call_id == "call-1"));
 ```
 
-## 4. Run the loop
+[`guffbolt`](../guffbolt/README.md#build-an-agent-in-one-file) does this for every call the model makes, and repeats until the model answers.
 
-`guffbolt-ai` handles a single model step through `Model::stream`.
-Before streaming, `Model::measure` estimates input locally at one token per two bytes of the encoded request.
-Use [`guffbolt`](../guffbolt/README.md) to run tool calls and repeat turns until the agent answers.
+## Share a client or bring a transport
 
-## 5. Observe it
-
-Each streamed `Chunk` reports answer or reasoning text (`Chunk::Text`), a tool call (`Chunk::Call`), token counts (`Chunk::Usage`), or completion (`Chunk::End`).
-Use `Models::with_client` to share one `reqwest::Client` pool across providers.
-Disable redirects on that client so API keys stay on each configured host.
-
-Implement `wire::transport::Sender` when you need a custom Hypertext Transfer Protocol (HTTP) transport.
-Enable `log-filter` and call `log_filter` to silence low-level wire traces.
+`Models::with_client` shares one `reqwest::Client` across every provider.
+Turn redirects off on that client, so a key is only ever sent to the host you configured.
 
 ```rust
-use guffbolt_ai::{Models, Usage};
+use guffbolt_ai::Models;
 
 fn main() -> Result<(), reqwest::Error> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let _models = Models::new().with_client(client);
-    let usage = Usage {
-        input: 120,
-        cached_input: 40,
-        output: 30,
-        ..Usage::default()
-    };
-    assert_eq!(usage.prompt(), 160);
     Ok(())
 }
 ```
+
+For a transport other than `reqwest`, implement `wire::transport::Sender`.
+The `log-filter` feature adds `log_filter`, which quiets the low-level request and reply traces.
 
 ## Features
 
 | Cargo feature | What it adds |
 | --- | --- |
-| `wire` | `Route`, `Connected`, and `wire::transport::Sender` for a custom transport |
-| `reqwest` | The default transport, `Models`, and the provider builders |
+| none | The types and the `Model` trait |
+| `wire` | `wire::Route`, `wire::Connected` and `wire::transport::Sender`, for a transport of your own |
+| `reqwest` | The default transport, `Models` and `Provider` |
+| a provider name | That provider's factory in `providers` and its model list |
 | `all` | Every provider in the table above |
-| `log-filter` | `log_filter(level)` to suppress low-level request and reply traces |
-| `test-util` | A local Hypertext Transfer Protocol Secure (HTTPS) provider for tests |
+| `log-filter` | `log_filter(level)` |
+| `test-util` | A local HTTPS provider for your own tests |
 
-[Build a full harness with `guffbolt`](../guffbolt/GUIDE.md)
+## Versions and license
+
+`guffbolt-ai` is below version 1.0, so a new minor version can change its API.
+Pin the minor version you build against, and use the same one as `guffbolt`.
+
+`guffbolt-ai` is released under the MIT license.

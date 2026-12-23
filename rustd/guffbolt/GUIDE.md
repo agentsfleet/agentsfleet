@@ -15,14 +15,13 @@ This guide walks through the five steps to build a Rust agent harness that answe
 ## 1. Connect a model
 
 Use Rust 1.100.1 or later.
-Create a binary crate outside any Rust workspace and add these dependencies to `Cargo.toml`.
+Create a binary crate and add these dependencies.
 
-```toml
-bytes = "1"
-guffbolt = { git = "https://github.com/agentsfleet/agentsfleet", features = ["tools"] }
-guffbolt-ai = { git = "https://github.com/agentsfleet/agentsfleet", features = ["minimax"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt"] }
+```bash
+cargo add guffbolt --features tools
+cargo add guffbolt-ai --features minimax
+cargo add tokio --features macros,rt
+cargo add bytes serde_json tracing
 ```
 
 `guffbolt` runs the conversation loop and tools.
@@ -296,7 +295,7 @@ Enable the sub-agent tools your workflow uses: `define_subagent`, `invoke_subage
 
 ## Your own provider
 
-Choose a [provider feature](../guffbolt-ai/README.md#1-connect-a-model) and register it with `Models`.
+Choose a [provider feature](../guffbolt-ai/README.md#connect-a-provider) and register it with `Models`.
 For custom servers, choose the layer that matches your endpoint.
 
 | Server | What to implement |
