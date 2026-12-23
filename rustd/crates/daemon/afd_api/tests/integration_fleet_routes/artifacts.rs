@@ -201,22 +201,17 @@ async fn generated_file_fenced_publish_verified_download_and_retirement() {
     assert_eq!(get(&path).await.status(), StatusCode::NOT_FOUND);
     finish(&f, &turn).await;
     assert_eq!(get(&path).await.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        publish(&router, &token, &run, 1, 0, b"replacement").await,
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        publish(&router, &token, &run, 1, 0, CSV).await,
-        StatusCode::OK
-    );
-    assert_eq!(
-        publish(&router, &token, &run, 1, 0, CSV).await,
-        StatusCode::OK
-    );
-    assert_eq!(
-        publish(&router, &token, &run, 2, 0, CSV).await,
-        StatusCode::CONFLICT
-    );
+    let altered = [0; CSV.len()];
+    for (fence, data, status) in [
+        (1, b"short".as_slice(), StatusCode::BAD_REQUEST),
+        (1, &altered, StatusCode::BAD_REQUEST),
+        (1, CSV, StatusCode::OK),
+        (1, CSV, StatusCode::OK),
+        (1, &altered, StatusCode::BAD_REQUEST),
+        (2, CSV, StatusCode::CONFLICT),
+    ] {
+        assert_eq!(publish(&router, &token, &run, fence, 0, data).await, status);
+    }
     assert_eq!(objects.lock().expect("bucket").len(), 1);
     for slot in EXTRA_SLOTS {
         assert_eq!(
@@ -458,23 +453,24 @@ async fn generated_file_resumes_verified_blocks_and_isolates_control_actions() {
     };
     let probe = || transfer(&router, &token, &run, request(0, Action::Probe), &[]);
     assert_eq!(json_body(probe().await).await["received_bytes"], 0);
-    for slot in [0, 1] {
+    for slot in [0, 1, 2] {
         assert_eq!(
             publish(&router, &token, &run, 1, slot, &data[..width]).await,
             StatusCode::OK
         );
     }
     let progress = json_body(read().await).await;
-    assert_eq!(
-        progress["artifacts"][0]["progress"]["received_bytes"],
-        width
-    );
+    let received = &progress["artifacts"][0]["progress"]["received_bytes"];
+    assert_eq!(*received, width);
     assert_eq!(json_body(probe().await).await["received_bytes"], width);
     assert_eq!(
         publish(&router, &token, &run, 1, 0, &data[..width]).await,
         StatusCode::OK
     );
-    assert_eq!(objects.lock().expect("bucket").len(), 2);
+    assert_eq!(objects.lock().expect("bucket").len(), 3);
+    let wrong = request(2, Action::Append(width as u64));
+    let rejected = transfer(&router, &token, &run, wrong, b"bad").await;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
     let patch = async |slot, body: &str| {
         send(&router, Method::PATCH, &url(slot), Some(&f.token), body)
             .await

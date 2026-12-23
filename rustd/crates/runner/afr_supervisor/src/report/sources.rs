@@ -86,7 +86,7 @@ mod tests {
             });
             let encoded = encode(&mut report)?;
             let preserved: ReportRequest<'_> = serde_json::from_slice(&encoded)?;
-            assert!(preserved.artifacts.is_empty());
+            assert_eq!(preserved.artifacts, []);
             assert_eq!(preserved.tool_calls, report.tool_calls);
             assert_eq!(preserved.response_text.len(), report.response_text.len());
         }

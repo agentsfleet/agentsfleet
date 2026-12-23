@@ -14,4 +14,11 @@ CREATE TABLE fleet.artifact_blocks (
 CREATE TRIGGER trg_artifact_blocks_record_purge BEFORE DELETE ON fleet.artifact_blocks
     FOR EACH ROW EXECUTE FUNCTION fleet.uploads_record_purge();
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON fleet.artifact_blocks TO api_runtime;
+CREATE FUNCTION fleet.artifact_blocks_refuse_update() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'artifact_blocks is append-only'; END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_artifact_blocks_refuse_update BEFORE UPDATE ON fleet.artifact_blocks
+    FOR EACH ROW EXECUTE FUNCTION fleet.artifact_blocks_refuse_update();
+
+GRANT SELECT, INSERT, DELETE ON fleet.artifact_blocks TO api_runtime;
