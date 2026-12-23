@@ -49,7 +49,7 @@ export function AddModelEntryDialog({workspaceId, secrets, secretsLoad, onCreate
       </DialogTrigger>
       <DialogContent size="wide" className="[&_[data-dialog-close]]:text-foreground max-summary:[&_[data-dialog-close]]:right-lg" onEscapeKeyDown={event => { if (pending.current) event.preventDefault(); }} onInteractOutside={event => { if (pending.current) event.preventDefault(); }}>
         <CreationHeader title="Create model" icon={<CpuIcon size={18} />}>
-          Choose a provider and model. Use a saved key or enter one here.
+          Use a new or saved API key.
         </CreationHeader>
         {ownerReady ? <CreateModelFormDynamic key={scope} workspaceId={workspaceId} secrets={secrets}
             secretsLoad={secretsLoad} onSecretsNeeded={onSecretsNeeded}

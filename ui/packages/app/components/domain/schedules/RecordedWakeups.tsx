@@ -1,6 +1,6 @@
 "use client";
 
-import {useState} from "react";
+import {useRef, useState} from "react";
 import {ClockIcon, PencilSimpleIcon, PauseIcon, PlayIcon, TrashIcon} from "@phosphor-icons/react/ssr";
 import {Button, Collapsible, CollapsibleContent, CollapsibleTrigger, ConfirmDialog} from "@agentsfleet/design-system";
 import type {Schedule} from "@/lib/api/schedule-types";
@@ -12,6 +12,7 @@ import {WakeupEditor} from "./WakeupEditor";
 /** The editor belongs to the fleet, so changing which schedule is next cannot discard a draft. */
 export function RecordedWakeups({workspace, schedules}: {workspace: string; schedules: readonly Schedule[]}) {
   const control = useWakeupControl();
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
   const [applied, setApplied] = useState(new Map<string, {base: string; value: Schedule | null}>());
   const [editing, setEditing] = useState<ScheduleDetail | null>(null);
   const [deleting, setDeleting] = useState<Schedule | null>(null);
@@ -29,7 +30,7 @@ export function RecordedWakeups({workspace, schedules}: {workspace: string; sche
   const [next, ...rest] = visible;
   const row = (schedule: Schedule) => <WakeupRow key={schedule.schedule_id} schedule={schedule} pending={control.pending}
     onRefresh={control.refresh}
-    onEdit={() => {void control.run(signal => readSchedule(workspace, schedule, signal), setEditing);}} onDelete={() => setDeleting(schedule)}
+    onEdit={button => {editTrigger.current = button; void control.run(signal => readSchedule(workspace, schedule, signal), setEditing);}} onDelete={() => setDeleting(schedule)}
     onToggle={() => {void control.run(async signal => {
       const current = await readSchedule(workspace, schedule, signal);
       const status = schedule.status === "paused" ? "active" : "paused";
@@ -43,6 +44,7 @@ export function RecordedWakeups({workspace, schedules}: {workspace: string; sche
       {control.error && !editing && !deleting ? <p role="alert" className="text-label text-destructive">{control.error}<Button variant="link" onClick={control.refresh}>Refresh schedule</Button></p> : null}
     </div> : null}
     {editing ? <WakeupEditor schedule={editing} pending={control.pending} error={control.error} onClose={() => setEditing(null)}
+      restoreFocus={() => editTrigger.current?.focus({preventScroll: true})}
       onReload={() => {void control.run(signal => readSchedule(workspace, editing, signal), setEditing);}}
       onSave={change => {void control.run(signal => changeSchedule(workspace, editing, change, signal), value => updated(editing, value));}} /> : null}
     <ConfirmDialog open={deleting !== null} onOpenChange={() => setDeleting(null)} title="Delete wake-up?"
@@ -56,7 +58,7 @@ export function RecordedWakeups({workspace, schedules}: {workspace: string; sche
 const WAKEUP_ACTION = "size-7 text-foreground pointer-coarse:-my-2 pointer-coarse:min-w-7";
 
 function WakeupRow({schedule, pending, onEdit, onToggle, onDelete, onRefresh}: {
-  schedule: Schedule; pending: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRefresh: () => void;
+  schedule: Schedule; pending: boolean; onEdit: (button: HTMLButtonElement) => void; onToggle: () => void; onDelete: () => void; onRefresh: () => void;
 }) {
   const label = schedule.description || "Scheduled wake-up";
   const locked = pending || !["active", "paused"].includes(schedule.status);
@@ -66,7 +68,7 @@ function WakeupRow({schedule, pending, onEdit, onToggle, onDelete, onRefresh}: {
       <WakeupState schedule={schedule} onRefresh={onRefresh} />
     </div>
     <div className="ml-auto flex shrink-0 items-center gap-sm narrow-phone:gap-0 summary:gap-md">
-      <Button variant="ghost" size="icon-compact" className={WAKEUP_ACTION} aria-label="Edit wake-up" disabled={locked} onClick={onEdit}><PencilSimpleIcon size={16} /></Button>
+      <Button variant="ghost" size="icon-compact" className={WAKEUP_ACTION} aria-label="Edit wake-up" disabled={locked} onClick={event => onEdit(event.currentTarget)}><PencilSimpleIcon size={16} /></Button>
       <Button variant="ghost" size="icon-compact" className={WAKEUP_ACTION} aria-label={schedule.status === "paused" ? "Resume wake-up" : "Pause wake-up"} disabled={locked} onClick={onToggle}>{schedule.status === "paused" ? <PlayIcon size={16} /> : <PauseIcon size={16} />}</Button>
       <Button variant="ghost" size="icon-compact" className={WAKEUP_ACTION} aria-label="Delete wake-up" disabled={locked} onClick={onDelete}><TrashIcon size={16} /></Button>
     </div>

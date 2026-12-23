@@ -50,10 +50,13 @@ it("loads the exact native run on demand and refreshes the open record after com
   </FleetScopeProvider></TooltipProvider>);
   expect(await screen.findByText("Support queue reviewed.")).toBeTruthy();
   expect(screen.getByLabelText("Successful turn")).toBeTruthy();
-  expect(screen.getByRole("dialog", {name: "Turn details"})).toBeTruthy();
-  expect(screen.getByText("Schedule")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", {name: "Close"}));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("region", {name: "Run details"})).toBeTruthy();
+  expect(screen.getByText("Technical details").parentElement?.hasAttribute("open")).toBe(false);
+  const toggle = screen.getByRole("button", {name: "Run details", expanded: true});
+  fireEvent.keyDown(toggle, {key: "Escape"});
+  await waitFor(() => expect(screen.queryByRole("region", {name: "Run details"})).toBeNull());
+  expect(document.activeElement).toBe(toggle);
   expect(read).toHaveBeenCalledTimes(2);
   view.unmount();
 });
