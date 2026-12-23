@@ -121,6 +121,13 @@ pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql")
 /// `$8` archived fleet status.
 pub(crate) const RESOLVE_GATE: &str = include_str!("resolve_gate.sql");
 
+/// Locks a fleet (`FOR KEY SHARE`) and its chat thread (`FOR NO KEY UPDATE`) in
+/// canonical `fleet -> threads` order so subsequent statements in the same
+/// transaction read a fresh `READ COMMITTED` snapshot after any racing writer
+/// commits.
+/// `$1` `fleet_id`, `$2` `workspace_id`.
+pub(crate) const LOCK_FLEET_THREAD: &str = include_str!("lock_fleet_thread.sql");
+
 /// The gate an action already holds, newest first.
 ///
 /// Read only when [`RESOLVE_GATE`] updated nothing, to tell a gate somebody

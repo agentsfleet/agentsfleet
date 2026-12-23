@@ -142,6 +142,117 @@ async fn deleting_a_restriction_lifts_it_and_resolves_the_open_restore_card() {
             .iter()
             .all(|item| item["status"] != "restricted")
     );
+
+    // Repeating DELETE returns idempotent 204; repeat POST returns 200;
+    // MCP & app restrictions report their analytics kinds; absent fleet returns 404.
+    let repeat_delete = send(&f.router(), Method::DELETE, &restore, Some(&f.token), "").await;
+    assert_eq!(repeat_delete.status(), StatusCode::NO_CONTENT);
+
+    let restrict_url = format!("{}/access-restrictions", f.fleet(fleet.as_str()));
+    let github_body = json!({"namespace": namespace::VAULT, "name": "github"}).to_string();
+    assert_eq!(
+        send(
+            &person,
+            Method::POST,
+            &restrict_url,
+            Some(SESSION),
+            &github_body
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(
+            &person,
+            Method::POST,
+            &restrict_url,
+            Some(SESSION),
+            &github_body
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let mcp_body = json!({"namespace": namespace::MCP, "name": "notion-mcp"}).to_string();
+    let mcp_created = send(
+        &person,
+        Method::POST,
+        &restrict_url,
+        Some(SESSION),
+        &mcp_body,
+    )
+    .await;
+    assert_eq!(mcp_created.status(), StatusCode::CREATED);
+    let mcp_id = json_body(mcp_created).await["id"]
+        .as_str()
+        .expect("mcp id")
+        .to_owned();
+    assert_eq!(
+        send(
+            &f.router(),
+            Method::DELETE,
+            &format!("{restrict_url}/{mcp_id}"),
+            Some(&f.token),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+
+    // Malformed body -> 400; absent fleet -> 404; archived fleet delete -> 409.
+    assert_eq!(
+        send(
+            &person,
+            Method::POST,
+            &restrict_url,
+            Some(SESSION),
+            r#"{"name":"   "}"#
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let absent_fleet = afd_db::test_util::mint_id();
+    assert_eq!(
+        send(
+            &person,
+            Method::POST,
+            &format!("{}/access-restrictions", f.fleet(absent_fleet.as_str())),
+            Some(SESSION),
+            &github_body
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &f.router(),
+            Method::DELETE,
+            &format!(
+                "{}/access-restrictions/{restriction}",
+                f.fleet(absent_fleet.as_str())
+            ),
+            Some(&f.token),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(&fleet)
+        .execute(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("archive fleet");
+    assert_eq!(
+        send(&f.router(), Method::DELETE, &restore, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
     f.cleanup().await;
 }
 
@@ -185,5 +296,65 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
     )
     .await;
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    // Repeat DELETE is idempotent 204.
+    assert_eq!(
+        send(
+            &router,
+            Method::DELETE,
+            &format!("{repos}/{repo_id}"),
+            Some(&f.token),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    // Invalid body -> 400; absent fleet -> 404 across GET/POST/DELETE.
+    assert_eq!(
+        send(
+            &router,
+            Method::POST,
+            &repos,
+            Some(&f.token),
+            r#"{"provider":"github","repository":"bad/path/extra"}"#
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let absent = format!(
+        "{}/repositories",
+        f.fleet(afd_db::test_util::mint_id().as_str())
+    );
+    assert_eq!(
+        send(&router, Method::GET, &absent, Some(&f.token), "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &router,
+            Method::POST,
+            &absent,
+            Some(&f.token),
+            r#"{"provider":"github","repository":"acme/widget"}"#
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &router,
+            Method::DELETE,
+            &format!("{absent}/{repo_id}"),
+            Some(&f.token),
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     f.cleanup().await;
 }

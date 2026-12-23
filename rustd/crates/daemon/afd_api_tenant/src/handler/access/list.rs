@@ -251,3 +251,7 @@ fn build_entry(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "list_tests.rs"]
+mod tests;

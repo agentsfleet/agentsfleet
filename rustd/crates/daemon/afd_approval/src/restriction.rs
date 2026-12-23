@@ -11,6 +11,7 @@ use af_crypto::entropy::Entropy;
 use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, status as approval_status};
 use afd_db::Db;
 use jiff::Timestamp;
+use sqlx::Acquire as _;
 
 use crate::inbox::Inbox;
 use crate::restriction_rows::{InsertedRestriction, RestoredRow, StoredRestriction};
@@ -150,6 +151,19 @@ impl AccessRestrictions {
     ) -> Result<RestrictOutcome> {
         let id = self.entropy.uuid7(now)?;
         let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
+            .bind(fleet)
+            .bind(workspace)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTRICT))?;
+        if !fleet_exists {
+            return Ok(RestrictOutcome::FleetAbsent);
+        }
         let row = sqlx::query_as::<_, InsertedRestriction>(restriction_sql::INSERT_RESTRICTION)
             .bind(&id)
             .bind(fleet)
@@ -157,54 +171,11 @@ impl AccessRestrictions {
             .bind(namespace)
             .bind(name)
             .bind(actor)
-            .fetch_one(&mut *connection)
+            .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESTRICT))?;
-        if !row.fleet_exists {
-            return Ok(RestrictOutcome::FleetAbsent);
-        }
-        if let Some(created_row) = row.into_row() {
-            return Ok(if created_row.1 {
-                RestrictOutcome::Created(created_row.0)
-            } else {
-                RestrictOutcome::AlreadyRestricted(created_row.0)
-            });
-        }
-        // Rare concurrent insert race: conflict happened against an in-flight tx
-        // not yet visible in the same CTE snapshot; re-read on the same connection.
-        let listed =
-            sqlx::query_as::<_, StoredRestriction>(restriction_sql::SELECT_FLEET_RESTRICTIONS)
-                .bind(fleet)
-                .bind(workspace)
-                .fetch_all(&mut *connection)
-                .await
-                .map_err(error::query(CONTEXT_RESTRICT))?;
-        if listed.is_empty() {
-            return Ok(RestrictOutcome::FleetAbsent);
-        }
-        if let Some(existing) = listed
-            .into_iter()
-            .filter_map(StoredRestriction::into_row)
-            .find(|item| item.resource_namespace == namespace && item.resource_name == name)
-        {
-            return Ok(RestrictOutcome::AlreadyRestricted(existing));
-        }
-        // The fleet exists and the competing restriction vanished before our re-read;
-        // retry the insert once so a live fleet never masquerades as 404.
-        let retried = sqlx::query_as::<_, InsertedRestriction>(restriction_sql::INSERT_RESTRICTION)
-            .bind(&id)
-            .bind(fleet)
-            .bind(workspace)
-            .bind(namespace)
-            .bind(name)
-            .bind(actor)
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_RESTRICT))?;
-        if !retried.fleet_exists {
-            return Ok(RestrictOutcome::FleetAbsent);
-        }
-        Ok(match retried.into_row() {
+        tx.commit().await.map_err(error::query(CONTEXT_RESTRICT))?;
+        Ok(match row.into_row() {
             Some((item, true)) => RestrictOutcome::Created(item),
             Some((item, false)) => RestrictOutcome::AlreadyRestricted(item),
             None => RestrictOutcome::FleetAbsent,
@@ -226,6 +197,19 @@ impl AccessRestrictions {
         inbox: &Inbox,
     ) -> Result<RestoreOutcome> {
         let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_RESTORE))?;
+        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
+            .bind(fleet)
+            .bind(workspace)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_RESTORE))?;
+        if !fleet_exists {
+            return Ok(RestoreOutcome::FleetAbsent);
+        }
         let row = sqlx::query_as::<_, RestoredRow>(restriction_sql::RESTORE_RESTRICTION)
             .bind(restriction)
             .bind(fleet)
@@ -234,9 +218,10 @@ impl AccessRestrictions {
             .bind(by)
             .bind(GATE_TYPE_ACCESS_RESTORE)
             .bind(afd_state::FleetStatus::Archived.as_str())
-            .fetch_one(&mut *connection)
+            .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESTORE))?;
+        tx.commit().await.map_err(error::query(CONTEXT_RESTORE))?;
         drop(connection);
 
         let mut row = row;

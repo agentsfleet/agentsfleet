@@ -104,3 +104,73 @@ async fn connected_apps_are_covered_by_default_and_restorable_when_restricted() 
     assert_eq!(after, Requested::Covered);
     fixtures.cleanup().await;
 }
+
+/// Enabled remote MCP servers resolve to `ResourceKind::Mcp`, raise a restore
+/// card when restricted in the `mcp` namespace, and still resolve cleanly when
+/// a same-named vault restriction exists without a backing vault secret.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overlap() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    let mcp_id = afd_db::test_util::mint_id();
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+         (id, workspace_id, name, display_name, endpoint_url, auth_kind, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'docs-mcp', 'Docs MCP', 'https://mcp.example.test', 'none', true, '{}'::jsonb, 1, now(), now())",
+    )
+    .bind(&mcp_id)
+    .bind(&live.workspace)
+    .execute(&mut *conn)
+    .await
+    .expect("insert mcp server");
+    drop(conn);
+
+    // Unrestricted MCP server -> Covered.
+    assert_eq!(
+        live.ask(&fixtures, "docs-mcp").await.expect("covered mcp"),
+        Requested::Covered
+    );
+
+    // Restricted in `mcp` namespace -> raises restore card, Approve lifts it.
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    afd_db::test_util::AccessRestrictionSeed::new(&live.ready.fleet, "mcp", "docs-mcp")
+        .at(af_core::clock::now())
+        .insert(&mut *conn)
+        .await
+        .expect("restrict mcp");
+    drop(conn);
+    let raised = live.ask(&fixtures, "docs-mcp").await.expect("raised mcp");
+    let Requested::Raised { gate, .. } = raised else {
+        unreachable!("expected restore card for restricted mcp: {raised:?}");
+    };
+    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
+    assert_eq!(
+        live.ask(&fixtures, "docs-mcp").await.expect("restored mcp"),
+        Requested::Covered
+    );
+
+    // Vault restriction with same name but no vault secret still falls back to MCP (Covered).
+    fixtures.restrict_vault(&live.ready.fleet, "docs-mcp").await;
+    assert_eq!(
+        live.ask(&fixtures, "docs-mcp")
+            .await
+            .expect("mcp fallback when vault secret absent"),
+        Requested::Covered
+    );
+
+    // Hosted MCP vault connection without an enabled MCP server is refused.
+    fixtures
+        .store_secret_kind(
+            &live.workspace,
+            "notion-mcp",
+            afd_vault::Kind::Connection,
+            &json!({"access_token": "ntn-fixture"}),
+        )
+        .await;
+    assert!(
+        live.ask(&fixtures, "notion-mcp").await.is_err(),
+        "hosted MCP connection without enabled server must be refused"
+    );
+    fixtures.cleanup().await;
+}

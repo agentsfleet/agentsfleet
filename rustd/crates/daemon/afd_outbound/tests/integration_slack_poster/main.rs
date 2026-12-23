@@ -245,3 +245,20 @@ async fn an_answer_naming_the_channel_posts_as_text() {
     );
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_fleet_with_a_slack_restriction_is_refused_permanently() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    fixture.seal_grant(BOT_TOKEN).await;
+    fixture.restrict_slack().await;
+    let slack = slack_answering(200, r#"{"ok":true}"#).await;
+
+    let verdict = fixture
+        .poster(&slack.api_base())
+        .with_restrictions(fixture.database())
+        .deliver(&fixture.job())
+        .await;
+    assert_eq!(verdict, Verdict::Permanent);
+    fixture.cleanup().await;
+}

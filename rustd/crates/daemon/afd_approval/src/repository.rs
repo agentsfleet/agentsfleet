@@ -108,9 +108,17 @@ impl FleetRepositories {
             .begin()
             .await
             .map_err(error::query(CONTEXT_ADD))?;
-        sqlx::query(repository_sql::DELETE_REPOSITORY_BY_NAME)
+        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
             .bind(fleet)
             .bind(workspace)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT_ADD))?;
+        if !fleet_exists {
+            return Ok(AddRepositoryOutcome::FleetAbsent);
+        }
+        sqlx::query(repository_sql::DELETE_REPOSITORY_BY_NAME)
+            .bind(fleet)
             .bind(provider)
             .bind(repository)
             .execute(&mut *tx)

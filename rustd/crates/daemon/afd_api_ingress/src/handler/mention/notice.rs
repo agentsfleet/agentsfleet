@@ -76,14 +76,7 @@ async fn owner<D: IngressPlane>(
         .await
         .map_err(Refusal::at(EVENT_MENTION))?;
     if let Some(existing) = existing {
-        if existing.status == FleetStatus::Archived || !existing.restricted {
-            return Ok(Some(existing));
-        }
-        return Ok(carrier(subscribers).map(|candidate| NoticeOwner {
-            fleet: candidate.fleet.clone(),
-            status: FleetStatus::Active,
-            restricted: false,
-        }));
+        return Ok(resolve_existing_owner(existing, subscribers));
     }
     let Some(candidate) = carrier(subscribers) else {
         return Ok(None);
@@ -111,6 +104,20 @@ async fn owner<D: IngressPlane>(
                 af_core::error::DETAIL_DATABASE_UNAVAILABLE,
             )
         })
+}
+
+pub(super) fn resolve_existing_owner(
+    existing: NoticeOwner,
+    subscribers: &[Subscriber],
+) -> Option<NoticeOwner> {
+    if existing.status == FleetStatus::Archived || !existing.restricted {
+        return Some(existing);
+    }
+    carrier(subscribers).map(|candidate| NoticeOwner {
+        fleet: candidate.fleet.clone(),
+        status: FleetStatus::Active,
+        restricted: false,
+    })
 }
 
 /// The channel's carrier: its oldest runnable fleet, whatever the notice is

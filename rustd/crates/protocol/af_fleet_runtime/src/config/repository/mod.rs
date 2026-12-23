@@ -96,24 +96,6 @@ impl RepositoryBinding {
             bases,
         })
     }
-
-    /// Builds a binding directly from its parts for test fixtures.
-    #[cfg(feature = "test-util")]
-    #[must_use]
-    pub fn from_parts(repositories: Vec<Box<str>>, access: Access, base: Option<&str>) -> Self {
-        let bases = match (access, base) {
-            (Access::Write, Some(branch)) => repositories
-                .iter()
-                .map(|repo| (repo.clone(), Box::from(branch)))
-                .collect(),
-            _ => BTreeMap::new(),
-        };
-        Self {
-            repositories: repositories.into_boxed_slice(),
-            access,
-            bases,
-        }
-    }
 }
 
 #[cfg(test)]

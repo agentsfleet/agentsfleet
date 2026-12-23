@@ -79,14 +79,10 @@ impl Restrictions {
         let mut vault = BTreeSet::new();
         let mut mcp = BTreeSet::new();
         for row in rows {
-            match row.resource_namespace.as_str() {
-                namespace::VAULT => {
-                    vault.insert(row.resource_name);
-                }
-                namespace::MCP => {
-                    mcp.insert(row.resource_name);
-                }
-                _ => {}
+            if row.resource_namespace == namespace::VAULT {
+                vault.insert(row.resource_name);
+            } else if row.resource_namespace == namespace::MCP {
+                mcp.insert(row.resource_name);
             }
         }
         Ok(Self { vault, mcp })
@@ -146,12 +142,6 @@ pub struct CheckoutRepo {
 pub struct CheckoutRepositories(Vec<CheckoutRepo>);
 
 impl CheckoutRepositories {
-    /// No configured checkout repositories.
-    #[must_use]
-    pub const fn none() -> Self {
-        Self(Vec::new())
-    }
-
     /// Reads configured checkout repositories for `fleet`.
     ///
     /// # Errors
@@ -192,54 +182,4 @@ impl CheckoutRepositories {
 }
 
 #[cfg(test)]
-mod tests {
-    use af_fleet_runtime::config::Access;
-
-    use super::{CheckoutRepo, CheckoutRepositories, Restrictions};
-
-    #[test]
-    fn restrictions_separate_vault_and_mcp_namespaces() {
-        let restrictions = Restrictions::from_parts(["github", "sentry"], ["notion-mcp"]);
-        assert!(restrictions.is_vault_restricted("github"));
-        assert!(restrictions.is_vault_restricted("sentry"));
-        assert!(!restrictions.is_vault_restricted("notion-mcp"));
-        assert!(restrictions.is_mcp_restricted("notion-mcp"));
-        assert!(!restrictions.is_mcp_restricted("github"));
-    }
-
-    #[test]
-    fn github_binding_projects_github_repos_and_extra_repo() {
-        let repos = CheckoutRepositories(vec![
-            CheckoutRepo {
-                provider: "github".to_owned(),
-                repository: "acme/api".to_owned(),
-                base_branch: Some("main".to_owned()),
-            },
-            CheckoutRepo {
-                provider: "gitlab".to_owned(),
-                repository: "acme/other".to_owned(),
-                base_branch: Some("trunk".to_owned()),
-            },
-        ]);
-        let write = repos.github_binding(Some("acme/extra"), Access::Write);
-        let Some(write) = write else {
-            unreachable!("binding built");
-        };
-        assert_eq!(
-            write
-                .repositories()
-                .iter()
-                .map(AsRef::as_ref)
-                .collect::<Vec<_>>(),
-            ["acme/api", "acme/extra"]
-        );
-        assert_eq!(write.base_for("acme/api"), Some("main"));
-        assert_eq!(write.base_for("acme/extra"), None);
-
-        let Some(read) = repos.github_binding(None, Access::Read) else {
-            unreachable!("read binding");
-        };
-        assert_eq!(read.access(), Access::Read);
-        assert_eq!(read.bases(), &std::collections::BTreeMap::new());
-    }
-}
+mod tests;

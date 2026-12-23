@@ -4,8 +4,8 @@
 /// `$1` `fleet_id`, `$2` `workspace_id`.
 pub(crate) const SELECT_FLEET_REPOSITORIES: &str = include_str!("select_fleet_repositories.sql");
 
-/// Removes any existing row for `(fleet_id, provider, repository)` before re-insert.
-/// `$1` `fleet_id`, `$2` `workspace_id`, `$3` provider, `$4` repository.
+/// Removes any existing row for `(fleet_id, provider, lower(repository))` before re-insert.
+/// `$1` `fleet_id`, `$2` provider, `$3` repository.
 pub(crate) const DELETE_REPOSITORY_BY_NAME: &str = include_str!("delete_repository_by_name.sql");
 
 /// Inserts one checkout repository row on a fleet.

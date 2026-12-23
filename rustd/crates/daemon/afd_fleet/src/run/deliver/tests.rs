@@ -351,4 +351,6 @@ fn event_repository_accepts_strict_github_owner_name_and_rejects_malformed_value
     ] {
         assert_eq!(super::event_repository(bad), None, "must reject {bad}");
     }
+    let long = format!(r#"{{"repository":"acme/{}"}}"#, "a".repeat(260));
+    assert_eq!(super::event_repository(&long), None, "must reject >256B");
 }

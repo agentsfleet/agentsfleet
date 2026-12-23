@@ -240,3 +240,58 @@ fn an_unserialisable_body_is_this_daemons_own_500() {
         http::StatusCode::INTERNAL_SERVER_ERROR
     );
 }
+
+#[test]
+fn restricted_notice_owner_falls_back_to_oldest_runnable_subscriber() {
+    use afd_ingress::slack::{NoticeOwner, Subscriber};
+    use afd_state::FleetStatus;
+
+    let id = |n: u8| {
+        Uuid7::parse(&format!("01900000-0000-7000-8000-00000000000{n}"))
+            .unwrap_or_else(|_| unreachable!("fixed uuid"))
+    };
+    let active = NoticeOwner {
+        fleet: id(1),
+        status: FleetStatus::Active,
+        restricted: false,
+    };
+    assert_eq!(
+        super::notice::resolve_existing_owner(active.clone(), &[]),
+        Some(active)
+    );
+    let archived = NoticeOwner {
+        fleet: id(1),
+        status: FleetStatus::Archived,
+        restricted: true,
+    };
+    assert_eq!(
+        super::notice::resolve_existing_owner(archived.clone(), &[]),
+        Some(archived)
+    );
+    let restricted = NoticeOwner {
+        fleet: id(1),
+        status: FleetStatus::Active,
+        restricted: true,
+    };
+    let subscribers = [
+        Subscriber {
+            fleet: id(3),
+            name: "later".to_owned(),
+            runnable: true,
+        },
+        Subscriber {
+            fleet: id(2),
+            name: "earlier".to_owned(),
+            runnable: true,
+        },
+    ];
+    assert_eq!(
+        super::notice::resolve_existing_owner(restricted.clone(), &subscribers),
+        Some(NoticeOwner {
+            fleet: id(2),
+            status: FleetStatus::Active,
+            restricted: false,
+        })
+    );
+    assert_eq!(super::notice::resolve_existing_owner(restricted, &[]), None);
+}

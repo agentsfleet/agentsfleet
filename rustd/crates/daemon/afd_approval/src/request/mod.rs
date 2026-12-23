@@ -7,10 +7,11 @@ use af_core::id::Uuid7;
 use af_core::timing::DAY;
 use afd_api_wire::access::{namespace, resource_type};
 use jiff::Timestamp;
+use sqlx::Acquire as _;
 use tracing::Instrument as _;
 
-use crate::Result;
 use crate::restriction::AccessRestrictions;
+use crate::{Result, error};
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_REQUEST: &str = "access_restriction.request_restore";
@@ -166,9 +167,20 @@ impl AccessRestrictions {
         let kind = wanted.kind.as_str();
         async {
             let mut connection = self.database().acquire().await?;
+            let mut tx = connection
+                .begin()
+                .await
+                .map_err(error::query(CONTEXT_REQUEST))?;
+            let _: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
+                .bind(fleet)
+                .bind(workspace)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(error::query(CONTEXT_REQUEST))?;
             let outcome = self
-                .request_restore_on(&mut connection, workspace, fleet, &wanted, now)
+                .request_restore_on(&mut tx, workspace, fleet, &wanted, now)
                 .await?;
+            tx.commit().await.map_err(error::query(CONTEXT_REQUEST))?;
             report(&outcome, fleet, &wanted);
             Ok(outcome)
         }

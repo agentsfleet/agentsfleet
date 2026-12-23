@@ -174,6 +174,44 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
             .await,
         TokenLookup::Retryable("connector_grant_load_failed")
     ));
+    let (r_tenant, r_workspace, fleet) = (mint_id(), mint_id(), mint_id());
+    cleanup.record(
+        "DELETE FROM identity.workspaces WHERE id = $1",
+        &r_workspace,
+    );
+    cleanup.record("DELETE FROM identity.tenants WHERE id = $1", &r_tenant);
+    assert!(matches!(
+        dead_grants
+            .resolve(&workspace, Some(&fleet), Provider::GitHub)
+            .await,
+        TokenLookup::Retryable("fleet_restriction_check_failed")
+    ));
+    let lane_db = TestDatabase::shared().open(DbRole::Api, &[]).await;
+    let mut conn = lane_db.acquire().await?;
+    TenantSeed::new(&r_tenant).insert(&mut *conn).await?;
+    WorkspaceSeed::new(&r_workspace, &r_tenant)
+        .insert(&mut *conn)
+        .await?;
+    afd_db::test_util::FleetSeed::new(&fleet, &r_workspace, &r_tenant, "restricted-outbound")
+        .insert(&mut *conn)
+        .await?;
+    afd_db::test_util::AccessRestrictionSeed::new(&fleet, "vault", "github")
+        .at(af_core::clock::now())
+        .insert(&mut *conn)
+        .await?;
+    drop(conn);
+    assert!(matches!(
+        source
+            .resolve(&workspace, Some(&fleet), Provider::GitHub)
+            .await,
+        TokenLookup::Permanent("fleet_access_restricted")
+    ));
+    assert!(matches!(
+        source
+            .resolve(&workspace, Some(&fleet), Provider::Zoho)
+            .await,
+        TokenLookup::Ready(_)
+    ));
     let mut split = BrokerTokens {
         restrictions: source.restrictions,
         grants: source.grants,

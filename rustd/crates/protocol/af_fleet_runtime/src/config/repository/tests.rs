@@ -20,6 +20,7 @@ fn from_configured_builds_deduplicated_binding_and_preserves_bases_on_write() {
         [
             ("Acme/App".to_owned(), Some("main".to_owned())),
             ("acme/app".to_owned(), Some("release".to_owned())),
+            ("ACME/APP".to_owned(), None),
             ("acme/docs".to_owned(), Some("  ".to_owned())),
         ],
         Access::Write,

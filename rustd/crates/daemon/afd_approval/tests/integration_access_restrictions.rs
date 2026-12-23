@@ -46,6 +46,18 @@ async fn restrict_list_and_restore_round_trip_with_idempotence() {
     };
     assert_eq!(repeat.id, first.id);
     assert_eq!(restriction_count(&lane).await, 1);
+    assert!(
+        restrictions(&lane)
+            .is_vault_restricted(&lane.fleet, GITHUB)
+            .await
+            .expect("vault check")
+    );
+    assert!(
+        !restrictions(&lane)
+            .is_vault_restricted(&lane.fleet, SENTRY)
+            .await
+            .expect("vault check")
+    );
 
     // MCP namespace is distinct from vault namespace even for the same slug.
     let mcp_outcome = restrict(&lane, namespace::MCP, NOTION_MCP).await;

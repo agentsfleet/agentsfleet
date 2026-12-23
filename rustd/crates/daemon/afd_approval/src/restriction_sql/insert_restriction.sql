@@ -30,7 +30,6 @@ WITH owner AS MATERIALIZED (
     UNION ALL
     SELECT * FROM existing WHERE NOT EXISTS (SELECT 1 FROM inserted)
 )
-SELECT EXISTS (SELECT 1 FROM owner) AS fleet_exists,
-       c.id, c.resource_namespace, c.resource_name, c.actor, c.created_at, c.created
+SELECT c.id, c.resource_namespace, c.resource_name, c.actor, c.created_at, c.created
 FROM (SELECT 1) one
 LEFT JOIN chosen c ON true
