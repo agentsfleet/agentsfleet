@@ -266,48 +266,45 @@ pub(super) fn resolve_origin(
     if let Some(overridden) = origin_override {
         return Ok(overridden.to_owned());
     }
-    if let Some(dynamic) = checkout_origin {
-        if dynamic.chars().any(char::is_control) {
-            return Err(error::config(
-                "connector-supplied git origin contains control characters",
-            ));
-        }
-        let trimmed = dynamic.trim();
-        if trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
-            || !trimmed.starts_with("https://")
-            || trimmed.starts_with("https:///")
-        {
-            return Err(error::config(
-                "connector-supplied git origin must be a valid https:// URL",
-            ));
-        }
-        let parsed = url::Url::parse(trimmed).map_err(|_parse| {
-            error::config("connector-supplied git origin must be a valid https URL")
-        })?;
-        let is_localhost = parsed.host_str().is_some_and(|host| {
-            host.eq_ignore_ascii_case("localhost")
-                || host.to_ascii_lowercase().ends_with(".localhost")
-        });
-        if parsed.scheme() != "https"
-            || parsed.host().is_none()
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-            || parsed.query().is_some()
-            || parsed.fragment().is_some()
-            || is_localhost
-            || af_egress::blocked_literal(&parsed)
-        {
-            return Err(error::config(
-                "connector-supplied git origin must be a public https URL without credentials or query",
-            ));
-        }
-        let mut normalized = parsed.to_string();
-        if !normalized.ends_with('/') {
-            normalized.push('/');
-        }
-        return Ok(normalized);
+    checkout_origin.map_or_else(|| Ok(forge.origin().to_owned()), parse_dynamic_origin)
+}
+
+fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
+    let trimmed = dynamic.trim();
+    if dynamic.chars().any(char::is_control)
+        || trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
+        || !trimmed.starts_with("https://")
+        || trimmed.starts_with("https:///")
+    {
+        return Err(error::config(
+            "connector-supplied git origin must be a valid https:// URL",
+        ));
     }
-    Ok(forge.origin().to_owned())
+    let parsed = url::Url::parse(trimmed).map_err(|_parse| {
+        error::config("connector-supplied git origin must be a valid https URL")
+    })?;
+    let is_localhost = parsed.host_str().is_some_and(|raw| {
+        let host = raw.trim_end_matches('.');
+        host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost")
+    });
+    if parsed.scheme() != "https"
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || is_localhost
+        || af_egress::blocked_literal(&parsed)
+    {
+        return Err(error::config(
+            "connector-supplied git origin must be a public https URL without credentials or query",
+        ));
+    }
+    let mut normalized = parsed.to_string();
+    if !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    Ok(normalized)
 }
 
 /// Runs `work` on a blocking thread. `interrupt` raises `stop`, which the git

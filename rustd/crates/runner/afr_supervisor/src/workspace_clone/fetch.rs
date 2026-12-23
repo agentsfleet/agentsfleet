@@ -80,6 +80,16 @@ pub(super) fn fetch(
             }
         }
     }
+    clone_fresh(url, mirror, header, shallow_branch, stop)
+}
+
+fn clone_fresh(
+    url: &str,
+    mirror: &Path,
+    header: &str,
+    shallow_branch: Option<&str>,
+    stop: &AtomicBool,
+) -> GitResult<Fetched> {
     // Clone into a sibling temp directory and swap atomically so an aborted
     // initial fetch never leaves a half-populated bare mirror at `mirror`.
     mirror.parent().map(fs::create_dir_all).transpose()?;
@@ -101,7 +111,7 @@ pub(super) fn fetch(
             &staging,
             gix::create::Kind::Bare,
             gix::create::Options::default(),
-            options(),
+            isolated(header),
         )?
         .configure_remote(move |remote| {
             Ok(remote

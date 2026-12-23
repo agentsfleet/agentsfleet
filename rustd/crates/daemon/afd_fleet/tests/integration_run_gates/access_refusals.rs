@@ -186,6 +186,13 @@ async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overl
 async fn restricted_mcp_secret_and_app_event_trigger_enforce_restrictions() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
+    fixtures
+        .store_secret(
+            &live.workspace,
+            "kb-api-key",
+            &json!({"token": "kb-fixture-key"}),
+        )
+        .await;
     let keyed_mcp = afd_db::test_util::mint_id();
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
