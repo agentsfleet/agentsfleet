@@ -1,84 +1,25 @@
 //! The tools a listing leaves out, and what the operator is told of each: the
 //! names that clash, and never the credential a tool quoted.
 
-use std::collections::BTreeMap;
 use std::error::Error;
-use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
-use tracing::field::{Field, Visit};
 use tracing::instrument::WithSubscriber as _;
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
 
 use super::McpTool;
 use super::echo_tests::{Quoting, TOKEN, connected};
-
-/// One warning's fields, by name.
-type Fields = BTreeMap<String, String>;
-
-/// Every event a listing logs, as its fields.
-#[derive(Debug, Default)]
-struct Warnings(Mutex<Vec<Fields>>);
-
-impl Subscriber for Warnings {
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.is_event() && metadata.target().starts_with("guffbolt::tools::mcp")
-    }
-
-    fn new_span(&self, _span: &Attributes<'_>) -> Id {
-        Id::from_u64(1)
-    }
-
-    fn record(&self, _span: &Id, _values: &Record<'_>) {}
-
-    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        let mut read = Reading::default();
-        event.record(&mut read);
-        let mut warnings = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        warnings.push(read.0);
-    }
-
-    fn enter(&self, _span: &Id) {}
-
-    fn exit(&self, _span: &Id) {}
-}
-
-#[derive(Default)]
-struct Reading(Fields);
-
-impl Visit for Reading {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.to_owned());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.insert(field.name().to_owned(), format!("{value:?}"));
-    }
-}
+use crate::tools::logged::{Line, Logged, warning};
 
 /// What a server listing `tools` offers, by its own names for them, and what
 /// is logged as it lists them.
-async fn listed(tools: Value) -> Result<(Vec<String>, Vec<Fields>), Box<dyn Error>> {
+async fn listed(tools: Value) -> Result<(Vec<String>, Vec<Line>), Box<dyn Error>> {
     let tools = serde_json::from_value(json!({ "tools": tools }))?;
     let server = connected("https://docs.test/mcp", Quoting::listing(tools)).await?;
-    let warnings = Arc::new(Warnings::default());
-    let offered = server
-        .tools()
-        .with_subscriber(Arc::clone(&warnings))
-        .await?;
+    let logged = Arc::new(Logged::default());
+    let offered = server.tools().with_subscriber(Arc::clone(&logged)).await?;
     let names = offered.iter().map(McpTool::remote).map(str::to_owned);
-    let logged = std::mem::take(&mut *warnings.0.lock().unwrap_or_else(PoisonError::into_inner));
-    Ok((names.collect(), logged))
-}
-
-/// A warning's `fields`.
-fn warning<const N: usize>(fields: [(&str, &str); N]) -> Fields {
-    let owned = fields.map(|(name, value)| (name.to_owned(), value.to_owned()));
-    owned.into()
+    Ok((names.collect(), logged.take()))
 }
 
 #[tokio::test]
@@ -146,7 +87,9 @@ async fn a_name_longer_than_the_protocol_allows_is_cut_in_the_log() -> Result<()
 
     assert_eq!(offered, [""; 0]);
     let cut = "a".repeat(128);
-    let tools = logged.first().and_then(|fields| fields.get("tools"));
+    let tools = logged
+        .first()
+        .and_then(|(_level, fields)| fields.get("tools"));
     assert_eq!(tools, Some(&format!("{cut}, {cut}")));
     Ok(())
 }

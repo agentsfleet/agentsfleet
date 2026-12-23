@@ -1,6 +1,9 @@
 //! An MCP server over stdio that fails, never answers or never starts.
 
+use tracing::instrument::WithSubscriber as _;
+
 use super::*;
+use crate::logged::{Logged, warning};
 
 /// A server's error answers the call that asked, as `mcp_failed`; the run
 /// goes on.
@@ -282,6 +285,35 @@ async fn a_stdio_server_that_never_answers_the_handshake_times_out_and_is_killed
     assert_eq!(refused.to_string(), "the server did not answer within 300s");
     assert_eq!(refused.error_class(), "timeout");
     assert_eq!(lock(&env.killed).clone(), [0]);
+}
+
+/// A process that is no server and will not end may run on. The caller still
+/// reads why there is no server, and the operator which process it is.
+#[tokio::test]
+async fn a_process_that_failed_the_handshake_and_will_not_end_is_warned_of() {
+    let env = Arc::new(FakeEnv {
+        refuse_kill: true,
+        ..FakeEnv::serving(Behaviour {
+            refuse_initialize: true,
+            ..Behaviour::default()
+        })
+    });
+    let logged = Arc::new(Logged::default());
+    let spawn = Spawn::program("docs-mcp");
+
+    let refused = Server::stdio("docs", Arc::<FakeEnv>::clone(&env), &spawn)
+        .with_subscriber(Arc::clone(&logged))
+        .await
+        .expect_err("no server");
+
+    assert_eq!(refused.error_class(), "initialize");
+    let kept = warning([
+        ("event", "exec_session_kill_refused"),
+        ("session_id", "0"),
+        ("error_code", "env_failed"),
+        ("reason", "the fake refused the kill"),
+    ]);
+    assert_eq!(logged.take(), [kept]);
 }
 
 /// Dropping the last handle to a server ends its process through the

@@ -222,16 +222,19 @@ impl Drop for KillAsked<'_> {
     }
 }
 
-/// Whether `refused` leaves `id` running, which is logged: a process the
-/// environment no longer holds had ended already.
+/// Logs why the environment would not kill `id`, and answers whether it may
+/// still run. One the environment no longer holds had ended already, so only
+/// the others warn.
 pub(crate) fn kill_refused(id: ProcessId, refused: &EnvError) -> bool {
-    if refused.is_unknown_process() {
-        return false;
-    }
     let session_id = id.get();
     let (error_code, reason) = (refused.log_code(), refused.log_reason());
-    tracing::warn!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
-    true
+    let may_run = !refused.is_unknown_process();
+    if may_run {
+        tracing::warn!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    } else {
+        tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+    }
+    may_run
 }
 
 fn mark_recorded(

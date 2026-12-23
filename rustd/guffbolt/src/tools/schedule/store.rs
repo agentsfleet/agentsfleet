@@ -130,8 +130,7 @@ impl Store {
         // disk. Only Unix opens a directory to flush it.
         #[cfg(unix)]
         if let Err(error) = fs::File::open(&self.directory).and_then(|held| held.sync_all()) {
-            let error_code = code::SCHEDULE_UNSAVED.as_str();
-            tracing::warn!(event = EVENT_UNFLUSHED, error_code, %error);
+            tracing::warn!(event = EVENT_UNFLUSHED, %error);
         }
         Ok(())
     }
@@ -167,8 +166,7 @@ impl Drop for Store {
     /// is closed, and a process starting as this drops may hold one.
     fn drop(&mut self) {
         if let Err(error) = self.lock.unlock() {
-            let error_code = code::SCHEDULE_UNSAVED.as_str();
-            tracing::warn!(event = EVENT_LOCK_KEPT, error_code, %error);
+            tracing::warn!(event = EVENT_LOCK_KEPT, %error);
         }
     }
 }
@@ -181,6 +179,37 @@ fn unsaved(failure: &dyn std::error::Error) -> Refusal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::tools::logged::Logged;
+
+    /// A directory that takes a file and will not be opened cannot be flushed.
+    /// The save stands, and the operator is told it may not outlive a crash.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_whose_directory_will_not_flush_stands_and_is_warned_of() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path())?;
+        let allow = |mode| fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode));
+        let logged = Arc::new(Logged::default());
+
+        allow(0o300)?;
+        let saved = tracing::subscriber::with_default(Arc::clone(&logged), || {
+            store.write(&Book::default())
+        });
+        let flushes = fs::File::open(directory.path()).is_ok();
+        allow(0o700)?;
+
+        assert!(saved.is_ok(), "{saved:?}");
+        let mut events = Vec::new();
+        for (level, mut fields) in logged.take() {
+            events.push((level, fields.remove("event").unwrap_or_default()));
+        }
+        // Root opens any directory, so nothing is left to warn of.
+        let warned = (tracing::Level::WARN, EVENT_UNFLUSHED.to_owned());
+        assert_eq!(events, if flushes { vec![] } else { vec![warned] });
+        Ok(())
+    }
 
     /// A process starting as the store drops can inherit the lock file. The
     /// lock is given up all the same, so the directory opens again at once.

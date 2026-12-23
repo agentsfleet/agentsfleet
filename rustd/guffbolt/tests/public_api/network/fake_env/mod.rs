@@ -28,6 +28,7 @@ struct Behaviour {
 struct FakeEnv {
     behaviour: Behaviour,
     refuse_spawn: bool,
+    refuse_kill: bool,
     feeds: Mutex<HashMap<u64, Feed>>,
     next: AtomicU64,
     spawned: Mutex<Vec<Vec<String>>>,
@@ -179,7 +180,13 @@ impl Env for FakeEnv {
         }
         lock(&self.killed).push(process.get());
         self.killed_note.notify_one();
-        Box::pin(std::future::ready(Ok(())))
+        let refused = EnvError::new(EnvErrorKind::Unavailable, "the fake refused the kill");
+        let answer = if self.refuse_kill {
+            Err(refused)
+        } else {
+            Ok(())
+        };
+        Box::pin(std::future::ready(answer))
     }
 
     fn read_file<'a>(&'a self, _path: &'a str, _max_bytes: u64) -> EnvFuture<'a, FileContent> {

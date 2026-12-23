@@ -78,6 +78,8 @@ pub mod web;
 pub(crate) mod fake;
 mod limits;
 mod local;
+#[cfg(test)]
+pub(crate) mod logged;
 mod refusal;
 mod schema;
 

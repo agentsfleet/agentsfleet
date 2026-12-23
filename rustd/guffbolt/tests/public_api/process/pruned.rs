@@ -5,8 +5,11 @@ use std::sync::Arc;
 
 use guffbolt::tools::process::sessions::{ProcessEvent as SessionEvent, ProcessExitKind};
 
+use tracing::instrument::WithSubscriber as _;
+
 use super::sessions::open_hanging;
 use super::*;
+use crate::logged::{Logged, warning};
 
 /// Long enough, on the paused clock, for every other task to have run.
 const SETTLED: Duration = Duration::from_secs(1);
@@ -108,9 +111,18 @@ async fn a_session_whose_kill_is_refused_stays_open_until_the_run_ends() {
     let sessions = Sessions::default();
     open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
 
-    let slot = sessions.make_room(&fake).await;
+    let logged = Arc::new(Logged::default());
+    let making = sessions.make_room(&fake);
+    let slot = making.with_subscriber(Arc::clone(&logged)).await;
     tokio::time::sleep(SETTLED).await;
 
+    let kept = warning([
+        ("event", "exec_session_kill_refused"),
+        ("session_id", "1"),
+        ("error_code", "fake_kill_refused"),
+        ("reason", "the test asked it to"),
+    ]);
+    assert_eq!(logged.take(), [kept], "the operator is told it may run on");
     assert_eq!(*lock(&fake.killed), [1], "it was asked to");
     assert_eq!(sessions.drain_events(), []);
     assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
