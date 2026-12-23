@@ -113,6 +113,18 @@ impl Error {
         }
     }
 
+    /// Which two of a server's tools share a name, when that is why its tools
+    /// were refused: what an operator renames.
+    #[must_use]
+    pub fn mcp_shared_tools(&self) -> Option<(&str, &str)> {
+        match self.kind() {
+            ErrorKind::McpConnect {
+                source: guffbolt::tools::mcp::McpError::SharedName { first, second, .. },
+            } => Some((first, second)),
+            _other => None,
+        }
+    }
+
     /// Upstream HTTP status code when an MCP connection error carried one.
     #[must_use]
     pub fn mcp_http_status(&self) -> Option<u16> {

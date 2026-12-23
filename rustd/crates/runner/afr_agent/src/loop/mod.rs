@@ -251,7 +251,7 @@ impl Harness<'_, '_> {
             guffbolt::drive(self, &mut recovery_boundary::Root, &mut state).await
         };
         self.driver = state;
-        ending
+        self.settle_question(ending)
     }
 }
 

@@ -188,7 +188,19 @@ pub(super) async fn execute_with_tools(
     tools: &[&str],
     answer: Option<&str>,
 ) -> crate::Result<crate::RunOutput> {
-    let engine = super::super::super::tests::engine(vec![], script);
+    let never = tokio_util::sync::CancellationToken::new();
+    execute_until(&never, vec![], script, native, (recovered, tools, answer)).await
+}
+
+/// The same run, its agent also holding `canned`, ended when `stop` is.
+pub(super) async fn execute_until(
+    stop: &tokio_util::sync::CancellationToken,
+    canned: Vec<Box<afr_tools::CatalogTool>>,
+    script: &Script,
+    native: &Receipts,
+    (recovered, tools, answer): (Option<&crate::DurableTaskRecovery>, &[&str], Option<&str>),
+) -> crate::Result<crate::RunOutput> {
+    let engine = super::super::super::tests::engine(canned, script);
     let mut this_run = assigned_run(tools, 16_384);
     if let Some(answer) = answer {
         this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
@@ -222,7 +234,7 @@ pub(super) async fn execute_with_tools(
             inbox: &crate::testing::NoInbox,
             events: &|_| {},
             meter: &Meter::default(),
-            stop: &tokio_util::sync::CancellationToken::new(),
+            stop,
         })
         .await
 }

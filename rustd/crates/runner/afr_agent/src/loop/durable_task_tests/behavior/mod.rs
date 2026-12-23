@@ -29,6 +29,7 @@ mod replies;
 mod replies_fixture;
 mod task_boundary;
 mod tool_evidence;
+mod unasked_question;
 
 #[derive(Debug)]
 struct Goals {

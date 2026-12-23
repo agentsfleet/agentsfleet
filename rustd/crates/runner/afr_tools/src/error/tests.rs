@@ -26,3 +26,18 @@ fn only_an_unhosted_tool_is_named() {
     assert_eq!(refused.mcp_error_class(), "egress_refused");
     assert_eq!(refused.mcp_http_status(), None);
 }
+
+/// The log of a server skipped for two tools of one name says which two; no
+/// other failure names any.
+#[test]
+fn a_shared_tool_name_names_both_tools() {
+    let shared = crate::Error::from(guffbolt::tools::mcp::McpError::SharedName {
+        name: "mcp__docs__get_user".to_owned(),
+        first: "get.user".to_owned(),
+        second: "get_user".to_owned(),
+    });
+
+    assert_eq!(shared.mcp_error_class(), "shared_name");
+    assert_eq!(shared.mcp_shared_tools(), Some(("get.user", "get_user")));
+    assert_eq!(unhosted("shell").mcp_shared_tools(), None);
+}
