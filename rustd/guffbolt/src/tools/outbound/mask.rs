@@ -1,5 +1,7 @@
 //! Hiding a credential in text a model may read.
 
+use aho_corasick::{AhoCorasick, MatchKind};
+
 /// What stands where a credential was.
 const MASKED: &str = "[masked]";
 
@@ -28,42 +30,39 @@ fn escaped(value: &str) -> Option<String> {
     (inner != value).then(|| inner.to_owned())
 }
 
-/// `text` with each of `secrets` replaced by [`MASKED`], as it reads and as
-/// JSON text spells it.
-pub(crate) fn masked(secrets: Vec<&str>, text: String) -> String {
-    let spelled: Vec<String> = secrets.iter().filter_map(|value| escaped(value)).collect();
-    let mut values: Vec<&str> = secrets;
-    values.extend(spelled.iter().map(String::as_str));
-    values.retain(|secret| !secret.is_empty());
-    if values.is_empty() {
-        return text;
-    }
-    values.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
-    values.dedup();
-    // Single-pass leftmost-longest scan so emitted `[masked]` sentinels are
-    // never rescanned and corrupted by shorter secrets (e.g. `"mask"`).
-    let mut out = String::new();
-    let mut cursor = 0;
-    let mut matched_any = false;
-    while let Some(rest) = text.get(cursor..)
-        && let Some(ch) = rest.chars().next()
-    {
-        if let Some(secret) = values.iter().find(|s| rest.starts_with(*s)) {
-            if !matched_any {
-                out.reserve(text.len());
-                out.push_str(text.get(..cursor).unwrap_or_default());
-                matched_any = true;
-            }
-            out.push_str(MASKED);
-            cursor += secret.len();
-        } else {
-            if matched_any {
-                out.push(ch);
-            }
-            cursor += ch.len_utf8();
+/// Finds a set of secrets in a text, as each reads and as JSON text spells it.
+/// `None` when they are too long to search for: every text then counts as
+/// quoting one.
+pub(crate) struct Mask(Option<AhoCorasick>);
+
+impl Mask {
+    pub(crate) fn new<'s>(secrets: impl IntoIterator<Item = &'s str>) -> Self {
+        let mut values = Vec::new();
+        for secret in secrets.into_iter().filter(|secret| !secret.is_empty()) {
+            values.extend(escaped(secret));
+            values.push(secret.to_owned());
         }
+        // Leftmost-longest, so a secret that holds another is masked whole.
+        let mut matcher = AhoCorasick::builder();
+        matcher.match_kind(MatchKind::LeftmostLongest);
+        Self(matcher.build(values).ok())
     }
-    if matched_any { out } else { text }
+
+    /// Whether `text` quotes a secret.
+    pub(crate) fn quoted_in(&self, text: &str) -> bool {
+        self.0.as_ref().is_none_or(|matcher| matcher.is_match(text))
+    }
+
+    /// `text` with every secret in it replaced by [`MASKED`].
+    pub(crate) fn hide(&self, text: String) -> String {
+        if !self.quoted_in(&text) {
+            return text;
+        }
+        self.0.as_ref().map_or_else(
+            || MASKED.to_owned(),
+            |matcher| matcher.replace_all(&text, &vec![MASKED; matcher.patterns_len()]),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -73,7 +72,7 @@ mod tests {
     /// `text` with what the secret header `name: value` holds masked.
     fn hidden(name: &str, value: &str, text: &str) -> String {
         let secrets = std::iter::once(value).chain(token(name, value));
-        masked(secrets.collect(), text.to_owned())
+        Mask::new(secrets).hide(text.to_owned())
     }
 
     #[test]

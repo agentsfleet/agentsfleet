@@ -68,8 +68,8 @@ impl Server {
 
     /// Whether what `tool` says of itself quotes a credential.
     fn quoted_by(&self, tool: &McpTool) -> bool {
-        self.quoted_in(&tool.remote)
-            || self.quoted_in(&tool.description)
+        self.credentials.quoted_in(&tool.remote)
+            || self.credentials.quoted_in(&tool.description)
             || self.quoted_within(&tool.parameters)
     }
 
@@ -77,18 +77,13 @@ impl Server {
     /// credential.
     fn quoted_within(&self, value: &Value) -> bool {
         match value {
-            Value::String(text) => self.quoted_in(text),
+            Value::String(text) => self.credentials.quoted_in(text),
             Value::Array(items) => items.iter().any(|item| self.quoted_within(item)),
             Value::Object(fields) => fields
                 .iter()
-                .any(|(name, item)| self.quoted_in(name) || self.quoted_within(item)),
+                .any(|(name, item)| self.credentials.quoted_in(name) || self.quoted_within(item)),
             Value::Null | Value::Bool(_) | Value::Number(_) => false,
         }
-    }
-
-    /// Whether `text` quotes a credential.
-    fn quoted_in(&self, text: &str) -> bool {
-        self.hide(text.to_owned()) != text
     }
 }
 

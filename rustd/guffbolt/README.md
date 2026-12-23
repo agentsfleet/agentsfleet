@@ -201,18 +201,21 @@ Add `.with_tools(tools)` to give this chat the tool from the first program.
 `stop` returns a token, and cancelling it from another task ends the prompt with `Ending::Stopped`.
 
 ```rust
-use guffbolt::Chat;
+use guffbolt::{Chat, Ending};
 use guffbolt_ai::{Models, providers};
 
-fn main() -> guffbolt_ai::Result<()> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> guffbolt_ai::Result<()> {
     let model = Models::new()
         .with(providers::minimax())
         .connect_with_key("minimax", "MiniMax-M3.1-Flash", "demo-key")?;
-    let chat = Chat::new(model, "Answer briefly.").on_text(|piece| print!("{piece}"));
+    let mut chat = Chat::new(model, "Answer briefly.").on_text(|piece| print!("{piece}"));
 
+    // Hand this token to a Ctrl-C handler, a timer or a cancel button.
     let stop = chat.stop().clone();
     stop.cancel();
-    assert!(chat.stop().is_cancelled());
+    let ending = chat.prompt("Which crate parses TOML files in Rust?").await;
+    assert!(matches!(ending, Ending::Stopped));
     Ok(())
 }
 ```

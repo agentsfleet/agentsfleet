@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use percent_encoding::percent_decode_str;
 use reqwest::{Client, Method, Url};
 
 use super::guard;
-use super::mask::{masked, token};
+use super::mask::{Mask, token};
 use super::{Refused, SignInChoice};
 use crate::tools::code;
 
@@ -66,7 +67,8 @@ pub(super) fn carried_secrets(
     headers: &[Carried],
     url: &Url,
 ) -> Vec<String> {
-    let spelled = [url.as_str().to_owned(), decoded(url)];
+    let plain = percent_decode_str(url.as_str()).decode_utf8_lossy();
+    let spelled = [url.as_str(), &*plain];
     let in_url = |value: &&String| {
         let mut spelled = spelled.iter();
         !value.is_empty() && spelled.any(|url| url.contains(value.as_str()))
@@ -76,17 +78,6 @@ pub(super) fn carried_secrets(
     held.chain(signed.map(|header| &header.value))
         .cloned()
         .collect()
-}
-
-/// `url` with every percent-encoded character read. The form parser decodes
-/// them, and reads three characters as its own, so those are encoded first.
-fn decoded(url: &Url) -> String {
-    let mut kept = url.as_str().to_owned();
-    for (own, encoded) in [("+", "%2B"), ("=", "%3D"), ("&", "%26")] {
-        kept = kept.replace(own, encoded);
-    }
-    let read = url::form_urlencoded::parse(kept.as_bytes());
-    read.map(|(text, _value)| text).collect()
 }
 
 /// `text` with every secret and every sign-in value masked.
@@ -101,7 +92,7 @@ pub(super) fn mask_values(
         .clone()
         .filter_map(|header| token(&header.name, &header.value));
     let whole = held.chain(signed.map(|header| &header.value));
-    masked(whole.map(String::as_str).chain(tokens).collect(), text)
+    Mask::new(whole.map(String::as_str).chain(tokens)).hide(text)
 }
 
 pub(super) fn build_hop(

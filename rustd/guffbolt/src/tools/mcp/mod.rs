@@ -37,7 +37,7 @@ use serde_json::Value;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::tools::env::{Env, Spawn};
-use crate::tools::outbound::masked;
+use crate::tools::outbound::Mask;
 use crate::tools::process::kill_refused;
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
@@ -64,7 +64,7 @@ pub struct Server {
     service: RunningService<RoleClient, ()>,
     /// What its connection carries that the model must not read: a server may
     /// quote one back.
-    credentials: Vec<String>,
+    credentials: Mask,
 }
 
 impl fmt::Debug for Server {
@@ -94,7 +94,7 @@ impl Server {
                 return Ok(Self {
                     name: name.into(),
                     service,
-                    credentials: Vec::new(),
+                    credentials: Mask::new([]),
                 });
             }
             Ok(Err(refused)) => refused.into(),
@@ -164,7 +164,7 @@ impl Server {
 
     /// `text` with every credential the connection carries masked.
     fn hide(&self, text: String) -> String {
-        masked(self.credentials.iter().map(String::as_str).collect(), text)
+        self.credentials.hide(text)
     }
 }
 

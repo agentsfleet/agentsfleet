@@ -8,10 +8,9 @@ executable: false
 # Guffbolt tool performance and concurrency audit
 
 Reviewed at `3421893bfa` on 23 December 2026.
-The empty-file shortcut in section 1 and the refilled read queue in section 2 are done since.
+Line counting in section 1 and the refilled read queue in section 2 are done since.
 
-Start with MCP startup, then large replacements.
-Each has avoidable work on a user's critical path.
+Start with MCP startup, which has avoidable work on a user's critical path.
 Keep writes, externally visible actions and dependent calls ordered.
 
 ## What actually runs
@@ -44,18 +43,21 @@ Production latency, throughput and memory under load remain unmeasured.
 
 ### 1. Stop diffing against an empty file
 
-This is done: the count returns at once when either side is empty.
+This is done, for full replacements too: `imara-diff` counts the lines, and its search is capped.
 The text and the first table describe `3421893bfa`.
-Full replacements, and counting a new file without line vectors, stay open.
+
+On one machine, a full replacement of 4,000 lines fell from 217 ms to 0.7 ms, and of 8,000 lines from 806 ms to 0.9 ms.
+A new file of 4,000 lines takes 0.4 ms.
+When a large file is mostly reordered, the count can be slightly above the smallest possible: 3,930 lines each way against 3,918.
 
 [File writes](../../rustd/guffbolt/src/tools/files/mod.rs#L163) read the old file to report line changes.
 A missing file becomes empty text.
 
-[Line counting](../../rustd/guffbolt/src/tools/files/changes.rs#L131) collects both sets of lines, trims a common prefix and suffix, then runs Myers' algorithm synchronously before the write.
-For N remaining lines and edit distance D, this can take O(ND) work and O(N) space, assuming constant-cost line comparisons.
+[Line counting](../../rustd/guffbolt/src/tools/files/changes.rs#L43) collected both sets of lines, trimmed a common prefix and suffix, then ran Myers' algorithm synchronously before the write.
+For N remaining lines and edit distance D, this could take O(ND) work and O(N) space, assuming constant-cost line comparisons.
 
 Adding N lines to an empty file visited a quadratic number of diagonals.
-A large comparison can block other futures on the executor thread.
+A large comparison could block other futures on the executor thread.
 
 Optimized Rust, median of seven runs after a warmup.
 Each line was eight repeated ASCII characters plus newline.
@@ -79,14 +81,8 @@ For 4,000 newly added lines the median fell from **48.47 ms to 0.048 ms** in tha
 The earlier table and the paired probe ran under different host load.
 Compare only values within the same run.
 
-This measures the counter alone and leaves the full replacement case open.
+This measures the counter alone.
 
-For entirely new files, count lines directly without allocating line vectors.
-
-Keep exact counts for replacements.
-Move large residual diffs to a bounded CPU pool with cancellation checks.
-
-Test blank lines, CRLF, missing final newline, append, truncate and full replacement against the current result.
 Avoid parallel writes until path aliases and dependencies can be excluded.
 
 ### 2. Refill the read queue as each request finishes
