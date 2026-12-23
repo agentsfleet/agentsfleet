@@ -35,6 +35,23 @@ The Rust integration fixture used the actual runner and tenant routes, PostgreSQ
 
 Publication starts at the first append and ends after the daemon verifies the object and commits availability. Download includes reading the full response. The fixture checked every response byte and counted objects remaining in the test bucket. These times exclude guest capture, chat settlement, browser rendering and live Cloudflare latency.
 
+## Single PUT follow-up
+
+A trace of the 291 KiB case at `67929b694c` showed one PUT and a full verification GET before publication. The earlier block implementation did the same for this size. The initial timing difference cannot be attributed to a multipart request.
+
+The daemon now uses the checkpoint signer to bind the create-only condition, length and SHA-256. A matching checksum in a successful PUT response saves one round trip and 291 KiB of readback for this file. The [route test](../../rustd/crates/daemon/afd_api/tests/integration_fleet_routes/artifacts.rs) counts reads and exercises missing and conflicting checksums, existing objects and corrupt retries.
+
+| 291 KiB | Before | Checksum confirmed |
+|---|---:|---:|
+| Storage requests to publish | 2 | 1 |
+| Median publish | 41.5 ms | 34.0 ms |
+| 95th percentile publish | 147.8 ms | 159.8 ms |
+| Median download | 20.0 ms | 21.0 ms |
+
+The median publish time fell 18%. The slowest 5% did not improve. Download still takes one GET. The reliable saving is one storage read when the bucket confirms the checksum. An existing object or an omitted checksum still requires readback.
+
+Each build served 264 fresh files in eight processes of 33 slots. The order was before, after, after, before, repeated four times. The first slot of every process is included. Every response body matched the input. Both builds used the same handlers and timing boundaries as above, with compilation stopped. The updated loopback HTTPS server computes SHA-256 on the request body and closes each connection. The shared host was variable. These times do not predict live R2 latency.
+
 ## Earlier schedule measurements
 
 The following loopback rerun used the same harness and delay rules described below with one block per file. Three repetitions per case produced these median batch times in seconds.
