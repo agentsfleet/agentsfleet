@@ -85,8 +85,11 @@ impl Workspace {
         })
     }
 
+    /// Only Linux opens a file so that no link can lead it out of the
+    /// workspace, so every other host refuses once the path itself is judged.
     #[cfg(not(target_os = "linux"))]
-    pub(super) fn artifact(&self, _path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
+    pub(super) fn artifact(&self, path: &str, _offset: u64, _limit: u64) -> Result<ArtifactBlock> {
+        self.inside(path)?;
         Err(error::path_refused())
     }
 
