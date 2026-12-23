@@ -4,7 +4,10 @@ description = "An agent harness: the loop of model calls and tool calls over a c
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The workspace's MIT, and the Apache License 2.0 the vendored patch parser is
+# under (`vendor/apply_patch/LICENSE`): a package declares every licence it
+# ships.
+license = "MIT AND Apache-2.0"
 authors.workspace = true
 repository.workspace = true
 readme = "README.md"

@@ -10,8 +10,8 @@ use crate::conversation::Conversation;
 use crate::tool::ToolOutput;
 use crate::transcript::CallRef;
 
-/// Maximum number of contiguous read-only calls run concurrently, matching the
-/// guest vsock concurrency limit.
+/// The most read-only calls of one step that run at once. Each holds its output
+/// until the batch ends, so this bounds how many requests one step has open.
 pub const MAX_PARALLEL_READ_CALLS: usize = 8;
 
 /// True when `call` is side-effect-free and safe to execute concurrently with

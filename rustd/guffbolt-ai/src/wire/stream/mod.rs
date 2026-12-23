@@ -23,8 +23,9 @@ use super::timeouts::Timeouts;
 use crate::Error;
 use crate::error::{ErrorKind, Result};
 
-/// A silent provider cannot retain a worker indefinitely: 300 s, the stream
-/// idle default of the reference agent CLIs.
+/// How long a stream may say nothing before its turn ends, so a silent
+/// provider never holds a run open for good: 300 s, for a reasoning model
+/// that sends nothing while it thinks. A default; `Timeouts` sets another.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(300);
 const CAUSE_FIELD: &str = "cause";
 

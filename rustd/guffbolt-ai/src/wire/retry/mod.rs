@@ -26,12 +26,13 @@ use http::{Response, StatusCode};
 use super::observe::Observer;
 use super::transport::{Body, SendError, Sender, Sent};
 
-/// Three sends of one request, and three openings of one turn.
+/// Three sends of one request, and three openings of one turn. A default, as
+/// each number here is: [`Retry`] sets another.
 const ATTEMPTS: usize = 3;
 /// The first backoff, before jitter.
 const BACKOFF: Duration = Duration::from_secs(1);
-/// The longest `Retry-After` waited: 60 s, the reference agent library's
-/// longest retry delay.
+/// The longest `Retry-After` waited: 60 s, the window a per-minute rate
+/// limit resets in. A provider that asks for longer is out of quota, not busy.
 const WAIT_CEILING: Duration = Duration::from_secs(60);
 
 /// How often a turn's request is sent and its stream opened. Totals include
