@@ -235,6 +235,12 @@ impl LocalOutbound {
             }
             bytes.extend_from_slice(&chunk);
         }
+        if truncated {
+            // The limit can fall inside a character. That is the cut's doing
+            // and not the page's, so the cut steps back to the last whole
+            // one instead of marking a page of text as not text.
+            bytes.truncate(whole_characters(&bytes));
+        }
         let body = String::from_utf8_lossy(&bytes);
         let lossy = matches!(body, std::borrow::Cow::Owned(_));
         Ok(Response {
@@ -246,6 +252,15 @@ impl LocalOutbound {
             lossy,
             followed_redirects,
         })
+    }
+}
+
+/// How much of `bytes` is whole characters when all that is wrong with it
+/// is a last one cut short; its whole length otherwise.
+fn whole_characters(bytes: &[u8]) -> usize {
+    match std::str::from_utf8(bytes) {
+        Err(cut) if cut.error_len().is_none() => cut.valid_up_to(),
+        _whole_or_not_text => bytes.len(),
     }
 }
 
