@@ -153,7 +153,7 @@ async fn local_outbound_names_the_secrets_one_connection_carries() {
 
     for (address, key) in [
         ("mcp?key=K3Y%2F%2B%3D", "K3Y/+="),
-        ("K3Y%2f%2B=/mcp", "K3Y/+="),
+        ("K3Y%2f+=/mcp", "K3Y/+="),
         ("K3Y/+=/mcp", "K3Y/+="),
         ("a%2Fb/mcp", "a%2Fb"),
     ] {
