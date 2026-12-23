@@ -192,21 +192,28 @@ mod tests {
         let store = Store::open(directory.path())?;
         let allow = |mode| fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode));
         let logged = Arc::new(Logged::default());
+        let book = Book {
+            next_id: 7,
+            timers: Vec::new(),
+        };
 
         allow(0o300)?;
-        let saved = tracing::subscriber::with_default(Arc::clone(&logged), || {
-            store.write(&Book::default())
-        });
+        let saved = tracing::subscriber::with_default(Arc::clone(&logged), || store.write(&book));
         let flushes = fs::File::open(directory.path()).is_ok();
         allow(0o700)?;
 
         assert!(saved.is_ok(), "{saved:?}");
+        let kept: Book = serde_json::from_slice(&fs::read(directory.path().join(FILE))?)?;
+        assert_eq!(kept.next_id, 7, "the file holds the save");
         let mut events = Vec::new();
         for (level, mut fields) in logged.take() {
             events.push((level, fields.remove("event").unwrap_or_default()));
         }
         // Root opens any directory, so nothing is left to warn of.
-        let warned = (tracing::Level::WARN, EVENT_UNFLUSHED.to_owned());
+        let warned = (
+            tracing::Level::WARN,
+            "schedule_directory_unflushed".to_owned(),
+        );
         assert_eq!(events, if flushes { vec![] } else { vec![warned] });
         Ok(())
     }
