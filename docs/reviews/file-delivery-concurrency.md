@@ -36,8 +36,29 @@ A Python 3.11+ harness using aiohttp 3.14.4 ran a loopback client and server in 
 | 8 MiB | 10 | Healthy | 1.6257 | 1.7463 | 1.7045 | 1.4589 | 1.4369 |
 | 8 MiB | 10 | Delayed | 1.9001 | 1.1960 | 0.9866 | 1.8367 | 1.1826 |
 
-## Runner policy
+## Adaptive policy
 
-The initial width comes from the runner's file-operation setting. After a full window, the runner adds one job when completed bytes per second hold or improve and removes one when throughput drops. A retry halves the window. Available memory and the configured byte budget also bound admission. This keeps the default initial width at two with room to grow to eight for small files. The raw byte budget excludes encoding, request buffers and allocator overhead.
+A second run called the [Rust scheduler](../../rustd/crates/runner/afr_supervisor/src/run_loop/delivery/window.rs) from the same loopback harness. The harness loaded the Rust module as a shared library, reset its window to two at each trial and admitted jobs whenever a request finished. It reported bytes and repeated failures for each completed file. For these known-size fixtures it also limited active jobs to the 16 MiB raw file budget divided by file size. These timings include HTTP and local disk. They exclude guest reads, JSON encoding and the rest of the runner.
 
-A benchmark of fixed widths cannot establish the best policy for every workload. The runner tests exercise growth, backoff and version checks separately.
+The first version halved the window for every recovered retry. For 1,000 delayed 64 KiB files, that gave a 27.039 second median. Charging an isolated retry to elapsed time instead took 15.473 seconds in a separate trial. The table below repeats the comparison against two fixed slots using the revised policy and the byte budget. Compilation shared the host throughout these trials. Compare columns within a run, as host load varied across runs.
+
+| File size | Files | Response | Fixed at two (s) | Adaptive (s) | Peak width |
+|---|---:|---|---:|---:|---:|
+| 64 KiB | 1 | Healthy | 0.0072 | 0.0087 | 2 |
+| 64 KiB | 10 | Healthy | 0.0637 | 0.0969 | 4 |
+| 64 KiB | 100 | Healthy | 0.5812 | 0.437 | 6 |
+| 64 KiB | 1000 | Healthy | 5.5698 | 5.6163 | 8 |
+| 64 KiB | 1 | Delayed | 0.3011 | 0.3075 | 2 |
+| 64 KiB | 10 | Delayed | 0.3049 | 0.3016 | 5 |
+| 64 KiB | 100 | Delayed | 2.8731 | 2.0326 | 8 |
+| 64 KiB | 1000 | Delayed | 29.0232 | 17.0667 | 8 |
+| 1 MiB | 100 | Healthy | 1.771 | 1.5158 | 7 |
+| 1 MiB | 100 | Delayed | 4.1434 | 2.6284 | 8 |
+| 8 MiB | 10 | Healthy | 1.0776 | 2.3148 | 2 |
+| 8 MiB | 10 | Delayed | 1.1693 | 1.3794 | 2 |
+
+The initial width comes from the runner's file-operation setting. After a full window, the runner adds one job when completed bytes per second hold or improve and removes one when throughput drops. Repeated retries for the same file or a retryable failure after all attempts halve the width. A single recovered retry already affects throughput through its duration.
+
+Available memory and the configured byte budget also bound admission. At the default setting the runner starts with two jobs and can grow to eight small files. A command with unknown output size reserves a full 8 MiB until its request completes, so at most two such files transfer together by default. The raw byte budget excludes encoding, request buffers and allocator overhead.
+
+Small batches can finish sooner at a fixed width. The scheduler needs completions to measure throughput, and the 8 MiB cases allow two active files under either policy. The measurements describe batch completion. They do not measure time to a visible reply. The runner still waits for delivery before settling a turn.

@@ -91,13 +91,13 @@ For production, a sent upload must belong to the visible turn and have a confirm
 4. The runner skips exact copies of sent inputs, unsafe destinations, private key markers and bytes changed by policy scrubbing.
 
    A shell command can transform inputs. These checks cannot detect every transformed secret or inspect compressed archive contents.
-5. The runner queues distinct references in answer order. The [concurrency window](../reviews/file-delivery-concurrency.md) starts at the configured file concurrency (two by default), grows with throughput and backs off after retries. A byte budget also restricts simultaneous large files. Requests have individual deadlines and stop on run cancellation.
+5. The runner queues distinct references in answer order. The [concurrency window](../reviews/file-delivery-concurrency.md) starts at the configured file concurrency (two by default), grows with throughput and backs off after repeated retries. A byte budget also restricts simultaneous large files. Requests have individual deadlines and stop on run cancellation.
 
    Failure leaves the answer intact. Retries reuse the same bytes and slot.
 
 ## Records and recovery
 
-The authenticated runner sends one bounded JSON envelope with base64 data to `POST /v1/runners/me/runs/{run_id}/artifacts`.
+The runner encodes verified blocks incrementally and retains the encoded request for retries. The authenticated runner sends one bounded JSON envelope with base64 data to `POST /v1/runners/me/runs/{run_id}/artifacts`.
 The daemon checks the lease, locks the current run and reserves a slot in [fleet.artifacts](../../rustd/crates/daemon/afd_db/schema/20261223090000_fleet_artifacts.sql).
 Each reservation binds a turn, fence, reference, slot, producing call and digest.
 

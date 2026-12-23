@@ -9,7 +9,7 @@ use af_wire::{
 };
 use afr_agent::{ResultOutcome, RunOutput};
 use afr_guest_client::AgentSource;
-use base64::{Engine as _, prelude::BASE64_STANDARD};
+use base64::{prelude::BASE64_STANDARD, write::EncoderStringWriter};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
 use std::collections::{HashMap, HashSet};
@@ -117,7 +117,9 @@ impl Run<'_> {
         slot: u64,
         reference: String,
     ) -> Option<(u64, bool)> {
-        let mut bytes = Vec::new();
+        // Encode as the guest yields blocks. Keep only the encoded payload
+        // for the existing JSON endpoint, never a second whole raw file.
+        let mut bytes = EncoderStringWriter::new(&BASE64_STANDARD);
         let (call_number, file, _permit) = sources.snapshot(self, &reference, &mut bytes).await?;
 
         let sha256 = file.sha256;
@@ -130,7 +132,7 @@ impl Run<'_> {
             call_number,
             reference,
             sha256,
-            data: BASE64_STANDARD.encode(bytes),
+            data: bytes.into_inner(),
         };
         let encoded = serde_json::to_vec(&input).ok()?;
         drop(input);
@@ -150,7 +152,9 @@ impl Run<'_> {
             );
             return Some((0, error.is_retryable()));
         }
-        Some((file.size, attempts > 1))
+        // A single recovered failure already lowers the measured rate.
+        // Reserve immediate backoff for repeated failures of the same file.
+        Some((file.size, attempts > 2))
     }
 }
 
@@ -170,7 +174,7 @@ impl Sources<'_> {
         &self,
         run: &Run<'_>,
         reference: &str,
-        dest: &mut (impl tokio::io::AsyncWrite + Unpin + Send),
+        dest: &mut (impl std::io::Write + Send),
     ) -> Option<(u64, capture::Snapshot, tokio::sync::SemaphorePermit<'_>)> {
         let path = artifact::relative(reference)?;
         let write = self.writes.get(path).copied();
@@ -202,7 +206,7 @@ impl Sources<'_> {
             .await
             .ok()?;
         let file = if record.tool == "screenshot" {
-            capture::screenshot(&self.scrub, self.screenshot.as_ref()?, dest).await?
+            capture::screenshot(&self.scrub, self.screenshot.as_ref()?, dest)?
         } else {
             capture::copy(
                 self.agent.peek()?,

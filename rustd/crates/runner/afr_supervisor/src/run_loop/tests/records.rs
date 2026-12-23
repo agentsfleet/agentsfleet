@@ -148,3 +148,32 @@ async fn generated_file_success_publishes_only_verified_files() {
     );
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
 }
+
+#[tokio::test(start_paused = true)]
+async fn generated_file_retries_the_same_bytes_while_other_files_finish() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let attempts = AtomicUsize::new(0);
+    let mut rig = Rig::new(
+        daemon(move |call| {
+            if call.verb != Verb::Artifacts {
+                return None;
+            }
+            let input: af_wire::artifact::Publish =
+                serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+            if input.slot == 0 && attempts.fetch_add(1, Ordering::SeqCst) < 2 {
+                return Some(Answer::Fail(error::unavailable(Verb::Artifacts, 503)));
+            }
+            Some(Answer::Reply(bytes::Bytes::new()))
+        }),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Delivery),
+    );
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let calls = rig.calls();
+    let mut sent = calls.iter().filter(|call| call.verb == Verb::Artifacts);
+    let first = sent.next().unwrap();
+    let next = sent.next().unwrap();
+    assert_ne!(first.body, next.body);
+    assert_eq!(sent.filter(|call| call.body == first.body).count(), 2);
+    assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
+}

@@ -5,7 +5,7 @@ use af_secrets::{RunCredentials, Scrub};
 use af_wire::policy::ExecutionPolicy;
 use afr_guest_client::GuestAgent;
 use std::fmt::Write as _;
-use tokio::io::{AsyncWrite, AsyncWriteExt as _};
+use std::io::Write;
 use zeroize::Zeroizing;
 
 const KEY: &str = "PRIVATE KEY-----";
@@ -21,9 +21,8 @@ impl Filter {
     pub(super) fn new(policy: &ExecutionPolicy<'_>) -> Option<Self> {
         let overlap = RunCredentials::new(policy.secrets_map.as_ref())
             .values()
-            .map(|(_, s)| s.as_ref().len())
-            .chain([policy.api_key.len(), KEY.len()])
-            .max()?;
+            .map(|(_, value)| value.as_ref().len())
+            .fold(policy.api_key.len().max(KEY.len()), usize::max);
         Some(Self {
             scrub: Scrub::new(policy).ok()?,
             overlap,
@@ -46,15 +45,15 @@ pub(super) struct Snapshot {
     pub(super) sha256: String,
 }
 
-pub(super) async fn screenshot(
+pub(super) fn screenshot(
     filter: &Filter,
     bytes: &[u8],
-    dest: &mut (impl AsyncWrite + Unpin + Send),
+    dest: &mut (impl Write + Send),
 ) -> Option<Snapshot> {
     if bytes.len() > af_wire::artifact::MAX_BYTES || !filter.accepts(bytes) {
         return None;
     }
-    dest.write_all(bytes).await.ok()?;
+    dest.write_all(bytes).ok()?;
     Some(Snapshot {
         size: u64::try_from(bytes.len()).ok()?,
         sha256: af_core::etag::sha256_hex(bytes),
@@ -66,7 +65,7 @@ pub(super) async fn copy(
     path: &str,
     expected: Option<&[u8]>,
     filter: &Filter,
-    dest: &mut (impl AsyncWrite + Unpin + Send),
+    dest: &mut (impl Write + Send),
     capacity: u64,
 ) -> Option<Snapshot> {
     let mut version: Option<ArtifactVersion> = None;
@@ -104,7 +103,7 @@ pub(super) async fn copy(
         let consumed = tail.len().saturating_sub(filter.overlap);
         tail.drain(..consumed);
         digest.update(&block.content);
-        dest.write_all(&block.content).await.ok()?;
+        dest.write_all(&block.content).ok()?;
         offset = end;
         if offset == size {
             break;
@@ -127,20 +126,19 @@ mod tests {
     #[tokio::test]
     async fn artifact_blocks_pin_one_version_and_scan_across_seams() -> Result<(), &'static str> {
         let guest = artifact_reader();
-        let filter = Filter::new(&payload(RUN_ID, FLEET_ID).policy).ok_or("filter")?;
-        let mut sink = tokio::io::sink();
+        let mut policy = payload(RUN_ID, FLEET_ID).policy;
+        let credential = "private-test-marker-longer-than-key";
+        policy.secrets_map = Some(serde_json::json!({"demo": {"token": credential}}));
+        let filter = Filter::new(&policy).ok_or("filter")?;
+        assert!(filter.overlap >= credential.len());
+        assert!(!filter.accepts(credential.as_bytes()));
+        let mut sink = std::io::sink();
         let png = b"\x89PNG\0\0\x01";
         let mut picture = Vec::new();
-        let captured = super::screenshot(&filter, png, &mut picture)
-            .await
-            .ok_or("image")?;
+        let captured = super::screenshot(&filter, png, &mut picture).ok_or("image")?;
         assert_eq!(picture, png);
         assert_eq!(captured.sha256, af_core::etag::sha256_hex(png));
-        assert!(
-            super::screenshot(&filter, b"\0PRIVATE KEY-----", &mut sink)
-                .await
-                .is_none()
-        );
+        assert!(super::screenshot(&filter, b"\0PRIVATE KEY-----", &mut sink).is_none());
         let output = copy(&guest, "report-large", None, &filter, &mut sink, u64::MAX)
             .await
             .ok_or("read")?;
@@ -153,6 +151,19 @@ mod tests {
             copy(&guest, "report-large", None, &filter, &mut sink, 1024)
                 .await
                 .is_none()
+        );
+        // Same size as the original write, different bytes.
+        assert!(
+            copy(
+                &guest,
+                "report-1.csv",
+                Some(b"other"),
+                &filter,
+                &mut sink,
+                5
+            )
+            .await
+            .is_none()
         );
         for path in ["report-secret", "report-changed", "report-16.csv"] {
             assert!(
