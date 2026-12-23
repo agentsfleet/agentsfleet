@@ -201,9 +201,60 @@ async fn an_unrepresentable_next_fire_keeps_the_due_timers_in_place() {
     assert_eq!(failure.kind(), std::io::ErrorKind::InvalidData);
     assert_eq!(failure.to_string(), "cron never matches a moment");
     assert_eq!(scheduler.list().await.expect("unchanged timers"), before);
+    drop(scheduler);
     let reopened = LocalScheduler::open(directory.path()).expect("saved timers");
     assert_eq!(
         reopened.list().await.expect("unchanged saved timers"),
         before
+    );
+}
+
+#[test]
+fn a_repeated_hour_answers_the_later_moment_never_one_at_or_before_from() {
+    // 06:00Z is 01:00 on the second pass of New York's repeated hour, so the
+    // next quarter is 01:15 at the later offset (06:15Z), never 05:15Z.
+    let second_pass: Timestamp = "2026-11-01T06:00:00Z".parse().expect("a timestamp");
+    let expected: Timestamp = "2026-11-01T06:15:00Z".parse().expect("a timestamp");
+
+    let next = super::moment::next_after("*/15 * * * *", "America/New_York", second_pass);
+
+    assert_eq!(next, Ok(expected));
+}
+
+#[test]
+fn a_skipped_hour_answers_the_moment_after_the_gap() {
+    // 02:30 does not exist in New York on the day its clocks go forward; the
+    // moment that stands for it is 03:30 at the new offset (07:30Z).
+    let before_the_gap: Timestamp = "2026-03-08T06:00:00Z".parse().expect("a timestamp");
+    let expected: Timestamp = "2026-03-08T07:30:00Z".parse().expect("a timestamp");
+
+    let next = super::moment::next_after("30 2 8 3 *", "America/New_York", before_the_gap);
+
+    assert_eq!(next, Ok(expected));
+}
+
+#[tokio::test]
+async fn a_cron_polled_inside_a_repeated_hour_is_due_once_and_moves_past_the_poll() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let book = serde_json::json!({"next_id": 1, "timers": [{
+        "id": "timer-1", "timer_type": "cron", "prompt": "x", "fire_at": "2026-11-01T06:00:00Z",
+        "cancel_condition": "never", "cancel_sender_id": null,
+        "cron_expression": "*/10 * * * *", "timezone": "America/New_York",
+        "exact_timing": false, "max_iterations": null, "fired_count": 0, "persistent": false,
+        "added_by": {"step": 1, "index": 0, "call_id": "c"}
+    }]});
+    std::fs::write(directory.path().join("schedules.json"), book.to_string()).expect("written");
+    let scheduler = LocalScheduler::open(directory.path()).expect("the file reads");
+    let poll: Timestamp = "2026-11-01T06:05:00Z".parse().expect("a timestamp");
+
+    let first = scheduler.due(after(poll, Duration::ZERO)).expect("written");
+    let again = scheduler.due(after(poll, Duration::ZERO)).expect("read");
+    let listed = read(&scheduler.list().await.expect("a list"));
+
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(again, Vec::new(), "the same poll hands it over once");
+    assert_eq!(
+        fire_at_of(&listed["timers"][0]).to_string(),
+        "2026-11-01T06:10:00Z"
     );
 }

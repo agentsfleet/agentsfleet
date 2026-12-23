@@ -41,11 +41,21 @@ pub(super) fn next_after(
     let fields = [next.month, next.day, next.hour, next.minute]
         .map(|field| i8::try_from(field).unwrap_or_default());
     let [month, day, hour, minute] = fields;
+    // A civil time the zone repeats names two instants. The earlier one can
+    // sit at or before `from`, which would hand the same timer over on every
+    // poll of the repeated hour, so the later one stands in when it does.
     i16::try_from(next.year)
         .ok()
         .and_then(|year| jiff::civil::DateTime::new(year, month, day, hour, minute, 0, 0).ok())
-        .and_then(|moment| moment.to_zoned_datetime(zone).ok())
-        .map(|zoned| zoned.timestamp())
+        .map(|moment| zone.to_ambiguous_timestamp(moment))
+        .and_then(|ambiguous| {
+            let ahead = |instant: &Timestamp| *instant > from;
+            ambiguous
+                .compatible()
+                .ok()
+                .filter(ahead)
+                .or_else(|| ambiguous.later().ok().filter(ahead))
+        })
         .ok_or_else(|| invalid(NEVER.to_owned()))
 }
 

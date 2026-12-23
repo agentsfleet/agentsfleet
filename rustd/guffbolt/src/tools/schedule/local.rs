@@ -1,5 +1,7 @@
 //! The scheduler of a standalone harness: timers and recurring crons kept in
 //! one file under a directory the embedder names, so they survive a restart.
+//! One scheduler holds a directory at a time: it reads the file once and
+//! rewrites it whole, so a second would overwrite the first's timers.
 //!
 //! It keeps no clock. The embedder calls [`LocalScheduler::due`] when it
 //! likes, and gets each timer whose moment has come, once: a recurring cron
@@ -8,7 +10,7 @@
 //! Every change is written through before the call answers.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -27,6 +29,10 @@ const FILE: &str = "schedules.json";
 /// Where a write lands before it replaces the file, so a crash mid-write
 /// leaves the last whole one.
 const SCRATCH: &str = "schedules.json.partial";
+/// The file a scheduler keeps locked for as long as it lives.
+const LOCK: &str = "schedules.lock";
+/// What opening a directory another scheduler holds reads back.
+const HELD: &str = "another scheduler holds this directory's timers";
 /// The zone an expression is read in when a timer names none.
 const UTC: &str = "UTC";
 /// What an id no timer has reads back, before the id.
@@ -99,18 +105,27 @@ struct Book {
 pub struct LocalScheduler {
     directory: PathBuf,
     book: Mutex<Book>,
+    /// Locked until the scheduler is dropped: closing the file frees it.
+    _lock: fs::File,
 }
 
 impl LocalScheduler {
     /// The scheduler whose timers are kept under `directory`, holding whatever
-    /// an earlier one kept there.
+    /// an earlier one kept there. It holds the directory until it is dropped.
     ///
     /// # Errors
-    /// The directory cannot be made, or the file is there and cannot be read,
-    /// or does not hold timers.
+    /// The directory cannot be made or locked, another scheduler holds it
+    /// ([`io::ErrorKind::WouldBlock`]), or the file is there and cannot be
+    /// read, or does not hold timers.
     pub fn open(directory: impl AsRef<Path>) -> io::Result<Self> {
         let directory = directory.as_ref().to_owned();
         fs::create_dir_all(&directory)?;
+        let lock = fs::File::create(directory.join(LOCK))?;
+        let locked = lock.try_lock();
+        if matches!(locked, Err(fs::TryLockError::WouldBlock)) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, HELD));
+        }
+        locked?;
         let book = match fs::read(directory.join(FILE)) {
             Ok(held) => serde_json::from_slice(&held).map_err(io::Error::other)?,
             Err(missing) if missing.kind() == io::ErrorKind::NotFound => Book::default(),
@@ -119,6 +134,7 @@ impl LocalScheduler {
         Ok(Self {
             directory,
             book: Mutex::new(book),
+            _lock: lock,
         })
     }
 
@@ -179,11 +195,22 @@ impl LocalScheduler {
     }
 
     /// Writes `book` to the file, through a scratch file it then replaces.
+    ///
+    /// The scratch file is flushed to disk before it takes the file's name,
+    /// and the directory after: a rename alone can outlive a crash that the
+    /// bytes it names did not.
     fn write(&self, book: &Book) -> io::Result<()> {
         let written = serde_json::to_vec_pretty(book).map_err(io::Error::other)?;
         let scratch = self.directory.join(SCRATCH);
-        fs::write(&scratch, written)?;
-        fs::rename(scratch, self.directory.join(FILE))
+        let mut file = fs::File::create(&scratch)?;
+        file.write_all(&written)?;
+        file.sync_all()?;
+        fs::rename(scratch, self.directory.join(FILE))?;
+        // Only Unix opens a directory to flush it; elsewhere the rename is
+        // the last step there is.
+        #[cfg(unix)]
+        fs::File::open(&self.directory)?.sync_all()?;
+        Ok(())
     }
 
     /// Applies `change` to a copy of the book, writes it, and keeps it; the
