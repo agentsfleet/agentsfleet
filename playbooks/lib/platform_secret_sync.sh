@@ -29,7 +29,7 @@ if [ "$secret_name" = "all" ]; then
     app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover \
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
-    if [[ "$bag" = *-mcp ]] && ! grep -Fq "$bag " <<<"$profiles"; then
+    if [[ "$bag" = *-mcp ]] && ! grep -q "^$bag " <<<"$profiles"; then
       continue
     fi
     bash "$0" "$bag"
