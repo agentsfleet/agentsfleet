@@ -13,7 +13,7 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/mcp-actions", () => ({mc
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({disconnectConnectorAction: actions.disconnect}));
 beforeEach(() => {
   vi.resetAllMocks();
-  actions.names.mockResolvedValue(["MY_TOKEN"]);
+  actions.names.mockResolvedValue([{name: "MY_TOKEN", host: null}]);
   actions.add.mockResolvedValue({ok: true, data: server});
   actions.edit.mockResolvedValue({ok: true, data: {...server, enabled: true}});
   actions.probe.mockResolvedValue({ok: true, data: {connected: true}});

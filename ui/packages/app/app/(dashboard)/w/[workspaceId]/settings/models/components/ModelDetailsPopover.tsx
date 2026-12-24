@@ -19,7 +19,7 @@ export function ModelDetailsPopover({model}: {model: LibraryModel}) {
     <PopoverContent align="end" aria-labelledby={title}
       className="w-105 max-h-[min(28rem,var(--radix-popover-content-available-height))] space-y-lg overflow-y-auto overscroll-contain p-xl">
       <div className="flex items-center justify-between gap-lg">
-        <h3 id={title} className="text-label font-title">Model details</h3>
+        <h3 id={title} className="text-label font-section">Model details</h3>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Close model details" onClick={() => setOpen(false)}>
           <XIcon aria-hidden="true" />
         </Button>

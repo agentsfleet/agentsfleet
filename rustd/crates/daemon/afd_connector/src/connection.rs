@@ -172,11 +172,12 @@ impl Connectors {
         admin: Option<&Uuid7>,
         workspace: &Uuid7,
     ) -> Result<Vec<Catalogued>> {
+        let providers = self.mcp().providers().await?;
         let (configured, connected) = tokio::try_join!(
-            self.app.provisioned(admin),
-            self.grants.connections(workspace)
+            self.app.provisioned_for(admin, &providers),
+            self.grants.connections_for(workspace, &providers)
         )?;
-        Ok(rows(&configured, &connected))
+        Ok(rows(&providers, &configured, &connected))
     }
 
     /// Forgets this workspace's connection to `provider`.
@@ -195,15 +196,20 @@ impl Connectors {
 /// interesting part is that a provider in neither set still LISTS, and pinning
 /// that through a vault would need two workspaces and a seeded row.
 fn rows(
+    providers: &[Provider],
     configured: &BTreeSet<Provider>,
     connected: &BTreeMap<Provider, Connection>,
 ) -> Vec<Catalogued> {
-    Provider::ALL
+    providers
         .iter()
         .copied()
+        .filter(|provider| {
+            !provider.hosted().is_some_and(|p| p.retired) || connected.contains_key(provider)
+        })
         .map(|provider| Catalogued {
             provider,
-            configured: configured.contains(&provider),
+            configured: configured.contains(&provider)
+                && !provider.hosted().is_some_and(|p| p.retired),
             connected: connected.contains_key(&provider),
             label: connected
                 .get(&provider)
@@ -235,7 +241,7 @@ mod tests {
     fn a_deployment_holding_nothing_still_lists_every_provider() {
         let none = BTreeSet::new();
 
-        let catalogue = rows(&none, &BTreeMap::new());
+        let catalogue = rows(Provider::ALL, &none, &BTreeMap::new());
 
         assert_eq!(catalogue.len(), Provider::ALL.len());
         assert!(
@@ -261,7 +267,7 @@ mod tests {
             },
         )]);
 
-        let catalogue = rows(&configured, &connected);
+        let catalogue = rows(Provider::ALL, &configured, &connected);
         let row = |provider| {
             catalogue
                 .iter()
@@ -285,6 +291,7 @@ mod tests {
     #[test]
     fn a_grant_outlives_the_app_bag_it_was_minted_through() {
         let row = rows(
+            Provider::ALL,
             &BTreeSet::new(),
             &BTreeMap::from([(Provider::Zoho, Connection { label: None })]),
         )

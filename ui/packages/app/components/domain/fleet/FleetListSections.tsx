@@ -26,6 +26,7 @@ import {
   type FleetRepository,
   type FleetTrigger,
 } from "@/lib/api/fleet-detail";
+import { connectorLabels } from "@/lib/connectors/labels";
 import { repositoryHref } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
 import { workspacePath } from "@/lib/workspace-routes";
@@ -34,6 +35,7 @@ import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
+import { AccessReview } from "../approvals/ApprovalActions";
 import { useFleetLists } from "./FleetListsProvider";
 
 const RecordedWakeups = dynamic(
@@ -56,15 +58,11 @@ type Row = {
 type DialogCopy = {title: string; description: string; confirm: string; intent: "default" | "destructive"};
 
 const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, repository: TrashIcon, memory: XIcon};
-const APP_EVENT_PROVIDERS = new Map<string, string>([
-  ["linear", "Linear"],
-  ["jira", "Jira"],
-  ["zoho", "Zoho Desk"],
-]);
 
 /** "Wakes on", "Can access", "Repositories" and "Remembers": what the fleet inherits or configured, each row adjustable by a person. */
 export function FleetListSections({workspace}: {workspace?: string}) {
   const lists = useFleetLists();
+  const [review, setReview] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!lists) return null;
@@ -75,8 +73,21 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     if (refusal) {setError(refusal); return;}
     setPending(null);
   };
-  const ask = (action: PendingAction) => {setError(null); setPending(action);};
-  const dialog = pending ? dialogFor(pending) : dialogFor({kind: "memory", memory: {key: "", content: "", category: "core", updated_at: "", visibility: "fleet", writer_fleet_id: ""}});
+  const access = lists.access.kind === "ready" ? lists.access.items : [];
+  const ask = (action: PendingAction) => {
+    if (action.kind === "allow" && action.entry.pending_gate_id) {
+      const card = document.querySelector<HTMLElement>("#fleet-approvals [data-approval-gate]");
+      if (card && card.dataset.approvalGate === action.entry.pending_gate_id) {
+        if (card instanceof HTMLDetailsElement) card.open = true;
+        card.focus({preventScroll: true});
+        card.scrollIntoView({block: "start"});
+      } else setReview(action.entry.pending_gate_id);
+      return;
+    }
+    setError(null);
+    setPending(action);
+  };
+  const dialog = pending && dialogFor(pending, access);
   const schedules = workspace && lists.schedules.kind === "ready" && lists.schedules.items.length
     ? <RecordedWakeups workspace={workspace} schedules={lists.schedules.items} /> : null;
   const wakes = merge(lists.schedules, lists.triggers, schedule => ({
@@ -87,29 +98,31 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   }), triggerRow);
   const wakeRows = schedules && wakes.kind === "ready"
     ? {...wakes, items: wakes.items.filter(row => row.action.kind !== "schedule")} : wakes;
-  const hasMcp = lists.access.kind === "ready" && lists.access.items.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
+  const hasMcp = access.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
   const manageAppsLink = workspace && hasMcp
-    ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
+    ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow leading-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
         href={workspacePath(workspace, "integrations")}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
   const showRepositories = lists.repositories.kind === "failed"
     || (lists.repositories.kind === "ready" && lists.repositories.items.length > 0);
   return <>
     <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
-    <ListSection title="Can access" footer={manageAppsLink} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reload} onAction={ask}
+    <ListSection title="Can access" footer={manageAppsLink} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
       resource={rows(lists.access, entry => [accessRow(entry)])} />
     {showRepositories ? <ListSection title="Repositories" empty="" unavailable="Repositories unavailable" retry={lists.reload} onAction={ask}
       resource={rows(lists.repositories, repo => [repositoryRow(repo)])} /> : null}
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
       resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,
         action: {kind: "memory", memory}, actionLabel: `Remove pinned memory: ${memory.key}`}])} />
-    <ConfirmDialog open={pending !== null} onOpenChange={() => setPending(null)} title={dialog.title}
+    {review && <AccessReview key={review} workspace={lists.workspace} fleet={lists.fleet} gateId={review}
+      close={() => setReview(null)} reload={lists.reloadAccess} />}
+    {pending && dialog && <ConfirmDialog open onOpenChange={() => setPending(null)} title={dialog.title}
       description={dialog.description} confirmLabel={dialog.confirm} intent={dialog.intent} errorMessage={error}
-      onConfirm={pending ? () => confirm(pending) : undefined} />
+      onConfirm={() => confirm(pending)} />}
   </>;
 }
 
-function dialogFor(action: PendingAction): DialogCopy {
+function dialogFor(action: PendingAction, access: readonly FleetAccessEntry[]): DialogCopy {
   switch (action.kind) {
     case "schedule":
       return {
@@ -146,13 +159,19 @@ function dialogFor(action: PendingAction): DialogCopy {
         confirm: "Restrict access",
         intent: "destructive",
       };
-    case "allow":
+    case "allow": {
+      const affected = access.filter(row => row.restriction_id && row.restriction_id === action.entry.restriction_id);
+      const labels = affected.map(row => row.label).join(", ");
       return {
-        title: "Allow this access?",
-        description: `Future runs of this fleet can use ${action.entry.label} again. Any open restore request for it will be approved.`,
+        title: affected.length > 1 ? "Lift this shared restriction?" : "Allow this access?",
+        description: affected.length > 1
+          ? `Removing this restriction affects ${labels}. Other restrictions still apply.`
+          : action.entry.namespace === "mcp" ? `Remove the restriction affecting ${action.entry.label}. Other restrictions still apply.`
+          : `Future runs of this fleet can use ${action.entry.label} again.`,
         confirm: "Allow access",
         intent: "default",
       };
+    }
   }
 }
 
@@ -180,8 +199,10 @@ function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingActio
     {row.inlineLabel ? row.inlineLabel
     : <details className="group/resource min-w-0 flex-1">
       <summary onKeyDown={panOverflowLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-        <OverflowLabel className={cn("flex-1 font-medium", row.detail && "group-open/resource:*:w-full! group-open/resource:*:transform-none! group-open/resource:*:whitespace-normal! group-open/resource:*:wrap-anywhere")} title={row.label}>{row.label}</OverflowLabel>
-        {row.status ? <span className="max-w-1/2 truncate text-eyebrow text-muted-foreground group-open/resource:whitespace-normal">{row.status}</span> : null}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <OverflowLabel className={cn("font-medium", row.detail && "group-open/resource:*:w-full! group-open/resource:*:transform-none! group-open/resource:*:whitespace-normal! group-open/resource:*:wrap-anywhere")} title={row.label}>{row.label}</OverflowLabel>
+          {row.status ? <span className="text-eyebrow leading-eyebrow text-muted-foreground">{row.status}</span> : null}
+        </span>
         <CaretRightIcon aria-hidden="true" className={`${SUMMARY_ICON} group-open/resource:rotate-90`} />
       </summary>
       <div className="space-y-sm pb-md whitespace-pre-wrap wrap-anywhere text-eyebrow leading-eyebrow text-muted-foreground">{row.detail || <p className="text-label leading-label">{row.label}</p>}</div>
@@ -189,7 +210,7 @@ function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingActio
     {row.action.kind === "restrict" || row.action.kind === "allow"
       ? <Button variant="ghost" size="compact" aria-label={row.actionLabel} title={row.actionLabel}
           className="min-h-9 shrink-0 border-0 px-0 text-label text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11"
-          onClick={() => onAction(row.action)}>{row.action.kind === "allow" ? "Allow" : "Restrict"}</Button>
+          onClick={() => onAction(row.action)}>{row.action.kind === "restrict" ? "Restrict" : row.action.entry.pending_gate_id ? "Review" : "Allow"}</Button>
       : (() => {
           const RemoveIcon = REMOVAL_ICON[row.action.kind];
           return <IconAction variant="ghost" label={row.actionLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onAction(row.action)}>
@@ -203,7 +224,7 @@ function appEventLabel(trigger: FleetTrigger, events?: string): string {
   if (trigger.source === "github") {
     return `GitHub · ${(trigger.repositories ?? []).join(", ") || "every repository"}`;
   }
-  return `${APP_EVENT_PROVIDERS.get(trigger.source) ?? trigger.source} · ${events ?? "every event"}`;
+  return `${connectorLabels.get(trigger.source) ?? trigger.source} · ${events ?? "every event"}`;
 }
 
 function triggerRow(trigger: FleetTrigger): Row {
@@ -222,7 +243,7 @@ function accessRow(entry: FleetAccessEntry): Row {
   const icon = isMcp ? <PlugsConnectedIcon className={SUMMARY_ICON} aria-hidden="true" /> : <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />;
   const status = isRestricted ? (entry.pending_gate_id ? "Restore requested" : "Restricted") : undefined;
   const action: AccessToggle = isRestricted ? {kind: "allow", entry} : {kind: "restrict", entry};
-  const actionLabel = isRestricted ? `Allow access: ${entry.label}` : `Restrict access: ${entry.label}`;
+  const actionLabel = `${!isRestricted ? "Restrict" : entry.pending_gate_id ? "Review" : "Allow"} access: ${entry.label}`;
   const badge = isMcp ? "MCP" : undefined;
   if (entry.host) {
     return {
@@ -230,7 +251,7 @@ function accessRow(entry: FleetAccessEntry): Row {
       icon,
       label: entry.label,
       status,
-      detail: <p className="font-mono">Sends to {entry.host}</p>,
+      detail: <p className="font-mono">{entry.resource_type === ACCESS_RESOURCE_TYPE.app ? "Primary destination" : "Sends to"} {entry.host}</p>,
       action,
       actionLabel,
     };
@@ -239,10 +260,10 @@ function accessRow(entry: FleetAccessEntry): Row {
     key: `${entry.namespace}:${entry.name}`,
     icon,
     label: entry.label,
-    inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
-      <span className={cn("min-w-0 flex-1 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
+    inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
+      <span className={cn("min-w-0 flex-auto basis-24 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
       {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
-      {status ? <span className="shrink-0 text-eyebrow text-muted-foreground">{status}</span> : null}
+      {status ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{status}</span> : null}
     </span>,
     action,
     actionLabel,
@@ -256,11 +277,11 @@ function repositoryRow(repo: FleetRepository): Row {
     key: repo.id,
     icon: <GitBranchIcon className={SUMMARY_ICON} aria-hidden="true" />,
     label: repo.repository,
-    inlineLabel: <span className="min-w-0 flex-1 self-center wrap-anywhere text-eyebrow leading-label font-medium" title={title}>
+    inlineLabel: <span className="min-w-0 flex-1 self-center wrap-anywhere text-label leading-label font-medium" title={title}>
       {href
         ? <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{repo.repository}</a>
         : repo.repository}
-      {repo.base_branch ? <span className="text-muted-foreground">{` · ${repo.base_branch}`}</span> : null}
+      {repo.base_branch ? <span className="text-eyebrow leading-eyebrow text-muted-foreground">{` · ${repo.base_branch}`}</span> : null}
     </span>,
     action: {kind: "repository", repository: repo},
     actionLabel: `Remove repository: ${repo.repository}`,

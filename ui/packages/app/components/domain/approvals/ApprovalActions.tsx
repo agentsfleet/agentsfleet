@@ -4,15 +4,17 @@ import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ApprovalStatus } from "@/lib/api/approvals";
 import type { ReactNode } from "react";
 import type { RecordedApproval } from "@/lib/api/approval-resolution";
-import type { SummaryApproval } from "./use-fleet-approval";
-import { useState } from "react";
-import { Alert, Button, Time, cn } from "@agentsfleet/design-system";
+import { useEffect, useState } from "react";
+import { Alert, Button, Dialog, DialogContent, DialogHeader, DialogTitle, Time, cn } from "@agentsfleet/design-system";
 import { CaretDownIcon, ShieldCheckIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { APPROVAL_DECISION, APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { useApprovalDecision } from "./use-approval-decision";
-import { ApprovalRequestDetails } from "./ApprovalRequestDetails";
+import { readApprovalAction } from "@/lib/actions/fleet-approvals";
+import { Gate, type SummaryApproval } from "./use-fleet-approval";
+import { AccessRequest, accessTitle } from "./AccessRequest";
+import { FleetPayloadDisclosure } from "../activity/messages/FleetPayloadDisclosure";
 import { PersonLabel } from "../shared/identity/PersonLabel";
 
 type Props = {inline: boolean; gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
@@ -43,13 +45,20 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   if (feedback.kind === "inaccessible") return <><Alert variant="destructive">{feedback.message}</Alert>{check}</>;
   const disabled = pending || locked;
   const status = feedback.kind === "open" ? feedback.status : gate.status;
-  const title = gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
+  const title = (access && accessTitle(gate)) || gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const decide = (decision: ApprovalDecision) => {onStart(); void resolve(decision, "");};
   const deny = access && <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
     onClick={() => decide(APPROVAL_DECISION.DENY)}><span>Deny</span></Button>;
+  const evidence = gate.evidence && Object.keys(gate.evidence).length > 0 ? JSON.stringify(gate.evidence) : null;
   const body = <div className="space-y-md py-sm text-label leading-label">
-      <ApprovalRequestDetails gate={gate} inline={inline} decided={receipt !== null} />
+      {access ? <AccessRequest gate={gate} /> : <>
+        <p className="wrap-anywhere">{gate.tool_name} · {gate.action_name}</p>
+        {gate.blast_radius && <p className="wrap-anywhere text-muted-foreground">{gate.blast_radius}</p>}
+      </>}
+      {gate.detail && <p className="wrap-anywhere">{gate.detail}</p>}
+      {!receipt && gate.expires_at && <p className="text-eyebrow leading-eyebrow text-muted-foreground">Deadline <Time value={gate.expires_at} /></p>}
+      {!access && evidence && <FleetPayloadDisclosure json={evidence} inline />}
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
       {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> :
         <div className="flex flex-wrap gap-md">
@@ -59,6 +68,7 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
         </div>}
       {pending && !checking ? <output data-chat-loading="true">Sending decision…</output> : null}
       {error ? <><Alert variant="destructive" className="wrap-anywhere px-lg py-md">{error}</Alert>{check}</> : null}
+      {access && evidence && <FleetPayloadDisclosure label="Request details" json={evidence} />}
     </div>;
   return <ApprovalDisclosure inline={inline} gateId={gate.gate_id} title={title} decided={receipt !== null}
     status={receipt?.outcome ?? status} locked={locked} open={open} onToggle={setOpen} body={body} />;
@@ -68,8 +78,8 @@ function ApprovalDisclosure({inline, gateId, title, decided, status, locked, ope
   inline: boolean; gateId: string; title: string; decided: boolean; status: ApprovalStatus; locked: boolean;
   open: boolean; onToggle: (open: boolean) => void; body: ReactNode;
 }) {
-  if (inline) return <div data-approval-gate={gateId}>
-    <p className="flex items-start gap-sm text-label font-semibold">
+  if (inline) return <div tabIndex={-1} data-approval-gate={gateId}>
+    <p className="flex items-start gap-sm text-conversation leading-conversation font-semibold">
       <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{title}</span>
     </p>
     {body}
@@ -83,4 +93,31 @@ function ApprovalDisclosure({inline, gateId, title, decided, status, locked, ope
     </summary>
     {open ? body : null}
   </details>;
+}
+
+/** A second request may not be the one currently shown in chat. Read only the selected gate. */
+export function AccessReview({workspace, fleet, gateId, close, reload}: {
+  workspace: string; fleet: string; gateId: string; close: () => void; reload: () => void;
+}) {
+  const [gate, setGate] = useState<SummaryApproval | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void readApprovalAction(workspace, gateId).then(result => {
+      if (!active) return;
+      const parsed = Gate.safeParse(result.ok ? result.data : null);
+      const row = parsed.data;
+      setGate(row && row.gate_id === gateId && row.workspace_id === workspace &&
+        row.fleet_id === fleet && row.gate_type === APPROVAL_GATE_TYPE.ACCESS ? row : null);
+    }).catch(() => {if (active) setGate(null);});
+    return () => {active = false;};
+  }, [workspace, fleet, gateId]);
+  return <Dialog open onOpenChange={close}>
+    <DialogContent className="ph-no-capture ph-no-record max-h-[90dvh] overflow-y-auto" aria-describedby={undefined}>
+      <DialogHeader><DialogTitle>Review access request</DialogTitle></DialogHeader>
+      {gate === undefined ? <output>Reading request…</output> : gate === null ? <>
+        <Alert>The request is no longer available or could not be verified.</Alert>
+        <Button onClick={() => {reload(); close();}}>Refresh access</Button>
+      </> : <ApprovalActions inline gate={gate} onStart={() => {}} onNext={close} onResolved={reload} />}
+    </DialogContent>
+  </Dialog>;
 }

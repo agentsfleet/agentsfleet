@@ -21,6 +21,7 @@ export function useStoredSecrets(workspaceId: string, subject: string | null = n
   secrets: Secret[];
   secretsLoad: SecretsLoad;
   refreshSecrets: () => void;
+  requestSecrets: () => void;
 } {
   const [, startTransition] = useTransition();
   const [secrets, setSecrets] = useState<Secret[]>([]);
@@ -32,14 +33,16 @@ export function useStoredSecrets(workspaceId: string, subject: string | null = n
   // a newer list and still call itself ready. Same pattern as
   // ModelCatalogueProvider.preload.
   const generation = useRef(0);
+  const reading = useRef(false);
   useEffect(() => {
     setLoadedScope(scope);
-    setSecrets([]);
+    setSecrets(current => current.length ? [] : current);
     setSecretsLoad(SECRETS_LOAD.idle);
-    return () => { generation.current += 1; };
+    return () => { generation.current += 1; reading.current = false; };
   }, [scope]);
 
   function refreshSecrets() {
+    reading.current = true;
     const mine = ++generation.current;
     setSecretsLoad((prior) => (prior === SECRETS_LOAD.ready ? prior : SECRETS_LOAD.loading));
     startTransition(async () => {
@@ -64,11 +67,18 @@ export function useStoredSecrets(workspaceId: string, subject: string | null = n
       } catch {
         if (mine !== generation.current) return;
         setSecretsLoad((prior) => (prior === SECRETS_LOAD.ready ? prior : SECRETS_LOAD.error));
+      } finally {
+        if (mine === generation.current) reading.current = false;
       }
     });
   }
 
+  // Reopening the picker can join a pending read. A write must always
+  // invalidate that read, even when it has not finished yet.
+  function requestSecrets() {
+    if (!reading.current) refreshSecrets();
+  }
   return loadedScope === scope
-    ? { secrets, secretsLoad, refreshSecrets }
-    : { secrets: [], secretsLoad: SECRETS_LOAD.idle, refreshSecrets };
+    ? { secrets, secretsLoad, refreshSecrets, requestSecrets }
+    : { secrets: [], secretsLoad: SECRETS_LOAD.idle, refreshSecrets, requestSecrets };
 }

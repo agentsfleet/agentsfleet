@@ -20,7 +20,7 @@ An integration uses that credential to do work, such as reading a repository or 
 
 | Question | Answer |
 |---|---|
-| Which providers accept events? | `afd_connector` lists `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. See [hosted MCP sign-in](#hosted-mcp-sign-in) for Notion and Sentry. |
+| Which providers accept events? | `afd_connector` lists `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. See [hosted MCP sign-in](#hosted-mcp-sign-in) for the hosted provider catalogue. |
 | How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
@@ -269,27 +269,29 @@ Hosted OAuth grants work only with the HTTPS resource registered for that provid
 
 ### Hosted MCP sign-in
 
-In **Connected apps → MCP servers**, choose Notion (`notion-mcp`) or Sentry (`sentry-mcp`).
-If the catalog shows **Requires platform setup**, configure the provider for this deployment first.
+In **Apps & tools → MCP servers**, select **Sign in**. A deployment needs a registered client for each provider. See [Publish hosted MCP connectors](../../playbooks/operations/connector_catalogue/001_playbook.md).
 
-1. Register the deployment's OAuth client with the provider. Set the callback URI to `https://<dashboard-host>/api/connectors/<provider-id>/callback`.
-2. Enable authorization code and refresh token grants. Use Proof Key for Code Exchange (PKCE) with S256 and the provider's client-secret POST authentication.
-3. Store `client_id` and `client_secret` under `app-<provider-id>` in the system workspace vault.
+```text
+reviewed JSON -> scripts/connector-catalogue -> connector.provider_versions
+                                           -> connector.catalogue (current revision)
+Apps & tools  -> tenant API -> afd_connector::mcp::McpServers::resolve
+              -> start -> provider consent -> callback
+              -> verify -> spend -> redeem -> vault + server (one transaction)
+```
 
-The callback checks workspace access, verifies the person who started sign-in and accepts the signed state once.
-The daemon exchanges the code for access to the provider's registered MCP resource.
-One database transaction encrypts the grant in the workspace vault and registers the server.
+The tenant handler checks workspace access. The daemon checks the signed state, subject and expiry with `verify`. The first callback consumes the nonce with `spend` to prevent replay.
 
-The MCP record references the vault entry by name and owns the resource endpoint URL.
-The vault entry stores only token fields (`access_token`, optional `refresh_token`, timestamps) and no public routing strings.
-The connection starts enabled for workspace fleets, and any member with access can disable or re-enable it.
+Then `redeem` exchanges the code and PKCE verifier for tokens. A native adapter such as GitHub can also require installation discovery. Hosted servers use a fixed resource and need no installation lookup.
 
-Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.
-If the grant still needs renewal, the replica encrypts and saves the replacement tokens.
-**Disconnect** removes the local grant and hosted MCP connection together.
+The workspace vault holds token fields. The MCP server references the vault entry by name and stores the endpoint.
 
-To add another hosted provider, register its authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry.
-The dashboard groups provider IDs ending in `-mcp` with the workspace's MCP connections.
+Notion and Sentry retain their existing enabled default and load from the same bundled manifests before the first prime. New providers start disabled. Reconnect preserves the workspace setting.
+
+A replica locks the server row, reads the database clock and claims the expired grant for 30 seconds. Other replicas wait and reuse the saved token.
+
+The owner rereads the grant and limits the exchange to the first 15 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
+
+An abandoned claim expires automatically. If the provider rotated the token before a crash prevented saving it, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
 
 ## Limits
 

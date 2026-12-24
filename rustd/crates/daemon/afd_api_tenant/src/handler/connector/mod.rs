@@ -36,7 +36,23 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 
 use super::Refusal;
-pub(crate) use super::provider_of;
+use crate::services::WorkspaceConnectors as _;
+
+async fn provider_of<D: TenantPlane>(
+    services: &D,
+    segment: &str,
+) -> Result<afd_connector::Provider, Refusal> {
+    if !segment.ends_with("-mcp") {
+        return super::provider_of(segment);
+    }
+    services
+        .connectors()
+        .mcp()
+        .resolve(segment)
+        .await
+        .map_err(Refusal::at(EVENT_READ))?
+        .ok_or_else(|| Refusal::coded(error_code::CONNECTOR_UNKNOWN, "Unknown connector"))
+}
 use crate::services::{TenantPlane, WebhookDelivery as _};
 
 /// The scoped event a failed connector read is logged under.

@@ -72,7 +72,7 @@ describe("Pushover card and subscription callback relay", () => {
         get href() {
           return assigned[assigned.length - 1] ?? `${APP_ORIGIN}${RETURN_PATH}`;
         },
-        set href(url: string) {
+        assign(url: string) {
           assigned.push(url);
         },
       },
@@ -111,7 +111,7 @@ describe("Pushover card and subscription callback relay", () => {
     );
 
     expect(okResponse.status).toBe(302);
-    expect(okResponse.headers.get("location")).toBe(`${APP_ORIGIN}${RETURN_PATH}`);
+    expect(okResponse.headers.get("location")).toBe(`${APP_ORIGIN}${RETURN_PATH}#app-pushover`);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, options] = fetchMock.mock.calls[0]!;
     const upstream = new URL(String(url));

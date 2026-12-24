@@ -34,7 +34,7 @@ async fn test_catalogue_seeder_uses_registered_schema_and_rolls_back_failures() 
             TIMEOUT,
             Command::new(BUN)
                 .arg("test")
-                .arg("--coverage")
+                .args(["--coverage", ".", "../connector-catalogue"])
                 .env(CATALOGUE_DATABASE_URL, database.url())
                 .current_dir(suite)
                 .kill_on_drop(true)

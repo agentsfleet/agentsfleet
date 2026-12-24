@@ -21,6 +21,7 @@ Stop and confirm with the owner before:
 - reading 1Password (`ALLOW_VAULT_READS=1`),
 - writing admin workspace secrets (`ALLOW_PLATFORM_SECRET_WRITES=1`),
 - writing model catalogue prices (`ALLOW_MODEL_CATALOGUE_WRITES=1`),
+- publishing the reviewed connector delta (`ALLOW_CONNECTOR_CATALOGUE_WRITES=1` and the digest for this target),
 - wiping a database (`ALLOW_DATABASE_TEARDOWN=1` — skip step 1 if the database is already rebuilt or empty),
 - cancelling an in-progress `deploy-dev.yml` run or restarting Fly machines on `$FLY_APP`.
 
@@ -62,6 +63,32 @@ An older CLI build calls endpoints the daemon no longer serves and fails with `c
    ● agentsfleet v<varies>
    ```
 
+## Development rebuild preflight
+
+Before stopping services, confirm the reviewed connector release is on `main`. Check that the dashboard, daemon, migrations and setup scripts come from that release.
+
+The first shared connector release changes an existing schema file. An older dev database needs a separately approved rebuild. Never repair migration checksums by hand.
+
+Use the approved database network path. From the repository root, install the locked dependencies and run both read-only checks.
+
+The first checks the migrator connection even on the old schema. The second checks field presence only.
+
+```bash
+bun install --frozen-lockfile
+ENV=dev VAULT_DEV=ZMB_CD_DEV ACTION=check ALLOW_VAULT_READS=1 ./playbooks/operations/connector_catalogue/00_gate.sh
+ENV=dev VAULT=ZMB_CD_DEV ALLOW_VAULT_READS=1 ./playbooks/lib/platform_secret_sync.sh check-mcp
+```
+```text
+Migrator connection verified
+app-<varies>-mcp — <varies>
+```
+
+Stop before the wipe on a failed check. Review missing or pending clients with the owner.
+
+Follow [development registration](../../../playbooks/operations/connector_catalogue/001_playbook.md#register-the-six-development-clients) for HubSpot, X and Buffer. The owner can finish registration during the rebuild, before step 4. Reuse existing clients.
+
+Record which connections and fleet restrictions to recreate without saving tokens. Confirm the target and data loss with the owner.
+
 ## Steps (skip any step whose proof already holds)
 
 ### 1. Optional clean wipe
@@ -69,7 +96,7 @@ An older CLI build calls endpoints the daemon no longer serves and fails with `c
 Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
 "Setup dev" and "prime dev" skip it, even when the database holds data.
 
-> **Warning:** Database teardown drops every user schema, table, secret bag, runner record, and connector install in `<ENV>`.
+> **Warning:** Database teardown drops every user schema, table, secret bag, runner record, and connector install in `<ENV>`. Workspace authorizations and fleet restrictions must be recreated. Provider registrations and 1Password items survive.
 
 1. On `dev`, cancel any in-progress `deploy-dev.yml` run on `main` and wait until it reaches `completed`.
    A push that edits schema slots starts `deploy-dev.yml` right after merge, which would otherwise race `teardown.sql` or fail on `migrate_refused_slot_edited`:
@@ -203,7 +230,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    Merge `.key` into `agentsfleet-admin`'s `api-key` field with `jq --slurpfile` (never argv) and write `<TEMPLATE_FILE>`.
    Run `op item edit agentsfleet-admin --vault "$VAULT" --template <TEMPLATE_FILE>`, verify the `ak_` prefix without printing the key, and delete both temp files.
 
-### 4. Seed model catalogue, sync all 19 vault bags, select default and decision models
+### 4. Seed both catalogues, sync configured vault bags, select default and decision models
 
 1. Apply the curated model catalogue:
    ```bash
@@ -214,7 +241,31 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    ✅ model.platform_models has <varies> currently priced row(s) in env: <ENV>
    ✅ model-catalogue apply complete (env: <ENV>)
    ```
-2. Sync all 19 system workspace vault bags in one command:
+2. Prime the reviewed connector delta before configuring new apps. Run after schema migration. For a catalogue-only update run just this step, without rotating credentials or wiping anything.
+   ```bash
+   ENV="$ENV" ACTION=diff ALLOW_VAULT_READS=1 ./playbooks/operations/connector_catalogue/00_gate.sh
+   ```
+   ```text
+   <varies> added; <varies> changed; <varies> deleted
+   ✓ diff only; no rows written
+   CONNECTOR_APPROVAL=<varies>
+   ```
+   Match the printed IDs to `connectors/*.json`. Review endpoints, scopes and authentication against `connectors/origins.json`.
+
+   Skip apply for zero changes. Copy the reviewed digest to `CONNECTOR_APPROVAL` and publish only the approved target.
+   ```bash
+   ENV="$ENV" ACTION=apply ALLOW_VAULT_READS=1 ALLOW_CONNECTOR_CATALOGUE_WRITES=1 CONNECTOR_APPROVAL="$CONNECTOR_APPROVAL" ./playbooks/operations/connector_catalogue/00_gate.sh
+   ```
+   Apply verifies the result. A stale digest requires a new review. Run the read-only verification even if you skipped apply.
+   ```bash
+   ENV="$ENV" ACTION=verify ALLOW_VAULT_READS=1 ./playbooks/operations/connector_catalogue/00_gate.sh
+   ```
+   ```text
+   0 added; 0 changed; 0 deleted
+   ✓ diff only; no rows written
+   ```
+   See [connector setup](../../../playbooks/operations/connector_catalogue/001_playbook.md) for registration and optional credentials.
+3. Sync baseline system workspace vault bags in one command:
    - Connectors: `app-github`, `app-slack`, `app-linear`, `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp`, `app-pushover`.
    - Platform services: `mail-smtp`, `memory-openai`, `analytics-posthog`, `approval-signing`, `decision-typesafe`, `storage-r2`, `search-parallel`, `search-exa`, `model-blazeinfer`, `model-openrouter`, `model-anthropic`.
    ```bash
@@ -224,7 +275,17 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    ```text
    ✓ <varies> created in <ENV> admin workspace
    ```
-3. Select the platform default model (`blazeinfer` / `deepseek-ai/deepseek-v4.1-flash-1214`):
+4. On a dev rebuild, restore additional registered clients after `all`. This reads the active manifests, skips missing or pending clients and fails if a client ID lacks its required secret.
+
+   Report any skips. Stop if an expected registration is missing. Run the same command again after a late registration.
+   ```bash
+   ENV=dev VAULT=ZMB_CD_DEV ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh configured-mcp
+   ```
+   ```text
+   app-<varies>-mcp — ready
+   ✓ app-<varies>-mcp created in dev admin workspace
+   ```
+5. Select the platform default model (`blazeinfer` / `deepseek-ai/deepseek-v4.1-flash-1214`):
    ```bash
    agentsfleet platform models default use \
      --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$WS_ID"
@@ -234,14 +295,14 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    Model     ·  deepseek-ai/deepseek-v4.1-flash-1214
    Status    ·  Default
    ```
-4. Verify the active default model:
+6. Verify the active default model:
    ```bash
    agentsfleet platform models default list
    ```
    ```text
    blazeinfer  deepseek-ai/deepseek-v4.1-flash-1214  <varies>  Default
    ```
-5. Seed the `typesafe` decision model per `playbooks/operations/model_catalogue/001_playbook.md#seed-the-decision-model` if missing from `agentsfleet platform models list --json`.
+7. Seed the `typesafe` decision model per `playbooks/operations/model_catalogue/001_playbook.md#seed-the-decision-model` if missing from `agentsfleet platform models list --json`.
    Save the returned row `id` as `<DECISION_MODEL_ID>`.
 
 ### 5. Pre-wire fixture membership and restore connected apps (`dev`, after a wipe)
@@ -277,8 +338,12 @@ Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already 
    - Read `op://$VAULT/clerk-dev/secret-key` into a `0600` curl config file and mint a 120-second Clerk session (`POST https://api.clerk.com/v1/sessions`).
      Mint an `api` template JSON Web Token (JWT) (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/tokens/api`) and call `POST "$API_URL/v1/users/me/invites/$INVITE_ID/accept"` (expect HTTP 200).
      Revoke `<SESSION_ID>` immediately in an `EXIT` trap (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/revoke`).
-4. Pause once for the owner to open **Connected apps** in their personal workspace at `"$APP_URL"` (already signed in).
-   The owner finishes the provider consent screens for Slack and GitHub, plus any other connectors or Model Context Protocol (MCP) servers.
+4. Pause for the owner to open **Apps & tools** in their personal workspace at `"$APP_URL"` (already signed in).
+   The owner finishes consent for Slack and GitHub. Under **MCP servers**, check the reviewed listings and sign in to each intended provider.
+
+   Follow [the consent and discovery checks](../../../playbooks/operations/connector_catalogue/001_playbook.md#verify-one-development-client) in a test workspace. Reapply restrictions before enabling fleet access.
+
+   Report registration, consent, discovery and refresh separately.
 5. Confirm `$FIXTURE_EMAIL` now sees both `slack` and `github` connected by calling `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/workspaces/<WORKSPACE_ID>/connectors"` with a temporary Clerk session revoked in an `EXIT` trap:
    ```text
    workspace=<varies> connected=["slack","github",...]
@@ -302,7 +367,7 @@ Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already 
    ```text
    ✓ Created workflow_dispatch event for deploy-dev.yml at main
    ```
-4. Verify all 19 vault bags (using active workspace `$WS_ID`; `secrets list` takes no `--workspace` flag), runner status, and zero-microVM host self-test (`<RUNNER_ID>` comes from `platform runners list`):
+4. Verify the vault bags in the active platform workspace `$WS_ID`. Check the runner status and run the host self-test with the ID from `platform runners list`.
    ```bash
    agentsfleet secrets list
    agentsfleet platform runners list
@@ -310,7 +375,7 @@ Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already 
    agentsfleet platform runners show "<RUNNER_ID>"
    ```
    ```text
-   19 shown
+   <varies> shown
    <varies>  online  active  ...  firecracker
    Self-test  ·  Passed
    ```

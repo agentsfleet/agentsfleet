@@ -46,11 +46,16 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
   await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
   const access = summary.getByRole("region", {name: "Can access"});
-  await expect(access.getByText(/GitHub\s+Restricted/)).toBeVisible();
+  await expect(access.getByText("Restore requested", {exact: true})).toBeVisible();
   await access.getByRole("button", {name: "Review access restore request"}).click();
   const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   await approval.getByRole("button", {name: "Approve", exact: true}).click();
-  await expect(access.getByTitle("GitHub · Workspace app")).toBeVisible();
+  await expect(access.getByRole("button", {name: "Restrict access: GitHub"})).toBeVisible();
+  await expect(access.getByText("REGISTRY_TOKEN", {exact: true})).toBeVisible();
+  await expect(access.getByText("incident-key")).toHaveCount(0);
+  await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Restrict access"}).click();
+  await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
   await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
   await page.locator("#watch-capture > summary").click();

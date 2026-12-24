@@ -20,7 +20,7 @@ async function fits(locator: Locator) {
 
 for (const theme of ["dark", "light"] as const) {
   test(`Apps & tools and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
-    await page.setViewportSize(info.project.name === "chromium" ? {width: 1440, height: 960} : {width: 390, height: 844});
+    await page.setViewportSize(info.project.name === "chromium" ? {width: 1440, height: 900} : {width: 390, height: 844});
     await page.emulateMedia({reducedMotion: "reduce"});
     await page.goto(chatProbe + path + "&hosted=available");
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
@@ -59,7 +59,7 @@ for (const theme of ["dark", "light"] as const) {
     await shot(page, info, `integrations-${theme}`);
     await section.getByRole("button", {name: "Add MCP server"}).press("Enter");
     const dialog = page.getByRole("dialog", {name: "Add MCP server"});
-    await expect(dialog.getByLabel("Display name")).toBeFocused();
+    await expect(dialog.getByLabel("Quick setup")).toBeFocused();
     await expect(dialog.getByLabel("Slug", {exact: true})).toBeHidden();
     await fits(dialog);
     if (info.project.name === "mobile-chromium") {
@@ -209,13 +209,22 @@ test("an unavailable server list can recover independently of the built-in conne
   await expect(section.getByRole("listitem", {name: "Support tools"})).toBeVisible();
 });
 
-test("an empty vault keeps the draft accessible at 320px and links to workspace Secrets", async ({page, chatProbe}) => {
+test("an empty vault can add a secret in-place without losing the draft at 320px", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 320, height: 640});
   await page.goto(chatProbe + path + "&mcp=empty&vault=empty");
   await page.getByRole("button", {name: "Add MCP server"}).click();
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Authentication").selectOption("bearer_secret");
-  await expect(dialog.getByRole("link", {name: /workspace secret/i})).toHaveAttribute("href", `/w/${WORKSPACE}/secrets`);
+  await dialog.getByLabel("Display name").fill("Example");
+  await dialog.getByRole("button", {name: "Add a workspace secret"}).click();
+  const secret = page.getByRole("dialog", {name: "Add secret"});
+  await expect(secret.getByLabel("Token", {exact:true})).toBeVisible();
+  await expect(secret.getByLabel("Sends to", {exact:true})).toHaveCount(0);
+  await expect(secret.getByRole("radiogroup")).toHaveCount(0);
+  await fits(secret);
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByLabel("Workspace secret")).toBeFocused();
+  await expect(dialog.getByLabel("Display name")).toHaveValue("Example");
   await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
   await fits(dialog);
   await expect(dialog.getByRole("textbox", {name: "Header name"})).toHaveCount(0);
@@ -281,7 +290,8 @@ test("unsafe URLs stay local and a duplicate slug opens the field without losing
   expect(writes).toEqual(["example"]);
 });
 
-for (const [label, provider] of [["Notion", "notion-mcp"], ["Sentry", "sentry-mcp"]]) {
+for (const label of ["Notion", "Sentry", "HubSpot", "Apollo", "Clay", "Attio", "Buffer", "X"]) {
+  const provider = label.toLowerCase() + "-mcp";
   test(`${label} starts the workspace provider flow from its MCP row`, async ({page, chatProbe}) => {
     const consent = new URL("/fixture/consent", chatProbe).href;
     await page.route(consent, route => route.fulfill({contentType: "text/plain", body: "Provider consent fixture"}));
@@ -318,14 +328,18 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   await page.goto(chatProbe + path + "&hosted=connected&mcpTransport");
   const row = page.getByRole("listitem", {name: "Notion", exact: true});
   await expect(row).toHaveCount(1);
+  const icon = row.locator('[data-slot="provider-mark"]');
+  const initial = await icon.evaluate(el => getComputedStyle(el).color);
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
   await row.getByRole("button", {name:"Test connection"}).click();
   await expect(row.getByText("Connection failed", {exact:true})).toBeVisible();
+  await expect(icon).not.toHaveCSS("color", initial);
   await expect(row.getByRole("button")).toHaveCount(3);
   await row.getByRole("button", {name:"Test connection"}).click();
   await expect(row.getByText("Connected", {exact:true})).toBeVisible();
   expect(probes).toBe(2);
-  await row.getByRole("button", {name:"Edit Notion"}).click();
+  await expect(icon).toHaveCSS("color", initial);
+  await row.getByRole("button", {name:"Manage Notion"}).click();
   const dialog = page.getByRole("dialog");
   const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
   await expect(dialog.getByRole("button", {name: "Sign in again"})).toBeVisible();
@@ -338,3 +352,149 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   expect(patch).toEqual({display_name:"Notion", enabled:true});
   await expect(page.getByRole("listitem", {name: "Sentry"}).getByRole("switch")).toHaveCount(0);
 });
+
+test("a large directory filters locally across apps and MCP and keeps the provider return target visible", async ({page, chatProbe, isMobile}) => {
+  await page.goto(chatProbe + path + "&hosted=connected&directory=1#app-linear");
+  const search = page.getByRole("searchbox", {name:"Search apps and MCP servers"});
+  const linear = page.getByTestId("integration-linear");
+  await expect(linear).toBeInViewport();
+  await expect(linear).toContainText("Connected");
+  await expect(linear).not.toContainText("Connected · Linear");
+  const requests: string[] = [];
+  page.on("request", request => {if (["fetch", "xhr"].includes(request.resourceType())) requests.push(request.resourceType());});
+  for (const width of isMobile ? [390, 320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 900});
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      await fits(page.getByRole("region", {name: "App connections"}));
+      await fits(page.getByTestId("integration-zoho"));
+      await fits(linear);
+    }
+  }
+  await search.fill(" LINEAR ");
+  await expect(page.getByText("1 of 1 connected")).toBeVisible();
+  await linear.getByRole("button", {name: "Linear", exact: true}).click();
+  await expect(linear.getByText(/Subscribed fleets/)).toBeVisible();
+  await search.fill("telegram");
+  await expect(page.getByRole("button", {name:"Connect Telegram"})).toBeVisible();
+  await search.fill("notion");
+  await expect(page.getByText("No matching apps")).toBeVisible();
+  await expect(page.getByRole("listitem", {name:"Notion"})).toBeVisible();
+  await page.getByRole("button", {name:"Clear search"}).click();
+  await expect(page.getByText("6 of 11 connected")).toBeVisible();
+  await page.getByRole("button", {name: "MCP servers", exact: true}).click();
+  await expect(page.getByRole("region", {name: "MCP servers"})).toBeFocused();
+  expect(requests).toEqual([]);
+});
+
+test("finds Buffer through its channels and reviews the destination before saving", async ({page, chatProbe, isMobile}, info) => {
+  await page.goto(chatProbe + path + "&hosted=available");
+  const search = page.getByRole("searchbox", {name: "Search apps and MCP servers"});
+  await search.fill("LinkedIn");
+  const add = page.getByRole("button", {name: "Use Buffer API key"});
+  await add.click();
+  const dialog = page.getByRole("dialog", {name: "Add MCP server"});
+  await expect(dialog.getByLabel("Quick setup")).toHaveValue("Buffer");
+  await expect(dialog.getByText("https://mcp.buffer.com/mcp")).toBeVisible();
+  await expect(dialog.getByLabel("Enable for all fleets")).not.toBeChecked();
+  await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
+  for (const width of isMobile ? [390,320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 900});
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      await fits(dialog);
+      await shot(page, info, `buffer-${width}-${theme}`);
+    }
+  }
+  await dialog.getByLabel("Quick setup").selectOption("Apollo");
+  await expect(dialog.getByText(/master key/)).toBeVisible();
+  await expect(dialog.getByLabel("Workspace secret")).toHaveValue("");
+  await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  await search.fill("Bluesky");
+  await expect(add).toBeVisible();
+  await search.fill("X");
+  await page.getByRole("button", {name: "Use X API key"}).click();
+  await expect(dialog.getByText(/app-only bearer/)).toBeVisible();
+});
+
+test("a new MCP-only token returns to the same draft and only its name goes to the server record", async ({page, chatProbe}, info) => {
+  const writes: unknown[] = [];
+  const rows: McpServer[] = [];
+  await page.route("**" + fixture + "**", async route => {
+    if (route.request().method() === "GET") return route.fulfill({json: rows});
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    rows.push({...sampleMcpServer, ...body});
+    return route.fulfill({json:{ok:true, data:rows[0]}});
+  });
+  await page.goto(chatProbe + path + "&vault=empty&mockMcpToken&mcp=empty&mcpTransport");
+  await page.getByRole("button", {name:"Add MCP server"}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Quick setup").selectOption("Buffer");
+  await dialog.getByRole("button", {name: "Add a workspace secret"}).click();
+  await expect(dialog.getByLabel("Name", {exact: true})).toHaveValue("buffer-mcp-token");
+  await shot(page, info, "inline-token");
+  await dialog.getByLabel("Token", {exact:true}).fill("fixture-only");
+  await dialog.getByRole("button", {name:"Add secret", exact:true}).click();
+  await expect(dialog.getByLabel("Workspace secret")).toHaveValue("buffer-mcp-token");
+  await expect(dialog.getByLabel("Token", {exact:true})).toHaveCount(0);
+  await shot(page, info, "buffer-ready");
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole("button", {name:"Add MCP server", exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("searchbox", {name: "Search apps and MCP servers"}).fill("LinkedIn");
+  await expect(page.getByRole("listitem", {name:"Buffer"})).toContainText("Not tested");
+  await expect(page.getByRole("button", {name:"Use Buffer API key"})).toHaveCount(0);
+  expect(writes).toEqual([{display_name:"Buffer", slug:"buffer", endpoint_url:"https://mcp.buffer.com/mcp",
+    auth_kind:"bearer_secret", auth_header:null, secret_name:"buffer-mcp-token", enabled:false}]);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`MCP actions align with their providers in ${theme}`, async ({page, chatProbe, isMobile}, info) => {
+    await page.emulateMedia({reducedMotion: "reduce"});
+    const typography = new Map<number, string[]>();
+    for (const reference of [false, true]) {
+      await page.goto(reference ? new URL("../../../../../docs/human_app.html#connections", import.meta.url).href
+        : chatProbe + path + "&hosted=available");
+      if (reference && theme === "light") await page.getByRole("button", {name: "Switch color theme"}).click();
+      if (!reference) await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      await page.evaluate(() => document.fonts.ready);
+      for (const face of [reference ? "750 18px Manrope" : '750 18px "Manrope Variable"', '400 13px "Commit Mono"']) {
+        expect(await page.evaluate(async font => (await document.fonts.load(font)).length, face)).toBeGreaterThan(0);
+      }
+      const section = page.getByRole("region", {name: "MCP servers"});
+      for (const width of isMobile ? [390, 320] : [1440]) {
+        await page.setViewportSize({width, height:isMobile ? 844 : 900});
+        await section.evaluate(el => el.scrollIntoView({block:"start"}));
+        await shot(page, info, `${reference ? "reference" : "react"}-${theme}-${width}`);
+        await fits(section);
+        const row = section.getByRole("listitem", {name:"HubSpot"});
+        const button = row.getByRole("button", {name:"Sign in to HubSpot"});
+        await expect(button).toBeVisible();
+        const host = row.getByText("mcp.hubspot.com", {exact:true});
+        await expect(host).toBeVisible();
+        expect(await host.evaluate(el => el.getBoundingClientRect().height <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+        const metrics = await Promise.all([
+          page.locator(reference ? ".page-heading h2" : "main h1"),
+          section.getByRole("heading", {name:"MCP servers"}),
+          row.locator("strong"), host, button,
+        ].map(locator => locator.evaluate(el => {
+          const style = getComputedStyle(el);
+          const family = style.fontFamily.split(",")[0]?.replace(/["']| Variable/g, "");
+          return [family, style.fontSize, style.fontWeight, style.lineHeight, style.letterSpacing, style.color].join(" ");
+        })));
+        if (reference) expect(metrics).toEqual(typography.get(width));
+        else typography.set(width, metrics);
+        const action = await button.boundingBox();
+        const copy = await row.locator("strong").boundingBox();
+        const alternate = await section.getByRole("button", {name:"Sign in to Apollo"}).boundingBox();
+        expect(alternate!.x).toBeCloseTo(action!.x, 0);
+        expect(action!.height).toBeGreaterThanOrEqual(isMobile ? 44 : 40);
+        expect(action!.y).toBeLessThan(copy!.y + copy!.height);
+        expect(action!.x).toBeGreaterThan(copy!.x + copy!.width - 1);
+      }
+    }
+  });
+}

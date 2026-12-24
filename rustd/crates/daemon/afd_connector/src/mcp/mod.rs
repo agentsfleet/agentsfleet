@@ -18,3 +18,6 @@ pub use self::model::{
 };
 pub use self::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
 pub use self::store::McpServers;
+
+#[cfg(feature = "test-util")]
+pub use self::refresh::{CLAIM_HOSTED_REFRESH, RELEASE_HOSTED_REFRESH};

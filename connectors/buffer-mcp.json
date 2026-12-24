@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "buffer-mcp",
+  "name": "Buffer",
+  "description": "Schedule social posts",
+  "keywords": [
+    "linkedin",
+    "bluesky",
+    "social",
+    "publishing",
+    "twitter",
+    "x"
+  ],
+  "resource": "https://mcp.buffer.com/mcp",
+  "authorize_url": "https://auth.buffer.com/auth",
+  "token_url": "https://auth.buffer.com/token",
+  "client_auth": "none",
+  "scopes": [
+    "offline_access",
+    "posts:read",
+    "posts:write",
+    "account:read"
+  ],
+  "send_resource": true,
+  "token": {
+    "header": null,
+    "hint": "This API key can publish to every organization and channel you can access in Buffer.",
+    "read_only": false
+  },
+  "retired": false
+}

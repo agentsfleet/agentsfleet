@@ -155,6 +155,7 @@ async fn integration_mcp_hosted_refresh_and_destination_guard() {
     assert_eq!(err.code(), error_code::MCP_PROBE_FAILED);
 
     let mismatched = EnabledMcpServer {
+        provider: afd_connector::Provider::parse("notion-mcp"),
         slug: "notion-bad".to_owned(),
         display_name: "Bad Notion".to_owned(),
         endpoint_url: "https://evil.example/mcp".to_owned(),

@@ -1,5 +1,6 @@
 "use client";
 
+import { use } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Alert } from "@agentsfleet/design-system";
@@ -19,9 +20,11 @@ export function inviteNoticeText(waiting: readonly WaitingInvite[]): string {
 // One line, only while something waits, and not on the page that already
 // lists them. It sits inside the padded canvas, where strip styling reads as a
 // broken box, so it keeps the standard alert's own look.
-export function InviteNotice({ waiting }: { waiting: readonly WaitingInvite[] }) {
+export function InviteNotice({ waiting: source }: { waiting: readonly WaitingInvite[] | Promise<readonly WaitingInvite[]> }) {
   const pathname = usePathname();
-  if (waiting.length === 0 || pathname === TEAM_PATH) return null;
+  if (pathname === TEAM_PATH) return null;
+  const waiting = "then" in source ? use(source) : source;
+  if (!waiting.length) return null;
   return (
     <Alert variant="info" className="mb-lg" data-testid="invite-notice">
       {inviteNoticeText(waiting)}{" "}

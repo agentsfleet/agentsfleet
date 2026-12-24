@@ -2,14 +2,13 @@ import { z } from "zod";
 import { CATALOGUE_URL, catalogueReport, readCatalogue } from "./catalogue";
 import { catalogueDiff, desiredRows } from "./rows";
 import { catalogueModelNames } from "./curated";
-import { openCatalogueDatabase, seedCatalogue, seedReport } from "./seed";
+import { seedCatalogue } from "./seed";
+import { runCatalogue, seedReport } from "../catalogue/database";
 
 type CommandOptions = { args: readonly string[]; databaseUrl: string | undefined; cataloguePath?: string | URL };
 type Output = (line: string) => void;
 const APPLY_FLAG = "--apply";
-const POSTGRES_PROTOCOLS = new Set(["postgres:", "postgresql:"]);
 const argumentsSchema = z.array(z.literal(APPLY_FLAG)).max(1);
-const connectionSchema = z.url().max(8192).refine((url) => POSTGRES_PROTOCOLS.has(new URL(url).protocol));
 const errorCodeSchema = z.object({ code: z.string().regex(/^[A-Z0-9_]{1,64}$/) });
 
 /** Connection strings remain in process memory and never enter child arguments or errors. */
@@ -24,12 +23,7 @@ export async function runSeedCommand(options: CommandOptions, output: Output = c
       seedReport({ diff: catalogueDiff(desiredRows(catalogue), []), applied: false }).forEach((line) => output(line));
       return 0;
     }
-    const database = openCatalogueDatabase(connectionSchema.parse(options.databaseUrl));
-    try {
-      seedReport(await seedCatalogue(database, catalogue, apply)).forEach((line) => output(line));
-    } finally {
-      await database.close();
-    }
+    await runCatalogue(options.databaseUrl, db => seedCatalogue(db, catalogue, apply), output);
     return 0;
   } catch (error) {
     const code = errorCodeSchema.safeParse(error);

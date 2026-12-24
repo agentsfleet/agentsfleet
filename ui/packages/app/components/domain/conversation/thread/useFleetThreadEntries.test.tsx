@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { convertTurn as renderedTrigger } from "../stream/useFleetTurnStream";
+import { TurnRowSchema } from "@/lib/api/turn-history-schema";
+import { useFleetListRefresh } from "./use-fleet-list-refresh";
 import { sameValues, useFleetThreadEntries, type FleetThreadEntry } from "./useFleetThreadEntries";
 
 // What a streaming frame costs the settled history above it. assistant-ui
@@ -52,6 +54,28 @@ function converterMirror(convert: (entry: FleetThreadEntry) => ThreadMessageLike
 }
 
 describe("useFleetThreadEntries", () => {
+  it("reuses an unchanged prefix but accepts edits, prepends, and trigger changes during streaming", () => {
+    const first = operatorTurn(1);
+    const running = {...operatorTurn(2), status: RECEIVED};
+    const view = renderHook(({rows}) => useFleetThreadEntries(rows, renderedTrigger), {initialProps: {rows: [first, running]}});
+    const before = view.result.current.entries;
+    view.rerender({rows: [first, running]});
+    expect(view.result.current.entries).toBe(before);
+    view.rerender({rows: [first, {...running, reply: ANSWER}]});
+    const next = view.result.current.entries;
+    expect(next[0]).toBe(before[0]);
+    expect(next[2]).toBe(before[2]);
+    expect(next[3]).not.toBe(before[3]);
+    const edited = {...first, reply: "Edited reply"};
+    view.rerender({rows: [edited, {...running, reply: "Answer continues"}]});
+    expect(view.result.current.entries[1]).not.toBe(next[1]);
+    view.rerender({rows: [operatorTurn(0), edited, {...running, text: "Corrected question"}]});
+    const expanded = view.result.current.entries;
+    expect(expanded).toHaveLength(6);
+    expect(expanded[4]).toMatchObject({kind: "trigger", turn: {text: "Corrected question"}});
+    view.unmount();
+  });
+
   it("keeps empty restarted integration replies visible and separate", () => {
     const turns = ["first", "second"].map((id) => evt({
       id, role: "system", actor: "webhook:github", text: "delivery", reply: "", status: RECEIVED,
@@ -174,4 +198,29 @@ describe("sameValues", () => {
   ])("compares %s", (_name, a, b, same) => {
     expect(sameValues(a, b)).toBe(same);
   });
+});
+
+const listCommands = vi.hoisted(() => ({reload: vi.fn()}));
+vi.mock("@/components/domain/fleet/FleetListsProvider", () => ({
+  useFleetListCommands: () => listCommands,
+}));
+
+it("establishes paginated history as a baseline and reloads once on live completion", () => {
+  const running = {...operatorTurn(2), status: RECEIVED};
+  const history = operatorTurn(3);
+  const initial = [operatorTurn(1), running];
+  const reconcile = vi.fn();
+  const hook = renderHook(({rows}) => useFleetListRefresh(rows, [], reconcile), {initialProps: {rows: initial}});
+  const historicalRow = TurnRowSchema.parse({
+    turn_id: history.id, workspace_id: "ws", fleet_id: "fleet", actor: "person", event_type: "message",
+    status: PROCESSED, created_at: "2026-12-24T00:00:00Z", updated_at: "2026-12-24T00:00:00Z",
+  });
+  const knownRow = {...historicalRow, turn_id: running.id, status: RECEIVED};
+  act(() => hook.result.current([knownRow, historicalRow]));
+  expect(reconcile).toHaveBeenCalledExactlyOnceWith([knownRow, historicalRow]);
+  const live = {...operatorTurn(4), status: RECEIVED};
+  hook.rerender({rows: [...initial, history, live]});
+  expect(listCommands.reload).not.toHaveBeenCalled();
+  hook.rerender({rows: [initial[0], {...running, status: PROCESSED}, history]});
+  expect(listCommands.reload).toHaveBeenCalledOnce();
 });

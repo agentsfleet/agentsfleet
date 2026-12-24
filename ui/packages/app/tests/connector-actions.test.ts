@@ -65,8 +65,8 @@ it("limits search to the workspace and never returns identities, secrets or dupl
   expect(withTokenMock).not.toHaveBeenCalled();
   catalog.mockResolvedValue([
     {id: "slack", display_name: "Slack", label: "Private channel"},
-    {id: "managed-mcp", connected: true, display_name: "Managed"},
-    {id: "new-mcp", display_name: "Unconfigured"},
+    {id: "managed-mcp", mcp: {}, connected: true, display_name: "Managed"},
+    {id: "new-mcp", mcp: {}, display_name: "Unconfigured"},
   ]);
   servers.mockResolvedValue({items: [
     {id: "a", display_name: "Datadog", enabled: false, slug: "datadog", secret_name: "private"},

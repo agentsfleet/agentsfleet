@@ -18,7 +18,7 @@ vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks"
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import IntegrationsConnectors, { ConnectionDirectory } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { EVENTS } from "@/lib/analytics/events";
 
@@ -59,7 +59,7 @@ function stubWindowLocation() {
     configurable: true,
     value: {
       ...original,
-      set href(v: string) {
+      assign(v: string) {
         assigned.push(v);
       },
       get href() {
@@ -340,4 +340,30 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(routerRefresh).toHaveBeenCalledTimes(before + 1);
   });
+});
+
+it("searches connected apps, clears the query, and focuses the MCP section", () => {
+  render(React.createElement(ConnectionDirectory, null,
+    React.createElement(IntegrationsConnectors, {workspaceId: WS, catalog: [{...GITHUB, connected: true, label: "GitHub"}, SLACK]}),
+    React.createElement("section", {id: "mcp-servers", "aria-label": "MCP list", tabIndex: -1}),
+  ));
+  const expand = screen.getByRole("button", {name: "GitHub"});
+  expect(screen.getByText("Connected")).toBeTruthy();
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(expand);
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText(/Two-way sync active/)).toBeTruthy();
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, {target: {value: "nowhere"}});
+  expect(screen.getByText("No matching apps")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Clear search"}));
+  const mcp = screen.getByRole("region", {name: "MCP list"});
+  const scroll = vi.fn();
+  mcp.scrollIntoView = scroll;
+  fireEvent.click(screen.getByRole("button", {name: "MCP servers"}));
+  expect(document.activeElement).toBe(mcp);
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({block: "start"});
+  mcp.id = "mcp-list-unavailable";
+  fireEvent.click(screen.getByRole("button", {name: "MCP servers"}));
+  expect(scroll).toHaveBeenCalledOnce();
 });

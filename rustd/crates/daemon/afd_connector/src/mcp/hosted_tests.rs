@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn only_bearer_responses_with_usable_lifetimes_become_hosted_grants() -> Result<(), &'static str> {
-    let provider = Provider::NotionMcp;
+    let provider = Provider::parse("notion-mcp").ok_or("bootstrap profile")?;
     let now = Timestamp::UNIX_EPOCH;
     for response in [
         json!({"access_token":"token"}),
@@ -30,7 +30,10 @@ fn only_bearer_responses_with_usable_lifetimes_become_hosted_grants() -> Result<
 #[test]
 fn hosted_credentials_are_bound_to_the_provider_resource_and_bearer_auth()
 -> Result<(), Box<dyn std::error::Error>> {
-    for provider in [Provider::NotionMcp, Provider::SentryMcp] {
+    for provider in [
+        Provider::parse("notion-mcp").ok_or("bootstrap profile")?,
+        Provider::parse("sentry-mcp").ok_or("bootstrap profile")?,
+    ] {
         let endpoint = provider.mcp_resource().ok_or("hosted resource")?;
         let key = provider.grant_key();
         check_destination(key, endpoint, AuthKind::BearerSecret)?;

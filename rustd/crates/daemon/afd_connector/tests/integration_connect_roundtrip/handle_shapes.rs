@@ -181,7 +181,10 @@ async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
     );
     assert!(
         grants
-            .workspace_webhook_secret(workspace, Provider::NotionMcp)
+            .workspace_webhook_secret(
+                workspace,
+                Provider::parse("notion-mcp").expect("bootstrap profile")
+            )
             .await
             .expect("no webhook fallback")
             .is_none()

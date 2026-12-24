@@ -76,3 +76,42 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await reply.locator("h1").first().scrollIntoViewIfNeeded();
   await info.attach("markdown", {body: await page.screenshot({scale:"css", animations:"disabled"}), contentType:"image/png"});
 });
+
+test("tight, loose, nested and mixed GitHub tasks keep markers and text aligned", async ({page, chatProbe, isMobile}) => {
+  await page.goto(chatProbe + "?alignment=1&tasks=1");
+  const body = page.getByRole("log").locator(".fleet-markdown");
+  await expect(body.locator("input[type=checkbox]:disabled")).toHaveCount(5);
+  await expect(body.locator("input:checked")).toHaveCount(3);
+  await expect(body.locator("ul > li:not(.task-list-item)").last()).toHaveCSS("list-style-type", "disc");
+  await expect(body.locator("li ul > li:not(.task-list-item)")).toHaveCSS("list-style-type", "circle");
+  await expect(body.locator("ol > li:not(.task-list-item)")).toHaveCSS("list-style-type", "decimal");
+  for (const width of isMobile ? [390, 320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 900});
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      const metrics = await body.evaluate(async el => {
+        await document.fonts.ready;
+        const left = el.getBoundingClientRect().left;
+        return Array.from(el.querySelectorAll("input"), input => {
+          const box = input.getBoundingClientRect();
+          const range = document.createRange();
+          const text = [...input.parentNode!.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+          if (!text) throw new Error("Missing task label");
+          range.selectNodeContents(text);
+          const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+          const first = lines[0]!;
+          return {offset: box.left - left, gap: first.left - box.right,
+            aligned: lines.every(line => Math.abs(line.left - first.left) < 1),
+            center: Math.abs(box.top + box.height / 2 - first.top - first.height / 2)};
+        });
+      });
+      expect(metrics[1]!.offset).toBeGreaterThan(metrics[0]!.offset + 12);
+      for (const box of metrics) {
+        expect(box.offset).toBeGreaterThanOrEqual(-1);
+        expect(box.gap).toBeGreaterThan(1);
+        expect(box.aligned).toBe(true);
+        expect(box.center).toBeLessThan(4);
+      }
+    }
+  }
+});

@@ -23,6 +23,7 @@ vi.mock("@/lib/actions/with-token", () => ({ withToken: withTokenMock }));
 vi.mock("@/lib/api/approvals", () => ({
   listApprovals: listApprovalsMock,
   getApprovalStatus: getApprovalMock,
+  getApproval: getApprovalMock,
   approveApproval: approveApprovalMock,
   denyApproval: denyApprovalMock,
   answerApproval: answerApprovalMock,
@@ -30,6 +31,7 @@ vi.mock("@/lib/api/approvals", () => ({
 
 import {
   listApprovalsAction,
+  readApprovalAction,
   checkApprovalStatusAction,
   approveApprovalAction,
   denyApprovalAction,
@@ -121,4 +123,12 @@ describe("approval server actions — thin forwarders", () => {
     expect(answerApprovalMock).toHaveBeenCalledWith("ws-1", "g-5", "tok", "Yes, rotate it");
     expect(approveApprovalMock).not.toHaveBeenCalled();
   });
+});
+
+it("fetches the selected gate without listing the other requests", async () => {
+  const data = {gate_id: "requested"};
+  getApprovalMock.mockResolvedValueOnce(data);
+  await expect(readApprovalAction("workspace", "requested")).resolves.toEqual({ok: true, data});
+  expect(getApprovalMock).toHaveBeenCalledExactlyOnceWith("workspace", "requested", "tok");
+  expect(listApprovalsMock).not.toHaveBeenCalled();
 });

@@ -18,12 +18,8 @@
 //! a connection's label is a slice of a document already in memory — none of
 //! them needs a copy to be written out.
 //!
-//! # No `skip_serializing_if`
-//!
-//! An absent optional is `null`, never a missing key. A dashboard reading
-//! `label` on an object that sometimes lacks it would have to branch on
-//! `undefined` as well as on `null`, which is two states for one fact. The
-//! whole crate holds this rule for the same reason.
+//! Connection labels keep the existing nullable wire field. Hosted setup omits
+//! metadata that does not apply to the provider.
 
 use std::borrow::Cow;
 
@@ -73,6 +69,9 @@ pub struct ConnectionView<'a> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogueEntry<'a> {
+    /// Hosted MCP setup. Native connections have no MCP settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<HostedSetup<'a>>,
     /// The provider's route segment, which is also its stored id.
     pub id: Cow<'a, str>,
     /// Which flow connecting it runs — see [`ARCHETYPE_OAUTH2`].
@@ -181,4 +180,34 @@ mod tests {
         assert!(rendered.contains("pushover_unsubscribed: Some(false)"));
         assert!(!rendered.contains("uSecretKey1234567890"));
     }
+}
+
+/// Public attributes needed for sign-in and optional manual setup.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HostedSetup<'a> {
+    /// Destination displayed before consent.
+    pub resource: Cow<'a, str>,
+    /// Short directory copy.
+    pub description: Cow<'a, str>,
+    /// Additional search terms.
+    pub keywords: Vec<Cow<'a, str>>,
+    /// Optional manual token instructions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<TokenSetup<'a>>,
+    /// Existing connections only.
+    pub retired: bool,
+}
+
+/// Public token configuration. No token values.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TokenSetup<'a> {
+    /// Custom header when required. Bearer tokens omit this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<Cow<'a, str>>,
+    /// Scope and billing warning.
+    pub hint: Cow<'a, str>,
+    /// Whether the token is read-only.
+    pub read_only: bool,
 }

@@ -36,9 +36,9 @@ export async function serviceDestinations(workspace: string) {
   if (!z.uuid().safeParse(workspace).success) return [];
   const result = await withToken(async token => {
     const [catalog, servers] = await Promise.all([getConnectorCatalog(workspace, token), listMcpServers(workspace, token)]);
-    const apps = catalog.filter(entry => !entry.id.endsWith("-mcp"))
+    const apps = catalog.filter(entry => !entry.mcp)
       .map(entry => ({id: "app-" + entry.id, name: entry.display_name, detail: "App"}));
-    const hosted = catalog.filter(entry => entry.id.endsWith("-mcp"));
+    const hosted = catalog.filter(entry => entry.mcp);
     const tools = serverRows(hosted, servers.items).map(item => "entry" in item
       ? {id: "app-" + item.entry.id, name: item.entry.display_name, detail: "Hosted MCP server"}
       : {id: "server-" + item.server.id, name: item.server.display_name, detail: item.server.enabled ? "MCP server" : "Disabled server"});

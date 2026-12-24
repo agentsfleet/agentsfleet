@@ -42,6 +42,7 @@ mod disconnect;
 mod grant_handles;
 mod handle_shapes;
 mod hosted_mcp;
+mod hosted_refresh;
 mod person;
 mod routing;
 mod vendor;

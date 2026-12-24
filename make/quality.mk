@@ -20,6 +20,7 @@ lint-website:  ## Lint website only (Oxlint + tsrs)
 
 lint-app: lint-source  ## Lint ui/packages/app only (Oxlint + tsrs + source rules)
 	@echo "→ [app] Running Oxlint + TypeScript check..."
+	@bun scripts/sync-human-app.mjs --check
 	@cd ui/packages/app && bun run lint
 	@cd ui/packages/app && bun run typecheck
 	@echo "✓ [app] Lint passed"
@@ -37,8 +38,8 @@ lint-cli: lint-source  ## Lint agentsfleet CLI and its public text
 # A repository convention rather than compile correctness, so it rides lint-all.
 check-models:  ## Check the curated model catalogue: identities, context evidence and exact sourced prices
 	@echo "→ [models] Checking curated identities, context evidence and exact sourced prices..."
-	@bun run --bun tsrs --project scripts/model-catalogue/tsconfig.json
-	@bun test scripts/model-catalogue
+	@bun run --bun tsrs --project scripts/catalogue/tsconfig.json
+	@bun test scripts/model-catalogue scripts/connector-catalogue
 	@bun scripts/model-catalogue/check.mjs
 
 # No `lint-source` prerequisite: lint-all already runs it once. `--all-targets`,

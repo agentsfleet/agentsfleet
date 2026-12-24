@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "x-mcp",
+  "name": "X",
+  "description": "Search public posts",
+  "keywords": [
+    "twitter",
+    "social"
+  ],
+  "resource": "https://api.x.com/mcp",
+  "authorize_url": "https://x.com/i/oauth2/authorize",
+  "token_url": "https://api.x.com/2/oauth2/token",
+  "client_auth": "client_secret_basic",
+  "scopes": [
+    "tweet.read",
+    "users.read",
+    "offline.access"
+  ],
+  "send_resource": false,
+  "token": {
+    "header": null,
+    "hint": "Use an app-only bearer token for read-only access. X API charges may apply.",
+    "read_only": true
+  },
+  "retired": false
+}

@@ -116,7 +116,18 @@ impl Grants {
     /// # Errors
     /// Reports a failed workspace read or envelope open.
     pub async fn connections(&self, workspace: &Uuid7) -> Result<BTreeMap<Provider, Connection>> {
-        let names = Provider::ALL
+        let providers =
+            crate::registry::catalogue::providers_on(self.database.acquire().await?.as_mut())
+                .await?;
+        self.connections_for(workspace, &providers).await
+    }
+
+    pub(crate) async fn connections_for(
+        &self,
+        workspace: &Uuid7,
+        providers: &[Provider],
+    ) -> Result<BTreeMap<Provider, Connection>> {
+        let names = providers
             .iter()
             .map(|provider| SecretName::parse(provider.grant_key()))
             .collect::<afd_vault::Result<Vec<_>>>()?;
@@ -126,13 +137,13 @@ impl Grants {
             .into_iter()
             .map(|row| (row.provider, row.metadata))
             .collect();
-        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace, providers).await?;
         let opened = self
             .vault
             .load_many_on_with_kind(&mut connection, workspace, &names)
             .await?;
         drop(connection);
-        Ok(Provider::ALL
+        Ok(providers
             .iter()
             .filter_map(|provider| {
                 let entry = opened.get(provider.grant_key())?;

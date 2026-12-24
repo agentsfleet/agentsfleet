@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 
 import { ENTRY_KIND, groupThreadTurns, type ThreadEntry } from "@/lib/turns/turn-grouping";
+import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { toReplyMessage } from "../../activity/replies/fleetReplyMessage";
@@ -53,26 +54,12 @@ export function useFleetThreadEntries(
   turns: FleetTurn[],
   convertTurn: (turn: FleetTurn) => ThreadMessageLike,
 ): FleetThreadEntries {
-  // The previous result is fed back in so unchanged runs keep their identity
-  // across a streaming frame — see `groupThreadTurns` on why that matters.
-  const previous = useRef<ThreadEntry[]>([]);
-  const groupedEntries = useMemo(() => {
-    const next = groupThreadTurns(turns, previous.current);
-    previous.current = next;
-    return next;
-  }, [turns]);
-  // The trigger each split turn rendered last, by key: a streamed reply
-  // replaces its turn, and the trigger keeps its object while `convertTurn`
-  // renders it the same.
-  const triggers = useRef(new Map<string, TriggerEntry>());
+  const previous = useRef<Projection | null>(null);
   const entries = useMemo(() => {
-    const held = triggers.current;
-    const next = new Map<string, TriggerEntry>();
-    const expanded = groupedEntries.flatMap((entry) => expandedOnce(entry, held, convertTurn));
-    for (const entry of expanded) if (entry.kind === SPLIT.TRIGGER) next.set(entry.key, entry);
-    triggers.current = next;
-    return expanded;
-  }, [groupedEntries, convertTurn]);
+    const projection = projectTurns(turns, previous.current, convertTurn);
+    previous.current = projection;
+    return projection.entries;
+  }, [turns, convertTurn]);
   const convertEntry = useCallback(
     (entry: FleetThreadEntry): ThreadMessageLike => {
       switch (entry.kind) {
@@ -94,6 +81,39 @@ export function useFleetThreadEntries(
     [convertTurn],
   );
   return { entries, convertEntry };
+}
+
+type Projection = {
+  turns: FleetTurn[];
+  grouped: ThreadEntry[];
+  triggers: Map<string, TriggerEntry>;
+  entries: FleetThreadEntry[];
+};
+
+// A user's turn always splits into a trigger and reply. While only that final
+// turn changes, the prefix cannot regroup. Check identity, not just length:
+// an older edit, replay, save notice or prepend must still take the full path.
+function projectTurns(turns: FleetTurn[], prior: Projection | null, convert: (turn: FleetTurn) => ThreadMessageLike): Projection {
+  const tail = turns.at(-1);
+  const last = prior?.turns.at(-1);
+  if (prior && tail?.role === "user" && last?.role === "user" && tail.id === last.id &&
+      tail.status !== FLEET_ACTIVITY.status && last.status !== FLEET_ACTIVITY.status && turns.length === prior.turns.length &&
+      turns.every((turn, i) => i === turns.length - 1 || turn === prior.turns[i])) {
+    if (tail === last) return prior;
+    const entry = {kind: ENTRY_KIND.SINGLE, key: tail.id, turn: tail} as const;
+    const pair = expandedOnce(entry, prior.triggers, convert);
+    if (pair[0]?.kind === SPLIT.TRIGGER && pair[0] === prior.entries.at(-2) && pair[1]?.kind === SPLIT.REPLY) {
+      const entries = prior.entries.slice();
+      entries[entries.length - 1] = pair[1];
+      return {turns, entries, grouped: prior.grouped.with(-1, entry), triggers: prior.triggers};
+    }
+  }
+  const grouped = groupThreadTurns(turns, prior?.grouped);
+  const triggers = new Map<string, TriggerEntry>();
+  const held = prior?.triggers ?? triggers;
+  const entries = grouped.flatMap(entry => expandedOnce(entry, held, convert));
+  for (const entry of entries) if (entry.kind === SPLIT.TRIGGER) triggers.set(entry.key, entry);
+  return {turns, grouped, triggers, entries};
 }
 
 // The expansion of each grouped entry, kept for as long as that entry object

@@ -22,7 +22,7 @@ body {
   color: var(--text);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0;
 }
 
@@ -192,15 +192,32 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-markdown h4 { font-size: max(var(--fs-description), 1em); }
 .fleet-markdown h5 { font-size: 1em; letter-spacing: .025em; }
 .fleet-markdown h6 { font-size: 1em; color: var(--text-dim); }
-.fleet-markdown .task-list-item { list-style: none; }
-.fleet-markdown .task-list-item input { margin-inline-end: var(--sp-xs); }
+/* GFM marks the entire list when even one item has a checkbox. */
+.fleet-markdown ul.contains-task-list > li:not(.task-list-item) {
+  list-style-type: disc;
+  margin-inline-start: 1.4em;
+}
+.fleet-markdown li > ul.contains-task-list > li:not(.task-list-item) { list-style-type: circle; }
 .fleet-markdown em { font-style: italic; font-synthesis: style; }
 .fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-md); }
 .fleet-markdown li > ul:not(.contains-task-list) { list-style-type: circle; }
 .fleet-markdown > ul.contains-task-list { list-style-type: none; padding-inline-start: 0; }
-.fleet-markdown li > ul.contains-task-list { list-style-type: none; padding-inline-start: 1.4em; }
-.fleet-markdown li.task-list-item { list-style-type: none; }
+/* The parent's hanging indent already offsets nested checklists. */
+.fleet-markdown li.task-list-item {
+  position: relative;
+  padding-inline-start: 1.4em;
+  list-style-type: none;
+}
+.fleet-markdown ol.contains-task-list > li.task-list-item { padding-inline-start: 0; }
+.fleet-markdown ol.contains-task-list > li.task-list-item > .fleet-markdown-checkbox,
+.fleet-markdown ol.contains-task-list > li.task-list-item > p > .fleet-markdown-checkbox {
+  inset-inline-start: -1.4em;
+}
 .fleet-markdown-checkbox {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc((1lh - 0.95em) / 2);
+  font: inherit;
   appearance: none;
   display: inline-grid;
   place-content: center;

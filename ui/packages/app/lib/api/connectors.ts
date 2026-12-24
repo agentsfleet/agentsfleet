@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { request } from "./client";
 
 // Connectors API client. The dashboard renders its cards from the registry-driven
@@ -65,22 +66,39 @@ export const CONNECTOR_ARCHETYPE = {
 
 export type ConnectorArchetype = (typeof CONNECTOR_ARCHETYPE)[keyof typeof CONNECTOR_ARCHETYPE];
 
-export interface ConnectorCatalogEntry {
-  id: string;
-  archetype: ConnectorArchetype;
-  display_name: string;
-  configured: boolean;
-  connected: boolean;
-  label: string | null;
-}
+const hostedSetup = z.object({
+  resource: z.url({protocol: /^https$/}),
+  description: z.string(),
+  keywords: z.array(z.string()),
+  retired: z.boolean(),
+  token: z.object({
+    header: z.string().nullish(),
+    read_only: z.boolean(),
+    hint: z.string(),
+  }).nullish(),
+});
+
+const catalog = z.array(z.object({
+  id: z.string(),
+  archetype: z.enum(Object.values(CONNECTOR_ARCHETYPE)),
+  display_name: z.string(),
+  configured: z.boolean(),
+  connected: z.boolean(),
+  label: z.string().nullable(),
+  mcp: hostedSetup.nullish(),
+}));
+
+export type ConnectorCatalogEntry = z.infer<typeof catalog>[number];
+export type HostedSetup = z.infer<typeof hostedSetup>;
 
 export async function getConnectorCatalog(
   workspaceId: string,
   token: string,
 ): Promise<ConnectorCatalogEntry[]> {
-  return request<ConnectorCatalogEntry[]>(
+  const value = await request<unknown>(
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors`,
     { method: "GET" },
     token,
   );
+  return catalog.parse(value);
 }

@@ -19,7 +19,9 @@ use serde::Deserialize;
 
 use crate::auth::{Acting, PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceFleets as _, WorkspaceSecrets as _};
+use crate::services::{
+    TenantPlane, WorkspaceConnectors as _, WorkspaceFleets as _, WorkspaceSecrets as _,
+};
 
 mod delete;
 mod support;
@@ -94,9 +96,38 @@ pub(crate) async fn store<D: TenantPlane>(
     let request = read_store_body(&body)?;
     let name = SecretName::parse(&request.name).map_err(Refusal::at(EVENT_STORE))?;
     writable_name(&name)?;
+    if name.as_str().ends_with("-mcp")
+        && services
+            .connectors()
+            .mcp()
+            .resolve(name.as_str())
+            .await
+            .map_err(Refusal::at(EVENT_STORE))?
+            .is_some()
+    {
+        return Err(Refusal::coded(
+            af_core::error_code::SECRET_NAME_RESERVED,
+            "This name belongs to a hosted connector",
+        ));
+    }
     let kind = parse_writable_kind(&request.kind)?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
+    let hosted = if is_system
+        && kind == afd_vault::Kind::PlatformKey
+        && let Some(id) = name.as_str().strip_prefix("app-")
+        && id.ends_with("-mcp")
+    {
+        services
+            .connectors()
+            .mcp()
+            .resolve(id)
+            .await
+            .map_err(Refusal::at(EVENT_STORE))?
+    } else {
+        None
+    };
     writable_create(
+        hosted,
         &principal,
         is_system,
         &name,
@@ -217,6 +248,20 @@ pub(crate) async fn replace<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let name = SecretName::parse(&name).map_err(Refusal::at(EVENT_REPLACE))?;
     writable_name(&name)?;
+    if name.as_str().ends_with("-mcp")
+        && services
+            .connectors()
+            .mcp()
+            .resolve(name.as_str())
+            .await
+            .map_err(Refusal::at(EVENT_STORE))?
+            .is_some()
+    {
+        return Err(Refusal::coded(
+            af_core::error_code::SECRET_NAME_RESERVED,
+            "This name belongs to a hosted connector",
+        ));
+    }
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
     if is_system {
         require_system_scope(&principal, "replace", &name)?;

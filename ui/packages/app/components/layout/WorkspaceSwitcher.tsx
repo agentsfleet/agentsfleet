@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { TenantWorkspace } from "@/lib/api/workspaces";
-import type { TenantBilling } from "@/lib/types";
+import type { ShellBilling } from "./BalanceLink";
 import { workspaceIdFromPath } from "@/lib/workspace-routes";
 import {
   createIntentModuleLoader,
@@ -17,7 +17,7 @@ import { WORKSPACE_LABEL } from "./workspace-groups";
 
 type Props = {
   workspaces: TenantWorkspace[];
-  billing?: TenantBilling | null;
+  billing?: ShellBilling;
 
   collapsed?: boolean;
 };

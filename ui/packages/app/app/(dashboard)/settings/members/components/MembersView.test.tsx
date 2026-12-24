@@ -130,11 +130,12 @@ describe("the approved team list", () => {
 
   it("resends and uses the reloaded delivery status", async () => {
     actions.sendInviteEmailAction.mockResolvedValue(DONE);
-    actions.loadTeamAction.mockResolvedValue({ok: true, data: {members: [JOHN], invites: [{...UNSENT, email_status: EMAIL_STATUS.sent}]}});
+    actions.loadTeamAction.mockResolvedValue({ok: true, data: {invites: [{...UNSENT, email_status: EMAIL_STATUS.sent}]}});
     renderView([JOHN], [UNSENT]);
     await chooseTeamAction(sendAgain(UNSENT));
     await waitFor(() => expect(rowOf(UNSENT.email).textContent).toContain("Invitation sent"));
     expect(actions.sendInviteEmailAction).toHaveBeenCalledExactlyOnceWith(UNSENT.id);
+    expect(actions.loadTeamAction).toHaveBeenCalledExactlyOnceWith("invites");
   });
 
   it("retains a failed resend and keeps its explanation after reloading", async () => {
@@ -151,12 +152,13 @@ describe("the approved team list", () => {
 describe("people", () => {
   it("should remove a member after confirmation and show the reloaded list", async () => {
     actions.removeMemberAction.mockResolvedValue(DONE);
-    actions.loadTeamAction.mockResolvedValue({ ok: true, data: { members: [JOHN], invites: [INVITE] } });
+    actions.loadTeamAction.mockResolvedValue({ ok: true, data: { members: [JOHN] } });
     renderView();
     await chooseTeamAction(REMOVE_BOB);
     await confirmIn(REMOVE_LABEL);
     await waitFor(() => expect(screen.queryByText(BOB_NAME)).toBeNull());
     expect(actions.removeMemberAction).toHaveBeenCalledExactlyOnceWith(BOB.user_id);
+    expect(actions.loadTeamAction).toHaveBeenCalledExactlyOnceWith("members");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -222,12 +224,13 @@ describe("a member with no display name", () => {
 describe("pending invites", () => {
   it("should revoke an invite after confirmation and drop its row on reload", async () => {
     actions.revokeInviteAction.mockResolvedValue(DONE);
-    actions.loadTeamAction.mockResolvedValue({ ok: true, data: { members: [JOHN, BOB], invites: [] } });
+    actions.loadTeamAction.mockResolvedValue({ ok: true, data: { invites: [] } });
     renderView();
     await chooseTeamAction(revokeFor(INVITE));
     await confirmIn(REVOKE_LABEL);
     await waitFor(() => expect(screen.queryByText(INVITE.email)).toBeNull());
     expect(actions.revokeInviteAction).toHaveBeenCalledExactlyOnceWith(INVITE.id);
+    expect(actions.loadTeamAction).toHaveBeenCalledExactlyOnceWith("invites");
   });
 
   it("should keep the dialog open with the backend's reason when a revoke is refused", async () => {

@@ -1,3 +1,4 @@
+import { hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -35,6 +36,14 @@ const CONNECTORS: ConnectorCatalogEntry[] = [
   {id: "slack", display_name: "Slack", archetype: "oauth2", configured: true, connected: false, label: null},
 ];
 
+const DIRECTORY: ConnectorCatalogEntry[] = [
+  ...CONNECTORS.map(entry => ({...entry, connected: true, label: "agentsfleet"})),
+  ...["Zoho Desk", "Jira", "Linear", "Pushover", "X", "LinkedIn", "Reddit", "Bluesky", "Telegram"].map((name, index) => ({
+    id: name.toLowerCase().split(" ")[0]!, display_name: name, archetype: "oauth2" as const,
+    configured: true, connected: index < 4, label: ["https://www.zohoapis.com", "agentsfleet", "Linear"][index] ?? null,
+  })),
+];
+
 /** Production components and page composition; explicit samples, no live writes. */
 export function ResourcePagesFixture() {
   const [selected, setSelected] = useState<typeof PAGES[number]>(() => PAGES.find(page => page.key === new URLSearchParams(location.search).get("resource")) ?? PAGES[0]);
@@ -68,20 +77,18 @@ function ConnectedAppsFixture() {
       id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
-  const hosted: ConnectorCatalogEntry[] = query.has("hosted") ? [
-    {id: "notion-mcp", display_name: "Notion", archetype: "oauth2", configured: true, connected: query.get("hosted") === "connected", label: null},
-    {id: "sentry-mcp", display_name: "Sentry", archetype: "oauth2", configured: true, connected: false, label: null},
-  ] : [];
+  const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
+    ? hostedCatalogue.map(entry => ({...entry, connected: entry.id === "notion-mcp" && query.get("hosted") === "connected"})) : [];
   const refresh = () => {
     if (query.has("mcpTransport")) {
       void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
+    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={query.has("directory") ? DIRECTORY : CONNECTORS} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
   </div></ConnectedAppsLayout>;
 }
 

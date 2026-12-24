@@ -38,7 +38,11 @@ pub(in crate::run) fn hosted_mcp_allowed(
         .iter()
         .filter_map(|server| {
             let name = server.secret_name.as_deref()?;
-            let resource = afd_connector::Provider::parse(name)
+            let resource = server
+                .provider
+                .filter(|p| {
+                    p.id() == name && server.auth_kind == afd_connector::mcp::AuthKind::BearerSecret
+                })
                 .and_then(afd_connector::Provider::mcp_resource)?;
             (resource == server.endpoint_url).then_some(name)
         })
@@ -205,7 +209,9 @@ pub(super) fn filter_enabled_mcp(
     if !has_workspace_mcp {
         enabled_mcp.retain(|server| {
             !server.secret_name.as_deref().is_some_and(|name| {
-                afd_connector::Provider::parse(name)
+                server
+                    .provider
+                    .filter(|p| p.id() == name)
                     .and_then(afd_connector::Provider::mcp_resource)
                     .is_some()
             })
@@ -225,6 +231,7 @@ mod tests {
 
     fn mcp(slug: &str, secret_name: Option<&str>) -> EnabledMcpServer {
         EnabledMcpServer {
+            provider: secret_name.and_then(afd_connector::Provider::parse),
             slug: slug.to_owned(),
             display_name: slug.to_owned(),
             endpoint_url: "https://mcp.example.test/v1".to_owned(),

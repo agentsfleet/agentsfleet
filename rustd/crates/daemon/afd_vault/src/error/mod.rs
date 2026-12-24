@@ -66,6 +66,9 @@ pub(crate) enum ErrorKind {
     #[error("this workspace already holds a secret under that name")]
     NameTaken,
 
+    #[error("This name belongs to a hosted connector")]
+    NameReserved,
+
     #[error("model registry entries still reference this secret")]
     StillReferenced,
 
@@ -117,6 +120,7 @@ impl Error {
             ErrorKind::DataTooLarge => (error_code::VAULT_DATA_TOO_LARGE, detail::DATA_TOO_LARGE),
             ErrorKind::NotFound => (error_code::SECRET_NOT_FOUND, detail::NOT_FOUND),
             ErrorKind::NameTaken => (error_code::SECRET_NAME_TAKEN, detail::NAME_TAKEN),
+            ErrorKind::NameReserved => (error_code::SECRET_NAME_RESERVED, detail::NAME_RESERVED),
             ErrorKind::StillReferenced => (
                 error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
                 detail::STILL_REFERENCED,

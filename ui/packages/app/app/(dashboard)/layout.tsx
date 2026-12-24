@@ -9,35 +9,18 @@ import { listWaitingInvitesCached } from "@/lib/invites";
 
 const NO_WAITING_INVITES: WaitingInvite[] = [];
 
-// The shell's reads for a signed-in session, run together.
-function readShell(token: string) {
-  return Promise.all([
-    // The switcher needs the complete workspace list; this
-    // is the one place that walks the complete cursor-paginated list off
-    // the page data path. `cache()` deduplicates that walk with the
-    // `[workspaceId]` guard and the page that renders in this shell.
-    dashboardWorkspaces(token),
-    // The header's balance. Cached per request, so a page that reads
-    // billing for itself shares this one round-trip. A failure resolves to
-    // null and the header omits the figure — a shell that cannot render
-    // because billing is down would be the worse trade.
-    getTenantBillingCached(token).catch(() => null),
-    // Invites waiting for this person's address, for the shell's one-line
-    // notice. Cached per request, so the Invites page shares this read; a
-    // failure hides the notice, and that page reports its own.
-    listWaitingInvitesCached(token).catch(() => NO_WAITING_INVITES),
-  ]);
-}
-
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const token = await credential();
-  const [listResult, billing, waitingInvites] = token
-    ? await readShell(token)
-    : [null, null, NO_WAITING_INVITES];
+  // Start all three reads together. Only workspace membership gates the
+  // shell. The two optional indicators stream into their own boundaries.
+  const workspaces = token ? dashboardWorkspaces(token) : null;
+  const billing = token ? getTenantBillingCached(token).catch(() => null) : null;
+  const waitingInvites = token ? listWaitingInvitesCached(token).catch(() => NO_WAITING_INVITES) : NO_WAITING_INVITES;
+  const listResult = await workspaces;
   if (listResult?.kind === "rejected") return <RejectedSession sessionId={listResult.sessionId} />;
 
   // Shell controls derive the active workspace from `/w/<id>/…`; no

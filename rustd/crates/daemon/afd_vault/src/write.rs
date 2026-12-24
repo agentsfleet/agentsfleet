@@ -4,6 +4,7 @@
 use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
 use af_crypto::envelope::Envelope;
+use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
 use sqlx::Transaction;
 
@@ -111,7 +112,13 @@ impl Vault {
             .bind(projection.shape.map(af_secrets::Shape::as_str))
             .execute(&mut **transaction)
             .await
-            .map_err(query(CONTEXT_CREATE))?;
+            .map_err(|failure| {
+                if violates_unique(&failure, "uq_secrets_hosted_provider_name") {
+                    ErrorKind::NameReserved.into()
+                } else {
+                    query(CONTEXT_CREATE)(failure)
+                }
+            })?;
 
         if written.rows_affected() == 0 {
             return Err(ErrorKind::NameTaken.into());

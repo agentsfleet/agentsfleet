@@ -19,7 +19,12 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         install: None,
     };
     grants
-        .land(&round.workspace, Provider::NotionMcp, &mcp, NOW)
+        .land(
+            &round.workspace,
+            Provider::parse("notion-mcp").expect("bootstrap profile"),
+            &mcp,
+            NOW,
+        )
         .await
         .expect("hosted MCP lands");
     let linear = Grant {
@@ -41,7 +46,9 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         .await
         .expect("connections list");
     assert_eq!(
-        listed.get(&Provider::NotionMcp).map(|c| c.label.as_deref()),
+        listed
+            .get(&Provider::parse("notion-mcp").expect("bootstrap profile"))
+            .map(|c| c.label.as_deref()),
         Some(None)
     );
     assert_eq!(
@@ -51,7 +58,10 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         Some("Acme Linear")
     );
     let mcp_handle = grants
-        .grant_handle(&round.workspace, Provider::NotionMcp)
+        .grant_handle(
+            &round.workspace,
+            Provider::parse("notion-mcp").expect("bootstrap profile"),
+        )
         .await
         .expect("MCP grant_handle reads");
     assert!(mcp_handle.is_some());

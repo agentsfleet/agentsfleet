@@ -19,9 +19,9 @@ export default async function IntegrationsPage({ params }: {params: Promise<{ wo
       : {code: "UZ-UNKNOWN", status: null}}),
   );
   return <div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={workspaceId} catalog={catalog.filter(entry => !entry.id.endsWith("-mcp"))} catalogError={error} />
-    <Suspense fallback={<output className="text-label text-muted-foreground">Loading MCP servers…</output>}>
-      <Tools key={workspaceId} workspace={workspaceId} hosted={catalog.filter(entry => entry.id.endsWith("-mcp"))} servers={servers} />
+    <IntegrationsConnectors workspaceId={workspaceId} catalog={catalog.filter(entry => !entry.mcp)} catalogError={error} />
+    <Suspense fallback={<output id="mcp-servers" tabIndex={-1} className="text-label text-muted-foreground">Loading MCP servers…</output>}>
+      <Tools key={workspaceId} workspace={workspaceId} hosted={catalog.filter(entry => entry.mcp)} servers={servers} />
     </Suspense>
   </div>;
 }

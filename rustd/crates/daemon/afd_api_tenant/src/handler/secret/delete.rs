@@ -53,7 +53,17 @@ pub(crate) async fn remove<D: TenantPlane>(
     if services.platform_admin_workspace() == Some(&owned.workspace) {
         require_system_scope(&principal, "delete", &name)?;
     }
-    if let Some(provider) = connection_named(&name) {
+    let connection = if name.as_str().ends_with("-mcp") {
+        services
+            .connectors()
+            .mcp()
+            .resolve(name.as_str())
+            .await
+            .map_err(Refusal::at(EVENT_DELETE))?
+    } else {
+        connection_named(&name)
+    };
+    if let Some(provider) = connection {
         may_disconnect(&principal)?;
         return match services
             .connectors()

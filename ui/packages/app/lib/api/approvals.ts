@@ -107,10 +107,14 @@ export async function listApprovals(
     method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs()),
   }, token);
 }
+export async function getApproval(workspaceId: string, gateId: string, token: string): Promise<unknown> {
+  const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(gateId)}`;
+  return request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs())}, token);
+}
+
 /** Fetch the selected gate. Return only its verified status and decision attribution. */
 export async function getApprovalStatus(identity: ApprovalIdentity, token: string): Promise<CheckedApproval> {
-  const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
-  const row = await request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs())}, token);
+  const row = await getApproval(identity.workspace_id, identity.gate_id, token);
   const checked = checkedApproval(row, identity);
   if (!checked) throw new ApiError("The request status could not be confirmed.", 502, "UZ-UNKNOWN");
   return checked;

@@ -15,6 +15,7 @@
 //! consumed — under another's callback. The suite in `registry/tests.rs`
 //! enforces the distinction over every pair of variants.
 
+pub mod catalogue;
 use crate::provider::Provider;
 
 /// The authorize parameter asking a provider to re-show its consent screen.
@@ -223,17 +224,10 @@ impl Provider {
                 ],
                 refresh: true,
             }),
-            Self::NotionMcp => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://mcp.notion.com/authorize",
-                token_endpoint: "https://mcp.notion.com/token",
-                scopes: "default",
-                extra_query: &[],
-                refresh: true,
-            }),
-            Self::SentryMcp => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://mcp.sentry.dev/oauth/authorize",
-                token_endpoint: "https://mcp.sentry.dev/oauth/token",
-                scopes: "org:read",
+            Self::Hosted(p) => Archetype::Oauth2(Oauth2Flow {
+                authorize_endpoint: p.authorize_url.as_str(),
+                token_endpoint: p.token_url.as_str(),
+                scopes: p.scope.as_str(),
                 extra_query: &[],
                 refresh: true,
             }),
@@ -284,7 +278,7 @@ impl Provider {
                 validation_get: true,
                 refresh_after_secs: None,
             }),
-            Self::GitHub | Self::NotionMcp | Self::SentryMcp | Self::Pushover => None,
+            Self::GitHub | Self::Hosted(_) | Self::Pushover => None,
         }
     }
 
@@ -308,11 +302,8 @@ impl Provider {
             Self::Jira => StateBinding {
                 domain_prefix: "jira:v1:",
             },
-            Self::NotionMcp => StateBinding {
-                domain_prefix: "notion-mcp:v1:",
-            },
-            Self::SentryMcp => StateBinding {
-                domain_prefix: "sentry-mcp:v1:",
+            Self::Hosted(p) => StateBinding {
+                domain_prefix: p.domain.as_str(),
             },
             Self::Linear => StateBinding {
                 domain_prefix: "linear:v1:",

@@ -1,12 +1,4 @@
-//! Which third parties a workspace can connect to, as a closed set.
-//!
-//! # An enum, so no consumer holds a string that might name a connector
-//!
-//! The route segment is parsed into a [`Provider`] once, at the edge, and
-//! everything inward takes the enum — which is what makes the archetype
-//! dispatch a total match rather than a lookup that can answer nothing.
-//! `dispatch/write_rust.md`'s "parse, don't validate" is the rule, and
-//! uniqueness is the language's own: two variants cannot share a name.
+//! Native adapters and trusted hosted MCP profiles.
 //!
 //! # The ids are stored data, not a spelling
 //!
@@ -45,11 +37,13 @@ macro_rules! catalogue {
         /// there is no `api_key` archetype.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Provider {
+            /// A validated remote MCP authorization profile.
+            Hosted(&'static crate::registry::catalogue::Hosted),
             $($(#[doc = $doc])+ $variant,)+
         }
 
         impl Provider {
-            /// Every provider this deployment ships, in the order the
+            /// Every native adapter, in the order the
             /// catalogue lists — the same list the variants come from, so it
             /// cannot fall behind them.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
@@ -58,7 +52,7 @@ macro_rules! catalogue {
             /// module note.
             #[must_use]
             pub const fn id(self) -> &'static str {
-                match self { $(Self::$variant => $id,)+ }
+                match self { Self::Hosted(p) => p.id.as_str(), $(Self::$variant => $id,)+ }
             }
 
             /// The name an operator-facing sentence calls this provider.
@@ -69,7 +63,7 @@ macro_rules! catalogue {
             /// connector".
             #[must_use]
             pub const fn display_name(self) -> &'static str {
-                match self { $(Self::$variant => $display,)+ }
+                match self { Self::Hosted(p) => p.name.as_str(), $(Self::$variant => $display,)+ }
             }
         }
     };
@@ -84,10 +78,6 @@ catalogue! {
     Zoho => id: "zoho", display: "Zoho Desk";
     /// Jira Cloud, over Atlassian's three-legged OAuth.
     Jira => id: "jira", display: "Jira";
-    /// Hosted Notion MCP.
-    NotionMcp => id: "notion-mcp", display: "Notion";
-    /// Hosted Sentry MCP.
-    SentryMcp => id: "sentry-mcp", display: "Sentry";
     /// Linear.
     Linear => id: "linear", display: "Linear";
     /// Pushover, connected by subscription to deliver phone notifications.
@@ -95,6 +85,15 @@ catalogue! {
 }
 
 impl Provider {
+    /// Public profile for a remote provider.
+    #[must_use]
+    pub const fn hosted(self) -> Option<&'static crate::registry::catalogue::Hosted> {
+        match self {
+            Self::Hosted(p) => Some(p),
+            _ => None,
+        }
+    }
+
     /// The provider a route segment names, or nothing.
     ///
     /// Exact and lower-case: `SLACK` resolves to nothing, because the segment
@@ -105,6 +104,7 @@ impl Provider {
     pub fn parse(segment: &str) -> Option<Self> {
         Self::ALL
             .iter()
+            .chain(crate::registry::catalogue::INITIAL.iter())
             .copied()
             .find(|provider| provider.id() == segment)
     }

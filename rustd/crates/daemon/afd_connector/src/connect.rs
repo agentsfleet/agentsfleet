@@ -205,6 +205,9 @@ impl Connectors {
     /// Reports a host short of entropy, a store that would not remember the
     /// nonce, and a vault that would not answer for this deployment's app.
     pub async fn start(&self, starting: Starting<'_>, now: Timestamp) -> Result<Started> {
+        if starting.provider.hosted().is_some_and(|p| p.retired) {
+            return Ok(Started::NotConfigured);
+        }
         match starting.provider.archetype() {
             Archetype::Subscription(flow) => {
                 let Some(creds) = self

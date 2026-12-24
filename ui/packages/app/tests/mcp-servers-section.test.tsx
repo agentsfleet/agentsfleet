@@ -1,6 +1,8 @@
-import { act, render, screen, within, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
+import { ConnectionDirectory } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import { hostedCatalogue } from "./helpers/hosted-catalogue";
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 
 const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} />;
@@ -106,4 +108,29 @@ it("adopts another client's probe result even when the settings version stays th
   view.rerender(renderSection([{...failed, last_probed_at: "2026-12-11T01:01:00Z", last_probe_error: null}]));
   expect(screen.getByText("Connected")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("opens a hosted preset with no second vault read while searching", async () => {
+  render(<ConnectionDirectory><McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} /></ConnectionDirectory>);
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, {target: {value: "nobody"}});
+  expect(screen.getByText("No matching MCP servers")).toBeTruthy();
+  fireEvent.change(search, {target: {value: "twitter"}});
+  const row = screen.getByRole("listitem", {name: "X"});
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  await click(within(row).getByRole("button", {name: "Use X API key"}));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Quick setup") as HTMLSelectElement).value).toBe("X");
+  expect(await screen.findByRole("option", {name: "MY_TOKEN"})).toBeTruthy();
+  expect(actions.names).toHaveBeenCalledOnce();
+});
+
+it("retains the sign-in action on an existing manual connection", () => {
+  const manual = {...server, slug: "x", endpoint_url: "https://api.x.com/mcp", secret_name: "x-token", enabled: false};
+  render(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue} />);
+  const row = screen.getByRole("listitem", {name: server.display_name});
+  expect(within(row).getByRole("button", {name: "Sign in to X"})).toBeTruthy();
+  expect(within(row).getByRole("button", {name: "Edit Support tools"})).toBeTruthy();
+  expect(within(row).getByText("Disabled for fleets")).toBeTruthy();
+  expect(row.querySelector("#app-x-mcp")).toBeTruthy();
 });

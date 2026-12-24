@@ -31,6 +31,21 @@ cat >"$stub_dir/op" <<'STUB'
 if [ "${1:-}" = "whoami" ]; then
   exit 0
 fi
+if [[ "$1" = item && "$2" = list ]]; then
+  [[ "${LIST_FAIL:-0}" = 0 ]] || exit 1
+  echo '[{"title":"notion-mcp-app"},{"title":"sentry-mcp-app"},{"title":"x-mcp-app"},{"title":"buffer-mcp-app"},{"title":"unknown-mcp-app"}]'
+  exit 0
+fi
+if [[ "$1" = item && "$2" = get ]]; then
+  if [[ "$3" = buffer-mcp-app && "${BUFFER_READY:-0}" = 0 ]]; then
+    echo '{"fields":[{"label":"pkce_secret","value":"provider-secret-sentinel"}]}'
+  elif [[ "$3" = "${BROKEN_ITEM:-}" ]]; then
+    echo '{"fields":[{"label":"client_id","value":"provider-secret-sentinel"}]}'
+  else
+    echo '{"fields":[{"label":"client_id","value":"id"},{"label":"client_secret","value":"provider-secret-sentinel"},{"label":"pkce_secret","value":"seed"}]}'
+  fi
+  exit 0
+fi
 ref="${2:-}"
 if [ -n "${EMPTY_REF_MATCH:-}" ] && [[ "$ref" == *"$EMPTY_REF_MATCH"* ]]; then
   exit 0
@@ -117,7 +132,8 @@ case "$bag_name" in
   app-github) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
   app-slack | app-linear) expected='["client_id","client_secret","signing_secret"]' ;;
   mail-smtp) expected='["from_address","host","password","port","username"]' ;;
-  app-zoho | app-jira | app-notion-mcp | app-sentry-mcp) expected='["client_id","client_secret"]' ;;
+  app-buffer-mcp) expected='["client_id","pkce_secret"]' ;;
+  app-zoho | app-jira | app-*-mcp) expected='["client_id","client_secret"]' ;;
   app-pushover) expected='["subscription_code","token"]' ;;
   approval-signing) expected='["webhook_secret"]' ;;
   decision-typesafe | search-parallel | search-exa | memory-openai | analytics-posthog) expected='["api_key"]' ;;
@@ -320,7 +336,27 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   else ok "$name"; fi
 }
 
+test_dev_mcp_restore() {
+  local name="dev MCP preflight and configured-only restore" output flag
+  local log="$work_dir/mcp"
+  : >"$log"
+  output="$(run_sync check-mcp 0 ALLOW_PLATFORM_SECRET_WRITES=0 SYNCED_LOG="$log")" || { bad "$name" "preflight failed"; return; }
+  if [[ -s "$log" || "$output" != *"pending client_id"* || "$output" != *"hubspot-mcp — missing"* || "$output" = *sentinel* ]]; then
+    bad "$name" "unsafe or incomplete status"; return
+  fi
+  for flag in LIST_FAIL=1 BROKEN_ITEM=x-mcp-app ENV=prod VAULT=ZMB_CD_PROD ALLOW_PLATFORM_SECRET_WRITES=0; do
+    if run_sync configured-mcp 0 "$flag" >/dev/null; then bad "$name" "accepted $flag"; return; fi
+  done
+  run_sync configured-mcp 0 EXPECTED_NAME="" SYNCED_LOG="$log" >/dev/null || { bad "$name" "sync failed"; return; }
+  if [[ "$(cat "$log")" != app-x-mcp ]]; then bad "$name" "unexpected bag"; return; fi
+  : >"$log"
+  run_sync configured-mcp 0 EXPECTED_NAME="" SYNCED_LOG="$log" BUFFER_READY=1 >/dev/null || { bad "$name" "public client failed"; return; }
+  if [[ "$(cat "$log")" != $'app-buffer-mcp\napp-x-mcp' ]]; then bad "$name" "missing bag"; return; fi
+  ok "$name"
+}
+
 echo "platform-secret sync regression tests"
+test_dev_mcp_restore
 test_requires_explicit_write_approval
 test_creates_complete_github_bag_without_leaking
 test_replaces_existing_bag_in_one_put

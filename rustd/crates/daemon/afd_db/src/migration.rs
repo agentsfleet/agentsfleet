@@ -183,6 +183,8 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261210130000_memory_ingest_jobs.sql"),
     migration!("20261218110000_fleet_uploads.sql"),
     migration!("20261223090000_fleet_artifacts.sql"),
+    migration!("20261224044700_connector_provider_versions.sql"),
+    migration!("20261224044701_connector_catalogue.sql"),
 ];
 
 /// Derives the version from the filename during constant evaluation: its UTC

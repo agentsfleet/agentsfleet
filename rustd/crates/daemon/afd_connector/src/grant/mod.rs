@@ -231,6 +231,11 @@ impl Grants {
             .bind(provider.display_name())
             .bind(resource)
             .bind(now.to_sqlx())
+            .bind(
+                crate::registry::catalogue::INITIAL
+                    .iter()
+                    .any(|p| p.id() == provider.id()),
+            )
             .execute(&mut **transaction)
             .await
             .map_err(query("bind hosted MCP grant"))?;

@@ -19,8 +19,8 @@ use af_crypto::secret::{SecretBytes, SecretString};
 use reqwest::header::ACCEPT;
 
 use crate::error::{self, Result};
-use crate::oauth;
 use crate::provider::Provider;
+use crate::registry::catalogue::ClientAuth;
 
 /// What every provider is asked to answer the exchange in.
 ///
@@ -133,15 +133,8 @@ impl Exchange {
     /// that rebuilt this request would assert its own spelling rather than the
     /// daemon's — which is how the missing `Accept` survived 409 green tests.
     /// `tests/integration_vendor_contract.rs` sends THIS builder at the real endpoints.
-    pub(crate) fn request(
-        &self,
-        endpoint: &str,
-        form: &[(&'static str, &str)],
-    ) -> reqwest::RequestBuilder {
-        self.client
-            .post(endpoint)
-            .header(ACCEPT, ACCEPT_JSON)
-            .form(form)
+    fn request(client: &reqwest::Client, endpoint: &str) -> reqwest::RequestBuilder {
+        client.post(endpoint).header(ACCEPT, ACCEPT_JSON)
     }
 
     /// The exchange request, for the suite that proves the vendor contract.
@@ -155,7 +148,7 @@ impl Exchange {
         endpoint: &str,
         form: &[(&'static str, &str)],
     ) -> reqwest::RequestBuilder {
-        self.request(endpoint, form)
+        Self::request(&self.client, endpoint).form(form)
     }
 
     /// Redeems `code` at `endpoint` for whatever grant the provider issues.
@@ -173,21 +166,19 @@ impl Exchange {
         redirect_uri: &str,
         nonce: &str,
     ) -> Result<Exchanged> {
-        let secret = SecretString::new(
-            String::from_utf8_lossy(credentials.client_secret.expose()).into_owned(),
-        );
-        let mut form =
-            oauth::exchange_form(&credentials.client_id, secret.expose(), code, redirect_uri)
-                .to_vec();
-        let verifier;
-        if let Some(resource) = provider.mcp_resource() {
-            verifier = crate::mcp::hosted::verifier(credentials, nonce);
-            form.extend([("code_verifier", verifier.expose()), ("resource", resource)]);
+        let verifier = provider
+            .hosted()
+            .map(|_| crate::mcp::hosted::verifier(credentials, nonce));
+        let mut form = vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+        ];
+        if let Some(verifier) = &verifier {
+            form.push(("code_verifier", verifier.expose()));
         }
         let endpoint = self.endpoint_override.as_deref().unwrap_or(endpoint);
-
-        let answer = self
-            .request(endpoint, &form)
+        let answer = token_request(&self.client, endpoint, provider, credentials, form)?
             .send()
             .await
             .inspect_err(|_source| {
@@ -213,6 +204,37 @@ impl Exchange {
             body: SecretString::new(answer.text().await?),
         })
     }
+}
+
+/// Apply the same registered client authentication to code and refresh exchanges.
+pub(crate) fn token_request<'a>(
+    client: &reqwest::Client,
+    endpoint: &str,
+    provider: Provider,
+    credentials: &'a AppCredentials,
+    mut form: Vec<(&'static str, &'a str)>,
+) -> Result<reqwest::RequestBuilder> {
+    let auth = provider
+        .hosted()
+        .map_or(ClientAuth::ClientSecretPost, |p| p.client_auth);
+    let mut request = Exchange::request(client, endpoint);
+    if let Some(profile) = provider.hosted().filter(|p| p.send_resource) {
+        form.push(("resource", &profile.resource));
+    }
+    let id = credentials.client_id.as_str();
+    let secret = std::str::from_utf8(credentials.client_secret.expose())
+        .map_err(|_invalid_utf8| error::exchange_unreadable())?;
+    match auth {
+        ClientAuth::ClientSecretPost => form.extend([("client_id", id), ("client_secret", secret)]),
+        ClientAuth::None => form.push(("client_id", id)),
+        ClientAuth::ClientSecretBasic => {
+            let encode = |value: &str| {
+                url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
+            };
+            request = request.basic_auth(encode(id), Some(encode(secret)));
+        }
+    }
+    Ok(request.form(&form))
 }
 
 #[cfg(test)]

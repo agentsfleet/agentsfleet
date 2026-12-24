@@ -58,6 +58,7 @@ pub(super) async fn workspace_installs_on(
 pub(super) async fn hosted_mcp_slugs_on(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
+    providers: &[Provider],
 ) -> Result<BTreeSet<String>> {
     let rows: Vec<HostedMcpRow> = sqlx::query_as(sql::SELECT_HOSTED_MCP_SERVERS)
         .bind(workspace)
@@ -67,7 +68,10 @@ pub(super) async fn hosted_mcp_slugs_on(
     Ok(rows
         .into_iter()
         .filter(|row| {
-            Provider::parse(&row.name).and_then(Provider::mcp_resource)
+            providers
+                .iter()
+                .find(|p| p.id() == row.name)
+                .and_then(|p| p.mcp_resource())
                 == Some(row.endpoint_url.as_str())
         })
         .map(|row| row.name)

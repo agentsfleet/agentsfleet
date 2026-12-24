@@ -1,6 +1,6 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-18
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-24
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
@@ -15,6 +15,11 @@ The app approval does not change website display sizing or approve new public AP
 
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
 Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
+
+Open the HTML file in a browser with JavaScript enabled. The file embeds Orbit, the mascot and the app fonts for offline review.
+
+After changing those assets, install the UI dependencies and run `bun scripts/sync-human-app.mjs` from the repository root.
+`make lint-app` checks that the embedded copies match.
 
 In the app, **Account → Play Orbit** opens the same game in a new tab. Place it below Appearance.
 
@@ -114,18 +119,22 @@ Indy's inspected Amp references establish the compact scale; Manrope remains the
 | Role | Desktop size / line height | Weight | Phone |
 |---|---|---|---|
 | Conversation and composer | 13px / 20px | 400 | Reading 16px / 26px; typing 16px / 24px |
-| Navigation, controls, field labels | 13px / 20px | 500 | Same; typing fields 16px / 24px |
+| Navigation and field labels | 13px / 20px | 500 | Same, with typing fields at 16px / 24px |
+| Buttons | 13px / 20px | 600 | Same |
 | Summary decisions, output names, descriptions | 13px / 20px | 400; emphasis 500 | Same |
-| Table cells and supporting descriptions | 13px / 20px | 400; identity 500 | Same |
+| Dashboard supporting descriptions | 13px / 20px | 500 | Same |
+| MCP provider name | 14px / 20px | 700 | 13px / 20px |
+| MCP destination | 13px / 20px | 500 | 12px / 16px |
 | Metadata, timestamps, counts | 12px / 16px | 400 | Same |
 | Fleet header and section labels | 13px / 20px | 600 | Same |
-| App page title | 20px / 26px | 650 | Same |
+| Dashboard page title | clamp(22px, 2vw, 30px) / 1.3 | 750 | Apps & tools uses 18px / 1.3 |
+| New fleet heading | 34px / 44px | 750 | 26px / 34px |
 | Conversation heading | 19px / 24.7px | 650 | Same |
 | Model explanation and prompt strip | 14px / 20px | 400 | Same |
 | Dialog title | 18px / 24px | 650 | Same |
 | Technical content | 13px / 20px | 400 | Same, with bounded scrolling |
 
-Use zero added letter spacing for interface text. Use sentence case for navigation, actions, and table headings.
+Use normal tracking for interface text, with −0.04em for dashboard titles and −0.035em for New fleet. Use sentence case for navigation, actions, and table headings.
 Keep ordinary reading at weight 400; use stronger weight for headings and emphasis.
 
 The earlier 14px, 15px, and 16px desktop chat proposals are superseded.

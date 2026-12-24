@@ -10,7 +10,7 @@ playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
 
-if [ "${ALLOW_PLATFORM_SECRET_WRITES:-0}" != "1" ]; then
+if [ "${1:-}" != check-mcp ] && [ "${ALLOW_PLATFORM_SECRET_WRITES:-0}" != "1" ]; then
   echo "ERROR: platform-secret write approval required." >&2
   echo "Set ALLOW_PLATFORM_SECRET_WRITES=1 after Indy approves the target." >&2
   exit 1
@@ -19,11 +19,19 @@ fi
 env_name="${ENV:-}"
 secret_name="${1:-}"
 
+catalogue_bags() {
+  bun "$script_dir/../../scripts/connector-catalogue/command.ts" bags
+}
+
 if [ "$secret_name" = "all" ]; then
+  profiles="$(catalogue_bags)"
   for bag in \
     app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover \
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
+    if [[ "$bag" = *-mcp ]] && ! grep -Fq "$bag " <<<"$profiles"; then
+      continue
+    fi
     bash "$0" "$bag"
   done
   exit 0
@@ -43,6 +51,35 @@ case "$env_name" in
     exit 2
     ;;
 esac
+
+# Check before a dev wipe. Restore only additional clients after the baseline "all".
+if [[ "$secret_name" = check-mcp || "$secret_name" = configured-mcp ]]; then
+  if [[ "$env_name" != dev || "$vault" != ZMB_CD_DEV ]]; then
+    echo "MCP rebuild requires dev and ZMB_CD_DEV" >&2
+    exit 2
+  fi
+  profiles="$(catalogue_bags)"
+  titles="$(op item list --vault "$vault" --format json | jq -r '.[].title')"
+  while read -r bag auth; do
+    item="${bag#app-}-app"
+    field=client_secret
+    if [[ "$auth" = none ]]; then field=pkce_secret; fi
+    status=missing
+    if grep -Fxq "$item" <<<"$titles"; then
+      status="$(op item get "$item" --vault "$vault" --format json | jq -er --arg field "$field" '
+        def filled($key): any(.fields[]; .label == $key and ((.value // "") | test("[^[:space:]]")));
+        if (filled("client_id") | not) then "pending client_id"
+        elif filled($field) then "ready" else "incomplete" end')"
+    fi
+    echo "$bag — $status"
+    if [[ "$status" = incomplete ]]; then exit 1; fi
+    case "$bag" in
+      app-notion-mcp|app-sentry-mcp) [[ "$status" = ready ]] || exit 1 ;;
+      *) if [[ "$secret_name" = configured-mcp && "$status" = ready ]]; then bash "$0" "$bag"; fi ;;
+    esac
+  done <<<"$profiles"
+  exit 0
+fi
 
 # The 1Password item holding a model provider's key.
 provider_item() {
@@ -87,7 +124,18 @@ case "$secret_name" in
       "from_address|smtp-relay/from_address"
     )
     ;;
-  app-zoho | app-jira | app-notion-mcp | app-sentry-mcp)
+  app-*-mcp)
+    # Resolve only reviewed IDs. The manifest cannot choose a vault item or field.
+    auth="$(catalogue_bags | awk -v id="$secret_name" '$1 == id {print $2}')"
+    op_item="${secret_name#app-}-app"
+    field_refs=("client_id|$op_item/client_id")
+    case "$auth" in
+      none) field_refs+=("pkce_secret|$op_item/pkce_secret") ;;
+      client_secret_post|client_secret_basic) field_refs+=("client_secret|$op_item/client_secret") ;;
+      *) echo "Unknown or retired MCP profile" >&2; exit 2 ;;
+    esac
+    ;;
+  app-zoho | app-jira)
     op_item="${secret_name#app-}-app"
     field_refs=(
       "client_id|$op_item/client_id"

@@ -92,4 +92,20 @@ describe("lib/api/connectors", () => {
     expect(res).toHaveLength(2);
     expect(res[1]?.archetype).toBe(mod.CONNECTOR_ARCHETYPE.appInstall);
   });
+  it.each([
+    ["https://mcp.notion.com/mcp", true],
+    ["http://mcp.notion.com/mcp", false],
+    ["not a URL", false],
+  ])("checks hosted MCP resource %s before rendering", async (resource, valid) => {
+    const entry = {
+      id: "notion-mcp", archetype: "oauth2", display_name: "Notion", configured: true,
+      connected: false, label: null,
+      mcp: {resource, description: "Search and edit pages", keywords: [], retired: false},
+    };
+    fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [entry]});
+    const {getConnectorCatalog} = await import("../lib/api/connectors");
+    const result = getConnectorCatalog("ws_1", "tkn");
+    if (valid) await expect(result).resolves.toEqual([entry]);
+    else await expect(result).rejects.toThrow();
+  });
 });

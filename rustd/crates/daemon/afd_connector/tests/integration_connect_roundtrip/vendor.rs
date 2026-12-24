@@ -43,6 +43,7 @@ pub(crate) struct FakeAtlassian {
     /// The origin a pinned exchange dials.
     base: String,
     /// The `code` form field the token POST carried, once one arrives.
+    pub(super) requests: Arc<Mutex<Vec<String>>>,
     redeemed: Arc<Mutex<Option<String>>>,
     refreshes: Arc<AtomicUsize>,
     /// The accept loop, aborted on drop.
@@ -69,6 +70,8 @@ impl FakeAtlassian {
             .expect("a loopback port is available");
         let port = listener.local_addr().expect("the listener is bound").port();
         let redeemed = Arc::new(Mutex::new(None));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&requests);
         let recorder = Arc::clone(&redeemed);
         let refreshes = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&refreshes);
@@ -94,6 +97,7 @@ impl FakeAtlassian {
                     }
                     ("200 OK", token(&access_token))
                 };
+                log.lock().await.push(received);
                 let response = format!(
                     "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -106,6 +110,7 @@ impl FakeAtlassian {
 
         Self {
             base: format!("http://127.0.0.1:{port}"),
+            requests,
             redeemed,
             refreshes,
             serving,
@@ -146,7 +151,7 @@ fn sites() -> String {
 }
 
 /// One `application/x-www-form-urlencoded` field out of a request.
-fn form_field(request: &str, name: &str) -> Option<String> {
+pub(super) fn form_field(request: &str, name: &str) -> Option<String> {
     let body = request.split("\r\n\r\n").nth(1)?;
     body.split('&')
         .filter_map(|pair| pair.split_once('='))

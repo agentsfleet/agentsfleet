@@ -22,17 +22,15 @@ type Props = {
   linkedInvite?: string;
 };
 
-// The two lists, re-read from the backend after every change so the page
-// mirrors it rather than guessing. `afterReload` runs once a reload has
-// replaced them.
+// Refresh the affected list on success. Reconcile both on uncertain outcomes.
 function useTeamLists({ initialMembers, initialInvites }: Props, startTransition: TransitionStartFunction) {
   const [members, setMembers] = useState(initialMembers);
   const [invites, setInvites] = useState(initialInvites);
   const [error, setError] = useState<string | null>(null);
 
-  function refresh(afterReload?: () => void) {
+  function refresh(list?: "members" | "invites", afterReload?: () => void) {
     startTransition(async () => {
-      const result = await loadTeamAction();
+      const result = await loadTeamAction(list);
       if (!result.ok) {
         // A refusal set just before this reload says what to do; a failed
         // reload only says the lists may be stale, so it never replaces one.
@@ -40,8 +38,8 @@ function useTeamLists({ initialMembers, initialInvites }: Props, startTransition
         setError((current) => current ?? reloadFailed);
         return;
       }
-      setMembers(result.data.members);
-      setInvites(result.data.invites);
+      if (result.data.members) setMembers(result.data.members);
+      if (result.data.invites) setInvites(result.data.invites);
       afterReload?.();
     });
   }
@@ -74,7 +72,7 @@ function useTeamChanges({ setError, refresh }: TeamLists, startTransition: Trans
           return;
         }
         setTarget(null);
-        refresh(onRemoved);
+        refresh(revoking ? "invites" : "members", onRemoved);
       } finally {
         answered.resolve();
       }
@@ -89,7 +87,7 @@ function useTeamChanges({ setError, refresh }: TeamLists, startTransition: Trans
       if (!result.ok) {
         setError(presentErrorString({ errorCode: result.errorCode, message: result.error, action: "send the invite email" }));
       }
-      refresh();
+      refresh(result.ok ? "invites" : undefined);
     });
   }
 
@@ -176,7 +174,7 @@ export function MembersView(props: Props) {
   const ownerName = team.members.find(member => member.user_id === props.viewerUserId && member.role === "owner")?.display_name;
   return (
     <PageLayout className="gap-2xl">
-      <PageHeader className="max-summary:gap-xl summary-medium:items-center" description={MEMBERS_DESCRIPTION} actions={<InviteDialogDynamic ownerName={ownerName} onSettled={team.refresh} />}>
+      <PageHeader className="max-summary:gap-xl summary-medium:items-center" description={MEMBERS_DESCRIPTION} actions={<InviteDialogDynamic ownerName={ownerName} onSettled={() => team.refresh("invites")} />}>
         <PageTitle>{MEMBERS_TITLE}</PageTitle>
       </PageHeader>
       {/* Reachable by script only, for the focus a removal hands back. A screen

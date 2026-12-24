@@ -22,10 +22,10 @@ const marks = new Map([
 const FAMILY = /(?:^|[/_-])(qwen|minimax|kimi|glm|deepseek|gemini|muse|gpt)(?:[0-9._/-]|$)/i;
 const familyAliases = new Map([["muse", "meta"], ["gpt", "openai"]]);
 
-export function ProviderMark({provider, model = "", children}: {provider: string; model?: string; children?: ReactNode}) {
+export function ProviderMark({provider, model = "", children, className}: {provider: string; model?: string; children?: ReactNode; className?: string}) {
   const match = FAMILY.exec(model)?.[1]?.toLowerCase();
   const family = match && (familyAliases.get(match) ?? match);
-  return <span data-slot="provider-mark" data-provider={provider} aria-hidden="true">
+  return <span data-slot="provider-mark" className={className} data-provider={provider} aria-hidden="true">
     {children ?? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d={marks.get(provider) ?? "m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"} />

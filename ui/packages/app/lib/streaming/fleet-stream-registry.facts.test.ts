@@ -146,6 +146,19 @@ describe("fleet-stream-registry — fleet facts", () => {
     release();
   });
 
+  it("does not wake Summary repeatedly for replayed task hints", () => {
+    const {release, emit} = open();
+    const hint = {kind: FRAME_KIND.DURABLE_TASK_CHANGED, durable_task_id: "0199a801-1000-7000-8000-0000000000f3", resource_version: 7} as const;
+    emit(hint);
+    const once = getSnapshot(FLEET);
+    for (let i = 0; i < 100; i++) emit(hint);
+    expect(getSnapshot(FLEET)).toBe(once);
+    emit({...hint, resource_version: 8});
+    emit({...hint, durable_task_id: "0199a801-1000-7000-8000-0000000000f4", resource_version: 8});
+    expect(getSnapshot(FLEET).durableTasksSeq).toBe(once.durableTasksSeq + 2);
+    release();
+  });
+
   it("a different gate invalidates details even when the pending count is unchanged", () => {
     const listener = vi.fn();
     const release = subscribe(WS, FLEET, [row()], listener);

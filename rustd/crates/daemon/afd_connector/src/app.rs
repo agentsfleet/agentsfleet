@@ -99,6 +99,13 @@ impl PlatformApp {
         provider: Provider,
     ) -> Result<Option<AppCredentials>> {
         let key = provider.app_key();
+        if provider
+            .hosted()
+            .is_some_and(|p| p.client_auth == crate::registry::catalogue::ClientAuth::None)
+        {
+            let read = self.vault.bag::<PublicApp>(Some(admin), &key).await?;
+            return Ok(unusable(read, &key).map(|found| found.0));
+        }
         let read = self.vault.bag::<ConnectorApp>(Some(admin), &key).await?;
         Ok(unusable(read, &key).map(|found| found.0))
     }
@@ -149,6 +156,14 @@ impl PlatformApp {
     /// # Errors
     /// Reports a datastore that would not answer or an unreadable subscription envelope.
     pub async fn provisioned(&self, admin: Option<&Uuid7>) -> Result<BTreeSet<Provider>> {
+        self.provisioned_for(admin, Provider::ALL).await
+    }
+
+    pub(crate) async fn provisioned_for(
+        &self,
+        admin: Option<&Uuid7>,
+        providers: &[Provider],
+    ) -> Result<BTreeSet<Provider>> {
         let Some(admin) = admin else {
             return Ok(BTreeSet::new());
         };
@@ -163,7 +178,7 @@ impl PlatformApp {
             .collect();
 
         let mut ready = BTreeSet::new();
-        for provider in Provider::ALL.iter().copied() {
+        for provider in providers.iter().copied() {
             if !stored.contains(&provider.app_key()) {
                 continue;
             }
@@ -218,6 +233,24 @@ impl Bag for ConnectorApp {
         Ok(Self(AppCredentials {
             client_id: filled(stored.client_id, FIELD_CLIENT_ID)?,
             client_secret: bytes(&secret(stored.client_secret, FIELD_CLIENT_SECRET)?),
+        }))
+    }
+}
+
+// Public OAuth clients still need private verifier entropy on the platform.
+// It is never presented to the token endpoint as a client secret.
+struct PublicApp(AppCredentials);
+#[derive(Deserialize)]
+struct StoredPublic {
+    client_id: Option<String>,
+    pkce_secret: Option<SecretString>,
+}
+impl Bag for PublicApp {
+    type Stored = StoredPublic;
+    fn from_stored(stored: StoredPublic) -> core::result::Result<Self, BagFault> {
+        Ok(Self(AppCredentials {
+            client_id: filled(stored.client_id, FIELD_CLIENT_ID)?,
+            client_secret: bytes(&secret(stored.pkce_secret, "pkce_secret")?),
         }))
     }
 }

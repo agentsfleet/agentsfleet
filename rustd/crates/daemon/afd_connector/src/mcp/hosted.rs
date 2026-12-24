@@ -12,8 +12,7 @@ impl Provider {
     #[must_use]
     pub const fn mcp_resource(self) -> Option<&'static str> {
         match self {
-            Self::NotionMcp => Some("https://mcp.notion.com/mcp"),
-            Self::SentryMcp => Some("https://mcp.sentry.dev/mcp"),
+            Self::Hosted(p) => Some(p.resource.as_str()),
             _ => None,
         }
     }
@@ -39,8 +38,10 @@ pub(crate) fn authorize(
     let challenge = URL_SAFE_NO_PAD.encode(af_crypto::digest::sha256(
         verifier(app, nonce).expose().as_bytes(),
     ));
+    if provider.hosted()?.send_resource {
+        url.query_pairs_mut().append_pair("resource", resource);
+    }
     url.query_pairs_mut()
-        .append_pair("resource", resource)
         .append_pair("code_challenge_method", "S256")
         .append_pair("code_challenge", &challenge);
     Some(url.into())
@@ -85,18 +86,30 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
     })
 }
 
+#[cfg(test)]
 pub(crate) fn check_destination(
     name: &str,
     endpoint: &str,
     kind: super::AuthKind,
 ) -> crate::error::Result<()> {
+    check_resolved(Provider::parse(name), name, endpoint, kind)
+}
+
+pub(super) fn check_resolved(
+    provider: Option<Provider>,
+    name: &str,
+    endpoint: &str,
+    kind: super::AuthKind,
+) -> crate::error::Result<()> {
+    let provider = provider.or_else(|| Provider::parse(name));
     if name == afd_vault::CHECKPOINT_KEY_NAME
         || Provider::from_app_key(name).is_some()
-        || Provider::parse(name).is_some_and(|provider| provider.mcp_resource().is_none())
+        || provider
+            .is_some_and(|provider| provider.id() != name || provider.mcp_resource().is_none())
     {
         return Err(crate::error::raise::mcp_secret_not_found());
     }
-    if let Some(resource) = Provider::parse(name).and_then(Provider::mcp_resource)
+    if let Some(resource) = provider.and_then(Provider::mcp_resource)
         && (resource != endpoint || kind != super::AuthKind::BearerSecret)
     {
         return Err(crate::error::raise::mcp_invalid_input(
@@ -106,12 +119,8 @@ pub(crate) fn check_destination(
     Ok(())
 }
 
-pub(super) fn managed(slug: &str, secret: Option<&str>, endpoint: &str) -> bool {
-    secret == Some(slug) && Provider::parse(slug).and_then(Provider::mcp_resource) == Some(endpoint)
-}
-
 pub(super) fn managed_error() -> crate::Error {
-    crate::error::raise::mcp_invalid_input("Disconnect this provider through Connected apps")
+    crate::error::raise::mcp_invalid_input("Disconnect this provider in Apps & tools")
 }
 
 #[cfg(test)]

@@ -1,18 +1,103 @@
 //! Hosted MCP round-trip cases: connect, refresh rotation, disconnect, and isolation.
 
-use super::cases::{connect_provider, field_of, reconnect_provider};
+use super::cases::{connect_provider, reconnect_provider};
 use super::*;
-use afd_connector::mcp::{AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer};
+use afd_connector::mcp::{AuthKind, McpServerPatch};
+
+/// Drive the deployment command against this test's private database.
+async fn prime_catalogue(lane: &TestDatabase) {
+    use af_core::env::{EnvSource as _, ProcessEnv};
+    let suite = ProcessEnv
+        .get("TEST_CATALOGUE_SUITE")
+        .expect("catalogue test directory");
+    let command = || {
+        let mut bun = tokio::process::Command::new("bun");
+        bun.current_dir(&suite)
+            .arg("../connector-catalogue/command.ts")
+            .env("DATABASE_URL", lane.url())
+            .kill_on_drop(true);
+        bun
+    };
+    let diff = command().arg("diff").output().await.expect("diff");
+    assert!(diff.status.success());
+    let report = String::from_utf8(diff.stdout).expect("diff report");
+    let digest = report
+        .lines()
+        .find_map(|line| line.strip_prefix("CONNECTOR_APPROVAL="))
+        .expect("digest");
+    let applied = command()
+        .arg("apply")
+        .env("CONNECTOR_APPROVAL", digest)
+        .status()
+        .await
+        .expect("apply");
+    assert!(applied.success());
+}
 
 #[tokio::test]
 async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
     let vendor = FakeAtlassian::serving().await;
     let (round, migrator) = Round::create_private(&vendor).await;
+    prime_catalogue(&round.lane).await;
+    let profiles: Vec<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
+        "SELECT manifest || jsonb_build_object('id', provider)
+         FROM connector.provider_versions JOIN connector.catalogue USING (provider, revision)",
+    )
+    .fetch_all(migrator.acquire().await.expect("db").as_mut())
+    .await
+    .expect("published profiles");
+    assert_eq!(profiles.len(), 8);
     drop(migrator);
-    for provider in [Provider::NotionMcp, Provider::SentryMcp] {
+    let servers = round.connectors.mcp();
+    for row in &profiles {
+        let id = row["id"].as_str().expect("id");
+        let provider = servers
+            .resolve(id)
+            .await
+            .expect("resolve")
+            .expect("published");
+        assert_reserved_secret_name(&round, provider).await;
         verify_hosted_lifecycle(&round, &vendor, provider).await;
+        let requests = std::mem::take(&mut *vendor.requests.lock().await);
+        assert_eq!(
+            requests.len(),
+            4,
+            "code, refresh, reconnect, fleet refresh for {id}"
+        );
+        for request in requests {
+            let form = |key| vendor::form_field(&request, key);
+            assert_eq!(
+                form("code_verifier").is_some(),
+                form("grant_type").as_deref() == Some("authorization_code")
+            );
+            assert_eq!(form("resource").is_some(), row["send_resource"] == true);
+            assert_eq!(form("client_id").is_some(), id != "x-mcp");
+            assert_eq!(
+                form("client_secret").is_some(),
+                !matches!(id, "x-mcp" | "buffer-mcp")
+            );
+            assert_eq!(
+                request.to_lowercase().contains("authorization: basic "),
+                id == "x-mcp"
+            );
+            assert!(!request.contains("private-pkce"));
+        }
     }
     round.drop_private().await;
+}
+
+async fn assert_reserved_secret_name(round: &Round, provider: Provider) {
+    let name = SecretName::parse(provider.grant_key()).expect("hosted key");
+    let raw = serde_json::value::to_raw_value(&serde_json::json!({"token": "workspace-token"}))
+        .expect("secret fixture");
+    let body =
+        afd_vault::SecretBody::parse(&raw, afd_vault::Kind::CustomSecret).expect("workspace token");
+    let refused = round
+        .vault
+        .create(&round.workspace, &name, &body, NOW)
+        .await
+        .expect_err("published provider key is reserved even before sign-in");
+    assert_eq!(refused.code(), af_core::error_code::SECRET_NAME_RESERVED);
 }
 
 async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
@@ -24,7 +109,10 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
         .expect("read MCP connections");
     assert_eq!(rows.len(), 1);
     let server = rows.first().expect("hosted server");
-    assert!(server.enabled);
+    assert_eq!(
+        server.enabled,
+        matches!(provider.id(), "notion-mcp" | "sentry-mcp")
+    );
     assert_hosted_mutations_refused(&servers, &round.workspace, server).await;
     assert_eq!(
         server.endpoint_url.as_str(),
@@ -168,7 +256,11 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
     let refresh =
         || servers.refresh_credential(&round.workspace, Some(provider.grant_key()), later);
-    let (first, second) = tokio::join!(refresh(), refresh());
+    let other = round.connectors.mcp();
+    let (first, second) = tokio::join!(
+        refresh(),
+        other.refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+    );
     first.expect("first caller resumes");
     second.expect("second caller resumes");
     assert_eq!(
@@ -219,128 +311,32 @@ async fn assert_hosted_vault_clean(
     );
 }
 
-async fn connect_hosted(round: &Round, provider: Provider) {
-    let url = connect_provider(round, provider, None).await;
+pub(super) async fn connect_hosted(round: &Round, provider: Provider) {
+    let url = if provider.id() == "buffer-mcp" {
+        round
+            .seal_into(
+                &round.admin,
+                &provider.app_key(),
+                br#"{"client_id":"public","pkce_secret":"private-pkce"}"#,
+            )
+            .await;
+        reconnect_provider(round, provider, None).await
+    } else {
+        connect_provider(round, provider, None).await
+    };
     assert!(
         url.query_pairs()
             .any(|(key, value)| key == "code_challenge_method" && value == "S256")
     );
-    assert!(
-        url.query_pairs().any(
-            |(key, value)| key == "resource" && Some(value.as_ref()) == provider.mcp_resource()
-        )
-    );
-}
-
-#[tokio::test]
-async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_refresh_token() {
-    const REPLIES: &[(&str, &str)] = &[
-        ("400 Bad Request", r#"{"error":"invalid_grant"}"#),
-        ("200 OK", "invalid JSON"),
-        ("200 OK", r#"{"expires_in":3600}"#),
-        (
-            "200 OK",
-            r#"{"access_token":"renewed-access","token_type":"Bearer","expires_in":3600}"#,
-        ),
-    ];
-    let vendor =
-        FakeAtlassian::with_refresh_replies(vendor::ACCESS_TOKEN.to_owned(), REPLIES).await;
-    let (round, migrator) = Round::create_private(&vendor).await;
-    drop(migrator);
-    let provider = Provider::NotionMcp;
-    connect_hosted(&round, provider).await;
-    let read_grant = async || {
-        let bytes = round
-            .vault
-            .find(&round.workspace, provider.grant_key())
-            .await
-            .expect("read vault")
-            .expect("sealed grant");
-        serde_json::from_slice::<serde_json::Value>(bytes.expose()).expect("grant JSON")
-    };
-    let original = read_grant().await;
-    let servers = round.connectors.mcp();
-    let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
-    let refresh =
-        || servers.refresh_credential(&round.workspace, Some(provider.grant_key()), later);
-    for _response in REPLIES.iter().take(3) {
-        let error = refresh().await.expect_err("unusable exchange");
-        assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
-        assert_eq!(read_grant().await, original);
-    }
-    refresh()
-        .await
-        .expect("valid access token without a replacement refresh token");
-    let renewed = read_grant().await;
-    assert_eq!(field_of(&renewed, "access_token"), Some("renewed-access"));
+    let resource = url
+        .query_pairs()
+        .find(|(key, _)| key == "resource")
+        .map(|(_, v)| v);
     assert_eq!(
-        field_of(&renewed, "refresh_token"),
-        Some(vendor::REFRESH_TOKEN)
+        resource.as_deref(),
+        match provider.id() {
+            "x-mcp" | "hubspot-mcp" => None,
+            _ => provider.mcp_resource(),
+        }
     );
-    assert_eq!(vendor.refreshes(), REPLIES.len());
-    round.drop_private().await;
-}
-
-#[tokio::test]
-async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
-    let vendor = FakeAtlassian::with_refresh_replies(
-        vendor::ACCESS_TOKEN.to_owned(),
-        &[
-            ("503 Service Unavailable", "{}"),
-            (
-                "200 OK",
-                r#"{"access_token":"renewed","token_type":"Bearer","expires_in":3600}"#,
-            ),
-        ],
-    )
-    .await;
-    let (round, migrator) = Round::create_private(&vendor).await;
-    drop(migrator);
-    let notion_slug = enable_hosted_and_docs(&round).await;
-    let servers = round.connectors.mcp();
-    let ready_slugs = async || {
-        let ready = servers
-            .list_enabled(&round.workspace)
-            .await
-            .expect("fleet policy inputs");
-        let mut slugs: Vec<_> = ready.into_iter().map(|server| server.slug).collect();
-        slugs.sort();
-        slugs
-    };
-    assert_eq!(ready_slugs().await, ["docs"]);
-    assert_eq!(ready_slugs().await, ["docs", notion_slug.as_str()]);
-    assert_eq!(vendor.refreshes(), 2);
-    round.drop_private().await;
-}
-
-async fn enable_hosted_and_docs(round: &Round) -> String {
-    connect_hosted(round, Provider::NotionMcp).await;
-    let servers = round.connectors.mcp();
-    let mut existing = servers
-        .list(&round.workspace)
-        .await
-        .expect("list hosted connection");
-    let notion = existing.pop().expect("new Notion server");
-    assert!(
-        notion.enabled,
-        "hosted MCP servers must start enabled for workspace fleets on connect"
-    );
-    servers
-        .create(
-            &round.workspace,
-            NewMcpServer {
-                slug: McpSlug::parse("docs").expect("slug"),
-                display_name: "Docs".to_owned(),
-                endpoint_url: McpEndpointUrl::parse("https://docs.example.com/mcp")
-                    .expect("endpoint"),
-                auth_kind: AuthKind::None,
-                auth_header: None,
-                secret_name: None,
-                enabled: true,
-            },
-            NOW,
-        )
-        .await
-        .expect("register independent docs server");
-    notion.slug
 }

@@ -1,3 +1,5 @@
+import { diffRows, type CatalogueDiff } from "../catalogue/diff";
+export { hasChanges, type CatalogueDiff } from "../catalogue/diff";
 import { z } from "zod";
 import { inferenceSchema, nanosPerMtok, type Catalogue, type Price } from "./catalogue";
 
@@ -19,8 +21,6 @@ const modelRowSchema = z.strictObject({
 export const modelRowsSchema = z.array(modelRowSchema);
 export type ModelRow = z.infer<typeof modelRowSchema>;
 export type PriceRow = z.infer<typeof priceRowSchema>;
-export type CatalogueDiff = { added: string[]; changed: string[]; deleted: string[] };
-
 /** Only contexts proved by the serving provider enter the database. */
 export function desiredRows(catalogue: Catalogue): ModelRow[] {
   return catalogue.models.flatMap((model) => model.context === null ? [] : [modelRowSchema.parse({
@@ -31,18 +31,8 @@ export function desiredRows(catalogue: Catalogue): ModelRow[] {
 }
 
 export function catalogueDiff(wanted: ModelRow[], live: ModelRow[]): CatalogueDiff {
-  const current = new Map(live.map((model) => [modelKey(model), model]));
-  const desired = new Map(wanted.map((model) => [modelKey(model), model]));
-  return {
-    added: wanted.filter((model) => !current.has(modelKey(model))).map(modelKey),
-    changed: wanted.filter((model) => current.has(modelKey(model))
-      && !Bun.deepEquals({ ...model, inference: current.get(modelKey(model))?.inference ?? model.inference }, current.get(modelKey(model)))).map(modelKey),
-    deleted: live.filter((model) => !desired.has(modelKey(model))).map(modelKey),
-  };
-}
-
-export function hasChanges(diff: CatalogueDiff): boolean {
-  return diff.added.length + diff.changed.length + diff.deleted.length > 0;
+  return diffRows(wanted, live, modelKey, (model, current) =>
+    Bun.deepEquals({ ...model, inference: current.inference ?? model.inference }, current));
 }
 
 function modelKey(model: Pick<ModelRow, "provider" | "model_name">): string {

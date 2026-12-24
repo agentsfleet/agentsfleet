@@ -298,6 +298,10 @@ describe("SecretsList — deleting a connection's secret", () => {
     expect(screen.getByText("Sends to")).toBeTruthy();
     expect(within(screen.getByText("grafana").closest("tr") as HTMLElement).getByText("randy.grafana.net")).toBeTruthy();
     expect(within(screen.getByText("mcp-key").closest("tr") as HTMLElement).getByText("MCP servers only")).toBeTruthy();
+    expect(screen.getByText("Sends to randy.grafana.net")).toBeTruthy();
+    const mcp = within(screen.getByText("mcp-key").closest("tr") as HTMLElement);
+    expect(mcp.getByText("For MCP servers only")).toBeTruthy();
+    expect(mcp.queryByText("Access details unavailable")).toBeNull();
     expect(screen.getByText("Platform key")).toBeTruthy();
     expect(screen.getByText("Webhook secret")).toBeTruthy();
     expect(screen.getByText("Connected app")).toBeTruthy();

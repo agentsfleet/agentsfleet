@@ -87,6 +87,9 @@ impl Connectors {
     /// refused, an answer carrying no readable grant, and a vault or datastore
     /// that would not take the write.
     pub async fn finish(&self, finishing: Finishing<'_>, now: Timestamp) -> Result<Landed> {
+        if finishing.provider.hosted().is_some_and(|p| p.retired) {
+            return Ok(Landed::NotConfigured);
+        }
         if let Archetype::Subscription(flow) = finishing.provider.archetype() {
             return self.finish_subscription(flow, finishing, now).await;
         }
@@ -248,9 +251,7 @@ impl Connectors {
             }
             Provider::Jira => return self.read_jira(&body, api_base_url, connected_at).await,
             Provider::Linear => return Ok((self.read_linear(&body, connected_at).await?, None)),
-            Provider::NotionMcp | Provider::SentryMcp => {
-                crate::mcp::hosted::grant(provider, &body, connected_at)
-            }
+            Provider::Hosted(_) => crate::mcp::hosted::grant(provider, &body, connected_at),
             // A GitHub App's user-authorization answer is a bearer for the
             // PERSON, with no installation behind it. The installation is the
             // second round trip — see [`crate::github`] — and it is the one

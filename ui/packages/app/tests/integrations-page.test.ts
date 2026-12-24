@@ -21,6 +21,9 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsC
   }),
 }));
 import Page from "@/app/(dashboard)/w/[workspaceId]/integrations/page";
+import { serverRows } from "@/app/(dashboard)/w/[workspaceId]/integrations/server-rows";
+import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { McpServer } from "@/lib/api/mcp-servers";
 import { ApiError } from "@/lib/api/errors";
 
 const WORKSPACE = "ws_1";
@@ -57,7 +60,7 @@ describe("workspace connector loading", () => {
   });
 
   it.each([true, false])("composes the registry's hosted entries with the MCP list without reading secrets (available=%s)", async available => {
-    const hosted = {id: "notion-mcp", connected: false, label: null};
+    const hosted = {id: "notion-mcp", mcp: {}, connected: false, label: null};
     getCatalog.mockResolvedValue([...CATALOG, hosted]);
     if (available) {
       listMcpServers.mockResolvedValue({items: [{slug: "support"}]});
@@ -91,4 +94,20 @@ describe("workspace connector loading", () => {
       delayed.reject(new Error("unavailable"));
     }
   });
+});
+
+it("keeps browser sign-in available alongside a disabled manual token connection", () => {
+  const resource = "https://api.x.com/mcp";
+  const x: ConnectorCatalogEntry = {
+    id: "x-mcp", display_name: "X", archetype: "oauth2", configured: true, connected: false, label: null,
+    mcp: {resource, description: "Search public posts", keywords: [], retired: false,
+      token: {read_only: true, hint: "Uses your API quota"}},
+  };
+  const manual: McpServer = {
+    id: "manual", slug: "x", display_name: "X", endpoint_url: resource, etag: "1",
+    enabled: false, auth_kind: "bearer_secret", secret_name: "x-token", auth_header: null,
+    last_probed_at: null, last_probe_error: null,
+  };
+  expect(serverRows([x], [manual])).toEqual([{server: manual, signIn: x}]);
+  expect(serverRows([{...x, configured: false}], [manual])).toEqual([{server: manual}]);
 });

@@ -3,10 +3,11 @@
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, ServiceMark, Spinner } from "@agentsfleet/design-system";
+import { Alert, Button, ServiceMark, ServiceStatus, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction } from "../connector-actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { presentErrorString, unexpectedErrorMessage } from "@/lib/errors";
+import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 
@@ -14,10 +15,10 @@ type ConnectorRowProps = {
   entry: ConnectorCatalogEntry;
   workspaceId: string;
   onRequest: () => void;
+  hidden: boolean;
 };
 
 const NOT_CONNECTED_LABEL = "Not connected";
-const CONNECTED_LABEL = "Connected";
 const CONNECTING_LABEL = "Connecting…";
 const DISCONNECTING_LABEL = "Disconnecting…";
 const PAGE_SHOW_EVENT = "pageshow";
@@ -27,57 +28,60 @@ const REQUEST_CONNECTOR_LABEL = "Request access";
 const CONNECTION_HINTS: Record<string, string> = {
   github: "Two-way sync active: pull requests and comments wake subscribed fleets and receive replies automatically.",
   slack: "Two-way sync active: mention the app in public or private channels, or send it a direct message.",
-  jira: "Two-way sync active: Jira issues and comments wake subscribed fleets and post replies back to the issue.",
-  linear: "Two-way sync active: Linear issues and comments wake subscribed fleets and post replies back to the issue.",
-  zoho: "Two-way sync active: Zoho Desk tickets wake subscribed fleets and post replies back to the ticket.",
+  jira: "Subscribed fleets can follow Jira issues and reply to comments.",
+  linear: "Subscribed fleets can follow Linear issues and reply to comments.",
+  zoho: "Subscribed fleets can follow Zoho Desk tickets and reply to customers.",
   pushover: "To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.",
 };
 const ALWAYS_SHOWN_HINTS: ReadonlySet<string> = new Set(["pushover"]);
 
-export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowProps) {
+export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: ConnectorRowProps) {
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const {connecting, connect} = useConnect(entry, workspaceId, setError);
+  const {connecting, connect} = useConnectorRedirect(entry.id, workspaceId);
   const {disconnecting, disconnect} = useDisconnect(entry, workspaceId, setError);
   const isConnected = entry.connected;
-  const identity = entry.label;
+  const identity = entry.label === entry.display_name ? null : entry.label;
+  const hint = (isConnected || ALWAYS_SHOWN_HINTS.has(entry.id)) && Object.hasOwn(CONNECTION_HINTS, entry.id) ? CONNECTION_HINTS[entry.id] : null;
   const pending = connecting || disconnecting;
   const actionLabel = pending
     ? disconnecting ? DISCONNECTING_LABEL : CONNECTING_LABEL
     : isConnected ? DISCONNECT_LABEL : CONNECT_LABEL;
-  return <div id={`app-${entry.id}`} tabIndex={-1} data-testid={`integration-${entry.id}`} className="target:ring-2 target:ring-pulse flex min-w-0 flex-col rounded-md border border-border-subtle bg-card p-xl">
-    <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-lg">
-      <ServiceMark service={entry.id} />
-      <div className="min-w-0 wrap-anywhere">
-        <h3 className="text-label font-medium">{entry.display_name}</h3>
-        <p className="mt-xs text-label text-muted-foreground" aria-live="polite">{isConnected ? `${CONNECTED_LABEL}${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}</p>
-      </div>
-      <div className="col-span-full">
-        {(isConnected || ALWAYS_SHOWN_HINTS.has(entry.id)) && Object.hasOwn(CONNECTION_HINTS, entry.id) ? (
-          <p className="text-label text-muted-foreground">{CONNECTION_HINTS[entry.id]}</p>
-        ) : null}
-      </div>
+  return <div id={`app-${entry.id}`} hidden={hidden} tabIndex={-1} data-testid={`integration-${entry.id}`}
+    className="scroll-mt-lg px-md py-[9px] hover:bg-card focus-within:bg-card target:bg-card target:ring-2 target:ring-inset target:ring-pulse @sm:px-xl">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-md gap-y-xs wrap-anywhere @[18rem]:grid-cols-[auto_minmax(0,1fr)_auto] @lg:grid-cols-[auto_minmax(8rem,0.8fr)_minmax(0,1.2fr)_9rem]">
+      <span className="hidden @[18rem]:block"><ServiceMark service={entry.id} /></span>
+      <h3 className="text-description font-bold">{hint ? <button type="button" className="flex min-h-8 items-center max-summary:min-h-11 gap-sm text-left hover:underline focus-visible:ring-2"
+            aria-expanded={expanded} aria-controls={`about-${entry.id}`} onClick={() => setExpanded(value => !value)}>
+            {entry.display_name}<CaretDownIcon aria-hidden="true" size={14} className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
+          </button> : entry.display_name}</h3>
+      <ServiceStatus tone={isConnected ? "success" : "neutral"} className="col-span-full @[18rem]:col-start-2 @lg:col-start-3 @lg:col-end-4 @lg:row-start-1" aria-live="polite">
+            {isConnected ? `Connected${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}
+      </ServiceStatus>
       {/* Disconnect keeps focus on this button while the catalog refreshes. */}
       {isConnected || entry.configured ? <Button
-        variant="outline"
+        variant={isConnected ? "ghost" : "outline"}
         disabled={connecting}
         aria-disabled={disconnecting || undefined}
         aria-busy={pending || undefined}
         aria-label={pending ? actionLabel : `${actionLabel} ${entry.display_name}`}
-        className="col-span-full self-end aria-disabled:cursor-wait aria-disabled:opacity-50"
-        onClick={disconnecting ? undefined : isConnected ? disconnect : connect}
+        className="col-start-2 row-start-1 justify-self-end max-summary:min-h-11 @[18rem]:col-start-3 @lg:col-start-4 aria-disabled:cursor-wait aria-disabled:opacity-50"
+        onClick={disconnecting ? undefined : isConnected ? disconnect : () => {setError(null); connect();}}
       >
         {pending ? <Spinner size="sm" aria-hidden="true" /> : null}{actionLabel}
-      </Button> : <Button variant="outline" className="col-span-full self-end" aria-label={`Request access to ${entry.display_name}`} onClick={() => {
+      </Button> : <Button variant="outline" className="col-start-2 row-start-1 justify-self-end max-summary:min-h-11 @[18rem]:col-start-3 @lg:col-start-4" aria-label={`Request access to ${entry.display_name}`} onClick={() => {
         captureProductEvent(EVENTS.integration_requested, {integration_id: entry.id, integration_name: entry.display_name}); onRequest();
       }}>{REQUEST_CONNECTOR_LABEL}</Button>}
     </div>
+    {hint && <p id={`about-${entry.id}`} hidden={!expanded} className="py-md text-label text-muted-foreground @[18rem]:pl-[52px]">{hint}</p>}
     {error ? <Alert className="mt-lg" variant="destructive">{error}</Alert> : null}
   </div>;
 }
 
-function useConnect(entry: ConnectorCatalogEntry, workspaceId: string, setError: (error: string | null) => void) {
+export function useConnectorRedirect(provider: string, workspaceId: string) {
   const [connecting, setConnecting] = useState(false);
   useEffect(() => {
+    if (!connecting) return;
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) setConnecting(false);
     };
@@ -88,13 +92,12 @@ function useConnect(entry: ConnectorCatalogEntry, workspaceId: string, setError:
       window.removeEventListener(PAGE_SHOW_EVENT, restore);
       window.removeEventListener("focus", recoverFocus);
     };
-  }, []);
+  }, [connecting]);
 
   function connect() {
-    setError(null);
     setConnecting(true);
     // Direct HTTP 302 start route avoids a Server Action POST round-trip.
-    window.location.href = `/api/connectors/${encodeURIComponent(entry.id)}/start?workspace_id=${encodeURIComponent(workspaceId)}`;
+    window.location.assign(`/api/connectors/${encodeURIComponent(provider)}/start?workspace_id=${encodeURIComponent(workspaceId)}`);
   }
   return {connecting, connect};
 }

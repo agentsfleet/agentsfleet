@@ -31,6 +31,7 @@ export function toolActivity(name: string, args: ToolArgs | undefined, state: Ce
 
 /** Targets and raw tool names belong in the disclosure. */
 export function toolActivityLabel(activity: ToolActivity, expanded = false): string {
+  if (expanded && activity.kind === "approved-access") return "Confirmed access";
   const label = activity.label;
   if (activity.kind === "write" && !/\bfiles?\b/.test(label)) return `${label} file`;
   if (activity.kind === "tool" && /\b(using|used)$/i.test(label)) return `${label} ${expanded ? activity.target : "tool"}`;
@@ -60,7 +61,7 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
   }
   if (name === TOOL_NAME.REQUEST_ACCESS && outcome?.status === CELL_STATE.SUCCEEDED && typeof args?.name === "string"
     && outcome.outputHead === `${args.name} is already available to this fleet, and this run holds it.`) {
-    return {...activity, kind: "approved-access"};
+    return {...activity, kind: "approved-access", label: "Access already available"};
   }
   if (name === TOOL_NAME.RUN_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)
     return {...activity, label: "Started command", sessionOpen: true};
@@ -263,6 +264,7 @@ function catalogTarget(name: string, args: ToolArgs | undefined): string {
   switch (name) {
     case TOOL_NAME.LIST_MCP_RESOURCES: case TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES:
       return first(stringArg(args, "server"));
+    case TOOL_NAME.REQUEST_ACCESS: return first(stringArg(args, "name"));
     case TOOL_NAME.TASK_START: return first(stringArg(args, "title"));
     case TOOL_NAME.IMAGE: case TOOL_NAME.LS: return pathArg(args);
     case TOOL_NAME.FIND: case TOOL_NAME.GREP:

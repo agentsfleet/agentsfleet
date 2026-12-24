@@ -43,6 +43,27 @@ fn entry(row: Catalogued) -> CatalogueEntry<'static> {
         Archetype::Subscription(_) => ARCHETYPE_SUBSCRIPTION,
     };
     CatalogueEntry {
+        mcp: row
+            .provider
+            .hosted()
+            .map(|p| afd_api_wire::connector::HostedSetup {
+                resource: Cow::Borrowed(&p.resource),
+                description: Cow::Borrowed(&p.description),
+                keywords: p
+                    .keywords
+                    .iter()
+                    .map(|k| Cow::Borrowed(k.as_str()))
+                    .collect(),
+                retired: p.retired,
+                token: p
+                    .token
+                    .as_ref()
+                    .map(|t| afd_api_wire::connector::TokenSetup {
+                        header: t.header.as_deref().map(Cow::Borrowed),
+                        hint: Cow::Borrowed(&t.hint),
+                        read_only: t.read_only,
+                    }),
+            }),
         id: Cow::Borrowed(row.provider.id()),
         archetype: Cow::Borrowed(archetype),
         display_name: Cow::Borrowed(row.provider.display_name()),

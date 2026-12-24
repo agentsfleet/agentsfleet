@@ -22743,6 +22743,19 @@
               "null"
             ],
             "description": "The public name of this workspace’s connection, when available."
+          },
+          "mcp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HostedSetup",
+                "description": "Hosted MCP setup. Native connections have no MCP settings."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },
@@ -28369,6 +28382,54 @@
         },
         "additionalProperties": false
       },
+      "HostedSetup": {
+        "type": "object",
+        "description": "Public attributes needed for sign-in and optional manual setup.",
+        "required": [
+          "resource",
+          "description",
+          "keywords",
+          "retired"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Short directory copy. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Additional search terms. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "resource": {
+            "type": "string",
+            "description": "Destination displayed before consent. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "Existing connections only. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenSetup",
+                "description": "Optional manual token instructions."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          }
+        }
+      },
       "HttpEgress": {
         "type": "string",
         "description": "Which public HTTPS destinations HTTP tools may reach.",
@@ -33350,6 +33411,34 @@
               "null"
             ],
             "description": "IANA timezone for recurring timers."
+          }
+        }
+      },
+      "TokenSetup": {
+        "type": "object",
+        "description": "Public token configuration. No token values.",
+        "required": [
+          "hint",
+          "read_only"
+        ],
+        "properties": {
+          "header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom header when required. Bearer tokens omit this field. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "hint": {
+            "type": "string",
+            "description": "Scope and billing warning. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "Whether the token is read-only. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },

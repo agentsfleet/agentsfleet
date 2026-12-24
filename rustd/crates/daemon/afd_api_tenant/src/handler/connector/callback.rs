@@ -138,7 +138,7 @@ pub(crate) async fn complete<D: TenantPlane>(
     RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    let provider = provider_of(&provider_segment)?;
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let params = parse_callback_params(provider, query.as_deref().unwrap_or_default(), &body)?;
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());

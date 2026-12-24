@@ -1,3 +1,4 @@
+import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator } from "@playwright/test";
 import { expect } from "@playwright/test";
@@ -327,4 +328,57 @@ test("a landscape phone shows a message above the changed files and reconnect co
   expect(action.y - frame.y).toBeGreaterThanOrEqual(20);
   await expect(page.getByRole("button", {name: "Reconnecting…"})).toBeInViewport();
   await expect(page.getByRole("button", {name: "Send", exact: true})).toBeInViewport();
+});
+
+test("Review focuses the exact restore request and both decision targets remain reachable", async ({page, chatProbe, isMobile}) => {
+  const gateId = "0199a801-1000-7000-8000-0000000000e3";
+  const otherId = "0199a801-1000-7000-8000-0000000000e4";
+  const gate = {gate_id: gateId, workspace_id: WORKSPACE, fleet_id: FLEET_ID, action_id: "restore", status: "pending",
+    gate_type: "access_restore", proposed_action: "restore access to github", tool_name: "request_access", action_name: "github",
+    blast_radius: "lifts the access restriction", evidence: {service: "github", kind: "app", hosts: ["api.github.com", "uploads.github.com"]}};
+  const app = {name: "github", label: "GitHub", resource_type: "app", namespace: "vault", host: "api.github.com",
+    status: "restricted", restriction_id: "0199a801-1000-7000-8000-0000000000e0", restricted_at: "2026-11-01T12:00:00Z", pending_gate_id: gateId};
+  const server = {...app, name: "incident", label: "Incident tools", namespace: "mcp", resource_type: "mcp", host: null,
+    restriction_id: "0199a801-1000-7000-8000-0000000000e1", pending_gate_id: otherId};
+  let detailReads = 0;
+  await page.route(url => url.pathname.endsWith("/approvals"), route => route.fulfill({json: {items: [gate], next_cursor: null}}));
+  await page.route(url => url.pathname.endsWith("/access"), route => route.fulfill({json: {items: [app, server]}}));
+  await page.route(url => url.pathname.endsWith("/approvals/" + otherId), route => {
+    detailReads++;
+    return route.fulfill({json: {...gate, gate_id: otherId, evidence: {kind: "mcp", service: "incident"}}});
+  });
+  await page.goto(chatProbe + "?visual=1&state=completed&approvalRoute=1&approvalsInChat=1");
+  const card = page.getByRole("log").locator("[data-approval-gate]");
+  await expect(card).toContainText("Restore GitHub access?");
+  const review = page.getByRole("button", {name: "Review access: GitHub"});
+  for (const width of isMobile ? [390, 320] : [1440]) {
+    await page.setViewportSize({width, height: isMobile ? 844 : 900});
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      await review.click();
+      await expect(card).toBeFocused();
+      for (const host of gate.evidence.hosts) await expect(card.getByText(host)).toBeInViewport();
+      await expect(card.locator("pre")).toHaveCount(0);
+      for (const name of ["Approve", "Deny"]) {
+        const button = card.getByRole("button", {name, exact: true});
+        await expect(button).toBeInViewport();
+        expect(await button.evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })).toBe(true);
+      }
+    }
+  }
+  expect(detailReads).toBe(0);
+  await card.getByRole("button", {name: "Request details"}).click();
+  await expect(card.locator("pre")).toContainText("uploads.github.com");
+  const other = page.getByRole("button", {name: "Review access: Incident tools"});
+  await expect(other).toBeVisible();
+  const label = page.getByText("Incident tools", {exact: true});
+  expect(await label.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(60);
+  await other.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Restore incident access?");
+  await expect(dialog).not.toContainText("GitHub");
+  expect(detailReads).toBe(1);
 });

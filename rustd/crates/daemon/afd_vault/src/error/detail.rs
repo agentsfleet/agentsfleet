@@ -24,6 +24,7 @@ pub const NOT_FOUND: &str = "secret not found in this workspace";
 
 /// `MSG_SECRET_NAME_TAKEN`.
 pub const NAME_TAKEN: &str = "a secret with this name already exists in this workspace; replace its value with `agentsfleet secrets update` instead of creating it again";
+pub(super) const NAME_RESERVED: &str = "This name belongs to a hosted connector";
 
 /// The refusal sentence when `fk_tenant_models_secret` stops a secret delete.
 pub const STILL_REFERENCED: &str = "Secret is referenced by model registry entries";

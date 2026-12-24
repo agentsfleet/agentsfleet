@@ -1,17 +1,11 @@
 import type { SQL } from "bun";
 import { expect } from "bun:test";
 import { z } from "zod";
-import { openCatalogueDatabase } from "./seed";
+export { CATALOGUE_DATABASE_URL, openIntegrationDatabase } from "../catalogue/integration-fixtures";
 
-export const CATALOGUE_DATABASE_URL = Bun.env.TEST_CATALOGUE_DATABASE_URL;
-const UNUSED_DATABASE_URL = "postgres://unused@127.0.0.1:1/unused";
 const CLOSE_CHECK_ATTEMPTS = 100;
 const CLOSE_CHECK_DELAY_MS = 10;
 const COMMIT_OPERATION = "commit";
-
-export function openIntegrationDatabase(): SQL {
-  return openCatalogueDatabase(CATALOGUE_DATABASE_URL ?? UNUSED_DATABASE_URL);
-}
 
 /** Each suite runs in the database owned and migrated by its Rust parent test. */
 export async function removeFixtureModels(database: SQL): Promise<void> {

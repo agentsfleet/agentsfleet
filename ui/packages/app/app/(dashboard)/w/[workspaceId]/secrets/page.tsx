@@ -1,5 +1,7 @@
 import { PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
 import { requireCredential } from "@/lib/auth/credential";
+import { connectorLabels } from "@/lib/connectors/labels";
+import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { PROVIDER_MODE } from "@/lib/types";
 import { getConnectorCatalogCached, getTenantProviderCached, listSecretsCached } from "./lib/reads";
 import SecretsList from "./components/SecretsList";
@@ -17,15 +19,16 @@ export default async function SecretsPage({
   const { workspaceId } = await params;
   const token = await requireCredential();
 
-  const [secretsResp, providerResult, catalog] = await Promise.all([
-    listSecretsCached(workspaceId, token),
+  const secretsRead = listSecretsCached(workspaceId, token);
+  const [{secrets}, providerResult, catalog] = await Promise.all([
+    secretsRead,
     getTenantProviderCached(token),
-    // Only the delete dialog's wording rides on this read, so a failed one
-    // costs the warning rather than the page. The server disconnects a
-    // connection's secret on delete either way.
-    getConnectorCatalogCached(workspaceId, token).catch(() => []),
+    // Deletion also recognizes legacy connector grants by name, regardless of kind.
+    secretsRead.then(({secrets}) => secrets.some(secret =>
+      secret.kind === SECRET_KIND.connection || connectorLabels.has(secret.name))
+      ? getConnectorCatalogCached(workspaceId, token).catch(() => [])
+      : []),
   ]);
-  const secrets = secretsResp.secrets;
   // The secret backing the active self-managed provider can't be deleted from
   // here — deleting it would strand the workspace's live model setup.
   const protectedSecretName =

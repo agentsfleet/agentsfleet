@@ -56,7 +56,7 @@ pub(super) fn summary<'a>(
         restricted_fleets: access
             .filter(|_| {
                 let is_non_mcp_connection = matches!(held.kind(), Some(Kind::Connection))
-                    && Provider::parse(&held.name).is_none_or(|p| p.mcp_resource().is_none());
+                    && Provider::parse(&held.name).is_some_and(|p| p.mcp_resource().is_none());
                 is_non_mcp_connection
                     || (held.kind() == Some(Kind::CustomSecret) && held.host().is_some())
             })
@@ -197,6 +197,7 @@ pub(super) fn require_system_scope(
 
 /// Enforces workspace-role and closed platform-key-name rules on create.
 pub(super) fn writable_create(
+    hosted: Option<Provider>,
     principal: &Principal,
     is_system: bool,
     name: &SecretName,
@@ -214,7 +215,7 @@ pub(super) fn writable_create(
     }
     require_system_scope(principal, "store", name)?;
     match kind {
-        Kind::PlatformKey => check_known_platform_name(name, storage_credential_name),
+        Kind::PlatformKey => check_known_platform_name(name, storage_credential_name, hosted),
         Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
         Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
             log_system_refusal("store", name.as_str(), "disallowed_kind", INVALID_REQUEST);
@@ -229,8 +230,13 @@ pub(super) fn writable_create(
 fn check_known_platform_name(
     name: &SecretName,
     storage_credential_name: &str,
+    hosted: Option<Provider>,
 ) -> Result<(), Refusal> {
-    let connectors: Vec<&str> = Provider::ALL.iter().map(|p| p.id()).collect();
+    let connectors: Vec<&str> = Provider::ALL
+        .iter()
+        .chain(hosted.iter())
+        .map(|p| p.id())
+        .collect();
     let search_vendors: Vec<&str> = afd_fleet::run::web::VendorName::ALL
         .iter()
         .map(|v| v.name())

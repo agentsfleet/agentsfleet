@@ -28,6 +28,7 @@ pub(super) struct ServerRow {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct EnabledRow {
+    manifest: Option<sqlx::types::Json<crate::registry::catalogue::Hosted>>,
     slug: String,
     display_name: String,
     endpoint_url: String,
@@ -59,14 +60,28 @@ impl ServerRow {
 }
 
 impl EnabledRow {
-    pub(super) fn into_enabled(self) -> EnabledMcpServer {
-        EnabledMcpServer {
+    pub(super) fn into_enabled(self) -> Result<EnabledMcpServer, sqlx::Error> {
+        let provider = match self.manifest {
+            Some(profile) => Some(
+                profile
+                    .0
+                    .intern(self.secret_name.as_deref())
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            ),
+            None => self
+                .secret_name
+                .as_deref()
+                .and_then(crate::Provider::parse)
+                .filter(|p| p.hosted().is_some()),
+        };
+        Ok(EnabledMcpServer {
+            provider,
             slug: self.slug,
             display_name: self.display_name,
             endpoint_url: self.endpoint_url,
             auth_kind: AuthKind::parse(&self.auth_kind).unwrap_or(AuthKind::None),
             secret_name: self.secret_name,
             auth_header: self.auth_header,
-        }
+        })
     }
 }
