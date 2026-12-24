@@ -170,7 +170,7 @@ jobs:
         # Every service the lane starts, by its compose name: a name that
         # does not exist fails this step and prints no logs at all, which is
         # a diagnostic that fails exactly when it is needed.
-        run: docker compose logs --tail 200 postgres ant bee elk
+        run: docker compose logs --tail 200 postgres ant bee elk rauthy
 
   # Prepares the shared kernel-lane assets once before the five KVM jobs fan out:
   # the toolbox EROFS image, the pinned Linux kernel + Firecracker set, and the
@@ -405,7 +405,7 @@ jobs:
           make "$TARGET"
       - name: Show datastore logs when the kernel job fails
         if: failure() && matrix.part.datastores
-        run: docker compose logs --tail 200 postgres ant bee elk
+        run: docker compose logs --tail 200 postgres ant bee elk rauthy
       - name: Measure matched cold first use after compilation
         if: matrix.part.report == 'kernel-sandbox' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         run: |
