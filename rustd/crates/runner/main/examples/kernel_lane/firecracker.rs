@@ -16,6 +16,7 @@ use afr_guest_client::{GuestAgent, Process, ProcessEvent};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
+use crate::firecracker_monitors::{monitors_of, running_monitor};
 use crate::firecracker_walls::walled_off;
 use crate::lane::{Lane, id_of, isolated, plan, spec};
 use crate::run::{expect, run, runtime, shell, within};
@@ -192,9 +193,10 @@ fn killed_mid_build(lane: &Lane) -> Result<(), Failed> {
         !config.cgroup_root.join(id.as_str()).exists(),
         "no monitor cgroup",
     )?;
+    let monitors = monitors_of(id.as_str())?;
     expect(
-        monitors_naming(id.as_str())?.is_empty(),
-        "no monitor process",
+        monitors.is_empty(),
+        format!("no monitor process, got {monitors:?}"),
     )?;
     let deadline = Instant::now() + NAMESPACE_FREED_WITHIN;
     loop {
@@ -287,7 +289,7 @@ fn restored_in_place(lane: &Lane) -> Result<(), Failed> {
             .join(af_cgroup::CGROUP_PROCS);
         let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
         let (monitor, made, said, after) = within(sandbox, async |sandbox| {
-            let monitor = fs::read_to_string(&procs)?;
+            let monitor = running_monitor(&procs, id.as_str())?;
             let agent = sandbox.agent();
             agent
                 .write_file("restored", Bytes::from_static(b"checkpoint\n"))
@@ -322,17 +324,4 @@ fn restored_in_place(lane: &Lane) -> Result<(), Failed> {
             format!("the checkpoint's tree alone, no old process or object, got {said:?}"),
         )
     })
-}
-
-/// Every process whose command line names `id`: a monitor the jailer started
-/// for it.
-fn monitors_naming(id: &str) -> Result<Vec<String>, Failed> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir("/proc")?.flatten() {
-        let cmdline = fs::read(entry.path().join("cmdline")).unwrap_or_default();
-        if String::from_utf8_lossy(&cmdline).contains(id) {
-            found.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    Ok(found)
 }
