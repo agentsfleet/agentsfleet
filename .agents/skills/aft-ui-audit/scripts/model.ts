@@ -1,6 +1,6 @@
 import type {Manifest, Placement} from "./manifest";
 
-export const APPROVED_REFERENCE_COMMIT = "7b5910877dcd5d5b47e9337fade7c1b6b7935966";
+export const APPROVED_REFERENCE_COMMIT = "1ef8fe913ef38a73fd202c6a295ebc67240d978b";
 export const APPROVED_REFERENCE_SHA256 = "24934e0ce83ebadc0cc588ebf08cb970e1af551340fdc21ad49c6ce98ddef2a0";
 
 export const SIDEBAR_FLEETS = [
