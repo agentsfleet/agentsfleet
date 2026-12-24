@@ -281,6 +281,7 @@ test("the change count reveals paths and moving a path leaves its counts in plac
   const flap = page.getByRole("button", {name: /6 files changed/});
   await flap.click();
   await expect(files).toBeFocused();
+  await page.getByRole("button", {name: "View all 6 files"}).click();
   const path = files.getByRole("button", {name: "src/components/LaunchPage.tsx"});
   await expect(path).toHaveAttribute("aria-expanded", "false");
   const count = files.getByText("+124", {exact: true});
