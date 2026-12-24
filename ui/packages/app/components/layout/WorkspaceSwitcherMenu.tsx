@@ -16,7 +16,7 @@ import {
   Nav,
 } from "@agentsfleet/design-system";
 import type { TenantWorkspace } from "@/lib/api/workspaces";
-import type { TenantBilling } from "@/lib/types";
+import type { ShellBilling } from "./BalanceLink";
 import CreateWorkspaceDialogDynamic from "@/components/domain/shared/dialogs/CreateWorkspaceDialogDynamic";
 import { useWorkspaceMenu } from "./workspace-menu-state";
 import { type SwitcherSection, WORKSPACE_LABEL } from "./workspace-groups";
@@ -32,7 +32,7 @@ type WorkspaceSwitcherMenuProps = {
   collapsed?: boolean;
   open: boolean;
   workspaces: TenantWorkspace[];
-  billing?: TenantBilling | null;
+  billing?: ShellBilling;
   onOpenChange: (open: boolean) => void;
 };
 

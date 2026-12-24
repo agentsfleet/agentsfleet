@@ -8,7 +8,9 @@ import { createMcpServer, deleteMcpServer, patchMcpServer, probeMcpServer, type 
 export async function mcpSecretNames(workspace: string) {
   if (!z.uuid().safeParse(workspace).success) return null;
   const result = await withToken(token => listSecrets(workspace, token));
-  return result.ok ? result.data.secrets.filter(secret => secret.kind === "custom_secret").map(secret => secret.name) : null;
+  return result.ok ? result.data.secrets.flatMap(secret =>
+    secret.kind === "custom_secret" && (!secret.shape || secret.shape === "token")
+      ? [{name: secret.name, host: secret.host || null}] : []) : null;
 }
 
 export async function addMcpServer(workspace: string, data: McpCreate) {

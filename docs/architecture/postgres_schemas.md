@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-24
 executable: false
 ---
 
@@ -13,7 +13,7 @@ executable: false
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
-Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (60 tables across 9 schemas).
+Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (62 tables across 9 schemas).
 
 ## Why it exists
 
@@ -79,7 +79,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
 | `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
-| `connector` | Outside accounts, channel bindings, person links, and remote MCP servers |
+| `connector` | The list of apps, outside accounts, channel bindings, person links, and remote MCP servers |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
 | `billing` | The wallet and every charge against it |
 | `vault` | Encrypted secrets |
@@ -180,6 +180,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 
 | Table | Purpose |
 |---|---|
+| `apps` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](connectors.md#the-registry). |
 | `installs` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a workspace, plus public display and routing `metadata` JSONB; credentials stay in the vault |
 | `person_links` | An OAuth-proved Slack person bound to a workspace member; cascades with the install |
 | `channels` | The Slack channel that owns a fleet's notices |

@@ -1,6 +1,6 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-18
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-24
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
@@ -15,6 +15,8 @@ The app approval does not change website display sizing or approve new public AP
 
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
 Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
+
+Open the file from a checkout of the repository, in a browser with JavaScript enabled. It links the fonts, the mascot and Orbit by relative path, so a copy of the file alone shows none of them.
 
 In the app, **Account → Play Orbit** opens the same game in a new tab. Place it below Appearance.
 
@@ -32,7 +34,7 @@ Use `ServiceMark` to decorate registered services by ID or server slug. An unkno
 - **Sign in and sign up** share the account panel. The mascot lands once above the greeting. Keep the form as the only interactive area.
 - **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
 - **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
-- **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
+- **Apps & tools** lists direct connections first, then Model Context Protocol (MCP) servers, both from the workspace catalog. Under every app's name, show in a few words what a fleet can do with it. Search finds an app by its name, description and keywords.
 - **Models** uses `ProviderMark` beside each provider name and in the picker. A small badge identifies a model family served by a different provider.
 - **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
@@ -114,18 +116,40 @@ Indy's inspected Amp references establish the compact scale; Manrope remains the
 | Role | Desktop size / line height | Weight | Phone |
 |---|---|---|---|
 | Conversation and composer | 13px / 20px | 400 | Reading 16px / 26px; typing 16px / 24px |
-| Navigation, controls, field labels | 13px / 20px | 500 | Same; typing fields 16px / 24px |
+| Navigation and field labels | 13px / 20px | 500 | Same, with typing fields at 16px / 24px |
+| Buttons | 13px / 20px | 600 | Same |
 | Summary decisions, output names, descriptions | 13px / 20px | 400; emphasis 500 | Same |
-| Table cells and supporting descriptions | 13px / 20px | 400; identity 500 | Same |
+| Dashboard supporting descriptions | 13px / 20px | 500 | Same |
+| MCP provider name | 14px / 20px | 700 | 13px / 20px |
+| App description and MCP destination | 13px / 20px | 500 | 12px / 16px |
 | Metadata, timestamps, counts | 12px / 16px | 400 | Same |
 | Fleet header and section labels | 13px / 20px | 600 | Same |
-| App page title | 20px / 26px | 650 | Same |
+| Dashboard page title | clamp(22px, 2vw, 30px) / 1.3 | 750 | Apps & tools uses 18px / 1.3 |
+| New fleet heading | 34px / 44px | 750 | 26px / 34px |
 | Conversation heading | 19px / 24.7px | 650 | Same |
 | Model explanation and prompt strip | 14px / 20px | 400 | Same |
 | Dialog title | 18px / 24px | 650 | Same |
 | Technical content | 13px / 20px | 400 | Same, with bounded scrolling |
+| Go to results | 13px / 20px | 400 | Same |
+| Summary changed-file paths | 12px / 20px | 600 | Same |
+| Files changed strip label | 12px / 16px | 600 | Same |
+| Composer model name | 12px / 16px | 600 | Same |
+| Summary network labels | 13px / 20px | 500 | Same |
+| Run details disclosure | 13px / 20px | 600 | Conversation reading scale |
+| Conversation failure heading | 13px / 20px | 650 | Conversation reading scale |
+| Loading wordmark | 22px / 22px | 750 | Same |
+| Search shortcut key | 12px / 16px | 500 | Hidden in the phone rail |
+| CLI authorization account | 14px / 20px | 500 | Same |
+| CLI authorization field labels | 12px / 16px | 500 | Same |
 
-Use zero added letter spacing for interface text. Use sentence case for navigation, actions, and table headings.
+Use the secondary text color for the search shortcut key and the activity caption color for the unconfirmed tool icon.
+Use “Confirmed access” and “Access already available” when a run already holds the requested grant.
+Trigger and approval rows show the recorded app identifier while the access list loads or is unavailable. Use the confirmed display name when the list supplies it.
+
+At narrow Apps & tools widths, keep app marks beside names and descriptions and place status and actions below the copy. Clearing search returns focus to the search field.
+When sign-in returns to an app in the catalogue, focus its row so the connection is in view.
+
+Use normal tracking for interface text, with −0.04em for dashboard titles and −0.035em for New fleet. Use sentence case for navigation, actions, and table headings.
 Keep ordinary reading at weight 400; use stronger weight for headings and emphasis.
 
 The earlier 14px, 15px, and 16px desktop chat proposals are superseded.

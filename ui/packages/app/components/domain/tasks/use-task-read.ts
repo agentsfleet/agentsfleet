@@ -16,7 +16,8 @@ export function useDurableTaskRead<T>(read: (signal: AbortSignal) => Promise<Dur
   const retry = useCallback(() => setRetryRevision(value => value + 1), []);
   useEffect(() => {
     const current = new AbortController();
-    setResource(previous => ({kind: "loading", previous: confirmed(previous), ...(accessLost(previous) ? {accessDenied: true as const} : {})}));
+    setResource(previous => previous.kind === "loading" ? previous
+      : {kind: "loading", previous: confirmed(previous), ...(accessLost(previous) ? {accessDenied: true as const} : {})});
     void recoverDurableTaskRead(read, current.signal, result => {
       setResource(previous => result.kind === "ready" ? result : {
         kind: "failed", reason: result.reason,

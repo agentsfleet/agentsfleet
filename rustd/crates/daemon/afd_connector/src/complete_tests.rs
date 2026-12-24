@@ -1,39 +1,38 @@
-use super::token_endpoint;
+use serde_json::json;
+
+use super::token_url;
 use crate::provider::Provider;
-use crate::registry::Archetype;
+use crate::registry::catalogue::Flow;
+use crate::registry::test_apps::{native_entry, read, with};
 
-/// Zoho's endpoint follows the callback's data centre; nobody else's does.
+/// A code is redeemed where the row says, except that Zoho's follows the region
+/// its callback names, or the United States when it names none.
 #[test]
-fn only_zoho_redeems_at_a_per_callback_endpoint() {
-    assert_eq!(
-        token_endpoint(Provider::Zoho, Some("eu")).as_deref(),
-        Some("https://accounts.zoho.eu/oauth/v2/token"),
-    );
-    assert_eq!(
-        token_endpoint(Provider::Zoho, None).as_deref(),
-        Some("https://accounts.zoho.com/oauth/v2/token"),
-    );
-
-    for provider in [Provider::Slack, Provider::Jira, Provider::Linear] {
+fn a_code_is_redeemed_at_the_listed_address_or_the_region_zoho_names() {
+    let listed = "https://accounts.example.com/token";
+    let united_states = "https://accounts.zoho.com/oauth/v2/token";
+    for (provider, location, address) in [
+        (Provider::Zoho, None, united_states),
+        (Provider::Zoho, Some("mars"), united_states),
+        (
+            Provider::Zoho,
+            Some("eu"),
+            "https://accounts.zoho.eu/oauth/v2/token",
+        ),
+        (Provider::Slack, Some("eu"), listed),
+        (Provider::GitHub, None, listed),
+        (Provider::Jira, Some("eu"), listed),
+        (Provider::Linear, Some("eu"), listed),
+    ] {
+        let app = read(with(native_entry(provider), &json!({"token_url": listed})));
+        let Some(Flow::Oauth2(flow)) = app.map(|app| &app.flow) else {
+            unreachable!("{provider} signs in");
+        };
         assert_eq!(
-            token_endpoint(provider, Some("eu")),
-            token_endpoint(provider, None),
-            "`{provider}` has one token endpoint",
+            token_url(provider, flow, location),
+            address,
+            "`{provider}` with {location:?}",
         );
-    }
-}
-
-/// Every exchange provider resolves to an HTTPS endpoint; subscription providers have none.
-#[test]
-fn every_provider_redeems_somewhere() {
-    for provider in Provider::ALL.iter().copied() {
-        match provider.archetype() {
-            Archetype::Oauth2(_) | Archetype::AppInstall(_) => assert!(
-                token_endpoint(provider, None).is_some_and(|url| url.starts_with("https://")),
-                "`{provider}` redeems nowhere",
-            ),
-            Archetype::Subscription(_) => assert_eq!(token_endpoint(provider, None), None),
-        }
     }
 }
 

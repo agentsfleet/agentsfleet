@@ -92,7 +92,7 @@ test("rail controls preserve their artwork, alignment and contrast at both width
     return box[direction] + (direction === "x" ? box.width : box.height) / 2;
   }, axis);
   expect(await center(icon, "y")).toBe(await center(brand, "y"));
-  await expect(icon).toHaveCSS("color", "rgb(163, 171, 183)");
+  await expect(icon).toHaveCSS("color", "rgb(182, 190, 203)");
   await collapse.press("Enter");
   const expand = nav.getByRole("button", {name: "Expand navigation", exact: true});
   const reversed = expand.locator("svg");

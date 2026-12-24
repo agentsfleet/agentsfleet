@@ -238,6 +238,7 @@ async fn build_run_service(fixture: &Fixture, kek: &Arc<Kek>) -> RunService {
         broker: Arc::new(afd_credential::credential::Broker::new(
             Arc::new(afd_credential::secrets::Registry::default()),
             Arc::new(afd_credential::credential::Vendors::new(
+                database.clone(),
                 afd_credential::credential::platform::Platform::empty(),
                 afd_identity::direct(af_core::timing::STREAM_ANSWER_TIMEOUT)
                     .build()

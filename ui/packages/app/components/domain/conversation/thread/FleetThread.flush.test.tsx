@@ -12,6 +12,7 @@ import * as messageRenderers from "../../activity/messages/fleetMessageRenderers
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
 import { postSteer } from "@/lib/api/fleet-steer";
 
+import { FleetListsProvider } from "../../fleet/FleetListsProvider";
 import { FleetThread } from "./FleetThread";
 import { CONNECTION_STATUS, convertTurn } from "../stream/useFleetTurnStream";
 import { ANNOUNCEMENT_HOLD_MS, SETTLED_REPLY_STATUS, SPOKEN_REPLY_MAX_CHARS, spokenSummary } from "../../activity/replies/FleetReplyAnnouncements";
@@ -206,6 +207,31 @@ it("does not rerun message renderers when surrounding thread controls change", (
     expect(screen.getByText("First answer")).toBeTruthy();
     expect(paint).not.toHaveBeenCalled();
   } finally {paint.mockRestore();}
+});
+
+it("keeps the runtime and settled messages intact through Summary toggles and late list reads", async () => {
+  const paint = vi.spyOn(messageRenderers, "renderFleetMessage");
+  const late = Promise.withResolvers<Response>();
+  const fetcher = vi.fn(() => late.promise);
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const first = turn("Stable answer", AGENTSFLEET_TURN_STATUS.PROCESSED);
+    shell.stream.mockReturnValue({...STABLE, turns: [first]});
+    render(<FleetListsProvider workspace="ws_flush" fleet="fleet_flush" initial={{access: [], schedules: [], triggers: [], repositories: []}}>
+      {thread(<span>Workspace lists</span>)}
+    </FleetListsProvider>);
+    const answer = await screen.findByText("Stable answer");
+    const toggle = screen.getAllByRole("button", {name: "Summary"}).find(button => button.hasAttribute("aria-expanded"))!;
+    const before = shell.adapters.length;
+    const calls = fetcher.mock.calls.length;
+    paint.mockClear();
+    for (let i = 0; i < 10; ++i) fireEvent.click(toggle);
+    expect(fetcher).toHaveBeenCalledTimes(calls);
+    await act(async () => late.resolve(Response.json({items: [], next_cursor: null, total: 0})));
+    expect(shell.adapters).toHaveLength(before);
+    expect(screen.getByText("Stable answer")).toBe(answer);
+    expect(paint).not.toHaveBeenCalled();
+  } finally {paint.mockRestore(); vi.unstubAllGlobals();}
 });
 
 describe("a streamed reply and the thread around it", () => {

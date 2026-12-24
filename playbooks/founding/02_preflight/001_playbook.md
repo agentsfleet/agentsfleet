@@ -77,7 +77,8 @@ No gate requires these. Never store a placeholder.
 | Value | Created by |
 |---|---|
 | `agentsfleet-admin/platform_admin_workspace_id`, `agentsfleet-admin/api-key` | `operations/admin_bootstrap` |
-| `github-app`, `slack-app`, `zoho-app`, `jira-app`, `linear-app`, `notion-mcp-app`, `sentry-mcp-app`, `pushover-app` | the matching registration playbook |
+| `github-app`, `slack-app`, `zoho-app`, `jira-app`, `linear-app`, `pushover-app` | the matching registration playbook |
+| `<APP_ID>-app`, for each Model Context Protocol (MCP) app | [the apps playbook](../../operations/apps/001_playbook.md#where-to-register-our-client) |
 | `smtp-relay` (`host`, `port`, `username`, `password`, `from_address`) | `operations/smtp_relay_registration`, after the relay verifies the sending domain |
 | `agentsfleet-fleets-investigation-service-token` | `operations/observability` |
 | runner `tailscale-hostname`, `deploy-user` | the environment's runner bootstrap step |

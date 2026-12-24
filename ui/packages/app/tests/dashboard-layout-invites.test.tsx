@@ -51,17 +51,27 @@ it("renders a signed-in dashboard route without reading the model label catalogu
 });
 
 describe("dashboard layout invites", () => {
+  it("returns the page before optional invitations have settled", async () => {
+    const slow = Promise.withResolvers<typeof WAITING>();
+    listWaitingInvitesCached.mockReturnValueOnce(slow.promise);
+    const tree = await DashboardLayout({ children: <p>Apps &amp; tools</p> });
+    render(tree);
+    expect(screen.getByText("Apps & tools")).toBeTruthy();
+    slow.resolve(WAITING);
+    expect(await shellProps(tree).waitingInvites).toEqual(WAITING);
+  });
+
   it("should hand the shell the invites waiting for the signed-in person", async () => {
     listWaitingInvitesCached.mockResolvedValue(WAITING);
     const tree = await DashboardLayout({ children: null });
-    expect(shellProps(tree as ReactElement).waitingInvites).toEqual(WAITING);
+    expect(await shellProps(tree as ReactElement).waitingInvites).toEqual(WAITING);
     expect(listWaitingInvitesCached).toHaveBeenCalledExactlyOnceWith(TOKEN);
   });
 
   it("should render the dashboard with no notice when the invite read fails", async () => {
     listWaitingInvitesCached.mockRejectedValue(new Error("invites endpoint down"));
     const tree = await DashboardLayout({ children: null });
-    expect(shellProps(tree as ReactElement).waitingInvites).toEqual([]);
+    expect(await shellProps(tree as ReactElement).waitingInvites).toEqual([]);
   });
 
 });

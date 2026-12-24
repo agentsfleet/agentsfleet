@@ -11,6 +11,7 @@ vi.mock("next/link", () => ({
 
 const {
   BalanceLink,
+  ShellBalance,
   formatHeaderBalance,
   BALANCE_HREF,
   BALANCE_LABEL,
@@ -68,4 +69,10 @@ describe("formatHeaderBalance", () => {
   it("states a true zero as zero", () => {
     expect(formatHeaderBalance("0")).toBe("$0.00");
   });
+});
+
+it("reserves no balance control when billing is unavailable", () => {
+  const view = render(<ShellBalance billing={null} />);
+  expect(view.container.textContent).toBe("");
+  expect(screen.queryByRole("link")).toBeNull();
 });

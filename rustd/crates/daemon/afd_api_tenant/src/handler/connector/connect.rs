@@ -25,14 +25,14 @@ use axum::response::{IntoResponse as _, Response};
 
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{PersonIdentity, WorkspaceContext};
-use crate::handler::Refusal;
+use crate::handler::{Refusal, unknown_provider};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// `POST …/connectors/{provider}/connect`.
 ///
 /// # Errors
-/// `UZ-CONN-004` for a provider this daemon does not ship, `UZ-CONN-001` for
-/// one this deployment has configured no app for, and the store refusals a
+/// `UZ-CONN-004` for a provider no published app is, `UZ-CONN-001` for one this
+/// deployment has configured no app for or retired, and the store refusals a
 /// nonce mint can raise.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
@@ -62,7 +62,7 @@ pub(crate) async fn start<D: TenantPlane>(
     person: PersonIdentity,
     Path((_workspace, provider_segment)): Path<(String, String)>,
 ) -> Result<Response, Refusal> {
-    let provider = provider_of(&provider_segment)?;
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
     // Before the secret read and before the nonce: a deployment with no admin
     // workspace can configure no app, so there is nothing for the rest of this
     // to be doing. It is also the cheapest of the three refusals.
@@ -94,5 +94,6 @@ pub(crate) async fn start<D: TenantPlane>(
         })
         .into_response()),
         Started::NotConfigured => Err(unconfigured()),
+        Started::Unlisted => Err(unknown_provider()),
     }
 }

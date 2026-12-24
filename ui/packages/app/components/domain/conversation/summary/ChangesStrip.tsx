@@ -27,7 +27,7 @@ export function ChangedFilesFlap({changes}: {changes: readonly RecordedChange[]}
   const style = "flex min-h-9 max-w-full items-center gap-sm rounded-md border border-border px-lg py-sm text-eyebrow text-muted-foreground";
   const label = <>
     <GitDiffIcon className="size-4 shrink-0" aria-hidden="true" />
-    <span className="font-medium">{changes.length} {changes.length === 1 ? "file changed" : "files changed"}</span>
+    <span className="font-semibold">{changes.length} {changes.length === 1 ? "file changed" : "files changed"}</span>
     {lines.kind !== "unknown" ? <RecordedChangeCounts lines={lines} /> : null}
   </>;
   return <div data-changes-strip="" className="flex justify-center pb-md">

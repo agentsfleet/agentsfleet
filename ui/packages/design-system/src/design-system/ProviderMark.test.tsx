@@ -3,16 +3,15 @@ import { expect, it } from "vitest";
 import { ServiceMark } from "./ServiceMark";
 import { ProviderMark } from "./ProviderMark";
 
-it("distinguishes the platform and provider, supports app artwork and accepts unknown catalog ids", () => {
-  const { container, getByText } = render(<>
+it("distinguishes the platform and provider and accepts unknown catalog ids", () => {
+  const { container } = render(<>
     <ProviderMark provider="platform" />
     <ProviderMark provider="openai" />
     <ProviderMark provider="constructor" />
-    <ProviderMark provider="jira"><i>Ticket</i></ProviderMark>
   </>);
   const paths = Array.from(container.querySelectorAll("path"), node => node.getAttribute("d"));
   expect(new Set(paths).size).toBe(3);
-  expect(getByText("Ticket").closest('[aria-hidden="true"]')).toBeTruthy();
+  expect(container.querySelectorAll('[data-slot="provider-mark"][aria-hidden="true"]')).toHaveLength(3);
 });
 
 it("shows a distinct host glyph for every curated provider and a single Qwen family mark", () => {
@@ -42,4 +41,15 @@ it("distinguishes hosted families without repeating the provider on a first-part
   </>);
   expect(Array.from(container.querySelectorAll("[data-model-family]"), mark => mark.getAttribute("data-model-family")))
     .toEqual(["meta", "openai", "kimi"]);
+});
+
+it("marks a service that needs sign-in or has failed, and leaves a working one plain", () => {
+  const {container} = render(<>
+    <ServiceMark service="notion" />
+    <ServiceMark service="notion" state="sign-in" />
+    <ServiceMark service="notion" state="failed" />
+  </>);
+  const states = Array.from(container.querySelectorAll(".service-mark"), mark =>
+    ["sign-in", "failed"].filter(state => mark.classList.contains(state)));
+  expect(states).toEqual([[], ["sign-in"], ["failed"]]);
 });

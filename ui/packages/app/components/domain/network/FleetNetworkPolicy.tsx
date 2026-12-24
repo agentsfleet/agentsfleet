@@ -23,14 +23,14 @@ export function FleetNetworkPolicy({publicInternet, packages, disabled, onChange
   return <>
     <div className={cn(SUMMARY_ROW, "min-h-9 pointer-coarse:min-h-12")}>
       <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" />
-      <Label htmlFor={`${id}-public`} className="min-w-0 flex-1 content-center self-stretch font-normal"><OverflowLabel>Public internet</OverflowLabel></Label>
+      <Label htmlFor={`${id}-public`} className="min-w-0 flex-1 content-center self-stretch font-medium"><OverflowLabel>Public internet</OverflowLabel></Label>
       <Switch id={`${id}-public`} aria-label="Allow all public internet access" checked={publicInternet} disabled={disabled}
         onCheckedChange={checked => onChange({http_egress: checked ? "public" : "restricted"})} />
     </div>
     <div className={cn(SUMMARY_ROW, "min-h-9 pointer-coarse:min-h-12")}>
       <PackageIcon className={SUMMARY_ICON} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 items-center gap-xs">
-        <Label htmlFor={`${id}-packages`} className={cn("min-w-0 flex-1 content-center self-stretch font-normal", publicInternet && "text-text-dim")}><OverflowLabel>{PACKAGE_LABEL}</OverflowLabel></Label>
+        <Label htmlFor={`${id}-packages`} className={cn("min-w-0 flex-1 content-center self-stretch font-medium", publicInternet && "text-text-dim")}><OverflowLabel>{PACKAGE_LABEL}</OverflowLabel></Label>
         <Button type="button" variant="ghost" size="icon-compact" aria-label="About package downloads"
           aria-controls={`${id}-help`} aria-expanded={showHelp}
           onClick={() => setShowHelp(value => !value)}

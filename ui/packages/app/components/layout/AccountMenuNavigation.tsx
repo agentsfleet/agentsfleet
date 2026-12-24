@@ -9,10 +9,10 @@ import { AuthSignOutButton } from "@/lib/auth/client";
 import { trackNavigationClicked } from "@/lib/analytics/posthog";
 import { NAV_SURFACE, NAV_ICON_SIZE, WORKSPACE_NAV, navSource, resolveActiveHref, resolveHref, type NavEntry } from "./sidebar-navigation-data";
 import { ACCOUNT_NAV } from "./account-menu-data";
-import type { TenantBilling } from "@/lib/types";
-import { formatHeaderBalance } from "./BalanceLink";
+import { Suspense } from "react";
+import { ShellBalance, type ShellBilling } from "./BalanceLink";
 
-type Props = {workspaceId: string | null; billing?: TenantBilling | null};
+type Props = {workspaceId: string | null; billing?: ShellBilling};
 
 export function AccountMenuNavigation({workspaceId, billing}: Props) {
   return <>
@@ -36,7 +36,7 @@ export function AccountMenuNavigation({workspaceId, billing}: Props) {
   </>;
 }
 
-function MenuLinks({ items, workspaceId, billing }: { items: NavEntry[]; workspaceId: string | null; billing?: TenantBilling | null }) {
+function MenuLinks({ items, workspaceId, billing }: { items: NavEntry[]; workspaceId: string | null; billing?: ShellBilling }) {
   const pathname = usePathname();
   const activeHref = resolveActiveHref(items.map((entry) => resolveHref(entry, workspaceId)), pathname);
   return items.map((entry) => {
@@ -46,7 +46,7 @@ function MenuLinks({ items, workspaceId, billing }: { items: NavEntry[]; workspa
         className={cn(href === activeHref && "bg-accent text-primary")}
         >
         <entry.icon weight={href === activeHref ? "bold" : "regular"} size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="flex-1">{entry.label}</span>
-        {entry.path === "/settings/billing" && billing ? <span aria-label="Credit balance" className="text-eyebrow tabular-nums text-muted-foreground">{formatHeaderBalance(billing.balance_nanos)}</span> : null}
+        {entry.path === "/settings/billing" && billing ? <Suspense fallback={null}><ShellBalance billing={billing} menu /></Suspense> : null}
       </Link>
     </DropdownMenuItem>;
   });

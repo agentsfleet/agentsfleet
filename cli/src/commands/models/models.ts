@@ -59,7 +59,7 @@ export const modelsEffectFromFlags = Effect.fn("models.list")(function* (
 
   if (models.length === 0) {
     // An empty catalogue is a provisioning state, not an error: the table
-    // ships empty and the model_catalogue playbook fills it. Say which,
+    // ships empty and the models playbook fills it. Say which,
     // because "no models" with no cause reads as a broken server.
     yield* output.info(
       provider

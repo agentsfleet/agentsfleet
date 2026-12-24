@@ -22,7 +22,7 @@ test("the Usage shortcut shares the account row and reveals the balance", async 
   await expect(circle).toHaveCSS("width", await avatarIcon.evaluate(node => getComputedStyle(node).width));
   await expect(circle.locator("rect")).toHaveAttribute("width", "7");
   await expect(circle.locator("circle")).toHaveAttribute("stroke-width", "1.5");
-  for (const [mode, tone] of [["dark", "rgb(163, 171, 183)"], ["light", "rgb(94, 104, 118)"]] as const) {
+  for (const [mode, tone] of [["dark", "rgb(182, 190, 203)"], ["light", "rgb(82, 95, 112)"]] as const) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, mode);
     await expect(usage).toHaveCSS("color", tone);
   }
@@ -58,7 +58,10 @@ test("the search keycap follows the platform and opens the keyboard search", asy
   }));
   for (const [platform, label, key] of [["MacIntel", "⌘K", "Meta+k"], ["Linux x86_64", "Ctrl K", "Control+k"]] as const) {
     await page.goto(chatProbe + "?alignment=1&platform=" + encodeURIComponent(platform));
-    await expect(page.getByRole("button", {name: "Search fleets and pages"}).locator("kbd")).toHaveText(label);
+    const keycap = page.getByRole("button", {name: "Search fleets and pages"}).locator("kbd");
+    await expect(keycap).toHaveText(label);
+    await expect(keycap).toHaveCSS("font-size", "12px");
+    await expect(keycap).toHaveCSS("color", "rgb(209, 214, 223)");
     await page.keyboard.press(key);
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");

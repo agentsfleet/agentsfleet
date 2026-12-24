@@ -1,13 +1,14 @@
 //! The verbs, driven over the deployment the parent stood up.
 
+use afd_connector::registry::test_apps::{native_entry, publish_app, with};
+
 use super::*;
 
 #[tokio::test]
 async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
     let vendor = FakeAtlassian::serving_with_token("a".repeat(afd_vault::MAX_DATA_BYTES + 1)).await;
     let round = Round::create(&vendor).await;
-    let landed = finish_jira_connect(&round).await;
-    assert_eq!(landed, Landed::Connected);
+    connect_provider(&round, Provider::Jira, None).await;
 
     // The handoff, asserted where it lands rather than where it is passed.
     let grant = round.landed_grant().await;
@@ -46,77 +47,6 @@ async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
     round.cleanup().await;
 }
 
-async fn finish_jira_connect(round: &Round) -> Landed {
-    round.configure_jira().await;
-    let secret = signing_secret();
-    let consent = consent_of(
-        round
-            .connectors
-            .start(
-                Starting {
-                    admin: &round.admin,
-                    workspace: &round.workspace,
-                    provider: Provider::Jira,
-                    subject: SUBJECT,
-                    redirect_uri: REDIRECT_URI,
-                    secret: &secret,
-                },
-                NOW,
-            )
-            .await
-            .expect("a configured provider starts"),
-    );
-    let verified = round
-        .connectors
-        .verify(Provider::Jira, &secret, &state_of(&consent), SUBJECT, NOW)
-        .expect("this deployment's own state verifies for its own starter");
-    let spent = round
-        .connectors
-        .spend(Provider::Jira, &verified)
-        .await
-        .expect("the nonce store answers")
-        .expect("a freshly minted nonce has not been spent");
-    round
-        .connectors
-        .finish(
-            Finishing {
-                admin: &round.admin,
-                provider: Provider::Jira,
-                spent: &spent,
-                code: CODE,
-                location: None,
-                installation_id: None,
-                user_key: None,
-                unsubscribed: false,
-                redirect_uri: REDIRECT_URI,
-                api_base_url: API_BASE_URL,
-            },
-            NOW,
-        )
-        .await
-        .expect("the loopback vendor answers a redeemable code")
-}
-
-async fn start_jira_state(round: &Round, secret: &SecretBytes) -> String {
-    round.configure_jira().await;
-    let starting = Starting {
-        admin: &round.admin,
-        workspace: &round.workspace,
-        provider: Provider::Jira,
-        subject: SUBJECT,
-        redirect_uri: REDIRECT_URI,
-        secret,
-    };
-    let consent = consent_of(
-        round
-            .connectors
-            .start(starting, NOW)
-            .await
-            .expect("a configured provider starts"),
-    );
-    state_of(&consent)
-}
-
 #[tokio::test]
 async fn a_spent_nonce_cannot_be_spent_again() {
     // The single-use half of the round trip. A state is a bearer value the
@@ -125,7 +55,8 @@ async fn a_spent_nonce_cannot_be_spent_again() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
     let secret = signing_secret();
-    let state = start_jira_state(&round, &secret).await;
+    round.configure(Provider::Jira).await;
+    let state = state_of(&consent_of(start(&round, Provider::Jira).await));
     let first = round
         .connectors
         .verify(Provider::Jira, &secret, &state, SUBJECT, NOW)
@@ -162,23 +93,7 @@ async fn an_unconfigured_provider_starts_nothing() {
     // seeded here, which is the whole fixture.
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
-    let secret = signing_secret();
-
-    let started = round
-        .connectors
-        .start(
-            Starting {
-                admin: &round.admin,
-                workspace: &round.workspace,
-                provider: Provider::Jira,
-                subject: SUBJECT,
-                redirect_uri: REDIRECT_URI,
-                secret: &secret,
-            },
-            NOW,
-        )
-        .await
-        .expect("an unconfigured provider is not a fault");
+    let started = start(&round, Provider::Jira).await;
     assert!(
         matches!(started, Started::NotConfigured),
         "an unconfigured provider answered a consent screen"
@@ -187,11 +102,48 @@ async fn an_unconfigured_provider_starts_nothing() {
     round.cleanup().await;
 }
 
+/// The vendor has already let the person go, so their connection goes too, even
+/// when the app was retired while they were on its page.
+#[tokio::test]
+async fn an_unsubscribe_lands_after_its_app_is_retired() {
+    let vendor = FakeAtlassian::serving().await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    let entry = native_entry(Provider::Pushover);
+    let pushover = publish_app(&round.lane, entry.clone()).await;
+    round.configure(pushover).await;
+    round
+        .seal_into(&round.workspace, pushover.grant_key(), b"{}")
+        .await;
+    let (_consent, spent) = begin(&round, pushover).await;
+    let retired = serde_json::json!({"retired": true});
+    publish_app(&round.lane, with(entry, &retired)).await;
+
+    let returned = Finishing {
+        admin: &round.admin,
+        provider: pushover,
+        spent: &spent,
+        code: "",
+        location: None,
+        installation_id: None,
+        user_key: None,
+        unsubscribed: true,
+        redirect_uri: REDIRECT_URI,
+        api_base_url: API_BASE_URL,
+        secret: &signing_secret(),
+    };
+    let landed = round.connectors.finish(returned, NOW).await;
+    assert_eq!(landed.expect("a disconnect"), Landed::Disconnected);
+    let held = round.vault.find(&round.workspace, pushover.grant_key());
+    assert!(held.await.expect("the vault read runs").is_none());
+    round.drop_private().await;
+}
+
 /// The consent screen a started connect answers with.
 fn consent_of(started: Started) -> String {
     match started {
         Started::Consent(url) => Some(url),
-        Started::NotConfigured => None,
+        Started::NotConfigured | Started::Unlisted => None,
     }
     .expect("a configured provider answers a consent screen")
 }
@@ -201,14 +153,80 @@ pub(super) fn field_of<'g>(grant: &'g serde_json::Value, name: &str) -> Option<&
     grant.get(name).and_then(serde_json::Value::as_str)
 }
 
+/// Presses Connect for `provider` in this round's workspace.
+pub(super) async fn start(round: &Round, provider: Provider) -> Started {
+    let starting = Starting {
+        admin: &round.admin,
+        workspace: &round.workspace,
+        provider,
+        subject: SUBJECT,
+        redirect_uri: REDIRECT_URI,
+        secret: &signing_secret(),
+    };
+    round
+        .connectors
+        .start(starting, NOW)
+        .await
+        .expect("a connect starts")
+}
+
+/// The consent address a person is sent to, and the receipt for coming back.
+pub(super) async fn begin(round: &Round, provider: Provider) -> (url::Url, Spent) {
+    let consent = consent_of(start(round, provider).await);
+    let verified = round
+        .connectors
+        .verify(
+            provider,
+            &signing_secret(),
+            &state_of(&consent),
+            SUBJECT,
+            NOW,
+        )
+        .expect("this deployment's own state verifies for its own starter");
+    let spent = round
+        .connectors
+        .spend(provider, &verified)
+        .await
+        .expect("the nonce store answers")
+        .expect("a freshly minted nonce has not been spent");
+    let consent = url::Url::parse(&consent).expect("the consent URL parses");
+    (consent, spent)
+}
+
+/// The person coming back with a code, or with the key a subscription answers.
+pub(super) async fn land(
+    round: &Round,
+    provider: Provider,
+    spent: &Spent,
+    location: Option<&str>,
+) -> Landed {
+    let user_key = SecretString::new(USER_KEY.to_owned());
+    let finishing = Finishing {
+        admin: &round.admin,
+        provider,
+        spent,
+        code: CODE,
+        location,
+        installation_id: None,
+        user_key: Some(&user_key),
+        unsubscribed: false,
+        redirect_uri: REDIRECT_URI,
+        api_base_url: API_BASE_URL,
+        secret: &signing_secret(),
+    };
+    round
+        .connectors
+        .finish(finishing, NOW)
+        .await
+        .expect("the loopback vendor answers a redeemable code")
+}
+
 pub(super) async fn connect_provider(
     round: &Round,
     provider: Provider,
     location: Option<&str>,
 ) -> url::Url {
-    round
-        .seal_into(&round.admin, &provider.app_key(), JIRA_APP_BAG.as_bytes())
-        .await;
+    round.configure(provider).await;
     reconnect_provider(round, provider, location).await
 }
 
@@ -217,38 +235,8 @@ pub(super) async fn reconnect_provider(
     provider: Provider,
     location: Option<&str>,
 ) -> url::Url {
-    let secret = signing_secret();
-    let starting = Starting {
-        admin: &round.admin,
-        workspace: &round.workspace,
-        provider,
-        subject: SUBJECT,
-        redirect_uri: REDIRECT_URI,
-        secret: &secret,
-    };
-    let consent = consent_of(round.connectors.start(starting, NOW).await.expect("start"));
-    let verified = round
-        .connectors
-        .verify(provider, &secret, &state_of(&consent), SUBJECT, NOW)
-        .expect("verify");
-    let spent = round
-        .connectors
-        .spend(provider, &verified)
-        .await
-        .expect("consume")
-        .expect("first callback");
-    let finishing = Finishing {
-        admin: &round.admin,
-        provider,
-        spent: &spent,
-        code: CODE,
-        location,
-        installation_id: None,
-        user_key: None,
-        unsubscribed: false,
-        redirect_uri: REDIRECT_URI,
-        api_base_url: API_BASE_URL,
-    };
-    round.connectors.finish(finishing, NOW).await.expect("land");
-    url::Url::parse(&consent).expect("consent URL")
+    let (consent, spent) = begin(round, provider).await;
+    let landed = land(round, provider, &spent, location).await;
+    assert_eq!(landed, Landed::Connected);
+    consent
 }

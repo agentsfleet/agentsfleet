@@ -4,6 +4,7 @@ import type { AppendMessage } from "@assistant-ui/react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ACCESS, GATE, PROPS, mocks, openRequest, page } from "@/tests/helpers/fleet-approval-fixtures";
+import { AccessReview } from "./ApprovalActions";
 import { FleetApprovalSummary } from "./FleetApprovalSummary";
 import type { BindFleetQuestion } from "./FleetQuestion";
 
@@ -12,6 +13,17 @@ const QUESTION = {...GATE, gate_id: "question-one", gate_type: "question", propo
 const receipt = (gate_id: string, outcome: string) => ({ok: true, data: {kind: "resolved", data: {
   gate_id, action_id: "ask", outcome, resolved_at: "2026-11-21T10:00:00Z", resolved_by: "reviewer"}}});
 
+it.each([
+  {gate_id: "other"}, {workspace_id: "other"}, {fleet_id: "other"},
+  {gate_type: "question"}, {status: "approved"},
+])("withholds access decisions for a mismatched or closed request %j", async mismatch => {
+  mocks.read.mockResolvedValue({ok: true, data: {...ACCESS, ...mismatch}});
+  render(<AccessReview workspace={PROPS.workspaceId} fleet={PROPS.fleetId} gateId={ACCESS.gate_id} close={vi.fn()} reload={vi.fn()} />);
+  expect(await screen.findByText(/could not be verified/)).toBeTruthy();
+  expect(screen.queryByRole("button", {name: /^(Approve|Deny)$/})).toBeNull();
+  expect(mocks.read).toHaveBeenCalledExactlyOnceWith(PROPS.workspaceId, ACCESS.gate_id);
+});
+
 it("approving an access card sends one approve", async () => {
   mocks.list.mockResolvedValue(page([ACCESS]));
   mocks.approve.mockResolvedValue({ok: false, status: 403, error: "Only a signed-in person can approve access.", errorCode: "UZ-AUTH-001"});
@@ -19,7 +31,7 @@ it("approving an access card sends one approve", async () => {
   await openRequest();
   const approve = await screen.findByRole("button", {name: "Approve"});
   expect(screen.getByRole("button", {name: "Deny"})).toBeTruthy();
-  expect(screen.getByText("sentry", {selector: "dd"})).toBeTruthy();
+  expect(screen.getByText("Restore sentry access?")).toBeTruthy();
   fireEvent.click(approve); fireEvent.click(approve);
   const refusal = await screen.findByRole("alert");
   expect(mocks.approve).toHaveBeenCalledExactlyOnceWith("workspace", "gate-one", undefined);
@@ -90,11 +102,13 @@ it("shows the exact evidence with the decision without an optional reason input"
   mocks.approve.mockResolvedValue({ok: false, status: 403, error: "Not permitted", errorCode: "UZ-AUTH-022"});
   render(<FleetApprovalSummary {...PROPS} />);
   await openRequest();
-  await screen.findByText(ACCESS.proposed_action);
+  await screen.findByText("Restore sentry access?");
   expect(screen.getByText("Only the release tag")).toBeTruthy();
-  expect(screen.getByText(/runner:release/)).toBeTruthy();
+  expect(screen.queryByText(/runner:release/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "Request details"}));
+  expect(await screen.findByText(/runner:release/)).toBeTruthy();
   expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
-  fireEvent.click(screen.getByText(ACCESS.proposed_action));
+  fireEvent.click(screen.getByText("Restore sentry access?"));
   await waitFor(() => expect(screen.queryByRole("button", {name: "Approve"})).toBeNull());
   await openRequest();
   fireEvent.click(screen.getByRole("button", {name: "Approve"}));
@@ -192,6 +206,45 @@ it("omits blast radius text when an access request leaves it blank", async () =>
   await openRequest();
   expect(screen.getByRole("button", {name: "Approve"})).toBeTruthy();
   expect(Array.from(container.querySelectorAll("p"), node => node.textContent)).toEqual([
-    `${ACCESS.tool_name} · ${ACCESS.action_name}`,
+    "Future runs of this fleet can use this resource again.",
   ]);
+});
+
+it("reads and decides the selected access request from the review dialog", async () => {
+  const reload = vi.fn();
+  const close = vi.fn();
+  const pending = Promise.withResolvers<unknown>();
+  mocks.read.mockReturnValue(pending.promise);
+  mocks.approve.mockResolvedValue(receipt(ACCESS.gate_id, "approved"));
+  render(<AccessReview workspace={PROPS.workspaceId} fleet={PROPS.fleetId} gateId={ACCESS.gate_id} close={close} reload={reload} />);
+  expect(screen.getByText("Reading request…")).toBeTruthy();
+  await act(async () => pending.resolve({ok: true, data: ACCESS}));
+  fireEvent.click(await screen.findByRole("button", {name: "Approve"}));
+  expect(await screen.findByText("Request approved.")).toBeTruthy();
+  expect(reload).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", {name: "Check remaining requests"}));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it.each(["refused", "interrupted"] as const)("refreshes access after a %s request read", async cause => {
+  if (cause === "refused") mocks.read.mockResolvedValue({ok: false, error: "Forbidden"});
+  else mocks.read.mockRejectedValue(new Error("offline"));
+  const reload = vi.fn();
+  const close = vi.fn();
+  render(<AccessReview workspace={PROPS.workspaceId} fleet={PROPS.fleetId} gateId={ACCESS.gate_id} close={close} reload={reload} />);
+  fireEvent.click(await screen.findByRole("button", {name: "Refresh access"}));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])("ignores a discarded review read even if it completes (ok=%s)", async ok => {
+  const pending = Promise.withResolvers<unknown>();
+  mocks.read.mockReturnValue(pending.promise);
+  const view = render(<AccessReview workspace={PROPS.workspaceId} fleet={PROPS.fleetId} gateId={ACCESS.gate_id} close={vi.fn()} reload={vi.fn()} />);
+  view.unmount();
+  await act(async () => {
+    if (ok) pending.resolve({ok, data: ACCESS});
+    else pending.reject(new Error("offline"));
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

@@ -8,7 +8,8 @@ function layout(card: Locator) {
     const cardStyle = getComputedStyle(node);
     const titleStyle = getComputedStyle(title);
     return {padding: cardStyle.paddingLeft, radius: cardStyle.borderRadius, titleSize: titleStyle.fontSize,
-      titleLine: titleStyle.lineHeight, actionHeight: action.getBoundingClientRect().height};
+      titleLine: titleStyle.lineHeight, titleWeight: titleStyle.fontWeight, titleTracking: titleStyle.letterSpacing,
+      actionHeight: action.getBoundingClientRect().height};
   });
 }
 
@@ -22,11 +23,14 @@ for (const theme of ["light", "dark"] as const) {
       await expect(title).toBeVisible();
       await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
       const card = page.getByRole("article");
+      await expect(card.getByText("release-verification@example.com")).toHaveCSS("font-size", "14px");
+      await expect(card.getByRole("heading", {name: "Requested access"})).toHaveCSS("line-height", "16px");
       const requested = card.getByRole("region", {name: "Requested access"});
       await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
       await expect(requested.getByText(/Refresh the CLI session/)).toBeVisible();
       await expect(card.getByText("release-verification@example.com")).toBeVisible();
       if (type === "device") {
+        await expect(card.getByText("Device code", {exact: true})).toHaveCSS("line-height", "16px");
         const code = card.getByText("ABCD-EFGH", {exact: true});
         await expect(code).toHaveCSS("white-space", "nowrap");
         expect(await code.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(await code.evaluate(node => node.clientWidth));
@@ -51,6 +55,8 @@ for (const theme of ["light", "dark"] as const) {
 
       const deny = card.getByRole("button", {name: "Deny"});
       const allow = card.getByRole("button", {name: "Allow"});
+      await expect(deny).toHaveCSS("font-weight", "600");
+      await expect(allow).toHaveCSS("font-weight", "600");
       expect((await deny.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect((await allow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.keyboard.press("Tab");

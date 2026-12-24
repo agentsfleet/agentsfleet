@@ -100,6 +100,8 @@ if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ]; then
   # Restart the daemon so it recognizes the dedicated system workspace before seeding platform keys.
   make --no-print-directory _ensure-local-daemon
 fi
+# The daemon offers only the apps its database lists, and the platform setup checks that one is ready.
+make --no-print-directory seed-apps APPLY=1
 acceptance_platform
 unset parallel_bootstrap_key exa_bootstrap_key
 # The platform workspace and its credential bags now exist.

@@ -14,7 +14,7 @@ describe("recorded tool activity", () => {
   it("shows the approved-access glyph only for a successful receipt naming available workspace access", () => {
     const held = {status: SUCCESS, outputHead: "github is already available to this fleet, and this run holds it."};
     const args = {name: "github"};
-    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, SUCCESS, held).kind).toBe("approved-access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, SUCCESS, held)).toMatchObject({kind: "approved-access", label: "Access already available", target: args.name});
     expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, {name: "other"}, SUCCESS, held).kind).toBe("access");
     expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, undefined, SUCCESS, held).kind).toBe("access");
     expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, RUNNING, undefined).kind).toBe("access");

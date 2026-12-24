@@ -109,7 +109,7 @@ test("the MCP prototype adds, tests, edits, toggles and deletes a workspace serv
   await expect(page.getByText("No MCP servers yet")).toBeVisible();
   await add.press("Enter");
   const form = page.getByRole("dialog", { name: "Add MCP server" });
-  await expect(form.getByLabel("Display name")).toBeFocused();
+  await expect(form.getByLabel("Quick setup")).toBeFocused();
   await fillServer(page, "Sample tools", "https://mcp.example.test/tools");
   await expect(form.getByLabel("Slug", { exact: true })).toBeHidden();
   const advanced = form.locator("summary").filter({ hasText: /^Advanced$/ });
@@ -119,7 +119,7 @@ test("the MCP prototype adds, tests, edits, toggles and deletes a workspace serv
   await advanced.press("Enter");
   await form.getByLabel("Authentication").selectOption("header_secret");
   await form.getByLabel("Header name").fill("X-API-Key");
-  await form.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
+  await form.getByLabel("Workspace secret").selectOption("incident-key");
   for (const field of ["Endpoint URL", "Workspace secret"]) {
     await expect(form.getByLabel(field, { exact: true })).toHaveCSS("font-family", /Commit Mono/);
   }
@@ -128,7 +128,7 @@ test("the MCP prototype adds, tests, edits, toggles and deletes a workspace serv
   const row = page.getByRole("listitem", { name: "Sample tools", exact: true });
   const probe = row.getByRole("button", { name: "Test connection" });
   await expect(probe).toBeFocused();
-  await expect(row.getByText("Not connected")).toBeVisible();
+  await expect(row.getByText("Not tested")).toBeVisible();
   await probe.press("Enter");
   await expect(row.getByText("Connected")).toBeVisible();
   const edit = row.getByRole("button", { name: "Edit Sample tools" });
@@ -189,38 +189,32 @@ test("the MCP prototype keeps common setup short and explains provider authentic
   await expect(form.getByLabel("Slug", { exact: true })).toHaveValue("mcp-server");
 });
 
-test("browser sign-in works for the Notion example and a newly added MCP server", async ({ page }) => {
+test("browser sign-in is reserved for hosted providers and custom servers use saved tokens", async ({ page }) => {
   await page.goto(review("connections"));
   const notion = page.getByRole("listitem", { name: "Notion", exact: true });
   const sentry = page.getByRole("listitem", { name: "Sentry", exact: true });
-  await expect(notion.getByText("Sign-in required")).toBeVisible();
+  await expect(notion.getByText("Search and edit pages")).toBeVisible();
   await expect(sentry.getByRole("button", { name: "Sign in to Sentry" })).toBeVisible();
   await expect(notion.getByRole("switch")).toHaveCount(0);
   await notion.getByRole("button", { name: "Sign in to Notion" }).click();
   const notionSignIn = page.getByRole("dialog", { name: "Connect Notion" });
-  await expect(notionSignIn).toContainText("agentsfleet receives a bearer token for this workspace connection");
-  await notionSignIn.getByRole("button", { name: "Preview connected state" }).click();
+  await expect(notionSignIn).toContainText("https://mcp.notion.com/mcp");
+  await notionSignIn.getByRole("button", { name: "Preview connection" }).click();
   await expect(notion.getByText("Connected")).toBeVisible();
+  await notion.getByRole("button", {name:"Manage Notion"}).click();
   await notion.getByRole("button", {name:"Edit Notion"}).click();
   const settings = page.getByRole("dialog", {name:"Edit MCP server"});
-  await expect(settings.getByLabel("Enable for all fleets")).not.toBeChecked();
-  await settings.getByLabel("Enable for all fleets").check();
+  await expect(settings.getByLabel("Enable for all fleets")).toBeChecked();
   await settings.getByRole("button", {name:"Save changes"}).click();
 
   await page.getByRole("button", { name: "Add MCP server", exact: true }).click();
   const add = page.getByRole("dialog", { name: "Add MCP server" });
   await fillServer(page, "Team handbook", "https://handbook.example.test/mcp");
-  await add.getByLabel("Authentication").selectOption("oauth");
-  await expect(add.getByLabel("Workspace secret")).toBeHidden();
-  await expect(add.getByLabel("Enable for all fleets after sign-in")).toBeChecked();
+  await expect(add.getByRole("option", {name: /Browser sign-in/})).toHaveCount(0);
+  await add.getByLabel("Authentication").selectOption("bearer_secret");
+  await add.getByLabel("Workspace secret").selectOption("incident-key");
   await add.getByRole("button", { name: "Add MCP server" }).click();
   const handbook = page.getByRole("listitem", { name: "Team handbook", exact: true });
-  const signIn = handbook.getByRole("button", { name: "Sign in to Team handbook" });
-  await expect(signIn).toBeFocused();
-  await signIn.press("Enter");
-  await page.getByRole("dialog", { name: "Connect Team handbook" })
-    .getByRole("button", { name: "Preview connected state" }).click();
-  await expect(handbook.getByText("Connected")).toBeVisible();
   await expect(handbook.getByRole("button", { name: "Test connection" })).toBeFocused();
   await page.goto(review("mcp-scout"));
   const access = page.getByRole("region", { name: "Can access", exact: true });
@@ -229,7 +223,7 @@ test("browser sign-in works for the Notion example and a newly added MCP server"
   await expect(access).not.toContainText("Sentry");
 });
 
-test("the MCP prototype keeps form values and offers a Secrets link on refusal", async ({ page }) => {
+test("the MCP prototype keeps form values and offers inline secret creation on refusal", async ({ page }) => {
   for (const [scenario, code, endpoint, auth, slug] of [
     ["errors", "UZ-MCP-002", "https://mcp.example.test/tools", "none", "linear"],
     ["errors", "UZ-MCP-003", "http://mcp.example.test/tools", "none", ""],
@@ -248,7 +242,7 @@ test("the MCP prototype keeps form values and offers a Secrets link on refusal",
     }
     await form.getByLabel("Authentication").selectOption(auth);
     if (scenario === "empty-vault") {
-      await expect(form.getByRole("link", { name: "Secrets" })).toHaveAttribute("href", "#secrets");
+      await expect(form.getByRole("button", { name: "Add a workspace secret" })).toBeVisible();
     }
     await form.getByRole("button", { name: "Add MCP server", exact: true }).click();
     await expect(form.getByRole("alert")).toContainText(code);
@@ -311,3 +305,121 @@ async function fillServer(page: Page, name: string, endpoint: string) {
   await page.getByLabel("Display name", { exact: true }).fill(name);
   await page.getByLabel("Endpoint URL", { exact: true }).fill(endpoint);
 }
+
+test("the existing directory searches live examples and keeps proposed networks preview-only", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width:320,height:844});
+  await page.goto(review("connections"));
+  const search = page.getByRole("searchbox", {name:"Search apps and MCP servers"});
+  for (const name of ["LinkedIn","Bluesky"]) {
+    await search.fill(name);
+    await expect(page.getByRole("button", {name:"Sign in to Buffer"})).toBeVisible();
+    await expect(page.getByRole("button", {name:"Sign in to " + name})).toHaveCount(0);
+  }
+  for (const name of ["Reddit", "Telegram"]) {
+    await search.fill(name);
+    const example = page.getByRole("group", {name, exact:true});
+    await expect(example).toContainText("Preview only");
+    await expect(example.getByRole("button")).toHaveCount(0);
+  }
+  await search.fill("atlassian");
+  await expect(page.getByRole("group", {name:"Jira"})).toContainText("Follow and answer issues");
+  await expect(page.locator("#app-count")).toHaveText("0 of 1 connected");
+  await search.fill("repositories");
+  await page.getByRole("button", {name: "Disconnect GitHub"}).click();
+  await expect(page.getByRole("button", {name:"Connect GitHub"})).toBeVisible();
+  await expect(page.locator("#app-count")).toHaveText("0 of 1 connected");
+  await search.fill("datadog");
+  await expect(page.getByRole("listitem", {name:"Datadog"})).toBeVisible();
+  await page.getByRole("button", {name:"Clear search"}).click();
+  await page.locator("#jump-mcp").click();
+  await expect(page.locator(".mcp-servers")).toBeFocused();
+  await expect(page).toHaveURL(review("connections"));
+});
+
+test("the Secrets reference includes all three sign-ins and saves only a normalized preview destination", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width:320,height:844});
+  await page.goto(review("secrets"));
+  await page.getByRole("button", {name:"Add secret"}).click();
+  const form = page.locator("#secret-form");
+  await form.getByLabel("Username and password").check();
+  await expect(form.getByLabel("Username", {exact:true})).toBeVisible();
+  await form.getByLabel("Custom headers").check();
+  await expect(form.getByLabel("Header name")).toBeVisible();
+  await form.getByLabel("API token").check();
+  await form.getByPlaceholder("stripe").fill("stripe");
+  await form.getByPlaceholder("api.example.com").fill("https://api.stripe.com/v1");
+  await form.getByLabel("Token", {exact:true}).fill("sample-only");
+  await form.getByRole("button", {name:"Add secret"}).click();
+  const row = page.getByRole("row").filter({has:page.getByRole("button", {name:"Manage stripe", exact:true})});
+  await expect(row).toContainText("api.stripe.com");
+  await expect(row).not.toContainText(/sample-only|https:|\/v1/);
+  const control = row.getByRole("button");
+  expect(await control.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+});
+
+test("the reference adds an MCP-only token and keeps preset setup in the directory", async ({page}) => {
+  await page.goto(review("connections", "empty-vault"));
+  const search = page.getByRole("searchbox", {name:"Search apps and MCP servers"});
+  await search.fill("LinkedIn");
+  await page.getByRole("button", {name: "Sign in to Buffer"}).click();
+  await page.getByRole("button", {name: "Use Buffer API key instead"}).click();
+  const form = page.getByRole("dialog");
+  await expect(form.getByText("https://mcp.buffer.com/mcp")).toBeVisible();
+  await expect(form.getByLabel("Enable for all fleets")).toBeChecked();
+  await form.getByLabel("Quick setup").selectOption("Apollo");
+  await expect(form.getByText(/master key/)).toBeVisible();
+  await form.getByRole("button", {name:"Add a workspace secret"}).click();
+  await page.keyboard.press("Escape");
+  await expect(form.getByLabel("Quick setup")).toHaveValue("Apollo");
+  await form.getByLabel("Quick setup").selectOption("Buffer");
+  await form.getByRole("button", {name:"Add a workspace secret"}).click();
+  await form.getByLabel("Token", {exact: true}).fill("fixture-only");
+  await form.getByRole("button", {name: "Add secret", exact:true}).click();
+  await expect(form.getByLabel("Workspace secret")).toHaveValue("buffer-mcp-token");
+  await form.getByRole("button", {name:"Add MCP server", exact:true}).click();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("listitem", {name:"Buffer"})).toHaveCount(1);
+  await expect(page.getByRole("listitem", {name:"Buffer"}).getByRole("button", {name:"Test connection"})).toBeFocused();
+});
+
+test("the provider directory previews sign-in, management and disconnection in place", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width:320,height:844});
+  await page.goto(review("connections"));
+  const search = page.getByRole("searchbox", {name:"Search apps and MCP servers"});
+  const requests: string[] = [];
+  page.on("request", request => {if (/^https?:/.test(request.url())) requests.push(request.url());});
+  await search.fill("sales");
+  await expect(page.getByRole("region", {name:"MCP servers"}).getByRole("listitem")).toHaveCount(4);
+  for (const [name, endpoint] of [
+    ["Apollo", "https://mcp.apollo.io/mcp"], ["HubSpot", "https://mcp.hubspot.com"],
+    ["Clay", "https://api.clay.com/v3/mcp"], ["Attio", "https://mcp.attio.com/mcp"],
+    ["Buffer", "https://mcp.buffer.com/mcp"], ["X", "https://api.x.com/mcp"],
+  ] as const) {
+    await search.fill(name);
+    const row = page.getByRole("listitem", {name, exact:true});
+    const signIn = row.getByRole("button", {name:"Sign in to " + name});
+    await signIn.click();
+    const consent = page.getByRole("dialog", {name:"Connect " + name});
+    await expect(consent).toContainText(endpoint);
+    await expect(consent).toContainText("No provider request");
+    expect(await consent.evaluate(el=>el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await consent.getByRole("button", {name:"Cancel"}).click();
+    await expect(signIn).toBeFocused();
+    await signIn.click();
+    await consent.getByRole("button", {name:"Preview connection"}).click();
+    const manage = row.getByRole("button", {name:"Manage " + name});
+    await expect(manage).toBeFocused();
+    await expect(row).toContainText("Connected · All fleets");
+    await expect(row.getByRole("button", {name:"Test connection"})).toBeHidden();
+    await manage.click();
+    await expect(manage).toHaveAttribute("aria-expanded","true");
+    await expect(row.getByRole("button", {name:"Test connection"})).toBeVisible();
+    expect(await row.evaluate(el=>el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await row.getByRole("button", {name:"Disconnect " + name}).click();
+    await page.getByRole("dialog").getByRole("button",{name:"Disconnect",exact:true}).click();
+    await expect(signIn).toBeFocused();
+    await expect(search).toHaveValue(name);
+  }
+  await expect(page).toHaveURL(review("connections"));
+  expect(requests).toEqual([]);
+});

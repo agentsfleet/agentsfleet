@@ -111,14 +111,15 @@ async fn mint_rotating(fixtures: &Fixtures, handle: &str, during: During) -> (Bo
     (owner, minted)
 }
 
-/// The stored handle's fields, opened the way the next mint will open them.
-async fn stored(fixtures: &Fixtures, owner: &Bound) -> Value {
+/// The fields of the handle stored under `name`, opened the way the next mint
+/// will open them.
+pub(super) async fn stored(fixtures: &Fixtures, owner: &Bound, name: &str) -> Value {
     let held = fixtures
         .plane()
         .vault
         .load(
             &owner.workspace,
-            &SecretName::parse(CONNECTOR_ZOHO).expect("a valid connector name"),
+            &SecretName::parse(name).expect("a valid connector name"),
         )
         .await
         .expect("the vault answers")
@@ -164,7 +165,7 @@ async fn test_a_rotated_refresh_token_is_written_back_before_the_mint_returns() 
 
     assert_eq!(minted.token.as_str(), ACCESS);
     breadcrumb(&capture, Level::DEBUG, &owner);
-    let after = stored(&fixtures, &owner).await;
+    let after = stored(&fixtures, &owner, CONNECTOR_ZOHO).await;
     assert_eq!(
         after.get("refresh_token").and_then(Value::as_str),
         Some(REPLACEMENT),
@@ -191,7 +192,7 @@ async fn test_a_handle_that_posted_no_refresh_token_is_left_as_stored() {
     let (owner, minted) = mint_rotating(&fixtures, &handle, During::Nothing).await;
 
     assert_eq!(minted.token.as_str(), ACCESS);
-    let after = stored(&fixtures, &owner).await;
+    let after = stored(&fixtures, &owner, CONNECTOR_ZOHO).await;
     assert!(after.get("refresh_token").is_none(), "{after}");
 
     fixtures.cleanup().await;

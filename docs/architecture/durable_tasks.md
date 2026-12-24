@@ -239,7 +239,7 @@ The runner stays connected.
 
 Admin catalogue lists and updates that read that profile also fail.
 
-Use the [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md#replace-the-decision-model) to replace a profile.
+Use the [models playbook](../../playbooks/operations/models/001_playbook.md#replace-the-decision-model) to replace a profile.
 
 `DecisionClient` is the sole implementation of `DecisionEvaluator` in `af_providers`.
 Its adapters support TypeSafe, OpenAI, Perplexity and Cloudflare.

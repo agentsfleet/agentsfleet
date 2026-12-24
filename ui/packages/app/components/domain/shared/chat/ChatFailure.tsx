@@ -30,7 +30,7 @@ export function ChatFailure({title, description, details, context, onRetry, disa
       </Button> : null;
   return <Alert variant="destructive" aria-labelledby={titleId} className={cn("block border-0 bg-transparent p-0 text-label text-muted-foreground", !context && "mt-md mb-5")}>
     {context ? <>
-      <h2 id={titleId} className="mb-1 wrap-anywhere text-conversation leading-conversation font-bold text-foreground">{title}</h2>
+      <h2 id={titleId} className="mb-1 wrap-anywhere text-conversation leading-conversation font-section text-foreground">{title}</h2>
       <p className="mb-1 wrap-anywhere text-conversation leading-conversation">{description}</p>
       {context.guidance && <p className="mb-1 text-conversation leading-conversation">{context.guidance}</p>}
       {retryControl && <div className="flex items-center gap-sm">{warning}{retryControl}</div>}

@@ -1,4 +1,4 @@
-use super::{Archetype, Provider};
+use super::Provider;
 
 /// No two providers share a state domain or a stored nonce provider id.
 ///
@@ -34,59 +34,5 @@ fn every_state_binding_names_both_of_its_halves() {
         let binding = provider.state_binding();
         assert!(!binding.domain_prefix.is_empty(), "`{provider}` domain");
         assert!(!provider.id().is_empty(), "`{provider}` nonce");
-    }
-}
-
-/// Every OAuth 2.0 connector asks for something.
-///
-/// An oauth2 entry with no scopes fails here, because an authorize URL
-/// carrying none is a consent screen that grants nothing and a token that
-/// opens nothing. The App-install archetype is
-/// exempt by construction — a GitHub App carries its own permissions.
-#[test]
-fn every_oauth_connector_asks_for_at_least_one_scope() {
-    for provider in Provider::ALL.iter().copied() {
-        if let Archetype::Oauth2(flow) = provider.archetype() {
-            assert!(!flow.scopes.is_empty(), "`{provider}` asks for nothing");
-            assert!(flow.authorize_endpoint.starts_with("https://"));
-            assert!(flow.token_endpoint.starts_with("https://"));
-        }
-    }
-}
-
-/// Slack's token is long-lived; the other three OAuth connectors refresh.
-///
-/// Pinned because the flag decides whether the credential broker in
-/// `afd_credential` holds a re-mint entry for the provider, and the two must
-/// not drift.
-#[test]
-fn only_slack_among_the_oauth_connectors_holds_a_long_lived_token() {
-    for provider in Provider::ALL.iter().copied() {
-        let Archetype::Oauth2(flow) = provider.archetype() else {
-            continue;
-        };
-        assert_eq!(
-            flow.refresh,
-            provider != Provider::Slack,
-            "`{provider}` refresh flag",
-        );
-    }
-}
-
-/// Every subscription connector declares HTTPS endpoints for subscribing and validating.
-#[test]
-fn every_subscription_connector_declares_https_endpoints() {
-    for provider in Provider::ALL.iter().copied() {
-        if let Archetype::Subscription(flow) = provider.archetype() {
-            assert!(
-                flow.subscription_base_url.starts_with("https://"),
-                "`{provider}` subscribe base"
-            );
-            assert!(
-                flow.validate_url.starts_with("https://"),
-                "`{provider}` validate URL"
-            );
-            assert!(provider.event_ingress().is_none());
-        }
     }
 }

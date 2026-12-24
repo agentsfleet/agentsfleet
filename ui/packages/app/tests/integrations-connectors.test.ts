@@ -18,7 +18,9 @@ vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks"
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
+import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { EVENTS } from "@/lib/analytics/events";
 
@@ -26,30 +28,17 @@ const WS = "ws_test";
 const PAGE_SHOW_EVENT = "pageshow";
 
 function entry(
-  over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id" | "archetype">,
+  over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id">,
 ): ConnectorCatalogEntry {
-  return { display_name: over.id, configured: true, connected: false, label: null, ...over };
+  return { display_name: over.id, description: "Does its work", keywords: [], retired: false, configured: true, connected: false, label: null, ...over };
 }
 
-const GITHUB = entry({ id: "github", archetype: "app_install", display_name: "GitHub" });
-const SLACK = entry({ id: "slack", archetype: "oauth2", display_name: "Slack" });
-const ZOHO = entry({ id: "zoho", archetype: "oauth2", display_name: "Zoho Desk" });
+const GITHUB = entry({ id: "github", display_name: "GitHub" });
+const SLACK = entry({ id: "slack", display_name: "Slack" });
+const ZOHO = entry({ id: "zoho", display_name: "Zoho Desk" });
 
-function renderConnectors(
-  catalog: ConnectorCatalogEntry[],
-  props: Partial<{
-    catalogError: { code: string; status: number | null } | null;
-  }> = {},
-) {
-  return render(
-    React.createElement(IntegrationsConnectors, {
-      workspaceId: WS,
-      catalog,
-      // Passed through as-is: omitting it (undefined) exercises the
-      // component's own `catalogError = null` default.
-      catalogError: props.catalogError,
-    }),
-  );
+function renderConnectors(catalog: ConnectorCatalogEntry[]) {
+  return render(React.createElement(IntegrationsConnectors, { workspaceId: WS, catalog }));
 }
 
 function stubWindowLocation() {
@@ -59,7 +48,7 @@ function stubWindowLocation() {
     configurable: true,
     value: {
       ...original,
-      set href(v: string) {
+      assign(v: string) {
         assigned.push(v);
       },
       get href() {
@@ -83,15 +72,9 @@ afterEach(() => {
 describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () => {
   it.each([
     {
-      label: "degraded empty catalog without error details",
-      catalogError: undefined,
-      include: [/couldn't load connectors/i],
-      exclude: [],
-    },
-    {
       label: "surfaces fetch error code and HTTP status when captured (test_connector_fetch_error_logged)",
       catalogError: { code: "UZ-INTERNAL-003", status: 500 },
-      include: ["UZ-INTERNAL-003", "500"],
+      include: ["Couldn't load connectors", "UZ-INTERNAL-003", "500"],
       exclude: [],
     },
     {
@@ -100,14 +83,14 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       include: ["(UZ-UNKNOWN)"],
       exclude: ["·"],
     },
-  ])("empty/error state: $label", ({ catalogError, include, exclude }) => {
-    renderConnectors([], { catalogError });
+  ])("error state: $label", ({ catalogError, include, exclude }) => {
+    render(React.createElement(IntegrationsConnectors, {
+      workspaceId: WS, catalog: [], unavailable: React.createElement(ConnectorsUnavailable, { error: catalogError }),
+    }));
     const empty = screen.getByTestId("connectors-empty");
+    expect(screen.queryByText("No matching apps")).toBeNull();
     expect(screen.queryByTestId("integration-github")).toBeNull();
-    for (const pattern of include) {
-      if (typeof pattern === "string") expect(empty.textContent).toContain(pattern);
-      else expect(empty.textContent).toMatch(pattern);
-    }
+    for (const text of include) expect(empty.textContent).toContain(text);
     for (const forbidden of exclude) expect(empty.textContent).not.toContain(forbidden);
   });
 
@@ -132,7 +115,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     },
     {
       label: "renders a provider with no bespoke icon via generic fallback",
-      catalog: [entry({ id: "webhooks_custom", archetype: "oauth2", display_name: "Custom" })],
+      catalog: [entry({ id: "webhooks_custom", display_name: "Custom" })],
       assert: () => {
         expect(screen.getByTestId("integration-webhooks_custom").textContent).toContain("Custom");
       },
@@ -259,6 +242,17 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     }
   });
 
+  it("focuses the connector in the sign-in return URL when its row mounts", () => {
+    const original = window.location.href;
+    window.history.replaceState(null, "", "#app-slack");
+    try {
+      renderConnectors([GITHUB, {...SLACK, connected: true}]);
+      expect(document.activeElement).toBe(screen.getByTestId("integration-slack"));
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("disconnects from the row and shows Connect when the catalog refreshes", async () => {
     disconnectConnectorActionMock.mockResolvedValue({ ok: true, data: undefined });
     const view = renderConnectors([{ ...GITHUB, connected: true }]);
@@ -310,7 +304,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
   });
 
   it("requests connector access and confirms it without navigation or setup actions", () => {
-    renderConnectors([entry({ id: "jira", archetype: "oauth2", display_name: "Jira", configured: false })]);
+    renderConnectors([entry({ id: "jira", display_name: "Jira", configured: false })]);
     const jira = screen.getByTestId("integration-jira");
     const request = within(jira).getByRole("button", { name: "Request access to Jira" });
     expect(request.textContent).toBe("Request access");
@@ -334,10 +328,43 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     expect(routerRefresh).not.toHaveBeenCalled();
   });
 
-  it("offers a real retry after the connector catalogue fails", () => {
+  it("says there are no apps yet when none are published", () => {
     renderConnectors([]);
+    expect(screen.getByText("No apps yet")).toBeTruthy();
+    expect(screen.queryByText("No matching apps")).toBeNull();
+  });
+
+  it("offers a real retry after the connector catalogue fails", () => {
+    render(React.createElement(ConnectorsUnavailable, { error: { code: "UZ-UNKNOWN", status: null } }));
     const before = routerRefresh.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(routerRefresh).toHaveBeenCalledTimes(before + 1);
   });
+});
+
+it("searches connected apps, clears the query, and focuses the MCP section", () => {
+  render(React.createElement(ConnectedAppsLayout, null,
+    React.createElement(IntegrationsConnectors, {workspaceId: WS, catalog: [{...GITHUB, connected: true, label: "GitHub"}, SLACK]}),
+    React.createElement("section", {id: "mcp-servers", "aria-label": "MCP list", tabIndex: -1}),
+  ));
+  const expand = screen.getByRole("button", {name: "GitHub"});
+  expect(screen.getByText("Connected")).toBeTruthy();
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(expand);
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText(/Two-way sync active/)).toBeTruthy();
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, {target: {value: "nowhere"}});
+  expect(screen.getByText("No matching apps")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Clear search"}));
+  expect(document.activeElement).toBe(search);
+  const mcp = screen.getByRole("region", {name: "MCP list"});
+  const scroll = vi.fn();
+  mcp.scrollIntoView = scroll;
+  fireEvent.click(screen.getByRole("button", {name: "MCP servers"}));
+  expect(document.activeElement).toBe(mcp);
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({block: "start"});
+  mcp.id = "mcp-list-unavailable";
+  fireEvent.click(screen.getByRole("button", {name: "MCP servers"}));
+  expect(scroll).toHaveBeenCalledOnce();
 });

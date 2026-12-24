@@ -208,7 +208,7 @@ fn a_refresh_triple_keeps_only_the_material_the_broker_uses() {
     let grant = refresh_triple(
         Provider::Linear,
         &refresh_answer(),
-        Some(Provider::Linear.display_name()),
+        Some("Linear"),
         at(NOW),
         Map::new(),
     )
@@ -218,10 +218,7 @@ fn a_refresh_triple_keeps_only_the_material_the_broker_uses() {
     assert!(!grant.handle.contains_key(ACCESS_TOKEN));
     assert_eq!(grant.handle[REFRESH_TOKEN], json!(REFRESH_TOKEN_VALUE));
     assert_eq!(grant.handle["connected_at_ms"], json!(NOW));
-    assert_eq!(
-        grant.handle["label"],
-        json!(Provider::Linear.display_name()),
-    );
+    assert_eq!(grant.handle["label"], json!("Linear"));
     assert!(
         grant.install.is_none(),
         "a refresh connector wakes no fleet, so it routes nothing back",
@@ -268,13 +265,7 @@ fn a_triple_missing_any_of_its_three_legs_is_no_grant() {
     for absent in [ACCESS_TOKEN, REFRESH_TOKEN, EXPIRES_IN] {
         let answer = without(refresh_answer(), absent);
 
-        let refused = refresh_triple(
-            Provider::Jira,
-            &answer,
-            Some(Provider::Jira.display_name()),
-            at(NOW),
-            Map::new(),
-        );
+        let refused = refresh_triple(Provider::Jira, &answer, Some("Jira"), at(NOW), Map::new());
 
         assert!(refused.is_none(), "`{absent}` is required");
     }
@@ -286,13 +277,7 @@ fn a_non_numeric_expiry_is_no_grant() {
     let mut answer = refresh_answer();
     answer[EXPIRES_IN] = json!(EXPIRES_IN_SECONDS.to_string());
 
-    let refused = refresh_triple(
-        Provider::Jira,
-        &answer,
-        Some(Provider::Jira.display_name()),
-        at(NOW),
-        Map::new(),
-    );
+    let refused = refresh_triple(Provider::Jira, &answer, Some("Jira"), at(NOW), Map::new());
 
     assert!(refused.is_none());
 }

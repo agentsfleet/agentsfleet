@@ -102,8 +102,14 @@ impl Connectors {
     }
 
     /// Linear's grant with best-effort organization discovery for inbound
-    /// webhook routing.
-    pub(super) async fn read_linear(&self, body: &Value, connected_at: Timestamp) -> Result<Grant> {
+    /// webhook routing. Its answer names no team, so the connection is labelled
+    /// with the app's own listed `name`.
+    pub(super) async fn read_linear(
+        &self,
+        body: &Value,
+        name: &str,
+        connected_at: Timestamp,
+    ) -> Result<Grant> {
         let access_token =
             non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
         let org_id = webhook_reg::resolve_linear_org_id(
@@ -113,13 +119,10 @@ impl Connectors {
         )
         .await;
         let (vault_label, install) = org_id.map_or_else(
-            || (Some(Provider::Linear.display_name()), None),
+            || (Some(name), None),
             |id| {
                 let mut metadata = Map::new();
-                metadata.insert(
-                    parse::HANDLE_LABEL.into(),
-                    Provider::Linear.display_name().into(),
-                );
+                metadata.insert(parse::HANDLE_LABEL.into(), name.into());
                 (
                     None,
                     Some(Install {

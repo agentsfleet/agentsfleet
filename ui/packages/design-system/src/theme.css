@@ -133,6 +133,7 @@
   /* Borders + inputs + ring */
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
+  --color-horizon: var(--horizon-line, var(--border-subtle));
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -150,6 +151,7 @@
   --color-text-dim: var(--text-dim);
 
   --font-weight-title: var(--fw-title, 600);
+  --font-weight-section: var(--fw-section, 600);
   --font-weight-activity-group: var(--fw-activity-group, 550);
   --font-weight-control: var(--fw-control, 600);
   --text-composer: var(--fs-composer, var(--fs-conversation));

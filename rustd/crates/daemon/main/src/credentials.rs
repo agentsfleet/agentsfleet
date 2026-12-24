@@ -27,6 +27,7 @@ use af_core::id::Uuid7;
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::Registry;
+use afd_db::Db;
 use afd_vault::Vault;
 
 /// How long one vendor token exchange may take.
@@ -45,8 +46,10 @@ const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 /// them for an operator.
 ///
 /// `client` is the pool the broker's exchanges go out on, built by boot with
-/// [`vendor_exchange_client`] before anything is spawned.
+/// [`vendor_exchange_client`] before anything is spawned. `database` is where
+/// a renewal reads the app's token address.
 pub async fn resolve(
+    database: &Db,
     vault: &Vault,
     admin_workspace: Option<&Uuid7>,
     client: reqwest::Client,
@@ -62,10 +65,10 @@ pub async fn resolve(
             );
             tracing::info!(message, event);
         };
-        return broker(Platform::empty(), client, minting);
+        return broker(database, Platform::empty(), client, minting);
     };
     let platform = Platform::load(vault, workspace).await;
-    broker(platform, client, minting)
+    broker(database, platform, client, minting)
 }
 
 /// How long the broker's tokens live and how many it holds.
@@ -83,10 +86,17 @@ pub struct Minting {
 /// workspace and one whose rows would not open must produce the SAME broker —
 /// one that resolves every connector and mints for none of them — and two
 /// construction sites would be two chances for them to diverge.
-fn broker(platform: Platform, client: reqwest::Client, minting: Minting) -> Arc<Broker> {
+fn broker(
+    database: &Db,
+    platform: Platform,
+    client: reqwest::Client,
+    minting: Minting,
+) -> Arc<Broker> {
     Arc::new(Broker::holding(
         Arc::new(Registry::default()),
-        Arc::new(Vendors::new(platform, client).with_lifetimes(minting.lifetimes)),
+        Arc::new(
+            Vendors::new(database.clone(), platform, client).with_lifetimes(minting.lifetimes),
+        ),
         minting.cached_tokens,
     ))
 }

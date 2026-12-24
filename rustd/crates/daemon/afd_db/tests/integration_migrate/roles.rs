@@ -93,6 +93,7 @@ const ROLE_PRIVILEGES: &[(&str, &str, &[Verb])] = &[
     ("connector.oauth_nonces", "api_runtime", WRITE_ONCE),
     ("connector.channels", "api_runtime", APPEND_ONLY),
     ("connector.mcp_servers", "api_runtime", READ_WRITE),
+    ("connector.apps", "api_runtime", READ_ONLY),
     ("loops.threads", "api_runtime", READ_WRITE),
     ("loops.subagent_roles", "api_runtime", READ_WRITE),
     ("loops.runs", "api_runtime", READ_WRITE),

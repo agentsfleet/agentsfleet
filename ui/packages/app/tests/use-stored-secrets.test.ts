@@ -27,6 +27,17 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => cleanup());
 
 describe("useStoredSecrets", () => {
+  it("joins overlapping opens, but a committed key forces a fresh read", async () => {
+    const old = deferred<unknown>();
+    const {result} = renderHook(() => useStoredSecrets("workspace", "viewer"));
+    listSecretsActionMock.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ok: true, data: {secrets: [secret("new")]}});
+    act(() => {result.current.requestSecrets(); result.current.requestSecrets();});
+    expect(listSecretsActionMock).toHaveBeenCalledOnce();
+    await act(async () => {result.current.refreshSecrets(); old.resolve({ok: true, data: {secrets: []}});});
+    expect(listSecretsActionMock).toHaveBeenCalledTimes(2);
+    expect(result.current.secrets).toEqual([secret("new")]);
+  });
+
   it("starts idle and requests nothing — an ordinary Models visit pays for no secret list", () => {
     const { result } = renderHook(() => useStoredSecrets("ws_1"));
     expect(result.current.secretsLoad).toBe(SECRETS_LOAD.idle);

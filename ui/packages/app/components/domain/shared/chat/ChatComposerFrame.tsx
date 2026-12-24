@@ -11,13 +11,13 @@ type ModelProps = { children: ReactNode; select?: false } | ({ select: true } & 
 
 /** Callers choose whether the model is editable; typography belongs here. */
 export function ChatComposerModel({ children, select, ...trigger }: ModelProps) {
-  const content = <span className="flex min-w-0 items-center gap-sm sm:gap-md"><CpuIcon size={14} className="shrink-0" aria-hidden="true" /><span data-composer-part="model-name" className="min-w-0 truncate @max-[5rem]/model-choice:sr-only">{children}</span></span>;
+  const content = <span className="flex min-w-0 items-center gap-sm sm:gap-md"><CpuIcon size={14} className="shrink-0" aria-hidden="true" /><span data-composer-part="model-name" className="min-w-0 truncate font-semibold @max-[5rem]/model-choice:sr-only">{children}</span></span>;
   return select ? <SelectTrigger {...trigger} appearance="composer" data-composer-part="model">{content}</SelectTrigger>
     : <span data-composer-part="model" className="min-w-0 font-sans text-eyebrow leading-label text-muted-foreground">{content}</span>;
 }
 
 export function ChatComposerHint() {
-  return <div data-composer-part="hint" className="mt-md flex items-center justify-between gap-lg px-sm font-sans text-eyebrow leading-eyebrow text-text-dim">
+  return <div data-composer-part="hint" className="mt-md flex items-center justify-between gap-lg px-sm font-sans text-eyebrow font-normal leading-eyebrow text-text-dim">
     <span className="min-w-0">Enter to send · Shift + Enter for a new line</span>
   </div>;
 }
@@ -52,7 +52,7 @@ export function ChatComposerInput({inputRef, placeholder, disabled, ...fieldProp
   // The chat frame leaves less room for a draft when the window is short.
   return (<ComposerPrimitive.Input asChild placeholder={placeholder} submitMode="enter" disabled={disabled}>
           <Textarea appearance="composer" {...fieldProps} ref={inputRef} aria-label={placeholder} rows={2}
-            className="field-sizing-content min-h-chat-input max-h-[min(12rem,30dvh,30cqh)] flex-1 resize-none overflow-y-auto px-sm py-0" />
+            className="field-sizing-content min-h-chat-input max-h-[min(12rem,30dvh,30cqh)] flex-1 resize-none overflow-y-auto px-sm py-0 font-normal" />
         </ComposerPrimitive.Input>);
 }
 

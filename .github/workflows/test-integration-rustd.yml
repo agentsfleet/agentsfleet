@@ -133,13 +133,13 @@ jobs:
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
-      # Only `daemon` (`afd_db` catalogue seeder) and `e2e` (CLI harness) invoke Bun.
+      # Every shard with a database loads the apps into it with Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
+        if: matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e'
         with:
           bun-version-file: package.json
       - name: Install the seeder's dependencies
-        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
+        if: matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e'
         run: bun install --frozen-lockfile
       # `_reset-test-db` brings compose up, waits for healthchecks, drops
       # schemas. KEEP_TEST_STATE is never set here: a

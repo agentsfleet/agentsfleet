@@ -2,10 +2,11 @@ use af_core::id::Uuid7;
 use afd_api_wire::access::{namespace, resource_type, status};
 use afd_approval::RestrictionRow;
 use afd_connector::mcp::{AuthKind, McpServerRecord};
+use afd_connector::registry::test_apps::{app_entry, native_app, read};
 use afd_vault::{Classified, SecretSummary};
 use jiff::Timestamp;
 
-use super::merge_entries;
+use super::{Provider, merge_entries};
 
 fn id(n: u8) -> Uuid7 {
     Uuid7::parse(&format!("01900000-0000-7000-8000-00000000000{n}"))
@@ -83,11 +84,16 @@ fn merge_entries_combines_apps_secrets_mcp_and_unmatched_restrictions() {
         restriction(namespace::VAULT, "stripe", None),
         restriction(namespace::MCP, "docs", None),
         restriction(namespace::VAULT, "jira", None),
+        restriction(namespace::VAULT, "attio-mcp", None),
         restriction(namespace::VAULT, "deleted-secret", None),
         restriction(namespace::MCP, "off", None),
     ];
 
-    let items = merge_entries(&vault, &mcps, &restrictions);
+    // Jira has no row, so it is still an app and goes by its id.
+    let mut apps = vec![native_app(Provider::GitHub), native_app(Provider::Zoho)];
+    apps.extend(read(app_entry("attio-mcp")));
+
+    let items = merge_entries(&vault, &mcps, &restrictions, &apps);
     let summary_rows: Vec<(&str, &str, &str, &str, Option<&str>)> = items
         .iter()
         .map(|e| {
@@ -105,12 +111,19 @@ fn merge_entries_combines_apps_secrets_mcp_and_unmatched_restrictions() {
         vec![
             (
                 resource_type::APP,
+                "attio-mcp",
+                "attio",
+                status::RESTRICTED,
+                None
+            ),
+            (
+                resource_type::APP,
                 "github",
                 "GitHub",
                 status::RESTRICTED,
                 Some("gate-1")
             ),
-            (resource_type::APP, "jira", "Jira", status::RESTRICTED, None),
+            (resource_type::APP, "jira", "jira", status::RESTRICTED, None),
             (
                 resource_type::APP,
                 "zoho",
@@ -153,6 +166,7 @@ fn mcp_entry_reflects_vault_restriction_on_backing_secret() {
         &[],
         &[keyed_mcp],
         &[restriction(namespace::VAULT, "kb-secret", None)],
+        &[],
     );
     let summary: Vec<(&str, &str)> = items
         .iter()
@@ -172,6 +186,7 @@ fn dual_mcp_and_backing_secret_restrictions_both_remain_visible() {
             restriction(namespace::MCP, "kb", None),
             restriction(namespace::VAULT, "kb-secret", None),
         ],
+        &[],
     );
     let summary: Vec<(&str, &str, &str)> = items
         .iter()
@@ -202,6 +217,7 @@ fn shared_backing_secret_restriction_marks_all_dependent_mcp_servers_restricted(
         &[],
         &[first, second],
         &[restriction(namespace::VAULT, "shared-kb", None)],
+        &[],
     );
     let summary: Vec<(&str, &str, Option<&str>)> = items
         .iter()

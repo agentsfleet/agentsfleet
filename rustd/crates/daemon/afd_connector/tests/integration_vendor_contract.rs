@@ -36,15 +36,21 @@
 )]
 
 use afd_connector::exchange::Exchange;
-use afd_connector::oauth;
 use afd_connector::provider::Provider;
-use afd_connector::registry::Archetype;
+use afd_db::config::DbRole;
+use afd_db::test_util::TestDatabase;
 
-/// Values that cannot redeem anything, and do not need to.
-const NO_CLIENT: &str = "vendor-contract-probe-not-a-client";
-const NO_SECRET: &str = "vendor-contract-probe-not-a-secret";
-const NO_CODE: &str = "vendor-contract-probe-not-a-code";
-const NO_REDIRECT: &str = "https://example.invalid/vendor-contract-probe";
+/// A redemption whose values cannot redeem anything, and do not need to.
+const FORM: [(&str, &str); 5] = [
+    ("grant_type", "authorization_code"),
+    ("client_id", "vendor-contract-probe-not-a-client"),
+    ("client_secret", "vendor-contract-probe-not-a-secret"),
+    ("code", "vendor-contract-probe-not-a-code"),
+    (
+        "redirect_uri",
+        "https://example.invalid/vendor-contract-probe",
+    ),
+];
 
 /// The media type [`afd_connector::complete`] can read.
 const JSON_MEDIA_TYPE: &str = "application/json";
@@ -63,13 +69,23 @@ const NO_TOKEN: &str = "vendor-contract-probe-not-a-token";
 /// one it processed and would not authorize (401).
 const ADMINISTRATIVE_REFUSAL: u16 = 403;
 
-/// Where this provider's grant is redeemed, whichever archetype it runs.
-const fn token_endpoint(provider: Provider) -> Option<&'static str> {
-    match provider.archetype() {
-        Archetype::Oauth2(flow) => Some(flow.token_endpoint),
-        Archetype::AppInstall(flow) => Some(flow.token_endpoint),
-        Archetype::Subscription(_) => None,
+/// Where each app with code of its own has its code redeemed, as the lane's
+/// rows list it. A subscription redeems none.
+async fn token_urls() -> Vec<(Provider, String)> {
+    let database = TestDatabase::shared().open(DbRole::Api, &[]).await;
+    let mut connection = database.acquire().await.expect("a pooled connection");
+    let mut listed = Vec::new();
+    for &provider in Provider::ALL {
+        let token_url: Option<String> = sqlx::query_scalar(
+            "SELECT manifest->>'token_url' FROM connector.apps WHERE provider = $1",
+        )
+        .bind(provider.id())
+        .fetch_one(&mut *connection)
+        .await
+        .expect("the lane publishes every app with code of its own");
+        listed.extend(token_url.map(|address| (provider, address)));
     }
+    listed
 }
 
 /// Every shipped provider answers the daemon's exchange request in JSON.
@@ -95,14 +111,10 @@ async fn every_provider_answers_the_exchange_in_the_format_the_daemon_parses() {
         .build()
         .expect("a client");
     let exchange = Exchange::new(client);
-    let form = oauth::exchange_form(NO_CLIENT, NO_SECRET, NO_CODE, NO_REDIRECT);
     let mut graded = 0_usize;
 
-    for &provider in Provider::ALL {
-        let Some(endpoint) = token_endpoint(provider) else {
-            continue;
-        };
-        let answer = match exchange.probe_request(endpoint, &form).send().await {
+    for (provider, endpoint) in token_urls().await {
+        let answer = match exchange.probe_request(&endpoint, &FORM).send().await {
             Ok(answer) => answer,
             Err(source) => {
                 eprintln!(

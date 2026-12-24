@@ -124,27 +124,22 @@ pub fn decoded_parameter<'q>(
         .transpose()
 }
 
-/// The refusal a path segment naming no shipped connector earns.
-const DETAIL_UNKNOWN_PROVIDER: &str = "Unknown connector";
-
-/// The provider a path segment names.
+/// The provider an event's path segment names.
 ///
-/// Substrate rather than plane: the tenant plane parses this segment on the
-/// connect and status surfaces, and the ingress plane parses the same segment
-/// on the events route. One parse, so the two planes agree on what a provider
-/// segment means without depending on each other.
+/// Only an app this daemon has code for sends events, so no row is asked. The
+/// tenant plane, which serves every app, looks the others up itself.
 ///
 /// # Errors
-/// `UZ-CONN-004` for a segment this daemon ships no connector for. A refusal
-/// rather than a 404 with no code, because the caller is a dashboard rendering
-/// a card and the code is what tells it the card is stale.
+/// [`unknown_provider`] for a segment naming no such app.
 pub fn provider_of(segment: &str) -> Result<afd_connector::Provider, Refusal> {
-    afd_connector::Provider::parse(segment).ok_or_else(|| {
-        Refusal::coded(
-            af_core::error_code::CONNECTOR_UNKNOWN,
-            DETAIL_UNKNOWN_PROVIDER,
-        )
-    })
+    afd_connector::Provider::parse(segment).ok_or_else(unknown_provider)
+}
+
+/// `UZ-CONN-004`: no app this deployment serves has that id. The code is what
+/// tells a dashboard rendering a card that the card is stale.
+#[must_use]
+pub fn unknown_provider() -> Refusal {
+    Refusal::coded(af_core::error_code::CONNECTOR_UNKNOWN, "Unknown connector")
 }
 
 /// The fleet named in a path, still text.

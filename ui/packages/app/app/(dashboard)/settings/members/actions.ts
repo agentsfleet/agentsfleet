@@ -7,8 +7,10 @@ import { listMembers, removeMember, type MemberSummary } from "@/lib/api/tenant-
 
 export type Team = { members: MemberSummary[]; invites: InviteSummary[] };
 
-export async function loadTeamAction(): Promise<ActionResult<Team>> {
+export async function loadTeamAction(list?: keyof Team): Promise<ActionResult<Partial<Team>>> {
   return withToken(async (token) => {
+    if (list === "invites") return {invites: await listInvites(token)};
+    if (list === "members") return {members: await listMembers(token)};
     const [members, invites] = await Promise.all([listMembers(token), listInvites(token)]);
     return { members, invites };
   });

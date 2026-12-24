@@ -111,7 +111,11 @@ impl Fixtures {
             // broker that could mint would be a broker nothing here reaches.
             broker: Arc::new(Broker::new(
                 Arc::new(Registry::default()),
-                Arc::new(Vendors::new(Platform::empty(), reqwest::Client::new())),
+                Arc::new(Vendors::new(
+                    self.database.clone(),
+                    Platform::empty(),
+                    reqwest::Client::new(),
+                )),
             )),
             thread: Arc::new(afd_fleet::run::history::Conversations::new(
                 self.database.clone(),

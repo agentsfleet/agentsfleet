@@ -25,7 +25,7 @@
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
 use af_crypto::secret::SecretString;
-use afd_vault::{Deleted, Kind, SecretName};
+use afd_vault::{Kind, SecretName};
 use sqlx::Acquire as _;
 
 use super::Grants;
@@ -285,14 +285,19 @@ impl Grants {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_FORGET))?;
-        let forgotten = match self
+        let forgotten = if self
             .vault
-            .directory()
-            .delete_in(&mut transaction, workspace, &name)
+            .lock_kind_in(&mut transaction, workspace, &name)
             .await?
+            == Some(Some(Kind::Connection))
         {
-            Deleted::Removed => Forgotten::Disconnected,
-            Deleted::AlreadyAbsent => Forgotten::AlreadyAbsent,
+            self.vault
+                .directory()
+                .delete_in(&mut transaction, workspace, &name)
+                .await?;
+            Forgotten::Disconnected
+        } else {
+            Forgotten::AlreadyAbsent
         };
         if let Some(secret_key) = crate::webhook_reg::webhook_secret_key(provider) {
             let webhook_name = SecretName::parse(secret_key)?;

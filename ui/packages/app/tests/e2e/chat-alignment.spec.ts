@@ -279,7 +279,7 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(nav.getByRole("button", {name: "Load more fleets"})).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-    await expect(disclosure).toHaveCSS("color", theme === "dark" ? "rgb(163, 171, 183)" : "rgb(94, 104, 118)");
+    await expect(disclosure).toHaveCSS("color", theme === "dark" ? "rgb(182, 190, 203)" : "rgb(82, 95, 112)");
     await page.screenshot({path: info.outputPath(`fleet-history-${theme}.png`), animations: "disabled"});
   }
   await page.screenshot({path: info.outputPath("fleet-disclosure.png"), scale: "css", animations: "disabled"});

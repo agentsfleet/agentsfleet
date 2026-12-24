@@ -1,7 +1,12 @@
-import { ProviderMark } from "./ProviderMark";
-
 const plug = "M14 4v5m4-5v5m-6 0h8v3a4 4 0 0 1-4 4v2a3 3 0 0 1-3 3H8a4 4 0 0 1 0-8h1M12 9v3a4 4 0 0 0 4 4";
 const paths = new Map([
+  ["pushover", "M5 17h14l-1.5-3V9a5.5 5.5 0 0 0-11 0v5ZM10 20q2 2 4 0"],
+  ["apollo", "M4 20v-2a6 6 0 0 1 12 0v2M10 4a4 4 0 1 0 .01 0Zm7 1q6 3 0 7m1 2q3 1 3 6"],
+  ["attio", "M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"],
+  ["buffer", "M3 10 21 3l-7 18-3-8Zm8 3L21 3"],
+  ["clay", "M2 8 12 3l10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5"],
+  ["hubspot", "M5 7v10M5 12h7q5 0 5-5m-12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 10a2 2 0 1 0 .01 0ZM17 7a2 2 0 1 0 .01-4A2 2 0 0 0 17 7Z"],
+  ["x", "M3 4h5l13 16h-5ZM20 4l-6 7m-4 3-6 6"],
   ["github", "M6 7.5v9m12-8C18 16 6 10 6 16M6 2.5a2.5 2.5 0 1 0 .01 0ZM6 16.5a2.5 2.5 0 1 0 .01 0ZM18 3.5a2.5 2.5 0 1 0 .01 0Z"],
   ["linear", "M3 12a9 9 0 1 1 9 9Zm1-5 13 13M3 16l5 5"],
   ["slack", "M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"],
@@ -15,11 +20,12 @@ const paths = new Map([
 ]);
 
 // Match stable catalog IDs and user-chosen server slugs. Artwork never decides access.
-export function ServiceMark({service}: {service: string}) {
+// The tile shares ProviderMark's styles, not its code, so an app list does not load the model artwork.
+export function ServiceMark({service, state}: {service: string; state?: "sign-in" | "failed"}) {
   const key = service.toLowerCase().replace(/-mcp$/, "").replace(/^elasticsearch$/, "elastic");
   const path = paths.get(key) ?? plug;
-  return <ProviderMark provider={key}>
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+  return <span data-slot="provider-mark" data-provider={key} className={state ? "service-mark " + state : "service-mark"} aria-hidden="true">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
       strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
-  </ProviderMark>;
+  </span>;
 }

@@ -160,7 +160,7 @@ where
             (Provider::Zoho, Attempt::First) => posters.zoho.deliver(job).await,
             (Provider::Zoho, Attempt::Repeat) => posters.zoho.redeliver(job).await,
             // Hosted MCP servers and Pushover have no inbound-event outbound reply thread.
-            (Provider::NotionMcp | Provider::SentryMcp | Provider::Pushover, _attempt) => {
+            (Provider::Hosted(_) | Provider::Pushover, _attempt) => {
                 unroutable(job, "no_poster_for_provider")
             }
         }

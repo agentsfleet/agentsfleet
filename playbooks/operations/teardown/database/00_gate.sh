@@ -69,10 +69,10 @@ run_step "$SCRIPT_DIR/03_verify.sh"
 
 echo "✅ database-teardown complete (env: $ENV)"
 echo ""
-echo "NEXT: the database is empty, so the model catalogue is empty too and every"
-echo "fleet needs a model. Prime the catalogue before calling the environment"
-echo "usable:"
-echo "  ACTION=diff  ENV=$ENV ALLOW_VAULT_READS=1 \\"
-echo "    ./playbooks/operations/model_catalogue/00_gate.sh"
-echo "  ACTION=apply ENV=$ENV ALLOW_VAULT_READS=1 ALLOW_MODEL_CATALOGUE_WRITES=1 \\"
-echo "    ./playbooks/operations/model_catalogue/00_gate.sh"
+echo "NEXT: the database is empty, so no fleet has a model and nobody can connect"
+echo "an app. After migrating, load both lists; read each diff before you apply:"
+for list in models:MODEL apps:APP; do
+  gate="./playbooks/operations/${list%%:*}/00_gate.sh"
+  echo "  ACTION=diff  ENV=$ENV ALLOW_VAULT_READS=1 $gate"
+  echo "  ACTION=apply ENV=$ENV ALLOW_VAULT_READS=1 ALLOW_${list##*:}_WRITES=1 $gate"
+done

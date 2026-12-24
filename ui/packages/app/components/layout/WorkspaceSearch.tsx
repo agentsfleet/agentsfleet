@@ -20,7 +20,7 @@ import { ArchivedDate, PickFleet } from "./FleetSelection";
 const subscribePlatform = () => () => {};
 const shortcutKey = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 const PAGES = [...PRIMARY_NAV, ...WORKSPACE_NAV, ...ACCOUNT_NAV];
-const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
+const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label font-normal hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
 
 export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
   const key = useSyncExternalStore(subscribePlatform, shortcutKey, () => "Ctrl K");
@@ -39,7 +39,7 @@ export function WorkspaceSearch({workspace, collapsed}: {workspace: string; coll
       <Button variant="ghost" aria-label="Search fleets and pages" title="Search fleets and pages" aria-keyshortcuts="Control+k Meta+k"
         className="rail-action mx-sm min-h-11 px-0 md:mx-md md:px-md [&_svg]:size-5">
         <SearchIcon aria-hidden="true" />
-        {!collapsed && <><span className="hidden md:block">Search</span><kbd aria-hidden="true" className="ml-auto hidden rounded-sm bg-muted px-sm font-sans text-eyebrow leading-5 text-text-dim md:block">{key}</kbd></>}
+        {!collapsed && <><span className="hidden md:block">Search</span><kbd aria-hidden="true" className="ml-auto hidden rounded-sm bg-muted px-sm font-sans text-eyebrow leading-eyebrow text-muted-foreground md:block">{key}</kbd></>}
       </Button>
     </DialogTrigger>
     <DialogContent onKeyDown={event => {

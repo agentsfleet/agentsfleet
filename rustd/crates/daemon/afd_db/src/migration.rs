@@ -183,6 +183,7 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261210130000_memory_ingest_jobs.sql"),
     migration!("20261218110000_fleet_uploads.sql"),
     migration!("20261223090000_fleet_artifacts.sql"),
+    migration!("20261224044700_connector_apps.sql"),
     migration!("20261224050000_identity_api_keys.sql"),
 ];
 

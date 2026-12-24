@@ -71,7 +71,11 @@ pub(crate) fn plane() -> RunService {
         vault: Vault::new(database(), kek, Entropy::new()),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
-            Arc::new(Vendors::new(Platform::empty(), reqwest::Client::new())),
+            Arc::new(Vendors::new(
+                database(),
+                Platform::empty(),
+                reqwest::Client::new(),
+            )),
         )),
         restrictions: afd_approval::AccessRestrictions::new(database(), Entropy::new()),
         thread: Arc::new(crate::run::history::Conversations::new(database())),

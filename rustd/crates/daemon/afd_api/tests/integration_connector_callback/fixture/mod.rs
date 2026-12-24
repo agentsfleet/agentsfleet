@@ -48,7 +48,7 @@ const SUBJECT_PREFIX: &str = "user_live_connector_callback_";
 
 /// A workspace, its owner, and a deployment configured to connect Slack.
 pub(crate) struct Fixture {
-    lane: TestDatabase,
+    pub(super) lane: TestDatabase,
     pub(crate) database: Db,
     pub(crate) bus: afd_bus::Handle,
     pub(crate) subject: String,
@@ -76,7 +76,22 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     pub(crate) async fn create() -> Self {
-        let lane = TestDatabase::shared();
+        Self::over(TestDatabase::shared()).await
+    }
+
+    /// [`Fixture::create`] over a migrated database of its own, where a test
+    /// may publish and withdraw apps the shared lane needs.
+    pub(crate) async fn create_private() -> Self {
+        let lane = TestDatabase::create().await;
+        let migrator = lane.open(DbRole::Migrator, &[]).await;
+        afd_db::Migrator::new()
+            .run(&migrator)
+            .await
+            .expect("the private database must migrate");
+        Self::over(lane).await
+    }
+
+    async fn over(lane: TestDatabase) -> Self {
         let bits = format!("{}{}", mint_id(), mint_id()).replace('-', "");
         Self {
             database: lane.open(DbRole::Api, &[]).await,

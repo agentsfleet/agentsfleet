@@ -8,11 +8,13 @@
     reason = "test target: an unmet precondition should fail loudly"
 )]
 
-mod fixture;
+pub(crate) mod fixture;
 mod probe_and_edges;
 
 use af_core::error_code;
 use afd_connector::mcp::{McpEndpointUrl, McpServerPatch};
+use afd_connector::registry::test_apps::{app_entry, publish_app};
+use afd_db::test_util::TestDatabase;
 use afd_vault::Kind;
 
 use self::fixture::{Fixture, NOW, sample_server};
@@ -72,6 +74,25 @@ async fn should_reject_duplicate_mcp_slug() {
         .await
         .expect_err("duplicate slug must fail");
     assert_eq!(err.code(), error_code::MCP_SLUG_TAKEN);
+    fx.cleanup().await;
+}
+
+/// A sign-in writes its server under the app's id, so that slug is the app's.
+/// An app with no server of its own leaves its name free.
+#[tokio::test]
+async fn should_reject_a_hosted_apps_id_as_a_slug() {
+    let fx = Fixture::setup().await;
+    let app = publish_app(&TestDatabase::shared(), app_entry("amber-otter-mcp")).await;
+    let err = fx
+        .servers
+        .create(&fx.workspace, sample_server(app.id(), None), NOW)
+        .await
+        .expect_err("a hosted app's id must fail");
+    assert_eq!(err.code(), error_code::MCP_SLUG_TAKEN);
+    fx.servers
+        .create(&fx.workspace, sample_server("github", None), NOW)
+        .await
+        .expect("no sign-in to GitHub writes a server");
     fx.cleanup().await;
 }
 

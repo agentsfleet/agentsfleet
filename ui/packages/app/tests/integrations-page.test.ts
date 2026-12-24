@@ -12,15 +12,18 @@ vi.mock("@clerk/nextjs/server", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
 vi.mock("@/lib/api/connectors", () => ({ getConnectorCatalog: getCatalog }));
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors", () => ({
-  default: ({ catalog, workspaceId, catalogError }: {
+  RetryConnectors: () => React.createElement("button", null, "Retry"),
+  default: ({ catalog, workspaceId, unavailable }: {
     catalog: ReadonlyArray<{ id: string; connected: boolean; label: string | null }>;
-    workspaceId: string; catalogError?: { code: string; status: number | null };
+    workspaceId: string; unavailable?: React.ReactNode;
   }) => React.createElement("div", {
     "data-workspace": workspaceId, "data-catalog": JSON.stringify(catalog),
-    "data-error": catalogError ? `${catalogError.code}:${catalogError.status ?? "none"}` : "",
-  }),
+  }, unavailable),
 }));
 import Page from "@/app/(dashboard)/w/[workspaceId]/integrations/page";
+import { serverRows } from "@/app/(dashboard)/w/[workspaceId]/integrations/server-rows";
+import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { McpServer } from "@/lib/api/mcp-servers";
 import { ApiError } from "@/lib/api/errors";
 
 const WORKSPACE = "ws_1";
@@ -40,13 +43,20 @@ describe("workspace connector loading", () => {
     expect(markup).toContain("Support Jira");
     expect(markup).toContain("slack");
     expect(markup).toContain('data-workspace="ws_1"');
+    expect(markup).not.toContain("load connectors");
+  });
+
+  it("does not report an empty app list as a load failure", async () => {
+    getCatalog.mockResolvedValueOnce([]);
+    expect(renderToStaticMarkup((await load()).props.children[0])).not.toContain("load connectors");
   });
 
   it.each([new Error("unavailable"), new ApiError("unavailable", 503, "UZ-INTERNAL-003")])("shows a retryable load failure, never invented connection data: %s", async error => {
     getCatalog.mockRejectedValueOnce(error);
     const markup = renderToStaticMarkup((await load()).props.children[0]);
     expect(markup).toContain('data-catalog="[]"');
-    expect(markup).toContain(error instanceof ApiError ? "UZ-INTERNAL-003:503" : "UZ-UNKNOWN:none");
+    expect(markup).toContain(error instanceof ApiError ? "(UZ-INTERNAL-003 · 503)" : "(UZ-UNKNOWN)");
+    expect(markup).toContain("Retry");
     expect(getCatalog).toHaveBeenCalledOnce();
   });
 
@@ -57,7 +67,7 @@ describe("workspace connector loading", () => {
   });
 
   it.each([true, false])("composes the registry's hosted entries with the MCP list without reading secrets (available=%s)", async available => {
-    const hosted = {id: "notion-mcp", connected: false, label: null};
+    const hosted = {id: "notion-mcp", mcp: {}, connected: false, label: null};
     getCatalog.mockResolvedValue([...CATALOG, hosted]);
     if (available) {
       listMcpServers.mockResolvedValue({items: [{slug: "support"}]});
@@ -91,4 +101,20 @@ describe("workspace connector loading", () => {
       delayed.reject(new Error("unavailable"));
     }
   });
+});
+
+it("lists an app reached with a saved key once, and separately when the app takes no key", () => {
+  const resource = "https://api.x.com/mcp";
+  const x: ConnectorCatalogEntry = {
+    id: "x-mcp", display_name: "X", description: "Search public posts", keywords: [], retired: false,
+    configured: true, connected: false, label: null,
+    mcp: {resource, token: {read_only: true, hint: "Uses your API quota"}},
+  };
+  const manual: McpServer = {
+    id: "manual", slug: "x", display_name: "X", endpoint_url: resource, etag: "1",
+    enabled: false, auth_kind: "bearer_secret", secret_name: "x-token", auth_header: null,
+    last_probed_at: null, last_probe_error: null,
+  };
+  expect(serverRows([x], [manual])).toEqual([{server: manual, app: x}]);
+  expect(serverRows([{...x, mcp: {resource}}], [manual])).toEqual([{app: {...x, mcp: {resource}}}, {server: manual}]);
 });

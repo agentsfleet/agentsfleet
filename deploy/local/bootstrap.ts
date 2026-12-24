@@ -4,8 +4,7 @@ import { configureCiCheckpoints, checkpointToml } from "./ci-checkpoints";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LocalBootstrapError, configureWebVendors, runOp, saveSecret, type Op, type Request } from "./bootstrap-vault";
-import { readCatalogue, CATALOGUE_URL } from "../../scripts/model-catalogue/catalogue";
-import { desiredRows } from "../../scripts/model-catalogue/rows";
+import { desiredRows, readModels } from "../../playbooks/operations/models/catalogue.ts";
 import { DECISION_MODEL, DECISION_PROVIDER, decisionModel } from "./bootstrap-decision";
 import { FIXTURE_KEY } from "../../ui/packages/app/tests/e2e/acceptance/fixtures/constants";
 
@@ -137,7 +136,7 @@ async function catalogueModel(request: Request, provider: string, model: string)
 
 async function ensureCatalogueModel(request: Request, provider: string, model: string): Promise<void> {
   if (await catalogueModel(request, provider, model)) return;
-  const row = desiredRows(await readCatalogue(CATALOGUE_URL)).find((entry) => entry.provider === provider && entry.model_name === model);
+  const row = desiredRows(await readModels()).find((entry) => entry.provider === provider && entry.model_name === model);
   if (!row) throw new LocalBootstrapError(`local acceptance model ${provider}/${model} is missing from the checked catalogue`);
   const { provider: rowProvider, model_name, prices, inference, ...metadata } = row;
   await request(HTTP_METHOD.post, MODELS, { provider: rowProvider, model_id: model_name, metadata, prices, inference });

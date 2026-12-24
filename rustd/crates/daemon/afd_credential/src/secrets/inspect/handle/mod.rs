@@ -49,7 +49,6 @@ impl Handle<'_> {
             Some(Exchange::GithubApp) => self.connection_id().is_some(),
             Some(Exchange::OAuthRefresh {
                 allowed_accounts_bases,
-                ..
             }) => {
                 self.has_refresh_token()
                     && match oauth::steer(&self.metadata()) {

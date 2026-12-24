@@ -61,7 +61,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
           <div ref={log} tabIndex={-1} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
-            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl sm:pt-2xl"),
+            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl font-normal sm:pt-2xl"),
             columns && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           {summary && <FleetWorkSidebar id={panelId} hidden={hidden}>
             <div className="fleet-summary-banner">
@@ -78,7 +78,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
           archived && "static px-lg py-0 summary:px-0")}>
           <div className={cn("@container/composer relative mx-auto flex w-full max-w-chat flex-col", archived && "max-w-none")}>
             {!centered && <ThreadPrimitive.ScrollToBottom asChild behavior="instant" onClick={() => setJumps(count => count + 1)}>
-              <Button variant="secondary" size="icon" aria-label="Jump to latest" className="absolute bottom-full left-1/2 z-20 mb-sm -translate-x-1/2 [@media(max-height:480px)]:left-auto [@media(max-height:480px)]:right-0 [@media(max-height:480px)]:translate-x-0 rounded-full disabled:pointer-events-none disabled:invisible">
+              <Button variant="secondary" size="icon" aria-label="Jump to latest" className="absolute bottom-full left-1/2 z-20 mb-sm -translate-x-1/2 max-summary:left-auto max-summary:right-0 max-summary:translate-x-0 [@media(max-height:480px)]:left-auto [@media(max-height:480px)]:right-0 [@media(max-height:480px)]:translate-x-0 rounded-full disabled:pointer-events-none disabled:invisible">
                 <ArrowDownIcon className="size-4" aria-hidden="true" />
               </Button>
             </ThreadPrimitive.ScrollToBottom>}

@@ -1,52 +1,55 @@
 //! Hosted MCP OAuth uses the connector callback, one-time state and workspace vault.
-use af_crypto::{mac::HmacSha256Tag, secret::SecretString};
+use af_crypto::mac::HmacSha256Tag;
+use af_crypto::secret::{SecretBytes, SecretString};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::{exchange::AppCredentials, grant::parse::Grant, provider::Provider};
+use crate::{grant::parse::Grant, provider::Provider};
 
 impl Provider {
     /// Canonical audience and destination of a hosted MCP credential.
     #[must_use]
     pub const fn mcp_resource(self) -> Option<&'static str> {
-        match self {
-            Self::NotionMcp => Some("https://mcp.notion.com/mcp"),
-            Self::SentryMcp => Some("https://mcp.sentry.dev/mcp"),
-            _ => None,
+        match self.hosted() {
+            Some(app) => Some(app.resource.as_str()),
+            None => None,
         }
     }
 }
 
-// Recreate the private PKCE verifier on any replica from the spent round-trip nonce.
-pub(crate) fn verifier(app: &AppCredentials, nonce: &str) -> SecretString {
-    let tag =
-        HmacSha256Tag::compute_peppered(&app.client_secret, &[b"mcp-pkce:v1:", nonce.as_bytes()]);
+// Recreate the private PKCE verifier on any replica from the spent round-trip
+// nonce, keyed by what this deployment signs install states with.
+pub(crate) fn verifier(secret: &SecretBytes, nonce: &str) -> SecretString {
+    let tag = HmacSha256Tag::compute_peppered(secret, &[b"mcp-pkce:v1:", nonce.as_bytes()]);
     SecretString::new(URL_SAFE_NO_PAD.encode(tag.as_bytes()))
 }
 
 pub(crate) fn authorize(
     provider: Provider,
     url: String,
-    app: &AppCredentials,
+    secret: &SecretBytes,
     nonce: &str,
 ) -> Option<String> {
-    let Some(resource) = provider.mcp_resource() else {
+    let Some(server) = provider.hosted() else {
         return Some(url);
     };
     let mut url = Url::parse(&url).ok()?;
     let challenge = URL_SAFE_NO_PAD.encode(af_crypto::digest::sha256(
-        verifier(app, nonce).expose().as_bytes(),
+        verifier(secret, nonce).expose().as_bytes(),
     ));
+    if server.send_resource {
+        url.query_pairs_mut()
+            .append_pair("resource", &server.resource);
+    }
     url.query_pairs_mut()
-        .append_pair("resource", resource)
         .append_pair("code_challenge_method", "S256")
         .append_pair("code_challenge", &challenge);
     Some(url.into())
 }
 
-pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Option<Grant> {
+pub(crate) fn grant(response: &Value, now: Timestamp) -> Option<Grant> {
     if !response
         .get("token_type")?
         .as_str()?
@@ -77,7 +80,6 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
                 .into(),
         );
     }
-    let _resource = provider.mcp_resource()?;
     Some(Grant {
         handle,
         external_person_id: None,
@@ -85,19 +87,21 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
     })
 }
 
-pub(crate) fn check_destination(
+/// Holds a server to where its credential may be sent. `app` is the published
+/// app `name` belongs to, if any. A native connector's grant signs in to no
+/// MCP server.
+pub(super) fn check_destination(
+    app: Option<Provider>,
     name: &str,
     endpoint: &str,
     kind: super::AuthKind,
 ) -> crate::error::Result<()> {
-    if name == afd_vault::CHECKPOINT_KEY_NAME
-        || Provider::from_app_key(name).is_some()
-        || Provider::parse(name).is_some_and(|provider| provider.mcp_resource().is_none())
-    {
+    if name == afd_vault::CHECKPOINT_KEY_NAME || Provider::parse(name).is_some() {
         return Err(crate::error::raise::mcp_secret_not_found());
     }
-    if let Some(resource) = Provider::parse(name).and_then(Provider::mcp_resource)
-        && (resource != endpoint || kind != super::AuthKind::BearerSecret)
+    if app
+        .and_then(Provider::mcp_resource)
+        .is_some_and(|resource| resource != endpoint || kind != super::AuthKind::BearerSecret)
     {
         return Err(crate::error::raise::mcp_invalid_input(
             "This OAuth credential belongs to a different resource",
@@ -106,12 +110,8 @@ pub(crate) fn check_destination(
     Ok(())
 }
 
-pub(super) fn managed(slug: &str, secret: Option<&str>, endpoint: &str) -> bool {
-    secret == Some(slug) && Provider::parse(slug).and_then(Provider::mcp_resource) == Some(endpoint)
-}
-
 pub(super) fn managed_error() -> crate::Error {
-    crate::error::raise::mcp_invalid_input("Disconnect this provider through Connected apps")
+    crate::error::raise::mcp_invalid_input("Disconnect this provider in Apps & tools")
 }
 
 #[cfg(test)]

@@ -98,7 +98,7 @@ test("the reference shows access restore details and lets the user restrict acce
   await expect(request.getByText("Pending", {exact: true})).toBeVisible();
   await expect(request.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
   await request.locator("summary").click();
-  await expect(request.getByText("GitHub", {exact: true})).toBeVisible();
+  await expect(request.getByText("Restore GitHub access?", {exact: true})).toBeVisible();
   await expect(request.getByRole("button", {name: "Deny"})).toBeVisible();
   await request.getByRole("button", {name: "Approve", exact: true}).click();
   const outcome = page.getByRole("region", {name: "Approval decision"});
@@ -114,7 +114,10 @@ test("the reference shows access restore details and lets the user restrict acce
   await expect(access.getByText("Workspace app · Connected in Apps & tools")).toBeVisible();
   await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
   await page.getByRole("dialog", {name: "Restrict this access?"}).getByRole("button", {name: "Restrict access"}).click();
-  await expect(access).toContainText("No workspace access configured");
+  await expect(access).toContainText("Restricted");
+  await access.getByRole("button", {name: "Allow access: GitHub"}).click();
+  await page.getByRole("dialog", {name: "Allow this access?"}).getByRole("button", {name: "Allow access"}).click();
+  await expect(access.getByRole("button", {name: "Restrict access: GitHub"})).toBeVisible();
 });
 
 for (const [action, state] of [["Deny", "Blocked"], ["Approve", "Canceled"]] as const) {
