@@ -147,6 +147,7 @@ The dashboard names every send with an `operation_id`, so **Try again** never se
 When the CLI's live stream disconnects, it polls the saved turn to completion and reuses that response to show any saved task details.
 
 A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard look the name up with `GET …/fleets?name=`, then send an ordinary message.
+
 When a message is sent to another fleet, the dashboard keeps the current chat open and shows a receipt with **Open chat** for the recipient.
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
