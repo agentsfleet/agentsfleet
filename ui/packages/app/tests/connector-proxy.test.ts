@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { CONNECTOR_COMPLETION_PATH, CONNECTOR_RETURN_COOKIE } from "@/lib/connectors/completion";
-import { SIGN_IN_PATH } from "@/lib/auth/sign-in-redirect";
+import { CLERK_DEV_BROWSER_JWT_PARAM, SIGN_IN_PATH } from "@/lib/auth/sign-in-redirect";
 
 const { middleware, protect, authMock, fetchMock, cookieDelete } = vi.hoisted(() => ({
   middleware: vi.fn(), protect: vi.fn(), authMock: vi.fn(), fetchMock: vi.fn(), cookieDelete: vi.fn(),
@@ -20,11 +20,11 @@ const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const CALLBACK_QUERY = "?code=provider-code&state=signed-state";
 const PRIVATE_DESTINATION = "/w/ws_1/integrations?from=connect";
 
-async function visit(path: string) {
+async function visit(path: string, method = "GET") {
   await import("../proxy");
-  const request = new NextRequest(new URL(path, APP_ORIGIN));
-  await middleware(Object.assign(vi.fn(), { protect }), request);
-  return request;
+  const request = new NextRequest(new URL(path, APP_ORIGIN), { method });
+  const response = await middleware(Object.assign(vi.fn(), { protect }), request);
+  return { request, response };
 }
 
 beforeEach(() => {
@@ -37,7 +37,7 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 describe("connector recovery through the dashboard proxy", () => {
   // Pin the provider grammar, including its upper bound and separators.
   it.each(["github", "slack", "jira", "linear", "zoho", "a".repeat(64), "custom_provider-1"])("lets an expired %s session reach recovery without exchanging a code", async provider => {
-    const request = await visit(`/api/connectors/${provider}/callback${CALLBACK_QUERY}`);
+    const { request } = await visit(`/api/connectors/${provider}/callback${CALLBACK_QUERY}`);
     expect(protect).not.toHaveBeenCalled();
     const { GET } = await import("../app/api/connectors/[provider]/callback/route");
     const response = await GET(request, { params: Promise.resolve({ provider }) });
@@ -59,7 +59,7 @@ describe("connector recovery through the dashboard proxy", () => {
     `/api/connectors/${"a".repeat(65)}/callback`, "/api/connectors/jira/other/callback",
     "/connectors/complete/extra", "/connectors/complete-other", "/api/live", "/settings/billing",
   ])("protects private or non-callback path %s", async path => {
-    const request = await visit(path);
+    const { request } = await visit(path);
     expect(protect).toHaveBeenCalledOnce();
     const location = new URL(protect.mock.calls[0]![0].unauthenticatedUrl);
     expect(location.origin).toBe(APP_ORIGIN);
@@ -69,8 +69,29 @@ describe("connector recovery through the dashboard proxy", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([SIGN_IN_PATH, "/sign-in/factor-one", "/sign-up"])("keeps sign-in entry %s public", async path => {
-    await visit(path);
+  it.each([SIGN_IN_PATH, "/sign-in/factor-one", "/sign-up", `${SIGN_IN_PATH}?${CLERK_DEV_BROWSER_JWT_PARAM}=dvb_123`])("keeps sign-in entry %s public", async path => {
+    const { response } = await visit(path);
+    expect(response).toBeUndefined();
     expect(protect).not.toHaveBeenCalled();
+  });
+
+  it("strips __clerk_db_jwt via redirect on non-public GET and HEAD requests before auth.protect", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      protect.mockClear();
+      const { response } = await visit(`/oauth/consent?${CLERK_DEV_BROWSER_JWT_PARAM}=dvb_123&client_id=Ky3&state=s1`, method);
+      expect(protect).not.toHaveBeenCalled();
+      expect(response).toBeInstanceOf(Response);
+      const redirected = response as Response;
+      expect(redirected.status).toBe(307);
+      expect(redirected.headers.get("location")).toBe(`${APP_ORIGIN}/oauth/consent?client_id=Ky3&state=s1`);
+    }
+  });
+
+  it("keeps __clerk_db_jwt out of redirect_url when protecting a non-GET request", async () => {
+    await visit(`/oauth/consent?${CLERK_DEV_BROWSER_JWT_PARAM}=dvb_123&client_id=Ky3`, "POST");
+    expect(protect).toHaveBeenCalledOnce();
+    const location = new URL(protect.mock.calls[0]![0].unauthenticatedUrl);
+    expect(location.pathname).toBe(SIGN_IN_PATH);
+    expect(location.searchParams.get("redirect_url")).toBe("/oauth/consent?client_id=Ky3");
   });
 });

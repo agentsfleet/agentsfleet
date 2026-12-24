@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSignInUrl, SIGN_IN_PATH, signInPath } from "./sign-in-redirect";
+import { buildSignInUrl, CLERK_DEV_BROWSER_JWT_PARAM, SIGN_IN_PATH, signInPath } from "./sign-in-redirect";
 
 describe("buildSignInUrl", () => {
   const ORIGIN = "https://app-dev.agentsfleet.net";
@@ -46,6 +46,21 @@ describe("buildSignInUrl", () => {
   it("still keeps a legitimate deep link with a single leading slash", () => {
     const url = new URL(buildSignInUrl(`${ORIGIN}/`, "/w/ws_1/fleets/f_9"));
     expect(url.searchParams.get("redirect_url")).toBe("/w/ws_1/fleets/f_9");
+  });
+
+  it("collapses a tab-stripped cross-origin authority trick to root", () => {
+    const url = new URL(buildSignInUrl(`${ORIGIN}/`, "/\t/evil.example/path"));
+    expect(url.searchParams.get("redirect_url")).toBe("/");
+  });
+
+  it("strips Clerk's transient dev-browser token from redirect_url while preserving OAuth query parameters", () => {
+    const consentWithDevJwt = `/oauth/consent?${CLERK_DEV_BROWSER_JWT_PARAM}=dvb_123&client_id=Ky3rjdwV1MnwI7wU&state=abc#allow`;
+    const url = new URL(buildSignInUrl(`${ORIGIN}${consentWithDevJwt}`, consentWithDevJwt));
+    expect(url.searchParams.get("redirect_url")).toBe("/oauth/consent?client_id=Ky3rjdwV1MnwI7wU&state=abc#allow");
+
+    const onlyDevJwt = `/oauth/consent?${CLERK_DEV_BROWSER_JWT_PARAM}=dvb_123`;
+    const bare = new URL(buildSignInUrl(`${ORIGIN}${onlyDevJwt}`, onlyDevJwt));
+    expect(bare.searchParams.get("redirect_url")).toBe("/oauth/consent");
   });
 });
 

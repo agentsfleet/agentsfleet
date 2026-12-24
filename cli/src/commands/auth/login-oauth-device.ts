@@ -16,6 +16,7 @@ import {
   postOAuthForm,
   trimSlash,
 } from "./login-oauth.ts";
+import { isSafeVerificationUrl } from "./login-oauth-discovery.ts";
 
 export interface DeviceAuthorizationResponse {
   readonly device_code: string;
@@ -37,7 +38,16 @@ const DETAIL_DEVICE_CODE_EXPIRED = "device code expired before authorization com
 export const deviceVerificationUrl = (
   cfg: CliOAuthConfig,
   userCode: string,
+  auth?: Pick<DeviceAuthorizationResponse, "verification_uri" | "verification_uri_complete">,
 ): string => {
+  if (cfg.endpoints?.useProviderDeviceVerification && auth) {
+    if (auth.verification_uri_complete && isSafeVerificationUrl(auth.verification_uri_complete)) {
+      return auth.verification_uri_complete;
+    }
+    if (auth.verification_uri && isSafeVerificationUrl(auth.verification_uri)) {
+      return auth.verification_uri;
+    }
+  }
   const params = new URLSearchParams({ user_code: userCode });
   return `${trimSlash(cfg.app_url)}/oauth/device?${params.toString()}`;
 };
@@ -51,7 +61,8 @@ export const startDeviceAuthorization = (
     try: () =>
       postOAuthForm(
         fetchFn,
-        `${trimSlash(cfg.issuer)}/oauth/device_authorization`,
+        cfg.endpoints?.deviceAuthorizationEndpoint ??
+          `${trimSlash(cfg.issuer)}/oauth/device_authorization`,
         { client_id: cfg.client_id, scope: OAUTH_SCOPE },
         signal,
       ),
@@ -84,7 +95,7 @@ export const pollDeviceToken = (
     try: async (): Promise<OAuthTokens> => {
       let intervalSec = Math.max(1, auth.interval);
       const deadline = Date.now() + auth.expires_in * 1000;
-      const tokenUrl = `${trimSlash(cfg.issuer)}/oauth/token`;
+      const tokenUrl = cfg.endpoints?.tokenEndpoint ?? `${trimSlash(cfg.issuer)}/oauth/token`;
       while (Date.now() < deadline) {
         if (signal?.aborted) {
           throw new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
