@@ -206,9 +206,10 @@ vi.mock("@/components/domain/fleet/FleetListsProvider", () => ({
 }));
 
 it("establishes paginated history as a baseline and reloads once on live completion", () => {
+  const settled = operatorTurn(1);
   const running = {...operatorTurn(2), status: RECEIVED};
   const history = operatorTurn(3);
-  const initial = [operatorTurn(1), running];
+  const initial = [settled, running];
   const reconcile = vi.fn();
   const hook = renderHook(({rows}) => useFleetListRefresh(rows, [], reconcile), {initialProps: {rows: initial}});
   const historicalRow = TurnRowSchema.parse({
@@ -221,6 +222,6 @@ it("establishes paginated history as a baseline and reloads once on live complet
   const live = {...operatorTurn(4), status: RECEIVED};
   hook.rerender({rows: [...initial, history, live]});
   expect(listCommands.reload).not.toHaveBeenCalled();
-  hook.rerender({rows: [initial[0], {...running, status: PROCESSED}, history]});
+  hook.rerender({rows: [settled, {...running, status: PROCESSED}, history]});
   expect(listCommands.reload).toHaveBeenCalledOnce();
 });

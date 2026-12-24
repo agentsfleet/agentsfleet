@@ -43,3 +43,14 @@ it("distinguishes hosted families without repeating the provider on a first-part
   expect(Array.from(container.querySelectorAll("[data-model-family]"), mark => mark.getAttribute("data-model-family")))
     .toEqual(["meta", "openai", "kimi"]);
 });
+
+it("marks a service that needs sign-in or has failed, and leaves a working one plain", () => {
+  const {container} = render(<>
+    <ServiceMark service="notion" />
+    <ServiceMark service="notion" state="sign-in" />
+    <ServiceMark service="notion" state="failed" />
+  </>);
+  const states = Array.from(container.querySelectorAll(".service-mark"), mark =>
+    ["sign-in", "failed"].filter(state => mark.classList.contains(state)));
+  expect(states).toEqual([[], ["sign-in"], ["failed"]]);
+});
