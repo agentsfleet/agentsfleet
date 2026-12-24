@@ -106,7 +106,7 @@ async fn a_tool_request_with_no_proven_caller_is_refused() {
             .as_ref()
             .and_then(|problem| problem.get("error_code"))
             .and_then(serde_json::Value::as_str),
-        Some(error_code::AUTH_UNAUTHORIZED.as_str()),
+        Some("UZ-AUTH-002"),
         "{problem:?}"
     );
 }
