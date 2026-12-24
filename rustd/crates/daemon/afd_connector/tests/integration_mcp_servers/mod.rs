@@ -8,7 +8,7 @@
     reason = "test target: an unmet precondition should fail loudly"
 )]
 
-mod fixture;
+pub(crate) mod fixture;
 mod probe_and_edges;
 
 use af_core::error_code;

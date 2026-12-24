@@ -50,11 +50,13 @@ pub fn native_entry(provider: Provider) -> Value {
 }
 
 /// `entry` with the fields of `changes` written over it.
+///
+/// # Panics
+/// When either is not a JSON object.
 #[must_use]
 pub fn with(mut entry: Value, changes: &Value) -> Value {
-    if let (Some(fields), Some(changed)) = (entry.as_object_mut(), changes.as_object()) {
-        fields.extend(changed.clone());
-    }
+    let fields = entry.as_object_mut().expect("an entry is an object");
+    fields.extend(changes.as_object().expect("so are its changes").clone());
     entry
 }
 

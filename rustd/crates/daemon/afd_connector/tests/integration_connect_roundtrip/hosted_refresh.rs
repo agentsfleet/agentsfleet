@@ -3,6 +3,7 @@
 use super::cases::field_of;
 use super::hosted_mcp::{HOSTED_APP_BAG, connect_hosted};
 use super::*;
+use crate::integration_mcp_servers::fixture::StubProbe;
 use afd_connector::mcp::{
     AuthKind, CLAIM_HOSTED_REFRESH, McpEndpointUrl, McpSlug, NewMcpServer, RELEASE_HOSTED_REFRESH,
 };
@@ -137,6 +138,142 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
         Some(vendor::REFRESH_TOKEN)
     );
     assert_eq!(vendor.refreshes(), REPLIES.len());
+
+    drop(vendor);
+    let much_later = af_core::clock::after(later, Duration::from_hours(24));
+    let error = servers
+        .refresh_hosted(&round.workspace, provider, much_later)
+        .await
+        .expect_err("nobody answers");
+    assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
+    assert_eq!(read_grant().await, renewed);
+    round.drop_private().await;
+}
+
+/// The person's own act wins over a renewal already under way: the vendor's
+/// late answer neither replaces a newer sign-in nor brings back a removed one.
+#[tokio::test]
+async fn a_renewal_never_overwrites_what_the_person_did_meanwhile() {
+    let vendor = FakeAtlassian::serving().await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
+    connect_hosted(&round, provider, HOSTED_APP_BAG).await;
+    let later = af_core::clock::after(NOW, Duration::from_hours(24));
+    let expiry = |at: Timestamp| at.as_millisecond();
+    let fresh = expiry(af_core::clock::after(later, Duration::from_hours(1)));
+
+    let stale = renew_during(&round, &vendor, provider, later, Some(expiry(NOW))).await;
+    let error = stale.expect_err("the newer sign-in has expired too");
+    assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
+    renew_during(&round, &vendor, provider, later, Some(fresh))
+        .await
+        .expect("the newer sign-in is good");
+    let kept = round
+        .vault
+        .find(&round.workspace, provider.grant_key())
+        .await
+        .expect("read vault")
+        .expect("the newer sign-in");
+    let kept: serde_json::Value = serde_json::from_slice(kept.expose()).expect("grant JSON");
+    assert_eq!(field_of(&kept, "access_token"), Some("newer-access"));
+
+    seal_newer(&round, provider, expiry(NOW)).await;
+    renew_during(&round, &vendor, provider, later, None)
+        .await
+        .expect_err("the person disconnected");
+    let gone = round
+        .vault
+        .find(&round.workspace, provider.grant_key())
+        .await;
+    assert!(gone.expect("read vault").is_none());
+    round.drop_private().await;
+}
+
+/// Renews while the person signs in again, with a token that ends at `newer`,
+/// or disconnects. The vendor logs a request before it answers, so holding its
+/// log holds the answer back until the person is done.
+async fn renew_during(
+    round: &Round,
+    vendor: &FakeAtlassian,
+    provider: Provider,
+    now: Timestamp,
+    newer: Option<i64>,
+) -> afd_connector::Result<()> {
+    let answer = vendor.requests.lock().await;
+    let asked = vendor.refreshes() + 1;
+    let servers = round.connectors.mcp();
+    let person = async {
+        while vendor.refreshes() < asked {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        match newer {
+            Some(expires_at) => seal_newer(round, provider, expires_at).await,
+            None => forget(round, provider).await,
+        }
+        drop(answer);
+    };
+    let (renewed, ()) = tokio::join!(
+        servers.refresh_hosted(&round.workspace, provider, now),
+        person
+    );
+    renewed
+}
+
+/// The grant a later sign-in leaves in place of the one before it.
+async fn seal_newer(round: &Round, provider: Provider, expires_at: i64) {
+    forget(round, provider).await;
+    let grant = serde_json::json!({
+        "access_token": "newer-access",
+        "refresh_token": "newer-refresh",
+        "expires_at_ms": expires_at,
+    });
+    let body = grant.to_string();
+    round
+        .seal_into(&round.workspace, provider.grant_key(), body.as_bytes())
+        .await;
+}
+
+async fn forget(round: &Round, provider: Provider) {
+    let deleted =
+        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2")
+            .bind(&round.workspace)
+            .bind(provider.grant_key())
+            .execute(
+                round
+                    .database
+                    .acquire()
+                    .await
+                    .expect("a connection")
+                    .as_mut(),
+            )
+            .await
+            .expect("the grant deletes");
+    assert_eq!(deleted.rows_affected(), 1);
+}
+
+#[tokio::test]
+async fn testing_a_connection_renews_its_token_first() {
+    const RENEWED: &[(&str, &str)] = &[(
+        "200 OK",
+        r#"{"access_token":"renewed-access","token_type":"Bearer","expires_in":3600}"#,
+    )];
+    let vendor =
+        FakeAtlassian::with_refresh_replies(vendor::ACCESS_TOKEN.to_owned(), RENEWED).await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
+    connect_hosted(&round, provider, HOSTED_APP_BAG).await;
+    let probe = Arc::new(StubProbe::new("renewed-access"));
+    let servers = round.connectors.clone().with_mcp_probe(probe).mcp();
+    let connected = servers.list(&round.workspace).await.expect("list");
+    let later = af_core::clock::after(NOW, Duration::from_hours(24));
+    let server = connected.first().expect("the connected app");
+    servers
+        .probe_record(server, later)
+        .await
+        .expect("the probe is handed the renewed token");
+    assert_eq!(vendor.refreshes(), 1);
     round.drop_private().await;
 }
 
