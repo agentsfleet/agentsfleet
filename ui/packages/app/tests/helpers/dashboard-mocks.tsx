@@ -19,6 +19,7 @@ export const notFound = vi.fn(() => {
 export const usePathname = vi.fn(() => "/");
 export const routerPush = vi.fn();
 export const routerRefresh = vi.fn();
+export const routerReplace = vi.fn();
 export const authMock = vi.fn();
 export const getTokenFn = vi.fn().mockResolvedValue("token_abc");
 export const listTenantWorkspacesCached = vi.fn().mockResolvedValue({ items: [], total: 0 });
@@ -31,7 +32,7 @@ export function nextNavigationMock() {
     redirect,
     notFound,
     usePathname,
-    useRouter: () => ({ push: routerPush, refresh: routerRefresh }),
+    useRouter: () => ({ push: routerPush, refresh: routerRefresh, replace: routerReplace }),
     // Paged tables read the cursor trail out of the URL, so every surface
     // that renders one needs this present even when it is empty.
     useSearchParams: () => new URLSearchParams(),

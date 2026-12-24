@@ -1,7 +1,7 @@
 "use client";
 
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, ServiceStatus, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction } from "../connector-actions";
@@ -39,18 +39,21 @@ export function AppDescription({children}: {children: ReactNode}) {
 }
 
 /** The sign-in callback can arrive before the catalogue row is mounted. */
-export function focusReturningApp(row: HTMLElement | null) {
-  if (!row || window.location.hash !== `#${row.id}`) return;
-  row.focus();
-  if (document.activeElement !== row) return;
+export function useReturningAppFocus() {
+  const router = useRouter();
+  return useCallback((row: HTMLElement | null) => {
+    if (!row || window.location.hash !== `#${row.id}`) return;
+    row.focus();
+    if (document.activeElement !== row) return;
 
-  // Reloads should start without a connector selected after the row receives focus.
-  const url = new URL(window.location.href);
-  url.hash = "";
-  window.history.replaceState(window.history.state, "", url);
+    // Clear the router's URL too so a settings refresh cannot restore the hash.
+    const {pathname, search} = window.location;
+    router.replace(pathname + search, {scroll: false});
+  }, [router]);
 }
 
 export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: ConnectorRowProps) {
+  const focusReturningApp = useReturningAppFocus();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const {connecting, connect} = useConnectorRedirect(entry.id, workspaceId);

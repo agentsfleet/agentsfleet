@@ -25,7 +25,8 @@ import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 import {VisualLifecycleNotice} from "./visual-lifecycle-notice";
 import { WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
-const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, async prefetch() {}};
+const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, refresh() {}, push() {},
+  replace(href: string) {window.history.replaceState(window.history.state, "", href);}, async prefetch() {}};
 const PAGES = [
   {key: "usage", path: "/settings/billing", label: "Usage"},
   {key: "secrets", path: `/w/${WORKSPACE}/secrets`, label: "Secrets"},

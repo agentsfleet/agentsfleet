@@ -8652,6 +8652,7 @@ function sendMessage() {
     fleetNames[destination] = name;
     workspaceFleets.push({view:destination, name, address:destination});
     appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
+    delete appState.models.empty;
     appState.messages[destination] = [entry];
     entry.reply = {id:0,text:'',status:'running'};
     showView(destination);

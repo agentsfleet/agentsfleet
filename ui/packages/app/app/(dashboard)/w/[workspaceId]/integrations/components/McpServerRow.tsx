@@ -8,7 +8,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { directRequestOrAction, directVoidOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
-import { AppDescription, disconnectApp, focusReturningApp } from "./connector-rows";
+import { AppDescription, disconnectApp, useReturningAppFocus } from "./connector-rows";
 import { useDirectory } from "./IntegrationsConnectors";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
@@ -53,6 +53,7 @@ function useProbe(workspace: string, server: McpServer) {
 export function McpServerRow({server, app, workspace, edit, remove, actionId, hidden}: {hidden?: boolean; actionId: string; server: McpServer; workspace: string; edit: () => void;
   app?: ConnectorCatalogEntry; remove: () => void}) {
   const router = useRouter();
+  const focusReturningApp = useReturningAppFocus();
   const {icons} = useDirectory();
   // Signed in to the app itself, rather than reached with a key someone pasted.
   const managed = app?.connected;

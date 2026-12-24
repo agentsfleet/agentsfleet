@@ -3,6 +3,18 @@ import {expect, test} from "@playwright/test";
 const prototype = (route = "linkwarden-restore") =>
   new URL("../../../../../docs/human_app.html#" + route, import.meta.url).href;
 
+test("a new fleet uses its override and the next draft starts at workspace default", async ({page}) => {
+  await page.goto(prototype("empty"));
+  const picker = page.getByLabel("Fleet model", {exact: true});
+  await expect(picker).toHaveValue("");
+  await picker.selectOption("GPT-4.1");
+  await page.getByRole("textbox", {name: "Describe your new fleet"}).fill("Check the latest build.");
+  await page.getByRole("button", {name: "Send message", exact: true}).click();
+  await expect(picker).toHaveValue("GPT-4.1");
+  await page.locator(".rail").getByRole("button", {name: "New fleet", exact: true}).click();
+  await expect(picker).toHaveValue("");
+});
+
 test("a tool failure remains in the details while the fleet is thinking", async ({page}) => {
   const example = new URL(prototype("chat-running"));
   example.searchParams.set("tool-retry", "1");

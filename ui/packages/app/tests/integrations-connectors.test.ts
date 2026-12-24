@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { routerRefresh } from "./helpers/dashboard-mocks";
+import { routerRefresh, routerReplace } from "./helpers/dashboard-mocks";
 
 // The connectors card grid is registry-driven: it renders whatever the catalog
 // returns (`ConnectorCatalogEntry[]`), so these tests feed a catalog and assert
@@ -66,6 +66,7 @@ afterEach(() => {
   cleanup();
   disconnectConnectorActionMock.mockReset();
   routerRefresh.mockReset();
+  routerReplace.mockReset();
   captureProductEventMock.mockReset();
 });
 
@@ -244,11 +245,11 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
 
   it("focuses the connector in the sign-in return URL when its row mounts", () => {
     const original = window.location.href;
-    window.history.replaceState(null, "", "#app-slack");
+    window.history.replaceState(null, "", "?tab=apps#app-slack");
     try {
       renderConnectors([GITHUB, {...SLACK, connected: true}]);
       expect(document.activeElement).toBe(screen.getByTestId("integration-slack"));
-      expect(window.location.hash).toBe("");
+      expect(routerReplace).toHaveBeenCalledExactlyOnceWith(`${window.location.pathname}?tab=apps`, {scroll: false});
     } finally {
       window.history.replaceState(null, "", original);
     }
@@ -261,7 +262,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     try {
       renderConnectors([{...SLACK, connected: true}]);
       expect(document.activeElement).not.toBe(screen.getByTestId("integration-slack"));
-      expect(window.location.hash).toBe("#app-slack");
+      expect(routerReplace).not.toHaveBeenCalled();
     } finally {
       focus.mockRestore();
       window.history.replaceState(null, "", original);
