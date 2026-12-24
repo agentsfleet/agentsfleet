@@ -123,6 +123,29 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   await reference.close();
 });
 
+test("attached filenames align with the disclosure label without bullets", async ({page, chatProbe, isMobile}) => {
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=activity"),
+    reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href),
+  ]);
+  if (isMobile) {
+    await page.getByRole("button", {name: "Summary", exact: true}).click();
+    await reference.getByRole("button", {name: "Go to summary", exact: true}).click();
+  }
+  for (const panel of [page.getByRole("complementary", {name: "Summary"}), reference.locator("aside.summary")]) {
+    const sources = panel.getByRole("region", {name: "Sources", exact: true});
+    const disclosure = sources.locator("summary").filter({hasText: "2 attached files"});
+    await disclosure.press("Enter");
+    const file = sources.getByRole("listitem").filter({hasText: "launch-brief.md"});
+    await expect(file).toHaveCSS("list-style-type", "none");
+    const label = disclosure.getByText("2 attached files", {exact: true});
+    const labelStart = await label.evaluate(element => Math.round(element.getBoundingClientRect().x));
+    expect(await file.evaluate(element => Math.round(element.getBoundingClientRect().x))).toBe(labelStart);
+  }
+  await reference.close();
+});
+
 test("the Linkwarden file row matches the recorded path and line delta in the prototype", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
   await Promise.all([

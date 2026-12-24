@@ -658,6 +658,8 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .summary .summary-detail p { margin: 0; }
 .summary .summary-detail > :not(:first-child) { margin-block-start: var(--s2); }
 .summary .summary-detail :is(ul, dl) { margin-block: var(--s2); }
+.summary .summary-detail .summary-attachments { list-style: none; padding-inline-start: 0; margin: 0; }
+.summary .summary-attachments li + li { margin-block-start: var(--s1); }
 .summary-task { min-width: 0; }
 .summary-task > summary > .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary-task[open] > summary > .task-title { white-space: normal; overflow-wrap: anywhere; }
@@ -5349,7 +5351,7 @@ function activitySummary() {
     ${summarySection('Changes', changes)}
     ${summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`)}
     ${work}
-    ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
+    ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
   </aside>`;
 }
 function handoffWork(seconds,steps) {
@@ -5489,7 +5491,7 @@ function reviewEvidenceSummary(view) {
   const content = sources
     ? summarySection('Sources', summaryWebSources(posthogSources))
     : summarySection('Changes', inlineChangedFiles(view, 'summary')) + (view === 'many-changed-files'
-      ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul>' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
+      ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul class="summary-attachments" role="list">' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
       : '');
   const tasks = view === 'recorded-changes' ? summarySection('Durable tasks', `
     ${summaryFact('stack', 'PR #49 cause: write CAUSE.md', '<p>The task could not verify its completion or recovery evidence.</p>', 'Blocked')}
