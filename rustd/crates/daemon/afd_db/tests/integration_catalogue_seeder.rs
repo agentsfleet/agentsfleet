@@ -1,4 +1,5 @@
-//! The operational seeder against the registered schema and real Postgres.
+//! The commands that publish the models and the apps, against the registered
+//! schema and real Postgres.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::panic,
@@ -15,9 +16,11 @@ use tokio::process::Command;
 
 const BUN: &str = "bun";
 const CATALOGUE_DATABASE_URL: &str = "TEST_CATALOGUE_DATABASE_URL";
-/// The seeder suite's directory, which the integration lane exports: the suite
-/// is TypeScript under `scripts/`, outside this crate.
+/// The directory of the models' suite, which the integration lane exports: it
+/// is TypeScript under `playbooks/operations/`, outside this crate.
 const CATALOGUE_SUITE: &str = "TEST_CATALOGUE_SUITE";
+/// The apps' suite, beside the models'.
+const APPS_SUITE: &str = "../apps";
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 #[tokio::test(flavor = "multi_thread")]
@@ -34,7 +37,7 @@ async fn test_catalogue_seeder_uses_registered_schema_and_rolls_back_failures() 
             TIMEOUT,
             Command::new(BUN)
                 .arg("test")
-                .arg("--coverage")
+                .args(["--coverage", ".", APPS_SUITE])
                 .env(CATALOGUE_DATABASE_URL, database.url())
                 .current_dir(suite)
                 .kill_on_drop(true)

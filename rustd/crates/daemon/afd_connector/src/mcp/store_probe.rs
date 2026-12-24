@@ -24,25 +24,17 @@ impl McpServers {
     ///
     /// # Errors
     /// Returns a vault or OAuth failure when the grant cannot be renewed.
-    pub async fn refresh_credential(
+    pub async fn refresh_hosted(
         &self,
         workspace: &Uuid7,
-        secret: Option<&str>,
+        provider: crate::Provider,
         now: Timestamp,
     ) -> Result<()> {
-        if let Some(provider) = secret
-            .and_then(crate::provider::Provider::parse)
-            .filter(|provider| provider.mcp_resource().is_some())
-        {
-            let refresh = self
-                .hosted
-                .as_ref()
-                .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-            refresh
-                .ensure(&self.vault, workspace, provider, now)
-                .await?;
-        }
-        Ok(())
+        let refresh = self
+            .hosted
+            .as_ref()
+            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
+        refresh.ensure(self, workspace, provider, now).await
     }
 
     /// Runs live `initialize` + `tools/list` against the stored server, updating
@@ -72,10 +64,7 @@ impl McpServers {
         record: &McpServerRecord,
         now: Timestamp,
     ) -> Result<ProbeOutcome> {
-        let workspace = &record.workspace_id;
-        self.refresh_credential(workspace, record.secret_name.as_deref(), now)
-            .await?;
-        let secret_token = self.load_probe_secret(record).await?;
+        let secret_token = self.load_probe_secret(record, now).await?;
         let target = ProbeTarget {
             endpoint_url: &record.endpoint_url,
             auth_kind: record.auth_kind,
@@ -114,20 +103,28 @@ impl McpServers {
         }
     }
 
-    async fn load_probe_secret(&self, record: &McpServerRecord) -> Result<Option<SecretString>> {
+    async fn load_probe_secret(
+        &self,
+        record: &McpServerRecord,
+        now: Timestamp,
+    ) -> Result<Option<SecretString>> {
         match (record.auth_kind, record.secret_name.as_deref()) {
             (AuthKind::None, _) => Ok(None),
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, Some(raw_name)) => {
                 let parsed_name = SecretName::parse(raw_name)
                     .map_err(|_invalid| raise::mcp_secret_not_found())?;
-                super::hosted::check_destination(
-                    parsed_name.as_str(),
-                    &record.endpoint_url,
-                    record.auth_kind,
-                )?;
-                let expected_kind = self
-                    .ensure_secret_exists(&record.workspace_id, &parsed_name, &record.endpoint_url)
+                let (expected_kind, hosted) = self
+                    .ensure_secret_exists(
+                        &record.workspace_id,
+                        &parsed_name,
+                        &record.endpoint_url,
+                        record.auth_kind,
+                    )
                     .await?;
+                if let Some(provider) = hosted {
+                    self.refresh_hosted(&record.workspace_id, provider, now)
+                        .await?;
+                }
                 let opened = self
                     .vault
                     .load_with_kind(&record.workspace_id, &parsed_name)

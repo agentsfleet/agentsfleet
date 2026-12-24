@@ -31,6 +31,7 @@ const DurableTaskChange = z.object({durable_task_id: z.uuidv7(), resource_versio
 // Reads back what the stream missed. A burst of gap signals during a walk
 // costs one more walk after it, not one each.
 export function recoverGap(entry: LiveEntry, fleetId: string): void {
+  delete entry.lastTaskHint;
   patchSnapshot(entry, {durableTasksSeq: entry.snapshot.durableTasksSeq + 1, approvalsSeq: entry.snapshot.approvalsSeq + 1});
   setTurns(entry, markUnconfirmedActivity);
   void backfillEntry(entry, fleetId, {
@@ -59,12 +60,18 @@ export function landFrames(entry: LiveEntry, fleetId: string, frames: readonly L
 
 function applyFrame(entry: LiveEntry, fleetId: string, frame: LiveFrame): void {
   if (frame.kind === FRAME_KIND.DURABLE_TASK_CHANGED) {
-    if (DurableTaskChange.safeParse(frame).success) patchSnapshot(entry, {durableTasksSeq: entry.snapshot.durableTasksSeq + 1});
+    const hint = DurableTaskChange.safeParse(frame).data;
+    if (!hint) return;
+    const previous = entry.lastTaskHint;
+    if (hint.durable_task_id === previous?.durable_task_id && hint.resource_version === previous.resource_version) return;
+    entry.lastTaskHint = hint;
+    patchSnapshot(entry, {durableTasksSeq: entry.snapshot.durableTasksSeq + 1});
     return;
   }
   // The first HTTP read can precede subscription. A ready stream closes that
   // gap even when the task's only hint was published before we subscribed.
   if (frame.kind === FRAME_KIND.HELLO) {
+    delete entry.lastTaskHint;
     patchSnapshot(entry, {durableTasksSeq: entry.snapshot.durableTasksSeq + 1, approvalsSeq: entry.snapshot.approvalsSeq + 1});
     return;
   }

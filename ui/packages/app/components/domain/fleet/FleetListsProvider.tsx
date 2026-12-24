@@ -34,14 +34,18 @@ export type Removal =
 export type AccessToggle =
   | {kind: "restrict"; entry: FleetAccessEntry}
   | {kind: "allow"; entry: FleetAccessEntry};
-export type FleetLists = {
+type FleetListCommands = {
+  workspace: string;
+  fleet: string;
+  reload: () => void;
+  reloadAccess: () => void;
+};
+export type FleetLists = FleetListCommands & {
   schedules: ListResource<Schedule>;
   triggers: ListResource<FleetTrigger>;
   access: ListResource<FleetAccessEntry>;
   repositories: ListResource<FleetRepository>;
   pinned: ListResource<PinnedMemory>;
-  /** Reads all lists again, cancelling a read still out. */
-  reload: () => void;
   /** Resolves with the refusal's sentence, or null once the row is gone. */
   remove: (removal: Removal) => Promise<string | null>;
   /** Restricts or restores one workspace resource on this fleet. */
@@ -49,6 +53,9 @@ export type FleetLists = {
 };
 
 const LOADING = {kind: "loading"} as const;
+// The stream owner issues refreshes but never renders the returned lists.
+const Commands = createContext<FleetListCommands | null>(null);
+export const useFleetListCommands = () => useContext(Commands);
 const Context = createContext<FleetLists | null>(null);
 
 export const useFleetLists = () => useContext(Context);
@@ -82,6 +89,11 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     return () => controller.abort();
   }, [workspace, fleet, revision, readScheduleList, readTriggerList, readAccessList, readRepositoryList, loadSchedules, loadTriggers, loadAccess, loadRepositories, loadPinned]);
   const reload = useCallback(() => setRevision(value => value + 1), []);
+  const reloadAccess = useCallback(() => {
+    const {signal} = owner.current;
+    if (!signal.aborted) void loadAccess(readAccess(workspace, fleet, signal), signal);
+  }, [workspace, fleet, loadAccess]);
+  const commands = useMemo(() => ({workspace, fleet, reload, reloadAccess}), [workspace, fleet, reload, reloadAccess]);
   const remove = useCallback(async (removal: Removal): Promise<string | null> => {
     try {
       const {signal} = owner.current;
@@ -93,13 +105,37 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       return requestErrorMessage(cause);
     }
   }, [workspace, fleet, setSchedules, setTriggers, setRepositories, setPinned]);
-  const toggleAccess = useCallback(
-    (action: AccessToggle) => applyAccessToggle(workspace, fleet, action, owner.current.signal, setAccess),
-    [workspace, fleet, setAccess],
-  );
-  const value = useMemo(() => ({schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess}),
-    [schedules, triggers, access, repositories, pinned, reload, remove, toggleAccess]);
-  return <Context value={value}>{children}</Context>;
+  const toggleAccess = useCallback(async (action: AccessToggle) => {
+    const current = access.kind === "ready" && access.items.find(row => sameEntry(row, action.entry));
+    if (!current || current.status !== action.entry.status || current.restriction_id !== action.entry.restriction_id || current.pending_gate_id)
+      return "Access changed. Close this dialog and review the current request.";
+    const signal = owner.current.signal;
+    // The delete route also approves any pending gate. Recheck at confirmation,
+    // since another turn can open a gate or change shared access meanwhile.
+    if (action.kind === "allow" && current.restriction_id) {
+      try {
+        const fresh = await readAccess(workspace, fleet, signal);
+        signal.throwIfAborted();
+        const affected = (row: FleetAccessEntry) => row.restriction_id === current.restriction_id;
+        const expected = access.items.filter(affected);
+        const actual = fresh.filter(affected);
+        if (expected.length !== actual.length || actual.some(row => row.pending_gate_id ||
+          !expected.some(item => sameEntry(item, row) && item.label === row.label))) {
+          setAccess(() => ({kind: "ready", items: fresh}));
+          return "Access changed. Close this dialog and review the updated list.";
+        }
+      } catch (cause) {
+        return requestErrorMessage(cause);
+      }
+    }
+    const error = await applyAccessToggle(workspace, fleet, action, signal, setAccess);
+    // An MCP server can have both a direct and an inherited restriction.
+    if (!error && access.items.some(row => row.namespace === "mcp")) reloadAccess();
+    return error;
+  }, [workspace, fleet, access, setAccess, reloadAccess]);
+  const value = useMemo(() => ({schedules, triggers, access, repositories, pinned, ...commands, remove, toggleAccess}),
+    [schedules, triggers, access, repositories, pinned, commands, remove, toggleAccess]);
+  return <Commands value={commands}><Context value={value}>{children}</Context></Commands>;
 }
 
 async function applyAccessToggle(
@@ -127,7 +163,7 @@ async function applyAccessToggle(
     signal.throwIfAborted();
     setAccess(current => replace(
       current,
-      row => sameEntry(row, action.entry) || row.restriction_id === restrictionId,
+      row => row.namespace !== "mcp" && row.restriction_id === restrictionId,
       row => ({
         ...row,
         status: ACCESS_STATUS.allowed,
@@ -183,9 +219,9 @@ function useFleetList<T>(initial?: readonly T[]) {
     pending.current = changes;
     try {
       const items = await read;
-      if (!signal.aborted) publish(changes.reduce<ListResource<T>>((value, change) => change(value), {kind: "ready", items}));
+      if (!signal.aborted && pending.current === changes) publish(changes.reduce<ListResource<T>>((value, change) => change(value), {kind: "ready", items}));
     } catch (cause) {
-      if (!signal.aborted) publish({kind: "failed", message: requestErrorMessage(cause)});
+      if (!signal.aborted && pending.current === changes) publish({kind: "failed", message: requestErrorMessage(cause)});
     } finally {
       if (pending.current === changes) pending.current = null;
     }

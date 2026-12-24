@@ -48,7 +48,8 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
     /// Reports a host short of entropy, a store that would not remember the
     /// nonce, and a vault that would not answer for this deployment's app. A
     /// provider this deployment has configured no app for is
-    /// [`Started::NotConfigured`], not an error.
+    /// [`Started::NotConfigured`] and one no published app is
+    /// [`Started::Unlisted`], neither an error.
     fn start(
         &self,
         starting: Starting<'_>,
@@ -164,7 +165,7 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<Connection>>> + Send;
 
-    /// Every provider, with what this deployment and this workspace hold.
+    /// Every published app, with what this deployment and this workspace hold.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.

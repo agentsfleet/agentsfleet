@@ -7,4 +7,5 @@ SET updated_at = EXCLUDED.updated_at,
     probe_status = jsonb_build_object('tool_count', COALESCE((connector.mcp_servers.probe_status->>'tool_count')::integer, 0)),
     resource_version = connector.mcp_servers.resource_version + 1
 WHERE connector.mcp_servers.endpoint_url = EXCLUDED.endpoint_url
+  AND connector.mcp_servers.auth_kind = EXCLUDED.auth_kind
   AND connector.mcp_servers.secret_name = EXCLUDED.secret_name

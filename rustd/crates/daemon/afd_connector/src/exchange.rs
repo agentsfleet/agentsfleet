@@ -2,10 +2,10 @@
 //!
 //! # The one call in this crate that leaves the process
 //!
-//! It is deliberately the whole of what this module does. Composing the form is
-//! [`crate::oauth`]'s, reading the answer is [`crate::grant`]'s, and what is
-//! left here is the send and the classification of what came back. That split
-//! is what lets the other two be proven with no network in reach.
+//! It is deliberately the whole of what this module does. Reading the answer is
+//! [`crate::grant`]'s, and what is left here is the send and the classification
+//! of what came back. That split is what lets the other be proven with no
+//! network in reach.
 //!
 //! # Nothing here logs a body
 //!
@@ -19,8 +19,8 @@ use af_crypto::secret::{SecretBytes, SecretString};
 use reqwest::header::ACCEPT;
 
 use crate::error::{self, Result};
-use crate::oauth;
 use crate::provider::Provider;
+use crate::registry::catalogue::ClientAuth;
 
 /// What every provider is asked to answer the exchange in.
 ///
@@ -72,8 +72,9 @@ impl std::fmt::Debug for Exchanged {
 pub struct AppCredentials {
     /// The public half, which rides the authorize URL.
     pub client_id: String,
-    /// The half that proves this deployment owns the app.
-    pub client_secret: SecretBytes,
+    /// The half that proves this deployment owns the app. A public client has
+    /// none.
+    pub client_secret: Option<SecretBytes>,
 }
 
 /// The client an exchange goes out on.
@@ -133,15 +134,8 @@ impl Exchange {
     /// that rebuilt this request would assert its own spelling rather than the
     /// daemon's — which is how the missing `Accept` survived 409 green tests.
     /// `tests/integration_vendor_contract.rs` sends THIS builder at the real endpoints.
-    pub(crate) fn request(
-        &self,
-        endpoint: &str,
-        form: &[(&'static str, &str)],
-    ) -> reqwest::RequestBuilder {
-        self.client
-            .post(endpoint)
-            .header(ACCEPT, ACCEPT_JSON)
-            .form(form)
+    fn request(client: &reqwest::Client, endpoint: &str) -> reqwest::RequestBuilder {
+        client.post(endpoint).header(ACCEPT, ACCEPT_JSON)
     }
 
     /// The exchange request, for the suite that proves the vendor contract.
@@ -155,7 +149,7 @@ impl Exchange {
         endpoint: &str,
         form: &[(&'static str, &str)],
     ) -> reqwest::RequestBuilder {
-        self.request(endpoint, form)
+        Self::request(&self.client, endpoint).form(form)
     }
 
     /// Redeems `code` at `endpoint` for whatever grant the provider issues.
@@ -171,23 +165,18 @@ impl Exchange {
         credentials: &AppCredentials,
         code: &str,
         redirect_uri: &str,
-        nonce: &str,
+        verifier: Option<&SecretString>,
     ) -> Result<Exchanged> {
-        let secret = SecretString::new(
-            String::from_utf8_lossy(credentials.client_secret.expose()).into_owned(),
-        );
-        let mut form =
-            oauth::exchange_form(&credentials.client_id, secret.expose(), code, redirect_uri)
-                .to_vec();
-        let verifier;
-        if let Some(resource) = provider.mcp_resource() {
-            verifier = crate::mcp::hosted::verifier(credentials, nonce);
-            form.extend([("code_verifier", verifier.expose()), ("resource", resource)]);
+        let mut form = vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+        ];
+        if let Some(verifier) = verifier {
+            form.push(("code_verifier", verifier.expose()));
         }
         let endpoint = self.endpoint_override.as_deref().unwrap_or(endpoint);
-
-        let answer = self
-            .request(endpoint, &form)
+        let answer = token_request(&self.client, endpoint, provider, credentials, form)?
             .send()
             .await
             .inspect_err(|_source| {
@@ -205,14 +194,46 @@ impl Exchange {
             return Err(error::exchange_refused(refused));
         }
 
-        // Read as text rather than through `Response::json`: this workspace
-        // resolves `reqwest` without its `json` feature, and turning one on for
-        // one call site would put `serde_json` inside every other crate's HTTP
         // Read as text so malformed responses keep their bounded body shape.
         Ok(Exchanged {
             body: SecretString::new(answer.text().await?),
         })
     }
+}
+
+/// Apply the same registered client authentication to code and refresh exchanges.
+pub(crate) fn token_request<'a>(
+    client: &reqwest::Client,
+    endpoint: &str,
+    provider: Provider,
+    credentials: &'a AppCredentials,
+    mut form: Vec<(&'static str, &'a str)>,
+) -> Result<reqwest::RequestBuilder> {
+    let hosted = provider.hosted();
+    let auth = hosted.map_or(ClientAuth::ClientSecretPost, |app| app.client_auth);
+    let mut request = Exchange::request(client, endpoint);
+    if let Some(app) = hosted.filter(|app| app.send_resource) {
+        form.push(("resource", &app.resource));
+    }
+    let id = credentials.client_id.as_str();
+    let secret = || {
+        let held = credentials.client_secret.as_ref().map(SecretBytes::expose);
+        held.and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .ok_or_else(error::exchange_unreadable)
+    };
+    match auth {
+        ClientAuth::ClientSecretPost => {
+            form.extend([("client_id", id), ("client_secret", secret()?)]);
+        }
+        ClientAuth::None => form.push(("client_id", id)),
+        ClientAuth::ClientSecretBasic => {
+            let encode = |value: &str| {
+                url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
+            };
+            request = request.basic_auth(encode(id), Some(encode(secret()?)));
+        }
+    }
+    Ok(request.form(&form))
 }
 
 #[cfg(test)]
@@ -242,7 +263,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let creds = super::AppCredentials {
             client_id: "cid".to_owned(),
-            client_secret: af_crypto::secret::SecretBytes::new(b"csec".to_vec()),
+            client_secret: Some(af_crypto::secret::SecretBytes::new(b"csec".to_vec())),
         };
 
         let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -257,7 +278,7 @@ mod tests {
                 &creds,
                 "code-1",
                 "https://app.example.test/cb",
-                "nonce-1",
+                None,
             )
             .await;
         assert!(unreachable.err().is_some());
@@ -281,7 +302,7 @@ mod tests {
                 &creds,
                 "code-1",
                 "https://app.example.test/cb",
-                "nonce-1",
+                None,
             )
             .await;
         let _sent = stop_tx.send(());

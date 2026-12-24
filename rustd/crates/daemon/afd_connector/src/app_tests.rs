@@ -7,6 +7,8 @@ use af_crypto::secret::SecretBytes;
 use afd_vault::bag::{BagFault, parse};
 
 use super::{ConnectorApp, SigningSecret, SubscriptionApp};
+use crate::Provider;
+use crate::registry::test_apps::{app_entry, read, with};
 
 fn stored(json: &str) -> SecretBytes {
     SecretBytes::new(json.as_bytes().to_vec())
@@ -31,11 +33,26 @@ fn no_unusable_shape_yields_a_field() {
     ];
     for (body, fault) in unusable {
         assert_eq!(
-            parse::<ConnectorApp>(&stored(body)).err(),
+            parse::<ConnectorApp>(&stored(body))
+                .and_then(|app| app.usable_for(Provider::Slack))
+                .err(),
             Some(fault),
             "`{body}` names no usable app"
         );
     }
+}
+
+/// Its vendor issues a public client no secret, so there is none to hold.
+#[test]
+fn a_public_client_needs_only_its_id() {
+    let public = serde_json::json!({"client_auth": "none"});
+    let app = read(with(app_entry("cobalt-finch-mcp"), &public)).expect("a usable entry");
+
+    let held = parse::<ConnectorApp>(&stored(r#"{"client_id":"cid"}"#))
+        .and_then(|bag| bag.usable_for(app.provider()))
+        .expect("the id alone is enough");
+    assert_eq!(held.client_id, "cid");
+    assert!(held.client_secret.is_none());
 }
 
 /// The three fields are read out of one document, each on its own.
@@ -47,7 +64,8 @@ fn the_three_fields_of_one_bag_are_read_apart() {
         .expect("a complete app parses")
         .0;
     assert_eq!(app.client_id, "cid");
-    assert_eq!(app.client_secret.expose(), b"csec");
+    let secret = app.client_secret.expect("the bag holds a secret");
+    assert_eq!(secret.expose(), b"csec");
     let signing = parse::<SigningSecret>(&body).expect("the signing secret parses");
     assert_eq!(signing.0.expose(), b"ssec");
 }

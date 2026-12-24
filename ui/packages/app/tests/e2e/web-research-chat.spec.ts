@@ -20,7 +20,7 @@ test("a customer can follow a research question, both actions, and the cited ans
   await expect(actions.getByRole("button", {name: /Searched the web/})).toContainText(RESEARCH.query);
   await expect(actions.getByRole("button", {name: /Read page/})).toContainText(first.url);
   await page.mouse.move(0, 0);
-  for (const [theme, heading, caption] of [["light", "rgb(73, 83, 97)", "rgb(102, 112, 123)"], ["dark", "rgb(194, 199, 208)", "rgb(133, 139, 149)"]] as const) {
+  for (const [theme, heading, caption] of [["light", "rgb(65, 77, 92)", "rgb(102, 112, 123)"], ["dark", "rgb(209, 214, 223)", "rgb(133, 139, 149)"]] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await expect(group).toHaveCSS("color", heading);
     await expect(group).toHaveCSS("font-weight", "550");

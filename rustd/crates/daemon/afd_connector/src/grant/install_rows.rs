@@ -24,13 +24,6 @@ pub(super) struct WorkspaceInstallRow {
     pub metadata: Value,
 }
 
-/// Hosted MCP server row verified against its provider's canonical resource URL.
-#[derive(Debug, sqlx::FromRow)]
-struct HostedMcpRow {
-    name: String,
-    endpoint_url: String,
-}
-
 pub(super) async fn workspace_install_on(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
@@ -59,19 +52,12 @@ pub(super) async fn hosted_mcp_slugs_on(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
 ) -> Result<BTreeSet<String>> {
-    let rows: Vec<HostedMcpRow> = sqlx::query_as(sql::SELECT_HOSTED_MCP_SERVERS)
+    let names: Vec<String> = sqlx::query_scalar(sql::SELECT_HOSTED_MCP_SERVERS)
         .bind(workspace)
         .fetch_all(connection)
         .await
         .map_err(query("list hosted MCP servers"))?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| {
-            Provider::parse(&row.name).and_then(Provider::mcp_resource)
-                == Some(row.endpoint_url.as_str())
-        })
-        .map(|row| row.name)
-        .collect())
+    Ok(names.into_iter().collect())
 }
 
 pub(super) async fn delete_workspace_installs_in(

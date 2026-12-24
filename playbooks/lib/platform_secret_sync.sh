@@ -18,16 +18,7 @@ fi
 
 env_name="${ENV:-}"
 secret_name="${1:-}"
-
-if [ "$secret_name" = "all" ]; then
-  for bag in \
-    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover \
-    mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
-    storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
-    bash "$0" "$bag"
-  done
-  exit 0
-fi
+apps_json="$script_dir/../operations/apps/apps.json"
 
 case "$env_name" in
   dev)
@@ -43,6 +34,25 @@ case "$env_name" in
     exit 2
     ;;
 esac
+
+if [ "$secret_name" = "all" ]; then
+  for bag in \
+    mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
+    storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
+    bash "$0" "$bag"
+  done
+  # Read before the loop, so an unreadable apps.json fails the run.
+  app_ids="$(jq -er '.[] | select(.retired | not).id' "$apps_json")"
+  for id in $app_ids; do
+    # An MCP app can be listed before we register a client with its vendor.
+    if [[ "$id" == *-mcp ]] && [ -z "$(playbooks_read_ref_or_empty "op://$vault/$id-app/client_id")" ]; then
+      echo "- app-$id skipped: no client_id in $vault/$id-app"
+      continue
+    fi
+    bash "$0" "app-$id"
+  done
+  exit 0
+fi
 
 # The 1Password item holding a model provider's key.
 provider_item() {
@@ -87,7 +97,7 @@ case "$secret_name" in
       "from_address|smtp-relay/from_address"
     )
     ;;
-  app-zoho | app-jira | app-notion-mcp | app-sentry-mcp)
+  app-zoho | app-jira)
     op_item="${secret_name#app-}-app"
     field_refs=(
       "client_id|$op_item/client_id"
@@ -108,6 +118,21 @@ case "$secret_name" in
       "token|pushover-app/token"
       "subscription_code|pushover-app/subscription_code"
     )
+    ;;
+  app-*)
+    # Any other app is reached over MCP. A retired one is synced too, because its
+    # connections still renew. A public client, `none`, has no secret.
+    client_auth="$(jq -r --arg id "${secret_name#app-}" '.[] | select(.id == $id).client_auth' "$apps_json")"
+    op_item="${secret_name#app-}-app"
+    field_refs=("client_id|$op_item/client_id")
+    case "$client_auth" in
+      none) ;;
+      client_secret_post | client_secret_basic) field_refs+=("client_secret|$op_item/client_secret") ;;
+      *)
+        echo "ERROR: unsupported platform secret: $secret_name (no MCP app in apps.json has this id)" >&2
+        exit 2
+        ;;
+    esac
     ;;
   memory-openai)
     # Semantic memory embeddings and single-call fact reconciliation key.

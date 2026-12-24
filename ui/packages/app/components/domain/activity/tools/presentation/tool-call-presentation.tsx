@@ -16,7 +16,7 @@ export const CELL_COPY: Record<CellState, {label: string; tone: string; icon: Re
   [CELL_STATE.ATTENTION]: {label: "Needs attention", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.RECOVERED]: {label: "Recovered", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-text-dim", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-activity-caption", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
 };
 
 export const ACTIVITY_ICONS = {read: BookOpenIcon, write: PencilSimpleIcon, list: ListIcon, command: TerminalWindowIcon,

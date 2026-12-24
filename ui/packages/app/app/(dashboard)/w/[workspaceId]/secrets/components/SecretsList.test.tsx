@@ -174,16 +174,14 @@ describe("SecretsList — optimistic delete", () => {
 
     await confirmDelete("openai");
 
-    // The row is gone from view, but "No secrets" is the server's claim to
-    // make: the status region is not announced ahead of the answer.
+    // The row is gone from view, but "no secrets" is the server's claim to make.
     await waitFor(() => expect(screen.queryByText("openai")).toBeNull());
-    expect(screen.queryByText("Keep your credentials in one place")).toBeNull();
+    expect(screen.getByRole("table", {hidden: true})).toBeTruthy();
 
     // Settled before the test ends: an async transition left pending would
     // hold React's action scope open for every test that follows.
     settle({ ok: false, error: "vault unavailable", status: 503 });
     await waitFor(() => expect(screen.getByText("openai")).toBeTruthy());
-    expect(screen.queryByText("Keep your credentials in one place")).toBeNull();
   });
 });
 
@@ -298,6 +296,10 @@ describe("SecretsList — deleting a connection's secret", () => {
     expect(screen.getByText("Sends to")).toBeTruthy();
     expect(within(screen.getByText("grafana").closest("tr") as HTMLElement).getByText("randy.grafana.net")).toBeTruthy();
     expect(within(screen.getByText("mcp-key").closest("tr") as HTMLElement).getByText("MCP servers only")).toBeTruthy();
+    expect(screen.getByText("Sends to randy.grafana.net")).toBeTruthy();
+    const mcp = within(screen.getByText("mcp-key").closest("tr") as HTMLElement);
+    expect(mcp.getByText("For MCP servers only")).toBeTruthy();
+    expect(mcp.queryByText("Access details unavailable")).toBeNull();
     expect(screen.getByText("Platform key")).toBeTruthy();
     expect(screen.getByText("Webhook secret")).toBeTruthy();
     expect(screen.getByText("Connected app")).toBeTruthy();
@@ -305,16 +307,11 @@ describe("SecretsList — deleting a connection's secret", () => {
     expect(screen.getByText("Unknown")).toBeTruthy();
   });
 
-describe("SecretsList — management dialogs, empty state, and protection guards", () => {
+describe("SecretsList — management dialogs and protection guards", () => {
   const customSecrets = (): Secret[] => [
     { kind: SECRET_KIND.custom_secret, name: "fly", created_at: CREATED_AT },
     { kind: SECRET_KIND.custom_secret, name: "slack", created_at: CREATED_AT },
   ];
-
-  it("renders the empty-state message when no secrets exist", () => {
-    renderList([]);
-    expect(screen.getByText(/^Keep your credentials in one place$/i)).toBeTruthy();
-  });
 
   it("test_secret_write_only_masked: stored secret is masked, Replace present, never re-revealed", async () => {
     const user = userEvent.setup();

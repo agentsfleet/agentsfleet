@@ -53,13 +53,19 @@ services:
       postgres:
         condition: service_healthy
 
+  # Compares the database with the models and the apps this checkout lists. `--apply` writes both; until
+  # then no model has a price and no app can be connected.
   catalogue:
     image: docker.io/oven/bun:1.5.0
     profiles: ["maintenance"]
     working_dir: /src
     volumes:
       - ../..:/src:ro
-    entrypoint: ["bun", "scripts/seed-models.mjs"]
+    entrypoint:
+      - sh
+      - -c
+      - bun playbooks/operations/models/seed.ts "$$@" && bun playbooks/operations/apps/seed.ts "$$@"
+      - catalogue
     environment:
       DATABASE_URL: *migrator-url
     depends_on:

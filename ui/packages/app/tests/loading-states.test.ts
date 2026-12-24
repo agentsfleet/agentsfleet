@@ -5,6 +5,7 @@ import { within } from "@testing-library/react";
 
 describe("shared page loading", () => {
   const routes = [
+    { name: "loading.tsx", load: () => import("../app/loading") },
     { name: "oauth/loading.tsx", load: () => import("../app/oauth/loading") },
     { name: "connectors/loading.tsx", load: () => import("../app/connectors/loading") },
     { name: "(dashboard)/loading.tsx", load: () => import("../app/(dashboard)/loading") },

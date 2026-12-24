@@ -6,16 +6,23 @@
 
 use std::time::Duration;
 
+use af_core::error_code::{self, Coded as _, Logged};
+use afd_db::Db;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::Ask;
-use crate::credential::outcome::{Minted, NEVER_EXPIRES, Outcome};
+use crate::credential::outcome::{Minted, NEVER_EXPIRES, Outcome, Retry};
 use crate::credential::platform::Platform;
 use crate::credential::{github, oauth};
+use crate::error::{Result, query};
+use crate::provider::endpoint::{Rejection, validate};
 use crate::secrets::connector::{Connector, Exchange};
 
 use af_secrets::FIELD_TOKEN;
+
+/// The token address `$1`'s published row carries, by primary key.
+const SELECT_TOKEN_URL: &str = include_str!("sql/select_token_url.sql");
 
 /// Performs one exchange, whatever the connector's kind.
 ///
@@ -32,10 +39,12 @@ pub trait Exchanger: std::fmt::Debug + Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
 }
 
-/// The production dispatch: this deployment's platform credentials, and one
-/// HTTP client.
+/// The production dispatch: this deployment's platform credentials, the
+/// published apps, and one HTTP client.
 #[derive(Debug)]
 pub struct Vendors {
+    /// Where the published apps are read.
+    database: Db,
     /// This deployment's own App and OAuth clients.
     platform: Platform,
     /// Shared, so the connection pool and the timeout are one decision.
@@ -63,10 +72,12 @@ impl Default for Lifetimes {
 }
 
 impl Vendors {
-    /// The dispatch over `platform`, posting through `http`.
+    /// The dispatch over `platform`, renewing tokens at the addresses
+    /// `database` publishes and posting through `http`.
     #[must_use]
-    pub fn new(platform: Platform, http: reqwest::Client) -> Self {
+    pub fn new(database: Db, platform: Platform, http: reqwest::Client) -> Self {
         Self {
+            database,
             platform,
             http,
             lifetimes: Lifetimes::default(),
@@ -79,7 +90,74 @@ impl Vendors {
         self.lifetimes = lifetimes;
         self
     }
+
+    /// Renews `app`'s token at the address its row publishes now.
+    ///
+    /// Reached on a cache miss alone, so a cached token costs no read and an
+    /// edited address is used by the next renewal. A retired app renews too:
+    /// people stay connected to it.
+    async fn renew(&self, app: &str, allowed_accounts_bases: &[&str], ask: Ask<'_>) -> Outcome {
+        let Some(client) = self.platform.oauth(app) else {
+            return Outcome::Unconfigured;
+        };
+        let read = self.published_token_url(app).await;
+        let token_url = match read.and_then(|published| usable(app, published)) {
+            Ok(address) => address,
+            Err(refused) => return refused,
+        };
+        oauth::mint(oauth::Refresh {
+            app: client,
+            handle: ask.handle,
+            token_url: &token_url,
+            allowed_accounts_bases,
+            http: &self.http,
+            now: ask.now,
+            assumed_ttl: self.lifetimes.assumed_access,
+        })
+        .await
+    }
+
+    /// The token address in `app`'s row, or the refusal of a read that failed.
+    /// The connection goes back to the pool here, before anything is posted.
+    async fn published_token_url(&self, app: &str) -> Result<Option<String>, Outcome> {
+        let read: Result<Option<Option<String>>> = async {
+            let mut connection = self.database.acquire().await?;
+            sqlx::query_scalar(SELECT_TOKEN_URL)
+                .bind(app)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(query("read an app's token address"))
+        }
+        .await;
+        read.map(Option::flatten).map_err(|failed| {
+            let Logged { error_code, reason } = failed.logged();
+            tracing::warn!(event = EVENT_ADDRESS_UNREAD, app, error_code, reason);
+            Outcome::MintFailed(Retry::Transient)
+        })
+    }
 }
+
+/// `published`, held to `https` and a public host before a client secret is
+/// posted to it. Nothing is sent when it is absent or refused.
+pub(super) fn usable(app: &str, published: Option<String>) -> Result<String, Outcome> {
+    published
+        .ok_or("not_published")
+        .and_then(|address| {
+            validate(&address)
+                .map(|_host| address)
+                .map_err(Rejection::as_str)
+        })
+        .map_err(|reason| {
+            let error_code = error_code::CRED_BROKER_NOT_CONFIGURED.as_str();
+            tracing::warn!(event = EVENT_ADDRESS_UNUSABLE, app, error_code, reason);
+            Outcome::Unconfigured
+        })
+}
+
+/// The read of an app's row failed; the caller may try again.
+pub(super) const EVENT_ADDRESS_UNREAD: &str = "app_token_address_unread";
+/// An app's row is missing, or names an address no secret may be posted to.
+pub(super) const EVENT_ADDRESS_UNUSABLE: &str = "app_token_address_unusable";
 
 impl Exchanger for Vendors {
     /// One `match`, and it is the only one in the broker.
@@ -114,23 +192,11 @@ impl Exchanger for Vendors {
                     None => Outcome::Unconfigured,
                 },
                 Exchange::OAuthRefresh {
-                    token_url,
                     allowed_accounts_bases,
-                } => match self.platform.oauth(connector.name()) {
-                    Some(app) => {
-                        oauth::mint(oauth::Refresh {
-                            app,
-                            handle: ask.handle,
-                            token_url,
-                            allowed_accounts_bases,
-                            http: &self.http,
-                            now: ask.now,
-                            assumed_ttl: self.lifetimes.assumed_access,
-                        })
+                } => {
+                    self.renew(connector.name(), allowed_accounts_bases, ask)
                         .await
-                    }
-                    None => Outcome::Unconfigured,
-                },
+                }
             }
         })
     }

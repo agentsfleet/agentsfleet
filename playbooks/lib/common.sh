@@ -57,6 +57,50 @@ playbooks_confirm_target() {
   fi
 }
 
+# Publish one list, `apps` or `models`, to one environment. Each list's own
+# 00_gate.sh calls this with the variable that approves a write.
+#
+#   ENV=dev|prod         one environment per run
+#   ACTION=diff|apply    diff prints what would change; apply prints it, then writes it
+#   ALLOW_VAULT_READS=1  the database address comes from the vault
+#   <approval>=1         apply only; prod also asks for the typed word prod
+#
+# Usage: playbooks_publish_list <list> <approval variable>
+# Exits 1 on a failure and 2 on invalid input, refused before any vault read.
+playbooks_publish_list() {
+  local list="$1" approval="$2" item seed
+  seed="$(dirname "${BASH_SOURCE[0]}")/../operations/$list/seed.ts"
+  case "${ENV:-}" in
+    dev) item="${VAULT_DEV:-ZMB_CD_DEV}/planetscale-dev" ;;
+    prod) item="${VAULT_PROD:-ZMB_CD_PROD}/planetscale-prod" ;;
+    *) echo "❌ ERROR: ENV must be dev or prod" >&2; exit 2 ;;
+  esac
+  case "${ACTION:-}" in
+    diff) ;;
+    apply)
+      if [ "${!approval:-0}" != 1 ]; then
+        echo "❌ ERROR: apply needs $approval=1. Run ACTION=diff first and read it" >&2
+        exit 2
+      fi
+      ;;
+    *) echo "❌ ERROR: ACTION must be diff or apply" >&2; exit 2 ;;
+  esac
+
+  playbooks_require_vault_read_approval
+  playbooks_require_op_auth
+  playbooks_require_tool bun
+  DATABASE_URL="$(op read "op://$item/migrator-connection-string")"
+  export DATABASE_URL
+
+  # Apply prints the changes too, so the word typed on prod answers what was just read.
+  bun "$seed"
+  if [ "$ACTION" = apply ]; then
+    playbooks_confirm_target "$ENV" "$ENV"
+    bun "$seed" --apply
+  fi
+  echo "✅ $list $ACTION complete (env: $ENV)"
+}
+
 playbooks_is_ipv4_cidr_json_array() {
   local payload="$1"
   printf '%s' "$payload" | jq -e '

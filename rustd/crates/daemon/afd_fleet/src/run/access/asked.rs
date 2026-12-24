@@ -55,13 +55,16 @@ impl RunService {
                     hosts: Vec::new(),
                 });
             }
-            return Err(
-                if connectors.resolve(name).is_some() || Provider::parse(name).is_some() {
-                    FleetRefusal::ProviderNotConnected.into()
-                } else {
-                    FleetRefusal::AccessNameNotFound.into()
-                },
-            );
+            let connectable = connectors.resolve(name).is_some()
+                || Provider::resolve_on(connection, name)
+                    .await
+                    .map_err(query("read the provider a name asks for"))?
+                    .is_some();
+            return Err(if connectable {
+                FleetRefusal::ProviderNotConnected.into()
+            } else {
+                FleetRefusal::AccessNameNotFound.into()
+            });
         };
         let stored: Value =
             serde_json::from_slice(opened.bytes.expose()).map_err(|_shape| vault_data_invalid())?;
@@ -151,9 +154,7 @@ impl RunService {
                         kind: ResourceKind::App,
                         hosts,
                     })
-                } else if Provider::parse(name)
-                    .is_some_and(|provider| provider.mcp_resource().is_none())
-                {
+                } else if Provider::parse(name).is_some() {
                     Ok(Asked {
                         target_name: name.to_owned(),
                         kind: ResourceKind::App,

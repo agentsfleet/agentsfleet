@@ -8,7 +8,7 @@
 // `uniqueProviders(models)` over this same endpoint; the CLI derives the
 // accepted `--provider` set the same way, from the same bytes. A provider
 // reaches both surfaces by being seeded into the catalogue
-// (rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json → the model_catalogue playbook), never
+// (rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json → the models playbook), never
 // by editing TypeScript.
 //
 // The catalogue is bearer-authed — it prices the platform's billing spine and
@@ -224,7 +224,7 @@ const MODEL_SUGGESTION = (provider: string): string =>
  *     unreachable catalogue mean "you may not store a credential" — a worse
  *     failure than one the server rejects with a typed error.
  *   - the catalogue is EMPTY — a freshly deployed environment before the
- *     model_catalogue playbook runs. Rejecting everything there would make the
+ *     models playbook runs. Rejecting everything there would make the
  *     CLI unusable during exactly the provisioning it is used for.
  *   - the provider is the custom-endpoint sentinel — a user-supplied endpoint
  *     serves whatever it serves, and no catalogue row could describe it.

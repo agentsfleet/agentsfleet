@@ -1,11 +1,11 @@
 import type { TurnRow } from "@/lib/api/turns";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TERMINAL_STATUSES, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
-import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
+import { useFleetListCommands } from "@/components/domain/fleet/FleetListsProvider";
 
 /** Refresh after a live or recovered completion. A history page only establishes a baseline for unfamiliar turns. */
 export function useFleetListRefresh(turns: readonly FleetTurn[], initial: readonly TurnRow[], reconcile: (rows: TurnRow[]) => void) {
-  const reload = useFleetLists()?.reload;
+  const reload = useFleetListCommands()?.reload;
   const [baseline] = useState(() => {
     const known = new Map(initial.map(row => [row.turn_id, TERMINAL_STATUSES.has(row.status)]));
     // A retained stream may already contain older pages when the viewer returns.
@@ -16,13 +16,13 @@ export function useFleetListRefresh(turns: readonly FleetTurn[], initial: readon
   useEffect(() => {
     if (!reload || !turns.length) return;
     let changed = false;
-    const next = new Map<string, boolean>();
+    const known = seen.current;
     for (const turn of turns) {
       const settled = TERMINAL_STATUSES.has(turn.status);
-      if (settled && !seen.current.get(turn.id)) changed = true;
-      next.set(turn.id, settled);
+      if (known.get(turn.id) === settled) continue;
+      if (settled) changed = true;
+      known.set(turn.id, settled);
     }
-    seen.current = next;
     if (changed) reload();
   }, [turns, reload]);
   return useCallback((rows: TurnRow[]) => {

@@ -17,11 +17,11 @@ fn handle(value: &Value) -> serde_json::Map<String, Value> {
     value.as_object().expect("a handle is an object").clone()
 }
 
-/// Zoho's declared endpoint, standing in for whatever the descriptor carries.
+/// Zoho's token address, standing in for whatever the app's row publishes.
 const DECLARED: &str = "https://accounts.zoho.com/oauth/v2/token";
 
 #[test]
-fn a_handle_with_no_accounts_base_posts_where_the_descriptor_says() {
+fn a_handle_with_no_accounts_base_posts_to_the_published_address() {
     let resolved = endpoint(
         &handle(&json!({"refresh_token": "rt"})),
         DECLARED,

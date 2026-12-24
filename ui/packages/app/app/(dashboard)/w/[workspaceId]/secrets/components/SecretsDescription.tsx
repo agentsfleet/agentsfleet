@@ -1,3 +1,3 @@
 export function SecretsDescription() {
-  return <>Saved values stay hidden. Saving a sign-in authenticates every fleet in this workspace to its host.</>;
+  return <>Saved values stay hidden. Fleets inherit sign-ins with a destination unless restricted. Secrets without a destination are for MCP servers only.</>;
 }

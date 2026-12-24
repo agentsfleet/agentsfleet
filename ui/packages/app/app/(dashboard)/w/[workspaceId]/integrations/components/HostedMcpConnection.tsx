@@ -1,49 +1,40 @@
 "use client";
 
-import { ServiceMark, Button, Spinner } from "@agentsfleet/design-system";
+import { ServiceMark, ServiceStatus, Button, Spinner, cn } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { AppDescription, focusReturningApp, useConnectorRedirect } from "./connector-rows";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 
-const PAGE_SHOW_EVENT = "pageshow";
 const REDIRECTING_LABEL = "Redirecting…";
 
-export function HostedMcpConnection({workspace, entry}: {workspace: string; entry: ConnectorCatalogEntry}) {
+export function HostedMcpConnection({workspace, entry, hidden, onToken, tokenId}: {onToken?: () => void; tokenId?: string; hidden?: boolean; workspace: string; entry: ConnectorCatalogEntry}) {
   const router = useRouter();
-  const status = entry.connected ? "Connection settings unavailable" : entry.configured ? "Not connected" : "Requires platform setup";
-  return <li id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name} className="target:ring-2 target:ring-pulse flex flex-wrap items-center gap-lg p-xl">
-    <div className="flex min-w-0 grow basis-48 items-center gap-md">
-      <ServiceMark service={entry.id} />
-      <div className="min-w-0"><strong className="wrap-anywhere text-label">{entry.display_name}</strong>
-        <p aria-live="polite" className="mt-xs text-label text-muted-foreground">{status}</p></div>
+  const status = entry.connected ? "Connection settings unavailable" : entry.configured ? "" : "Requires platform setup";
+  return <li ref={focusReturningApp} hidden={hidden} id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name}
+    className={cn("ring-inset target:ring-2 target:ring-pulse grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-md px-xl py-md hover:bg-muted focus-within:bg-muted max-summary:gap-md max-summary:px-md max-summary:[&>[data-slot=provider-mark]]:size-8!", hidden && "hidden")}>
+    <ServiceMark service={entry.id} state={entry.configured && !entry.connected ? "sign-in" : undefined} />
+    <div className="min-w-0 wrap-anywhere">
+      <strong className="block text-description font-bold max-summary:text-label">{entry.display_name}</strong>
+      <AppDescription>{entry.description}{entry.mcp && <>
+        <span aria-hidden="true" className="max-summary:hidden"> · </span>
+        <span className="max-summary:block max-summary:text-text-dim">{new URL(entry.mcp.resource).hostname}</span>
+      </>}</AppDescription>
+      {status && <ServiceStatus>{status}</ServiceStatus>}
     </div>
+    <div className="flex flex-row-reverse items-center gap-xs max-summary:flex-col max-summary:items-end max-summary:gap-0 max-summary:[&>button]:px-sm max-summary:[&>button]:min-w-15">
     {entry.connected ? <Button variant="outline" onClick={() => router.refresh()}>Refresh settings</Button>
       : entry.configured && <HostedSignIn workspace={workspace} provider={entry.id} label={`Sign in to ${entry.display_name}`} />}
+    {onToken && <Button variant="ghost" id={tokenId} aria-label={`Use ${entry.display_name} API key`} onClick={onToken}><span><span className="max-summary:hidden">Use </span>API key</span></Button>}
+    </div>
   </li>;
 }
 
 export function HostedSignIn({workspace, provider, label}: {workspace: string; provider: string; label: string}) {
-  const [pending, setPending] = useState(false);
-  useEffect(() => {
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(false);
-    };
-    const recoverFocus = () => setPending(false);
-    window.addEventListener(PAGE_SHOW_EVENT, restore);
-    window.addEventListener("focus", recoverFocus);
-    return () => {
-      window.removeEventListener(PAGE_SHOW_EVENT, restore);
-      window.removeEventListener("focus", recoverFocus);
-    };
-  }, []);
-  function connect() {
-    setPending(true);
-    window.location.assign(`/api/connectors/${encodeURIComponent(provider)}/start?workspace_id=${encodeURIComponent(workspace)}`);
-  }
+  const {connecting: pending, connect} = useConnectorRedirect(provider, workspace);
   return (
-    <Button type="button" variant="outline" disabled={pending} aria-busy={pending || undefined} onClick={connect}>
+    <Button type="button" variant="outline" disabled={pending} aria-label={pending ? REDIRECTING_LABEL : label} aria-busy={pending || undefined} onClick={connect}>
       {pending ? <Spinner size="sm" aria-hidden="true" /> : null}
-      {pending ? REDIRECTING_LABEL : label}
+      {pending ? REDIRECTING_LABEL : label.startsWith("Sign in to ") ? "Sign in" : label}
     </Button>
   );
 }

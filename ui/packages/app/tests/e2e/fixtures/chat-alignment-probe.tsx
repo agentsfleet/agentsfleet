@@ -124,7 +124,13 @@ export function ChatAlignmentFixture() {
       ? []
       : geometryRepositories;
   const [receiptTurns] = useState(() => toolCases ? [toolReceiptTurn(toolCases)] : []);
-  const [messages, setMessages] = useState(() => query.has("emptyChat") ? [] : toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
+  const [messages, setMessages] = useState(() => query.has("tasks") ? [{
+    id: "tasks", role: "assistant" as const, content: [
+      "- [x] Completed", "  - [ ] A longer nested task that wraps across several lines on a phone",
+      "  - A plain nested bullet", "- A plain bullet", "- [X] Checked", "",
+      "1. [ ] Ordered", "2. A numbered sibling", "", "3. [x] Loose", "", "   Another paragraph",
+    ].join("\n"),
+  }] : query.has("emptyChat") ? [] : toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: query.get("scale") === "long" ? 25 : 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE :

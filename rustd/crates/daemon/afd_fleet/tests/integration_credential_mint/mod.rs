@@ -7,14 +7,13 @@
 //! nothing rather than to another tenant's workspace, and that two concurrent
 //! mints cannot spend one approval twice.
 //!
-//! # No vendor is dialled here
+//! # Only `renewal` posts to a vendor
 //!
-//! Every case uses the `static` connector, whose exchange is the stored handle
-//! itself. That is deliberate: what these prove is the path INTO the exchange,
-//! and a fake HTTP endpoint would add a moving part to tests about run scope
-//! and approvals.
-//! The exchanges themselves are proven against response fixtures in
-//! `credential::github` and `credential::oauth`.
+//! Every other case uses the `static` connector or a stand-in exchange. That is
+//! deliberate: what these prove is the path INTO the exchange, and a fake HTTP
+//! endpoint would add a moving part to tests about run scope and approvals.
+//! `renewal` proves where a refresh is posted, so it serves the vendor's own
+//! host on loopback.
 //!
 //! Named `integration_*` so the unit lane compiles and lints them without
 //! datastores; `make test-integration` is the only lane that runs them.
@@ -30,6 +29,7 @@
 mod authority;
 mod cases;
 mod claims;
+mod renewal;
 mod rotation;
 mod write_gate;
 use crate::seed;

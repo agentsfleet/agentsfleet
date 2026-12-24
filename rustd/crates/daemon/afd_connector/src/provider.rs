@@ -1,24 +1,27 @@
-//! Which third parties a workspace can connect to, as a closed set.
+//! What a workspace can connect to: an app this daemon has code for, or one it
+//! reaches over the vendor's MCP server.
 //!
 //! # An enum, so no consumer holds a string that might name a connector
 //!
 //! The route segment is parsed into a [`Provider`] once, at the edge, and
 //! everything inward takes the enum — which is what makes the archetype
 //! dispatch a total match rather than a lookup that can answer nothing.
-//! `dispatch/write_rust.md`'s "parse, don't validate" is the rule, and
-//! uniqueness is the language's own: two variants cannot share a name.
 //!
 //! # The ids are stored data, not a spelling
 //!
 //! Each id is the `{provider}` route segment, the `provider` column value in
-//! `connector.installs`, and the stem of two vault keys — `app-<id>` for
-//! the platform app credentials and `<id>` for the workspace's own grant.
-//! Renaming one strands every row and vault key already written under it.
+//! `connector.installs` and `connector.apps`, and the stem of two vault keys —
+//! `app-<id>` for the platform app credentials and `<id>` for the workspace's
+//! own grant. Renaming one strands every row and vault key already written
+//! under it.
 
 use std::fmt;
 
-/// Declares the catalogue once: the variants, [`Provider::ALL`], and the two
-/// strings each variant carries.
+use crate::registry::Archetype;
+use crate::registry::catalogue::{App, Hosted};
+
+/// Declares the apps this daemon has code for once: the variants,
+/// [`Provider::ALL`], and the id and kind of flow each one carries.
 ///
 /// A macro because `ALL` was a SECOND hand-written list of the same variants,
 /// and the compiler cannot check a list it did not write. A variant left out of
@@ -30,13 +33,12 @@ use std::fmt;
 /// this workspace does not carry, and one list expanded three ways is cheaper
 /// than the dependency.
 ///
-/// The `id` is the route segment, the `provider` column value in
-/// `connector.installs`, and the stem of two vault keys — see the module
-/// note on why these are not this crate's to improve.
-macro_rules! catalogue {
+/// Nothing else about these apps is here: their names, addresses and
+/// permissions are rows, read by [`crate::registry::catalogue`].
+macro_rules! natives {
     ($(
         $(#[doc = $doc:literal])+
-        $variant:ident => id: $id:literal, display: $display:literal;
+        $variant:ident => id: $id:literal, flow: $archetype:ident;
     )+) => {
         /// A third party this deployment can connect a workspace to.
         ///
@@ -45,57 +47,64 @@ macro_rules! catalogue {
         /// there is no `api_key` archetype.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Provider {
+            /// An app reached over its vendor's MCP server, as its row lists it.
+            Hosted(&'static App),
             $($(#[doc = $doc])+ $variant,)+
         }
 
         impl Provider {
-            /// Every provider this deployment ships, in the order the
-            /// catalogue lists — the same list the variants come from, so it
-            /// cannot fall behind them.
+            /// Every app with code of its own, in the order declared below —
+            /// the same list the variants come from, so it cannot fall behind
+            /// them.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
 
             /// The route segment, column value and vault-key stem — see the
             /// module note.
             #[must_use]
             pub const fn id(self) -> &'static str {
-                match self { $(Self::$variant => $id,)+ }
+                match self { Self::Hosted(app) => app.id.as_str(), $(Self::$variant => $id,)+ }
             }
 
-            /// The name an operator-facing sentence calls this provider.
-            ///
-            /// "Slack connect is not configured on this deployment" — the
-            /// display name is what makes that sentence name the thing the
-            /// operator has to go and configure, rather than saying "a
-            /// connector".
+            /// The kind of flow connecting this provider runs.
             #[must_use]
-            pub const fn display_name(self) -> &'static str {
-                match self { $(Self::$variant => $display,)+ }
+            pub const fn archetype(self) -> Archetype {
+                match self {
+                    Self::Hosted(_) => Archetype::Oauth2,
+                    $(Self::$variant => Archetype::$archetype,)+
+                }
             }
         }
     };
 }
 
-catalogue! {
+natives! {
     /// Slack, whose bot token answers mentions in a channel.
-    Slack => id: "slack", display: "Slack";
+    Slack => id: "slack", flow: Oauth2;
     /// GitHub, connected as an App INSTALLATION rather than a token exchange.
-    GitHub => id: "github", display: "GitHub";
+    GitHub => id: "github", flow: AppInstall;
     /// Zoho Desk, whose authorization code is redeemable at one data centre.
-    Zoho => id: "zoho", display: "Zoho Desk";
+    Zoho => id: "zoho", flow: Oauth2;
     /// Jira Cloud, over Atlassian's three-legged OAuth.
-    Jira => id: "jira", display: "Jira";
-    /// Hosted Notion MCP.
-    NotionMcp => id: "notion-mcp", display: "Notion";
-    /// Hosted Sentry MCP.
-    SentryMcp => id: "sentry-mcp", display: "Sentry";
+    Jira => id: "jira", flow: Oauth2;
     /// Linear.
-    Linear => id: "linear", display: "Linear";
+    Linear => id: "linear", flow: Oauth2;
     /// Pushover, connected by subscription to deliver phone notifications.
-    Pushover => id: "pushover", display: "Pushover";
+    Pushover => id: "pushover", flow: Subscription;
 }
 
 impl Provider {
-    /// The provider a route segment names, or nothing.
+    /// The MCP server a hosted app is reached over; any other has none.
+    #[must_use]
+    pub const fn hosted(self) -> Option<&'static Hosted> {
+        match self {
+            Self::Hosted(app) => app.hosted(),
+            _ => None,
+        }
+    }
+
+    /// The app with code of its own that a route segment names, or nothing.
+    ///
+    /// A hosted app is known by its row alone, which [`Self::resolve_on`] reads.
     ///
     /// Exact and lower-case: `SLACK` resolves to nothing, because the segment
     /// is also a column value and a vault-key stem, and a case-insensitive
@@ -107,13 +116,6 @@ impl Provider {
             .iter()
             .copied()
             .find(|provider| provider.id() == segment)
-    }
-
-    /// Resolve a platform app credential name without opening its vault entry.
-    #[must_use]
-    pub fn from_app_key(name: &str) -> Option<Self> {
-        name.strip_prefix(afd_vault::platform::PREFIX_APP)
-            .and_then(Self::parse)
     }
 
     /// The system-workspace vault key holding this provider's platform app.
@@ -159,43 +161,6 @@ mod tests {
         }
     }
 
-    /// Every provider the catalogue lists is reachable through it.
-    ///
-    /// The property the `catalogue!` macro exists for, stated where a reader
-    /// looking for it will find it: `ALL` and the variants are one list, so
-    /// there is no sixth provider sitting outside this loop. Before the macro
-    /// they were two hand-written lists, and a variant missing from `ALL`
-    /// parsed as nothing — a 404 on a route whose registry arm, vault keys and
-    /// display name all looked correct.
-    #[test]
-    fn the_catalogue_reaches_every_provider_it_declares() {
-        for provider in Provider::ALL.iter().copied() {
-            assert_eq!(Provider::parse(provider.id()), Some(provider));
-            assert!(
-                !provider.display_name().is_empty(),
-                "`{provider}` must name itself in an operator's sentence",
-            );
-        }
-    }
-
-    /// No two providers answer to one display name.
-    ///
-    /// The operator-facing half of the id uniqueness the parse test pins: two
-    /// connectors called "Jira" would make "Jira connect is not configured"
-    /// name neither of them.
-    #[test]
-    fn no_two_providers_share_a_display_name() {
-        for (index, provider) in Provider::ALL.iter().copied().enumerate() {
-            for other in Provider::ALL.iter().copied().skip(index + 1) {
-                assert_ne!(
-                    provider.display_name(),
-                    other.display_name(),
-                    "`{provider}` and `{other}` share a display name",
-                );
-            }
-        }
-    }
-
     /// A segment nothing ships resolves to nothing, and so does the empty one.
     ///
     /// Both are the 404 path. The upper-case case is the one worth pinning:
@@ -215,13 +180,11 @@ mod tests {
     /// theirs. One spelling for both would put a tenant's grant where the
     /// platform credentials are read from.
     #[test]
-    fn app_key_round_trips_through_the_prefix() {
+    fn the_two_vault_keys_of_one_provider_never_collide() {
         for provider in Provider::ALL.iter().copied() {
             let app = provider.app_key();
             assert_eq!(app, format!("app-{provider}"));
-            assert_eq!(Provider::from_app_key(&app), Some(provider));
             assert_ne!(app, provider.grant_key());
         }
-        assert_eq!(Provider::from_app_key("github-app"), None);
     }
 }

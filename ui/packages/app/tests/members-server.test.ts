@@ -66,6 +66,13 @@ beforeEach(() => credential.mockResolvedValue("tok_owner"));
 afterEach(() => vi.restoreAllMocks());
 
 describe("members server actions", () => {
+  it.each(["members", "invites"] as const)("refreshes only %s after a confirmed change", async list => {
+    const rows = list === "members" ? [OWNER] : [INVITE];
+    const fetch = serve({[list === "members" ? MEMBERS_PATH : INVITES_PATH]: () => json(200, {items: rows, total: 1, next_cursor: null})});
+    await expect(loadTeamAction(list)).resolves.toEqual({ok: true, data: {[list]: rows}});
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("should load both lists together for the page to replace its state with", async () => {
     serve({
       [MEMBERS_PATH]: () => json(200, { items: [OWNER], total: 1, next_cursor: null }),

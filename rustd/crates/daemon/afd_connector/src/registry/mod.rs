@@ -1,11 +1,15 @@
-//! What each provider's connect flow IS: its archetype, its endpoints, and the
-//! domain its install state is signed in.
+//! What the daemon's own code does for an app, by its id: the kind of flow it
+//! runs, the events it sends, and the domain its install state is signed in.
 //!
-//! # Two archetypes, and a new provider is data rather than code
+//! # An app is a row, and its behaviour is an arm
 //!
-//! Adding a connector is one arm in each match below plus a parse hook, never
-//! a new route or a new flow. The totality is the language's: a [`Provider`]
-//! variant with no arm does not compile, and two variants cannot share a name.
+//! What a person reads about an app and where it signs them in is a published
+//! row; see [`catalogue`]. An app reached over its vendor's MCP server needs
+//! nothing else, so every match below reads it through one arm. An app with
+//! code of its own is one line in [`crate::provider`], one arm in each match
+//! here and a parse hook, never a new route or a new flow. The totality is the
+//! language's: a [`Provider`] variant with no arm does not compile, and two
+//! variants cannot share a name.
 //!
 //! # The state domains must not collide, and that is checked
 //!
@@ -15,17 +19,11 @@
 //! consumed — under another's callback. The suite in `registry/tests.rs`
 //! enforces the distinction over every pair of variants.
 
+pub mod catalogue;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_apps;
+
 use crate::provider::Provider;
-
-/// The authorize parameter asking a provider to re-show its consent screen.
-///
-/// Two connectors send it, which is why it is named rather than spelled twice:
-/// without it Atlassian and Zoho silently reuse an existing authorization, and
-/// a person reconnecting after revoking access gets the revoked grant back.
-const PARAM_PROMPT: &str = "prompt";
-
-/// See [`PARAM_PROMPT`]. The value both connectors send.
-const PROMPT_CONSENT: &str = "consent";
 
 /// How long a connect round-trip may take before its state stops verifying.
 ///
@@ -45,71 +43,24 @@ pub struct StateBinding {
     pub domain_prefix: &'static str,
 }
 
-/// An OAuth 2.0 authorization-code connector's endpoints and scopes.
-///
-/// Data, not behaviour: [`crate::oauth`] composes the authorize URL and the
-/// exchange form from one of these, and knows nothing about which provider it
-/// holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Oauth2Flow {
-    /// Where the browser is sent to consent.
-    pub authorize_endpoint: &'static str,
-    /// Where the authorization code is redeemed.
-    ///
-    /// The single-region answer. Zoho overrides it per callback — see
-    /// [`crate::zoho`] on why the code is only redeemable at the data centre
-    /// that issued it.
-    pub token_endpoint: &'static str,
-    /// What access is asked for, joined the way this provider's authorize
-    /// endpoint reads it: Slack, Zoho and Linear use commas, Atlassian spaces.
-    pub scopes: &'static str,
-    /// The provider-specific authorize parameters beyond the shared five.
-    ///
-    /// Pairs rather than a pre-encoded tail: a raw string has to be
-    /// concatenated past the encoder, so it would be the one part of the URL
-    /// nothing checks. As pairs they go through the same `append_pair` as
-    /// everything else and cannot carry an unescaped `&` into the query.
-    pub extra_query: &'static [(&'static str, &'static str)],
-    /// Whether the vendor issues a refresh token the broker re-mints from.
-    pub refresh: bool,
-}
-
-/// A GitHub-App-shaped connector: an INSTALLATION, not a token exchange.
-///
-/// The user-authorization leg proves the person can reach the installation
-/// before the callback writes its handle, which is why the two are not one
-/// flow with a flag — see [`crate::github`] for the ownership check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AppInstall {
-    /// Where the browser is sent to authorize the person.
-    pub authorize_endpoint: &'static str,
-    /// Where that authorization code is redeemed for a user token.
-    pub token_endpoint: &'static str,
-}
-
-/// A subscription-shaped connector: the browser subscribes at the vendor and
-/// returns a user key that is validated before storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SubscriptionFlow {
-    /// Base URL where the browser subscribes (`{subscription_base_url}{subscription_code}`).
-    pub subscription_base_url: &'static str,
-    /// Endpoint where the returned user key is validated before landing.
-    pub validate_url: &'static str,
-}
-
 /// Which flow a provider runs.
 ///
 /// A closed enum so every consumer's `match` is exhaustive: a new archetype
 /// cannot land half-wired, because every site that dispatches on this one fails
-/// to compile until it says what the new one does.
+/// to compile until it says what the new one does. Where each flow goes is the
+/// app's published row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Archetype {
     /// Consent, then a code redeemed for a token.
-    Oauth2(Oauth2Flow),
-    /// An App installed on an account, proven by a user authorization.
-    AppInstall(AppInstall),
+    Oauth2,
+    /// An App INSTALLED on an account rather than a token exchanged.
+    ///
+    /// The user-authorization leg proves the person can reach the installation
+    /// before the callback writes its handle, which is why the two are not one
+    /// flow with a flag — see [`crate::github`] for the ownership check.
+    AppInstall,
     /// A vendor subscription returning a user key validated without OAuth exchange.
-    Subscription(SubscriptionFlow),
+    Subscription,
 }
 
 /// The one-time exchange a provider runs before it will deliver events.
@@ -181,76 +132,6 @@ pub enum EventProducer {
 }
 
 impl Provider {
-    /// The flow this provider runs.
-    #[must_use]
-    pub const fn archetype(self) -> Archetype {
-        match self {
-            Self::Slack => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://slack.com/oauth/v2/authorize",
-                token_endpoint: "https://slack.com/api/oauth.v2.access",
-                // Receive mentions, post to invited channels/threads, resolve joined
-                // channel names, and read public/private channel threads and DMs.
-                scopes: "app_mentions:read,chat:write,channels:history,channels:read,groups:history,groups:read,im:history,im:read",
-                extra_query: &[],
-                // A Slack bot token is long-lived, so there is nothing to
-                // re-mint from and no refresh entry for the broker to hold.
-                refresh: false,
-            }),
-            Self::GitHub => Archetype::AppInstall(AppInstall {
-                // A GitHub App uses its own permissions rather than OAuth
-                // scopes, which is why this carries none.
-                authorize_endpoint: "https://github.com/login/oauth/authorize",
-                token_endpoint: "https://github.com/login/oauth/access_token",
-            }),
-            Self::Zoho => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://accounts.zoho.com/oauth/v2/auth",
-                token_endpoint: crate::zoho::US_TOKEN_ENDPOINT,
-                scopes: "Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE",
-                extra_query: &[("access_type", "offline"), (PARAM_PROMPT, PROMPT_CONSENT)],
-                refresh: true,
-            }),
-            Self::Jira => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://auth.atlassian.com/authorize",
-                token_endpoint: "https://auth.atlassian.com/oauth/token",
-                // Space-delimited, which is Atlassian's spelling rather than a
-                // mistake: the exchange form percent-encodes whichever the
-                // provider uses.
-                scopes: "read:jira-work read:jira-user write:jira-work manage:jira-webhook \
-                         read:servicedesk-request write:servicedesk-request offline_access",
-                extra_query: &[
-                    ("audience", "api.atlassian.com"),
-                    (PARAM_PROMPT, PROMPT_CONSENT),
-                ],
-                refresh: true,
-            }),
-            Self::NotionMcp => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://mcp.notion.com/authorize",
-                token_endpoint: "https://mcp.notion.com/token",
-                scopes: "default",
-                extra_query: &[],
-                refresh: true,
-            }),
-            Self::SentryMcp => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://mcp.sentry.dev/oauth/authorize",
-                token_endpoint: "https://mcp.sentry.dev/oauth/token",
-                scopes: "org:read",
-                extra_query: &[],
-                refresh: true,
-            }),
-            Self::Linear => Archetype::Oauth2(Oauth2Flow {
-                authorize_endpoint: "https://linear.app/oauth/authorize",
-                token_endpoint: "https://api.linear.app/oauth/token",
-                scopes: "read,comments:create",
-                extra_query: &[],
-                refresh: true,
-            }),
-            Self::Pushover => Archetype::Subscription(SubscriptionFlow {
-                subscription_base_url: "https://pushover.net/subscribe/",
-                validate_url: "https://api.pushover.net/1/users/validate.json",
-            }),
-        }
-    }
-
     /// How this provider delivers events to us, if it delivers any.
     #[must_use]
     pub const fn event_ingress(self) -> Option<EventIngress> {
@@ -284,7 +165,7 @@ impl Provider {
                 validation_get: true,
                 refresh_after_secs: None,
             }),
-            Self::GitHub | Self::NotionMcp | Self::SentryMcp | Self::Pushover => None,
+            Self::GitHub | Self::Hosted(_) | Self::Pushover => None,
         }
     }
 
@@ -308,11 +189,8 @@ impl Provider {
             Self::Jira => StateBinding {
                 domain_prefix: "jira:v1:",
             },
-            Self::NotionMcp => StateBinding {
-                domain_prefix: "notion-mcp:v1:",
-            },
-            Self::SentryMcp => StateBinding {
-                domain_prefix: "sentry-mcp:v1:",
+            Self::Hosted(app) => StateBinding {
+                domain_prefix: app.domain.as_str(),
             },
             Self::Linear => StateBinding {
                 domain_prefix: "linear:v1:",

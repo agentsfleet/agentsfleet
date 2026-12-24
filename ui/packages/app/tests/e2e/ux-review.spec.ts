@@ -223,10 +223,11 @@ test("Pushover explains how to receive alerts before and after connecting", asyn
   await page.goto(review("connections"));
   const app = page.getByRole("group", {name: "Pushover"});
   const hint = "To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.";
-  await expect(app.getByText(hint)).toBeVisible();
-  await app.getByRole("button", {name: "Connect Pushover"}).click();
-  await expect(app.getByRole("button", {name: "Disconnect Pushover"})).toBeVisible();
-  await expect(app.getByText(hint)).toBeVisible();
+  for (const action of ["Connect", "Disconnect"]) {
+    await app.locator("summary").click();
+    await expect(app.getByText(hint)).toBeVisible();
+    await app.getByRole("button", {name: action + " Pushover", exact: true}).click();
+  }
 });
 
 test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {

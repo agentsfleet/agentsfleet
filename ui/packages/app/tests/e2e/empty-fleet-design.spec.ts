@@ -53,7 +53,8 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
     await expect(referenceStarter.locator("svg")).toBeVisible();
     await page.emulateMedia({reducedMotion:"reduce"});
     await design.emulateMedia({reducedMotion:"reduce"});
-    const styled = [[heading, referenceHeading], [input, design.locator(".empty-workspace textarea")], [starter, referenceStarter]] as const;
+    const styled = [[heading, referenceHeading], [input, design.locator(".empty-workspace textarea")], [starter, referenceStarter],
+      [page.getByText("What should your agents work on?"), design.locator(".empty-heading p")]] as const;
     for (const [app, reference] of styled) {
       const actual=await geometry(app), expected=await geometry(reference);
       expect([actual.fontSize,actual.weight]).toEqual([expected.fontSize,expected.weight]);

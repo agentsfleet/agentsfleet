@@ -186,7 +186,13 @@ async fn integration_system_workspace_enforces_kinds_and_closed_platform_names()
         let bad = send(&admin, Method::POST, &sys_secrets, Some(&f.token), &body).await;
         assert_eq!(bad.status(), StatusCode::BAD_REQUEST, "{kind}");
     }
-    for bad_name in ["posthog-analytics", "search-exaa", "model-anthropic", "exa"] {
+    for bad_name in [
+        "posthog-analytics",
+        "search-exaa",
+        "model-anthropic",
+        "exa",
+        "app-unlisted-mcp",
+    ] {
         let body = json!({"name": bad_name, "kind": "platform_key", "data": {"api_key": "k"}});
         let bad = send(
             &admin,

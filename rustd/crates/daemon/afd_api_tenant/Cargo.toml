@@ -83,6 +83,8 @@ tracing.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 # The trace capture a log line's fields are read back through.
 af_core = { workspace = true, features = ["test-util"] }
+# Published apps for the connector and access lists: the daemon ships none.
+afd_connector = { workspace = true, features = ["test-util"] }
 # A real datastore refusal, the only failure the shared fleet store lifts.
 afd_db.workspace = true
 

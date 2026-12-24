@@ -46,7 +46,7 @@ export default function ModelsRegistryTable({ workspaceId, workspaces, initialPa
   const [entries, setEntries] = useState<TenantModelEntry[]>(initialPage?.models ?? []);
   // The secret list is NOT preloaded — the Add dialog loads it on open and
   // fails closed until it lands; the hook's docstring carries the why.
-  const { secrets, secretsLoad, refreshSecrets } = useStoredSecrets(workspaceId, userId);
+  const { secrets, secretsLoad, refreshSecrets, requestSecrets } = useStoredSecrets(workspaceId, userId);
   const [platformDefaultAvailable, setPlatformDefaultAvailable] = useState(
     initialPage?.platform_default_available ?? false,
   );
@@ -191,7 +191,7 @@ export default function ModelsRegistryTable({ workspaceId, workspaces, initialPa
               secretsLoad={secretsLoad}
               onCreated={refresh}
               onSecretsChanged={refreshSecrets}
-              onSecretsNeeded={refreshSecrets}
+              onSecretsNeeded={requestSecrets}
             />
           }
         >

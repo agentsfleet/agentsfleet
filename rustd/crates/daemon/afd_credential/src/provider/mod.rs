@@ -32,7 +32,7 @@ pub mod cache;
 mod cap;
 mod decision;
 mod eligibility;
-mod endpoint;
+pub(crate) mod endpoint;
 pub mod entries;
 mod managed;
 mod registered;

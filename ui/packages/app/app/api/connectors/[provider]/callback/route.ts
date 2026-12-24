@@ -107,7 +107,8 @@ async function completed(req: Request, provider: string, location: string | null
     return failed(req, provider, "unavailable");
   }
   destination.search = "";
-  destination.hash = "";
+  // Point to the confirmed provider, discarding all upstream query and fragment data.
+  destination.hash = `app-${provider}`;
   (await cookies()).delete(`${CONNECTOR_RETURN_COOKIE}${provider}`);
   return Response.redirect(destination, REDIRECT_STATUS);
 }

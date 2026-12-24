@@ -55,6 +55,8 @@ export type Listener = () => void;
 export type Entry = {
   workspaceId: string;
   snapshot: FleetStreamSnapshot;
+  /** Suppress replays of the latest version hint without retaining a task history. */
+  lastTaskHint?: {durable_task_id: string; resource_version: number};
   /** Greatest daemon-owned attempt observed for each turn. */
   replyAttempts: Map<string, string>;
   /** A committed completion closes activity before asynchronous decoding finishes. */

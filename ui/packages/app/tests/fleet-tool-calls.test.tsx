@@ -109,7 +109,7 @@ describe("FleetThread — tool cells", () => {
     expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
     expect(bulletOf(unsaid).getAttribute("class")).not.toContain(SUCCESS);
-    expect(bulletOf(unsaid).getAttribute("class")).toContain("text-text-dim");
+    expect(bulletOf(unsaid).getAttribute("class")).toContain("text-activity-caption");
     expect(bulletOf(live).getAttribute("data-tool-shimmer")).toBeNull();
     expect(bulletOf(live).getAttribute("class")).toContain("text-info");
     expect(bulletOf(ok).getAttribute("data-tool-shimmer")).toBeNull();

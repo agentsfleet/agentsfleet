@@ -6,8 +6,8 @@
 //! verifies, `connect_verify` checks the starter, `integration_vendor_contract` asks the
 //! real endpoints what they answer, and `integration_platform_app` reads the
 //! app bag. What none of them reaches is the HANDOFF — a nonce minted by
-//! `start` and consumed by `spend`, a code redeemed at the endpoint
-//! `token_endpoint` chose, and an answer parsed into the handle the vault then
+//! `start` and consumed by `spend`, a code redeemed at the address
+//! the app's row lists, and an answer parsed into the handle the vault then
 //! seals under the provider's own key. Each of those is one function passing a
 //! value to the next, and a value passed wrongly type-checks.
 //!
@@ -42,6 +42,8 @@ mod disconnect;
 mod grant_handles;
 mod handle_shapes;
 mod hosted_mcp;
+mod hosted_refresh;
+mod listed;
 mod person;
 mod routing;
 mod vendor;
@@ -52,9 +54,9 @@ use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
 use af_crypto::entropy::Entropy;
 use af_crypto::envelope::Sealer;
-use af_crypto::secret::{Kek, SecretBytes};
+use af_crypto::secret::{Kek, SecretBytes, SecretString};
 use afd_connector::app::PlatformApp;
-use afd_connector::connect::{Connectors, Started, Starting};
+use afd_connector::connect::{Connectors, Spent, Started, Starting};
 use afd_connector::exchange::Exchange;
 use afd_connector::grant::Grants;
 use afd_connector::provider::Provider;
@@ -74,9 +76,9 @@ const FIXTURE_KEK_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0
 /// for the state and the connect stamp. Every row's stamp is the database's.
 const NOW: Timestamp = Timestamp::constant(1_700_000_000, 0);
 
-/// The Jira app an operator registered for this deployment.
-const JIRA_APP_BAG: &str =
-    r#"{"client_id":"jira-roundtrip-client","client_secret":"jira-roundtrip-secret"}"#;
+/// The app an operator registered for this deployment, whichever vendor's it
+/// is: each reader takes only the fields its kind of flow has.
+const APP_BAG: &str = r#"{"client_id":"roundtrip-client","client_secret":"roundtrip-secret","token":"roundtrip-token","subscription_code":"roundtrip-code"}"#;
 
 /// Who pressed Connect, as the identity provider names them.
 const SUBJECT: &str = "user_roundtrip";
@@ -89,6 +91,9 @@ const API_BASE_URL: &str = "https://api.fixture.invalid";
 
 /// The authorization code the callback carried.
 const CODE: &str = "a-fixture-authorization-code";
+
+/// The key a person subscribed at a vendor comes back with.
+const USER_KEY: &str = "a-fixture-user-key";
 
 /// What this deployment signs install states with.
 pub(crate) fn signing_secret() -> SecretBytes {
@@ -119,12 +124,7 @@ impl Round {
     /// trigger that fails a write on demand, which the shared lane must not see.
     /// End it with [`Round::drop_private`].
     pub(crate) async fn create_private(vendor: &FakeAtlassian) -> (Self, Db) {
-        let lane = TestDatabase::create().await;
-        let migrator = lane.open(DbRole::Migrator, &[]).await;
-        Migrator::new()
-            .run(&migrator)
-            .await
-            .expect("the private database must migrate");
+        let (lane, migrator) = private_lane().await;
         (Self::over(lane, vendor.base()).await, migrator)
     }
 
@@ -134,6 +134,13 @@ impl Round {
         reason = "the fake vendor listens on loopback; a test client needs neither a deadline nor a proxy rule"
     )]
     async fn over(lane: TestDatabase, origin: &str) -> Self {
+        let client = reqwest::Client::new();
+        let exchange = Exchange::new(client.clone()).pointed_at(origin.to_owned());
+        Self::dialling(lane, client, exchange).await
+    }
+
+    /// [`Round::over`], reaching vendors through `client` and `exchange`.
+    async fn dialling(lane: TestDatabase, client: reqwest::Client, exchange: Exchange) -> Self {
         af_core::test_util::trace::install_subscriber();
         let database = lane.open(DbRole::Api, &[]).await;
         let tenant = mint_id();
@@ -146,8 +153,8 @@ impl Round {
         let connectors = Connectors::new(
             PlatformApp::new(vault.clone()),
             Grants::new(vault.clone(), database.clone(), Entropy::new()),
-            Exchange::new(reqwest::Client::new()).pointed_at(origin.to_owned()),
-            reqwest::Client::new(),
+            exchange,
+            client,
             database.clone(),
             Entropy::new(),
         )
@@ -164,10 +171,9 @@ impl Round {
         }
     }
 
-    /// Seals the Jira app bag this deployment connects with.
-    pub(crate) async fn configure_jira(&self) {
-        let name = Provider::Jira.app_key();
-        self.seal_into(&self.admin, &name, JIRA_APP_BAG.as_bytes())
+    /// Seals the app bag this deployment connects `provider` with.
+    pub(crate) async fn configure(&self, provider: Provider) {
+        self.seal_into(&self.admin, &provider.app_key(), APP_BAG.as_bytes())
             .await;
     }
 
@@ -223,6 +229,17 @@ impl Round {
     }
 }
 
+/// A migrated database of its own, with no published app in it.
+async fn private_lane() -> (TestDatabase, Db) {
+    let lane = TestDatabase::create().await;
+    let migrator = lane.open(DbRole::Migrator, &[]).await;
+    Migrator::new()
+        .run(&migrator)
+        .await
+        .expect("the private database must migrate");
+    (lane, migrator)
+}
+
 /// One tenant and its workspaces, which the vault's foreign key requires.
 async fn seed_rows(database: &Db, tenant: &Uuid7, workspaces: &[&Uuid7]) {
     let mut connection = database.acquire().await.expect("a pooled connection");
@@ -270,12 +287,19 @@ async fn insert_secret(
     .expect("the sealed row must insert");
 }
 
-/// The `state` parameter the consent URL carries.
+/// The `state` parameter the consent URL carries, itself or on the way back a
+/// subscription names in it.
 pub(crate) fn state_of(consent: &str) -> String {
-    url::Url::parse(consent)
-        .expect("the consent URL parses")
-        .query_pairs()
-        .find(|(key, _value)| key == "state")
-        .map(|(_key, value)| value.into_owned())
+    parameter(consent, "state")
+        .or_else(|| parameter(&parameter(consent, "success")?, "state"))
         .expect("a consent URL carries its state")
+}
+
+/// One query parameter of `address`, decoded.
+pub(crate) fn parameter(address: &str, name: &str) -> Option<String> {
+    url::Url::parse(address)
+        .expect("the address parses")
+        .query_pairs()
+        .find(|(key, _value)| key == name)
+        .map(|(_key, value)| value.into_owned())
 }

@@ -33,12 +33,15 @@
 //! — the wall is one crate for every surface that has one, and folding a second
 //! copy in here is exactly the duplication RULE OWN exists to prevent.
 //!
-//! # Two archetypes, five providers, one route family
+//! # An app is a row, and what six of them do is an arm
 //!
-//! [`provider::Provider`] is a closed enum and [`registry::Archetype`] is a
-//! closed enum over it, so adding a connector is an arm in each match plus its
-//! grant parse — never a new route and never new flow code. The compiler
-//! enforces it: a match missing the new variant does not build.
+//! What an app is called, where it signs a person in and what it asks for is
+//! its `connector.apps` row, read on every connect, so adding one reached over
+//! its vendor's MCP server is a published row and no build. An app this daemon
+//! has code for is also a variant of [`provider::Provider`], a closed enum, so
+//! its behaviour is an arm in each match plus its grant parse — never a new
+//! route and never new flow code. The compiler enforces it: a match missing the
+//! new variant does not build.
 //!
 //! # The order is the security property
 //!
@@ -57,6 +60,7 @@
 mod complete;
 mod complete_oauth;
 mod endpoint;
+mod oauth;
 
 pub mod app;
 pub mod callback;
@@ -68,7 +72,6 @@ pub mod github;
 pub mod grant;
 pub mod jira;
 pub mod mcp;
-pub mod oauth;
 pub mod provider;
 pub mod registry;
 pub mod slack;
@@ -94,9 +97,8 @@ pub use self::grant::{
     StaleWebhook,
 };
 pub use self::provider::Provider;
-pub use self::registry::{
-    AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding, SubscriptionFlow,
-};
+pub use self::registry::catalogue::App;
+pub use self::registry::{Archetype, STATE_TTL_SECONDS, StateBinding};
 pub use self::state::{Rejected, Verified};
 pub use self::webhook_jwks::{JwksFetchError, WebhookJwks};
 pub use self::webhook_registrar::{WebhookRefresher, WebhookRegistrar, refresher_for};

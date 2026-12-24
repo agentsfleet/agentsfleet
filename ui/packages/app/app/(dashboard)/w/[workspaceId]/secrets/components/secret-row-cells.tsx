@@ -44,6 +44,7 @@ const VISIBLE_FLEETS = 2;
 
 /** Recorded fleet access: all fleets unless explicit restrictions opt specific fleets out. */
 export function SecretAccessCell({secret}: {secret: Secret}) {
+  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return <span>Configured MCP servers</span>;
   const restricted = restrictedFleetsOf(secret);
   if (restricted === null) return <span className="text-text-dim">{ACCESS_UNAVAILABLE}</span>;
   if (restricted.length === 0) return <span>All fleets</span>;
@@ -52,6 +53,7 @@ export function SecretAccessCell({secret}: {secret: Secret}) {
 }
 
 function accessSentence(secret: Secret): string {
+  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return "Only MCP servers configured with this secret can use it.";
   const restricted = restrictedFleetsOf(secret);
   if (restricted === null) return "Fleet access details are not available here.";
   if (restricted.length === 0) return "Available to all fleets in this workspace.";
@@ -78,7 +80,8 @@ export function SecretActions({secret, pending, protectedFromDelete, onEdit, onD
       next();
     }}>
       <DialogHeader><DialogTitle>Manage secret</DialogTitle><DialogDescription>
-        <span className="mb-md block font-medium text-foreground">“{secret.name}”</span>Stored in this workspace. {accessSentence(secret)}
+        <span className="mb-md block wrap-anywhere font-medium text-foreground">“{secret.name}”</span>
+        {secret.kind === SECRET_KIND.custom_secret && secret.host && <span className="block wrap-anywhere">Sends to {secret.host}</span>} {accessSentence(secret)}
       </DialogDescription></DialogHeader>
       <p className="flex items-center gap-md text-label text-muted-foreground">
         {secretType(secret)} <SecretValueMask />
@@ -94,5 +97,10 @@ export function SecretActions({secret, pending, protectedFromDelete, onEdit, onD
 }
 
 export function SecretNameCell({secret}: {secret: Secret}) {
-  return <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.name}</span>;
+  return <>
+    <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.name}</span>
+    {secret.kind === SECRET_KIND.custom_secret && <span className="mt-xs block wrap-anywhere text-eyebrow font-normal leading-eyebrow text-muted-foreground @min-[40rem]/data-table:hidden">
+      {secret.host ? <>Sends to {secret.host}<span className="block"><SecretAccessCell secret={secret} /></span></> : "For MCP servers only"}
+    </span>}
+  </>;
 }

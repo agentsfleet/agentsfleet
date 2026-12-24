@@ -14,7 +14,7 @@ use af_crypto::secret::SecretString;
 use af_wire::notify::NotifyPriority;
 use futures_util::future::BoxFuture;
 
-pub use self::pushover::{MESSAGES_URL, Pushover, VALIDATE_URL};
+pub use self::pushover::{MESSAGES_URL, Pushover};
 
 /// One notification ready to hand to a push vendor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,16 +66,4 @@ pub trait Vendor: Send + Sync + Debug {
         notification: OutboundNotification<'a>,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<(), NotifyFailure>>;
-
-    /// Validates that `user_key` is active for this application's `token`.
-    ///
-    /// Returns `Ok(true)` when the vendor confirms the user key is valid,
-    /// `Ok(false)` when the vendor rejects it, and `Err(NotifyFailure)` on
-    /// transport/5xx/timeout errors.
-    fn validate_user<'a>(
-        &'a self,
-        token: &'a SecretString,
-        user_key: &'a SecretString,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<bool, NotifyFailure>>;
 }

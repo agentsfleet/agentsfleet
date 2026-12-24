@@ -6,7 +6,7 @@ import type {Secret} from "@/lib/api/secrets";
 import type {TenantModelEntryPageResult} from "@/lib/api/tenant_model_entries";
 import type {ListApprovalsOpts} from "@/lib/api/approvals";
 import type {ApprovalIdentity, CheckedApproval} from "@/lib/api/approval-resolution";
-import {getApprovalStatus, listApprovals} from "@/lib/api/approvals";
+import {getApproval, getApprovalStatus, listApprovals} from "@/lib/api/approvals";
 import {ApiError} from "@/lib/api/errors";
 import {CATALOGUE_MODEL} from "@/tests/helpers/catalogue-fixtures";
 import {WORKSPACE, FLEET_ID} from "@/tests/helpers/fleet-fixtures";
@@ -46,6 +46,10 @@ export async function listApprovalsAction(workspace: string, opts: ListApprovals
   return {ok: true, data: {items, next_cursor: null}} as const;
 }
 async function refuse(): Promise<ActionResult<never>> {return {ok: false, status: 503, error: "Read-only component fixture. No changes were sent."};}
+export async function readApprovalAction(workspaceId: string, gateId: string) {
+  if (!new URLSearchParams(location.search).has("approvalRoute")) return refuse();
+  return {ok: true, data: await getApproval(workspaceId, gateId, FIXTURE_TOKEN)};
+}
 export async function checkApprovalStatusAction(identity: ApprovalIdentity): Promise<ActionResult<CheckedApproval>> {
   if (!new URLSearchParams(location.search).has("approvalRoute")) return refuse();
   try {return {ok: true, data: await getApprovalStatus(identity, FIXTURE_TOKEN)};}
@@ -62,7 +66,13 @@ export const updateModelEntryAction = refuse;
 export const findRegisteredModelAction = refuse;
 export const readModelActivationAction = refuse;
 export const replaceSecretAction = refuse;
-export const createSecretAction = refuse;
+export async function createSecretAction(workspace: string, body: {name: string; kind: string; data: Record<string, unknown>}) {
+  if (workspace === WORKSPACE && new URLSearchParams(location.search).has("mockMcpToken") &&
+    body.kind === "custom_secret" && Object.keys(body.data).join() === "token" && body.data.token === "fixture-only") {
+    return {ok: true, data: {name: body.name}} as const;
+  }
+  return refuse();
+}
 export const removeMemberAction = refuse;
 export const revokeInviteAction = refuse;
 export const sendInviteEmailAction = refuse;

@@ -15,6 +15,7 @@ use af_core::error_code;
 use af_wire::credentials::MintCredentialRequest;
 use af_wire::trigger_verb::{TriggerAddRequest, TriggerKind};
 use afd_api_wire::access::namespace;
+use afd_connector::registry::test_apps::{app_entry, publish_app};
 use afd_db::test_util::{AccessRestrictionSeed, mint_id};
 use afd_fleet::run::write_fence::WriteFence;
 use afd_vault::Kind;
@@ -38,6 +39,7 @@ async fn seed_masking_fixtures(
     vals: &MaskValues<'_>,
 ) {
     let ws = &scenario.live.workspace;
+    let app = publish_app(&fixtures.shared_lane(), app_entry("amber-otter-mcp")).await;
     fixtures
         .store_secret_kind(
             ws,
@@ -65,19 +67,21 @@ async fn seed_masking_fixtures(
     fixtures
         .store_secret_kind(
             ws,
-            "notion-mcp",
+            app.id(),
             Kind::Connection,
-            &json!({"access_token": vals.mcp_access, "refresh_token": "notion_refresh_never_sent"}),
+            &json!({"access_token": vals.mcp_access, "refresh_token": "hosted_refresh_never_sent"}),
         )
         .await;
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers
            (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
-         VALUES ($1, $2, 'notion-mcp', 'Notion', 'https://mcp.notion.com/mcp', 'bearer_secret', 'notion-mcp', true, '{}'::jsonb, 1, now(), now())",
+         VALUES ($1, $2, $3, 'Amber Otter', $4, 'bearer_secret', $3, true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(mint_id())
     .bind(ws)
+    .bind(app.id())
+    .bind(app.mcp_resource())
     .execute(&mut *conn)
     .await
     .expect("seed hosted mcp server");

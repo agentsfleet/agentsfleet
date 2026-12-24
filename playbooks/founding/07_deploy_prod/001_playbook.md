@@ -40,4 +40,4 @@ The tag's source tree must equal the tree of the green step 05 run; that run's `
 - `verify-npm` passes for the exact version in `VERSION`.
 - `https://api.agentsfleet.net/readyz` passes through Cloudflare, and Fly's private `/readyz` check passes.
 
-The model catalogue ships empty; [step 08](../08_runner_bootstrap_prod/001_playbook.md) primes it.
+The model and app lists ship empty; [step 08](../08_runner_bootstrap_prod/001_playbook.md) loads them.

@@ -31,7 +31,7 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () =
 }));
 
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { CONNECTOR_ARCHETYPE, type ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 
 const WS = "ws_pushover";
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
@@ -41,8 +41,10 @@ const RETURN_PATH = `/w/${WS}/integrations`;
 
 const PUSHOVER: ConnectorCatalogEntry = {
   id: "pushover",
-  archetype: CONNECTOR_ARCHETYPE.subscription,
   display_name: "Pushover",
+  description: "Send alerts to your phone",
+  keywords: ["alerts"],
+  retired: false,
   configured: true,
   connected: false,
   label: null,
@@ -72,7 +74,7 @@ describe("Pushover card and subscription callback relay", () => {
         get href() {
           return assigned[assigned.length - 1] ?? `${APP_ORIGIN}${RETURN_PATH}`;
         },
-        set href(url: string) {
+        assign(url: string) {
           assigned.push(url);
         },
       },
@@ -82,7 +84,6 @@ describe("Pushover card and subscription callback relay", () => {
         React.createElement(IntegrationsConnectors, {
           workspaceId: WS,
           catalog: [PUSHOVER],
-          catalogError: null,
         }),
       );
       const card = screen.getByTestId("integration-pushover");
@@ -111,7 +112,7 @@ describe("Pushover card and subscription callback relay", () => {
     );
 
     expect(okResponse.status).toBe(302);
-    expect(okResponse.headers.get("location")).toBe(`${APP_ORIGIN}${RETURN_PATH}`);
+    expect(okResponse.headers.get("location")).toBe(`${APP_ORIGIN}${RETURN_PATH}#app-pushover`);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, options] = fetchMock.mock.calls[0]!;
     const upstream = new URL(String(url));

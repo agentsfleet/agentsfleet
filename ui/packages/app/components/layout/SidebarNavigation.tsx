@@ -13,8 +13,7 @@ import { Suspense, useEffect } from "react";
 import { setAnalyticsContext } from "@/lib/analytics/posthog";
 import { CollapsedFleetListTrigger, SidebarFleets } from "./SidebarFleets";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
-import type { TenantBilling } from "@/lib/types";
-import { BalanceLink } from "./BalanceLink";
+import { ShellBalance, type ShellBilling } from "./BalanceLink";
 import { ShellControls } from "./ShellControls";
 import { useCurrentUser } from "@/lib/auth/client";
 import { FleetSelectionProvider } from "./FleetSelection";
@@ -26,7 +25,7 @@ export { resolveActiveHref } from "./sidebar-navigation-data";
 
 type SidebarNavigationProps = {
   workspaces?: TenantWorkspace[];
-  billing?: TenantBilling | null;
+  billing?: ShellBilling;
   pathname: string;
   workspaceId: string | null;
 
@@ -39,7 +38,7 @@ export function DesktopSidebarNavigation({
   billing,
 }: {
   workspaces: TenantWorkspace[];
-  billing?: TenantBilling | null;
+  billing?: ShellBilling;
 
 }) {
   const pathname = usePathname();
@@ -91,7 +90,7 @@ export function SidebarNavigation({ pathname, workspaceId, collapsed, onNavigate
     </FleetSelectionProvider>
     <div className="flex shrink-0 items-center gap-xs px-sm md:px-md">
       <div className="min-w-0 flex-1"><WorkspaceSwitcher workspaces={workspaces} collapsed={collapsed} billing={billing} /></div>
-      {!collapsed && billing && <BalanceLink balanceNanos={billing.balance_nanos} isExhausted={billing.is_exhausted} />}
+      {!collapsed && billing && <Suspense fallback={null}><ShellBalance billing={billing} /></Suspense>}
     </div>
   </Nav></TooltipProvider>;
 }

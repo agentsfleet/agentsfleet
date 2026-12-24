@@ -39,7 +39,7 @@
 }
 .rail-create:hover::after { border-color: var(--aurora); }
 .rail-action kbd {
-  font: 500 11px/1.6 var(--ff-sans);
+  font: 500 var(--fs-eyebrow)/var(--lh-eyebrow) var(--ff-sans);
   border: 1px solid var(--horizon-line);
   border-radius: 5px;
   padding: 0 5px;

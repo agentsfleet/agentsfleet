@@ -35,6 +35,8 @@ use serde::Deserialize;
 use crate::error::Result;
 use crate::exchange::AppCredentials;
 use crate::provider::Provider;
+use crate::registry::Archetype;
+use crate::registry::catalogue::ClientAuth;
 
 /// The bag's field holding the public half of the OAuth app.
 const FIELD_CLIENT_ID: &str = "client_id";
@@ -100,7 +102,10 @@ impl PlatformApp {
     ) -> Result<Option<AppCredentials>> {
         let key = provider.app_key();
         let read = self.vault.bag::<ConnectorApp>(Some(admin), &key).await?;
-        Ok(unusable(read, &key).map(|found| found.0))
+        Ok(unusable(
+            read.and_then(|app| app.usable_for(provider)),
+            &key,
+        ))
     }
 
     /// What `provider` signs its deliveries to this deployment with.
@@ -135,7 +140,7 @@ impl PlatformApp {
         Ok(unusable(read, &key).map(|found| found.0))
     }
 
-    /// Which providers this deployment has configured an app for.
+    /// Which of `providers` this deployment has configured an app for.
     ///
     /// For OAuth and `AppInstall` providers, presence of `app-<provider>` answers
     /// `configured` without decrypting. For subscription providers (Pushover),
@@ -148,7 +153,11 @@ impl PlatformApp {
     ///
     /// # Errors
     /// Reports a datastore that would not answer or an unreadable subscription envelope.
-    pub async fn provisioned(&self, admin: Option<&Uuid7>) -> Result<BTreeSet<Provider>> {
+    pub async fn provisioned(
+        &self,
+        admin: Option<&Uuid7>,
+        providers: &[Provider],
+    ) -> Result<BTreeSet<Provider>> {
         let Some(admin) = admin else {
             return Ok(BTreeSet::new());
         };
@@ -163,17 +172,15 @@ impl PlatformApp {
             .collect();
 
         let mut ready = BTreeSet::new();
-        for provider in Provider::ALL.iter().copied() {
+        for provider in providers.iter().copied() {
             if !stored.contains(&provider.app_key()) {
                 continue;
             }
-            if matches!(
-                provider.archetype(),
-                crate::registry::Archetype::Subscription(_)
-            ) && self
-                .subscription_credentials(admin, provider)
-                .await?
-                .is_none()
+            if provider.archetype() == Archetype::Subscription
+                && self
+                    .subscription_credentials(admin, provider)
+                    .await?
+                    .is_none()
             {
                 continue;
             }
@@ -208,8 +215,21 @@ struct StoredSigning {
     signing_secret: Option<SecretString>,
 }
 
-/// The OAuth pair a `<provider>-app` bag holds.
+/// The OAuth client a `<provider>-app` bag holds.
 struct ConnectorApp(AppCredentials);
+
+impl ConnectorApp {
+    /// The client `provider` is connected with. Only a public one, which its
+    /// vendor issues no secret for, may lack a secret.
+    fn usable_for(self, provider: Provider) -> core::result::Result<AppCredentials, BagFault> {
+        let public = provider
+            .hosted()
+            .is_some_and(|app| app.client_auth == ClientAuth::None);
+        (public || self.0.client_secret.is_some())
+            .then_some(self.0)
+            .ok_or(BagFault::Missing(FIELD_CLIENT_SECRET))
+    }
+}
 
 impl Bag for ConnectorApp {
     type Stored = StoredOauth;
@@ -217,7 +237,9 @@ impl Bag for ConnectorApp {
     fn from_stored(stored: StoredOauth) -> core::result::Result<Self, BagFault> {
         Ok(Self(AppCredentials {
             client_id: filled(stored.client_id, FIELD_CLIENT_ID)?,
-            client_secret: bytes(&secret(stored.client_secret, FIELD_CLIENT_SECRET)?),
+            client_secret: secret(stored.client_secret, FIELD_CLIENT_SECRET)
+                .ok()
+                .map(|found| bytes(&found)),
         }))
     }
 }

@@ -8,7 +8,7 @@ import { listApprovalsAction } from "@/lib/actions/fleet-approvals";
 export type SummaryApproval = z.infer<typeof Gate>;
 type ApprovalRead = {kind: "loading"} | {kind: "ready"; gate: SummaryApproval | null; revision: number; count: number}
   | {kind: "failed"; retrying: boolean} | {kind: "inaccessible"; status: 401 | 403; retrying: boolean};
-const Gate = z.object({gate_id: z.string().min(1), workspace_id: z.string(), fleet_id: z.string(), action_id: z.string().min(1).optional(),
+export const Gate = z.object({gate_id: z.string().min(1), workspace_id: z.string(), fleet_id: z.string(), action_id: z.string().min(1).optional(),
   fleet_name: z.string().optional(), status: z.enum([APPROVAL_STATUS.PENDING, APPROVAL_STATUS.TIMED_OUT]), gate_type: z.string().optional(), proposed_action: z.string(), tool_name: z.string(), action_name: z.string(), blast_radius: z.string(),
   detail: z.string().optional(), evidence: z.record(z.string(), z.unknown()).optional(), expires_at: z.iso.datetime({offset: true}).optional()});
 

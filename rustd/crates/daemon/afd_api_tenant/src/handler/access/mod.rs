@@ -14,7 +14,6 @@ use afd_api_wire::access::{
     AccessRestrictionResponse, CreateAccessRestrictionRequest, namespace, resource_type,
 };
 use afd_approval::{RestoreOutcome, RestrictOutcome, RestrictionRow};
-use afd_connector::Provider;
 use afd_http::handler::read_strict_body;
 use axum::Json;
 use axum::body::Bytes;
@@ -27,7 +26,7 @@ use serde::Deserialize;
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::{FleetAccess as _, TenantPlane};
+use crate::services::{FleetAccess as _, TenantPlane, WorkspaceConnectors as _};
 
 #[cfg(feature = "openapi")]
 pub(crate) use self::list::__path_list;
@@ -108,7 +107,12 @@ pub(crate) async fn create_restriction<D: TenantPlane>(
                 actor: Some(person.subject().to_owned()),
                 step: FleetStep::AccessChanged {
                     fleet_id: fleet,
-                    kind: analytics_kind(&row.resource_namespace, &row.resource_name),
+                    kind: analytics_kind(
+                        services.as_ref(),
+                        &row.resource_namespace,
+                        &row.resource_name,
+                    )
+                    .await,
                     change: AccessChange::Revoked,
                 },
             });
@@ -176,7 +180,8 @@ pub(crate) async fn restore_restriction<D: TenantPlane>(
                 actor: Some(person.subject().to_owned()),
                 step: FleetStep::AccessChanged {
                     fleet_id: fleet,
-                    kind: analytics_kind(&resource_namespace, &resource_name),
+                    kind: analytics_kind(services.as_ref(), &resource_namespace, &resource_name)
+                        .await,
                     change: AccessChange::Approved,
                 },
             });
@@ -216,12 +221,18 @@ pub(super) fn fleet_not_found() -> Refusal {
     Refusal::coded(error_code::AGENTSFLEET_NOT_FOUND, DETAIL_FLEET_NOT_FOUND)
 }
 
-fn analytics_kind(resource_namespace: &str, resource_name: &str) -> &'static str {
+/// What an access change is counted as. The change has already committed, so a
+/// catalogue that will not answer costs the count its kind and nothing else.
+async fn analytics_kind<D: TenantPlane>(
+    services: &D,
+    resource_namespace: &str,
+    resource_name: &str,
+) -> &'static str {
     if resource_namespace == namespace::MCP {
-        resource_type::MCP
-    } else if Provider::parse(resource_name).is_some() {
-        resource_type::APP
-    } else {
-        resource_type::SECRET
+        return resource_type::MCP;
+    }
+    match services.connectors().mcp().resolve(resource_name).await {
+        Ok(Some(_provider)) => resource_type::APP,
+        _ => resource_type::SECRET,
     }
 }

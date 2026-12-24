@@ -69,8 +69,7 @@ pub fn refresher_for(
         | Provider::GitHub
         | Provider::Zoho
         | Provider::Linear
-        | Provider::NotionMcp
-        | Provider::SentryMcp
+        | Provider::Hosted(_)
         | Provider::Pushover => None,
     }
 }

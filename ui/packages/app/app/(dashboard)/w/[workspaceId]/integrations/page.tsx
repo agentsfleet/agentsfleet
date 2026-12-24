@@ -3,6 +3,7 @@ import { getConnectorCatalog, type ConnectorCatalogEntry } from "@/lib/api/conne
 import { ApiError } from "@/lib/api/errors";
 import { listMcpServers, type McpServer } from "@/lib/api/mcp-servers";
 import { Suspense } from "react";
+import { ConnectorsUnavailable } from "./components/ConnectorsUnavailable";
 import IntegrationsConnectors from "./components/IntegrationsConnectors";
 import { McpServersSection } from "./components/McpServersSection";
 
@@ -18,10 +19,12 @@ export default async function IntegrationsPage({ params }: {params: Promise<{ wo
       ? {code: cause.code, status: cause.status}
       : {code: "UZ-UNKNOWN", status: null}}),
   );
+  const apps = catalog.filter(entry => !entry.mcp);
   return <div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={workspaceId} catalog={catalog.filter(entry => !entry.id.endsWith("-mcp"))} catalogError={error} />
-    <Suspense fallback={<output className="text-label text-muted-foreground">Loading MCP servers…</output>}>
-      <Tools key={workspaceId} workspace={workspaceId} hosted={catalog.filter(entry => entry.id.endsWith("-mcp"))} servers={servers} />
+    <IntegrationsConnectors workspaceId={workspaceId} catalog={apps}
+      unavailable={error ? <ConnectorsUnavailable error={error} /> : undefined} />
+    <Suspense fallback={<output id="mcp-servers" tabIndex={-1} className="text-label text-muted-foreground">Loading MCP servers…</output>}>
+      <Tools key={workspaceId} workspace={workspaceId} hosted={catalog.filter(entry => entry.mcp)} servers={servers} />
     </Suspense>
   </div>;
 }

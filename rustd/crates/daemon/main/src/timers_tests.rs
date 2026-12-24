@@ -43,7 +43,7 @@ fn offline_run_service(database: &afd_db::Db, runs: &Runs) -> RunService {
         vault,
         broker: Arc::new(Broker::new(
             Arc::new(afd_credential::secrets::Registry::default()),
-            Arc::new(Vendors::new(Platform::empty(), vendors)),
+            Arc::new(Vendors::new(database.clone(), Platform::empty(), vendors)),
         )),
         restrictions: afd_approval::AccessRestrictions::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(

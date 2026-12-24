@@ -33,7 +33,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const retrying = "retrying" in read && read.retrying;
   const failureLabel = needsApproval ? "Request details unavailable." : "Couldn’t check approval status.";
   const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
-    onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> : null;
+    onStart={() => setSelected({gate, decided: false})} onResolved={next} /> : null;
   if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
     <h2 className={gate?.status === APPROVAL_STATUS.TIMED_OUT ? "sr-only" : "my-sm flex items-center gap-md text-conversation font-semibold"}>
       <ChatCircleTextIcon aria-hidden="true" size={16} />Question for you
@@ -43,7 +43,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   return <WorkSection id="fleet-approvals" className="ph-no-capture ph-no-record" title={question ? "Question for you" : needsApproval ? "Needs your approval" : gate ? "Approval decision" : "Approvals"}
     count={!question && needsApproval && count > 0 ? count : undefined} attention={!question && needsApproval}>
     {prompt ?? (gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
-      onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : read.kind === "loading" ?
+      onResolved={fleet => {setSelected({gate, decided: true}); if (gate.gate_type === APPROVAL_GATE_TYPE.ACCESS) onResolved?.(fleet);}} /> : read.kind === "loading" ?
       <output className="text-eyebrow text-muted-foreground" data-chat-loading="true">Reading request…</output> :
       <SummaryDisclosure label={retrying ? "Checking approval status…" : failureLabel}>
         {read.kind === "inaccessible" ? <p>{read.status === 401 ? "Reload this page to sign in again."

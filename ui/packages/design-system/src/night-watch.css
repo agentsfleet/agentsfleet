@@ -1,6 +1,9 @@
 /* Only the app opts into Night Watch. Keep the website on its existing tokens. */
 :root {
   --mention: #c2b6ff;
+  --aurora: #8aeacf;
+  --sky-tint: #24567d36;
+  --horizon-line: #9ac5ff26;
   --surface-deep: #08121f;
   --bg: #0e1c2d;
   --surface-1: #17293d;
@@ -12,6 +15,9 @@
 
 [data-theme="light"] {
   --mention: #66529a;
+  --aurora: #006b63;
+  --sky-tint: #92c8ed36;
+  --horizon-line: #2f547324;
   --surface-deep: #e3eef3;
   --bg: #f5fafc;
   --surface-1: #ffffff;
@@ -101,9 +107,24 @@
   border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
-[data-slot="provider-mark"]:is([data-provider=platform], [data-provider=github], [data-provider=openrouter], [data-provider=elastic], [data-provider=notion]) { color: var(--pulse); }
-[data-slot="provider-mark"]:is([data-provider=openai], [data-provider=jira], [data-provider=gemini], [data-provider=meta]) { color: var(--info); }
-[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=blazeinfer], [data-provider=mistral], [data-provider=grafana], [data-provider=sentry], [data-provider=zoho]) { color: var(--provider-amber, var(--warn)); }
+[data-slot="provider-mark"]:is([data-provider=platform], [data-provider=openrouter]) { color: var(--pulse); }
+[data-slot="provider-mark"]:is([data-provider=openai], [data-provider=gemini], [data-provider=meta]) { color: var(--info); }
+[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=blazeinfer], [data-provider=mistral]) { color: var(--provider-amber, var(--warn)); }
+
+/* Native apps and saved servers use a tint of the glyph. Sign-in offers share a sky tile. */
+[data-slot="provider-mark"].service-mark {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  color: var(--aurora);
+}
+.service-mark.sign-in { color: var(--info); background: var(--sky-tint); }
+.service-mark:is([data-provider=linear], [data-provider=slack], [data-provider=apollo], [data-provider=datadog]) { color: var(--mention); }
+.service-mark:is([data-provider=github], [data-provider=x]) { color: var(--text); }
+.service-mark[data-provider=clay] { color: var(--aurora); }
+.service-mark[data-provider=elastic] { color: var(--pulse); }
+.service-mark:is([data-provider=hubspot], [data-provider=grafana]) { color: var(--provider-amber); }
+.service-mark.failed { color: var(--error); background: var(--error-surface); }
 [data-slot="provider-mark"] [data-model-family] {
   position: absolute; right: -5px; bottom: -4px; color: var(--mention);
   background: var(--surface-1); border-radius: 50%; box-shadow: 0 0 0 1px currentColor;

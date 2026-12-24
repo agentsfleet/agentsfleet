@@ -63,7 +63,6 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
     let fake = OneOff(super::Descriptor::new(
         "acme",
         Exchange::OAuthRefresh {
-            token_url: "https://accounts.example.test/oauth/token",
             allowed_accounts_bases: &[],
         },
         &["api.acme.example"],
@@ -121,39 +120,5 @@ fn only_a_static_handle_is_delivered_inline() {
             Supply::OnDemand
         };
         assert_eq!(declared.supply(), expected, "{}", declared.name);
-    }
-}
-
-/// Every declared exchange is reachable, and each names a distinct endpoint.
-///
-/// The property that has to survive the next connector: three providers
-/// share ONE refresh implementation and differ only by URL, so a copied row
-/// that forgot to change the endpoint would silently mint against the
-/// wrong vendor. Nothing else in the table can catch that.
-#[test]
-fn no_two_connectors_share_a_token_endpoint() {
-    let endpoints: Vec<&str> = DECLARED
-        .iter()
-        .filter_map(|declared| match declared.exchange() {
-            Exchange::OAuthRefresh { token_url, .. } => Some(token_url),
-            Exchange::Stored | Exchange::GithubApp => None,
-        })
-        .collect();
-    assert!(
-        !endpoints.is_empty(),
-        "the refresh exchange has no declared user, so nothing proves it"
-    );
-    for (index, endpoint) in endpoints.iter().enumerate() {
-        assert!(
-            !endpoints
-                .iter()
-                .skip(index + 1)
-                .any(|other| other == endpoint),
-            "`{endpoint}` is declared twice: a copied row kept its neighbour's vendor"
-        );
-        assert!(
-            endpoint.starts_with("https://"),
-            "`{endpoint}` posts a refresh token in the clear"
-        );
     }
 }

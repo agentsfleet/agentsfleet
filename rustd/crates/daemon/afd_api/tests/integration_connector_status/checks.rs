@@ -12,6 +12,8 @@
     reason = "integration preconditions should fail the test loudly"
 )]
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// The sealed handle opens, carries its marker, and names itself.
@@ -62,12 +64,38 @@ pub(super) async fn a_provider_with_no_handle_reads_as_not_connected(
     );
 }
 
-/// One workspace response includes every card and its public connection label.
-/// The stored token never leaves the vault-backed service.
+/// Every published app, as the table holds it.
+async fn published(fixture: &Fixture) -> BTreeMap<String, Value> {
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    let rows: Vec<(String, Value)> =
+        sqlx::query_as("SELECT provider, manifest FROM connector.apps")
+            .fetch_all(&mut *connection)
+            .await
+            .expect("the published apps read");
+    rows.into_iter().collect()
+}
+
+/// A card says what its app's row says.
+fn assert_card_is_its_row(card: &Value, manifest: &Value) {
+    for (shown, listed) in [
+        (card.get("display_name"), manifest.get("name")),
+        (card.get("description"), manifest.get("description")),
+        (card.get("keywords"), manifest.get("keywords")),
+        (card.get("retired"), manifest.get("retired")),
+        (card.pointer("/mcp/resource"), manifest.get("resource")),
+    ] {
+        assert_eq!(shown, listed, "{card}");
+    }
+}
+
+/// One workspace response includes a card for every published app and its public
+/// connection label. The stored token never leaves the vault-backed service.
 pub(super) async fn the_catalogue_marks_only_what_is_held(
     router: &axum::Router,
     fixture: &Fixture,
 ) {
+    // Other suites publish apps in this lane, so the table is read on both sides.
+    let before = published(fixture).await;
     let listed = send(
         router,
         Method::GET,
@@ -76,21 +104,23 @@ pub(super) async fn the_catalogue_marks_only_what_is_held(
         "",
     )
     .await;
+    let after = published(fixture).await;
     let status = listed.status();
     let document = json_body(listed).await;
     assert_eq!(status, StatusCode::OK, "{document}");
     assert!(!document.to_string().contains("private-value"));
     let rows = document.as_array().expect("the catalogue is a bare array");
-    assert_eq!(
-        rows.len(),
-        Provider::ALL.len(),
-        "every shipped connector gets a card, held or not: {document}"
-    );
+    for (id, manifest) in &before {
+        let offered = manifest.get("retired") == Some(&Value::Bool(false)) || id == HELD.id();
+        let shown = rows.iter().any(|row| row["id"] == id.as_str());
+        assert_eq!(shown, offered, "`{id}` in {document}");
+    }
     for row in rows {
         let id = row
             .get("id")
             .and_then(Value::as_str)
             .expect("a row names its provider");
+        assert_card_is_its_row(row, after.get(id).expect("every card is a published app"));
         assert_eq!(
             row.get("label").and_then(Value::as_str),
             (id == HELD.id()).then_some(LABEL)

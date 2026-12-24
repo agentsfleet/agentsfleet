@@ -11,7 +11,7 @@ import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import type { RecentCollection } from "@/lib/api/recent-collection";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
-import { ArchivedDate, FleetSelection, PickFleet } from "./FleetSelection";
+import { ArchivedDate, FleetSelection, NavigationPages, PickFleet } from "./FleetSelection";
 import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 
 // Reuse a recent list during rapid switches and reconcile server-side changes on later navigation.
@@ -19,7 +19,7 @@ const FLEET_LIST_FRESH_MS = 30_000;
 const SELECTION_MOTION = "(prefers-reduced-motion: no-preference) and (forced-colors: none)";
 
 export function RecentFleetList({workspace, onNavigate}: {workspace: string; onNavigate: () => void}) {
-  const collection = useRecentPage(`/live${fleetsPath(workspace)}`, FleetListSchema);
+  const collection = useRecentPage(`/live${fleetsPath(workspace)}`, FleetListSchema, useContext(NavigationPages));
   return collection ? <FleetItems collection={collection} workspace={workspace} onNavigate={onNavigate} /> : null;
 }
 
@@ -37,17 +37,21 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
     preference.addEventListener("change", clear);
     return () => preference.removeEventListener("change", clear);
   }, []);
-  const previousPath = useRef(pathname);
+  const previousPath = useRef<string | null>(null);
   useEffect(() => {
-    const previous = previousPath.current;
-    if (previous === pathname) return;
+    const first = previousPath.current === null;
+    if (previousPath.current === pathname) return;
     previousPath.current = pathname;
+    const {items, loading} = collection.getSnapshot();
+    if (first && loading) return;
     const fleetPath = `/w/${workspace}/fleets/`;
-    const {items} = collection.getSnapshot();
-    // A first message lands on a new fleet's page. Moving between loaded
-    // fleets can keep the existing pages and update only the selection.
-    const known = (path: string) => items.some(fleet => path === `${fleetPath}${fleet.id}`);
-    collection.refresh(known(previous) && known(pathname) ? FLEET_LIST_FRESH_MS : 0);
+    const inFleet = pathname.startsWith(fleetPath) && pathname !== fleetPath + "new";
+    // An unknown fleet may just have been created. Check freshness on drawer
+    // reopen and fleet navigation only. Settings changes do not affect the list.
+    if (first || inFleet) {
+      const unknown = inFleet && !items.some(fleet => pathname === fleetPath + fleet.id);
+      collection.refresh(unknown ? 0 : FLEET_LIST_FRESH_MS);
+    }
   }, [collection, pathname, workspace]);
   const selection = useContext(FleetSelection);
   const removed = (id: string): void => {

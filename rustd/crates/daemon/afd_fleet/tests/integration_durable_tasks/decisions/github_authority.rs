@@ -41,7 +41,11 @@ async fn configured(
     let platform = platform(fixture, server, installation, access).await;
     plane.broker = Arc::new(Broker::new(
         Arc::new(Registry::default()),
-        Arc::new(Vendors::new(platform, server.client.clone())),
+        Arc::new(Vendors::new(
+            case.held.fixtures.database.clone(),
+            platform,
+            server.client.clone(),
+        )),
     ));
     let mut dependencies = fixture.dependencies.clone();
     dependencies.github = Some(Github::new(plane, server.client.clone()));

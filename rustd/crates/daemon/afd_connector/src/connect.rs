@@ -41,7 +41,7 @@ use crate::grant::Grants;
 use crate::mcp::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, McpServers};
 use crate::oauth;
 use crate::provider::Provider;
-use crate::registry::Archetype;
+use crate::registry::catalogue::{Flow, Hosted, Oauth2Flow};
 use crate::state::{self, Rejected, Verified, nonce};
 use crate::webhook_jwks::{HttpWebhookJwks, JwksFetchError, WebhookJwks};
 
@@ -196,6 +196,9 @@ impl Connectors {
 
     /// Starts a connect: a remembered nonce, a signed state, a consent URL.
     ///
+    /// The app's row is read here, on every connect, so an edited address or
+    /// permission is what the next person is sent to.
+    ///
     /// The nonce is remembered BEFORE the URL is answered. A state whose slot
     /// was never written verifies at the callback and then fails to spend,
     /// which reads to the person as a forged callback for a connect they
@@ -205,8 +208,14 @@ impl Connectors {
     /// Reports a host short of entropy, a store that would not remember the
     /// nonce, and a vault that would not answer for this deployment's app.
     pub async fn start(&self, starting: Starting<'_>, now: Timestamp) -> Result<Started> {
-        match starting.provider.archetype() {
-            Archetype::Subscription(flow) => {
+        let Some(app) = self.listed(starting.provider).await? else {
+            return Ok(Started::Unlisted);
+        };
+        if app.retired {
+            return Ok(Started::NotConfigured);
+        }
+        match &app.flow {
+            Flow::Subscription(flow) => {
                 let Some(creds) = self
                     .app
                     .subscription_credentials(starting.admin, starting.provider)
@@ -224,15 +233,7 @@ impl Connectors {
                 )
                 .map_or(Started::NotConfigured, Started::Consent))
             }
-            Archetype::Oauth2(flow) => self.start_oauth(starting, flow, now).await,
-            Archetype::AppInstall(install) => {
-                let flow = crate::registry::Oauth2Flow {
-                    authorize_endpoint: install.authorize_endpoint,
-                    token_endpoint: install.token_endpoint,
-                    scopes: "",
-                    extra_query: &[],
-                    refresh: false,
-                };
+            Flow::Oauth2(flow) | Flow::Hosted(Hosted { sign_in: flow, .. }) => {
                 self.start_oauth(starting, flow, now).await
             }
         }
@@ -241,7 +242,7 @@ impl Connectors {
     async fn start_oauth(
         &self,
         starting: Starting<'_>,
-        flow: crate::registry::Oauth2Flow,
+        flow: &Oauth2Flow,
         now: Timestamp,
     ) -> Result<Started> {
         let Some(credentials) = self
@@ -256,7 +257,7 @@ impl Connectors {
         Ok(
             oauth::authorize_url(flow, &credentials.client_id, starting.redirect_uri, &state)
                 .and_then(|url| {
-                    crate::mcp::hosted::authorize(starting.provider, url, &credentials, &nonce)
+                    crate::mcp::hosted::authorize(starting.provider, url, starting.secret, &nonce)
                 })
                 .map_or(Started::NotConfigured, Started::Consent),
         )

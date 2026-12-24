@@ -15,12 +15,6 @@
 
 use af_core::credential::{ZOHO_ACCOUNTS_SERVERS, ZOHO_TOKEN_PATH};
 
-/// The default token endpoint, for a callback that named no data centre.
-///
-/// Named here rather than in [`crate::registry`] so the US answer has one
-/// spelling across the default and the resolver (RULE UFS).
-pub const US_TOKEN_ENDPOINT: &str = "https://accounts.zoho.com/oauth/v2/token";
-
 /// One of Zoho's data centres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DataCentre {
@@ -151,15 +145,15 @@ pub fn jwks_url(api_domain: Option<&str>) -> String {
     format!("{origin}/.well-known/jwks.json")
 }
 
-/// The token endpoint a callback's `location` names.
+/// Where a code issued at the data centre `location` names is redeemed.
 #[must_use]
-pub fn token_endpoint(location: Option<&str>) -> String {
+pub(crate) fn token_url(location: Option<&str>) -> String {
     format!("{}{ZOHO_TOKEN_PATH}", accounts_base(location))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{US_TOKEN_ENDPOINT, accounts_base, desk_base, resolve_desk_base, token_endpoint};
+    use super::{accounts_base, desk_base, resolve_desk_base, token_url};
 
     #[test]
     fn zoho_desk_base_maps_generic_zohoapis_domains_to_regional_desk_host() {
@@ -263,16 +257,14 @@ mod tests {
         }
     }
 
-    /// The endpoint is the base with the one token path appended.
-    ///
-    /// And the default the registry carries is the same string this resolver
-    /// answers for a callback that named nothing — one spelling, two readers.
+    /// A code is redeemed at the server its renewals go to.
     #[test]
-    fn the_token_endpoint_is_the_accounts_base_and_the_one_path() {
-        assert_eq!(token_endpoint(None), US_TOKEN_ENDPOINT);
-        assert_eq!(
-            token_endpoint(Some("ca")),
-            "https://accounts.zohocloud.ca/oauth/v2/token",
-        );
+    fn a_code_is_redeemed_at_the_accounts_base_and_the_one_path() {
+        for (location, address) in [
+            (None, "https://accounts.zoho.com/oauth/v2/token"),
+            (Some("ca"), "https://accounts.zohocloud.ca/oauth/v2/token"),
+        ] {
+            assert_eq!(token_url(location), address, "{location:?}");
+        }
     }
 }

@@ -41,8 +41,9 @@ fn triple_answer(extra: &str) -> String {
     )
 }
 
-/// One completed connect, answered by `body`, with the sealed grant returned.
-async fn connected_grant(provider: Provider, body: &str) -> Value {
+/// One completed connect, answered by `body`, with the sealed grant and the
+/// app's listed name returned.
+async fn connected_grant(provider: Provider, body: &str) -> (Value, String) {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     // The fixture's own seed registers Slack; this suite's provider needs its
@@ -70,18 +71,19 @@ async fn connected_grant(provider: Provider, body: &str) -> Value {
         .grant(provider)
         .await
         .expect("the connected workspace holds the grant");
+    let name = fixture.listed_name(provider).await;
     vendor.close();
     fixture.cleanup().await;
-    grant
+    (grant, name)
 }
 
-/// Linear's completion seals the triple under the provider's display name.
+/// Linear's completion seals the triple under the app's listed name.
 ///
 /// The label is what the dashboard shows for the connection, and Linear has no
-/// per-tenant site to name — the provider's own name is the documented label.
+/// per-tenant site to name — the app's own name is the documented label.
 #[tokio::test]
-async fn a_linear_connect_seals_only_its_refresh_grant_under_the_display_name() {
-    let grant = connected_grant(Provider::Linear, &triple_answer("")).await;
+async fn a_linear_connect_seals_only_its_refresh_grant_under_the_listed_name() {
+    let (grant, name) = connected_grant(Provider::Linear, &triple_answer("")).await;
 
     assert_eq!(
         grant.get("integration").and_then(Value::as_str),
@@ -96,7 +98,7 @@ async fn a_linear_connect_seals_only_its_refresh_grant_under_the_display_name() 
     );
     assert_eq!(
         grant.get("label").and_then(Value::as_str),
-        Some(Provider::Linear.display_name())
+        Some(name.as_str())
     );
     assert!(grant.get("expires_at_ms").is_none());
 }
@@ -109,7 +111,7 @@ async fn a_linear_connect_seals_only_its_refresh_grant_under_the_display_name() 
 /// a connect the vendor considered complete.
 #[tokio::test]
 async fn a_zoho_connect_seals_the_accounts_base_beside_the_triple() {
-    let grant = connected_grant(
+    let (grant, _name) = connected_grant(
         Provider::Zoho,
         &triple_answer(r#","api_domain":"https://www.zohoapis.com""#),
     )
