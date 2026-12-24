@@ -203,7 +203,7 @@ Both ends are anchored. A bare `/mcp` would also match `/v1/workspaces/{workspac
 | 3 | Add the hostname and its path expression to the tunnel, with its DNS record | Owner | **The server is open** |
 | 4 | Run the public check, then sign in from each app, and from Grok | CI, then owner | Nothing more |
 
-**The undo is to remove the hostname and its DNS record.** The API is untouched. To hide the dashboard section too, unset `[mcp] resource_url` and deploy.
+**The undo is to remove the hostname and its DNS record.** The API is untouched. §3 merges after step 3 in each environment: the discovery read already succeeds, so the dashboard would otherwise show an address that does not resolve. To hide the dashboard section too, unset `[mcp] resource_url` and deploy.
 
 **Before step 3, find out which settings the tunnel obeys.** Both tunnels were created in Cloudflare's dashboard and start with a token and a `config.yml`. The moment Cloudflare sends such a tunnel routes from the dashboard, they replace every rule in `config.yml`; the file counts only until then (`UpdateConfig` in `cloudflared`'s `orchestrator.go`).
 
@@ -218,7 +218,7 @@ That deploy is a step of its own. Both deploy workflows restart a stopped tunnel
 
 The public check runs inline in the existing workflows and adds no script. It is skipped, and says so, while the hostname has no address record.
 
-**Production uses the same steps in the same order.** Its `[mcp] resource_url` is set, so its first deploy serves `/mcp` under the API hostname, where the Host check stops any use. Adding the hostname opens the server. The production deploy playbook gains these steps for its first run, and `release.yml` carries the same check.
+**Production uses the same steps in the same order.** Its `[mcp] resource_url` is set, so its first deploy serves `/mcp` under the API hostname. There the Host check refuses every call that arrives from the internet, and the discovery documents answer. Adding the hostname opens the server. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The production deploy playbook gains these steps for its first run, and `release.yml` carries the same check.
 
 > Owner (Indy, Dec 24, 2026): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: asked whether to set the development address; the first draft left production unset until a release.
 
