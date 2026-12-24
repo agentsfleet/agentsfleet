@@ -5,7 +5,7 @@
 
 use af_wire::paths::RUNNER_TOKEN_PREFIX;
 use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 
 use super::{BODY, present};
 

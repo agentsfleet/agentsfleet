@@ -11,7 +11,7 @@ use af_core::paging::Page;
 use af_crypto::entropy::Entropy;
 use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, VerifiedApiKey};
 use afd_auth::credential::{CredentialKind, Presented};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_auth::minted::Minted;
 use afd_auth::principal::Subject;
 use afd_db::Db;

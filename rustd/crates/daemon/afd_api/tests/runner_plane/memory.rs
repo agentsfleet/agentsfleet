@@ -1,7 +1,7 @@
 //! The runner memory routes: the run id in the path, the load, the recall
 //! bound and capture, each refused or rendered by the handler that owns it.
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
 
 use super::{RUN_ID, RUNNER_TOKEN, code_of};

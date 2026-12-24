@@ -21,23 +21,23 @@ use crate::identity::test_stub::{IdentityStubState, spawn_identity_stub, stub_id
 async fn user_deleted_evicts_both_configured_caches() {
     let state = Arc::new(IdentityStubState::default());
     let (base, stub_task) = spawn_identity_stub(Arc::clone(&state), "user_plane_evict").await;
-    let resolved = crate::identity::resolve(
+    let db = afd_db::test_util::unreachable_db();
+    let identity = crate::identity::Identity::open(
         &stub_identity_config(base),
         crate::identity::Timing::default(),
-    );
+        &db,
+        af_crypto::entropy::Entropy::new(),
+    )
+    .await
+    .expect("clerk identity opens cleanly");
     let mut plane = plane();
-    plane.capabilities = resolved.capabilities;
-    plane.api_keys = resolved.api_keys;
+    plane.identity = identity;
 
     let subject = Subject::new("user_plane_evict").expect("subject");
     let presented = Presented::new("ak_plane_secret").expect("presented");
+    let _ = plane.identity.capabilities(&subject).await.expect("cap 1");
     let _ = plane
-        .capabilities
-        .capabilities(&subject)
-        .await
-        .expect("cap 1");
-    let _ = plane
-        .api_keys
+        .identity
         .verify_api_key(&presented)
         .await
         .expect("key 1");
@@ -46,13 +46,9 @@ async fn user_deleted_evicts_both_configured_caches() {
 
     IngressPlane::on_user_deleted(&plane, &subject).await;
 
+    let _ = plane.identity.capabilities(&subject).await.expect("cap 2");
     let _ = plane
-        .capabilities
-        .capabilities(&subject)
-        .await
-        .expect("cap 2");
-    let _ = plane
-        .api_keys
+        .identity
         .verify_api_key(&presented)
         .await
         .expect("key 2");

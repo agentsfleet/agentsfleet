@@ -1,6 +1,6 @@
 //! Parsing and response shapes owned by the small runner handlers.
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
 
 use super::{FLEET_ID, RUN_ID, RUNNER_TOKEN, code_of};

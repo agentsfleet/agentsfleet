@@ -1,243 +1,243 @@
-//! Pluggable identity providers (`clerk/` and `rauthy/`) behind shared `afd_auth`
-//! and `afd_identity` seams.
+//! Cohesive pluggable identity layer unifying [`Clerk`] and [`Rauthy`] behind
+//! one runtime [`Identity`] handle and shared `afd_auth` / `afd_identity` seams.
 
-mod api_keys;
-mod backend;
 pub mod clerk;
+mod oidc;
+pub mod provisioning;
 pub mod rauthy;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_core::paging::Page;
 use af_crypto::entropy::Entropy;
 use afd_api_ingress::services::SignupMetadata;
+use afd_api_tenant::services::TenantKeys;
+use afd_auth::account::{AccountResolver, SubjectContext};
+use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier, VerifiedApiKey};
 use afd_auth::capability::{CapabilitySource, NoCapabilitySource};
 use afd_auth::credential::Presented;
-use afd_auth::directory::{CredentialDirectory, Digest, RunnerRecord};
 use afd_auth::error::Unavailable;
 use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::scope::ScopeSet;
-use afd_auth::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifiedProfile, VerifyError};
+use afd_auth::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifyError};
 use afd_db::Db;
-use afd_identity::{
-    HttpKeySet, JwksVerifier, MetadataUnwritten, ProviderCapabilities, ProviderClaims,
-    ProviderMetadata,
+use afd_identity::MetadataUnwritten;
+use afd_tenant::apikey::{
+    ApiKeySort, Deactivation, KeyId, Listing, MintRequest, Revealed, Revoked,
 };
-use afd_state::Credentials;
+use afd_tenant::error as tenant_error;
+use jiff::Timestamp;
 
-pub use self::api_keys::ApiKeysBackend;
-pub use self::backend::{IdentityBackend, IdentityBootContext};
-pub use self::clerk::{ClerkBackend, resolve};
-pub use self::rauthy::{RauthyApiKeys, RauthyBackend, RauthyClaims, RauthyCredentials};
+pub use self::clerk::Clerk;
+pub use self::oidc::{KEY_SET_TIMEOUT, PROVIDER_TIMEOUT, Timing};
+pub use self::provisioning::{OidcProfiles, ProfileSource, ProvisioningAccounts};
+pub use self::rauthy::{Rauthy, RauthyApiKeys, RauthyClaims};
 use crate::error::BootFailure;
 use crate::preflight::{IdentityConfig, IdentityProvider};
 
-/// How long the provider has to answer a capability, metadata, or API-key call.
-pub const PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
+/// Complete runtime behavior every identity provider (`Clerk`, `Rauthy`, or any
+/// future `OpenID` Connect backend) implements.
+pub trait IdentityService:
+    AccountResolver
+    + CapabilitySource
+    + TokenVerifier
+    + ApiKeyVerifier
+    + TenantKeys
+    + SignupMetadata
+    + Send
+    + Sync
+    + std::fmt::Debug
+{
+    /// Whether this provider has an active capability source for tenant traffic.
+    fn is_configured(&self) -> bool;
 
-/// How long the key-set endpoint has to answer.
-pub const KEY_SET_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// How long calls to the identity provider may take, and how long its
-/// signing keys are trusted.
-#[derive(Debug, Clone, Copy)]
-pub struct Timing {
-    /// One capability read, metadata write, or API-key call.
-    pub provider_timeout: Duration,
-    /// One key-set fetch.
-    pub key_set_timeout: Duration,
-    /// How long a fetched key set is served without asking again.
-    pub key_set_ttl: Duration,
-    /// How long past that a set is still served after a failed refetch.
-    pub key_set_stale_grace: Duration,
-    /// The shortest gap between two key-set fetches.
-    pub key_set_refresh_min_interval: Duration,
+    /// Evicts cached subject state (capabilities, verified API keys) after user deletion.
+    fn evict_subject(&self, subject: &Subject) -> impl Future<Output = ()> + Send;
 }
 
-impl Default for Timing {
-    fn default() -> Self {
-        Self {
-            provider_timeout: PROVIDER_TIMEOUT,
-            key_set_timeout: KEY_SET_TIMEOUT,
-            key_set_ttl: afd_identity::jwks::cache::DEFAULT_TTL,
-            key_set_stale_grace: afd_identity::jwks::cache::STALE_GRACE,
-            key_set_refresh_min_interval: afd_identity::jwks::cache::REFRESH_MIN_INTERVAL,
-        }
-    }
-}
-
-/// All identity-provider seams built once at boot by an [`IdentityBackend`].
-#[derive(Debug)]
-pub struct ResolvedIdentity {
-    /// Live capability resolution (`ProviderCapabilities` over Clerk or Rauthy claims).
-    pub capabilities: Capabilities,
-    /// OIDC JWT verifier (browser sessions, CLI OAuth `id_token`s, and MCP access tokens).
-    pub sessions: Sessions,
-    /// Signup metadata writeback to the identity provider.
-    pub signup_writeback: SignupWriteback,
-    /// Provider-owned or self-hosted API-key verification + CRUD (`ak_...`).
-    pub api_keys: ApiKeysBackend,
-    /// Runner and user-subject directory (with JIT verified-email bootstrap in Rauthy mode).
-    pub directory: Option<Directory>,
-}
-
-/// Builds all identity seams at boot by delegating to the configured [`IdentityBackend`].
+/// Active identity provider handle shared across every serving plane.
 ///
-/// # Errors
-/// Returns [`BootFailure::Identity`] when boot-time discovery or JWKS priming fails.
-pub async fn resolve_for_boot(
-    identity: &IdentityConfig,
-    timing: Timing,
-    database: &Db,
-    entropy: Entropy,
-) -> Result<ResolvedIdentity, BootFailure> {
-    let ctx = IdentityBootContext {
-        identity,
-        timing,
-        database,
-        entropy,
-    };
-    match identity.provider {
-        IdentityProvider::Clerk => ClerkBackend.boot(ctx).await,
-        IdentityProvider::Rauthy => RauthyBackend.boot(ctx).await,
-    }
-}
-
-/// Runner and user-subject directory dispatched by identity provider.
+/// Cheaply cloneable (`Arc`), impossible to mix seams from two providers, and
+/// fail-closed when constructed as [`Identity::unconfigured`].
 #[derive(Debug, Clone)]
-pub enum Directory {
-    /// Hosted Clerk: users are created via Svix webhook; unprovisioned subjects fail closed.
-    Clerk(Credentials),
-    /// Self-hosted Rauthy: unknown subjects with verified OIDC email bootstrap JIT.
-    Rauthy(RauthyCredentials),
+pub struct Identity(Arc<Provider>);
+
+#[derive(Debug)]
+enum Provider {
+    Clerk(Box<Clerk>),
+    Rauthy(Box<Rauthy>),
+    Unconfigured,
 }
 
-impl CredentialDirectory for Directory {
-    async fn resolve_runner(&self, digest: &Digest) -> Result<Option<RunnerRecord>, Unavailable> {
-        match self {
-            Self::Clerk(credentials) => credentials.resolve_runner(digest).await,
-            Self::Rauthy(credentials) => credentials.resolve_runner(digest).await,
+impl Identity {
+    /// Opens the configured identity provider for this daemon process.
+    ///
+    /// # Errors
+    /// Returns [`BootFailure::Identity`] when boot-time discovery or JWKS
+    /// priming fails.
+    pub async fn open(
+        config: &IdentityConfig,
+        timing: Timing,
+        database: &Db,
+        entropy: Entropy,
+    ) -> Result<Self, BootFailure> {
+        match &config.provider {
+            IdentityProvider::Clerk(clerk_cfg) => Ok(Self::from_clerk(Clerk::new(
+                config, clerk_cfg, timing, database,
+            ))),
+            IdentityProvider::Rauthy => Ok(Self(Arc::new(Provider::Rauthy(Box::new(
+                Rauthy::open(config, timing, database, entropy).await?,
+            ))))),
         }
     }
 
+    /// Wraps a constructed [`Clerk`] instance as an [`Identity`] handle.
+    #[must_use]
+    pub fn from_clerk(clerk: Clerk) -> Self {
+        Self(Arc::new(Provider::Clerk(Box::new(clerk))))
+    }
+
+    /// A fail-closed stand-in with no configured provider.
+    #[must_use]
+    pub fn unconfigured() -> Self {
+        Self(Arc::new(Provider::Unconfigured))
+    }
+
+    /// Whether the active provider can serve tenant-plane capability reads.
+    #[must_use]
+    pub fn is_configured(&self) -> bool {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.is_configured(),
+            Provider::Rauthy(rauthy) => rauthy.is_configured(),
+            Provider::Unconfigured => false,
+        }
+    }
+
+    /// Evicts cached subject state (capabilities and verified API keys) after account deletion.
+    pub async fn evict_subject(&self, subject: &Subject) {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.evict_subject(subject).await,
+            Provider::Rauthy(rauthy) => rauthy.evict_subject(subject).await,
+            Provider::Unconfigured => {}
+        }
+    }
+}
+
+impl AccountResolver for Identity {
     async fn resolve_subject(&self, subject: &Subject) -> Result<Option<Uuid7>, Unavailable> {
-        match self {
-            Self::Clerk(credentials) => credentials.resolve_subject(subject).await,
-            Self::Rauthy(credentials) => credentials.resolve_subject(subject).await,
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.resolve_subject(subject).await,
+            Provider::Rauthy(rauthy) => rauthy.resolve_subject(subject).await,
+            Provider::Unconfigured => Ok(None),
         }
     }
 
-    async fn resolve_or_bootstrap(
+    async fn resolve_account(&self, ctx: SubjectContext<'_>) -> Result<Option<Uuid7>, Unavailable> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.resolve_account(ctx).await,
+            Provider::Rauthy(rauthy) => rauthy.resolve_account(ctx).await,
+            Provider::Unconfigured => Ok(None),
+        }
+    }
+}
+
+impl CapabilitySource for Identity {
+    async fn capabilities(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.capabilities(subject).await,
+            Provider::Rauthy(rauthy) => rauthy.capabilities(subject).await,
+            Provider::Unconfigured => NoCapabilitySource.capabilities(subject).await,
+        }
+    }
+}
+
+impl TokenVerifier for Identity {
+    async fn verify(
+        &self,
+        plane: Plane,
+        presented: &Presented,
+    ) -> Result<VerifiedClaims, VerifyError> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.verify(plane, presented).await,
+            Provider::Rauthy(rauthy) => rauthy.verify(plane, presented).await,
+            Provider::Unconfigured => NoVerifier.verify(plane, presented).await,
+        }
+    }
+}
+
+impl ApiKeyVerifier for Identity {
+    async fn verify_api_key(
+        &self,
+        presented: &Presented,
+    ) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.verify_api_key(presented).await,
+            Provider::Rauthy(rauthy) => rauthy.verify_api_key(presented).await,
+            Provider::Unconfigured => NoApiKeyVerifier.verify_api_key(presented).await,
+        }
+    }
+}
+
+impl TenantKeys for Identity {
+    async fn mint(
+        &self,
+        request: &MintRequest<'_>,
+        now: Timestamp,
+    ) -> afd_tenant::Result<Revealed> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.mint(request, now).await,
+            Provider::Rauthy(rauthy) => rauthy.mint(request, now).await,
+            Provider::Unconfigured => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn list(
         &self,
         subject: &Subject,
-        profile: Option<&VerifiedProfile>,
-        presented: &Presented,
-    ) -> Result<Option<Uuid7>, Unavailable> {
-        match self {
-            Self::Clerk(credentials) => {
-                credentials
-                    .resolve_or_bootstrap(subject, profile, presented)
-                    .await
-            }
-            Self::Rauthy(credentials) => {
-                credentials
-                    .resolve_or_bootstrap(subject, profile, presented)
-                    .await
-            }
+        page: &Page<ApiKeySort>,
+    ) -> afd_tenant::Result<Listing> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.list(subject, page).await,
+            Provider::Rauthy(rauthy) => rauthy.list(subject, page).await,
+            Provider::Unconfigured => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn revoke(
+        &self,
+        subject: &Subject,
+        key: KeyId<'_>,
+        intent: Deactivation,
+    ) -> afd_tenant::Result<Revoked> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.revoke(subject, key, intent).await,
+            Provider::Rauthy(rauthy) => rauthy.revoke(subject, key, intent).await,
+            Provider::Unconfigured => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn delete(&self, subject: &Subject, key: KeyId<'_>) -> afd_tenant::Result<()> {
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.delete(subject, key).await,
+            Provider::Rauthy(rauthy) => rauthy.delete(subject, key).await,
+            Provider::Unconfigured => Err(tenant_error::provider_unavailable()),
         }
     }
 }
 
-/// Whether a new account's tenant can be told to the provider.
-#[derive(Debug)]
-pub enum SignupWriteback {
-    /// A configured provider.
-    Provider(ProviderMetadata),
-    /// No provider client.
-    Unconfigured(NoWriteback),
-}
-
-impl SignupMetadata for SignupWriteback {
+impl SignupMetadata for Identity {
     async fn write_signup(
         &self,
         subject: &Subject,
         tenant_id: &str,
         scopes: &str,
     ) -> Result<(), MetadataUnwritten> {
-        match self {
-            Self::Provider(provider) => provider.write_signup(subject, tenant_id, scopes).await,
-            Self::Unconfigured(absent) => absent.write_signup(subject, tenant_id, scopes).await,
-        }
-    }
-}
-
-/// The writeback a deployment with no provider client has.
-#[derive(Debug, Clone, Copy)]
-pub struct NoWriteback;
-
-impl SignupMetadata for NoWriteback {
-    fn write_signup(
-        &self,
-        _subject: &Subject,
-        _tenant_id: &str,
-        _scopes: &str,
-    ) -> impl Future<Output = Result<(), MetadataUnwritten>> + Send {
-        std::future::ready(Err(MetadataUnwritten::Unreachable))
-    }
-}
-
-/// What a subject may do, served through [`ProviderCapabilities`] for every active provider.
-#[derive(Debug, Clone)]
-pub enum Capabilities {
-    /// Hosted Clerk claims behind the shared freshness and stale-grace cache.
-    Clerk(Box<ProviderCapabilities<ProviderClaims>>),
-    /// Self-hosted Rauthy claims behind the same shared freshness and stale-grace cache.
-    Rauthy(Box<ProviderCapabilities<RauthyClaims>>),
-    /// No provider. Every capability read is an outage, by design.
-    Unconfigured(NoCapabilitySource),
-}
-
-impl Capabilities {
-    /// Immediately evicts cached fresh and stale capabilities for `subject`.
-    pub async fn evict(&self, subject: &Subject) {
-        match self {
-            Self::Clerk(provider) => provider.evict(subject).await,
-            Self::Rauthy(provider) => provider.evict(subject).await,
-            Self::Unconfigured(_) => {}
-        }
-    }
-}
-
-impl CapabilitySource for Capabilities {
-    async fn capabilities(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
-        match self {
-            Self::Clerk(provider) => provider.capabilities(subject).await,
-            Self::Rauthy(provider) => provider.capabilities(subject).await,
-            Self::Unconfigured(absent) => absent.capabilities(subject).await,
-        }
-    }
-}
-
-/// Whether a signed token is genuine, and what it was issued for.
-#[derive(Debug, Clone)]
-pub enum Sessions {
-    /// A configured issuer, verified against its published key set.
-    Jwks(Arc<JwksVerifier<HttpKeySet>>),
-    /// No issuer. Tokens are refused.
-    Unconfigured(NoVerifier),
-}
-
-impl TokenVerifier for Sessions {
-    async fn verify(
-        &self,
-        plane: Plane,
-        presented: &Presented,
-    ) -> Result<VerifiedClaims, VerifyError> {
-        match self {
-            Self::Jwks(verifier) => verifier.verify(plane, presented).await,
-            Self::Unconfigured(absent) => absent.verify(plane, presented).await,
+        match self.0.as_ref() {
+            Provider::Clerk(clerk) => clerk.write_signup(subject, tenant_id, scopes).await,
+            Provider::Rauthy(rauthy) => rauthy.write_signup(subject, tenant_id, scopes).await,
+            Provider::Unconfigured => Err(MetadataUnwritten::Unreachable),
         }
     }
 }

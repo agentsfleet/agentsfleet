@@ -6,8 +6,8 @@
 
 use af_core::id::Uuid7;
 use afd_auth::credential::Presented;
-use afd_auth::directory::{Liveness, RunnerRecord};
-use afd_auth::mock::MockDirectory;
+use afd_auth::mock::MockRunners;
+use afd_auth::runner::{Liveness, RunnerRecord};
 use axum::Router;
 use axum::body::Body;
 use axum::response::Response;
@@ -46,13 +46,13 @@ pub(crate) fn runner_id() -> Uuid7 {
 
 /// Files a runner row, replacing whatever was under that credential.
 ///
-/// Takes the directory by reference and clones inside, because `MockDirectory`
-/// is a builder over shared state: `with` mutates the state every clone points
+/// Takes the runner lookup by reference and clones inside, because `MockRunners`
+/// is a builder over shared state: `with_runner` mutates the state every clone points
 /// at and then hands the handle back. A suite revoking between two requests
 /// wants the mutation and not the handle, and saying so once here keeps a
 /// discarded return value out of every test that does it.
-pub(crate) fn file_runner(directory: &MockDirectory, token: &str, runner: &Uuid7, live: Liveness) {
-    let _filed = directory.clone().with_runner(
+pub(crate) fn file_runner(runners: &MockRunners, token: &str, runner: &Uuid7, live: Liveness) {
+    let _filed = runners.clone().with_runner(
         &presented(token),
         RunnerRecord {
             runner: runner.clone(),

@@ -50,7 +50,7 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
     let database = open_database(config).await?;
     verify_configured_system_workspace(&database, config).await?;
     let identity = open_identity(config, &database).await?;
-    announce_identity(&identity.capabilities);
+    announce_identity(&identity);
     let kek = Arc::new(config.kek().clone());
     let vault = afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new());
     let analytics = open_analytics(
@@ -96,14 +96,14 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
 async fn open_identity(
     config: &BootConfig,
     database: &Db,
-) -> Result<crate::identity::ResolvedIdentity, BootFailure> {
+) -> Result<crate::identity::Identity, BootFailure> {
     #[cfg(feature = "test-util")]
     let identity_timing = config
         .identity_timing
         .unwrap_or_else(|| config.runtime.operations.tuning.identity());
     #[cfg(not(feature = "test-util"))]
     let identity_timing = config.runtime.operations.tuning.identity();
-    crate::identity::resolve_for_boot(config.identity(), identity_timing, database, Entropy::new())
+    crate::identity::Identity::open(config.identity(), identity_timing, database, Entropy::new())
         .await
 }
 

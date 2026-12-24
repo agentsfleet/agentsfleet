@@ -6,10 +6,22 @@ use std::time::Duration;
 use af_core::error_code;
 use afd_auth::principal::Subject;
 use afd_auth::verifier::{VerifiedProfile, VerifyError};
+use reqwest::StatusCode;
+use serde_json::{Map, Value};
 
 use crate::capped::{CapBreak, read_capped};
 use crate::error::{ClaimUnavailable, Result};
+use crate::profile::{CLAIM_SUBJECT, non_empty_claim, verified_profile_from_claims};
 use crate::provider::{JSON_MEDIA_TYPE, USER_MAX_RESPONSE_BYTES};
+
+/// HTTP client-rejection statuses from `/userinfo` that mean the presented token
+/// cannot yield a profile (`400` invalid token type, `401`, `403`), rather than
+/// a provider outage.
+const USERINFO_REJECTED_STATUSES: &[StatusCode] = &[
+    StatusCode::BAD_REQUEST,
+    StatusCode::UNAUTHORIZED,
+    StatusCode::FORBIDDEN,
+];
 
 /// Well-known `OpenID` Connect discovery suffix appended to the issuer URL.
 const DISCOVERY_SUFFIX: &str = "/.well-known/openid-configuration";
@@ -136,20 +148,11 @@ fn is_secret_safe_url(raw: &str) -> bool {
 }
 
 /// Calls a provider's OIDC `/userinfo` endpoint with a caller's access token to
-/// lift a verified email address for Just-In-Time self-hosted account bootstrap.
+/// lift a verified email address for first-login self-hosted account creation.
 #[derive(Debug, Clone)]
 pub struct UserInfoClient {
     client: reqwest::Client,
     endpoint: Box<str>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct UserInfoDocument {
-    sub: Option<String>,
-    email: Option<String>,
-    email_verified: Option<bool>,
-    name: Option<String>,
-    preferred_username: Option<String>,
 }
 
 impl UserInfoClient {
@@ -198,13 +201,14 @@ impl UserInfoClient {
                 tracing::warn!(cause, error_code, event = "oidc_userinfo_failed");
                 ClaimUnavailable::Unreachable
             })?;
-        let status = response.status().as_u16();
-        if matches!(status, 400 | 401 | 403) {
+        let status = response.status();
+        if USERINFO_REJECTED_STATUSES.contains(&status) {
             return Ok(None);
         }
-        if !(200..=299).contains(&status) {
+        if !status.is_success() {
+            let code = status.as_u16();
             let error_code = error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::warn!(status, error_code, event = "oidc_userinfo_rejected");
+            tracing::warn!(status = code, error_code, event = "oidc_userinfo_rejected");
             return Err(ClaimUnavailable::Unreachable);
         }
         let body = read_capped(response, USER_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
@@ -222,32 +226,9 @@ impl UserInfoClient {
 }
 
 fn extract_userinfo(body: &[u8], expected_subject: &Subject) -> Option<VerifiedProfile> {
-    let doc: UserInfoDocument = af_core::json::object_from_slice(body).ok()?;
-    if doc.sub.as_deref() != Some(expected_subject.as_str()) {
+    let claims: Map<String, Value> = af_core::json::object_from_slice(body).ok()?;
+    if non_empty_claim(&claims, CLAIM_SUBJECT) != Some(expected_subject.as_str()) {
         return None;
     }
-    if doc.email_verified != Some(true) {
-        return None;
-    }
-    let email = doc
-        .email
-        .as_deref()
-        .map(str::trim)
-        .filter(|raw| !raw.is_empty() && raw.contains('@'))?;
-    let display_name = doc
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|raw| !raw.is_empty())
-        .or_else(|| {
-            doc.preferred_username
-                .as_deref()
-                .map(str::trim)
-                .filter(|raw| !raw.is_empty())
-        })
-        .map(Into::into);
-    Some(VerifiedProfile {
-        email: email.into(),
-        display_name,
-    })
+    verified_profile_from_claims(&claims)
 }

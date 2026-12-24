@@ -13,24 +13,23 @@ use afd_connector::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
 
-/// Which identity provider backs this deployment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum IdentityProvider {
-    /// Hosted Clerk: uses Clerk's backend REST API for scopes, writeback, and `ak_` keys.
-    #[default]
-    Clerk,
-    /// Self-hosted Rauthy (standard OIDC): discovers JWKS, primes at boot, and stores
-    /// users (JIT), capabilities, and `ak_` keys in `agentsfleet` Postgres.
-    Rauthy,
-}
-
-/// Clerk-only backend REST credentials, required iff [`IdentityProvider::Clerk`].
+/// Validated Clerk REST credentials, present only in hosted Clerk mode.
 #[derive(Debug, Clone)]
-pub struct ClerkBackendConfig {
+pub struct ClerkConfig {
     /// The provider API base a capability claim is read from.
     pub api_base: Box<str>,
     /// The secret that authorises that read.
     pub secret: ProviderSecret,
+}
+
+/// Which identity provider backs this deployment, carrying its own validated settings.
+#[derive(Debug, Clone)]
+pub enum IdentityProvider {
+    /// Hosted Clerk: uses Clerk's backend REST API for scopes, writeback, and `ak_` keys.
+    Clerk(ClerkConfig),
+    /// Self-hosted Rauthy (standard OIDC): discovers JWKS, primes at boot, and stores
+    /// users (first-login provisioning), capabilities, and `ak_` keys in `agentsfleet` Postgres.
+    Rauthy,
 }
 
 /// The identity provider a deployment has, when it has one.
@@ -40,7 +39,7 @@ pub struct ClerkBackendConfig {
 /// is the other half of the rule — see [`identity`].
 #[derive(Debug, Clone)]
 pub struct IdentityConfig {
-    /// Whether this deployment runs hosted Clerk or self-hosted Rauthy.
+    /// Active provider mode together with its validated provider-specific settings.
     pub provider: IdentityProvider,
     /// The required `iss` claim, and the base the key-set URL derives from.
     pub issuer: Box<str>,
@@ -53,8 +52,6 @@ pub struct IdentityConfig {
     pub mcp: Option<McpConfig>,
     /// An explicit key-set endpoint, when the derived or discovered one is not wanted.
     pub jwks_url: Option<Box<str>>,
-    /// Clerk backend API credentials, present iff `provider == IdentityProvider::Clerk`.
-    pub clerk: Option<ClerkBackendConfig>,
     /// The explicit identity route; direct unless a trusted proxy was configured.
     pub transport: afd_identity::Transport,
 }

@@ -19,7 +19,7 @@ use af_crypto::{aad::Aad, entropy::Entropy, envelope::Sealer, secret::Kek};
 use af_wire::runner::{
     AssignedPolicy, CapabilityReport, HeartbeatRequest, NetworkPolicy, RegisterRequest, SandboxTier,
 };
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use afd_credential::credential::{Ask, Broker, Exchanger, Outcome, outcome::Minted};
 use afd_credential::secrets::{Connector, Registry};
 use afd_db::config::DbRole;

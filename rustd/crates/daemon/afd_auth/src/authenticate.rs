@@ -8,18 +8,18 @@
 use af_core::id::Uuid7;
 use af_core::lower_hex;
 
+use crate::account::{AccountResolver, SubjectContext};
 use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier};
 use crate::capability::CapabilitySource;
 use crate::credential::{CredentialKind, Presented, RUNNER_TOKEN_PREFIX, TENANT_API_KEY_PREFIX};
-use crate::directory::{CredentialDirectory, Digest, Liveness};
+use crate::digest::Digest;
 use crate::error::{Error, Result};
 use crate::plane::Plane;
-use crate::principal::{Person, PersonCredential, Principal, Runner, Subject};
+use crate::principal::{Person, PersonCredential, Principal, Runner};
+use crate::runner::{Liveness, RunnerLookup};
 use crate::scope::{ScopeSet, parse_claim};
 use crate::scope_grant::{mcp_grant, narrowed};
-use crate::verifier::{
-    NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifiedProfile, VerifyError,
-};
+use crate::verifier::{NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifyError};
 
 /// Hex characters in a minted runner token body (`32` random bytes as lower-hex).
 const RUNNER_BODY_HEX_LEN: usize = 64;
@@ -41,25 +41,28 @@ fn is_valid_runner_shape(presented: &Presented) -> bool {
 /// deployment without an identity provider names no extra types while runner
 /// tokens continue authenticating against Postgres.
 #[derive(Debug, Clone)]
-pub struct Registry<D, C, V = NoVerifier, K = NoApiKeyVerifier> {
+pub struct Registry<R, A, C, V = NoVerifier, K = NoApiKeyVerifier> {
     plane: Plane,
-    directory: D,
+    runners: R,
+    accounts: A,
     capabilities: C,
     verifier: V,
     api_keys: K,
 }
 
-impl<D, C, V> Registry<D, C, V, NoApiKeyVerifier>
+impl<R, A, C, V> Registry<R, A, C, V, NoApiKeyVerifier>
 where
-    D: CredentialDirectory,
+    R: RunnerLookup,
+    A: AccountResolver,
     C: CapabilitySource,
     V: TokenVerifier,
 {
     /// Builds a plane registry with no external API-key verifier configured.
-    pub const fn new(plane: Plane, directory: D, capabilities: C, verifier: V) -> Self {
+    pub const fn new(plane: Plane, runners: R, accounts: A, capabilities: C, verifier: V) -> Self {
         Self {
             plane,
-            directory,
+            runners,
+            accounts,
             capabilities,
             verifier,
             api_keys: NoApiKeyVerifier,
@@ -67,9 +70,10 @@ where
     }
 }
 
-impl<D, C, V, K> Registry<D, C, V, K>
+impl<R, A, C, V, K> Registry<R, A, C, V, K>
 where
-    D: CredentialDirectory,
+    R: RunnerLookup,
+    A: AccountResolver,
     C: CapabilitySource,
     V: TokenVerifier,
     K: ApiKeyVerifier,
@@ -77,14 +81,16 @@ where
     /// Builds a plane registry with an external API-key verifier.
     pub const fn with_api_keys(
         plane: Plane,
-        directory: D,
+        runners: R,
+        accounts: A,
         capabilities: C,
         verifier: V,
         api_keys: K,
     ) -> Self {
         Self {
             plane,
-            directory,
+            runners,
+            accounts,
             capabilities,
             verifier,
             api_keys,
@@ -129,7 +135,7 @@ where
         }
         let digest = Digest::of(presented);
         let record = self
-            .directory
+            .runners
             .resolve_runner(&digest)
             .await?
             .ok_or(Error::InvalidRunnerToken)?;
@@ -154,7 +160,7 @@ where
             .verify_api_key(presented)
             .await
             .map_err(Self::map_api_key_error)?;
-        let Some(tenant) = self.directory.resolve_subject(&verified.subject).await? else {
+        let Some(tenant) = self.accounts.resolve_subject(&verified.subject).await? else {
             return Err(Error::InvalidOrMissingToken);
         };
         let scopes = self.capabilities.capabilities(&verified.subject).await?;
@@ -179,17 +185,19 @@ where
         let person = match claims.issued_for {
             TokenUse::BrowserSession => self.session(claims)?,
             TokenUse::CliIdentity => {
-                let (tenant, live) = self
-                    .resolve_live(&claims.subject, claims.profile.as_ref(), presented)
-                    .await?;
+                let ctx = SubjectContext::cli(&claims.subject, claims.profile.as_ref(), presented);
+                let (tenant, live) = self.resolve_live(ctx).await?;
                 Person::new(PersonCredential::CliSession, tenant, claims.subject, live)
             }
             TokenUse::McpGrant => {
                 let granted = mcp_grant(claims.scope_claim.as_deref());
-                let Some(tenant) = self.directory.resolve_subject(&claims.subject).await? else {
-                    return Err(self.refusal());
-                };
-                let live = self.capabilities.capabilities(&claims.subject).await?;
+                let ctx = SubjectContext::mcp(
+                    &claims.subject,
+                    granted,
+                    claims.profile.as_ref(),
+                    presented,
+                );
+                let (tenant, live) = self.resolve_live(ctx).await?;
                 Person::new(
                     PersonCredential::McpGrant { granted },
                     tenant,
@@ -219,20 +227,11 @@ where
     }
 
     /// The home tenant and live capabilities of a token's subject.
-    async fn resolve_live(
-        &self,
-        subject: &Subject,
-        profile: Option<&VerifiedProfile>,
-        presented: &Presented,
-    ) -> Result<(Uuid7, ScopeSet)> {
-        let Some(tenant) = self
-            .directory
-            .resolve_or_bootstrap(subject, profile, presented)
-            .await?
-        else {
+    async fn resolve_live(&self, ctx: SubjectContext<'_>) -> Result<(Uuid7, ScopeSet)> {
+        let Some(tenant) = self.accounts.resolve_account(ctx).await? else {
             return Err(self.refusal());
         };
-        let live = self.capabilities.capabilities(subject).await?;
+        let live = self.capabilities.capabilities(ctx.subject).await?;
         Ok((tenant, live))
     }
 

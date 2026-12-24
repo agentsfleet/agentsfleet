@@ -17,16 +17,13 @@ use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::TenantPlane;
-use afd_auth::{NoApiKeyVerifier, NoCapabilitySource, NoVerifier};
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::Registry;
 use afd_http::services::Shared;
 use afd_sse::{Live, StreamLimit};
 
-use super::{
-    ApiKeysBackend, Capabilities, LoginConfig, PlaneParts, ServingPlane, Sessions, SignupWriteback,
-};
+use super::{Identity, LoginConfig, PlaneParts, ServingPlane};
 
 /// Where a person is sent, which the plane must never confuse with the API.
 const DASHBOARD: &str = "https://app.fixture.test";
@@ -61,13 +58,7 @@ fn plane_storing(
         database,
         bus: afd_bus::test_util::unreachable(),
         kek: Arc::new(Kek::from_bytes([0x2a; 32])),
-        capabilities: Capabilities::Unconfigured(NoCapabilitySource),
-        signup_writeback: SignupWriteback::Unconfigured(crate::identity::NoWriteback),
-        sessions: Sessions::Unconfigured(NoVerifier),
-        api_keys: ApiKeysBackend::Unconfigured(NoApiKeyVerifier),
-        directory: crate::identity::Directory::Clerk(afd_state::Credentials::new(
-            afd_db::test_util::unreachable_db(),
-        )),
+        identity: Identity::unconfigured(),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
             Arc::new(vendors),
@@ -100,10 +91,7 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     let plane = plane();
 
     assert!(same(Shared::authenticator(&plane), &plane.authenticator));
-    assert!(same(
-        IngressPlane::signup_metadata(&plane),
-        &plane.signup_writeback
-    ));
+    assert!(same(IngressPlane::signup_metadata(&plane), &plane.identity));
     assert!(same(RunnerPlane::runners(&plane), &plane.runners));
     assert!(same(OperatorPlane::runners(&plane), &plane.runners));
     assert!(same(RunnerPlane::runs(&plane), &plane.runs));
@@ -128,7 +116,7 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
         TenantPlane::workspace_directory(&plane),
         &plane.tenant.workspaces
     ));
-    assert!(same(TenantPlane::api_keys(&plane), &plane.api_keys));
+    assert!(same(TenantPlane::api_keys(&plane), &plane.identity));
     assert!(same(TenantPlane::fleets(&plane), &plane.tenant.fleets));
     assert!(same(RunnerPlane::fleets(&plane), &plane.tenant.fleets));
 }

@@ -61,7 +61,7 @@ Test                                      Rauthy container          agentsfleetd
 - **Intent (one sentence):** Make "one paste and one Allow" hold on the open-source provider, and prove it with no stand-in for that provider.
 - **Authoring handshake:** The owner asked that what `M275_002` gives on Clerk also work on Rauthy, where testing is being expanded. Updated Dec 24, 2026 on `fix/dev-acceptance-handoff`:
   1. `docker-compose.yml` now runs Rauthy `0.38.5` (not `0.38.4`).
-  2. Headless self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`) now ships on `fix/dev-acceptance-handoff` via `IdentityBackend` (`RauthyBackend`, `RauthyClaims`, `RauthyCredentials`, `RauthyApiKeys`), so self-hosted person scopes come from Postgres (`identity.users` via `RauthyClaims`) rather than the Clerk stand-in; hosted Clerk compatibility tests still use the Clerk stand-in.
+  2. Headless self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`) now ships on `fix/dev-acceptance-handoff` via the cohesive `Identity` / `IdentityService` layer (`Rauthy`, `RauthyClaims`, `ProvisioningAccounts` + `OidcProfiles`, `RauthyApiKeys`), so self-hosted person scopes come from Postgres (`identity.users` via `RauthyClaims`) rather than the Clerk stand-in; hosted Clerk compatibility tests still use the Clerk stand-in.
   3. `docs/SELF_HOSTED.md` documents `CONSENT_ENABLE=true` (off by default in Rauthy) alongside the self-hosted setup and remaining headless gaps.
 - **Implementer handshake:** `§1` Dimensions `1.1`–`1.4` are built and verified on `fix/dev-acceptance-handoff`; `§2` (compose ephemeral/dynamic client settings) and `§3` (unseen-app browser login puzzle via `spow`) remain open for follow-up.
 

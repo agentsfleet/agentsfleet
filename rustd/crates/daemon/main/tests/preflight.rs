@@ -217,11 +217,10 @@ fn test_preflight_rauthy_boots_without_clerk_knobs() {
         .chain(agentsfleetd::test_util::runner_stream::environment()),
     );
     let config = preflight(&env).expect("Rauthy mode boots with zero Clerk knobs");
-    assert_eq!(
+    assert!(matches!(
         config.identity().provider,
         agentsfleetd::preflight::IdentityProvider::Rauthy
-    );
-    assert!(config.identity().clerk.is_none());
+    ));
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use af_core::error_code::{self, ErrorCode};
 use af_wire::web::{ExtractResponse, SearchResponse, SearchResult};
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use afd_fleet::run::web::Failure;
 use axum::{Router, response::Response};
 use http::{Method, StatusCode, header};

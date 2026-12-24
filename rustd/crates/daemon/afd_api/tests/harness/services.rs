@@ -26,10 +26,14 @@ use super::HarnessProviders;
 use super::in_memory_api_keys::InMemoryApiKeys;
 use super::stubs_runner::NoWork;
 use super::stubs_tenant::Ownership;
-use super::{DEPLOYMENT, Directory, Fleet, HarnessIngress, HarnessTeam, RecordingWriteback};
+use super::{
+    DEPLOYMENT, Fleet, HarnessAccounts, HarnessIngress, HarnessRunners, HarnessTeam,
+    RecordingWriteback,
+};
 
 impl Shared for Fleet {
-    type Auth = Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>;
+    type Auth =
+        Planes<HarnessRunners, HarnessAccounts, MockCapabilities, MockVerifier, InMemoryApiKeys>;
     type Workspaces = Ownership;
 
     fn authenticator(&self) -> &Self::Auth {

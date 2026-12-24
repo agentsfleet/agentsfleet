@@ -6,7 +6,7 @@ use crate::{ConnectionContext, Gateway, error::ErrorKind};
 use af_core::{error_code, id::Uuid7, timing::STREAM_ANSWER_TIMEOUT};
 use af_stream::{Budget, ConnectionInfo, Transport};
 use af_wire::protocol::StreamKind;
-use afd_auth::{credential::Presented, directory::Digest, principal::Runner};
+use afd_auth::{credential::Presented, digest::Digest, principal::Runner};
 use axum::body::Body;
 use serde_json::{Value, json};
 use std::sync::Arc;

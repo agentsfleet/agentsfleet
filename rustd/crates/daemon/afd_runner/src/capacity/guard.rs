@@ -2,7 +2,7 @@
 
 use super::authority;
 use af_core::id::Uuid7;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 
 /// The assignment owner, proved under the same host lock as the physical capacity.
 pub enum Guard<'a> {

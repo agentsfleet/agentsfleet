@@ -138,7 +138,7 @@ impl Fleet {
 
     /// Files a runner row under the digest of `token`.
     pub(crate) fn with_runner(self, token: &str, runner: &Uuid7, live: Liveness) -> Self {
-        file_runner(&self.mock_directory, token, runner, live);
+        file_runner(&self.mock_runners, token, runner, live);
         self
     }
 
@@ -175,7 +175,7 @@ impl Fleet {
     /// Registers an active `ak_` API key for `subject` holding `scopes`.
     pub(crate) fn with_person(mut self, key: &str, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
-        let _filed = self.mock_directory.clone().with_subject(&who, tenant());
+        let _filed = self.mock_accounts.clone().with_subject(&who, tenant());
         let _id = self.api_keys.register_live(key, subject);
         self.capabilities = self.capabilities.with(&who, scopes);
         self
@@ -191,7 +191,8 @@ impl Fleet {
     pub(crate) fn with_shared_api_keys(mut self, api_keys: InMemoryApiKeys) -> Self {
         self.api_keys = api_keys.clone();
         self.authenticator = Planes::with_api_keys(
-            self.directory.clone(),
+            self.runner_lookup.clone(),
+            self.account_resolver.clone(),
             self.capabilities.clone(),
             MockVerifier::refusing(VerifyError::NotConfigured),
             api_keys,
@@ -203,7 +204,7 @@ impl Fleet {
     /// holding `scopes`. Present any unmarked JWT string (e.g. `eyJ.cli.sig`).
     pub(crate) fn with_terminal(self, _credential: &str, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
-        let _filed = self.mock_directory.clone().with_subject(&who, tenant());
+        let _filed = self.mock_accounts.clone().with_subject(&who, tenant());
         let claims = afd_auth::verifier::VerifiedClaims {
             subject: who,
             tenant: None,
@@ -220,9 +221,9 @@ impl Fleet {
         &self.api_keys
     }
 
-    /// The directory, for a suite that revokes between two requests.
-    pub(crate) const fn directory(&self) -> &MockDirectory {
-        &self.mock_directory
+    /// The runner lookup seam, for a suite that revokes or faults between requests.
+    pub(crate) const fn runner_lookup(&self) -> &MockRunners {
+        &self.mock_runners
     }
 
     /// The capability source, for a suite that narrows a subject.

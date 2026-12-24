@@ -36,7 +36,7 @@ pub(crate) mod runtime;
 mod runtime_tests;
 
 pub use self::checkpoint::CHECKPOINT_STORAGE_KNOB;
-pub use self::config::{BootConfig, ClerkBackendConfig, IdentityConfig, IdentityProvider};
+pub use self::config::{BootConfig, ClerkConfig, IdentityConfig, IdentityProvider};
 pub use self::runtime::RuntimeSettings;
 use af_otlp::OtlpConfig;
 

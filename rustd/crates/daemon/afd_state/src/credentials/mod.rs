@@ -8,8 +8,10 @@ mod rows;
 
 use af_core::error_code::{self, Coded as _, Logged};
 use af_core::id::Uuid7;
-use afd_auth::directory::{CredentialDirectory, Digest, RunnerRecord};
+use afd_auth::account::AccountResolver;
+use afd_auth::digest::Digest;
 use afd_auth::principal::Subject;
+use afd_auth::runner::{RunnerLookup, RunnerRecord};
 use afd_db::Db;
 use sqlx::FromRow;
 use sqlx::postgres::PgRow;
@@ -80,14 +82,16 @@ impl Credentials {
     }
 }
 
-impl CredentialDirectory for Credentials {
+impl RunnerLookup for Credentials {
     async fn resolve_runner(&self, digest: &Digest) -> Result<Option<RunnerRecord>> {
         Ok(self
             .fetch::<RunnerTokenRow>("runner_token", sql::SELECT_RUNNER_TOKEN, digest.as_str())
             .await?
             .map(RunnerTokenRow::into_record))
     }
+}
 
+impl AccountResolver for Credentials {
     async fn resolve_subject(&self, subject: &Subject) -> Result<Option<Uuid7>> {
         Ok(self
             .fetch::<UserTenantRow>(

@@ -13,7 +13,7 @@ use super::knobs::{
     WHY_SECRET,
 };
 use super::read::{carries_a_token_safely, classify, required, required_secret};
-use super::{ClerkBackendConfig, Fault, IdentityConfig, IdentityProvider};
+use super::{ClerkConfig, Fault, IdentityConfig, IdentityProvider};
 
 /// Resolves the identity provider, which every boot must have.
 ///
@@ -24,12 +24,13 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
     env: &E,
     faults: &mut Vec<Fault>,
 ) -> Option<IdentityConfig> {
-    let provider = identity_provider(env, faults);
+    let provider_kind = identity_provider_kind(env, faults);
     let issuer = required(env, faults, OIDC_ISSUER_KNOB, WHY_ISSUER);
     let audience = required(env, faults, OIDC_AUDIENCE_KNOB, WHY_AUDIENCE);
-    let clerk = match provider {
-        Some(IdentityProvider::Clerk) => clerk_backend(env, faults),
-        Some(IdentityProvider::Rauthy) | None => None,
+    let provider = match provider_kind {
+        Some(ProviderKind::Clerk) => clerk_config(env, faults).map(IdentityProvider::Clerk),
+        Some(ProviderKind::Rauthy) => Some(IdentityProvider::Rauthy),
+        None => None,
     };
     let transport = identity_transport(env, faults);
 
@@ -38,9 +39,6 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
     else {
         return None;
     };
-    if provider == IdentityProvider::Clerk && clerk.is_none() {
-        return None;
-    }
     let client_id = optional(env, OIDC_CLIENT_ID_KNOB);
     if client_id.as_deref() == Some(audience.as_str()) {
         faults.push(Fault::Invalid {
@@ -63,21 +61,26 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         audience: audience.into(),
         client_id,
         jwks_url: optional(env, OIDC_JWKS_URL_KNOB),
-        clerk,
         transport,
     })
 }
 
-fn identity_provider<E: EnvSource + ?Sized>(
+#[derive(Clone, Copy)]
+enum ProviderKind {
+    Clerk,
+    Rauthy,
+}
+
+fn identity_provider_kind<E: EnvSource + ?Sized>(
     env: &E,
     faults: &mut Vec<Fault>,
-) -> Option<IdentityProvider> {
+) -> Option<ProviderKind> {
     let Some(raw) = optional(env, IDENTITY_PROVIDER_KNOB) else {
-        return Some(IdentityProvider::Clerk);
+        return Some(ProviderKind::Clerk);
     };
     match raw.trim() {
-        "clerk" => Some(IdentityProvider::Clerk),
-        "rauthy" => Some(IdentityProvider::Rauthy),
+        "clerk" => Some(ProviderKind::Clerk),
+        "rauthy" => Some(ProviderKind::Rauthy),
         _ => {
             faults.push(Fault::Invalid {
                 knob: IDENTITY_PROVIDER_KNOB,
@@ -88,10 +91,7 @@ fn identity_provider<E: EnvSource + ?Sized>(
     }
 }
 
-fn clerk_backend<E: EnvSource + ?Sized>(
-    env: &E,
-    faults: &mut Vec<Fault>,
-) -> Option<ClerkBackendConfig> {
+fn clerk_config<E: EnvSource + ?Sized>(env: &E, faults: &mut Vec<Fault>) -> Option<ClerkConfig> {
     let api_base = required(env, faults, PROVIDER_API_BASE_KNOB, WHY_API_BASE)
         .and_then(|raw| provider_api_base(raw, faults));
     let raw_secret = required_secret(env, faults, PROVIDER_SECRET_KNOB, WHY_SECRET);
@@ -104,7 +104,7 @@ fn clerk_backend<E: EnvSource + ?Sized>(
             ProviderSecret::new(raw.expose()),
         )
     });
-    Some(ClerkBackendConfig {
+    Some(ClerkConfig {
         api_base: api_base?.into(),
         secret: secret?,
     })

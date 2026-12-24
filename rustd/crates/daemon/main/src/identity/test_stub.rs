@@ -125,16 +125,15 @@ fn api_key_json(id: &str, name: &str, subject: &str, revoked: bool) -> String {
 
 pub(crate) fn stub_identity_config(api_base: String) -> crate::preflight::IdentityConfig {
     crate::preflight::IdentityConfig {
-        provider: crate::preflight::IdentityProvider::Clerk,
+        provider: crate::preflight::IdentityProvider::Clerk(crate::preflight::ClerkConfig {
+            api_base: api_base.into(),
+            secret: afd_identity::ProviderSecret::new("fixture-secret").expect("secret"),
+        }),
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
         client_id: None,
         mcp: None,
         jwks_url: None,
-        clerk: Some(crate::preflight::ClerkBackendConfig {
-            api_base: api_base.into(),
-            secret: afd_identity::ProviderSecret::new("fixture-secret").expect("secret"),
-        }),
         transport: afd_identity::Transport::Direct,
     }
 }
@@ -143,21 +142,36 @@ pub(crate) fn stub_identity_config(api_base: String) -> crate::preflight::Identi
 async fn configured_evictions_force_upstream_refetch_on_both_seams() {
     let state = Arc::new(IdentityStubState::default());
     let (base, task) = spawn_identity_stub(Arc::clone(&state), "user_evict").await;
-    let resolved = super::resolve(&stub_identity_config(base), super::Timing::default());
+    let db = afd_db::test_util::unreachable_db();
+    let identity = super::Identity::open(
+        &stub_identity_config(base),
+        super::Timing::default(),
+        &db,
+        af_crypto::entropy::Entropy::new(),
+    )
+    .await
+    .expect("clerk identity opens");
     let subject = Subject::new("user_evict").expect("subject");
     let presented = Presented::new("ak_live_secret").expect("presented");
 
-    let cap = &resolved.capabilities;
-    assert!(!cap.capabilities(&subject).await.expect("cap 1").is_empty());
-    assert!(!cap.capabilities(&subject).await.expect("cap 2").is_empty());
+    assert!(
+        !identity
+            .capabilities(&subject)
+            .await
+            .expect("cap 1")
+            .is_empty()
+    );
+    assert!(
+        !identity
+            .capabilities(&subject)
+            .await
+            .expect("cap 2")
+            .is_empty()
+    );
     assert_eq!(state.capability_hits.load(Ordering::SeqCst), 1);
-    cap.evict(&subject).await;
-    assert!(!cap.capabilities(&subject).await.expect("cap 3").is_empty());
-    assert_eq!(state.capability_hits.load(Ordering::SeqCst), 2);
-
-    let keys = &resolved.api_keys;
     assert_eq!(
-        keys.verify_api_key(&presented)
+        identity
+            .verify_api_key(&presented)
             .await
             .expect("key 1")
             .id
@@ -165,7 +179,8 @@ async fn configured_evictions_force_upstream_refetch_on_both_seams() {
         "ak_1"
     );
     assert_eq!(
-        keys.verify_api_key(&presented)
+        identity
+            .verify_api_key(&presented)
             .await
             .expect("key 2")
             .id
@@ -173,9 +188,20 @@ async fn configured_evictions_force_upstream_refetch_on_both_seams() {
         "ak_1"
     );
     assert_eq!(state.verify_hits.load(Ordering::SeqCst), 1);
-    keys.evict_subject(&subject);
+
+    identity.evict_subject(&subject).await;
+
+    assert!(
+        !identity
+            .capabilities(&subject)
+            .await
+            .expect("cap 3")
+            .is_empty()
+    );
+    assert_eq!(state.capability_hits.load(Ordering::SeqCst), 2);
     assert_eq!(
-        keys.verify_api_key(&presented)
+        identity
+            .verify_api_key(&presented)
             .await
             .expect("key 3")
             .id
@@ -190,7 +216,15 @@ async fn configured_evictions_force_upstream_refetch_on_both_seams() {
 async fn tenant_keys_maps_every_provider_error_to_its_tenant_code() {
     let state = Arc::new(IdentityStubState::default());
     let (base, task) = spawn_identity_stub(Arc::clone(&state), "user_err").await;
-    let keys = super::resolve(&stub_identity_config(base), super::Timing::default()).api_keys;
+    let db = afd_db::test_util::unreachable_db();
+    let keys = super::Identity::open(
+        &stub_identity_config(base),
+        super::Timing::default(),
+        &db,
+        af_crypto::entropy::Entropy::new(),
+    )
+    .await
+    .expect("clerk identity opens");
     let subject = Subject::new("user_err").expect("subject");
     let req = MintRequest {
         subject: &subject,

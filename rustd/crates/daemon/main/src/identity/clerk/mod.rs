@@ -1,203 +1,232 @@
-//! Hosted Clerk identity backend (`IDENTITY_PROVIDER=clerk`).
+//! Hosted Clerk identity provider (`IDENTITY_PROVIDER=clerk`).
 
 pub mod api_keys;
+mod clients;
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use afd_auth::api_key::NoApiKeyVerifier;
-use afd_auth::capability::NoCapabilitySource;
-use afd_auth::verifier::{NoVerifier, VerifyError};
+use af_core::id::Uuid7;
+use af_core::paging::Page;
+use afd_api_ingress::services::SignupMetadata;
+use afd_api_tenant::services::TenantKeys;
+use afd_auth::account::AccountResolver;
+use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier, VerifiedApiKey};
+use afd_auth::capability::{CapabilitySource, NoCapabilitySource};
+use afd_auth::credential::Presented;
+use afd_auth::error::Unavailable;
+use afd_auth::plane::Plane;
+use afd_auth::principal::Subject;
+use afd_auth::scope::ScopeSet;
+use afd_auth::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifyError};
+use afd_db::Db;
 use afd_identity::{
     ApiKeyStoreError, ClaimUnavailable, ClerkApiKeys, HttpKeySet, JwksVerifier, MetadataUnwritten,
-    ProviderCapabilities, ProviderClaims, ProviderMetadata, jwks_url,
+    ProviderCapabilities, ProviderClaims, ProviderMetadata,
 };
 use afd_state::Credentials;
+use afd_tenant::apikey::{
+    ApiKeySort, Deactivation, KeyId, Listing, MintRequest, Revealed, Revoked,
+};
+use afd_tenant::error as tenant_error;
+use jiff::Timestamp;
 
 pub use self::api_keys::ClerkApiKeyAdapter;
-use super::backend::{
-    IdentityBackend, IdentityBootContext, build_key_set, log_seam_unavailable, verifier_config,
-};
-use super::{
-    ApiKeysBackend, Capabilities, Directory, NoWriteback, ResolvedIdentity, Sessions,
-    SignupWriteback, Timing,
-};
-use crate::error::BootFailure;
-use crate::preflight::IdentityConfig;
+pub(crate) use self::clients::{build_api_keys, build_claims, build_metadata};
+use self::clients::{open_api_keys, open_capabilities, open_sessions, open_writeback};
+use super::IdentityService;
+use super::oidc::{Timing, build_key_set};
+use crate::preflight::{ClerkConfig, IdentityConfig};
 
-/// Hosted Clerk provider plugin assembling Clerk REST, JWKS, and webhook-backed Postgres seams.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ClerkBackend;
+/// Live hosted Clerk provider owning its account lookup, claims cache, JWKS
+/// verifier, signup writeback, and API-key adapter.
+#[derive(Debug)]
+pub struct Clerk {
+    accounts: Credentials,
+    capabilities: Option<ProviderCapabilities<ProviderClaims>>,
+    sessions: Option<JwksVerifier<HttpKeySet>>,
+    signup_writeback: Option<ProviderMetadata>,
+    api_keys: Option<ClerkApiKeyAdapter>,
+}
 
-impl IdentityBackend for ClerkBackend {
-    fn boot(
+impl Clerk {
+    /// Constructs a live Clerk provider from validated preflight settings and
+    /// the API Postgres pool.
+    #[must_use]
+    pub fn new(identity: &IdentityConfig, clerk: &ClerkConfig, timing: Timing, db: &Db) -> Self {
+        Self::build_with(
+            identity,
+            clerk,
+            timing,
+            db,
+            |id, cfg| build_claims(id, cfg, timing.provider_timeout),
+            build_key_set,
+            |id, cfg| build_metadata(id, cfg, timing.provider_timeout),
+            |id, cfg| build_api_keys(id, cfg, timing.provider_timeout),
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal constructor allowing tests to fault each Clerk HTTP client independently"
+    )]
+    pub(super) fn build_with<C, K, M, A>(
+        identity: &IdentityConfig,
+        clerk: &ClerkConfig,
+        timing: Timing,
+        db: &Db,
+        claim_builder: C,
+        key_set_builder: K,
+        metadata_builder: M,
+        api_key_builder: A,
+    ) -> Self
+    where
+        C: FnOnce(&IdentityConfig, &ClerkConfig) -> Result<ProviderClaims, ClaimUnavailable>,
+        K: FnOnce(&IdentityConfig, String, Duration) -> Result<HttpKeySet, VerifyError>,
+        M: FnOnce(&IdentityConfig, &ClerkConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
+        A: FnOnce(&IdentityConfig, &ClerkConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
+    {
+        Self {
+            accounts: Credentials::new(db.clone()),
+            capabilities: open_capabilities(identity, clerk, claim_builder),
+            sessions: open_sessions(identity, timing, key_set_builder),
+            signup_writeback: open_writeback(identity, clerk, metadata_builder),
+            api_keys: open_api_keys(identity, clerk, api_key_builder),
+        }
+    }
+
+    /// Whether the capability seam built cleanly (used by unit degradation tests).
+    #[cfg(test)]
+    pub(super) const fn has_capabilities(&self) -> bool {
+        self.capabilities.is_some()
+    }
+
+    /// Whether the JWKS session verifier built cleanly.
+    #[cfg(test)]
+    pub(super) const fn has_sessions(&self) -> bool {
+        self.sessions.is_some()
+    }
+
+    /// Whether the signup metadata writeback client built cleanly.
+    #[cfg(test)]
+    pub(super) const fn has_writeback(&self) -> bool {
+        self.signup_writeback.is_some()
+    }
+
+    /// Whether the API-key client built cleanly.
+    #[cfg(test)]
+    pub(super) const fn has_api_keys(&self) -> bool {
+        self.api_keys.is_some()
+    }
+}
+
+impl AccountResolver for Clerk {
+    async fn resolve_subject(&self, subject: &Subject) -> Result<Option<Uuid7>, Unavailable> {
+        self.accounts.resolve_subject(subject).await
+    }
+}
+
+impl CapabilitySource for Clerk {
+    async fn capabilities(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
+        match &self.capabilities {
+            Some(provider) => provider.capabilities(subject).await,
+            None => NoCapabilitySource.capabilities(subject).await,
+        }
+    }
+}
+
+impl TokenVerifier for Clerk {
+    async fn verify(
         &self,
-        ctx: IdentityBootContext<'_>,
-    ) -> impl Future<Output = Result<ResolvedIdentity, BootFailure>> + Send {
-        let mut resolved = resolve(ctx.identity, ctx.timing);
-        resolved.directory = Some(Directory::Clerk(Credentials::new(ctx.database.clone())));
-        std::future::ready(Ok(resolved))
-    }
-}
-
-/// Builds all Clerk identity seams synchronously from validated preflight settings.
-#[must_use]
-pub fn resolve(identity: &IdentityConfig, timing: Timing) -> ResolvedIdentity {
-    resolve_with(
-        identity,
-        timing,
-        |identity| build_claims(identity, timing.provider_timeout),
-        build_key_set,
-        |identity| build_metadata(identity, timing.provider_timeout),
-        |identity| build_api_keys(identity, timing.provider_timeout),
-    )
-}
-
-pub(super) fn resolve_with<C, K, M, A>(
-    identity: &IdentityConfig,
-    timing: Timing,
-    claim_builder: C,
-    key_set_builder: K,
-    metadata_builder: M,
-    api_key_builder: A,
-) -> ResolvedIdentity
-where
-    C: FnOnce(&IdentityConfig) -> Result<ProviderClaims, ClaimUnavailable>,
-    K: FnOnce(&IdentityConfig, String, Duration) -> Result<HttpKeySet, VerifyError>,
-    M: FnOnce(&IdentityConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
-    A: FnOnce(&IdentityConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
-{
-    ResolvedIdentity {
-        capabilities: capabilities(identity, claim_builder),
-        sessions: sessions(identity, timing, key_set_builder),
-        signup_writeback: writeback(identity, metadata_builder),
-        api_keys: api_keys_backend(identity, api_key_builder),
-        directory: None,
-    }
-}
-
-pub(super) fn build_claims(
-    identity: &IdentityConfig,
-    timeout: Duration,
-) -> Result<ProviderClaims, ClaimUnavailable> {
-    let clerk = identity
-        .clerk
-        .as_ref()
-        .ok_or(ClaimUnavailable::Unreachable)?;
-    ProviderClaims::new(
-        clerk.api_base.clone(),
-        clerk.secret.clone(),
-        timeout,
-        &identity.transport,
-    )
-}
-
-pub(super) fn build_metadata(
-    identity: &IdentityConfig,
-    timeout: Duration,
-) -> Result<ProviderMetadata, MetadataUnwritten> {
-    let clerk = identity
-        .clerk
-        .as_ref()
-        .ok_or(MetadataUnwritten::Unreachable)?;
-    ProviderMetadata::new(
-        clerk.api_base.clone(),
-        clerk.secret.clone(),
-        timeout,
-        &identity.transport,
-    )
-}
-
-pub(super) fn build_api_keys(
-    identity: &IdentityConfig,
-    timeout: Duration,
-) -> Result<ClerkApiKeys, ApiKeyStoreError> {
-    let clerk = identity
-        .clerk
-        .as_ref()
-        .ok_or(ApiKeyStoreError::Unavailable)?;
-    ClerkApiKeys::new(
-        &clerk.api_base,
-        clerk.secret.clone(),
-        timeout,
-        &identity.transport,
-    )
-}
-
-fn api_keys_backend<A>(identity: &IdentityConfig, build: A) -> ApiKeysBackend
-where
-    A: FnOnce(&IdentityConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
-{
-    match build(identity) {
-        Ok(client) => ApiKeysBackend::Clerk(ClerkApiKeyAdapter::new(client)),
-        Err(_unbuildable) => {
-            log_seam_unavailable(
-                "identity_api_keys_unavailable",
-                "no HTTP client for identity-provider API keys — every ak_ verification \
-                 and API-key operation will fail closed",
-            );
-            ApiKeysBackend::Unconfigured(NoApiKeyVerifier)
+        plane: Plane,
+        presented: &Presented,
+    ) -> Result<VerifiedClaims, VerifyError> {
+        match &self.sessions {
+            Some(verifier) => verifier.verify(plane, presented).await,
+            None => NoVerifier.verify(plane, presented).await,
         }
     }
 }
 
-fn writeback<M>(identity: &IdentityConfig, build: M) -> SignupWriteback
-where
-    M: FnOnce(&IdentityConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
-{
-    match build(identity) {
-        Ok(metadata) => SignupWriteback::Provider(metadata),
-        Err(_unbuildable) => {
-            log_seam_unavailable(
-                "identity_writeback_unavailable",
-                "no HTTP client for the identity provider — every new account's \
-                 tenant will go unwritten and its next token will carry none",
-            );
-            SignupWriteback::Unconfigured(NoWriteback)
+impl ApiKeyVerifier for Clerk {
+    async fn verify_api_key(
+        &self,
+        presented: &Presented,
+    ) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
+        match &self.api_keys {
+            Some(adapter) => adapter.verify_api_key(presented).await,
+            None => NoApiKeyVerifier.verify_api_key(presented).await,
         }
     }
 }
 
-fn capabilities<C>(identity: &IdentityConfig, build: C) -> Capabilities
-where
-    C: FnOnce(&IdentityConfig) -> Result<ProviderClaims, ClaimUnavailable>,
-{
-    match build(identity) {
-        Ok(claims) => Capabilities::Clerk(Box::new(ProviderCapabilities::new(
-            claims,
-            Arc::new(af_core::clock::SystemClock),
-        ))),
-        Err(_unbuildable) => {
-            log_seam_unavailable(
-                "identity_client_unavailable",
-                "no HTTP client for the identity provider — every tenant-plane \
-                 capability read will answer unavailable",
-            );
-            Capabilities::Unconfigured(NoCapabilitySource)
+impl TenantKeys for Clerk {
+    async fn mint(
+        &self,
+        request: &MintRequest<'_>,
+        now: Timestamp,
+    ) -> afd_tenant::Result<Revealed> {
+        match &self.api_keys {
+            Some(adapter) => adapter.mint(request, now).await,
+            None => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn list(
+        &self,
+        subject: &Subject,
+        page: &Page<ApiKeySort>,
+    ) -> afd_tenant::Result<Listing> {
+        match &self.api_keys {
+            Some(adapter) => adapter.list(subject, page).await,
+            None => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn revoke(
+        &self,
+        subject: &Subject,
+        key: KeyId<'_>,
+        intent: Deactivation,
+    ) -> afd_tenant::Result<Revoked> {
+        match &self.api_keys {
+            Some(adapter) => adapter.revoke(subject, key, intent).await,
+            None => Err(tenant_error::provider_unavailable()),
+        }
+    }
+
+    async fn delete(&self, subject: &Subject, key: KeyId<'_>) -> afd_tenant::Result<()> {
+        match &self.api_keys {
+            Some(adapter) => adapter.delete(subject, key).await,
+            None => Err(tenant_error::provider_unavailable()),
         }
     }
 }
 
-fn sessions<K>(identity: &IdentityConfig, timing: Timing, build: K) -> Sessions
-where
-    K: FnOnce(&IdentityConfig, String, Duration) -> Result<HttpKeySet, VerifyError>,
-{
-    let Some(url) = jwks_url(identity.jwks_url.as_deref(), Some(&identity.issuer)) else {
-        return Sessions::Unconfigured(NoVerifier);
-    };
-    match build(identity, url, timing.key_set_timeout) {
-        Ok(key_set) => Sessions::Jwks(Arc::new(JwksVerifier::new(
-            key_set,
-            verifier_config(identity, timing),
-            Arc::new(af_core::clock::SystemClock),
-        ))),
-        Err(_unbuildable) => {
-            log_seam_unavailable(
-                "key_set_client_unavailable",
-                "no HTTP client for the key-set endpoint — every session token \
-                 will answer unavailable",
-            );
-            Sessions::Unconfigured(NoVerifier)
+impl SignupMetadata for Clerk {
+    async fn write_signup(
+        &self,
+        subject: &Subject,
+        tenant_id: &str,
+        scopes: &str,
+    ) -> Result<(), MetadataUnwritten> {
+        match &self.signup_writeback {
+            Some(provider) => provider.write_signup(subject, tenant_id, scopes).await,
+            None => Err(MetadataUnwritten::Unreachable),
+        }
+    }
+}
+
+impl IdentityService for Clerk {
+    fn is_configured(&self) -> bool {
+        self.capabilities.is_some()
+    }
+
+    async fn evict_subject(&self, subject: &Subject) {
+        if let Some(capabilities) = &self.capabilities {
+            capabilities.evict(subject).await;
+        }
+        if let Some(api_keys) = &self.api_keys {
+            api_keys.evict_subject(subject);
         }
     }
 }

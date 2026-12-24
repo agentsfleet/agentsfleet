@@ -4,7 +4,7 @@ use super::{Fixture, assert_proof_reset, beat, connected, prove_elapsed, quarant
 use af_core::{clock, id::Uuid7};
 use af_wire::runner::{CapabilityReport, HeartbeatRequest};
 use afd_api_wire::admin::RunnerEventType;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_runner::capacity::authority::{Authority, Decision, Refusal};
 use sqlx::{Connection as _, PgConnection};
 use std::time::Duration;

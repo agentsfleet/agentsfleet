@@ -18,7 +18,7 @@
 //! refusal branch over there runs with no runtime, no socket and no clock — and
 //! that stays true only while the network lives somewhere else.
 //!
-//! The Postgres `CredentialDirectory` implementation is NOT here. It belongs
+//! The Postgres `RunnerLookup` and `AccountResolver` implementations are NOT here. They belong
 //! with the host that owns the connection pool, in `afd_state::credentials`.
 
 // A dependency listed but unused is a supply-chain and compile-time cost with
@@ -46,6 +46,7 @@ pub mod error;
 pub mod jwks;
 mod jwt;
 pub mod metadata;
+pub mod profile;
 pub mod provider;
 pub mod transport;
 mod users;

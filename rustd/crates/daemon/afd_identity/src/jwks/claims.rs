@@ -199,39 +199,12 @@ impl Claims {
         matches!(&self.aud, Some(serde_json::Value::Array(many)) if many.len() > 1)
     }
 
-    /// Standard OIDC profile claims when `email_verified` is explicitly `true`.
+    /// Standard `OpenID` Connect profile claims when `email_verified` is explicitly `true`.
     ///
-    /// Self-hosted JIT account bootstrap requires a provider-verified address;
-    /// an unverified or missing `email_verified` claim returns `None` so callers
-    /// fail closed or consult `/userinfo`.
+    /// Webhook-less self-hosted deployments require a provider-verified address;
+    /// an unverified or missing `email_verified` claim returns `None`.
     pub(crate) fn verified_profile(&self) -> Option<VerifiedProfile> {
-        let verified = self
-            .rest
-            .get("email_verified")
-            .and_then(serde_json::Value::as_bool)?;
-        if !verified {
-            return None;
-        }
-        let email = self
-            .rest
-            .get("email")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty() && raw.contains('@'))?;
-        let non_empty = |key: &str| {
-            self.rest
-                .get(key)
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|raw| !raw.is_empty())
-        };
-        let display_name = non_empty("name")
-            .or_else(|| non_empty("preferred_username"))
-            .map(Into::into);
-        Some(VerifiedProfile {
-            email: email.into(),
-            display_name,
-        })
+        crate::profile::verified_profile_from_claims(&self.rest)
     }
 }
 
