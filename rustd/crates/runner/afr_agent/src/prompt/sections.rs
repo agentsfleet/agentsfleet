@@ -12,6 +12,7 @@ use af_wire::run::WorkspaceCapabilities;
 pub(super) const ENVIRONMENT: &str = "## Environment";
 const TOOL_GUIDANCE: &str = "## Tool guidance";
 const WORKSPACE_INTEGRATIONS: &str = "## Workspace integrations";
+const NO_SIGN_INS: &str = "Signed in to: none (no workspace secrets or connected apps are available on this turn; access can change between turns).";
 
 /// Emits concise, generic guidance strictly for tools actually offered to this run.
 pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
@@ -74,16 +75,13 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
     block
 }
 
-/// Renders reachable signed-in hosts (display name + canonical host) and
-/// deduplicated MCP servers — never secret values.
-pub(super) fn integrations_block(
+fn sign_in_line(
     capabilities: Option<&WorkspaceCapabilities<'_>>,
-    mcp_servers: &[McpServerPolicy<'_>],
+    http_egress: HttpEgress,
+    request_access: bool,
 ) -> Option<String> {
-    let mut lines = Vec::new();
-    if let Some(caps) = capabilities {
-        let mut entries: Vec<(&str, &str)> = caps
-            .sign_ins
+    let mut entries: Vec<(&str, &str)> = capabilities.map_or_default(|caps| {
+        caps.sign_ins
             .iter()
             .flat_map(|sign_in| {
                 sign_in
@@ -91,23 +89,43 @@ pub(super) fn integrations_block(
                     .iter()
                     .map(move |host| (host.as_ref(), sign_in.name.as_ref()))
             })
+            .collect()
+    });
+    entries.sort_unstable();
+    if !entries.is_empty() {
+        let formatted: Vec<String> = entries
+            .into_iter()
+            .map(|(host, name)| format!("{host} ({name})"))
             .collect();
-        entries.sort_unstable();
-        if !entries.is_empty() {
-            let formatted: Vec<String> = entries
-                .into_iter()
-                .map(|(host, name)| format!("{host} ({name})"))
-                .collect();
-            lines.push(format!("Signed in to: {}", formatted.join(", ")));
-        }
-        if !caps.mcp_servers.is_empty() {
-            let servers: Vec<String> = caps
-                .mcp_servers
-                .iter()
-                .map(|s| format!("{} ({})", s.display_name, s.slug))
-                .collect();
-            lines.push(format!("MCP servers: {}", servers.join(", ")));
-        }
+        Some(format!("Signed in to: {}", formatted.join(", ")))
+    } else if request_access && http_egress == HttpEgress::Public {
+        Some(NO_SIGN_INS.to_owned())
+    } else {
+        None
+    }
+}
+
+/// Renders reachable signed-in hosts (display name + canonical host) and
+/// deduplicated MCP servers — never secret values.
+pub(super) fn integrations_block(
+    capabilities: Option<&WorkspaceCapabilities<'_>>,
+    mcp_servers: &[McpServerPolicy<'_>],
+    http_egress: HttpEgress,
+    request_access: bool,
+) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(line) = sign_in_line(capabilities, http_egress, request_access) {
+        lines.push(line);
+    }
+    if let Some(caps) = capabilities
+        && !caps.mcp_servers.is_empty()
+    {
+        let servers: Vec<String> = caps
+            .mcp_servers
+            .iter()
+            .map(|s| format!("{} ({})", s.display_name, s.slug))
+            .collect();
+        lines.push(format!("MCP servers: {}", servers.join(", ")));
     }
     if lines.iter().all(|l| !l.starts_with("MCP servers:")) && !mcp_servers.is_empty() {
         let slugs: Vec<&str> = mcp_servers.iter().map(|s| s.slug.as_ref()).collect();

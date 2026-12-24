@@ -1,6 +1,6 @@
 import { chmod, lstat, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { configureCiCheckpoints, checkpointToml } from "./ci-checkpoints";
+import { CHECKPOINT_CONFIG_FILE, checkpointLocation, configureCiCheckpoints, hasPrivateCheckpointConfig, writeCheckpointConfig } from "./ci-checkpoints";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LocalBootstrapError, configureWebVendors, runOp, saveSecret, type Op, type Request } from "./bootstrap-vault";
@@ -268,6 +268,31 @@ export async function persistWorkspace(envFile: string, workspaceId: string): Pr
   await chmod(envFile, 0o600);
 }
 
+/**
+ * Prepares daemon-level files (the system workspace ID and, when configured,
+ * ci-checkpoints.toml) before the restart that precedes seeding platform keys.
+ * Returns true when the caller must restart the daemon before seeding secrets.
+ */
+export async function prepareBootstrapRestart(
+  envFile: string,
+  workspaceId: string,
+  configured: string | undefined,
+  checkpoint?: { state: string; vault: string; op?: Op },
+): Promise<boolean> {
+  const missingConfig = checkpoint !== undefined
+    && !(await hasPrivateCheckpointConfig(join(checkpoint.state, CHECKPOINT_CONFIG_FILE)));
+  if (configured && !missingConfig) return false;
+  if (configured && configured !== workspaceId) {
+    throw new LocalBootstrapError("CI checkpoint storage requires the configured platform workspace");
+  }
+  if (checkpoint && missingConfig) {
+    const storage = await checkpointLocation(checkpoint.op ?? runOp, checkpoint.vault);
+    await writeCheckpointConfig(checkpoint.state, storage);
+  }
+  if (!configured) await persistWorkspace(envFile, workspaceId);
+  return true;
+}
+
 export async function bootstrap(): Promise<void> {
   const record = z.string().min(1).parse(process.env.ACCEPTANCE_LOCAL_RUNNER_RECORD);
   const envFile = z.string().min(1).parse(process.env.LOCAL_DEV_ENV_FILE);
@@ -275,16 +300,17 @@ export async function bootstrap(): Promise<void> {
   const { base, namespace, request, sessionId, workspaceId, keys } = await platformSession();
   try {
     const configured = process.env.PLATFORM_ADMIN_WORKSPACE_ID;
-    if (!configured) {
-      await persistWorkspace(envFile, workspaceId);
+    const checkpointVault = process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT;
+    const checkpoint = checkpointVault
+      ? { state: z.string().min(1).parse(process.env.LOCAL_ACCEPTANCE_STATE), vault: checkpointVault }
+      : undefined;
+    if (await prepareBootstrapRestart(envFile, workspaceId, configured, checkpoint)) {
       console.log("Dedicated system workspace created; restart daemon before seeding platform keys.");
       return;
     }
-    if (process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT) {
-      const state = z.string().min(1).parse(process.env.LOCAL_ACCEPTANCE_STATE);
-      const storage = await configureCiCheckpoints(request, workspaceId, configured,
-        runOp, process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT);
-      await writeFile(join(state, "ci-checkpoints.toml"), checkpointToml(storage), {mode: 0o600});
+    if (checkpoint) {
+      const storage = await configureCiCheckpoints(request, workspaceId, configured, runOp, checkpoint.vault);
+      await writeCheckpointConfig(checkpoint.state, storage);
     }
     await configureWebVendors(request, workspaceId, runOp, configured);
     await configureModel(request, workspaceId, keys);

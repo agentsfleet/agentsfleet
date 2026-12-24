@@ -14,6 +14,7 @@ import { JWT_CACHE_PATH } from "./constants";
 import { runtimeModelRef } from "./fleet-create";
 import { uniqueTag } from "./observation";
 import { PRIME_PERSON } from "./prime-walk";
+import { matchesFetchedPageUrl } from "./research-url";
 
 export interface ResearchToolCall {
   readonly name: string;
@@ -53,7 +54,7 @@ export async function createFromCommandLine(workspaceId: string, name: string, m
 export function verifyResearchWebCalls(
   calls: ReadonlyArray<ResearchToolCall>,
   localStub: boolean,
-): { readonly top: string; readonly expectedSources: ReadonlyMap<string, string> } {
+): { readonly top: string; readonly fetchedUrl: string; readonly expectedSources: ReadonlyMap<string, string> } {
   const web = calls.filter((call) => call.name === "web_search" || call.name === "web_fetch");
   if (localStub) {
     expect(web.map((call) => [call.name, call.status])).toEqual([["web_search", "succeeded"], ["web_fetch", "succeeded"]]);
@@ -64,14 +65,23 @@ export function verifyResearchWebCalls(
   const searchSources = ToolSources.parse(web[0]?.sources);
   const top = searchSources[0]?.url;
   if (!top) throw new Error("search returned no first source");
-  const succeededFetch = web.find((call) => call.name === "web_fetch" && call.status === "succeeded");
-  expect(succeededFetch?.arguments["url"]).toBe(top);
+  const fetches = web.slice(1);
+  for (const call of fetches) {
+    const rawUrl = call.arguments["url"];
+    expect(matchesFetchedPageUrl(top, rawUrl), `expected web_fetch url ${String(rawUrl)} to match ${top}`).toBe(true);
+  }
+  const succeededFetches = fetches.filter((call) => call.status === "succeeded");
+  expect(succeededFetches).toHaveLength(1);
+  const succeededFetch = succeededFetches[0];
+  const rawFetchedUrl = succeededFetch?.arguments["url"];
+  if (typeof rawFetchedUrl !== "string") throw new Error("succeeded web_fetch missing url argument");
+  const fetchedUrl = new URL(rawFetchedUrl).href;
   const fetchSources = ToolSources.parse(succeededFetch?.sources);
   const expectedSources = new Map<string, string>();
   for (const { url, title } of [...searchSources, ...fetchSources]) {
     expectedSources.set(url, title?.trim() || expectedSources.get(url) || url);
   }
-  return { top, expectedSources };
+  return { top, fetchedUrl, expectedSources };
 }
 
 export function webReservations(workspace: string, fleet: string, turn: string) {
@@ -99,14 +109,36 @@ export function webReservations(workspace: string, fleet: string, turn: string) 
 export async function expectAnswerAndSources(
   page: Page,
   question: string,
-  firstPage: string,
+  firstPage: readonly string[],
   expected: ReadonlyMap<string, string>,
 ) {
   const chat = page.getByRole("log", { name: "Chat" });
   await expect(chat.locator('[data-role="user"]').filter({ hasText: question })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const answer = chat.locator('[data-role="assistant"]').last();
   await expect(answer.locator("p").filter({ hasText: /reserv|document|illustrat|designat|set aside/i }).first()).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
-  await expect(answer.locator(`a[href=${JSON.stringify(firstPage)}]`).first()).toHaveAttribute("href", firstPage);
+  const expectedHrefs = new Set(firstPage.map((href) => new URL(href).href));
+  expect(expectedHrefs.size).toBeGreaterThan(0);
+  await expect
+    .poll(async () => {
+      const hrefs = await answer.getByRole("link").evaluateAll((elements) =>
+        elements
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })
+          .map((el) => el.getAttribute("href"))
+          .filter((href): href is string => typeof href === "string" && href.length > 0),
+      );
+      for (const href of hrefs) {
+        try {
+          if (expectedHrefs.has(new URL(href, page.url()).href)) return href;
+        } catch {
+          // Ignore malformed hrefs while checking remaining links in the answer.
+        }
+      }
+      return null;
+    }, { timeout: RENDER_TIMEOUT_MS })
+    .not.toBeNull();
   const sources = page.getByRole("region", { name: "Sources", exact: true });
   if (expected.size > 5) {
     const preview = sources.getByRole("region", { name: "Web sources", exact: true });

@@ -61,7 +61,7 @@ The saved Compose snapshot and port settings remain available after a checkout d
 Load the trusted machine environment using the existing `AGENTSFLEET_RUSTD_ENV_FILE` setting.
 It must supply `ENCRYPTION_MASTER_KEY` and `CLERK_SECRET_KEY`.
 
-Docker, Cargo, Python 3, `lsof` and the native C compiler must be available.
+Docker, Cargo, Python 3, OpenSSL, `lsof` and the native C compiler must be available.
 Linux also requires `ip` from iproute2.
 
 ```bash
@@ -114,12 +114,18 @@ bash scripts/local-dev.sh runner-env
 
 ```text
 AGENTSFLEET_API_URL=http://<LAN_IPV4>:<WORKTREE_PORT>
+AGENTSFLEET_RUNNER_STREAM_URL=https://<LAN_IPV4>:<WORKTREE_RUNNER_PORT>
 RUNNER_STORAGE_HOME=/var/lib/agentsfleet-runner/worktrees/<REPOSITORY_CHECKSUM>/wt_<WORKTREE_CHECKSUM>
 ```
 
 The URL is this machine's default-interface IPv4 and this worktree's daemon port, the same origin as `API_URL`, because the Linux runner cannot reach this machine's loopback address.
 When the runner reaches this machine through another interface, pass that origin for one invocation: `AGENTSFLEET_API_URL=<RUNNER_REACHABLE_URL> bash scripts/local-dev.sh runner-env` prints it unchanged.
 Never export `AGENTSFLEET_API_URL` globally: the `agentsfleet` CLI reads the same name, and a global value retargets every command away from the deployment in its stored credentials.
+`make up` gives each checkout its own runner port and certificate.
+Copy `<WORKTREE_STATE>/runner-stream-<LAN_IPV4>.pem` to the Linux host, and point `AGENTSFLEET_RUNNER_STREAM_TLS_CA_CERT_FILE` at the copy.
+Never copy the `.key` file beside it.
+If you set `AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR` or the daemon's certificate settings yourself, `make up` uses yours.
+
 Apply those settings with the registered token when starting that checkout's runner on Linux.
 The settings helper prints no token and performs no remote host changes.
 
@@ -300,9 +306,6 @@ If health still fails, inspect the failing service; teardown remains restricted 
 Lock waits are bounded separately: 6 minutes for infrastructure, 20 minutes for builds and 30 minutes for this worktree's process operation. After an interrupted owner, verify that owner has exited before removing its named lock directory.
 
 Run `bash scripts/local-dev-test.sh` for launcher regression checks; success prints `OK` and exits 0.
-Set `<SIBLING_CHECKOUT>` to an existing sibling checkout's absolute path; its `local-dev.sh` and `local-dev-state.sh` must match this checkout.
-
-Run `bash scripts/local-dev-test.sh --live "<SIBLING_CHECKOUT>"` for the two-worktree proof; success prints `OK` and exits 0.
 `make test-integration` retains its own disposable stack and destructive reset behavior.
 See [shared development worktrees](#shared-development-worktrees) for the isolation boundaries.
 
@@ -310,7 +313,6 @@ See [shared development worktrees](#shared-development-worktrees) for the isolat
 
 TypeScript package scripts run `tsrs` `0.20.0-ts7.1.0-beta` through Bun, pinned in the root, command-line and user-interface package manifests.
 Use `make lint-cli`, `make lint-app`, `make lint-website` or `make lint-design-system` for the affected package.
-`make acceptance-build` also uses the migrated build scripts.
 
 Keep the `typescript` dependency: Next.js still uses its compiler to read configuration with `--showConfig` and check the dashboard during builds.
 The pinned `tsrs` release does not support `--showConfig`.

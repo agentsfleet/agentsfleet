@@ -27,19 +27,19 @@ test-unit-rust-runner:  ## Rust unit shard: the harness/, runner/ and guest/ lay
 	@$(_RUSTD_NEED_CARGO)
 	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-runner.log,[rustd] unit: runner,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER)))
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: runner" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER))
+	@echo "→ [rustd] doctests: runner"; cd $(RUSTD_DIR) && $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_RUNNER))
 
 test-unit-rust-daemon:  ## Rust unit shard: agentsfleetd, the daemon binary, and the e2e/ layer
 	@$(_RUSTD_NEED_CARGO)
 	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-daemon.log,[rustd] unit: daemon,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON)))
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: daemon" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON))
+	@echo "→ [rustd] doctests: daemon"; cd $(RUSTD_DIR) && $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON))
 
 test-unit-rust-daemon-libs:  ## Rust unit shard: the foundation/ and protocol/ layers, and the daemon/ libraries
 	@$(_RUSTD_NEED_CARGO)
 	@$(_RUSTD_NEED_NEXTEST)
 	@$(call _rust_lane,rustd-unit-daemon-libs.log,[rustd] unit: daemon libraries,$(_RUSTD_UNIT_TEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS)))
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] doctests: daemon libraries" -- $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS))
+	@echo "→ [rustd] doctests: daemon libraries"; cd $(RUSTD_DIR) && $(_RUSTD_UNIT_DOCTEST) $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS))
 
 # Cache warm-up for warm-cache.yml: the shards' selections, compiled once with --no-run.
 build-test-unit-rust:  ## Compile the Rust unit shards' test binaries without running them (main-branch cache warm-up)

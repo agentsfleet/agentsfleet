@@ -1,10 +1,6 @@
 # The check scripts write no byte-code caches into the tree.
 export PYTHONDONTWRITEBYTECODE := 1
 
-# Prints a heartbeat while a long command is silent, on stderr so a `tee`'d
-# tally is unaffected. WITH_PROGRESS_DISABLE=1 passes commands straight through.
-WITH_PROGRESS := $(CURDIR)/scripts/with-progress.sh
-
 # The Rust helpers every lane shares. Recipes `cd` into rustd/ rather than pass
 # `--manifest-path`: rustup picks the toolchain from the working directory, and
 # the pinned one is in rustd/rust-toolchain.toml.
@@ -39,7 +35,8 @@ define _rust_lane
 mkdir -p "$(CURDIR)/.tmp"; \
 tally="$(CURDIR)/.tmp/$(1)"; \
 rm -f "$$tally"; \
-bash -o pipefail -c 'cd "$(RUSTD_DIR)" && { $(WITH_PROGRESS) "$(2)" -- $(3) ; } 2>&1 | tee "$$0"' "$$tally"; \
+echo "→ $(2)"; \
+bash -o pipefail -c 'cd "$(RUSTD_DIR)" && { $(3) ; } 2>&1 | tee "$$0"' "$$tally"; \
 status=$$?; \
 ran=$$(sed -n -e 's/^[[:space:]]*Summary .* \([0-9][0-9]*\) passed.*/\1/p' -e 's/^test result: [A-Za-z]*\. \([0-9][0-9]*\) passed.*/\1/p' "$$tally" 2>/dev/null | awk '{ t += $$1 } END { print t + 0 }'); \
 if [ "$$status" -ne 0 ]; then \
@@ -51,6 +48,21 @@ elif [ "$$ran" -eq 0 ]; then \
 else \
   echo "✓ $(2) — $$ran passed"; \
 fi
+endef
+
+# $(call _shell_suites,<folder>) runs every *_test.sh under a folder, one per
+# core, because in turn they take minutes. A suite's output prints when the
+# suite ends, and the names of the failing suites print last: xargs reports only
+# that something failed. PLAYBOOK_TEST_SCRUB (make/quality.mk) holds the `env`
+# flags that clear a developer's settings.
+define _shell_suites
+suites=$$(find $(1) -type f -name '*_test.sh' | sort); \
+[ -n "$$suites" ] || { echo "✗ no *_test.sh suite found under $(1)"; exit 1; }; \
+{ failed=$$(printf '%s\n' "$$suites" | xargs -n1 -P"$$(getconf _NPROCESSORS_ONLN)" sh -c ' \
+  output=$$(env $(PLAYBOOK_TEST_SCRUB) bash "$$1" 2>&1); status=$$?; \
+  printf "  %s\n%s\n" "$$1" "$$output" >&3; \
+  [ "$$status" -eq 0 ] || { echo "$$1"; exit 1; }' _); } 3>&1 \
+  || { printf '✗ failed: %s\n' $$failed; exit 1; }
 endef
 
 # $(call _lcov_report,<lcov file>[,<revision file>]) renders the instrumented

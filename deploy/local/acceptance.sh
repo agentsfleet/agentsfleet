@@ -54,7 +54,7 @@ export LOCAL_ACCEPTANCE_STATE="$DEV_STATE/acceptance"
 export LOCAL_ACCEPTANCE_UI_PORT="${ACCEPTANCE_LOCAL_UI_PORT:-$((DEV_PORT + 9000))}"
 export LOCAL_ACCEPTANCE_TLS_PORT="${ACCEPTANCE_LOCAL_TLS_PORT:-$((DEV_PORT + 10000))}"
 export LOCAL_ACCEPTANCE_UI_TLS_PORT="${ACCEPTANCE_LOCAL_UI_TLS_PORT:-$((DEV_PORT + 10001))}"
-export LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT="${ACCEPTANCE_LOCAL_RUNNER_STREAM_PORT:-$((DEV_PORT + 10003))}"
+export LOCAL_ACCEPTANCE_RUNNER_STREAM_PORT="${ACCEPTANCE_LOCAL_RUNNER_STREAM_PORT:-$DEV_RUNNER_PORT}"
 export LOCAL_ACCEPTANCE_CA="$LOCAL_ACCEPTANCE_STATE/runner-stream/ca.pem"
 export NEXT_PUBLIC_API_URL="https://localhost:$LOCAL_ACCEPTANCE_TLS_PORT"
 export APP_URL="https://localhost:$LOCAL_ACCEPTANCE_UI_TLS_PORT"
@@ -91,13 +91,14 @@ acceptance_runner_stream_identity
 acceptance_daemon_environment
 export LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE="$LOCAL_DEV_ENV_FILE"
 export LOCAL_DEV_ENV_FILE="$LOCAL_ACCEPTANCE_STATE/daemon.env"
+[ ! -L "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml" ] || dev_fail 'CI checkpoint config cannot be a symlink'
 make --no-print-directory _ensure-local-daemon
-if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ]; then
+if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ] || { [ -n "${ACCEPTANCE_CI_CHECKPOINT_VAULT:-}" ] && [ ! -f "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml" ]; }; then
   acceptance_platform
   set -a
   source "$LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE"
   set +a
-  # Restart the daemon so it recognizes the dedicated system workspace before seeding platform keys.
+  # Restart the daemon so it recognizes the system workspace and ci-checkpoints.toml before seeding platform keys.
   make --no-print-directory _ensure-local-daemon
 fi
 # The daemon offers only the apps its database lists, and the platform setup checks that one is ready.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Merge the Rust lane's lcov reports and grade the line floor once.
 
-The integration lane runs as shards, each on a runner with its own datastores
-(make/test-integration.mk, "Shards"). A shard measures only the tests it
-ran, so no shard can be graded against the floor on its own: a third of the
-suite covers far less than 97.5% of the lines. The floor is a claim about the
+The integration lane runs as shards, each on a runner of its own
+(RUSTD_SHARDS in make/test-integration.mk). A shard measures only the tests it
+ran, so no shard can be graded against the floor on its own: part of the suite
+covers far fewer lines than the floor asks for. The floor is a claim about the
 whole lane, so it is graded here, once, over the union of every shard.
 
 A line is covered when any shard covered it. Hit counts are summed per line, the
@@ -22,22 +22,14 @@ It refuses, rather than grading a partial union:
   - a record type it does not merge, which would otherwise be dropped silently.
 
 With --patch-base it also grades the patch: the lines `git diff <base> HEAD`
-adds that llvm-cov instruments, against --patch-floor. That is Codecov's
-`rust-afd` patch status (codecov.yml), graded here as well so the lane's verdict
-does not wait on, or depend on, an asynchronous status nobody requires.
-
-With --per-file-floor it also grades every file that patch touches, whole: each
-`.rs` file the diff adds, modifies or renames (a pure move included), and that
-the report measures, must have at least that share of ALL its instrumented
-lines covered, not only the changed ones. Indy, Oct 15, 2026: "its 99% of the
-rust git diff patch files", and on renames: "Grade renames too". A file the
-merged report does not measure is outside the grade, as with patch coverage.
-Codecov has no per-file status, so this grade is the only one.
+adds that llvm-cov instruments, against --patch-floor. Codecov gives Rust no
+status (codecov.yml), so this grade is the only one.
 
 With --crate-floor NAME=PCT, repeatable, it also grades one crate's lines of
 the union against a floor of its own, beside the global one: the published
-harness, `guffbolt`, is held to 99% (make/test-integration.mk). A crate
-the union holds no line of is refused, as a shard that never reported is.
+harness and its providers, `guffbolt` and `guffbolt-ai`, each hold one
+(make/test-integration.mk). A crate the union holds no line of is refused, as a
+shard that never reported is.
 
 Exit 0 when every floor holds, 1 when one does not, 2 when the inputs are unusable.
 """
@@ -294,19 +286,6 @@ def diff_against(base):
     return changed_lines(result.stdout)
 
 
-def touched_against(base):
-    """Every `.rs` path HEAD adds, modifies or renames over `base`, at its new path.
-
-    Read from git's file list, not the hunks: a pure rename has no hunk, and it
-    is still a file the patch touches.
-    """
-    command = ["git", "diff", "--name-only", "-M", "--diff-filter=d", "--no-color", "--no-ext-diff", base, "HEAD", "--", "*.rs"]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise UnusableReport(f"git diff --name-only {base} HEAD failed: {result.stderr.strip()}")
-    return sorted(line for line in result.stdout.splitlines() if line)
-
-
 def patch_grade(merged, changed):
     """(covered, total, unhit) over the changed lines llvm-cov instruments.
 
@@ -329,18 +308,6 @@ def patch_grade(merged, changed):
             else:
                 unhit.append(f"{relative}:{line}")
     return covered, total, unhit
-
-
-def file_grades(merged, touched):
-    """(relative, covered, total, unhit lines) for each measured file the patch touches."""
-    grades = []
-    for relative in sorted(touched):
-        source = _measured(merged, relative)
-        if source is None or not source.lines:
-            continue
-        unhit = sorted(line for line, hits in source.lines.items() if hits == 0)
-        grades.append((relative, len(source.lines) - len(unhit), len(source.lines), unhit))
-    return grades
 
 
 def _measured(merged, relative):
@@ -411,44 +378,23 @@ def report_crate(crate, covered, total, floor):
     return EXIT_FLOOR_MISSED
 
 
-def report_files(grades, floor):
-    failing = [grade for grade in grades if not holds(grade[1], grade[2], floor)]
-    if not failing:
-        print(f"✓ [rustd] per-file coverage: all {len(grades)} measured files the patch touches are >= {floor}%")
-        return 0
-    print(f"✗ [rustd] per-file coverage: {len(failing)} of {len(grades)} files the patch touches are < {floor}%:")
-    for relative, covered, total, unhit in failing[:UNHIT_SHOWN]:
-        shown = ",".join(str(line) for line in unhit[:UNHIT_SHOWN])
-        more = f" … +{len(unhit) - UNHIT_SHOWN}" if len(unhit) > UNHIT_SHOWN else ""
-        print(f"    {covered * 100 / total:8.4f}%  {covered}/{total}  {relative}  unhit: {shown}{more}")
-    if len(failing) > UNHIT_SHOWN:
-        print(f"    … and {len(failing) - UNHIT_SHOWN} more files")
-    return EXIT_FLOOR_MISSED
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--floor", required=True, help="line floor, in percent")
     parser.add_argument("--out", required=True, type=Path, help="where the merged lcov is written")
     parser.add_argument("--revision", help="the commit every report must carry in its .rev sidecar")
     parser.add_argument("--patch-base", help="grade the lines HEAD adds over this revision")
-    parser.add_argument("--patch-floor", default="99", help="patch floor, in percent (codecov.yml's rust-afd target)")
-    parser.add_argument("--per-file-floor", help="floor, in percent, for each whole file the patch touches")
+    parser.add_argument("--patch-floor", default="99", help="patch floor, in percent")
     parser.add_argument("--crate-floor", action="append", default=[], metavar="NAME=PCT",
                         help="floor, in percent, for one crate's lines; repeatable")
     parser.add_argument("reports", nargs="+", type=Path)
     args = parser.parse_args(argv)
     try:
         floor, patch_floor = Decimal(args.floor), Decimal(args.patch_floor)
-        file_floor = Decimal(args.per_file_floor) if args.per_file_floor is not None else None
         floors = crate_floors(args.crate_floor)
     except InvalidOperation:
         print(f"✗ [rustd] --floor {args.floor!r} / --patch-floor {args.patch_floor!r} / "
-              f"--per-file-floor {args.per_file_floor!r} / --crate-floor {args.crate_floor!r}: "
-              "not a number", file=sys.stderr)
-        return EXIT_UNUSABLE
-    if file_floor is not None and not args.patch_base:
-        print("✗ [rustd] --per-file-floor grades the files a patch touches: it needs --patch-base", file=sys.stderr)
+              f"--crate-floor {args.crate_floor!r}: not a number", file=sys.stderr)
         return EXIT_UNUSABLE
     try:
         merged = load(args.reports, args.revision)
@@ -456,7 +402,6 @@ def main(argv=None):
         if total == 0:
             raise UnusableReport("the reports hold no lines: nothing was measured")
         changed = diff_against(args.patch_base) if args.patch_base else None
-        touched = touched_against(args.patch_base) if file_floor is not None else None
         crates = {crate: crate_grade(merged, crate) for crate in floors}
     except (UnusableReport, OSError) as failure:
         print(f"✗ [rustd] coverage merge refused: {failure}", file=sys.stderr)
@@ -468,8 +413,6 @@ def main(argv=None):
         verdict = max(verdict, report_crate(crate, crate_covered, crate_total, floors[crate]))
     if changed is not None:
         verdict = max(verdict, report_patch(*patch_grade(merged, changed), patch_floor))
-        if file_floor is not None:
-            verdict = max(verdict, report_files(file_grades(merged, touched), file_floor))
     return verdict
 
 

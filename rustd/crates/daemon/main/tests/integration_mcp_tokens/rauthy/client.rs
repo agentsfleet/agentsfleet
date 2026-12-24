@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use af_core::env::{EnvSource as _, ProcessEnv};
 use afd_db::test_util::mint_id;
 use axum::http::StatusCode;
 use reqwest::Method;
 use serde_json::{Value, json};
+use tokio::sync::RwLockReadGuard;
 
 /// The RS256 fixture client declared in `docker-compose.yml`.
 pub(super) const COMPOSE_RS256_CLIENT: &str = "user_live_sign_in_secrets_rauthy";
@@ -44,32 +44,11 @@ pub(super) struct Rauthy {
     pub(super) client: reqwest::Client,
     pub(super) base: String,
     pub(super) secret: String,
+    /// Keeps the signing key as it is while this client lives.
+    pub(super) _signing_key: Option<RwLockReadGuard<'static, ()>>,
 }
 
 impl Rauthy {
-    pub(super) fn from_lane() -> Self {
-        let read = |name: &str| {
-            ProcessEnv
-                .get(name)
-                .expect("TEST_RAUTHY_URL and TEST_RAUTHY_SECRET, set by make test-integration")
-        };
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Rauthy test client sets User-Agent (required on password grant) and 30s timeout for parallel Argon2id hashing"
-        )]
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .user_agent("agentsfleet-integration-test/1.0")
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("Rauthy HTTP client");
-        Self {
-            client,
-            base: read("TEST_RAUTHY_URL"),
-            secret: read("TEST_RAUTHY_SECRET"),
-        }
-    }
-
     fn authed(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         self.client
             .request(method, format!("{}{path}", self.base))

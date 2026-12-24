@@ -141,18 +141,18 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const allowAll = page.getByRole("switch", { name: "Allow all public internet access" });
     if (!(await allowAll.isChecked())) await allowAll.click();
     await expect(allowAll).toBeChecked({ timeout: RENDER_TIMEOUT_MS });
-    const question = `${entry(fixture, fixture.follow_ups, 1, "research question")} Search for IANA example domains RFC 2606, call web_search once, then call web_fetch once on the exact first URL returned by web_search, and answer from that page alone without fetching another URL.`;
+    const question = `${entry(fixture, fixture.follow_ups, 1, "research question")} Search for IANA example domains RFC 2606, call web_search once, then call web_fetch on the first URL returned by web_search (using https:// if the search result uses http://), and answer from that page alone without fetching another page.`;
     const turn = await say(page, workspaceId, named.id, question);
     assertPassed(classifyTerminalTurn(turn));
     const localStub = Boolean(process.env.LOCAL_ACCEPTANCE_STATE);
-    const { top, expectedSources } = verifyResearchWebCalls(turn.tool_calls?.calls ?? [], localStub);
-    await expectAnswerAndSources(page, question, top, expectedSources);
+    const { top, fetchedUrl, expectedSources } = verifyResearchWebCalls(turn.tool_calls?.calls ?? [], localStub);
+    await expectAnswerAndSources(page, question, [top, fetchedUrl], expectedSources);
     if (localStub) {
       const rows = webReservations(workspaceId, named.id, turn.turn_id);
       expect(rows.map(({ vendor, operation, call_count }) => [vendor, operation, call_count])).toEqual([["parallel", "extract", 1], ["parallel", "search", 1]]);
     }
     await page.reload();
-    await expectAnswerAndSources(page, question, top, expectedSources);
+    await expectAnswerAndSources(page, question, [top, fetchedUrl], expectedSources);
   });
 
   test(proof(5), async ({ page }) => {

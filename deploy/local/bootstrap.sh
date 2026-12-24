@@ -63,7 +63,7 @@ acceptance_daemon_environment() (
   printf 'AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE=%q\n' "$LOCAL_ACCEPTANCE_STATE/runner-stream/server.key" >>"$pending"
   if [ -n "${ACCEPTANCE_CI_CHECKPOINT_VAULT:-}" ]; then
     local config="$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"
-    printf 'if [ -f %q ]; then AGENTSFLEET_CONFIG_FILE=%q; fi\n' "$config" "$config" >>"$pending"
+    printf 'if [ -f %q ] && [ ! -L %q ]; then AGENTSFLEET_CONFIG_FILE=%q; fi\n' "$config" "$config" "$config" >>"$pending"
   fi
   mv "$pending" "$LOCAL_ACCEPTANCE_STATE/daemon.env"
 )
