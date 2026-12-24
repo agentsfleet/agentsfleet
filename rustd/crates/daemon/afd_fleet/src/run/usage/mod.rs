@@ -23,6 +23,7 @@ use afd_db::Db;
 use jiff::Timestamp;
 
 use crate::error::{Result, posture_corrupt, sequence_corrupt};
+use crate::run::sql::report_statement::HeldFacts;
 
 pub(crate) use self::slice::{Slice, SliceColumns, log_measured};
 
@@ -143,6 +144,17 @@ impl Pricing {
     /// The model these lines are priced against.
     pub(crate) fn model(&self) -> &str {
         &self.model
+    }
+
+    /// Whether these are the facts `held` names, so a statement bound to them
+    /// passes its price guard.
+    pub(crate) fn is_priced_as(&self, held: &HeldFacts) -> bool {
+        self.posture.as_str() == held.posture
+            && self.provider == held.provider
+            && self.model == held.model
+            && self
+                .catalogue_version()
+                .is_none_or(|version| version == held.catalogue_version)
     }
 
     /// The catalogue version a statement priced from this book guards on:

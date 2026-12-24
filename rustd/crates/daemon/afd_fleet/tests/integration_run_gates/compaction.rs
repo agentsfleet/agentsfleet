@@ -111,12 +111,21 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
     assert_eq!(parsed.summary.goal, "summary through 95");
     assert_eq!(parsed.covered_through, covered);
     let messages: Vec<&str> = issued.history.iter().map(|(m, _)| m.as_str()).collect();
-    assert_eq!(
-        messages,
-        [
-            "turn-96", "turn-97", "turn-98", "turn-99", "turn-100", "probe"
-        ]
-    );
+    // The probe was admitted and the others were seeded, so its number comes from
+    // another counter and falls on either side of the watermark.
+    let probed: i64 = sqlx::query_scalar(
+        "SELECT sequence FROM loops.done_turns \
+         WHERE fleet_id = $1 AND request_json->>'message' = 'probe'",
+    )
+    .bind(chat.fleet())
+    .fetch_one(&mut *connection)
+    .await
+    .expect("sequence of the probe");
+    let mut uncovered = vec!["turn-96", "turn-97", "turn-98", "turn-99", "turn-100"];
+    if probed > seq_95 {
+        uncovered.push("probe");
+    }
+    assert_eq!(messages, uncovered);
     chat.answer(&chat.runner, &issued, "ok", chat.fixtures.after(SLICE * 3))
         .await;
 
