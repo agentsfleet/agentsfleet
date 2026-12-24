@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 
-use af_wire::policy::McpServerPolicy;
+use af_wire::policy::{HttpEgress, McpServerPolicy};
 use af_wire::run::{McpCapability, SignInSummary, WorkspaceCapabilities};
+use afr_tools::catalog::{HTTP_REQUEST, REQUEST_ACCESS};
 
 use super::prompt;
 use crate::fixture::{payload, unbounded};
@@ -82,4 +83,65 @@ fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
     assert!(rendered.contains("Packages preset only"));
     assert_eq!(rendered.matches("MCP servers:").count(), 1);
     assert!(!rendered.contains("Connected MCP servers"));
+}
+
+#[test]
+fn should_state_no_sign_ins_on_public_fleets_when_request_access_is_offered() {
+    let expected = "## Workspace integrations\nSigned in to: none (no workspace secrets or connected apps are available on this turn; access can change between turns).";
+
+    let mut run = payload(&[REQUEST_ACCESS.name()], unbounded());
+    run.policy.network_policy.http_egress = HttpEgress::Public;
+    let empty_caps = prompt(&run).instructions;
+    assert!(empty_caps.contains(expected), "{empty_caps}");
+
+    run.workspace_capabilities = Some(WorkspaceCapabilities {
+        sign_ins: Vec::new(),
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
+    });
+    let mcp_only = prompt(&run).instructions;
+    assert!(mcp_only.contains(expected), "{mcp_only}");
+    assert!(mcp_only.contains("MCP servers: Linear MCP (linear)"));
+}
+
+#[test]
+fn should_omit_no_sign_ins_when_restricted_or_request_access_not_offered() {
+    let mut no_tools = payload(&[], unbounded());
+    no_tools.policy.network_policy.http_egress = HttpEgress::Public;
+    assert!(
+        !prompt(&no_tools)
+            .instructions
+            .contains("## Workspace integrations")
+    );
+
+    let mut other_tool = payload(&[HTTP_REQUEST.name()], unbounded());
+    other_tool.policy.network_policy.http_egress = HttpEgress::Public;
+    assert!(
+        !prompt(&other_tool)
+            .instructions
+            .contains("## Workspace integrations")
+    );
+
+    let mut restricted_run = payload(&[REQUEST_ACCESS.name()], unbounded());
+    restricted_run.policy.network_policy.http_egress = HttpEgress::Restricted;
+    assert!(
+        !prompt(&restricted_run)
+            .instructions
+            .contains("## Workspace integrations")
+    );
+
+    let mut active = payload(&[REQUEST_ACCESS.name()], unbounded());
+    active.policy.network_policy.http_egress = HttpEgress::Public;
+    active.workspace_capabilities = Some(WorkspaceCapabilities {
+        sign_ins: vec![SignInSummary {
+            name: Cow::Borrowed("grafana"),
+            hosts: vec![Cow::Borrowed("randy.grafana.net")],
+        }],
+        mcp_servers: Vec::new(),
+    });
+    let active_sign_in = prompt(&active).instructions;
+    assert!(active_sign_in.contains("Signed in to: randy.grafana.net (grafana)"));
+    assert!(!active_sign_in.contains("Signed in to: none"));
 }

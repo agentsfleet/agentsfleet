@@ -13,6 +13,7 @@ use af_wire::policy::{ExecutionPolicy, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
+use afr_tools::catalog::REQUEST_ACCESS;
 use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
@@ -92,6 +93,12 @@ impl Prompt {
             && (!run.history.is_empty()
                 || matches!(run.event.event_type, TurnKind::Cron | TurnKind::Webhook));
 
+        let offers_request_access = run
+            .policy
+            .tools
+            .iter()
+            .any(|tool| tool.as_ref() == REQUEST_ACCESS.name());
+
         // Band 1: Stable prefix (immutable identity, role, offered-tool rules, standing memory).
         // Band 2: Dynamic per-run/per-turn tail (environment, integrations, checkouts,
         //         repair branch, overlays, semantic recall hits, current date).
@@ -108,7 +115,12 @@ impl Prompt {
                 sandbox,
                 fresh_sandbox,
             )),
-            integrations_block(run.workspace_capabilities.as_ref(), &run.policy.mcp_servers),
+            integrations_block(
+                run.workspace_capabilities.as_ref(),
+                &run.policy.mcp_servers,
+                run.policy.network_policy.http_egress,
+                offers_request_access,
+            ),
             Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
             RepairContext::of(&run.policy).map(|context| context.to_string()),
             overlays_block(&run.share_overlays),
