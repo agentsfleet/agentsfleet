@@ -10,6 +10,7 @@ use crate::error::{Result, query};
 use crate::run::settle::Reported;
 use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
 use crate::run::store::Runs;
+use crate::run::usage::Pricing;
 
 /// Logged when a stored reply connector names no connector this build knows.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
@@ -22,25 +23,25 @@ pub(super) enum Step {
     /// This runner settled the run before.
     AlreadySettled,
     /// The run holds pricing facts other than the ones bound: price again
-    /// under these and rerun, once.
+    /// under these and rerun.
     Reprice(HeldFacts),
-    /// The fence moved, or the catalogue moved again under the rerun: only the
-    /// runner's known request lines are logged, and the run is
-    /// left to its own renewal or expiry.
+    /// The fence moved, or the run's turn was settled without it: only the
+    /// runner's known request lines are logged. A run whose turn is settled is
+    /// ended and its lane freed; any other is left to its own renewal or expiry.
     KnownRequestsOnly,
 }
 
-/// The step after `answer`, when `repriced` says whether this is the rerun.
+/// The step after `answer` to a statement priced under `bound`.
 ///
-/// A catalogue edited between the price read and the statement costs one
-/// rerun, for every run (the spec's failure table). A second miss means a
-/// second edit inside one report; settling under a third read would not be
-/// more right, so the report stops at its known lines.
-pub(super) fn next_step(answer: ReportAnswer, repriced: bool) -> Step {
+/// Every catalogue edit that lands between a price read and its statement costs
+/// one rerun: a refused report loses a finished answer, and publishing a price
+/// list edits the catalogue once per model. A statement that wrote nothing under
+/// the run's own facts was refused for something no price can mend.
+pub(super) fn next_step(answer: ReportAnswer, bound: &Pricing) -> Step {
     match answer {
         ReportAnswer::Settled(settled) => Step::Settle(settled),
         ReportAnswer::AlreadySettled => Step::AlreadySettled,
-        ReportAnswer::Repriced(held) if !repriced => Step::Reprice(held),
+        ReportAnswer::Repriced(held) if !bound.is_priced_as(&held) => Step::Reprice(held),
         ReportAnswer::Repriced(_) | ReportAnswer::Fenced => Step::KnownRequestsOnly,
     }
 }
@@ -212,14 +213,31 @@ mod tests {
     use super::{Step, next_step};
     use crate::run::report::RunTokens;
     use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
+    use crate::run::usage::Pricing;
+    use afd_billing::rates::Posture;
 
-    fn held() -> HeldFacts {
+    fn held(catalogue_version: i64) -> HeldFacts {
         HeldFacts {
-            posture: "platform".to_owned(),
+            posture: Posture::Platform.as_str().to_owned(),
             provider: "anthropic".to_owned(),
             model: "claude-opus-5-5".to_owned(),
-            catalogue_version: 2,
+            catalogue_version,
         }
+    }
+
+    /// The pricing a report bound, read at `catalogue_version` when it was read
+    /// at any.
+    async fn bound(catalogue_version: impl Into<Option<i64>>) -> Pricing {
+        let held = held(0);
+        Pricing::load(
+            &crate::run::test_dead::database(),
+            Posture::Platform,
+            &held.provider,
+            &held.model,
+            "run-fixture",
+        )
+        .await
+        .looked_up_at(catalogue_version.into())
     }
 
     fn settled() -> ReportAnswer {
@@ -237,46 +255,66 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn a_settled_answer_settles_on_either_run() {
-        for repriced in [false, true] {
-            assert!(matches!(next_step(settled(), repriced), Step::Settle(_)));
-        }
+    #[tokio::test]
+    async fn a_settled_report_settles_and_a_repeat_writes_nothing() {
+        let bound = bound(2).await;
+        assert!(matches!(next_step(settled(), &bound), Step::Settle(_)));
+        assert!(matches!(
+            next_step(ReportAnswer::AlreadySettled, &bound),
+            Step::AlreadySettled
+        ));
     }
 
-    #[test]
-    fn an_answer_settled_before_writes_nothing_on_either_run() {
-        for repriced in [false, true] {
+    #[tokio::test]
+    async fn every_catalogue_edit_reruns_under_the_runs_own_facts() {
+        for version in [3, 4, 5] {
             assert!(matches!(
-                next_step(ReportAnswer::AlreadySettled, repriced),
-                Step::AlreadySettled
+                next_step(ReportAnswer::Repriced(held(version)), &bound(version - 1).await),
+                Step::Reprice(facts) if facts == held(version)
             ));
         }
     }
 
-    #[test]
-    fn a_first_reprice_reruns_under_the_runs_own_facts() {
-        assert!(matches!(
-            next_step(ReportAnswer::Repriced(held()), false),
-            Step::Reprice(facts) if facts == held()
-        ));
-    }
-
-    #[test]
-    fn a_second_reprice_stops_at_the_known_lines() {
-        assert!(matches!(
-            next_step(ReportAnswer::Repriced(held()), true),
-            Step::KnownRequestsOnly
-        ));
-    }
-
-    #[test]
-    fn a_moved_fence_stops_at_the_known_lines_on_either_run() {
-        for repriced in [false, true] {
+    #[tokio::test]
+    async fn a_run_under_another_posture_provider_or_model_is_priced_again() {
+        let other = "another".to_owned();
+        for facts in [
+            HeldFacts {
+                posture: other.clone(),
+                ..held(2)
+            },
+            HeldFacts {
+                provider: other.clone(),
+                ..held(2)
+            },
+            HeldFacts {
+                model: other,
+                ..held(2)
+            },
+        ] {
             assert!(matches!(
-                next_step(ReportAnswer::Fenced, repriced),
+                next_step(ReportAnswer::Repriced(facts), &bound(2).await),
+                Step::Reprice(_)
+            ));
+        }
+    }
+
+    /// Nothing a price can mend, whether or not the prices name a version.
+    #[tokio::test]
+    async fn a_report_priced_as_its_run_is_stops_at_the_known_lines() {
+        for priced in [Some(2), None] {
+            assert!(matches!(
+                next_step(ReportAnswer::Repriced(held(2)), &bound(priced).await),
                 Step::KnownRequestsOnly
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn a_moved_fence_stops_at_the_known_lines() {
+        assert!(matches!(
+            next_step(ReportAnswer::Fenced, &bound(2).await),
+            Step::KnownRequestsOnly
+        ));
     }
 }

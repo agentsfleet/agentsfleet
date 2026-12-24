@@ -1,6 +1,7 @@
 //! The report's pricing: the closing cost counts the statement's own lines, its
 //! runtime line matches the rater, a report under the wrong pricing facts
-//! writes nothing, and a warm replica reads no price book.
+//! writes nothing, one settles while prices are published, and a warm replica
+//! reads no price book.
 #![expect(
     clippy::expect_used,
     reason = "integration preconditions should fail the test loudly"
@@ -174,6 +175,69 @@ async fn report_with_wrong_pricing_facts_writes_nothing() {
         "the retry priced under the run's own model"
     );
     assert_eq!(runtime_lines(&held).await.len(), 1, "settled once");
+    held.fixtures.cleanup().await;
+}
+
+/// Edits the catalogue again and again, as publishing a price list does once per
+/// model, so nearly every price read is stale by the time its statement runs.
+const PUBLISH_PRICES: &str = "DO $$ BEGIN FOR edit IN 1..4000 LOOP \
+    UPDATE model.revision SET number = number + 1, updated_at = now(); COMMIT; \
+    END LOOP; END $$";
+
+/// Whether an edit has landed since the catalogue stood at `$1`.
+const PUBLISHING: &str = "SELECT number > $1 FROM model.revision";
+
+// Value: protects=a finished answer outlives a price list being published;
+// fails_when=a report is refused because the catalogue moved again under its
+// rerun; why_new=the rerun was capped at one; seam=none; no_claim=which edit's
+// prices the report lands on.
+#[tokio::test]
+async fn a_report_settles_while_prices_are_published() {
+    let held = held_in(Fixtures::create_isolated().await).await;
+    // Only a model with a published price is guarded on the catalogue's version.
+    held.fixtures.seed_model_rate(PROVIDER, MODEL).await;
+    let pricing = held.fixtures.pricing(&held.issued.run_id).await;
+    let run = reported(&held).await;
+    let owner = held.fixtures.open(DbRole::Migrator).await;
+    let mut operator = owner.acquire().await.expect("operator");
+    let mut watch = owner.acquire().await.expect("watcher");
+    let before: i64 = sqlx::query_scalar("SELECT number FROM model.revision")
+        .fetch_one(&mut *watch)
+        .await
+        .expect("read the catalogue's version");
+    let at = af_core::clock::after(held.now, crate::report_seed::SLICE);
+
+    let (published, committed) = tokio::join!(
+        sqlx::raw_sql(PUBLISH_PRICES).execute(&mut *operator),
+        async {
+            while !sqlx::query_scalar::<_, bool>(PUBLISHING)
+                .bind(before)
+                .fetch_one(&mut *watch)
+                .await
+                .expect("read the catalogue's version")
+            {}
+            held.runs
+                .commit_report(report(
+                    &held.issued.run_id,
+                    &held.runner,
+                    &run,
+                    (&held.run_key, &pricing),
+                    RESPONSE_ACCEPTED,
+                    at,
+                ))
+                .await
+        },
+    );
+
+    published.expect("the price list is published");
+    let committed = committed.expect("the report commits");
+    assert!(
+        matches!(committed, Committed::Settled { .. }),
+        "{committed:?}"
+    );
+    assert_eq!(runtime_lines(&held).await.len(), 1, "settled once");
+    drop((operator, watch));
+    owner.close().await;
     held.fixtures.cleanup().await;
 }
 

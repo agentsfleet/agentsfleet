@@ -102,7 +102,7 @@ impl Runs {
     ///
     /// A statement priced under facts the run no longer holds — its
     /// catalogue moved between the price read and the statement — writes
-    /// nothing, and is run once more under the run's own facts.
+    /// nothing, and is run again under the run's own facts.
     ///
     /// # Errors
     /// Reports an entropy source that could not mint an identifier and a
@@ -131,7 +131,7 @@ impl Runs {
             let answer = self
                 .run_report_statement(conn.as_conn(), &report, pricing)
                 .await?;
-            match next_step(answer, repriced.is_some()) {
+            match next_step(answer, pricing) {
                 Step::Settle(settled) => {
                     return match conn {
                         steps::Conn::Tx(tx) => {

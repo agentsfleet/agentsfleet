@@ -1,6 +1,6 @@
 //! Bounded fixture HTTP parsing; assertions reject unexpected request shapes.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io};
 use tokio::io::AsyncReadExt as _;
 use tokio_rustls::server::TlsStream;
 
@@ -14,13 +14,14 @@ pub(super) struct Request {
     pub body: Vec<u8>,
 }
 
-pub(super) async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> Request {
+/// Reads one whole request.
+///
+/// # Errors
+/// The client left before it had sent one.
+pub(super) async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> io::Result<Request> {
     let mut bytes = Vec::new();
     let (end, length, method, path, create_only, checksum) = loop {
-        let mut chunk = [0; 4096];
-        let count = stream.read(&mut chunk).await.expect("request bytes");
-        assert!(count > 0, "complete request headers");
-        bytes.extend_from_slice(chunk.get(..count).expect("read fits buffer"));
+        more(stream, &mut bytes).await?;
         assert!(bytes.len() < 32 * 1024, "fixture request bounded");
         if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
             let parsed = headers(bytes.get(..end).expect("header boundary"));
@@ -28,13 +29,10 @@ pub(super) async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> Reque
         }
     };
     while bytes.len() - end < length {
-        let mut chunk = [0; 4096];
-        let count = stream.read(&mut chunk).await.expect("body bytes");
-        assert!(count > 0, "complete request body");
-        bytes.extend_from_slice(chunk.get(..count).expect("read fits buffer"));
+        more(stream, &mut bytes).await?;
     }
     let (path, query) = path.split_once('?').unwrap_or((&path, ""));
-    Request {
+    Ok(Request {
         method,
         path: path.to_owned(),
         bulk_delete: query == "delete",
@@ -44,7 +42,18 @@ pub(super) async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> Reque
             .get(end..end + length)
             .expect("complete bounded body")
             .to_vec(),
+    })
+}
+
+/// Appends the next bytes the client sends.
+async fn more(
+    stream: &mut TlsStream<tokio::net::TcpStream>,
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
+    if stream.read_buf(bytes).await? == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
     }
+    Ok(())
 }
 
 fn headers(bytes: &[u8]) -> (usize, String, String, bool, Option<String>) {

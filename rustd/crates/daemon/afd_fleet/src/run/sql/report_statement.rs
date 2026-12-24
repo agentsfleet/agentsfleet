@@ -219,7 +219,7 @@ pub(crate) struct SettledReport {
     pub(crate) model_nanos: afd_billing::Nanos,
 }
 
-/// The pricing facts a live run holds, for the caller's one retry.
+/// The pricing facts a live run holds, for the caller to price it again under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HeldFacts {
     pub(crate) posture: String,

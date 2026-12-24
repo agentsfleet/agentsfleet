@@ -75,9 +75,20 @@ async fn assert_boot_refuses_when_rauthy_unreachable() {
     failed_lane.cleanup().await;
 }
 
+/// What the daemon answers the person `id_token` names about themself.
+async fn me(daemon: &RauthyDaemon, id_token: &str) -> reqwest::Response {
+    daemon
+        .client
+        .get(format!("{}/v1/users/me", daemon.base))
+        .bearer_auth(id_token)
+        .send()
+        .await
+        .expect("the daemon answers")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_down_at_boot_refuses_and_mid_run_outage_honors_stale_grace() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")
@@ -136,26 +147,19 @@ async fn rauthy_down_at_boot_refuses_and_mid_run_outage_honors_stale_grace() {
         .and_then(Value::as_str)
         .expect("id_token");
 
+    // The login may outlast the key set's TTL, so the daemon reads the keys again
+    // while the endpoint is still up and the grace starts from here.
+    let before_outage = me(&daemon, id_token).await;
+    assert_eq!(before_outage.status(), StatusCode::OK);
+
     // Flip JWKS endpoint offline; cached real Rauthy keys still serve inside stale grace.
     online.store(false, Ordering::SeqCst);
-    let inside_grace = daemon
-        .client
-        .get(format!("{}/v1/users/me", daemon.base))
-        .bearer_auth(id_token)
-        .send()
-        .await
-        .expect("inside stale grace");
+    let inside_grace = me(&daemon, id_token).await;
     assert_eq!(inside_grace.status(), StatusCode::OK);
 
     // Wait past TTL (1s) + stale grace (2s); daemon answers 503 UZ-AUTH-004.
     tokio::time::sleep(Duration::from_millis(3200)).await;
-    let past_grace = daemon
-        .client
-        .get(format!("{}/v1/users/me", daemon.base))
-        .bearer_auth(id_token)
-        .send()
-        .await
-        .expect("past stale grace");
+    let past_grace = me(&daemon, id_token).await;
     assert_eq!(past_grace.status(), StatusCode::SERVICE_UNAVAILABLE);
     let err_body: Value = past_grace.json().await.expect("problem JSON");
     assert_eq!(

@@ -56,7 +56,8 @@ pub(super) async fn respond(
     );
     stream.write_all(header.as_bytes()).await.expect("headers");
     stream.write_all(&body).await.expect("body");
-    stream.shutdown().await.expect("TLS close");
+    // The client has its whole answer by its length, and may hang up first.
+    let _hung_up = stream.shutdown().await;
 }
 
 fn evidence(request: &Request, replies: &Mutex<VecDeque<Value>>, token: &str) -> Value {
