@@ -11,6 +11,7 @@ use std::fs::File;
 use std::sync::Arc;
 use std::time::Duration;
 
+use af_core::test_util::trace::Capture;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use bytes::Bytes;
 use serde_json::Value;
@@ -19,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::launch::ProcessPlacement;
 use super::ProcessRun;
+use super::group::EVENT_SUBCGROUP_CLEANUP_FAILED;
 use super::tests::{PATIENCE, QUEUED, SH, started_within};
 use af_guest_wire::protocol::{NOTIFY_EXITED, NOTIFY_OUTPUT};
 
@@ -33,6 +35,24 @@ impl ProcessPlacement for Populated {
 
     fn is_populated(&self) -> std::io::Result<bool> {
         Ok(true)
+    }
+
+    fn cgroup_name(&self) -> Option<&str> {
+        Some("proc-0")
+    }
+}
+
+/// An empty sub-cgroup the kernel will not remove.
+#[derive(Debug)]
+struct Unremovable;
+
+impl ProcessPlacement for Unremovable {
+    fn enter_fd(&self) -> std::io::Result<Option<File>> {
+        Ok(None)
+    }
+
+    fn kill_and_remove(&self) -> std::io::Result<()> {
+        Err(std::io::Error::other("still busy"))
     }
 
     fn cgroup_name(&self) -> Option<&str> {
@@ -99,4 +119,19 @@ async fn a_stop_or_a_deadline_ends_it_while_the_writer_is_behind() {
         }
         assert_eq!(ending(written).await, kind);
     }
+}
+
+/// A sub-cgroup that cannot be removed is told of, and costs the command nothing.
+#[tokio::test]
+async fn a_sub_cgroup_that_stays_is_logged_and_the_exit_still_arrives() {
+    let capture = Capture::install();
+    let (mut run, _root) = started_within(&[SH, "-c", "exit 0"], None);
+    run.proc_placement = Arc::new(Unremovable);
+    let (lines, written) = mpsc::channel(QUEUED);
+
+    run.drive(3, CancellationToken::new(), lines).await;
+
+    let logged = capture.only(EVENT_SUBCGROUP_CLEANUP_FAILED);
+    assert_eq!(logged.field("reason"), Some("still busy"));
+    assert_eq!(ending(written).await, "exited");
 }

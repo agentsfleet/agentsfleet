@@ -24,7 +24,7 @@ pub(super) const EVENT_SIGNAL_MISSED: &str = "agent_signal_missed";
 /// Poll interval while waiting for detached sub-cgroup descendants to drain.
 const SUBCGROUP_POLL: Duration = Duration::from_millis(25);
 /// A sub-cgroup kill or removal failed during process teardown.
-const EVENT_SUBCGROUP_CLEANUP_FAILED: &str = "agent_subcgroup_cleanup_failed";
+pub(super) const EVENT_SUBCGROUP_CLEANUP_FAILED: &str = "agent_subcgroup_cleanup_failed";
 
 /// A process's group, named by its leader, and the number the session knows
 /// the process by.
