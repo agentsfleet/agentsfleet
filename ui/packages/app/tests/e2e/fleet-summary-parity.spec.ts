@@ -34,6 +34,26 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   await reference.close();
 });
 
+test("the GitHub access disclosure keeps its label aligned across viewport widths", async ({page}) => {
+  await page.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  const row = page.locator("#restore-access");
+  for (const width of [1440, 820, 420]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(row).toBeVisible();
+    await expect.poll(() => row.evaluate(element => {
+      const icon = element.firstElementChild;
+      const label = element.querySelector(".access-label");
+      if (!icon || !label?.firstChild) throw new Error("Missing access row label");
+      const range = document.createRange();
+      range.selectNodeContents(label.firstChild);
+      return {
+        lines: range.getClientRects().length,
+        inset: Math.round(label.getBoundingClientRect().left - icon.getBoundingClientRect().left),
+      };
+    })).toEqual({lines: 1, inset: 24});
+  }
+});
+
 function railAppearance(row: Locator) {
   return row.evaluate(element => {
     const nav = element.closest("nav");

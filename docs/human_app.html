@@ -1177,7 +1177,6 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .mcp-form .mcp-enabled-field input { width: 18px; padding: 0; margin: 0; }
 .mcp-form .field p { margin: var(--s2) 0 0; color: var(--secondary); }
 .mcp-form a, .mcp-access-link { color: var(--accent); }
-.mcp-access .summary-row { min-height: 32px; }
 .mcp-access-link { display: inline-flex; align-items: center; min-height: 36px; }
 .mcp-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 1px var(--s2); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--secondary); overflow-wrap: anywhere; }
 .mcp-chat-badge { flex: 0 1 auto; margin-inline-start: var(--s2); }
@@ -2326,11 +2325,11 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
     mask-image: none; transform: none; transition: transform 2.6s linear .25s;
   }
 }
-.summary .mcp-access .summary-row, .summary .summary-resource {
+.summary .summary-resource {
   display: grid; grid-template-columns: 16px minmax(0,1fr) var(--access-control);
   gap: 8px; align-items: start; min-height: var(--access-control);
 }
-.summary .mcp-access .summary-row, .summary .summary-resource.access-item {
+.summary .summary-resource.access-item {
   display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:center; padding:0;
 }
 .summary .summary-resource.access-item > i { align-self:start; color:var(--aurora); }
@@ -7396,7 +7395,7 @@ function fleetAccessPreview(resources, enabled = mcpServers.filter(server => ser
   if (!rows.length) return '';
   const list = summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-access', 'Access entries', 'access entries', 'summary-access-list');
   const manage = enabled.length ? `<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a>` : '';
-  return `<div class="mcp-access">${list}${manage}</div>`;
+  return `<div>${list}${manage}</div>`;
 }
 function mcpCallDisclosure(label, text) {
   return `<details class="mcp-call-section"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary>
