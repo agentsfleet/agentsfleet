@@ -100,6 +100,42 @@ dev_load_environment() {
   export AGENTSFLEET_DEV_NAMESPACE="$DEV_ID"
   export API_URL
   API_URL="$(dev_api_origin)"
+  dev_runner_listener
+}
+
+# Runners connect on a TLS port of their own. Each checkout gets its own port and
+# certificate, so several daemons run side by side. Settings already named win.
+dev_runner_listener() {
+  export AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR="${AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR:-[::]:$DEV_RUNNER_PORT}"
+  [ -z "${AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE:-}" ] || return 0
+  # Named by address, so a machine that changes network gets a new certificate
+  # and a restart keeps the one its runner already trusts.
+  local host identity
+  host="$(dev_url_host "$API_URL")"
+  identity="$DEV_STATE/runner-stream-$host"
+  if [ ! -s "$identity.pem" ]; then
+    # Not a certificate authority: a runner refuses one as a server's own.
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+      -config /dev/stdin -keyout "$identity.key" -out "$identity.pem.new" 2>/dev/null <<EOF ||
+[req]
+prompt = no
+distinguished_name = name
+x509_extensions = server
+[name]
+CN = $DEV_ID
+[server]
+basicConstraints = critical, CA:FALSE
+subjectAltName = DNS:localhost, IP:127.0.0.1, IP:$host
+EOF
+      dev_fail 'openssl could not create the runner certificate'
+    mv "$identity.pem.new" "$identity.pem"
+  fi
+  export AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE="$identity.pem" AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE="$identity.key"
+}
+
+dev_url_host() {
+  local host="${1#*://}"
+  printf '%s' "${host%%[:/]*}"
 }
 
 dev_api_origin() {
@@ -183,7 +219,8 @@ dev_up() {
 dev_runner_environment() {
   local url="${AGENTSFLEET_API_URL:-}"
   [ -n "$url" ] || url="$(dev_api_origin)"
-  printf 'AGENTSFLEET_API_URL=%q\nRUNNER_STORAGE_HOME=%q\n' "$url" \
+  printf 'AGENTSFLEET_API_URL=%q\nAGENTSFLEET_RUNNER_STREAM_URL=%q\nRUNNER_STORAGE_HOME=%q\n' \
+    "$url" "https://$(dev_url_host "$url"):$DEV_RUNNER_PORT" \
     "${RUNNER_STORAGE_HOME:-/var/lib/agentsfleet-runner}/worktrees/$DEV_REPO_ID/$DEV_ID"
 }
 

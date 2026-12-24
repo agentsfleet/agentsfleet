@@ -29,6 +29,7 @@ dev_identity() {
   DEV_INFRA="$DEV_SHARED/infrastructure"
   DEV_PROJECT="agentsfleet-dev-$DEV_REPO_ID"
   DEV_PORT=$((DEV_DAEMON_PORT_START + 16#${DEV_ID#wt_} % DEV_DAEMON_PORT_COUNT))
+  DEV_RUNNER_PORT=$((DEV_PORT + 10003))
   DEV_URL="http://127.0.0.1:$DEV_PORT"
   DEV_DB="dev_$DEV_ID"
   DEV_PID_FILE="$DEV_STATE/daemon.pid"

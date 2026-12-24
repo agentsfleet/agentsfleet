@@ -52,7 +52,8 @@ target.parent.mkdir(parents=True, exist_ok=True)
 if os.getenv("FAIL_BUILD"): sys.exit(42)
 time.sleep(float(os.getenv("FAKE_BUILD_DELAY", "0")))
 (target.parents[2] / "runtime-env.json").write_text(__import__("json").dumps({key: os.getenv(key) for key in [
-    "DATABASE_URL_API", "DATABASE_URL_MIGRATOR", "NATS_URL", "AGENTSFLEET_DEV_NAMESPACE", "API_URL"]}))
+    "DATABASE_URL_API", "DATABASE_URL_MIGRATOR", "NATS_URL", "AGENTSFLEET_DEV_NAMESPACE", "API_URL",
+    "AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR", "AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE", "AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE"]}))
 shutil.copyfile(os.environ["FAKE_NATIVE"], target)
 target.chmod(0o700)
 '''
@@ -80,18 +81,15 @@ class LauncherTests(unittest.TestCase):
         for directory in [self.bin, self.common]: directory.mkdir()
         self.repos = [self.base / "worktree-a", self.base / "worktree-b"]
         for repo in self.repos:
-            (repo / "scripts").mkdir(parents=True)
-            (repo / "rustd").mkdir()
+            for folder in ["scripts", "rustd"]: (repo / folder).mkdir(parents=True)
             for name in ["local-dev.sh", "local-dev-state.sh"]:
                 shutil.copyfile(SOURCE / "scripts" / name, repo / "scripts" / name)
             launcher = repo / "scripts/local-dev.sh"
             launcher.write_text(launcher.read_text().replace("DEV_INFRA_LOCK_ATTEMPTS=1800", "DEV_INFRA_LOCK_ATTEMPTS=10").replace("DEV_BUILD_LOCK_ATTEMPTS=6000", "DEV_BUILD_LOCK_ATTEMPTS=10").replace("DEV_PROCESS_LOCK_ATTEMPTS=9000", "DEV_PROCESS_LOCK_ATTEMPTS=10"))
             shutil.copyfile(SOURCE / "docker-compose.yml", repo / "docker-compose.yml")
-        for name, body in [("docker", DOCKER), ("git", GIT), ("cargo", CARGO), ("curl", CURL)]:
+        network = {"route": "interface: en0", "ipconfig": "192.0.2.10", "ip": "1.1.1.1 src 192.0.2.10"}
+        for name, body in {"docker": DOCKER, "git": GIT, "cargo": CARGO, "curl": CURL, **{n: f'#!/bin/sh\necho "{o}"\n' for n, o in network.items()}}.items():
             (self.bin / name).write_text(body)
-            (self.bin / name).chmod(0o700)
-        for name, output in [("route", "interface: en0"), ("ipconfig", "192.0.2.10"), ("ip", "1.1.1.1 src 192.0.2.10")]:
-            (self.bin / name).write_text(f'#!/bin/sh\nprintf "%s\\n" "{output}"\n')
             (self.bin / name).chmod(0o700)
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TMPDIR=str(self.base), XDG_STATE_HOME=str(self.base / "state-home"),
                         FAKE_EVENTS=str(self.base / "events"), FAKE_COMMON=str(self.common), FAKE_NATIVE=str(self.native),
@@ -241,17 +239,13 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn("wrong", config["NATS_URL"])
         self.assertEqual(config["AGENTSFLEET_DEV_NAMESPACE"], self.run_dev("identity").stdout.strip())
         self.assertEqual(config["API_URL"], self.run_dev("url").stdout.strip().replace("127.0.0.1", "192.0.2.10"))
-    def test_boot_failure_never_reports_a_ready_daemon(self):
-        result = self.run_dev("up", env=dict(self.env, FAIL_BOOT="1"), expected=1)
-        self.assertNotIn("API:", result.stdout)
-    def test_an_unrelated_ready_response_cannot_report_an_unbound_child(self):
-        result = self.run_dev("up", env=dict(self.env, FAIL_LISTENER="1"), expected=1)
-        self.assertNotIn("API:", result.stdout)
+    def test_a_daemon_that_fails_to_boot_or_bind_is_never_reported_ready(self):
+        for failure in ["FAIL_BOOT", "FAIL_LISTENER"]:
+            self.assertNotIn("API:", self.run_dev("up", env=dict(self.env, **{failure: "1"}), expected=1).stdout)
     def test_repository_identity_collision_refuses_reuse(self):
         self.run_dev("up", infra=True)
         (self.shared() / "repository").write_text("foreign repository")
-        result = self.run_dev("up", infra=True, expected=1)
-        self.assertIn("identifier collision", result.stderr)
+        self.assertIn("identifier collision", self.run_dev("up", infra=True, expected=1).stderr)
     def test_held_lock_has_a_bounded_refusal(self):
         self.run_dev("up", infra=True)
         lock = self.shared() / "infrastructure.lock"
@@ -265,21 +259,30 @@ class LauncherTests(unittest.TestCase):
     def test_incomplete_snapshot_refuses_application_start(self):
         self.run_dev("up", infra=True)
         (self.shared() / "infrastructure/ports.env").unlink()
-        result = self.run_dev("up", expected=1)
-        self.assertIn("incomplete infrastructure snapshot", result.stderr)
+        self.assertIn("incomplete infrastructure snapshot", self.run_dev("up", expected=1).stderr)
         self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
     def test_runner_environment_is_worktree_scoped_and_defaults_to_the_lan_origin(self):
         env = {key: value for key, value in self.env.items() if key != "AGENTSFLEET_API_URL"}
         for i in [0, 1]:
-            url, storage = self.run_dev("runner-env", i, env=env).stdout.splitlines()
-            # The default interface's IPv4 (the seam's) on this worktree's daemon port, never loopback.
-            self.assertEqual(url, "AGENTSFLEET_API_URL=" + self.run_dev("url", i).stdout.strip().replace("127.0.0.1", "192.0.2.10"))
-            self.assertRegex(storage, "^RUNNER_STORAGE_HOME=.*/" + self.run_dev("identity", i).stdout.strip() + "$")
-            self.assertNotIn("TOKEN", storage)
-    def test_runner_environment_override_is_printed_unchanged(self):
-        out = self.run_dev("runner-env", env=dict(self.env, AGENTSFLEET_API_URL="http://example.test")).stdout
-        self.assertIn("AGENTSFLEET_API_URL=http://example.test\n", out)
-        self.assertNotIn("TOKEN", out)
+            port = int(self.run_dev("url", i).stdout.strip().rsplit(":", 1)[1])
+            self.assertEqual(self.run_dev("runner-env", i, env=env).stdout.splitlines(), [
+                f"AGENTSFLEET_API_URL=http://192.0.2.10:{port}", f"AGENTSFLEET_RUNNER_STREAM_URL=https://192.0.2.10:{port + 10003}",
+                f"RUNNER_STORAGE_HOME=/var/lib/agentsfleet-runner/worktrees/{self.shared().name.rsplit('-', 1)[1]}/{self.run_dev('identity', i).stdout.strip()}"])
+        self.assertIn("AGENTSFLEET_API_URL=http://example.test\nAGENTSFLEET_RUNNER_STREAM_URL=https://example.test:",
+                      self.run_dev("runner-env", env=dict(self.env, AGENTSFLEET_API_URL="http://example.test")).stdout)
+    def test_each_worktree_has_its_own_runner_port_and_certificate(self):
+        names = ["AGENTSFLEET_RUNNER_STREAM_" + name for name in ["LISTEN_ADDR", "TLS_CERT_FILE", "TLS_KEY_FILE"]]
+        def listener(repo, **settings):
+            self.run_dev("up", repo, env=dict(self.env, **settings))
+            config = json.loads((self.shared() / "runtime-env.json").read_text())
+            return [config[name] for name in names]
+        first, second = listener(0), listener(1)
+        self.assertFalse(set(first) & set(second))
+        self.assertEqual(Path(first[2]).stat().st_mode & 0o077, 0)
+        trusted = Path(first[1]).read_bytes()
+        self.assertEqual((listener(0), Path(first[1]).read_bytes()), (first, trusted), "a restart keeps what a runner trusts")
+        named = ["127.0.0.1:1", "/own.pem", "/own.key"]
+        self.assertEqual(listener(0, **dict(zip(names, named))), named)
     def test_exit_during_ownership_read_or_termination_cleans_record(self):
         seams = [
             'ps() { if [ "${!#}" = command= ]; then builtin kill -TERM "$3"; sleep 0.1; printf "<defunct>\\n"; else command ps "$@"; fi; }; export -f ps',
@@ -338,13 +341,10 @@ class LauncherTests(unittest.TestCase):
     def test_symlinked_state_is_refused(self):
         self.run_dev("up", infra=True)
         state = self.shared()
-        elsewhere = self.base / "elsewhere"
-        state.rename(elsewhere)
+        elsewhere = state.rename(self.base / "elsewhere")
         state.symlink_to(elsewhere, target_is_directory=True)
         for action in ["infra-up", "status", "infra-down"]:
-            result = self.run_dev(action, expected=1)
-            self.assertIn("symlink", result.stderr)
+            self.assertIn("symlink", self.run_dev(action, expected=1).stderr)
         self.assertEqual((elsewhere / "docker-calls").read_text().splitlines().count("up"), 1)
-suite = unittest.defaultTestLoader.loadTestsFromTestCase(LauncherTests)
-sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+sys.exit(not unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LauncherTests)).wasSuccessful())
 PY

@@ -61,7 +61,7 @@ The saved Compose snapshot and port settings remain available after a checkout d
 Load the trusted machine environment using the existing `AGENTSFLEET_RUSTD_ENV_FILE` setting.
 It must supply `ENCRYPTION_MASTER_KEY` and `CLERK_SECRET_KEY`.
 
-Docker, Cargo, Python 3, `lsof` and the native C compiler must be available.
+Docker, Cargo, Python 3, OpenSSL, `lsof` and the native C compiler must be available.
 Linux also requires `ip` from iproute2.
 
 ```bash
@@ -101,12 +101,18 @@ bash scripts/local-dev.sh runner-env
 
 ```text
 AGENTSFLEET_API_URL=http://<LAN_IPV4>:<WORKTREE_PORT>
+AGENTSFLEET_RUNNER_STREAM_URL=https://<LAN_IPV4>:<WORKTREE_RUNNER_PORT>
 RUNNER_STORAGE_HOME=/var/lib/agentsfleet-runner/worktrees/<REPOSITORY_CHECKSUM>/wt_<WORKTREE_CHECKSUM>
 ```
 
 The URL is this machine's default-interface IPv4 and this worktree's daemon port, the same origin as `API_URL`, because the Linux runner cannot reach this machine's loopback address.
 When the runner reaches this machine through another interface, pass that origin for one invocation: `AGENTSFLEET_API_URL=<RUNNER_REACHABLE_URL> bash scripts/local-dev.sh runner-env` prints it unchanged.
 Never export `AGENTSFLEET_API_URL` globally: the `agentsfleet` CLI reads the same name, and a global value retargets every command away from the deployment in its stored credentials.
+`make up` gives each checkout its own runner port and certificate.
+Copy `<WORKTREE_STATE>/runner-stream-<LAN_IPV4>.pem` to the Linux host, and point `AGENTSFLEET_RUNNER_STREAM_TLS_CA_CERT_FILE` at the copy.
+Never copy the `.key` file beside it.
+If you set `AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR` or the daemon's certificate settings yourself, `make up` uses yours.
+
 Apply those settings with the registered token when starting that checkout's runner on Linux.
 The settings helper prints no token and performs no remote host changes.
 
