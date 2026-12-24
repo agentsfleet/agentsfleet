@@ -37,7 +37,7 @@ jobs:
       # missing binary. The runner image carries no gitleaks, and the
       # gitleaks.yml workflow installs its own through an action that does not
       # publish the binary to this job. Pinned rather than `latest`, so the
-      # allowlist fixtures are graded by a version this file names.
+      # config is checked by a version this file names.
       - name: Install gitleaks
         env:
           GITLEAKS_VERSION: 8.30.1

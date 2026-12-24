@@ -32,6 +32,10 @@ const TWO_OUTCOMES: &str = "two outcomes";
 /// The process cap the fork bomb meets: far below the default, so the
 /// bomb's processes fit the guest's memory many times over.
 const FORK_PIDS: u32 = 64;
+/// Leaves more ended processes behind than [`FORK_PIDS`], each started in a
+/// session of its own by a shell that exits without waiting for it.
+// pin test: literal is the contract
+const ORPHANS: &str = "for i in $(seq 200); do sh -c 'setsid true &' || exit; done; echo ok";
 /// Where the fork bomb writes how many children it forked and the `errno`
 /// that stopped it, relative to the workspace.
 const FORKS: &str = "forks";
@@ -201,6 +205,25 @@ pub(crate) fn fork_bomb_stops_at_the_process_cap(lane: &Lane) -> Result<(), Fail
         refused > 0,
         format!("the leaf counts the refused forks, got {refused}"),
     )
+}
+
+/// Processes that ended after the shell that started them hold no place under
+/// the run's process cap: more of them than the cap allows come and go, and
+/// the next command still starts.
+pub(crate) fn ended_orphans_free_the_process_cap(lane: &Lane) -> Result<(), Failed> {
+    let limits = Limits {
+        pids: FORK_PIDS,
+        ..Limits::default()
+    };
+    let scripts = [ORPHANS, "echo ok"];
+    let outcomes = in_sandbox_each(lane, "orphans", limits, Network::Isolated, &scripts)?;
+    for outcome in &outcomes {
+        expect(
+            outcome.output.trim() == OK,
+            format!("ended orphans leave room for the next process, got {outcome:?}"),
+        )?;
+    }
+    expect(outcomes.len() == scripts.len(), TWO_OUTCOMES)
 }
 
 /// Lists the workspace through `agent` until the fork bomb's [`FORKS`]

@@ -9,8 +9,10 @@ use af_guest_wire::timing::KILL_GRACE;
 use af_guest_wire::{Chunk, Ending};
 use bytes::Bytes;
 use rustix::process::{Pid, Signal, kill_process_group};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use super::{Forwarded, forward_unless};
 use crate::server::launch::{Exit, ProcessPlacement};
 
 /// A process ended with a status, and its last output was sent.
@@ -22,7 +24,7 @@ pub(super) const EVENT_SIGNAL_MISSED: &str = "agent_signal_missed";
 /// Poll interval while waiting for detached sub-cgroup descendants to drain.
 const SUBCGROUP_POLL: Duration = Duration::from_millis(25);
 /// A sub-cgroup kill or removal failed during process teardown.
-const EVENT_SUBCGROUP_CLEANUP_FAILED: &str = "agent_subcgroup_cleanup_failed";
+pub(super) const EVENT_SUBCGROUP_CLEANUP_FAILED: &str = "agent_subcgroup_cleanup_failed";
 
 /// A process's group, named by its leader, and the number the session knows
 /// the process by.
@@ -44,6 +46,23 @@ impl Group {
         }
     }
 
+    /// Ends whatever the leader left in its group, and, when isolated in a
+    /// per-process sub-cgroup, its detached `setsid` grandchildren: the
+    /// sub-cgroup is killed, drained and removed off the async runtime thread.
+    pub(super) async fn end(&self, proc_placement: &Arc<dyn ProcessPlacement>) {
+        self.signal(Signal::KILL);
+        if proc_placement.cgroup_name().is_none() {
+            return;
+        }
+        let handle = Arc::clone(proc_placement);
+        if let Ok(Err(reason)) = tokio::task::spawn_blocking(move || handle.kill_and_remove()).await
+        {
+            let event = EVENT_SUBCGROUP_CLEANUP_FAILED;
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            tracing::warn!(event, error_code, process_id = self.process, %reason);
+        }
+    }
+
     /// Signals the whole group; a group already gone is expected.
     pub(super) fn signal(&self, signal: Signal) {
         if let Err(errno) = kill_process_group(self.pid, signal) {
@@ -60,35 +79,35 @@ impl Group {
 
 /// If detached descendants outlived the group leader inside `proc-<id>`, keep
 /// the process live (killable via `process/kill`) until the sub-cgroup drains,
-/// `stop` cancels, or `deadline` fires.
+/// `stop` cancels, or `deadline` fires. Output is forwarded all the while: what
+/// they print, and what the leader printed just before it ended, which may
+/// still be queued. A chunk a stop or a deadline caught is handed back for the
+/// drain.
 pub(super) async fn wait_subcgroup_or_stop(
     proc_placement: &Arc<dyn ProcessPlacement>,
+    output: &mut mpsc::Receiver<Chunk>,
+    (lines, process): (&mpsc::Sender<Bytes>, u64),
     stop: &CancellationToken,
     mut deadline: Pin<&mut impl Future<Output = ()>>,
     leader_ending: Ending,
-) -> Ending {
+) -> (Ending, Option<Chunk>) {
+    let killed = Ending::Signaled(Signal::KILL.as_raw());
     while matches!(proc_placement.is_populated(), Ok(true)) {
         tokio::select! {
             biased;
-            () = stop.cancelled() => return Ending::Signaled(Signal::KILL.as_raw()),
-            () = &mut deadline => return Ending::TimedOut,
+            () = stop.cancelled() => return (killed, None),
+            () = &mut deadline => return (Ending::TimedOut, None),
+            Some(chunk) = output.recv() => {
+                match forward_unless(lines, process, chunk, stop, deadline.as_mut()).await {
+                    Forwarded::Sent => {}
+                    Forwarded::Stopped(chunk) => return (killed, Some(chunk)),
+                    Forwarded::TimedOut(chunk) => return (Ending::TimedOut, Some(chunk)),
+                }
+            }
             () = tokio::time::sleep(SUBCGROUP_POLL) => {}
         }
     }
-    leader_ending
-}
-
-/// Runs `cgroup.kill` + `populated 0` wait + `rmdir` off the async runtime thread.
-pub(super) async fn kill_subcgroup(process_id: u64, proc_placement: &Arc<dyn ProcessPlacement>) {
-    if proc_placement.cgroup_name().is_none() {
-        return;
-    }
-    let handle = Arc::clone(proc_placement);
-    if let Ok(Err(reason)) = tokio::task::spawn_blocking(move || handle.kill_and_remove()).await {
-        let event = EVENT_SUBCGROUP_CLEANUP_FAILED;
-        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-        tracing::warn!(event, error_code, process_id, %reason);
-    }
+    (leader_ending, None)
 }
 
 /// Logs how a process ended: completed with a status, or failed without one.

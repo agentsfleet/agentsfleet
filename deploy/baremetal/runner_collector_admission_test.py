@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import urllib.request
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+HERE = pathlib.Path(__file__).resolve().parent
 CHILD = '''import sys, urllib.request, urllib.error
 try:
     with urllib.request.urlopen(sys.argv[1], timeout=.5) as response:
@@ -31,7 +31,7 @@ class Receiver(http.server.BaseHTTPRequestHandler):
 
 class Admission(unittest.TestCase):
     def test_credentials_refuse_shared_symlinked_and_nonroot_files(self):
-        installer = ROOT / "deploy/baremetal/install-collector.sh"
+        installer = HERE / "install-collector.sh"
         with tempfile.TemporaryDirectory() as directory:
             secret = pathlib.Path(directory) / "collector.env"
             secret.touch(mode=0o600)
@@ -56,7 +56,7 @@ class Admission(unittest.TestCase):
 
     def test_root_passes_nonroot_is_dropped_and_reload_keeps_the_boundary(self):
         # --network=none confines every nft mutation to this test container.
-        rule = ROOT / "deploy/baremetal/otelcol-runner.nft"
+        rule = HERE / "otelcol-runner.nft"
         subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
         servers = [http.server.ThreadingHTTPServer(("127.0.0.1", port), Receiver)
                    for port in (4318, 0)]

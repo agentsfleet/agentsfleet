@@ -163,9 +163,11 @@ pub(super) fn block_child_signals() -> libc::sigset_t {
     children
 }
 
-/// Reaps every child that has ended, then waits for the next to end.
+/// Reaps every child that has ended, whichever process group it is in, then
+/// waits for the next to end. Each command leads a group of its own, and one
+/// left unreaped counts against the sandbox's process cap for good.
 pub(super) fn reap_ready(children: &libc::sigset_t) {
-    while let Ok(Some(_reaped)) = rustix::process::waitpid(None, WaitOptions::NOHANG) {}
+    while let Ok(Some(_reaped)) = rustix::process::wait(WaitOptions::NOHANG) {}
     // SAFETY: as above; a null record asks for no details of the signal.
     unsafe { libc::sigwaitinfo(children, std::ptr::null_mut()) };
 }

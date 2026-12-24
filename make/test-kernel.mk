@@ -32,7 +32,7 @@ test-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default firecrack
 
 # The deployed unit and the shipping binary: an absent toolbox must refuse
 # admission after host preparation.
-test-kernel-startup:  ## Prove default and explicit engine startup under systemd on a Linux host
+test-kernel-startup:  ## Prove the runner starts under its systemd unit and refuses an unfit host (Linux)
 	@cd $(RUSTD_DIR) && cargo build --locked -p agentsfleet_runner --bin agentsfleet-runner
 	@target="$$(cd $(RUSTD_DIR) && cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')" && \
 	  $(KERNEL_LANE_RUNNER) bash scripts/test-runner-startup.sh "$$target/debug/agentsfleet-runner" deploy/baremetal/agentsfleet-runner.service
