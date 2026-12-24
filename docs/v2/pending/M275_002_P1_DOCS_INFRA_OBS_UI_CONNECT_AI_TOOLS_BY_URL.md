@@ -218,7 +218,9 @@ That deploy is a step of its own. Both deploy workflows restart a stopped tunnel
 
 The public check runs inline in the existing workflows and adds no script. It is skipped, and says so, while the hostname has no address record.
 
-**Production uses the same steps in a safer order.** Its `[mcp] resource_url` is unset, so the hostname can be added first and answers `404`. The release that sets the value opens the server and shows the dashboard section together. The production deploy playbook gains these steps for its first run, and `release.yml` carries the same check.
+**Production uses the same steps in the same order.** Its `[mcp] resource_url` is set, so its first deploy serves `/mcp` under the API hostname, where the Host check stops any use. Adding the hostname opens the server. The production deploy playbook gains these steps for its first run, and `release.yml` carries the same check.
+
+> Owner (Indy, Dec 24, 2026): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: asked whether to set the development address; the first draft left production unset until a release.
 
 - **Dimension 2.1** — the public surface is complete → Test `public_mcp_check` (manual on development, then CI in `deploy-dev-verify.yml`): `401` with a challenge, a discovery document naming this host and issuer, and an issuer that still advertises CIMD
 - **Dimension 2.2** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (manual, then the same CI step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
@@ -362,7 +364,7 @@ N/A: no files deleted.
 
 ## Decomposition & alternatives (patch vs refactor)
 
-- **Chosen shape:** a follow-up to `M275_001`, within the milestone's budget of one PR and one follow-up. Its public proofs run on a server that is already deployed.
+- **Chosen shape:** a workstream after `M275_001`. That one used the milestone's PR and its one follow-up, so this PR needs the owner's word first. Its public proofs run on a server that is already deployed.
 - **Alternatives considered:**
   - The address on the API hostname, `api.agentsfleet.net/mcp`: offered to the owner, who chose `mcp.agentsfleet.net`.
   - Open registration: it lets anyone create a client, and Clerk and the MCP specification both prefer CIMD.
@@ -371,7 +373,7 @@ N/A: no files deleted.
 
 ## Discovery (consult log)
 
-- **Consults** — Source revision `3421893bfa`. The owner's answers are quoted in `M275_001` Discovery. On Dec 23, 2026 they also reported that Clerk discourages open registration, asked whether the alternative works with Claude and Cursor, and asked whether Grok's bots could use it. §1 and Dimension 2.5 answer those.
+- **Consults** — Source revision `3421893bfa`. The owner's answers are quoted in `M275_001` Discovery, which closed into Notion with that spec. On Dec 23, 2026 they also reported that Clerk discourages open registration, asked whether the alternative works with Claude and Cursor, and asked whether Grok's bots could use it. §1 and Dimension 2.5 answer those.
 - **Evidence** — Read on Dec 23, 2026:
   - both Clerk issuers' metadata, neither advertising CIMD or open registration;
   - the five identity documents in §1, fetched from their makers;

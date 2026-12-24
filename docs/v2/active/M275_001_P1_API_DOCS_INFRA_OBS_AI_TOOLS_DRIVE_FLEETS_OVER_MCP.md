@@ -142,6 +142,7 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 | `rustd/crates/daemon/main/src/preflight/{identity,knobs,mod,config}.rs` | EDIT | §1: refuse a resource that blurs audiences |
 | `rustd/crates/daemon/main/src/identity/{mod,tests,test_stub}.rs`, `rustd/crates/daemon/main/src/plane/{mod,config,surfaces,services,tests}.rs`, `rustd/crates/daemon/main/src/serve/runtime/{mod,plane}.rs` | EDIT | §1, §2: pass the resource to the verifier and the routes |
 | `deploy/fly/agentsfleetd-dev/agentsfleetd.toml` | EDIT, with the owner's approval | §1: the development resource address |
+| `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` | EDIT, with the owner's approval | §1: the production resource address |
 | `.github/workflows/test-integration-rustd.yml`, `scripts/test-infra-ports.sh`, `rustd/crates/daemon/main/src/test_util/mod.rs`, `rustd/crates/daemon/afd_identity/Cargo.toml`, `rustd/crates/daemon/afd_http/src/openapi/{mod,query}.rs`, `rustd/crates/daemon/afd_http/src/services/shared.rs` | EDIT, the workflow with the owner's approval | §1, §2: Rauthy's logs and port, the new setting's name, the mocks for the narrowing test, the endpoint's tag, what `limit` takes, a comment that counted the planes |
 | `docs/{AUTH,RUST_ERROR_STANDARD}.md`, `docs/architecture/{api_resources,config_reference,connectors}.md`, `public/{openapi.json,llms.txt,agentsfleet-manifest.json,AGENTS.md}` | EDIT | §1 to §3: the MCP plane, endpoint and setting; how to regenerate the tools |
 
@@ -326,7 +327,7 @@ No tool decides an approval. That is a limit of this spec and not an access rule
 }
 ```
 
-**Setting:** `[mcp] resource_url`, `MCP_RESOURCE_URL` in the environment, with no default. This spec sets it for development only. Production stays unset until its first deploy, whose steps `M275_002` §2 adds to the playbook.
+**Setting:** `[mcp] resource_url`, `MCP_RESOURCE_URL` in the environment, with no default. This spec sets it for development and for production, on the owner's word. No tunnel carries either hostname yet, so no app can reach the server until `M275_002` §2 adds them.
 
 **Endpoint:** `POST /mcp`, JSON-RPC over Streamable HTTP. A signed `GET` or `DELETE` returns `405`.
 
@@ -495,3 +496,5 @@ S3 runs first, because it writes the log that R1 to R5 read.
 - **Found while building** — A turn cannot be read until a runner opens it, on the API as well, so an app that reads too soon is told it was not found. The server's instructions say to wait and read again. `mimalloc` moved after the comparison the owner asked for. Over eight rounds on Alpine, 3.7.3 served as many requests as 3.3.2. It held 61 MB when idle against 102 MB.
 - **Open blockers** — the owner's decisions under Applicable Gates that are not in Approvals: the development setting and the workflow's log step.
 - **Deferrals and transfers** — none.
+- > Owner (Indy, Dec 24, 2026: 08:59 AM IST (03:29 AM UTC)): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: Asked whether to set [mcp] resource_url in the development daemon config; the owner added production. Applies to deploy/fly/agentsfleetd-dev/agentsfleetd.toml and deploy/fly/agentsfleetd-prod/agentsfleetd.toml
+- > Owner (Indy, Dec 24, 2026: 08:59 AM IST (03:29 AM UTC)): "Yes to Rauthy logs." — context: Asked whether .github/workflows/test-integration-rustd.yml may add the Rauthy container to the logs it shows when an integration shard fails
