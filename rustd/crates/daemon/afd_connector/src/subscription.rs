@@ -16,7 +16,7 @@ use url::Url;
 use crate::endpoint;
 use crate::error::{self, Result};
 use crate::provider::Provider;
-use crate::registry::SubscriptionFlow;
+use crate::registry::catalogue::SubscriptionFlow;
 
 /// Query parameter carrying the URL the browser returns to on subscribe.
 pub const PARAM_SUCCESS: &str = "success";
@@ -67,8 +67,8 @@ pub fn usable_user_key(raw: Option<&SecretString>) -> Option<SecretString> {
 /// Composes the subscription URL carrying signed-state `success` and `failure`
 /// callback URLs.
 #[must_use]
-pub fn subscribe_url(
-    flow: SubscriptionFlow,
+pub(crate) fn subscribe_url(
+    flow: &SubscriptionFlow,
     subscription_code: &str,
     redirect_uri: &str,
     state: &str,
@@ -85,7 +85,7 @@ pub fn subscribe_url(
         .append_pair(PARAM_STATE, state)
         .append_pair(PARAM_ERROR, ERROR_DENIED);
 
-    let mut subscribe = Url::parse(flow.subscription_base_url).ok()?;
+    let mut subscribe = Url::parse(&flow.subscribe_url).ok()?;
     subscribe
         .path_segments_mut()
         .ok()?
@@ -154,72 +154,42 @@ pub async fn validate_user_key(
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
     use af_crypto::secret::SecretString;
-    use url::Url;
 
-    use super::{
-        ERROR_DENIED, PARAM_ERROR, PARAM_FAILURE, PARAM_STATE, PARAM_SUCCESS, is_valid_code,
-        subscribe_url, usable_user_key,
-    };
+    use super::{is_valid_code, subscribe_url, usable_user_key};
     use crate::provider::Provider;
-    use crate::registry::Archetype;
+    use crate::registry::catalogue::{Flow, SubscriptionFlow};
+    use crate::registry::test_apps::native_app;
 
-    const REDIRECT: &str = "https://app.example.test/api/connectors/pushover/callback";
+    const REDIRECT: &str = "https://app.example.test/api/connectors/callback";
 
-    fn subscription_flow(provider: Provider) -> Option<crate::registry::SubscriptionFlow> {
-        match provider.archetype() {
-            Archetype::Subscription(flow) => Some(flow),
-            Archetype::Oauth2(_) | Archetype::AppInstall(_) => None,
+    /// The flow Pushover's row lists.
+    fn flow() -> &'static SubscriptionFlow {
+        match &native_app(Provider::Pushover).flow {
+            Flow::Subscription(flow) => flow,
+            Flow::Hosted(_) | Flow::Oauth2(_) => unreachable!("pushover is a subscription"),
         }
     }
 
+    /// The address to the byte, with the state on both ways back and the
+    /// declined one marked.
     #[test]
-    fn subscribe_url_carries_code_and_encoded_success_and_failure_callbacks() {
-        assert!(subscription_flow(Provider::Slack).is_none());
-        let flow = subscription_flow(Provider::Pushover).expect("pushover is a subscription");
-        let built = subscribe_url(flow, "sub-code-42", REDIRECT, "signed.state")
-            .expect("valid inputs build subscribe URL");
-        let parsed = Url::parse(&built).expect("valid URL");
-        assert_eq!(parsed.scheme(), "https");
-        assert_eq!(parsed.host_str(), Some("pushover.net"));
-        assert_eq!(parsed.path(), "/subscribe/sub-code-42");
-
-        let pairs: std::collections::BTreeMap<_, _> = parsed.query_pairs().into_owned().collect();
-        let success = Url::parse(pairs.get(PARAM_SUCCESS).expect("success")).expect("success URL");
-        let success_pairs: std::collections::BTreeMap<_, _> =
-            success.query_pairs().into_owned().collect();
+    fn a_person_subscribes_at_the_address_the_row_lists() {
         assert_eq!(
-            success_pairs.get(PARAM_STATE).map(String::as_str),
-            Some("signed.state")
-        );
-        assert!(!success_pairs.contains_key(PARAM_ERROR));
-
-        let failure = Url::parse(pairs.get(PARAM_FAILURE).expect("failure")).expect("failure URL");
-        let failure_pairs: std::collections::BTreeMap<_, _> =
-            failure.query_pairs().into_owned().collect();
-        assert_eq!(
-            failure_pairs.get(PARAM_STATE).map(String::as_str),
-            Some("signed.state")
-        );
-        assert_eq!(
-            failure_pairs.get(PARAM_ERROR).map(String::as_str),
-            Some(ERROR_DENIED)
+            subscribe_url(flow(), "sub-1", REDIRECT, "st.mac").as_deref(),
+            Some(
+                "https://pushover.net/subscribe/sub-1?success=https%3A%2F%2Fapp.example.test%2Fapi%2Fconnectors%2Fcallback%3Fstate%3Dst.mac&failure=https%3A%2F%2Fapp.example.test%2Fapi%2Fconnectors%2Fcallback%3Fstate%3Dst.mac%26error%3Ddenied"
+            ),
         );
     }
 
     #[test]
     fn rejects_empty_or_path_breaking_subscription_codes() {
-        let flow = subscription_flow(Provider::Pushover).expect("pushover is a subscription");
         for bad in ["", " ", "a/b", "a?x=1", "a#frag", "a\\b", "user@host"] {
             assert!(!is_valid_code(bad), "code `{bad}` must be rejected");
-            assert_eq!(subscribe_url(flow, bad, REDIRECT, "st"), None);
+            assert_eq!(subscribe_url(flow(), bad, REDIRECT, "st"), None);
         }
-        assert_eq!(subscribe_url(flow, "valid-code", REDIRECT, ""), None);
+        assert_eq!(subscribe_url(flow(), "valid-code", REDIRECT, ""), None);
     }
 
     #[test]

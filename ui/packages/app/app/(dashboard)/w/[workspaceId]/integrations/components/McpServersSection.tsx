@@ -3,9 +3,8 @@
 import { Button, DashboardPanel, Section } from "@agentsfleet/design-system";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PlusIcon } from "@phosphor-icons/react/ssr";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { useConnectionFilter } from "./IntegrationsConnectors";
+import { useDirectory } from "./IntegrationsConnectors";
 import { serverRows } from "../server-rows";
 import { tokenPresets, type Preset } from "../mcp-presets";
 import { HostedMcpConnection } from "./HostedMcpConnection";
@@ -16,41 +15,54 @@ type Props = {hosted?: ConnectorCatalogEntry[]; workspace: string; servers: McpS
 const NO_HOSTED: ConnectorCatalogEntry[] = [];
 const ServerEditor = lazy(() => import("./McpServerEditor").then(module => ({default: module.McpServerEditor})));
 
-export function McpServersSection({workspace, servers, hosted = NO_HOSTED}: Props) {
-  const router = useRouter();
+/** The servers as last read, with an edit shown before the page reads them again. */
+function useServers(servers: McpServer[] | null) {
   const [rows, setRows] = useState(servers);
   const [snapshot, setSnapshot] = useState(servers);
   if (servers !== snapshot) { setSnapshot(servers); setRows(servers); }
+  const update = (server: McpServer) => setRows(current => current && (
+    current.some(row => row.id === server.id) ? current.map(row => row.id === server.id ? server : row) : [...current, server]));
+  const remove = (id: string) => setRows(current => current && current.filter(row => row.id !== id));
+  return {rows, update, remove};
+}
+
+/** Sends focus back to the control a dialog was opened from, by its id. */
+function useReturnFocus() {
+  const target = useRef<string | null>(null);
+  const restore = (event: Event) => {
+    const control = target.current && document.getElementById(target.current);
+    if (control) {
+      event.preventDefault();
+      control.focus();
+      target.current = null;
+    }
+  };
+  return {returnTo: (id: string) => {target.current = id;}, restore};
+}
+
+export function McpServersSection({workspace, servers, hosted = NO_HOSTED}: Props) {
+  const router = useRouter();
+  const {rows, update, remove} = useServers(servers);
   const items = useMemo(() => serverRows(hosted, rows ?? []), [hosted, rows]);
-  const {query, clear} = useConnectionFilter();
+  const {matches, clear, icons} = useDirectory();
   const presets = useMemo(() => tokenPresets(hosted), [hosted]);
-  const matches = new Set(items.filter(item => {
-    const server = "server" in item ? item.server : null;
-    const entry = "entry" in item ? item.entry : item.signIn ?? hosted.find(row =>
-      row.id === item.provider || row.mcp?.resource === server?.endpoint_url);
-    return [server?.display_name, server?.slug, entry?.id, entry?.display_name,
-      entry?.mcp?.description, ...(entry?.mcp?.keywords ?? [])].some(term => term?.toLowerCase().includes(query));
-  }));
+  const visible = new Set(items.filter(({app, server}) => server
+    ? matches(app ?? hosted.find(entry => entry.mcp?.resource === server.endpoint_url), server.display_name, server.slug) : matches(app)));
   const prefix = useId();
   const add = useRef<HTMLButtonElement>(null);
-  const editorReturnFocus = useRef<string | null>(null);
+  const {returnTo, restore} = useReturnFocus();
   const [editor, setEditor] = useState<McpServer | "new" | null>(null);
   const [initialPreset, setInitialPreset] = useState<Preset>();
   function create(preset?: Preset) {
-    editorReturnFocus.current = prefix + (preset ? "-" + preset.name : "-add");
+    returnTo(prefix + (preset ? "-" + preset.name : "-add"));
     setInitialPreset(preset);
     setEditor("new");
   }
-  const update = (server: McpServer) => setRows(current => current && (
-    current.some(row => row.id === server.id) ? current.map(row => row.id === server.id ? server : row) : [...current, server]));
-  function row(server: McpServer, hidden: boolean, provider?: string, signIn?: ConnectorCatalogEntry) {
+  function row(server: McpServer, hidden: boolean, app?: ConnectorCatalogEntry) {
     const actionId = prefix + server.id;
-    return <McpServerRow key={server.id} hidden={hidden} actionId={actionId} server={server} workspace={workspace} provider={provider} signIn={signIn}
-      edit={() => {editorReturnFocus.current = actionId + "-edit"; setEditor(server);}}
-      remove={() => {
-        setRows(current => current && current.filter(item => item.id !== server.id));
-        requestAnimationFrame(() => add.current?.focus());
-      }} />;
+    return <McpServerRow key={server.id} hidden={hidden} actionId={actionId} server={server} app={app} workspace={workspace}
+      edit={() => {returnTo(actionId + "-edit"); setEditor(server);}}
+      remove={() => {remove(server.id); requestAnimationFrame(() => add.current?.focus());}} />;
   }
   return <Section aria-label="MCP servers" id="mcp-servers" tabIndex={-1} className="scroll-mt-lg">
     <div className="flex items-center justify-between gap-md">
@@ -58,28 +70,22 @@ export function McpServersSection({workspace, servers, hosted = NO_HOSTED}: Prop
         <h2 className="text-body font-semibold max-summary:text-label">MCP servers</h2>
         <p className="mt-xs text-label text-muted-foreground max-summary:text-eyebrow">Set access per fleet.</p>
       </div>
-      {rows && <Button aria-label="Add MCP server" ref={add} id={prefix + "-add"} onClick={() => create()}><PlusIcon aria-hidden="true" /><span>Add<span className="max-summary:hidden"> MCP server</span></span></Button>}
+      {rows && <Button aria-label="Add MCP server" ref={add} id={prefix + "-add"} onClick={() => create()}>{icons.add}<span>Add<span className="max-summary:hidden"> MCP server</span></span></Button>}
     </div>
     {rows === null ? <div role="alert">MCP servers unavailable. <Button variant="ghost" onClick={() => router.refresh()}>Retry</Button></div>
       : <DashboardPanel padding="none" className="overflow-clip border-border-subtle">
         {items.length === 0 ? <div className="p-xl"><strong className="text-label">No MCP servers yet.</strong>
           <p className="mt-xs text-label text-muted-foreground">Add a remote HTTPS server to make its tools available to your fleets.</p></div>
           : <>
-            {!matches.size && <p className="p-xl text-label text-muted-foreground">No matching MCP servers</p>}
+            {!visible.size && <p className="p-xl text-label text-muted-foreground">No matching MCP servers</p>}
             <ul className="divide-y divide-border-subtle">{items.map(item =>
-              "server" in item ? row(item.server, !matches.has(item), item.provider, item.signIn) :
-                <HostedMcpConnection onToken={item.entry.mcp?.token && !item.entry.connected ? () => create(presets.find(p => p.id === item.entry.id)) : undefined}
-                  tokenId={prefix + "-" + item.entry.display_name} key={item.entry.id} hidden={!matches.has(item)} workspace={workspace} entry={item.entry} />)}</ul>
+              item.server ? row(item.server, !visible.has(item), item.app) :
+                <HostedMcpConnection onToken={item.app.mcp?.token && !item.app.connected ? () => create(presets.find(p => p.id === item.app.id)) : undefined}
+                  tokenId={prefix + "-" + item.app.display_name} key={item.app.id} hidden={!visible.has(item)} workspace={workspace} entry={item.app} />)}</ul>
           </>}
       </DashboardPanel>}
     {editor && <Suspense fallback={<output>Opening server settings…</output>}><ServerEditor presets={presets} canReconnect={editor !== "new" && hosted.some(entry => entry.id === editor.slug && entry.configured)} initialPreset={editor === "new" ? initialPreset : undefined} managed={editor !== "new" && hosted.some(entry => entry.id === editor.slug && entry.id === editor.secret_name)} server={editor === "new" ? null : editor} servers={rows ?? []} workspace={workspace}
-      close={() => setEditor(null)} restoreFocus={event => {
-        const target = editorReturnFocus.current && document.getElementById(editorReturnFocus.current);
-        if (target) {
-          event.preventDefault();
-          target.focus();
-          editorReturnFocus.current = null;
-        }
-      }} saved={server => {clear(); editorReturnFocus.current = prefix + server.id; update(server); setEditor(null); router.refresh();}} /></Suspense>}
+      close={() => setEditor(null)} restoreFocus={restore}
+      saved={server => {clear(); returnTo(prefix + server.id); update(server); setEditor(null); router.refresh();}} /></Suspense>}
   </Section>;
 }

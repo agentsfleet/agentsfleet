@@ -1,8 +1,12 @@
 use std::time::Duration;
 
+use af_core::error_code;
+use af_core::test_util::trace::Capture;
+use afd_db::test_util::unreachable_db;
 use serde_json::json;
 
 use super::{Answer, Counting, IN_AN_HOUR, INTEGRATION, NOW, ask, broker, stored, workspace};
+use crate::credential::broker::vendors::{EVENT_ADDRESS_UNREAD, EVENT_ADDRESS_UNUSABLE, usable};
 use crate::credential::broker::{Ask, Exchanger as _, Vendors};
 use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{NEVER_EXPIRES, Outcome, Retry};
@@ -58,7 +62,7 @@ fn undialled_client() -> reqwest::Client {
 #[tokio::test]
 async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve() {
     let registry = Registry;
-    let empty = Vendors::new(Platform::empty(), undialled_client());
+    let empty = Vendors::new(unreachable_db(), Platform::empty(), undialled_client());
     let workspace = workspace();
 
     for name in ["github", "zoho"] {
@@ -108,7 +112,7 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
                 client_secret: "secret".to_owned().into(),
             },
         );
-    let vendors = Vendors::new(configured, undialled_client());
+    let vendors = Vendors::new(unreachable_db(), configured, undialled_client());
 
     let github = registry.resolve("github").expect("GitHub resolves");
     let github_handle = json!({INTEGRATION: "github", "installation_id": 7});
@@ -122,14 +126,50 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
         Outcome::MintFailed(Retry::Permanent)
     ));
 
+    // A refresh connector reads its app's row, and a database that will not
+    // answer is a failure the caller may retry.
+    let capture = Capture::install();
     let zoho = registry.resolve("zoho").expect("Zoho resolves");
-    let zoho_handle = json!({INTEGRATION: "zoho"});
     assert!(matches!(
         vendors
-            .exchange(zoho, ask(&workspace, &zoho_handle, GithubAccess::Full))
+            .exchange(
+                zoho,
+                ask(&workspace, &super::zoho_handle(), GithubAccess::Full)
+            )
             .await,
-        Outcome::ReconnectRequired
+        Outcome::MintFailed(Retry::Transient)
     ));
+    let line = capture.only(EVENT_ADDRESS_UNREAD);
+    assert_eq!(line.field("app"), Some("zoho"));
+    assert_eq!(
+        line.field("error_code"),
+        Some(error_code::INTERNAL_DB_UNAVAILABLE.as_str())
+    );
+}
+
+#[test]
+fn an_address_no_secret_may_be_posted_to_is_refused_naming_the_app() {
+    for (published, reason) in [
+        (None, "not_published"),
+        (Some("http://auth.example.com/token"), "invalid_scheme"),
+        (Some("https://10.0.0.1/token"), "blocked_host"),
+        (Some("https://localhost/token"), "blocked_host"),
+        (Some(""), "invalid_scheme"),
+    ] {
+        let capture = Capture::install();
+        let refused = usable("jira", published.map(str::to_owned));
+        assert!(matches!(refused, Err(Outcome::Unconfigured)), "{reason}");
+        let line = capture.only(EVENT_ADDRESS_UNUSABLE);
+        assert_eq!(line.field("app"), Some("jira"));
+        assert_eq!(line.field("reason"), Some(reason), "{published:?}");
+        assert_eq!(
+            line.field("error_code"),
+            Some(error_code::CRED_BROKER_NOT_CONFIGURED.as_str())
+        );
+    }
+
+    let address = "https://auth.example.com/token";
+    assert!(matches!(usable("jira", Some(address.to_owned())), Ok(kept) if kept == address));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

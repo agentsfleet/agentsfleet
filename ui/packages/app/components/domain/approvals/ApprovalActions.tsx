@@ -13,7 +13,7 @@ import { APPROVAL_DECISION, APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types
 import { useApprovalDecision } from "./use-approval-decision";
 import { readApprovalAction } from "@/lib/actions/fleet-approvals";
 import { Gate, type SummaryApproval } from "./use-fleet-approval";
-import { AccessRequest, accessTitle } from "./AccessRequest";
+import { AccessRequest, useAccessTitle } from "./AccessRequest";
 import { FleetPayloadDisclosure } from "../activity/messages/FleetPayloadDisclosure";
 import { PersonLabel } from "../shared/identity/PersonLabel";
 
@@ -40,13 +40,14 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState<RecordedApproval | null>(null);
   const {pending, checking, locked, feedback, error, resolve, checkStatus} = useApprovalDecision(gate, result => {setReceipt(result); onResolved(gate.fleet_id);});
+  const accessTitle = useAccessTitle(gate);
   const check = <Button variant="ghost" size="sm" onClick={() => void checkStatus()} disabled={pending} aria-busy={checking}>
     <span data-chat-loading={checking}>{checking ? "Checking status…" : "Check status"}</span></Button>;
   if (feedback.kind === "inaccessible") return <><Alert variant="destructive">{feedback.message}</Alert>{check}</>;
   const disabled = pending || locked;
   const status = feedback.kind === "open" ? feedback.status : gate.status;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
-  const title = (access && accessTitle(gate)) || gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
+  const title = (access && accessTitle) || gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const decide = (decision: ApprovalDecision) => {onStart(); void resolve(decision, "");};
   const deny = access && <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
     onClick={() => decide(APPROVAL_DECISION.DENY)}><span>Deny</span></Button>;

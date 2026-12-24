@@ -14,7 +14,7 @@ use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
 
 use super::support::{
-    connection_named, delete_refusal, may_disconnect, require_system_scope, writable_checkpoint,
+    delete_refusal, may_disconnect, provider_named, require_system_scope, writable_checkpoint,
 };
 use super::{EVENT_DELETE, SecretPath};
 
@@ -53,17 +53,7 @@ pub(crate) async fn remove<D: TenantPlane>(
     if services.platform_admin_workspace() == Some(&owned.workspace) {
         require_system_scope(&principal, "delete", &name)?;
     }
-    let connection = if name.as_str().ends_with("-mcp") {
-        services
-            .connectors()
-            .mcp()
-            .resolve(name.as_str())
-            .await
-            .map_err(Refusal::at(EVENT_DELETE))?
-    } else {
-        connection_named(&name)
-    };
-    if let Some(provider) = connection {
+    if let Some(provider) = provider_named(services.as_ref(), name.as_str(), EVENT_DELETE).await? {
         may_disconnect(&principal)?;
         return match services
             .connectors()

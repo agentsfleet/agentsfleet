@@ -22708,11 +22708,14 @@
       },
       "CatalogueEntry": {
         "type": "object",
-        "description": "One row of `GET …/connectors`.\n\nNo secret material and no field that could carry any — the whole document is\nfour facts about availability.",
+        "description": "One row of `GET …/connectors`.\n\nNo secret material and no field that could carry any: what the app is, and\nwhether it can be connected.",
         "required": [
           "id",
           "archetype",
           "display_name",
+          "description",
+          "keywords",
+          "retired",
           "configured",
           "connected"
         ],
@@ -22729,6 +22732,11 @@
             "type": "boolean",
             "description": "Whether THIS workspace holds a landed grant for it."
           },
+          "description": {
+            "type": "string",
+            "description": "Short directory copy. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "display_name": {
             "type": "string",
             "description": "The name a card shows."
@@ -22736,6 +22744,14 @@
           "id": {
             "type": "string",
             "description": "The provider's route segment, which is also its stored id."
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Additional search terms. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "label": {
             "type": [
@@ -22748,13 +22764,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/HostedSetup",
-                "description": "Hosted MCP setup. Native connections have no MCP settings."
+                "description": "The MCP server the app is reached over. Omitted for other apps."
               },
               {
                 "type": "null"
               }
             ],
             "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "True when the app takes no new connections. Existing ones keep working. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           }
         }
@@ -28384,35 +28405,14 @@
       },
       "HostedSetup": {
         "type": "object",
-        "description": "Public attributes needed for sign-in and optional manual setup.",
+        "description": "An app's MCP server, and how to use it with an existing token.",
         "required": [
-          "resource",
-          "description",
-          "keywords",
-          "retired"
+          "resource"
         ],
         "properties": {
-          "description": {
-            "type": "string",
-            "description": "Short directory copy. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
-          },
-          "keywords": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Additional search terms. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
-          },
           "resource": {
             "type": "string",
             "description": "Destination displayed before consent. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
-          },
-          "retired": {
-            "type": "boolean",
-            "description": "Existing connections only. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           },
           "token": {

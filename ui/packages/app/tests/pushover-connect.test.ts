@@ -43,6 +43,9 @@ const PUSHOVER: ConnectorCatalogEntry = {
   id: "pushover",
   archetype: CONNECTOR_ARCHETYPE.subscription,
   display_name: "Pushover",
+  description: "Send alerts to your phone",
+  keywords: ["alerts"],
+  retired: false,
   configured: true,
   connected: false,
   label: null,
@@ -82,7 +85,6 @@ describe("Pushover card and subscription callback relay", () => {
         React.createElement(IntegrationsConnectors, {
           workspaceId: WS,
           catalog: [PUSHOVER],
-          catalogError: null,
         }),
       );
       const card = screen.getByTestId("integration-pushover");

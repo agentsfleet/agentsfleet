@@ -51,7 +51,7 @@ pub(crate) fn clocked(
         vault: afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
         broker: Arc::new(Broker::new(
             Arc::new(afd_credential::secrets::Registry::default()),
-            Arc::new(Vendors::new(Platform::empty(), vendors)),
+            Arc::new(Vendors::new(database.clone(), Platform::empty(), vendors)),
         )),
         restrictions: afd_approval::AccessRestrictions::new(database.clone(), Entropy::new()),
         thread: Arc::new(afd_fleet::run::history::Conversations::new(

@@ -345,7 +345,7 @@ test("Review focuses the exact restore request and both decision targets remain 
   await page.route(url => url.pathname.endsWith("/access"), route => route.fulfill({json: {items: [app, server]}}));
   await page.route(url => url.pathname.endsWith("/approvals/" + otherId), route => {
     detailReads++;
-    return route.fulfill({json: {...gate, gate_id: otherId, evidence: {kind: "mcp", service: "incident"}}});
+    return route.fulfill({json: {...gate, gate_id: otherId, evidence: {kind: "mcp", namespace: "mcp", service: "incident"}}});
   });
   await page.goto(chatProbe + "?visual=1&state=completed&approvalRoute=1&approvalsInChat=1");
   const card = page.getByRole("log").locator("[data-approval-gate]");
@@ -378,7 +378,7 @@ test("Review focuses the exact restore request and both decision targets remain 
   expect(await label.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(60);
   await other.click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Restore incident access?");
+  await expect(dialog).toContainText("Restore Incident tools access?");
   await expect(dialog).not.toContainText("GitHub");
   expect(detailReads).toBe(1);
 });

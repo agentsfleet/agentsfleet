@@ -39,9 +39,9 @@ export async function serviceDestinations(workspace: string) {
     const apps = catalog.filter(entry => !entry.mcp)
       .map(entry => ({id: "app-" + entry.id, name: entry.display_name, detail: "App"}));
     const hosted = catalog.filter(entry => entry.mcp);
-    const tools = serverRows(hosted, servers.items).map(item => "entry" in item
-      ? {id: "app-" + item.entry.id, name: item.entry.display_name, detail: "Hosted MCP server"}
-      : {id: "server-" + item.server.id, name: item.server.display_name, detail: item.server.enabled ? "MCP server" : "Disabled server"});
+    const tools = serverRows(hosted, servers.items).map(({app, server}) => server
+      ? {id: "server-" + server.id, name: server.display_name, detail: server.enabled ? "MCP server" : "Disabled server"}
+      : {id: "app-" + app.id, name: app.display_name, detail: "Hosted MCP server"});
     return [...apps, ...tools];
   });
   return result.ok ? result.data : [];

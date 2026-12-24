@@ -132,7 +132,7 @@ async fn provisioned_names_the_providers_holding_a_bag_and_no_others() {
     let apps = deployment.apps();
 
     let provisioned = apps
-        .provisioned(Some(&deployment.admin))
+        .provisioned(Some(&deployment.admin), Provider::ALL)
         .await
         .expect("the directory listing reads");
     assert_eq!(
@@ -144,7 +144,7 @@ async fn provisioned_names_the_providers_holding_a_bag_and_no_others() {
     // A deployment with no admin workspace holds no apps — every provider
     // reads as not configured, which is exactly true.
     assert!(
-        apps.provisioned(None)
+        apps.provisioned(None, Provider::ALL)
             .await
             .expect("an absent admin workspace is not a fault")
             .is_empty(),

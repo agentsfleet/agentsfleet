@@ -2,8 +2,6 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-script_under_test="$script_dir/platform_secret_sync.sh"
-
 passed=0
 failed=0
 
@@ -18,35 +16,28 @@ bad() {
 }
 
 work_dir="$(mktemp -d)"
-stub_dir="$work_dir/bin"
-mkdir -p "$stub_dir"
-
 cleanup() {
   rm -rf -- "$work_dir"
 }
 trap cleanup EXIT
+
+# The script runs from a copy, beside the real app list plus a new app and a
+# retired one, so the suite proves a new entry needs no change here.
+stub_dir="$work_dir/bin"
+script_under_test="$work_dir/lib/platform_secret_sync.sh"
+apps_json="operations/apps/apps.json"
+mkdir -p "$stub_dir" "$work_dir/lib" "$work_dir/${apps_json%/*}"
+cp "$script_dir/platform_secret_sync.sh" "$script_dir/common.sh" "$work_dir/lib/"
+jq '. + [.[0] + {id: "new-mcp", retired: false}, .[0] + {id: "retired-mcp", retired: true}]' \
+  "$script_dir/../$apps_json" >"$work_dir/$apps_json"
 
 cat >"$stub_dir/op" <<'STUB'
 #!/usr/bin/env bash
 if [ "${1:-}" = "whoami" ]; then
   exit 0
 fi
-if [[ "$1" = item && "$2" = list ]]; then
-  [[ "${LIST_FAIL:-0}" = 0 ]] || exit 1
-  echo '[{"title":"notion-mcp-app"},{"title":"sentry-mcp-app"},{"title":"x-mcp-app"},{"title":"buffer-mcp-app"},{"title":"unknown-mcp-app"}]'
-  exit 0
-fi
-if [[ "$1" = item && "$2" = get ]]; then
-  if [[ "$3" = buffer-mcp-app && "${BUFFER_READY:-0}" = 0 ]]; then
-    echo '{"fields":[{"label":"pkce_secret","value":"provider-secret-sentinel"}]}'
-  elif [[ "$3" = "${BROKEN_ITEM:-}" ]]; then
-    echo '{"fields":[{"label":"client_id","value":"provider-secret-sentinel"}]}'
-  else
-    echo '{"fields":[{"label":"client_id","value":"id"},{"label":"client_secret","value":"provider-secret-sentinel"},{"label":"pkce_secret","value":"seed"}]}'
-  fi
-  exit 0
-fi
 ref="${2:-}"
+[[ -z "${MISSING_REF_MATCH:-}" || "$ref" != *"$MISSING_REF_MATCH"* ]] || exit 1
 if [ -n "${EMPTY_REF_MATCH:-}" ] && [[ "$ref" == *"$EMPTY_REF_MATCH"* ]]; then
   exit 0
 fi
@@ -230,7 +221,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-sentry-mcp app-pushover memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
+  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-buffer-mcp app-x-mcp app-pushover memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0
@@ -266,6 +257,8 @@ test_rejects_invalid_inputs_before_writes() {
     'app-slack|EMPTY_REF_MATCH=client_secret|empty 1Password field'
     'unknown||unsupported platform secret'
     'github-app||unsupported platform secret'
+    'app-unknown-mcp||unsupported platform secret'
+    'app-retired-mcp||unsupported platform secret'
   )
   for case_entry in "${cases[@]}"; do
     arguments="${case_entry#*|}"
@@ -317,46 +310,28 @@ test_ignores_ambient_api_endpoint_override() {
 }
 
 test_all_target_syncs_every_bag_and_fails_closed() {
-  local name="all target syncs every declared bag and fails closed on error"
-  local synced_log="$work_dir/synced_all" output status=0 bag
+  local name="all target syncs each bag once, skips an unregistered MCP app and fails closed"
+  local synced_log="$work_dir/synced_all" output status=0 flag
   : >"$synced_log"
-  output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log")" || status=$?
+  output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log" MISSING_REF_MATCH=notion-mcp-app/client_id)" || status=$?
   local expected_bags=(
-    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover
+    app-github app-slack app-linear app-jira app-zoho app-pushover
+    app-apollo-mcp app-attio-mcp app-buffer-mcp app-clay-mcp app-hubspot-mcp app-sentry-mcp app-x-mcp app-new-mcp
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic
   )
   if [ "$status" -ne 0 ]; then bad "$name" "all target failed unexpectedly: $output"; return; fi
-  for bag in "${expected_bags[@]}"; do
-    if ! grep -qx "$bag" "$synced_log"; then bad "$name" "all target skipped bag $bag"; return; fi
-  done
-  status=0
-  output="$(run_sync all 0 EXPECTED_NAME="" FAIL_BAG="analytics-posthog")" || status=$?
-  if [ "$status" -eq 0 ]; then bad "$name" "all target did not fail closed when a bag write failed"
-  else ok "$name"; fi
-}
-
-test_dev_mcp_restore() {
-  local name="dev MCP preflight and configured-only restore" output flag
-  local log="$work_dir/mcp"
-  : >"$log"
-  output="$(run_sync check-mcp 0 ALLOW_PLATFORM_SECRET_WRITES=0 SYNCED_LOG="$log")" || { bad "$name" "preflight failed"; return; }
-  if [[ -s "$log" || "$output" != *"pending client_id"* || "$output" != *"hubspot-mcp — missing"* || "$output" = *sentinel* ]]; then
-    bad "$name" "unsafe or incomplete status"; return
+  if ! output="$output$(diff <(printf '%s\n' "${expected_bags[@]}" | sort) <(sort "$synced_log"))"; then
+    bad "$name" "all target synced other bags: $output"; return
   fi
-  for flag in LIST_FAIL=1 BROKEN_ITEM=x-mcp-app ENV=prod VAULT=ZMB_CD_PROD ALLOW_PLATFORM_SECRET_WRITES=0; do
-    if run_sync configured-mcp 0 "$flag" >/dev/null; then bad "$name" "accepted $flag"; return; fi
+  if [[ "$output" != *"app-notion-mcp skipped: no client_id"* ]]; then bad "$name" "the skip was not reported"; return; fi
+  for flag in FAIL_BAG=analytics-posthog MISSING_REF_MATCH=jira-app/client_id MISSING_REF_MATCH=x-mcp-app/client_secret; do
+    if run_sync all 0 EXPECTED_NAME="" "$flag" >/dev/null; then bad "$name" "all target passed with $flag"; return; fi
   done
-  run_sync configured-mcp 0 EXPECTED_NAME="" SYNCED_LOG="$log" >/dev/null || { bad "$name" "sync failed"; return; }
-  if [[ "$(cat "$log")" != app-x-mcp ]]; then bad "$name" "unexpected bag"; return; fi
-  : >"$log"
-  run_sync configured-mcp 0 EXPECTED_NAME="" SYNCED_LOG="$log" BUFFER_READY=1 >/dev/null || { bad "$name" "public client failed"; return; }
-  if [[ "$(cat "$log")" != $'app-buffer-mcp\napp-x-mcp' ]]; then bad "$name" "missing bag"; return; fi
   ok "$name"
 }
 
 echo "platform-secret sync regression tests"
-test_dev_mcp_restore
 test_requires_explicit_write_approval
 test_creates_complete_github_bag_without_leaking
 test_replaces_existing_bag_in_one_put

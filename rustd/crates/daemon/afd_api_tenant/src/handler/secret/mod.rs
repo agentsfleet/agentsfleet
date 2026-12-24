@@ -9,6 +9,7 @@ use std::sync::Arc;
 #[cfg(feature = "openapi")]
 use afd_api_wire::secret::StoreSecretRequest;
 use afd_api_wire::secret::{ReplaceSecretRequest, SecretsResponse, StoredSecretResponse};
+use afd_vault::platform::PREFIX_APP;
 use afd_vault::{SecretBody, SecretName};
 use axum::Json;
 use axum::body::Bytes;
@@ -19,9 +20,7 @@ use serde::Deserialize;
 
 use crate::auth::{Acting, PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::{
-    TenantPlane, WorkspaceConnectors as _, WorkspaceFleets as _, WorkspaceSecrets as _,
-};
+use crate::services::{TenantPlane, WorkspaceFleets as _, WorkspaceSecrets as _};
 
 mod delete;
 mod support;
@@ -31,8 +30,9 @@ pub(crate) use self::delete::__path_remove;
 pub(crate) use self::delete::remove;
 
 use support::{
-    check_stored_kind_writable, check_system_model_name, parse_writable_kind, read_body,
-    read_store_body, require_system_scope, summary, writable_create, writable_name,
+    check_stored_kind_writable, check_system_model_name, parse_writable_kind, provider_named,
+    read_body, read_store_body, require_system_scope, summary, unpublished_name, writable_create,
+    writable_name,
 };
 
 const EVENT_STORE: &str = "secret_store_failed";
@@ -96,42 +96,19 @@ pub(crate) async fn store<D: TenantPlane>(
     let request = read_store_body(&body)?;
     let name = SecretName::parse(&request.name).map_err(Refusal::at(EVENT_STORE))?;
     writable_name(&name)?;
-    if name.as_str().ends_with("-mcp")
-        && services
-            .connectors()
-            .mcp()
-            .resolve(name.as_str())
-            .await
-            .map_err(Refusal::at(EVENT_STORE))?
-            .is_some()
-    {
-        return Err(Refusal::coded(
-            af_core::error_code::SECRET_NAME_RESERVED,
-            "This name belongs to a hosted connector",
-        ));
-    }
+    unpublished_name(services.as_ref(), &name, EVENT_STORE).await?;
     let kind = parse_writable_kind(&request.kind)?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
-    let hosted = if is_system
-        && kind == afd_vault::Kind::PlatformKey
-        && let Some(id) = name.as_str().strip_prefix("app-")
-        && id.ends_with("-mcp")
-    {
-        services
-            .connectors()
-            .mcp()
-            .resolve(id)
-            .await
-            .map_err(Refusal::at(EVENT_STORE))?
-    } else {
-        None
+    let app = match name.as_str().strip_prefix(PREFIX_APP) {
+        Some(id) if is_system => provider_named(services.as_ref(), id, EVENT_STORE).await?,
+        _ => None,
     };
     writable_create(
-        hosted,
         &principal,
         is_system,
         &name,
         kind,
+        app,
         services.storage_credential_name(),
     )?;
     let secret = SecretBody::parse(request.data, kind).map_err(Refusal::at(EVENT_STORE))?;
@@ -248,20 +225,7 @@ pub(crate) async fn replace<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let name = SecretName::parse(&name).map_err(Refusal::at(EVENT_REPLACE))?;
     writable_name(&name)?;
-    if name.as_str().ends_with("-mcp")
-        && services
-            .connectors()
-            .mcp()
-            .resolve(name.as_str())
-            .await
-            .map_err(Refusal::at(EVENT_STORE))?
-            .is_some()
-    {
-        return Err(Refusal::coded(
-            af_core::error_code::SECRET_NAME_RESERVED,
-            "This name belongs to a hosted connector",
-        ));
-    }
+    unpublished_name(services.as_ref(), &name, EVENT_REPLACE).await?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
     if is_system {
         require_system_scope(&principal, "replace", &name)?;

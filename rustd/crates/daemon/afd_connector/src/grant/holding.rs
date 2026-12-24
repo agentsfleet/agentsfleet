@@ -122,7 +122,7 @@ impl Grants {
             return Ok(Connection::from_pushover(stored.expose()));
         }
         if provider.mcp_resource().is_some() {
-            let hosted = hosted_mcp_slugs_on(&mut connection, workspace, &[provider]).await?;
+            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
             return Ok(hosted
                 .contains(provider.id())
                 .then(|| Connection::from_hosted_mcp(stored.expose()))
@@ -243,7 +243,7 @@ impl Grants {
             return Ok(Some((handle, Some(install))));
         }
         if provider.mcp_resource().is_some() {
-            let hosted = hosted_mcp_slugs_on(&mut connection, workspace, &[provider]).await?;
+            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
             return Ok(hosted.contains(provider.id()).then_some((handle, None)));
         }
         if non_empty_str(&handle, HANDLE_INTEGRATION) != Some(provider.id()) {

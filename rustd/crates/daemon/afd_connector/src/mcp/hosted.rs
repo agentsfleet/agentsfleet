@@ -11,9 +11,9 @@ impl Provider {
     /// Canonical audience and destination of a hosted MCP credential.
     #[must_use]
     pub const fn mcp_resource(self) -> Option<&'static str> {
-        match self {
-            Self::Hosted(p) => Some(p.resource.as_str()),
-            _ => None,
+        match self.hosted() {
+            Some(app) => Some(app.resource.as_str()),
+            None => None,
         }
     }
 }
@@ -31,15 +31,16 @@ pub(crate) fn authorize(
     app: &AppCredentials,
     nonce: &str,
 ) -> Option<String> {
-    let Some(resource) = provider.mcp_resource() else {
+    let Some(server) = provider.hosted() else {
         return Some(url);
     };
     let mut url = Url::parse(&url).ok()?;
     let challenge = URL_SAFE_NO_PAD.encode(af_crypto::digest::sha256(
         verifier(app, nonce).expose().as_bytes(),
     ));
-    if provider.hosted()?.send_resource {
-        url.query_pairs_mut().append_pair("resource", resource);
+    if server.send_resource {
+        url.query_pairs_mut()
+            .append_pair("resource", &server.resource);
     }
     url.query_pairs_mut()
         .append_pair("code_challenge_method", "S256")
@@ -86,31 +87,21 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
     })
 }
 
-#[cfg(test)]
-pub(crate) fn check_destination(
+/// Holds a server to where its credential may be sent. `app` is the published
+/// app `name` belongs to, if any. A native connector's grant signs in to no
+/// MCP server.
+pub(super) fn check_destination(
+    app: Option<Provider>,
     name: &str,
     endpoint: &str,
     kind: super::AuthKind,
 ) -> crate::error::Result<()> {
-    check_resolved(Provider::parse(name), name, endpoint, kind)
-}
-
-pub(super) fn check_resolved(
-    provider: Option<Provider>,
-    name: &str,
-    endpoint: &str,
-    kind: super::AuthKind,
-) -> crate::error::Result<()> {
-    let provider = provider.or_else(|| Provider::parse(name));
-    if name == afd_vault::CHECKPOINT_KEY_NAME
-        || Provider::from_app_key(name).is_some()
-        || provider
-            .is_some_and(|provider| provider.id() != name || provider.mcp_resource().is_none())
-    {
+    if name == afd_vault::CHECKPOINT_KEY_NAME || Provider::parse(name).is_some() {
         return Err(crate::error::raise::mcp_secret_not_found());
     }
-    if let Some(resource) = provider.and_then(Provider::mcp_resource)
-        && (resource != endpoint || kind != super::AuthKind::BearerSecret)
+    if app
+        .and_then(Provider::mcp_resource)
+        .is_some_and(|resource| resource != endpoint || kind != super::AuthKind::BearerSecret)
     {
         return Err(crate::error::raise::mcp_invalid_input(
             "This OAuth credential belongs to a different resource",

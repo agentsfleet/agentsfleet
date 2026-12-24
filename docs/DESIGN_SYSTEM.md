@@ -16,10 +16,7 @@ The app approval does not change website display sizing or approve new public AP
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
 Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
 
-Open the HTML file in a browser with JavaScript enabled. The file embeds Orbit, the mascot and the app fonts for offline review.
-
-After changing those assets, install the UI dependencies and run `bun scripts/sync-human-app.mjs` from the repository root.
-`make lint-app` checks that the embedded copies match.
+Open the file from a checkout of the repository, in a browser with JavaScript enabled. It links the fonts, the mascot and Orbit by relative path, so a copy of the file alone shows none of them.
 
 In the app, **Account → Play Orbit** opens the same game in a new tab. Place it below Appearance.
 
@@ -37,7 +34,7 @@ Use `ServiceMark` to decorate registered services by ID or server slug. An unkno
 - **Sign in and sign up** share the account panel. The mascot lands once above the greeting. Keep the form as the only interactive area.
 - **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
 - **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
-- **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
+- **Apps & tools** lists direct connections first, then Model Context Protocol (MCP) servers, both from the workspace catalog. Under every app's name, show in a few words what a fleet can do with it. Search finds an app by its name, description and keywords.
 - **Models** uses `ProviderMark` beside each provider name and in the picker. A small badge identifies a model family served by a different provider.
 - **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
@@ -124,7 +121,7 @@ Indy's inspected Amp references establish the compact scale; Manrope remains the
 | Summary decisions, output names, descriptions | 13px / 20px | 400; emphasis 500 | Same |
 | Dashboard supporting descriptions | 13px / 20px | 500 | Same |
 | MCP provider name | 14px / 20px | 700 | 13px / 20px |
-| MCP destination | 13px / 20px | 500 | 12px / 16px |
+| App description and MCP destination | 13px / 20px | 500 | 12px / 16px |
 | Metadata, timestamps, counts | 12px / 16px | 400 | Same |
 | Fleet header and section labels | 13px / 20px | 600 | Same |
 | Dashboard page title | clamp(22px, 2vw, 30px) / 1.3 | 750 | Apps & tools uses 18px / 1.3 |

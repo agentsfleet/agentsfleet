@@ -3,9 +3,8 @@ import { hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { test } from "./fixtures/chat-probe";
 
 const apps = ["github", "slack", "linear", "jira", "zoho", "pushover"];
-const providers = hostedCatalogue.map(entry => entry.id);
 
-async function palette(page: Page, reference: boolean) {
+async function palette(page: Page, reference: boolean, providers: string[]) {
   return page.evaluate(({reference, apps, providers}) => {
     const styles = (selector: string) => {
       const element = document.querySelector(selector);
@@ -34,6 +33,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.emulateMedia({reducedMotion: "reduce"});
     const expected = new Map<number, Awaited<ReturnType<typeof palette>>>();
     let highlight = "";
+    let providers: string[] = [];
     for (const reference of [true, false]) {
       await page.goto(reference ? new URL("../../../../../docs/human_app.html#connections", import.meta.url).href
         : chatProbe + "?resourcePages=1&resource=integrations&hosted=available&directory=1");
@@ -44,9 +44,14 @@ for (const theme of ["dark", "light"] as const) {
         await document.fonts.ready;
         await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
       }, theme);
+      if (reference) {
+        // An app added to the list since the reference was drawn has no color there to compare with.
+        const drawn = await page.locator("#mcp-server-list .mcp-server").evaluateAll(rows => rows.map(row => row.id));
+        providers = hostedCatalogue.map(entry => entry.id).filter(id => drawn.includes("mcp-server-" + id.replace(/-mcp$/, "")));
+      }
       for (const width of isMobile ? [320, 390] : [1440]) {
         await page.setViewportSize({width, height: isMobile ? 844 : 900});
-        const colors = await palette(page, reference);
+        const colors = await palette(page, reference, providers);
         if (reference) expected.set(width, colors);
         else expect(colors).toEqual(expected.get(width));
       }

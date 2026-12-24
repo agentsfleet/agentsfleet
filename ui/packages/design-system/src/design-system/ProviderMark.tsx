@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 // Original symbols for recurring providers. The adjacent label carries the identity.
 const marks = new Map([
   ["platform", "M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3.5 3.5m7 7L19 19M5 19l3.5-3.5m7-7L19 5"],
@@ -22,15 +20,15 @@ const marks = new Map([
 const FAMILY = /(?:^|[/_-])(qwen|minimax|kimi|glm|deepseek|gemini|muse|gpt)(?:[0-9._/-]|$)/i;
 const familyAliases = new Map([["muse", "meta"], ["gpt", "openai"]]);
 
-export function ProviderMark({provider, model = "", children, className}: {provider: string; model?: string; children?: ReactNode; className?: string}) {
+export function ProviderMark({provider, model = ""}: {provider: string; model?: string}) {
   const match = FAMILY.exec(model)?.[1]?.toLowerCase();
   const family = match && (familyAliases.get(match) ?? match);
-  return <span data-slot="provider-mark" className={className} data-provider={provider} aria-hidden="true">
-    {children ?? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  return <span data-slot="provider-mark" data-provider={provider} aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d={marks.get(provider) ?? "m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"} />
       {provider === "platform" && <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />}
-    </svg>}
+    </svg>
     {family && family !== provider && <svg data-model-family={family} fill="none" viewBox="0 0 24 24" width="18" height="18">
       <path d={marks.get(family)} stroke="currentColor" strokeLinejoin="round" strokeWidth="2" fill="none" />
     </svg>}

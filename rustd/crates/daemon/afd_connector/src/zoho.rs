@@ -15,16 +15,10 @@
 
 use af_core::credential::{ZOHO_ACCOUNTS_SERVERS, ZOHO_TOKEN_PATH};
 
-/// The default token endpoint, for a callback that named no data centre.
-///
-/// Named here rather than in [`crate::registry`] so the US answer has one
-/// spelling across the default and the resolver (RULE UFS).
-pub const US_TOKEN_ENDPOINT: &str = "https://accounts.zoho.com/oauth/v2/token";
-
 /// One of Zoho's data centres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DataCentre {
-    /// The default, and the answer for a `location` this build does not know.
+    /// The default, for a callback that names no centre this build knows.
     UnitedStates,
     Europe,
     India,
@@ -35,22 +29,27 @@ enum DataCentre {
 }
 
 impl DataCentre {
-    /// The centre a callback's `location` names.
+    /// The centre a callback's `location` names, if this build knows it.
+    fn named(location: &str) -> Option<Self> {
+        Some(match location {
+            "us" => Self::UnitedStates,
+            "eu" => Self::Europe,
+            "in" => Self::India,
+            "au" => Self::Australia,
+            "cn" => Self::China,
+            "jp" => Self::Japan,
+            "ca" => Self::Canada,
+            _ => return None,
+        })
+    }
+
+    /// [`Self::named`], or the United States when the callback names none.
     ///
-    /// An absent or unrecognised value is the United States, which is the
-    /// fail-safe answer rather than a guess: it is where every authorize starts,
-    /// so it is the centre a single-region tenant's code came from, and a wrong
-    /// guess costs a refused exchange rather than a misplaced token.
-    fn named(location: Option<&str>) -> Self {
-        match location {
-            Some("eu") => Self::Europe,
-            Some("in") => Self::India,
-            Some("au") => Self::Australia,
-            Some("cn") => Self::China,
-            Some("jp") => Self::Japan,
-            Some("ca") => Self::Canada,
-            _ => Self::UnitedStates,
-        }
+    /// The fail-safe answer rather than a guess: it is where every authorize
+    /// starts, so it is the centre a single-region tenant's code came from, and
+    /// a wrong guess costs a refused exchange rather than a misplaced token.
+    fn of(location: Option<&str>) -> Self {
+        location.and_then(Self::named).unwrap_or(Self::UnitedStates)
     }
 
     /// This centre's accounts server, which is also where a refresh is minted.
@@ -90,13 +89,13 @@ impl DataCentre {
 /// original code was issued by.
 #[must_use]
 pub fn accounts_base(location: Option<&str>) -> &'static str {
-    DataCentre::named(location).accounts_base()
+    DataCentre::of(location).accounts_base()
 }
 
 /// The Zoho Desk API base URL for `location`.
 #[must_use]
 pub fn desk_base(location: Option<&str>) -> &'static str {
-    DataCentre::named(location).desk_base()
+    DataCentre::of(location).desk_base()
 }
 
 /// Resolves the Zoho Desk API base from OAuth `api_domain` and `location`.
@@ -151,15 +150,19 @@ pub fn jwks_url(api_domain: Option<&str>) -> String {
     format!("{origin}/.well-known/jwks.json")
 }
 
-/// The token endpoint a callback's `location` names.
+/// Where a code issued at the data centre `location` names is redeemed.
+///
+/// `None` for a centre this build does not know, whose code is tried at the
+/// address the app's row lists.
 #[must_use]
-pub fn token_endpoint(location: Option<&str>) -> String {
-    format!("{}{ZOHO_TOKEN_PATH}", accounts_base(location))
+pub(crate) fn token_url(location: &str) -> Option<String> {
+    let base = DataCentre::named(location)?.accounts_base();
+    Some(format!("{base}{ZOHO_TOKEN_PATH}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{US_TOKEN_ENDPOINT, accounts_base, desk_base, resolve_desk_base, token_endpoint};
+    use super::{accounts_base, desk_base, resolve_desk_base, token_url};
 
     #[test]
     fn zoho_desk_base_maps_generic_zohoapis_domains_to_regional_desk_host() {
@@ -263,16 +266,19 @@ mod tests {
         }
     }
 
-    /// The endpoint is the base with the one token path appended.
-    ///
-    /// And the default the registry carries is the same string this resolver
-    /// answers for a callback that named nothing — one spelling, two readers.
+    /// A named centre redeems at its own accounts server, and an unknown one
+    /// names nowhere, so the listed address answers for it.
     #[test]
-    fn the_token_endpoint_is_the_accounts_base_and_the_one_path() {
-        assert_eq!(token_endpoint(None), US_TOKEN_ENDPOINT);
-        assert_eq!(
-            token_endpoint(Some("ca")),
-            "https://accounts.zohocloud.ca/oauth/v2/token",
-        );
+    fn only_a_known_centre_names_where_its_code_is_redeemed() {
+        for (location, address) in [
+            ("us", Some("https://accounts.zoho.com/oauth/v2/token")),
+            ("eu", Some("https://accounts.zoho.eu/oauth/v2/token")),
+            ("ca", Some("https://accounts.zohocloud.ca/oauth/v2/token")),
+            ("mars", None),
+            ("EU", None),
+            ("", None),
+        ] {
+            assert_eq!(token_url(location).as_deref(), address, "`{location}`");
+        }
     }
 }

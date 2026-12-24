@@ -5,8 +5,9 @@
 //! could be connected, [`connect`] starts a round-trip, [`callback`] finishes
 //! one, [`landing`] says where the person goes afterwards, and [`status`]
 //! reads or forgets what landed. Per-provider difference
-//! lives in `afd_connector`'s registry and nowhere here — adding a connector is
-//! an arm in that crate's matches, never a file in this directory.
+//! lives in `afd_connector` and nowhere here — adding a connector is a published
+//! row, and at most an arm in that crate's matches, never a file in this
+//! directory.
 //!
 //! # The provider segment is parsed once, at the edge
 //!
@@ -36,24 +37,28 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 
 use super::Refusal;
-use crate::services::WorkspaceConnectors as _;
+use crate::services::{TenantPlane, WebhookDelivery as _, WorkspaceConnectors as _};
 
+/// The provider a path segment names.
+///
+/// One this daemon has code for needs no row here, so a connection to it is
+/// read and let go of whatever is published; connecting it asks for the row.
+///
+/// # Errors
+/// `UZ-CONN-004` for a segment naming no app, and the datastore's own refusal
+/// when the published apps could not be read.
 async fn provider_of<D: TenantPlane>(
     services: &D,
     segment: &str,
 ) -> Result<afd_connector::Provider, Refusal> {
-    if !segment.ends_with("-mcp") {
-        return super::provider_of(segment);
-    }
     services
         .connectors()
         .mcp()
         .resolve(segment)
         .await
         .map_err(Refusal::at(EVENT_READ))?
-        .ok_or_else(|| Refusal::coded(error_code::CONNECTOR_UNKNOWN, "Unknown connector"))
+        .ok_or_else(super::unknown_provider)
 }
-use crate::services::{TenantPlane, WebhookDelivery as _};
 
 /// The scoped event a failed connector read is logged under.
 pub(crate) const EVENT_READ: &str = "connector_read_failed";

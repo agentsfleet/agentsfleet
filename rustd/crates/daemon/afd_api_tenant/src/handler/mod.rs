@@ -18,7 +18,7 @@ pub mod tenant;
 pub(crate) mod turn;
 
 pub(crate) use afd_http::handler::{
-    BrokenEscape, Refusal, decoded_parameter, parameter, provider_of,
+    BrokenEscape, Refusal, decoded_parameter, parameter, unknown_provider,
 };
 
 pub(crate) fn fleet_not_found() -> Refusal {

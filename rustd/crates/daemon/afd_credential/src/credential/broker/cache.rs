@@ -116,7 +116,7 @@ pub(super) enum Refused {
     Failed(Retry),
     /// The handle names a connector this registry does not carry.
     Unknown,
-    /// This deployment holds no platform credential for the connector.
+    /// This deployment is not set up to mint for the connector.
     Unconfigured,
 }
 

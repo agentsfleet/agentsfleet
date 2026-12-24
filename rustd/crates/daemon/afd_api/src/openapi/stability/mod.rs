@@ -24,11 +24,11 @@ const BETA_NOTE: &str = "Beta: this field may change shape before it is stable."
 /// The tool-call fields are read by the chat while its rendering is still
 /// being built, and the runner that fills them is new; both may reshape them.
 pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
-    ("CatalogueEntry", &["mcp"]),
     (
-        "HostedSetup",
-        &["resource", "description", "keywords", "token", "retired"],
+        "CatalogueEntry",
+        &["description", "keywords", "retired", "mcp"],
     ),
+    ("HostedSetup", &["resource", "token"]),
     ("TokenSetup", &["header", "hint", "read_only"]),
     ("NetworkPolicy", &["http_egress", "package_manager_domains"]),
     ("Mintable", &["allowed_hosts"]),

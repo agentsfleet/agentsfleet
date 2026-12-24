@@ -15,6 +15,7 @@ use super::model::{
 };
 use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
 use super::row::{EnabledRow, ServerRow};
+use crate::Provider;
 use crate::error::{Result, query, raise};
 
 const LIST_SERVERS: &str = include_str!("sql/list_servers.sql");
@@ -119,7 +120,7 @@ impl McpServers {
         let now = af_core::clock::now();
         for server in servers {
             if let Some(name) = server.secret_name.as_deref()
-                && super::hosted::check_resolved(
+                && super::hosted::check_destination(
                     server.provider,
                     name,
                     &server.endpoint_url,
@@ -156,18 +157,16 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         workspace: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
-        let hosted_keys: Vec<&str> = crate::registry::catalogue::INITIAL
-            .iter()
-            .map(|provider| provider.grant_key())
-            .collect();
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(workspace)
             .bind(afd_vault::Kind::CustomSecret.as_str())
             .bind(afd_vault::Kind::Connection.as_str())
-            .bind(&hosted_keys)
             .fetch_all(conn)
             .await?;
-        rows.into_iter().map(EnabledRow::into_enabled).collect()
+        Ok(rows
+            .into_iter()
+            .filter_map(EnabledRow::into_enabled)
+            .collect())
     }
 
     /// Reads one MCP server in `workspace`, returning `UZ-MCP-001` if absent.
@@ -248,7 +247,8 @@ impl McpServers {
             && self
                 .resolve(&current.slug)
                 .await?
-                .is_some_and(|p| p.mcp_resource() == Some(&current.endpoint_url));
+                .and_then(Provider::mcp_resource)
+                == Some(current.endpoint_url.as_str());
         let display_name = match patch.display_name {
             Some(name) => validate_display_name(&name)?,
             None => current.display_name,
@@ -314,10 +314,11 @@ impl McpServers {
             .map_err(query("delete workspace mcp server"))?;
         if let Some((slug, secret, endpoint)) = &removed
             && secret.as_ref() == Some(slug)
-            && crate::registry::catalogue::providers_on(&mut tx)
-                .await?
-                .iter()
-                .any(|p| p.id() == slug && p.mcp_resource() == Some(endpoint))
+            && Provider::resolve_on(&mut tx, slug)
+                .await
+                .map_err(query("read the app behind an MCP server"))?
+                .and_then(Provider::mcp_resource)
+                == Some(endpoint.as_str())
         {
             return Err(super::hosted::managed_error());
         }

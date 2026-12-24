@@ -308,9 +308,9 @@ for (const label of ["Notion", "Sentry", "HubSpot", "Apollo", "Clay", "Attio", "
   });
 }
 
-test("a canonical hosted server appears once and requires an explicit fleet enable", async ({page, chatProbe}, info) => {
+test("a canonical hosted server appears once, open to every fleet until someone switches it off", async ({page, chatProbe}, info) => {
   let server: McpServer = {...sampleMcpServer, id: "0199a801-1000-7000-8000-000000000016",
-    slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"};
+    slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true};
   let patch: unknown;
   let probes = 0;
   await page.route("**" + fixture + "**", async route => {
@@ -322,7 +322,7 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
         : {ok: true, data: {connected: true}}});
     }
     patch = request.postDataJSON();
-    server = {...server, enabled: true, etag: '"4"'};
+    server = {...server, enabled: false, etag: '"4"'};
     return route.fulfill({json: {ok: true, data: server}});
   });
   await page.goto(chatProbe + path + "&hosted=connected&mcpTransport");
@@ -331,6 +331,8 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   const icon = row.locator('[data-slot="provider-mark"]');
   const initial = await icon.evaluate(el => getComputedStyle(el).color);
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
+  await expect(row.getByText("Search and edit pages", {exact: true})).toBeVisible();
+  await expect(row.getByText("All fleets", {exact: true})).toBeVisible();
   await row.getByRole("button", {name:"Test connection"}).click();
   await expect(row.getByText("Connection failed", {exact:true})).toBeVisible();
   await expect(icon).not.toHaveCSS("color", initial);
@@ -345,11 +347,12 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   await expect(dialog.getByRole("button", {name: "Sign in again"})).toBeVisible();
   await expect(enable).toBeVisible();
   await shot(page, info, "edit-hosted-mcp");
-  await expect(enable).not.toBeChecked();
-  await enable.check();
+  await expect(enable).toBeChecked();
+  await enable.uncheck();
   await dialog.getByRole("button", {name:"Save changes"}).click();
   await expect(dialog).toBeHidden();
-  expect(patch).toEqual({display_name:"Notion", enabled:true});
+  expect(patch).toEqual({display_name:"Notion", enabled:false});
+  await expect(row.getByText("Disabled for fleets", {exact: true})).toBeVisible();
   await expect(page.getByRole("listitem", {name: "Sentry"}).getByRole("switch")).toHaveCount(0);
 });
 
@@ -375,6 +378,9 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   await expect(page.getByText("1 of 1 connected")).toBeVisible();
   await linear.getByRole("button", {name: "Linear", exact: true}).click();
   await expect(linear.getByText(/Subscribed fleets/)).toBeVisible();
+  await search.fill("support tickets");
+  await expect(page.getByText("1 of 1 connected")).toBeVisible();
+  await expect(page.getByTestId("integration-zoho").getByText("Answer support tickets")).toBeVisible();
   await search.fill("telegram");
   await expect(page.getByRole("button", {name:"Connect Telegram"})).toBeVisible();
   await search.fill("notion");
@@ -396,7 +402,7 @@ test("finds Buffer through its channels and reviews the destination before savin
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await expect(dialog.getByLabel("Quick setup")).toHaveValue("Buffer");
   await expect(dialog.getByText("https://mcp.buffer.com/mcp")).toBeVisible();
-  await expect(dialog.getByLabel("Enable for all fleets")).not.toBeChecked();
+  await expect(dialog.getByLabel("Enable for all fleets")).toBeChecked();
   await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
   for (const width of isMobile ? [390,320] : [1440]) {
     await page.setViewportSize({width, height: isMobile ? 844 : 900});
@@ -448,7 +454,7 @@ test("a new MCP-only token returns to the same draft and only its name goes to t
   await expect(page.getByRole("listitem", {name:"Buffer"})).toContainText("Not tested");
   await expect(page.getByRole("button", {name:"Use Buffer API key"})).toHaveCount(0);
   expect(writes).toEqual([{display_name:"Buffer", slug:"buffer", endpoint_url:"https://mcp.buffer.com/mcp",
-    auth_kind:"bearer_secret", auth_header:null, secret_name:"buffer-mcp-token", enabled:false}]);
+    auth_kind:"bearer_secret", auth_header:null, secret_name:"buffer-mcp-token", enabled:true}]);
 });
 
 for (const theme of ["light", "dark"] as const) {
@@ -480,6 +486,7 @@ for (const theme of ["light", "dark"] as const) {
           page.locator(reference ? ".page-heading h2" : "main h1"),
           section.getByRole("heading", {name:"MCP servers"}),
           row.locator("strong"), host, button,
+          page.locator(reference ? "#app-github .app-about" : "#app-github h3 + p"),
         ].map(locator => locator.evaluate(el => {
           const style = getComputedStyle(el);
           const family = style.fontFamily.split(",")[0]?.replace(/["']| Variable/g, "");

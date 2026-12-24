@@ -134,6 +134,16 @@ impl Fixture {
         })
     }
 
+    /// What the published app for `provider` is called.
+    pub(crate) async fn listed_name(&self, provider: Provider) -> String {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query_scalar("SELECT manifest->>'name' FROM connector.apps WHERE provider = $1")
+            .bind(provider.id())
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the lane publishes every app with code of its own")
+    }
+
     /// How many secrets this workspace holds, by name.
     ///
     /// A count as well as a read: a second connect that sealed under a second

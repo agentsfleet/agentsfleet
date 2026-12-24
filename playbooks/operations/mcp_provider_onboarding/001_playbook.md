@@ -5,85 +5,57 @@ verified: 2026-12-24
 executable: false
 ---
 
-# Add a provider to Apps & tools
+# Connect an app or MCP server to a workspace
 
 ## What this does
 
-Choose how a workspace connects to a remote Model Context Protocol (MCP) server.
-A member can add a custom server from Apps & tools today.
-A preset fills in its settings, and browser sign-in uses a registered OAuth client.
+Connects one workspace to a remote Model Context Protocol (MCP) server, by signing in, pasting a key or naming your own server.
+To offer an app to every workspace instead, [add it to Apps & tools](../apps/001_playbook.md#add-an-app).
 
 ## Before you begin
 
 Find the provider's setup guide and check who operates the server.
-Record the remote HTTPS address, supported authentication methods, data access, write permissions and potential charges.
+Check what data it can reach, what it can change and what it can charge for.
 
-A local command such as `npx` needs a separate host. The dashboard accepts a remote Streamable HTTP address.
+The dashboard accepts a remote Streamable HTTP address. A local command such as `npx` needs a separate host.
 
-Use a test workspace with `connector:write`. Authenticated connections also require `secret:write`.
+Use a test workspace with `connector:write`. A connection with a credential also requires `secret:write`.
 Use a test account with the smallest permissions the provider supports.
 
 ## Steps
 
-### Connect one workspace
-
 Open **Apps & tools → MCP servers**. Choose one path.
 
-- **Sign in to Notion.** Search for Notion, select **Sign in** and review the account and permissions. Return to the workspace and select **Test connection**. Try “Find the onboarding page in Notion and share its link.”
-- **Connect HubSpot for a test.** Sign in and test the connection. Check for **Disabled for fleets**.
+- **Sign in.** Find the app, select **Sign in** and review the account and permissions.
+- **Use your own key.** Select **Use API key** (**API key** on phones) and read what the key can reach. Choose or add a workspace secret holding just the key, then select **Add MCP server**. The vendors' guides for [Apollo](https://docs.apollo.io/docs/apollo-mcp), [Buffer](https://developers.buffer.com/guides/integrations/other-ai-tools.md) and [X](https://docs.x.com/tools/mcp) say where to create one.
+- **Bring your own server.** Select **Add MCP server** (**Add** on phones). If **Quick setup** appears, select **Custom server**. Enter a name, HTTPS endpoint and authentication method, then save.
 
-  When ready, select **Manage → Enable for all fleets → Save changes**. Check **Summary → Can access** in the intended fleet.
-- **Use a Buffer key.** Choose **Use API key** (**API key** on phones). Confirm the destination below. Choose a **Workspace secret** or **Add a workspace secret**.
+Every fleet in the workspace can use a new connection at once.
+To keep fleets out, select **Manage** (**Edit** for a manual connection), clear **Enable for all fleets** and select **Save changes**.
+Reconnecting keeps your choice.
 
-  Paste just the key. Select **Add MCP server**, then **Test connection**. Leave fleet access off until you review the channels.
-- **Bring your own server.** Select **Add MCP server** (**Add** on phones). If **Quick setup** appears, select **Custom server**. Enter a name, HTTPS endpoint and authentication method.
-
-  Clear **Enable for all fleets** to test privately. Save and select **Test connection**.
-
-Notion and Sentry start enabled. Other hosted providers and token presets start disabled. Reconnecting preserves the existing setting.
-
-For manual connections, select **Edit** to change fleet access. A saved secret remains in **Secrets** if you cancel adding the server.
-
-| Preset | Endpoint | Credential | Check before enabling |
-| --- | --- | --- | --- |
-| [X](https://docs.x.com/tools/mcp) | `https://api.x.com/mcp` | App-only bearer token | Read-only, without user context. Usage can incur charges. |
-| [Buffer](https://developers.buffer.com/guides/integrations/other-ai-tools.md) | `https://mcp.buffer.com/mcp` | API key as bearer token | Reaches every organization and channel the account can access. |
-| [Apollo](https://docs.apollo.io/docs/apollo-mcp) | `https://mcp.apollo.io/mcp` | Master key in `X-Api-Key` | Runs as the longest-standing active administrator and can spend credits. |
-
-### Offer a provider to every workspace
-
-Follow [Publish hosted MCP connectors](../connector_catalogue/001_playbook.md) to review the provider, prime the catalogue and register sign-in.
-For an optional manual setup path, set the manifest's `token` fields to the supported header, permission warning and read-only status.
+**Test connection** checks that the server answers, at any time.
 
 ## Verify it works
 
-1. Check the intended workspace has one row for the provider. Test the connection and verify tool discovery.
-2. For OAuth, test cancellation, denial, renewal and a repeated callback. Check that failed callbacks leave existing connections intact.
-3. Enable access in a test workspace. Check **Can access** in an allowed fleet and in a restricted fleet.
-4. Verify a permitted read with sample data. Avoid posting, sending outreach or spending credits during setup.
-5. Record the environment, provider documentation, test date and outcome. Keep tokens and callback parameters out of logs and screenshots.
+1. Check the workspace has one row for the provider. If it reads **Not tested**, select **Test connection**.
+2. Check **Summary → Can access** in a fleet that should have access and in one that is restricted.
+3. Try a read with sample data, such as “Find the onboarding page in Notion and share its link.” Avoid posting, sending outreach or spending credits.
 
 ## Common problems
 
 | Symptom | Action |
 | --- | --- |
-| Requires platform setup | Ask the administrator to [register sign-in](../connector_catalogue/001_playbook.md#register-sign-in). Never paste an OAuth client secret into the workspace. |
+| Requires platform setup | Ask the administrator to [register sign-in](../apps/001_playbook.md#where-to-register-our-client). Never paste an OAuth client secret into the workspace. |
 | Sign-in expired | Choose **Manage → Sign in again**, review consent and retest. |
 | No matching tokens | Use an API token with a blank **Sends to** or a host matching the endpoint. |
-| Saved but untested | Choose **Test connection**. Check the credential type and provider plan if it fails. |
+| Connection failed | Check the credential type and the provider plan, then choose **Test connection**. |
 | Connected but unavailable in a fleet | Check **Enable for all fleets**, then the fleet’s **Can access** and **Public internet** settings. |
 
 ## Remove or undo
 
 Disable the server to stop fleet access. Delete its row to remove the workspace connection.
 
-A custom token can serve other servers. Check its uses before deleting it in **Secrets**.
+A saved secret stays in **Secrets**, and can serve other servers. Check its uses before deleting it.
 
 Revoke the provider grant or key at its source when retiring it.
-Removing a preset from the list leaves existing workspace connections intact.
-
-## Related pages
-
-- [Register Notion](../notion_mcp_app_registration/001_playbook.md)
-- [Register Sentry](../sentry_mcp_app_registration/001_playbook.md)
-- [Hosted MCP resource bindings](../../../rustd/crates/daemon/afd_connector/src/mcp/hosted.rs)

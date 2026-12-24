@@ -2,8 +2,10 @@
 
 use af_core::id::Uuid7;
 use jiff::Timestamp;
+use serde_json::Value;
 
 use super::model::{AuthKind, EnabledMcpServer, McpServerRecord};
+use crate::registry::catalogue::App;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct ServerRow {
@@ -28,7 +30,8 @@ pub(super) struct ServerRow {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct EnabledRow {
-    manifest: Option<sqlx::types::Json<crate::registry::catalogue::Hosted>>,
+    /// The published app `secret_name` belongs to, if it is one.
+    app: Option<Value>,
     slug: String,
     display_name: String,
     endpoint_url: String,
@@ -60,21 +63,14 @@ impl ServerRow {
 }
 
 impl EnabledRow {
-    pub(super) fn into_enabled(self) -> Result<EnabledMcpServer, sqlx::Error> {
-        let provider = match self.manifest {
-            Some(profile) => Some(
-                profile
-                    .0
-                    .intern(self.secret_name.as_deref())
-                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
-            ),
-            None => self
-                .secret_name
-                .as_deref()
-                .and_then(crate::Provider::parse)
-                .filter(|p| p.hosted().is_some()),
+    /// The server, or nothing when it belongs to an app this daemon cannot use:
+    /// where its credential may be sent is then unknown.
+    pub(super) fn into_enabled(self) -> Option<EnabledMcpServer> {
+        let provider = match self.secret_name.as_deref().zip(self.app) {
+            Some((id, manifest)) => Some(App::from_row(id, manifest)?.provider()),
+            None => None,
         };
-        Ok(EnabledMcpServer {
+        Some(EnabledMcpServer {
             provider,
             slug: self.slug,
             display_name: self.display_name,

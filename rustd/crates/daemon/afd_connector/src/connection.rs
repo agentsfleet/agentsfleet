@@ -24,18 +24,13 @@ use crate::connect::Connectors;
 use crate::error::Result;
 use crate::grant::{Connection, Forgotten};
 use crate::provider::Provider;
-use crate::registry::Archetype;
+use crate::registry::catalogue::App;
 
 /// One row of what this workspace can connect to.
-///
-/// Carries the archetype because the dashboard renders a different affordance
-/// for each — an OAuth consent hop and an App installation are not the same
-/// button — and it is the registry's fact rather than the card's, so a sixth
-/// connector cannot arrive with the wrong one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalogued {
-    /// What this row is about.
-    pub provider: Provider,
+    /// The published app this row is about.
+    pub app: &'static App,
     /// Whether an operator has configured this deployment's app for it.
     ///
     /// Platform-wide: false here means nobody in this deployment can connect
@@ -45,17 +40,6 @@ pub struct Catalogued {
     pub connected: bool,
     /// The public name of the saved connection, when supplied.
     pub label: Option<String>,
-}
-
-impl Catalogued {
-    /// Whether this row's connect flow is an App installation.
-    ///
-    /// Answered from the registry rather than stored, so the two cannot drift:
-    /// a provider that changed archetype changes this with it.
-    #[must_use]
-    pub const fn is_app_install(&self) -> bool {
-        matches!(self.provider.archetype(), Archetype::AppInstall(_))
-    }
 }
 
 impl Connectors {
@@ -158,12 +142,11 @@ impl Connectors {
         self.grants.bot_identity(workspace, provider).await
     }
 
-    /// Every provider, with what this deployment and this workspace hold.
+    /// Every published app by id, with what this deployment and this workspace
+    /// hold.
     ///
-    /// In [`Provider::ALL`] order, which is the order a dashboard lists them
-    /// in: the catalogue is the product's own list of connectors, so its
-    /// ordering is a decision the registry already made rather than one this
-    /// read gets to re-make.
+    /// A retired app is listed only where this workspace still holds a
+    /// connection to it, which it can use and let go of but not make again.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
@@ -172,12 +155,13 @@ impl Connectors {
         admin: Option<&Uuid7>,
         workspace: &Uuid7,
     ) -> Result<Vec<Catalogued>> {
-        let providers = self.mcp().providers().await?;
+        let apps = self.mcp().apps().await?;
+        let providers: Vec<Provider> = apps.iter().map(|app| app.provider()).collect();
         let (configured, connected) = tokio::try_join!(
-            self.app.provisioned_for(admin, &providers),
-            self.grants.connections_for(workspace, &providers)
+            self.app.provisioned(admin, &providers),
+            self.grants.connections(workspace, &providers)
         )?;
-        Ok(rows(&providers, &configured, &connected))
+        Ok(rows(&apps, &configured, &connected))
     }
 
     /// Forgets this workspace's connection to `provider`.
@@ -196,25 +180,22 @@ impl Connectors {
 /// interesting part is that a provider in neither set still LISTS, and pinning
 /// that through a vault would need two workspaces and a seeded row.
 fn rows(
-    providers: &[Provider],
+    apps: &[&'static App],
     configured: &BTreeSet<Provider>,
     connected: &BTreeMap<Provider, Connection>,
 ) -> Vec<Catalogued> {
-    providers
-        .iter()
+    apps.iter()
         .copied()
-        .filter(|provider| {
-            !provider.hosted().is_some_and(|p| p.retired) || connected.contains_key(provider)
+        .map(|app| {
+            let held = connected.get(&app.provider());
+            Catalogued {
+                app,
+                configured: !app.retired && configured.contains(&app.provider()),
+                connected: held.is_some(),
+                label: held.and_then(|connection| connection.label.clone()),
+            }
         })
-        .map(|provider| Catalogued {
-            provider,
-            configured: configured.contains(&provider)
-                && !provider.hosted().is_some_and(|p| p.retired),
-            connected: connected.contains_key(&provider),
-            label: connected
-                .get(&provider)
-                .and_then(|connection| connection.label.clone()),
-        })
+        .filter(|row| row.connected || !row.app.retired)
         .collect()
 }
 
@@ -227,23 +208,31 @@ mod tests {
 
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::rows;
-    use crate::Connection;
-    use crate::provider::Provider;
+    use serde_json::json;
 
-    /// Every shipped provider lists, however little is held.
+    use super::rows;
+    use crate::provider::Provider;
+    use crate::registry::test_apps::{native_app, native_entry, read, with};
+    use crate::{App, Connection};
+
+    /// The rows of the six apps with code of their own.
+    fn apps() -> Vec<&'static App> {
+        Provider::ALL.iter().copied().map(native_app).collect()
+    }
+
+    /// Every published app lists, however little is held.
     ///
     /// The load-bearing case: a dashboard renders its cards from this and from
     /// no hard-coded list, so a catalogue that omitted the unconfigured
     /// providers would leave an operator with no card to discover them from —
     /// and no way to learn that connecting one needs a deployment change.
     #[test]
-    fn a_deployment_holding_nothing_still_lists_every_provider() {
+    fn a_deployment_holding_nothing_still_lists_every_app() {
         let none = BTreeSet::new();
 
-        let catalogue = rows(Provider::ALL, &none, &BTreeMap::new());
+        let catalogue = rows(&apps(), &none, &BTreeMap::new());
 
-        assert_eq!(catalogue.len(), Provider::ALL.len());
+        assert_eq!(catalogue.len(), apps().len());
         assert!(
             catalogue
                 .iter()
@@ -267,19 +256,17 @@ mod tests {
             },
         )]);
 
-        let catalogue = rows(Provider::ALL, &configured, &connected);
+        let catalogue = rows(&apps(), &configured, &connected);
         let row = |provider| {
             catalogue
                 .iter()
-                .find(|row| row.provider == provider)
-                .expect("every provider lists")
+                .find(|row| row.app.provider() == provider)
+                .expect("every app lists")
         };
 
         assert!(row(Provider::Slack).configured && row(Provider::Slack).connected);
         assert!(row(Provider::Jira).configured && !row(Provider::Jira).connected);
         assert!(!row(Provider::Linear).configured && !row(Provider::Linear).connected);
-        assert!(row(Provider::GitHub).is_app_install());
-        assert!(!row(Provider::Slack).is_app_install());
     }
 
     /// A connection whose app was later unconfigured still reads as connected.
@@ -291,15 +278,30 @@ mod tests {
     #[test]
     fn a_grant_outlives_the_app_bag_it_was_minted_through() {
         let row = rows(
-            Provider::ALL,
+            &apps(),
             &BTreeSet::new(),
             &BTreeMap::from([(Provider::Zoho, Connection { label: None })]),
         )
         .into_iter()
-        .find(|row| row.provider == Provider::Zoho)
-        .expect("every provider lists");
+        .find(|row| row.app.provider() == Provider::Zoho)
+        .expect("every app lists");
 
         assert!(row.connected);
         assert!(!row.configured);
+    }
+
+    /// Retiring an app offers it to nobody and hides it from nobody who holds it.
+    #[test]
+    fn a_retired_app_lists_only_where_it_is_held_and_cannot_be_connected() {
+        let entry = with(native_entry(Provider::Slack), &json!({"retired": true}));
+        let retired = read(entry).expect("a retired app is still one");
+        let configured = BTreeSet::from([Provider::Slack]);
+
+        assert_eq!(rows(&[retired], &configured, &BTreeMap::new()), []);
+
+        let held = BTreeMap::from([(Provider::Slack, Connection { label: None })]);
+        let listed = rows(&[retired], &configured, &held);
+        assert_eq!(listed.len(), 1);
+        assert!(listed.iter().all(|row| row.connected && !row.configured));
     }
 }

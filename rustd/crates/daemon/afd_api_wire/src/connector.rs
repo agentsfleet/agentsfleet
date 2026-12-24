@@ -14,12 +14,12 @@
 //! # Borrowed, like the rest of this crate
 //!
 //! `Cow<'a, str>` behind `#[serde(borrow)]` rather than `String`. A catalogue
-//! row's provider id and display name are `&'static str` from the registry, and
-//! a connection's label is a slice of a document already in memory — none of
-//! them needs a copy to be written out.
+//! entry's words are slices of the published row, and a connection's label is a
+//! slice of a document already in memory — none of them needs a copy to be
+//! written out.
 //!
-//! Connection labels keep the existing nullable wire field. Hosted setup omits
-//! metadata that does not apply to the provider.
+//! Connection labels keep the existing nullable wire field. An app reached over
+//! no MCP server omits `mcp`.
 
 use std::borrow::Cow;
 
@@ -64,26 +64,32 @@ pub struct ConnectionView<'a> {
 
 /// One row of `GET …/connectors`.
 ///
-/// No secret material and no field that could carry any — the whole document is
-/// four facts about availability.
+/// No secret material and no field that could carry any: what the app is, and
+/// whether it can be connected.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogueEntry<'a> {
-    /// Hosted MCP setup. Native connections have no MCP settings.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mcp: Option<HostedSetup<'a>>,
     /// The provider's route segment, which is also its stored id.
     pub id: Cow<'a, str>,
     /// Which flow connecting it runs — see [`ARCHETYPE_OAUTH2`].
     pub archetype: Cow<'a, str>,
     /// The name a card shows.
     pub display_name: Cow<'a, str>,
+    /// Short directory copy.
+    pub description: Cow<'a, str>,
+    /// Additional search terms.
+    pub keywords: Vec<Cow<'a, str>>,
+    /// True when the app takes no new connections. Existing ones keep working.
+    pub retired: bool,
     /// Whether this DEPLOYMENT has been set up to connect it.
     pub configured: bool,
     /// Whether THIS workspace holds a landed grant for it.
     pub connected: bool,
     /// The public name of this workspace’s connection, when available.
     pub label: Option<Cow<'a, str>>,
+    /// The MCP server the app is reached over. Omitted for other apps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<HostedSetup<'a>>,
 }
 
 /// `POST …/connectors/{provider}/connect` — where a person is sent to consent.
@@ -182,21 +188,15 @@ mod tests {
     }
 }
 
-/// Public attributes needed for sign-in and optional manual setup.
+/// An app's MCP server, and how to use it with an existing token.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HostedSetup<'a> {
     /// Destination displayed before consent.
     pub resource: Cow<'a, str>,
-    /// Short directory copy.
-    pub description: Cow<'a, str>,
-    /// Additional search terms.
-    pub keywords: Vec<Cow<'a, str>>,
     /// Optional manual token instructions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<TokenSetup<'a>>,
-    /// Existing connections only.
-    pub retired: bool,
 }
 
 /// Public token configuration. No token values.

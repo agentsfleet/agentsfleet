@@ -38,5 +38,5 @@ The `main` tree has a successful `test.yml` run; `deploy-dev.yml` promotes its b
 - `https://api-dev.agentsfleet.net/readyz` succeeds through the tunnel, and Fly's private `/readyz` check passes.
 - `https://app-dev.agentsfleet.net` resolves to the development Vercel deployment.
 
-The model catalogue ships empty, so the environment is not usable yet.
-[Step 05](../05_runner_bootstrap_dev/001_playbook.md) primes it; keep the runner disabled until then.
+The model and app lists ship empty, so the environment is not usable yet.
+[Step 05](../05_runner_bootstrap_dev/001_playbook.md) loads them; keep the runner disabled until then.

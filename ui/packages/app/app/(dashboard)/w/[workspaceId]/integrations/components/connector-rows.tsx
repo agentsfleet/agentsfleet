@@ -1,7 +1,7 @@
 "use client";
 
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, ServiceStatus, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction } from "../connector-actions";
@@ -35,6 +35,11 @@ const CONNECTION_HINTS: Record<string, string> = {
 };
 const ALWAYS_SHOWN_HINTS: ReadonlySet<string> = new Set(["pushover"]);
 
+/** The line under every app's name: what a fleet can do with it. */
+export function AppDescription({children}: {children: ReactNode}) {
+  return <p className="text-label text-muted-foreground max-summary:text-eyebrow max-summary:leading-4">{children}</p>;
+}
+
 export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: ConnectorRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,10 +56,13 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: Conne
     className="scroll-mt-lg px-md py-[9px] hover:bg-card focus-within:bg-card target:bg-card target:ring-2 target:ring-inset target:ring-pulse @sm:px-xl">
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-md gap-y-xs wrap-anywhere @[18rem]:grid-cols-[auto_minmax(0,1fr)_auto] @lg:grid-cols-[auto_minmax(8rem,0.8fr)_minmax(0,1.2fr)_9rem]">
       <span className="hidden @[18rem]:block"><ServiceMark service={entry.id} /></span>
-      <h3 className="text-description font-bold">{hint ? <button type="button" className="flex min-h-8 items-center max-summary:min-h-11 gap-sm text-left hover:underline focus-visible:ring-2"
+      <div className="min-w-0">
+        <h3 className="text-description font-bold">{hint ? <button type="button" className="relative flex items-center gap-sm text-left hover:underline focus-visible:ring-2 after:absolute after:inset-x-0 after:-inset-y-1.5 max-summary:after:-top-2 max-summary:after:-bottom-4"
             aria-expanded={expanded} aria-controls={`about-${entry.id}`} onClick={() => setExpanded(value => !value)}>
             {entry.display_name}<CaretDownIcon aria-hidden="true" size={14} className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
           </button> : entry.display_name}</h3>
+        <AppDescription>{entry.description}</AppDescription>
+      </div>
       <ServiceStatus tone={isConnected ? "success" : "neutral"} className="col-span-full @[18rem]:col-start-2 @lg:col-start-3 @lg:col-end-4 @lg:row-start-1" aria-live="polite">
             {isConnected ? `Connected${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}
       </ServiceStatus>
@@ -102,6 +110,15 @@ export function useConnectorRedirect(provider: string, workspaceId: string) {
   return {connecting, connect};
 }
 
+/** Drops one app's grant, native or hosted. */
+export function disconnectApp(workspaceId: string, provider: string) {
+  return directVoidOrAction(
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors/${encodeURIComponent(provider)}`,
+    { method: "DELETE" },
+    () => disconnectConnectorAction(provider, workspaceId),
+  );
+}
+
 function useDisconnect(entry: ConnectorCatalogEntry, workspaceId: string, setError: (error: string | null) => void) {
   const router = useRouter();
   const [disconnecting, startDisconnect] = useTransition();
@@ -110,11 +127,7 @@ function useDisconnect(entry: ConnectorCatalogEntry, workspaceId: string, setErr
     setError(null);
     startDisconnect(async () => {
       try {
-        const result = await directVoidOrAction(
-          `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors/${encodeURIComponent(entry.id)}`,
-          { method: "DELETE" },
-          () => disconnectConnectorAction(entry.id, workspaceId),
-        );
+        const result = await disconnectApp(workspaceId, entry.id);
         if (!result.ok) {
           setError(presentErrorString({
             errorCode: result.errorCode,

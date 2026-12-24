@@ -35,6 +35,8 @@ use serde::Deserialize;
 use crate::error::Result;
 use crate::exchange::AppCredentials;
 use crate::provider::Provider;
+use crate::registry::Archetype;
+use crate::registry::catalogue::ClientAuth;
 
 /// The bag's field holding the public half of the OAuth app.
 const FIELD_CLIENT_ID: &str = "client_id";
@@ -101,7 +103,7 @@ impl PlatformApp {
         let key = provider.app_key();
         if provider
             .hosted()
-            .is_some_and(|p| p.client_auth == crate::registry::catalogue::ClientAuth::None)
+            .is_some_and(|app| app.client_auth == ClientAuth::None)
         {
             let read = self.vault.bag::<PublicApp>(Some(admin), &key).await?;
             return Ok(unusable(read, &key).map(|found| found.0));
@@ -142,7 +144,7 @@ impl PlatformApp {
         Ok(unusable(read, &key).map(|found| found.0))
     }
 
-    /// Which providers this deployment has configured an app for.
+    /// Which of `providers` this deployment has configured an app for.
     ///
     /// For OAuth and `AppInstall` providers, presence of `app-<provider>` answers
     /// `configured` without decrypting. For subscription providers (Pushover),
@@ -155,11 +157,7 @@ impl PlatformApp {
     ///
     /// # Errors
     /// Reports a datastore that would not answer or an unreadable subscription envelope.
-    pub async fn provisioned(&self, admin: Option<&Uuid7>) -> Result<BTreeSet<Provider>> {
-        self.provisioned_for(admin, Provider::ALL).await
-    }
-
-    pub(crate) async fn provisioned_for(
+    pub async fn provisioned(
         &self,
         admin: Option<&Uuid7>,
         providers: &[Provider],
@@ -182,13 +180,11 @@ impl PlatformApp {
             if !stored.contains(&provider.app_key()) {
                 continue;
             }
-            if matches!(
-                provider.archetype(),
-                crate::registry::Archetype::Subscription(_)
-            ) && self
-                .subscription_credentials(admin, provider)
-                .await?
-                .is_none()
+            if provider.archetype() == Archetype::Subscription
+                && self
+                    .subscription_credentials(admin, provider)
+                    .await?
+                    .is_none()
             {
                 continue;
             }

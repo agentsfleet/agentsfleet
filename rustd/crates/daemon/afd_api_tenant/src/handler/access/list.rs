@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use afd_api_wire::access::{AccessEntry, AccessResponse, namespace, resource_type, status};
 use afd_approval::RestrictionRow;
-use afd_connector::Provider;
 use afd_connector::mcp::McpServerRecord;
+use afd_connector::{App, Provider};
 use afd_credential::secrets::{Connectors as _, Registry};
 use afd_vault::{Kind, SecretSummary};
 use axum::Json;
@@ -74,7 +74,14 @@ pub(crate) async fn list<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
 
-    let items = merge_entries(&vault_entries, &mcp_servers, &restrictions);
+    let apps = services
+        .connectors()
+        .mcp()
+        .apps()
+        .await
+        .map_err(Refusal::at(EVENT_LIST))?;
+
+    let items = merge_entries(&vault_entries, &mcp_servers, &restrictions, &apps);
     Ok(Json(AccessResponse { items }).into_response())
 }
 
@@ -82,6 +89,7 @@ fn merge_entries(
     vault_entries: &[SecretSummary],
     mcp_servers: &[McpServerRecord],
     restrictions: &[RestrictionRow],
+    apps: &[&'static App],
 ) -> Vec<AccessEntry<'static>> {
     let mut by_key: HashMap<(&str, &str), &RestrictionRow> = restrictions
         .iter()
@@ -99,9 +107,9 @@ fn merge_entries(
         .collect();
     let mut items: Vec<AccessEntry<'static>> = Vec::new();
 
-    append_vault_entries(vault_entries, &mut by_key, &mut items);
+    append_vault_entries(vault_entries, apps, &mut by_key, &mut items);
     append_mcp_entries(mcp_servers, &vault_restrictions, &mut by_key, &mut items);
-    append_unmatched_restrictions(by_key.into_values(), &mut items);
+    append_unmatched_restrictions(by_key.into_values(), apps, &mut items);
 
     items.sort_by(|a, b| {
         a.resource_type
@@ -111,8 +119,17 @@ fn merge_entries(
     items
 }
 
+/// What a person sees the app `id` called, or the id itself for one no row
+/// lists.
+fn app_name<'a>(apps: &[&'a App], id: &'a str) -> &'a str {
+    apps.iter()
+        .find(|app| app.id == id)
+        .map_or(id, |app| app.name.as_str())
+}
+
 fn append_vault_entries<'a>(
     vault_entries: &'a [SecretSummary],
+    apps: &[&'static App],
     by_key: &mut HashMap<(&'a str, &'a str), &'a RestrictionRow>,
     items: &mut Vec<AccessEntry<'static>>,
 ) {
@@ -120,10 +137,8 @@ fn append_vault_entries<'a>(
         let key = (namespace::VAULT, entry.name.as_str());
         match entry.kind() {
             Some(Kind::Connection) => {
-                let Some(provider) = Provider::parse(&entry.name) else {
-                    continue;
-                };
-                if provider.mcp_resource().is_some() {
+                // An app reached over an MCP server is listed by that server.
+                if Provider::parse(&entry.name).is_none() {
                     continue;
                 }
                 let host = Registry::SHIPPED
@@ -135,7 +150,7 @@ fn append_vault_entries<'a>(
                     namespace::VAULT,
                     resource_type::APP,
                     &entry.name,
-                    provider.display_name(),
+                    app_name(apps, &entry.name),
                     host,
                     restriction,
                 ));
@@ -197,27 +212,18 @@ fn append_mcp_entries<'a>(
 /// or disabled so pre-emptive or stale restrictions remain visible and liftable.
 fn append_unmatched_restrictions<'a>(
     unmatched: impl IntoIterator<Item = &'a RestrictionRow>,
+    apps: &[&'static App],
     items: &mut Vec<AccessEntry<'static>>,
 ) {
     for row in unmatched {
+        let name = row.resource_name.as_str();
+        let is_app = Provider::parse(name).is_some() || apps.iter().any(|app| app.id == name);
         let (ns, kind, label) = if row.resource_namespace == namespace::MCP {
-            (
-                namespace::MCP,
-                resource_type::MCP,
-                row.resource_name.as_str(),
-            )
-        } else if let Some(provider) = Provider::parse(&row.resource_name) {
-            (
-                namespace::VAULT,
-                resource_type::APP,
-                provider.display_name(),
-            )
+            (namespace::MCP, resource_type::MCP, name)
+        } else if is_app {
+            (namespace::VAULT, resource_type::APP, app_name(apps, name))
         } else {
-            (
-                namespace::VAULT,
-                resource_type::SECRET,
-                row.resource_name.as_str(),
-            )
+            (namespace::VAULT, resource_type::SECRET, name)
         };
         items.push(build_entry(
             ns,

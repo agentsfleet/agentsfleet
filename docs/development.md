@@ -79,6 +79,19 @@ Namespace: wt_<WORKTREE_CHECKSUM>
 With healthy shared services, repeating it rebuilds and restarts only this daemon while preserving its database.
 The default `FOLLOW_LOGS=1` follows the daemon log after startup.
 
+A new database holds no model prices and no apps. Load both lists:
+
+```bash
+make seed-models seed-apps APPLY=1
+```
+
+```text
+<varies> added; 0 changed; 0 deleted
+✓ published
+<varies> added; 0 changed
+✓ published
+```
+
 The launcher reuses existing `DATABASE_URL_API`, `DATABASE_URL_MIGRATOR`, `NATS_URL` and `API_URL` settings with local addresses.
 Schedules run natively inside PostgreSQL (`loops.timers`) with zero external scheduler container.
 
@@ -193,6 +206,7 @@ A typed "Save" skips that check, because its turn refuses every proposal itself.
 Any other message that proposes an edit still uses the check.
 
 The default model's settings and prices come from the checked catalogue; an existing platform default is preserved.
+Bootstrap also publishes the apps in `playbooks/operations/apps/apps.json` to this worktree's database.
 Signing keys stay in the signing process's environment, and temporary setup sessions are revoked.
 
 An interrupted runner enrollment leaves a private `.enrolling` marker beside the registration file; another run refuses to enroll again.

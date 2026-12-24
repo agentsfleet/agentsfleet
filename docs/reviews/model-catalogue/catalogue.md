@@ -112,4 +112,4 @@ The native Gemini and Ollama transport checks use mocks; they do not prove live 
 - [Verification and remaining work](../../../HANDOFF_M229_CATALOGUE.md)
 - [Exact handover](handover.md)
 - [Required test ledger](test-ledger.md)
-- [Operator playbook](../../../playbooks/operations/model_catalogue/001_playbook.md)
+- [Operator playbook](../../../playbooks/operations/models/001_playbook.md)

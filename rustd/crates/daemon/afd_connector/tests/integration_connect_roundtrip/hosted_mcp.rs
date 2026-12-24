@@ -1,107 +1,98 @@
-//! Hosted MCP round-trip cases: connect, refresh rotation, disconnect, and isolation.
+//! A published app's round trip: list, connect, refresh, reconnect and
+//! disconnect, with nothing but its row to say it exists.
 
-use super::cases::{connect_provider, reconnect_provider};
+use super::cases::{field_of, reconnect_provider};
+use super::listed::card;
 use super::*;
 use afd_connector::mcp::{AuthKind, McpServerPatch};
+use afd_connector::registry::test_apps::{app_entry, publish_app, with};
+use serde_json::{Value, json};
 
-/// Drive the deployment command against this test's private database.
-async fn prime_catalogue(lane: &TestDatabase) {
-    use af_core::env::{EnvSource as _, ProcessEnv};
-    let suite = ProcessEnv
-        .get("TEST_CATALOGUE_SUITE")
-        .expect("catalogue test directory");
-    let command = || {
-        let mut bun = tokio::process::Command::new("bun");
-        bun.current_dir(&suite)
-            .arg("../connector-catalogue/command.ts")
-            .env("DATABASE_URL", lane.url())
-            .kill_on_drop(true);
-        bun
-    };
-    let diff = command().arg("diff").output().await.expect("diff");
-    assert!(diff.status.success());
-    let report = String::from_utf8(diff.stdout).expect("diff report");
-    let digest = report
-        .lines()
-        .find_map(|line| line.strip_prefix("CONNECTOR_APPROVAL="))
-        .expect("digest");
-    let applied = command()
-        .arg("apply")
-        .env("CONNECTOR_APPROVAL", digest)
-        .status()
-        .await
-        .expect("apply");
-    assert!(applied.success());
+/// Client credentials in every shape an app's token endpoint may take them.
+const HOSTED_APP_BAG: &[u8] =
+    br#"{"client_id":"hosted-client","client_secret":"hosted-secret","pkce_secret":"private-pkce"}"#;
+
+/// Three apps no build of the daemon has heard of, one per way a client signs
+/// in to a token endpoint.
+fn unheard_of_apps() -> [(&'static str, Value); 3] {
+    let basic = json!({"client_auth": "client_secret_basic", "send_resource": false});
+    [
+        ("quartz-lantern-mcp", json!({})),
+        ("basalt-otter-mcp", basic),
+        ("cobalt-finch-mcp", json!({"client_auth": "none"})),
+    ]
 }
 
 #[tokio::test]
-async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
+async fn an_app_is_served_from_its_row_alone() {
     let vendor = FakeAtlassian::serving().await;
     let (round, migrator) = Round::create_private(&vendor).await;
-    prime_catalogue(&round.lane).await;
-    let profiles: Vec<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
-        "SELECT manifest || jsonb_build_object('id', provider)
-         FROM connector.provider_versions JOIN connector.catalogue USING (provider, revision)",
-    )
-    .fetch_all(migrator.acquire().await.expect("db").as_mut())
-    .await
-    .expect("published profiles");
-    assert_eq!(profiles.len(), 8);
     drop(migrator);
-    let servers = round.connectors.mcp();
-    for row in &profiles {
-        let id = row["id"].as_str().expect("id");
-        let provider = servers
-            .resolve(id)
-            .await
-            .expect("resolve")
-            .expect("published");
-        assert_reserved_secret_name(&round, provider).await;
-        verify_hosted_lifecycle(&round, &vendor, provider).await;
-        let requests = std::mem::take(&mut *vendor.requests.lock().await);
-        assert_eq!(
-            requests.len(),
-            4,
-            "code, refresh, reconnect, fleet refresh for {id}"
-        );
-        for request in requests {
-            let form = |key| vendor::form_field(&request, key);
-            assert_eq!(
-                form("code_verifier").is_some(),
-                form("grant_type").as_deref() == Some("authorization_code")
-            );
-            assert_eq!(form("resource").is_some(), row["send_resource"] == true);
-            assert_eq!(form("client_id").is_some(), id != "x-mcp");
-            assert_eq!(
-                form("client_secret").is_some(),
-                !matches!(id, "x-mcp" | "buffer-mcp")
-            );
-            assert_eq!(
-                request.to_lowercase().contains("authorization: basic "),
-                id == "x-mcp"
-            );
-            assert!(!request.contains("private-pkce"));
-        }
+    for (id, changes) in unheard_of_apps() {
+        let entry = with(app_entry(id), &changes);
+        assert!(card(&round, id).await.is_none());
+        let resolved = round.connectors.mcp().resolve(id).await;
+        assert_eq!(resolved.expect("resolve"), None);
+
+        let provider = publish_app(&round.lane, entry.clone()).await;
+        let resolved = round.connectors.mcp().resolve(id).await;
+        assert_eq!(resolved.expect("resolve"), Some(provider));
+        let row = card(&round, id).await.expect("a published app lists");
+        assert!(!row.configured && !row.connected);
+
+        verify_hosted_lifecycle(&round, &vendor, provider, &entry).await;
+        let row = card(&round, id).await.expect("it can be connected again");
+        assert!(row.configured && !row.connected);
+        assert_token_requests(&vendor, &entry).await;
     }
     round.drop_private().await;
 }
 
-async fn assert_reserved_secret_name(round: &Round, provider: Provider) {
-    let name = SecretName::parse(provider.grant_key()).expect("hosted key");
-    let raw = serde_json::value::to_raw_value(&serde_json::json!({"token": "workspace-token"}))
-        .expect("secret fixture");
-    let body =
-        afd_vault::SecretBody::parse(&raw, afd_vault::Kind::CustomSecret).expect("workspace token");
-    let refused = round
-        .vault
-        .create(&round.workspace, &name, &body, NOW)
-        .await
-        .expect_err("published provider key is reserved even before sign-in");
-    assert_eq!(refused.code(), af_core::error_code::SECRET_NAME_RESERVED);
+fn flag(entry: &Value, name: &str) -> bool {
+    entry.get(name).and_then(Value::as_bool) == Some(true)
 }
 
-async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
-    connect_hosted(round, provider).await;
+/// Every call the token endpoint got presents the client the entry's own way.
+async fn assert_token_requests(vendor: &FakeAtlassian, entry: &Value) {
+    let requests = std::mem::take(&mut *vendor.requests.lock().await);
+    assert_eq!(requests.len(), 4, "code, refresh, reconnect, fleet refresh");
+    let auth = field_of(entry, "client_auth").expect("client_auth");
+    for request in requests {
+        let form = |key| vendor::form_field(&request, key);
+        assert_eq!(
+            form("code_verifier").is_some(),
+            form("grant_type").as_deref() == Some("authorization_code")
+        );
+        assert_eq!(form("resource").is_some(), flag(entry, "send_resource"));
+        assert_eq!(form("client_id").is_some(), auth != "client_secret_basic");
+        assert_eq!(
+            form("client_secret").is_some(),
+            auth == "client_secret_post"
+        );
+        assert_eq!(
+            request.to_lowercase().contains("authorization: basic "),
+            auth == "client_secret_basic"
+        );
+        assert!(!request.contains("private-pkce"));
+    }
+}
+
+async fn verify_hosted_lifecycle(
+    round: &Round,
+    vendor: &FakeAtlassian,
+    provider: Provider,
+    entry: &Value,
+) {
+    let consent = connect_hosted(round, provider).await;
+    let named = consent.query_pairs().find(|(key, _)| key == "resource");
+    assert_eq!(
+        named.map(|(_, value)| value.into_owned()).as_deref(),
+        provider
+            .mcp_resource()
+            .filter(|_| flag(entry, "send_resource"))
+    );
+    let row = card(round, provider.id()).await.expect("it lists");
+    assert!(row.configured && row.connected);
     let servers = round.connectors.mcp();
     let rows = servers
         .list(&round.workspace)
@@ -109,10 +100,7 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
         .expect("read MCP connections");
     assert_eq!(rows.len(), 1);
     let server = rows.first().expect("hosted server");
-    assert_eq!(
-        server.enabled,
-        matches!(provider.id(), "notion-mcp" | "sentry-mcp")
-    );
+    assert!(server.enabled, "a new connection is open to fleets at once");
     assert_hosted_mutations_refused(&servers, &round.workspace, server).await;
     assert_eq!(
         server.endpoint_url.as_str(),
@@ -274,14 +262,14 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
         .await
         .expect("read vault")
         .expect("sealed grant");
-    let grant: serde_json::Value = serde_json::from_slice(bytes.expose()).expect("grant");
+    let grant: Value = serde_json::from_slice(bytes.expose()).expect("grant");
     assert_hosted_vault_clean(round, provider, &grant, later).await;
 }
 
 async fn assert_hosted_vault_clean(
     round: &Round,
     provider: Provider,
-    grant: &serde_json::Value,
+    grant: &Value,
     later: Timestamp,
 ) {
     assert!(
@@ -297,46 +285,27 @@ async fn assert_hosted_vault_clean(
             .is_some()
     );
     assert_eq!(
-        grant
-            .get("refresh_token")
-            .and_then(serde_json::Value::as_str),
+        field_of(grant, "refresh_token"),
         Some(vendor::REFRESH_TOKEN)
     );
     assert!(
         grant
             .get("expires_at_ms")
-            .and_then(serde_json::Value::as_i64)
+            .and_then(Value::as_i64)
             .expect("expiry")
             > later.as_millisecond()
     );
 }
 
-pub(super) async fn connect_hosted(round: &Round, provider: Provider) {
-    let url = if provider.id() == "buffer-mcp" {
-        round
-            .seal_into(
-                &round.admin,
-                &provider.app_key(),
-                br#"{"client_id":"public","pkce_secret":"private-pkce"}"#,
-            )
-            .await;
-        reconnect_provider(round, provider, None).await
-    } else {
-        connect_provider(round, provider, None).await
-    };
+/// Connects `provider` with this deployment's client, answering the consent URL.
+pub(super) async fn connect_hosted(round: &Round, provider: Provider) -> url::Url {
+    round
+        .seal_into(&round.admin, &provider.app_key(), HOSTED_APP_BAG)
+        .await;
+    let url = reconnect_provider(round, provider, None).await;
     assert!(
         url.query_pairs()
             .any(|(key, value)| key == "code_challenge_method" && value == "S256")
     );
-    let resource = url
-        .query_pairs()
-        .find(|(key, _)| key == "resource")
-        .map(|(_, v)| v);
-    assert_eq!(
-        resource.as_deref(),
-        match provider.id() {
-            "x-mcp" | "hubspot-mcp" => None,
-            _ => provider.mcp_resource(),
-        }
-    );
+    url
 }

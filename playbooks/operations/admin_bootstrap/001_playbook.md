@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-13
+verified: 2026-12-24
 executable: false
 ---
 
@@ -85,6 +85,9 @@ ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/pl
 It says `replaced` when the bag exists, and reads `api-key` and `platform_admin_workspace_id` from `agentsfleet-admin`.
 No value reaches process arguments or output; an HTTP 403 or 404 means the key's scopes or the workspace ID are wrong.
 
+The daemon refuses the credentials of a Model Context Protocol (MCP) app it does not list, so [publish the app list](../apps/001_playbook.md#publish-the-list) first.
+`all` covers every app. It names and skips an MCP app whose `client_id` is not in 1Password yet.
+
 | Bag | 1Password item and fields | `agentsfleetd` reads it |
 |---|---|---|
 | `approval-signing` | `approval-signing-secret`: `credential`, stored as `webhook_secret` (`platform_key`) | Per request |
@@ -92,7 +95,8 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `app-github` | `github-app`: `app_id`, `app_slug`, `client_id`, `client_secret`, `private_key_pem`, `webhook_secret` (`platform_key`) | At startup |
 | `app-slack` | `slack-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | Per request |
 | `app-linear` | `linear-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | At startup / per webhook |
-| `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp` | `<provider>-app` item: `client_id`, `client_secret` (`platform_key`) | At startup |
+| `app-jira`, `app-zoho` | `jira-app`, `zoho-app`: `client_id`, `client_secret` (`platform_key`) | At startup |
+| `app-<APP_ID>`, for each app in [`apps.json`](../apps/apps.json) whose `id` ends in `-mcp` | `<APP_ID>-app`: `client_id`, `client_secret`, or `pkce_secret` in its place for a public client (`platform_key`) | Per sign-in and token renewal |
 | `app-pushover` | `pushover-app`: `token`, `subscription_code` (`platform_key`) | Per Pushover connect and `notify` send |
 | `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` (`platform_key`) | Per semantic recall / async ingest |
 | `analytics-posthog` | `posthog-{env}`: `credential`, stored as `api_key` (`platform_key`) | Once post-database at boot (degrades silently when absent) |
@@ -129,5 +133,5 @@ Deleting the Clerk user leaves database rows; see [identity recovery](../recover
 ## Related pages
 
 - [Authentication and signup](../../../docs/AUTH.md)
-- [Model catalogue priming](../model_catalogue/001_playbook.md)
+- [Models](../models/001_playbook.md) and [apps](../apps/001_playbook.md)
 - [Credential rotation](../credential_rotation/001_playbook.md)

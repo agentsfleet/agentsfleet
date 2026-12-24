@@ -1,4 +1,4 @@
-import { hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
+import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -31,16 +31,20 @@ const PAGES = [
   {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
+const published = (id: string, state: Pick<ConnectorCatalogEntry, "connected" | "label">) =>
+  appCatalogue.filter(app => app.id === id).map(app => ({...app, ...state}));
 const CONNECTORS: ConnectorCatalogEntry[] = [
-  {id: "github", display_name: "GitHub", archetype: "app_install", configured: true, connected: true, label: "Release workspace"},
-  {id: "slack", display_name: "Slack", archetype: "oauth2", configured: true, connected: false, label: null},
+  ...published("github", {connected: true, label: "Release workspace"}),
+  ...published("slack", {connected: false, label: null}),
 ];
 
 const DIRECTORY: ConnectorCatalogEntry[] = [
-  ...CONNECTORS.map(entry => ({...entry, connected: true, label: "agentsfleet"})),
-  ...["Zoho Desk", "Jira", "Linear", "Pushover", "X", "LinkedIn", "Reddit", "Bluesky", "Telegram"].map((name, index) => ({
-    id: name.toLowerCase().split(" ")[0]!, display_name: name, archetype: "oauth2" as const,
-    configured: true, connected: index < 4, label: ["https://www.zohoapis.com", "agentsfleet", "Linear"][index] ?? null,
+  ...Object.entries({github: "agentsfleet", slack: "agentsfleet", zoho: "https://www.zohoapis.com", jira: "agentsfleet", linear: "Linear", pushover: null})
+    .flatMap(([id, label]) => published(id, {connected: true, label})),
+  // Made-up apps bring the list to a length worth filtering.
+  ...["X", "LinkedIn", "Reddit", "Bluesky", "Telegram"].map(name => ({
+    id: name.toLowerCase(), display_name: name, description: "Sample app", keywords: [], retired: false, archetype: "oauth2" as const,
+    configured: true, connected: false, label: null,
   })),
 ];
 
@@ -74,7 +78,7 @@ function ConnectedAppsFixture() {
   const [servers, setServers] = useState<McpServer[] | null>(() => {
     if (query.get("mcp") === "unavailable") return null;
     if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
-      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"}];
+      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
   const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")

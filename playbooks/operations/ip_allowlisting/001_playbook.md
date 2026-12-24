@@ -13,15 +13,16 @@ Restricts each PlanetScale database to the `agentsfleetd` Fly.io static egress a
 Add only control-plane egress; never add a runner-host address, because `agentsfleet-runner` holds no datastore credential.
 NATS needs no allowlist: it runs on Fly [private networking (6PN)](https://fly.io/docs/networking/private-networking/) with no public endpoint.
 
-Apply this after [model catalogue priming](../model_catalogue/001_playbook.md), never before.
-The catalogue gate connects to PlanetScale directly from the agent's machine, with the item's `migrator-connection-string`.
+Apply this after loading the [models](../models/001_playbook.md) and the [apps](../apps/001_playbook.md), never before.
+Both commands connect to PlanetScale directly from the agent's machine, with the item's `migrator-connection-string`.
 That machine is not a Fly egress address.
 
-Once the restriction applies, a catalogue apply or verify from a workstation cannot connect.
+Once the restriction applies, neither command can connect from a workstation.
 No approved path exists for that yet.
-The API image has no shell for `flyctl ssh console`, and no pipeline job runs the seeder.
+The API image has no shell for `flyctl ssh console`, and no pipeline job runs either command.
 
-When a catalogue change is due after this step, the agent stops and asks Indy; it adds no workstation address and tries no other route.
+When a model or app change is due after this step, the agent stops and asks Indy.
+It adds no workstation address and tries no other route.
 
 ## Before you begin
 

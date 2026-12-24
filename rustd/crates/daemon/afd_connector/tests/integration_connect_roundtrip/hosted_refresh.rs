@@ -6,6 +6,7 @@ use super::*;
 use afd_connector::mcp::{
     AuthKind, CLAIM_HOSTED_REFRESH, McpEndpointUrl, McpSlug, NewMcpServer, RELEASE_HOSTED_REFRESH,
 };
+use afd_connector::registry::test_apps::{app_entry, publish_app};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
@@ -15,7 +16,7 @@ use tokio::process::{Child, Command};
 async fn another_replica_waits_for_the_refresh_owner_and_recovers_an_abandoned_claim() {
     let vendor = FakeAtlassian::serving().await;
     let (round, migrator) = Round::create_private(&vendor).await;
-    let provider = Provider::parse("notion-mcp").expect("profile");
+    let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
     connect_hosted(&round, provider).await;
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
     let mut owner = claim_in_child(&round, provider).await;
@@ -141,7 +142,7 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
         FakeAtlassian::with_refresh_replies(vendor::ACCESS_TOKEN.to_owned(), REPLIES).await;
     let (round, migrator) = Round::create_private(&vendor).await;
     drop(migrator);
-    let provider = Provider::parse("notion-mcp").expect("bootstrap profile");
+    let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
     connect_hosted(&round, provider).await;
     let read_grant = async || {
         let bytes = round
@@ -208,21 +209,15 @@ async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
 }
 
 async fn enable_hosted_and_docs(round: &Round) -> String {
-    connect_hosted(
-        round,
-        Provider::parse("notion-mcp").expect("bootstrap profile"),
-    )
-    .await;
+    let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
+    connect_hosted(round, provider).await;
     let servers = round.connectors.mcp();
     let mut existing = servers
         .list(&round.workspace)
         .await
         .expect("list hosted connection");
     let notion = existing.pop().expect("new Notion server");
-    assert!(
-        notion.enabled,
-        "hosted MCP servers must start enabled for workspace fleets on connect"
-    );
+    assert!(notion.enabled, "a new connection is open to fleets at once");
     servers
         .create(
             &round.workspace,

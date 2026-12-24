@@ -110,19 +110,12 @@ impl Connection {
 }
 
 impl Grants {
-    /// Landed handles and their public labels, combining `connector.installs`,
-    /// `connector.mcp_servers`, and one batched vault read.
+    /// Landed handles and their public labels for `providers`, combining
+    /// `connector.installs`, `connector.mcp_servers`, and one batched vault read.
     ///
     /// # Errors
     /// Reports a failed workspace read or envelope open.
-    pub async fn connections(&self, workspace: &Uuid7) -> Result<BTreeMap<Provider, Connection>> {
-        let providers =
-            crate::registry::catalogue::providers_on(self.database.acquire().await?.as_mut())
-                .await?;
-        self.connections_for(workspace, &providers).await
-    }
-
-    pub(crate) async fn connections_for(
+    pub async fn connections(
         &self,
         workspace: &Uuid7,
         providers: &[Provider],
@@ -137,7 +130,7 @@ impl Grants {
             .into_iter()
             .map(|row| (row.provider, row.metadata))
             .collect();
-        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace, providers).await?;
+        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
         let opened = self
             .vault
             .load_many_on_with_kind(&mut connection, workspace, &names)

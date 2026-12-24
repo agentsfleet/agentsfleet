@@ -31,21 +31,3 @@ CREATE TABLE vault.secrets (
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault.secrets TO api_runtime;
 
 REVOKE ALL ON vault.secrets FROM ops_readonly_human, ops_readonly_fleet;
-
--- The catalogue publisher takes the same lock exclusively before checking names.
--- Under READ COMMITTED the volatile trigger sees that publication after waiting.
-CREATE FUNCTION vault.secrets_reserve_hosted_name() RETURNS trigger
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
-    PERFORM pg_advisory_xact_lock_shared('connector.catalogue'::regclass::oid::bigint);
-    IF EXISTS (SELECT 1 FROM connector.catalogue WHERE provider = NEW.key_name) THEN
-        RAISE unique_violation USING CONSTRAINT = 'uq_secrets_hosted_provider_name';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER trg_secrets_reserve_hosted_name
-    BEFORE INSERT ON vault.secrets
-    FOR EACH ROW WHEN (NEW.meta_kind <> 'connection' AND NEW.key_name LIKE '%-mcp')
-    EXECUTE FUNCTION vault.secrets_reserve_hosted_name();

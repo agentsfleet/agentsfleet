@@ -18,7 +18,9 @@ vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks"
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
-import IntegrationsConnectors, { ConnectionDirectory } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
+import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { EVENTS } from "@/lib/analytics/events";
 
@@ -28,28 +30,15 @@ const PAGE_SHOW_EVENT = "pageshow";
 function entry(
   over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id" | "archetype">,
 ): ConnectorCatalogEntry {
-  return { display_name: over.id, configured: true, connected: false, label: null, ...over };
+  return { display_name: over.id, description: "Does its work", keywords: [], retired: false, configured: true, connected: false, label: null, ...over };
 }
 
 const GITHUB = entry({ id: "github", archetype: "app_install", display_name: "GitHub" });
 const SLACK = entry({ id: "slack", archetype: "oauth2", display_name: "Slack" });
 const ZOHO = entry({ id: "zoho", archetype: "oauth2", display_name: "Zoho Desk" });
 
-function renderConnectors(
-  catalog: ConnectorCatalogEntry[],
-  props: Partial<{
-    catalogError: { code: string; status: number | null } | null;
-  }> = {},
-) {
-  return render(
-    React.createElement(IntegrationsConnectors, {
-      workspaceId: WS,
-      catalog,
-      // Passed through as-is: omitting it (undefined) exercises the
-      // component's own `catalogError = null` default.
-      catalogError: props.catalogError,
-    }),
-  );
+function renderConnectors(catalog: ConnectorCatalogEntry[]) {
+  return render(React.createElement(IntegrationsConnectors, { workspaceId: WS, catalog }));
 }
 
 function stubWindowLocation() {
@@ -84,7 +73,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
   it.each([
     {
       label: "degraded empty catalog without error details",
-      catalogError: undefined,
+      catalogError: null,
       include: [/couldn't load connectors/i],
       exclude: [],
     },
@@ -101,8 +90,11 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       exclude: ["·"],
     },
   ])("empty/error state: $label", ({ catalogError, include, exclude }) => {
-    renderConnectors([], { catalogError });
+    render(React.createElement(IntegrationsConnectors, {
+      workspaceId: WS, catalog: [], unavailable: React.createElement(ConnectorsUnavailable, { error: catalogError }),
+    }));
     const empty = screen.getByTestId("connectors-empty");
+    expect(screen.queryByText("No matching apps")).toBeNull();
     expect(screen.queryByTestId("integration-github")).toBeNull();
     for (const pattern of include) {
       if (typeof pattern === "string") expect(empty.textContent).toContain(pattern);
@@ -335,7 +327,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
   });
 
   it("offers a real retry after the connector catalogue fails", () => {
-    renderConnectors([]);
+    render(React.createElement(ConnectorsUnavailable, { error: null }));
     const before = routerRefresh.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(routerRefresh).toHaveBeenCalledTimes(before + 1);
@@ -343,7 +335,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
 });
 
 it("searches connected apps, clears the query, and focuses the MCP section", () => {
-  render(React.createElement(ConnectionDirectory, null,
+  render(React.createElement(ConnectedAppsLayout, null,
     React.createElement(IntegrationsConnectors, {workspaceId: WS, catalog: [{...GITHUB, connected: true, label: "GitHub"}, SLACK]}),
     React.createElement("section", {id: "mcp-servers", "aria-label": "MCP list", tabIndex: -1}),
   ));

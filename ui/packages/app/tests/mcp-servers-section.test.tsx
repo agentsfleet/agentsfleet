@@ -1,8 +1,10 @@
+import { ServiceMark } from "@agentsfleet/design-system";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
-import { ConnectionDirectory } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { hostedCatalogue } from "./helpers/hosted-catalogue";
+import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
+import { appCatalogue, hostedCatalogue } from "./helpers/hosted-catalogue";
+import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 
 const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} />;
@@ -111,13 +113,13 @@ it("adopts another client's probe result even when the settings version stays th
 });
 
 it("opens a hosted preset with no second vault read while searching", async () => {
-  render(<ConnectionDirectory><McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} /></ConnectionDirectory>);
+  render(<ConnectedAppsLayout><McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} /></ConnectedAppsLayout>);
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, {target: {value: "nobody"}});
   expect(screen.getByText("No matching MCP servers")).toBeTruthy();
   fireEvent.change(search, {target: {value: "twitter"}});
   const row = screen.getByRole("listitem", {name: "X"});
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.queryByRole("listitem", {name: "Notion"})).toBeNull();
   await click(within(row).getByRole("button", {name: "Use X API key"}));
   await screen.findByRole("dialog");
   expect((screen.getByLabelText("Quick setup") as HTMLSelectElement).value).toBe("X");
@@ -125,12 +127,62 @@ it("opens a hosted preset with no second vault read while searching", async () =
   expect(actions.names).toHaveBeenCalledOnce();
 });
 
+it("describes every published app under its name and finds it by its description and each keyword", () => {
+  render(<ConnectedAppsLayout>
+    <IntegrationsConnectors workspaceId={workspace} catalog={appCatalogue.filter(app => !app.mcp)} />
+    <McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} />
+  </ConnectedAppsLayout>);
+  const row = (id: string) => document.getElementById("app-" + id)!;
+  const lines = appCatalogue.map(app => {
+    const line = row(app.id).querySelector("h3, strong")!.nextElementSibling!;
+    expect(line.textContent).toContain(app.description);
+    return line;
+  });
+  expect(new Set(lines.map(line => line.className)).size).toBe(1);
+  const find = (value: string) => {
+    fireEvent.change(screen.getByRole("searchbox"), {target: {value}});
+    return appCatalogue.filter(app => !row(app.id).hidden).map(app => app.id);
+  };
+  for (const app of appCatalogue) {
+    for (const words of [app.description, ...app.keywords]) expect(find(words), words).toContain(app.id);
+  }
+  expect(find("support tickets")).toEqual(["zoho"]);
+  expect(find("ATLASSIAN")).toEqual(["jira"]);
+  expect(find("enrichment")).toEqual(["clay-mcp"]);
+  expect(find("nobody")).toEqual([]);
+});
+
+it("shows an app the dashboard has no code for, before and after it is connected", () => {
+  const harbor = {...notion, id: "harbor-mcp", display_name: "Harbor", description: "Track shipments", keywords: ["freight"],
+    mcp: {resource: "https://mcp.harbor.example/mcp", token: null}};
+  const plug = render(<ServiceMark service="another-new-app" />);
+  const artwork = plug.container.querySelector("path")!.getAttribute("d");
+  plug.unmount();
+  const view = render(<McpServersSection workspace={workspace} servers={[]} hosted={[...hostedCatalogue, harbor]} />);
+  const row = screen.getByRole("listitem", {name: "Harbor"});
+  expect(within(row).getByText(/Track shipments/)).toBeTruthy();
+  expect(within(row).getByText("mcp.harbor.example")).toBeTruthy();
+  expect(within(row).getByRole("button", {name: "Sign in to Harbor"})).toBeTruthy();
+  expect(row.querySelector("path")!.getAttribute("d")).toBe(artwork);
+  expect(screen.getByRole("listitem", {name: "Notion"}).querySelector("path")!.getAttribute("d")).not.toBe(artwork);
+  view.rerender(<McpServersSection workspace={workspace} hosted={[{...harbor, connected: true}]}
+    servers={[{...server, slug: harbor.id, secret_name: harbor.id, display_name: "Harbor"}]} />);
+  const connected = screen.getByRole("listitem", {name: "Harbor"});
+  expect(within(connected).getByText("Track shipments")).toBeTruthy();
+  expect(within(connected).getByRole("button", {name: "Manage Harbor"})).toBeTruthy();
+  expect(connected.querySelector("path")!.getAttribute("d")).toBe(artwork);
+});
+
 it("retains the sign-in action on an existing manual connection", () => {
   const manual = {...server, slug: "x", endpoint_url: "https://api.x.com/mcp", secret_name: "x-token", enabled: false};
-  render(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue} />);
+  const view = render(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue} />);
   const row = screen.getByRole("listitem", {name: server.display_name});
+  expect(within(row).getByText("Search public posts")).toBeTruthy();
   expect(within(row).getByRole("button", {name: "Sign in to X"})).toBeTruthy();
   expect(within(row).getByRole("button", {name: "Edit Support tools"})).toBeTruthy();
   expect(within(row).getByText("Disabled for fleets")).toBeTruthy();
+  expect(row.querySelector("#app-x-mcp")).toBeTruthy();
+  view.rerender(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue.map(app => ({...app, configured: false}))} />);
+  expect(within(row).queryByRole("button", {name: "Sign in to X"})).toBeNull();
   expect(row.querySelector("#app-x-mcp")).toBeTruthy();
 });

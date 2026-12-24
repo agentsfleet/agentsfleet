@@ -15,7 +15,6 @@ use crate::{
     app::PlatformApp,
     error::{Result, query, raise},
     provider::Provider,
-    registry::Archetype,
 };
 
 // Allow time for the vault write after the bounded exchange.
@@ -172,14 +171,10 @@ impl HostedRefresh {
             .credentials(&self.admin, provider)
             .await?
             .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-        let Archetype::Oauth2(flow) = provider.archetype() else {
-            return Err(reconnect());
-        };
+        let token_url = &provider.hosted().ok_or_else(reconnect)?.sign_in.token_url;
         let result = crate::exchange::token_request(
             &self.client,
-            self.endpoint_override
-                .as_deref()
-                .unwrap_or(flow.token_endpoint),
+            self.endpoint_override.as_deref().unwrap_or(token_url),
             provider,
             &app,
             vec![("grant_type", "refresh_token"), ("refresh_token", refresh)],

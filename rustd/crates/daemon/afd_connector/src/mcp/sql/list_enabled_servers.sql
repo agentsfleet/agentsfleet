@@ -1,3 +1,5 @@
+-- Only an app reached over a server lists a resource. The others have rows too,
+-- and their grants must never sign in to an MCP server.
 SELECT
     server.name AS slug,
     server.display_name,
@@ -5,10 +7,10 @@ SELECT
     server.auth_kind,
     server.secret_name,
     server.auth_header,
-    v.manifest || jsonb_build_object('id', c.provider) AS manifest
+    app.manifest AS app
 FROM connector.mcp_servers AS server
-LEFT JOIN connector.catalogue c ON c.provider = server.secret_name
-LEFT JOIN connector.provider_versions v USING (provider, revision)
+LEFT JOIN connector.apps AS app
+  ON app.provider = server.secret_name AND app.manifest ? 'resource'
 WHERE server.workspace_id = $1
   AND server.enabled = TRUE
   AND (
@@ -19,7 +21,7 @@ WHERE server.workspace_id = $1
             AND credential.key_name = server.secret_name
             AND (
                 credential.meta_kind = $2
-                OR (credential.meta_kind = $3 AND (v.provider IS NOT NULL OR server.secret_name = ANY($4)))
+                OR (credential.meta_kind = $3 AND app.provider IS NOT NULL)
             )
       )
   )

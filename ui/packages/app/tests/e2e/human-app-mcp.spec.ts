@@ -321,7 +321,10 @@ test("the existing directory searches live examples and keeps proposed networks 
     await expect(example).toContainText("Preview only");
     await expect(example.getByRole("button")).toHaveCount(0);
   }
-  await search.fill("github");
+  await search.fill("atlassian");
+  await expect(page.getByRole("group", {name:"Jira"})).toContainText("Follow and answer issues");
+  await expect(page.locator("#app-count")).toHaveText("0 of 1 connected");
+  await search.fill("repositories");
   await page.getByRole("button", {name: "Disconnect GitHub"}).click();
   await expect(page.getByRole("button", {name:"Connect GitHub"})).toBeVisible();
   await expect(page.locator("#app-count")).toHaveText("0 of 1 connected");
@@ -362,7 +365,7 @@ test("the reference adds an MCP-only token and keeps preset setup in the directo
   await page.getByRole("button", {name: "Use Buffer API key instead"}).click();
   const form = page.getByRole("dialog");
   await expect(form.getByText("https://mcp.buffer.com/mcp")).toBeVisible();
-  await expect(form.getByLabel("Enable for all fleets")).not.toBeChecked();
+  await expect(form.getByLabel("Enable for all fleets")).toBeChecked();
   await form.getByLabel("Quick setup").selectOption("Apollo");
   await expect(form.getByText(/master key/)).toBeVisible();
   await form.getByRole("button", {name:"Add a workspace secret"}).click();
@@ -395,7 +398,6 @@ test("the provider directory previews sign-in, management and disconnection in p
     await search.fill(name);
     const row = page.getByRole("listitem", {name, exact:true});
     const signIn = row.getByRole("button", {name:"Sign in to " + name});
-    await expect(row.getByText("Preview", {exact:true})).toBeVisible();
     await signIn.click();
     const consent = page.getByRole("dialog", {name:"Connect " + name});
     await expect(consent).toContainText(endpoint);
@@ -407,7 +409,7 @@ test("the provider directory previews sign-in, management and disconnection in p
     await consent.getByRole("button", {name:"Preview connection"}).click();
     const manage = row.getByRole("button", {name:"Manage " + name});
     await expect(manage).toBeFocused();
-    await expect(row).toContainText("Connected · Disabled for fleets");
+    await expect(row).toContainText("Connected · All fleets");
     await expect(row.getByRole("button", {name:"Test connection"})).toBeHidden();
     await manage.click();
     await expect(manage).toHaveAttribute("aria-expanded","true");

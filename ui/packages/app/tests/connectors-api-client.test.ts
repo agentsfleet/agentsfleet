@@ -74,8 +74,8 @@ describe("lib/api/connectors", () => {
 
   it("getConnectorCatalog(…) GETs the workspace-nested /connectors collection and returns the entries", async () => {
     const entries = [
-      { id: "slack", archetype: "oauth2", display_name: "Slack", configured: true, connected: true, label: "Support" },
-      { id: "github", archetype: "app_install", display_name: "GitHub", configured: true, connected: false, label: null },
+      { id: "slack", archetype: "oauth2", display_name: "Slack", description: "Answer messages", keywords: ["chat"], retired: false, configured: true, connected: true, label: "Support" },
+      { id: "github", archetype: "app_install", display_name: "GitHub", description: "Review code", keywords: [], retired: false, configured: true, connected: false, label: null },
     ];
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => entries });
     const mod = await import("../lib/api/connectors");
@@ -88,7 +88,7 @@ describe("lib/api/connectors", () => {
       }),
     );
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(res[0]?.label).toBe("Support");
+    expect(res[0]).toMatchObject({ label: "Support", description: "Answer messages", keywords: ["chat"], retired: false });
     expect(res).toHaveLength(2);
     expect(res[1]?.archetype).toBe(mod.CONNECTOR_ARCHETYPE.appInstall);
   });
@@ -98,14 +98,23 @@ describe("lib/api/connectors", () => {
     ["not a URL", false],
   ])("checks hosted MCP resource %s before rendering", async (resource, valid) => {
     const entry = {
-      id: "notion-mcp", archetype: "oauth2", display_name: "Notion", configured: true,
-      connected: false, label: null,
-      mcp: {resource, description: "Search and edit pages", keywords: [], retired: false},
+      id: "notion-mcp", archetype: "oauth2", display_name: "Notion", description: "Search and edit pages", keywords: [],
+      retired: false, configured: true, connected: false, label: null, mcp: {resource, token: null},
     };
     fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [entry]});
     const {getConnectorCatalog} = await import("../lib/api/connectors");
     const result = getConnectorCatalog("ws_1", "tkn");
     if (valid) await expect(result).resolves.toEqual([entry]);
     else await expect(result).rejects.toThrow();
+  });
+
+  it.each(["description", "keywords", "retired"])("refuses an app whose own %s is missing", async field => {
+    const {[field]: moved, ...entry} = {
+      id: "notion-mcp", archetype: "oauth2", display_name: "Notion", description: "Search and edit pages", keywords: [],
+      retired: false, configured: true, connected: false, label: null,
+    } as Record<string, unknown>;
+    fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [{...entry, mcp: {resource: "https://mcp.notion.com/mcp", [field]: moved}}]});
+    const {getConnectorCatalog} = await import("../lib/api/connectors");
+    await expect(getConnectorCatalog("ws_1", "tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
   });
 });

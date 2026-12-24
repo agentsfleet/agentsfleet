@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
-import { AccessRequest, accessTitle } from "./AccessRequest";
+import { AccessRequest, useAccessTitle } from "./AccessRequest";
 
 const context = vi.hoisted(() => ({current: undefined as {access: {kind: string; items: unknown[]}} | undefined}));
 vi.mock("../fleet/FleetListsProvider", () => ({useFleetLists: () => context.current}));
@@ -23,12 +23,13 @@ afterEach(() => {cleanup(); context.current = undefined;});
 function card(evidence: Record<string, unknown> | undefined) {
   return render(<AccessRequest gate={{...GATE, evidence}} />);
 }
+const title = (evidence?: Record<string, unknown>) => renderHook(() => useAccessTitle({...GATE, evidence})).result.current;
 const field = (term: string) => screen.getByText(term).nextElementSibling?.textContent;
 
 it("names a workspace app or secret restore request directly", () => {
   card({service: "sentry", namespace: "vault", kind: "secret"});
   expect(screen.getByText(/use this workspace secret again/)).toBeTruthy();
-  expect(accessTitle({...GATE, evidence: {service: "sentry", kind: "secret"}})).toBe("Restore sentry access?");
+  expect(title({service: "sentry", kind: "secret"})).toBe("Restore sentry access?");
   expect(screen.queryByText("Signs in to")).toBeNull();
   expect(screen.queryByText("Repositories")).toBeNull();
 });
@@ -45,16 +46,26 @@ it("shows where a host-bound secret signs in", () => {
 });
 
 it("uses public connector labels and handles missing evidence", () => {
-  expect(accessTitle({...GATE, evidence: {kind: "app", service: "github"}})).toBe("Restore GitHub access?");
-  expect(accessTitle({...GATE, evidence: {kind: "app", service: "unknown"}})).toBe("Restore unknown access?");
-  expect(accessTitle({...GATE, evidence: {service: 8}})).toBeNull();
-  expect(accessTitle({...GATE, evidence: {service: ""}})).toBeNull();
-  expect(accessTitle(GATE)).toBeNull();
+  expect(title({kind: "app", service: "github"})).toBe("Restore GitHub access?");
+  expect(title({kind: "app", service: "unknown"})).toBe("Restore unknown access?");
+  expect(title({service: 8})).toBeNull();
+  expect(title({service: ""})).toBeNull();
+  expect(title()).toBeNull();
   const view = card({kind: "app", service: "github", hosts: ["api.github.com", "", 8, "api.github.com"]});
   expect(screen.getByText("Future runs of this fleet can use this connected app again.")).toBeTruthy();
   expect(screen.getAllByText("api.github.com")).toHaveLength(1);
   view.rerender(<AccessRequest gate={{...GATE, blast_radius: "Only this fleet."}} />);
   expect(view.container.textContent).toBe("Only this fleet.");
+});
+
+it("names a hosted app the dashboard has no code for as the access list does", () => {
+  const evidence = {kind: "mcp", namespace: "mcp", service: "harbor-mcp"};
+  context.current = {access: {kind: "loading", items: []}};
+  expect(title(evidence)).toBe("Restore harbor-mcp access?");
+  context.current = {access: {kind: "ready", items: [
+    {name: "harbor-mcp", namespace: "vault", label: "Another resource"}, {name: "harbor-mcp", namespace: "mcp", label: "Harbor"},
+  ]}};
+  expect(title(evidence)).toBe("Restore Harbor access?");
 });
 
 it("shows sibling resources under a shared restriction", () => {

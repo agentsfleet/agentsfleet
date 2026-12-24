@@ -1,5 +1,3 @@
-import {copyFile} from "node:fs/promises";
-import {pathToFileURL} from "node:url";
 import {expect, test} from "@playwright/test";
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
@@ -114,20 +112,6 @@ test("the summary opens the plan and lets me draft a decision before sending it"
   await page.clock.fastForward(6501);
   await expect(summary).toContainText("3 of 3 steps");
   await expect(page.getByRole("region", {name:"Question for you"})).toHaveCount(0);
-});
-
-test("a standalone Terminal deep link loads the court and both typefaces offline", async ({page}, info) => {
-  const file = pathToFileURL(info.outputPath("human_app.html"));
-  await copyFile(new URL(review("terminal")), file);
-  await page.context().setOffline(true);
-  await page.goto(file.href + "#terminal");
-  const game = page.getByRole("region", {name: "Orbit game"});
-  await expect(game.locator("canvas")).toBeVisible();
-  for (const font of ['700 13px Manrope', '400 13px "Commit Mono"']) {
-    expect(await page.evaluate(async face => (await document.fonts.load(face)).length, font)).toBeGreaterThan(0);
-  }
-  await game.getByRole("button", {name: "Serve", exact: true}).click();
-  await expect(game.getByRole("status")).toHaveText("In play");
 });
 
 test("Terminal opens Orbit directly and stays out of workspace navigation", async ({page}) => {

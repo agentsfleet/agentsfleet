@@ -66,9 +66,10 @@ TEST_NATS_URL ?= nats://agentsfleet:agentsfleet@127.0.0.1:$(AGENTSFLEET_NATS_BAS
 # How the exclusive lane stops and restarts one node: compose plus the verb.
 TEST_NATS_CONTROL ?= docker compose --project-directory $(CURDIR)
 export TEST_NATS_URL TEST_NATS_CONTROL
-# The model catalogue seeder's Bun suite, which afd_db's catalogue test runs
-# against a freshly migrated database.
-TEST_CATALOGUE_SUITE ?= $(CURDIR)/scripts/model-catalogue
+# The Bun suite of the command that publishes the models, which afd_db's
+# catalogue test runs, with the apps' beside it, against a freshly migrated
+# database.
+TEST_CATALOGUE_SUITE ?= $(CURDIR)/playbooks/operations/models
 export TEST_CATALOGUE_SUITE
 
 # The invite email's sink: its SMTP port and the API it is read back from.
@@ -103,6 +104,13 @@ _reset-test-db: _ensure-test-infra
 	@out=$$(docker compose exec -T postgres psql -U agentsfleet -d agentsfleetdb -v ON_ERROR_STOP=1 -q -f /tmp/teardown.sql 2>&1) || { echo "✗ [infra] teardown.sql failed"; echo "$$out"; exit 1; }; echo "$$out" | grep -v "^NOTICE:" | grep -v "^psql:" || true
 	@docker compose exec -T postgres rm -f /tmp/teardown.sql >/dev/null
 	@echo "✓ [infra] Schemas dropped; migrations will rebuild on next step"
+
+# Every suite reads the apps from the database, so a lane publishes them once its
+# schema is in place, with the command an operator's gate runs.
+define _publish_apps
+DATABASE_URL="$(TEST_DATABASE_URL)" bun playbooks/operations/apps/seed.ts --apply \
+  || { echo "✗ [infra] publishing the apps failed"; exit 1; }
+endef
 
 # KEEP_TEST_STATE=1 skips the reset for the inner loop. CI never sets it: a
 # green run under it proves nothing about a clean checkout.

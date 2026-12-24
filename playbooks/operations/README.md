@@ -15,8 +15,8 @@ executable: false
 | Recover a failed migration | [Failed migration](./failed_migration/001_playbook.md) |
 | Add or replace a runner | [Hosted runner onboarding](./runner_onboarding/001_playbook.md) · [Self-hosted runner enrollment](../PRIME.md#enroll-a-runner) |
 | Configure the runner listener | [Runner TLS](./runner_stream_tls/001_playbook.md) |
-| Publish hosted MCP providers | [Connector catalogue](./connector_catalogue/001_playbook.md) |
-| Refresh the model catalogue and prices | [Catalogue priming](./model_catalogue/001_playbook.md) |
+| Add, change or retire an app in Apps & tools | [Apps](./apps/001_playbook.md) |
+| Change the models and their prices | [Models](./models/001_playbook.md) |
 | Connect Grafana and measure chat time | [Observability](./observability/001_playbook.md) |
 
 ## Optional capabilities
@@ -24,8 +24,8 @@ executable: false
 | Capability | Guide | Verification |
 | --- | --- | --- |
 | Email invitations | [SMTP relay](./smtp_relay_registration/001_playbook.md) | Receive an invitation in a separate mailbox. |
-| New MCP provider | [Choose a preset or browser sign-in](./mcp_provider_onboarding/001_playbook.md) | Test the destination, credential and fleet restrictions in development. |
-| Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md), [Notion MCP](./notion_mcp_app_registration/001_playbook.md), [Sentry MCP](./sentry_mcp_app_registration/001_playbook.md), [Pushover](./pushover_app_registration/001_playbook.md) | Connect and inspect access from the intended workspace. |
+| App or MCP server for one workspace | [Sign in, use a key or add a server](./mcp_provider_onboarding/001_playbook.md) | Test the connection and its fleet access in a test workspace. |
+| Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md), [Pushover](./pushover_app_registration/001_playbook.md), [MCP apps](./apps/001_playbook.md#where-to-register-our-client) | Connect and inspect access from the intended workspace. |
 
 ## Hosted maintenance and acceptance
 

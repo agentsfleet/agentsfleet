@@ -206,7 +206,7 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
             auth_header: Some("x-docs-key".to_owned()),
         },
         afd_connector::mcp::EnabledMcpServer {
-            provider: afd_connector::Provider::parse("notion-mcp"),
+            provider: Some(afd_connector::registry::test_apps::hosted_app("notion-mcp")),
             slug: "notion-mcp".to_owned(),
             display_name: "Notion".to_owned(),
             endpoint_url: "https://mcp.notion.com/mcp".to_owned(),

@@ -10,11 +10,14 @@ use crate::provider::Provider;
 pub enum Started {
     /// The provider's consent screen, with this round-trip's state on it.
     Consent(String),
-    /// This deployment has configured no app for the provider.
+    /// This deployment has configured no app for the provider, or retired it.
     ///
     /// A value rather than an error, because nothing failed: an operator has
     /// not set the connector up, and the caller renders `UZ-CONN-001` for it.
     NotConfigured,
+    /// No published app is this provider, so there is nowhere to send anybody.
+    /// The caller answers it as a provider nobody has heard of.
+    Unlisted,
 }
 
 /// What one connect is being started for.

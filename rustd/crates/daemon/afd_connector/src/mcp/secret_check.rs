@@ -21,7 +21,7 @@ impl McpServers {
     /// check at save time, that a host-bound `custom_secret` matches the endpoint
     /// host. The runner's connect-time check is the authoritative fence.
     ///
-    /// Returns the expected vault kind and any hosted provider for refresh.
+    /// Returns the expected vault kind and the published app, if `name` is one.
     pub(super) async fn ensure_secret_exists(
         &self,
         workspace: &Uuid7,
@@ -30,9 +30,8 @@ impl McpServers {
         kind: super::AuthKind,
     ) -> Result<(Kind, Option<crate::Provider>)> {
         let provider = self.resolve(name.as_str()).await?;
-        super::hosted::check_resolved(provider, name.as_str(), endpoint_url, kind)?;
-        let hosted = provider.filter(|p| p.mcp_resource().is_some());
-        let expected_kind = if hosted.is_some() {
+        super::hosted::check_destination(provider, name.as_str(), endpoint_url, kind)?;
+        let expected_kind = if provider.is_some() {
             Kind::Connection
         } else {
             Kind::CustomSecret
@@ -57,6 +56,6 @@ impl McpServers {
                 return Err(raise::mcp_invalid_input(DETAIL_HOST_MISMATCH));
             }
         }
-        Ok((expected_kind, hosted))
+        Ok((expected_kind, provider))
     }
 }

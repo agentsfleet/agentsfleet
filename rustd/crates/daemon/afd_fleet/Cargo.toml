@@ -194,6 +194,8 @@ afd_turns = { workspace = true, features = ["test-util"] }
 # The credential plane moved out; its client and the zeroizing wrapper are
 # still what the run suite constructs a stub broker with.
 afd_credential = { workspace = true, features = ["test-util"] }
+# Published apps for the delivery and access suites: the daemon ships none.
+afd_connector = { workspace = true, features = ["test-util"] }
 afd_runner = { workspace = true, features = ["test-util"] }
 # The suites need REAL parallelism: every contention proof in this crate — the
 # affinity race, the reassignment fence, the mint single-flight — is worthless on a

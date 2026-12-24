@@ -33,7 +33,7 @@ fn answered(body: &Value) -> Answered {
     serde_json::from_value(body.clone()).expect("the fixture body is well formed")
 }
 
-/// Zoho's declared endpoint, standing in for whatever the descriptor carries.
+/// Zoho's token address, standing in for whatever the app's row publishes.
 const DECLARED: &str = "https://accounts.zoho.com/oauth/v2/token";
 
 /// An hour, as this daemon holds it and as a provider states it.

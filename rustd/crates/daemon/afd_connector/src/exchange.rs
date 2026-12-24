@@ -2,10 +2,10 @@
 //!
 //! # The one call in this crate that leaves the process
 //!
-//! It is deliberately the whole of what this module does. Composing the form is
-//! [`crate::oauth`]'s, reading the answer is [`crate::grant`]'s, and what is
-//! left here is the send and the classification of what came back. That split
-//! is what lets the other two be proven with no network in reach.
+//! It is deliberately the whole of what this module does. Reading the answer is
+//! [`crate::grant`]'s, and what is left here is the send and the classification
+//! of what came back. That split is what lets the other be proven with no
+//! network in reach.
 //!
 //! # Nothing here logs a body
 //!
@@ -214,12 +214,11 @@ pub(crate) fn token_request<'a>(
     credentials: &'a AppCredentials,
     mut form: Vec<(&'static str, &'a str)>,
 ) -> Result<reqwest::RequestBuilder> {
-    let auth = provider
-        .hosted()
-        .map_or(ClientAuth::ClientSecretPost, |p| p.client_auth);
+    let hosted = provider.hosted();
+    let auth = hosted.map_or(ClientAuth::ClientSecretPost, |app| app.client_auth);
     let mut request = Exchange::request(client, endpoint);
-    if let Some(profile) = provider.hosted().filter(|p| p.send_resource) {
-        form.push(("resource", &profile.resource));
+    if let Some(app) = hosted.filter(|app| app.send_resource) {
+        form.push(("resource", &app.resource));
     }
     let id = credentials.client_id.as_str();
     let secret = std::str::from_utf8(credentials.client_secret.expose())

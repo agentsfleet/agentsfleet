@@ -147,8 +147,19 @@ describe("Secrets page", () => {
     expect(getConnectorCatalogCached).not.toHaveBeenCalled();
   });
 
-  it("passes no protectedSecretName when the provider is platform-managed", async () => {
+  it("explains an empty vault and still offers to add a secret", async () => {
     listSecretsCached.mockResolvedValue({ secrets: [] });
+
+    const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
+    const markup = renderToStaticMarkup(await renderPage(Page));
+
+    expect(markup).toContain("Keep your credentials in one place");
+    expect(markup).toContain('data-testid="add-secret-dialog"');
+    expect(markup).not.toContain('data-testid="secrets-list"');
+  });
+
+  it("passes no protectedSecretName when the provider is platform-managed", async () => {
+    listSecretsCached.mockResolvedValue({ secrets: [{ kind: "custom_secret", name: "stripe" }] });
     getTenantProviderCached.mockResolvedValue(platformProvider());
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
@@ -167,10 +178,10 @@ describe("Secrets page", () => {
     await expect(renderPage(Page)).rejects.toThrow("503");
   });
 
-  it.each(["connection", "custom_secret"])("checks live connections for a %s with a grant name", async kind => {
-    listSecretsCached.mockResolvedValue({ secrets: [{kind, name: "github"}] });
+  it("names the app behind each live connection, including one the dashboard has no code for", async () => {
+    listSecretsCached.mockResolvedValue({ secrets: [{ kind: "connection", name: "harbor-mcp" }] });
     getConnectorCatalogCached.mockResolvedValue([
-      { id: "github", archetype: "app_install", display_name: "GitHub", configured: true, connected: true },
+      { id: "harbor-mcp", archetype: "oauth2", display_name: "Harbor", configured: true, connected: true },
       { id: "jira", archetype: "oauth2", display_name: "Jira", configured: true, connected: false },
     ]);
 
@@ -178,7 +189,7 @@ describe("Secrets page", () => {
     const markup = renderToStaticMarkup(await renderPage(Page));
 
     expect(getConnectorCatalogCached).toHaveBeenCalledWith(WORKSPACE_ID, "token_123");
-    expect(markup).toContain(`data-connections="${JSON.stringify({ github: "GitHub" }).replaceAll('"', "&quot;")}"`);
+    expect(markup).toContain(`data-connections="${JSON.stringify({ "harbor-mcp": "Harbor" }).replaceAll('"', "&quot;")}"`);
   });
 
   it("still renders, with no connections, when the connector catalogue read fails", async () => {

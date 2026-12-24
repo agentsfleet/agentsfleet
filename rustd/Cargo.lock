@@ -929,6 +929,7 @@ version = "0.400.0"
 dependencies = [
  "af_core",
  "af_crypto",
+ "af_egress",
  "af_observability",
  "af_secrets",
  "af_validate",

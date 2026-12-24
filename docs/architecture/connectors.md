@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-17
+verified: 2026-12-24
 executable: false
 ---
 
@@ -20,21 +20,25 @@ An integration uses that credential to do work, such as reading a repository or 
 
 | Question | Answer |
 |---|---|
-| Which providers accept events? | `afd_connector` lists `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. See [hosted MCP sign-in](#hosted-mcp-sign-in) for the hosted provider catalogue. |
+| Where is the list of apps? | One row per app in `connector.apps`, published from `apps.json` by [the apps playbook](../../playbooks/operations/apps/001_playbook.md) |
+| When does a change to the list show? | On the next request, because the daemon reads the row each time |
+| Which providers accept events? | `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. An app reached over a Model Context Protocol (MCP) server, such as Notion, sends none; see [hosted MCP sign-in](#hosted-mcp-sign-in). |
 | How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
 | Which URL receives connector events? | `POST /v1/connectors/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/connectors/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
-| What does a fleet need to call a provider? | An [approved grant](user_flow.md#access). A fleet can receive events without a grant. |
+| What does a fleet need to call a provider? | Nothing more. It inherits every connection in its workspace, unless someone [restricts](user_flow.md#access) it. |
 
 For example, **Connected** tells you that the workspace saved a Slack credential.
 If a fleet misses a mention, check its channel subscription too.
 
 ## Why it exists
 
-The registry lists providers in one Rust enum so a new provider can reuse existing routes and sign-in code.
-Each handler selects a sign-in flow by provider type, called an archetype.
-The compiler flags any missing match arm when you add a provider.
+What an app needs to sign in is data, so adding one takes no build and no deploy.
+The same goes for new wording, a new address or a new permission.
+
+Slack, GitHub, Zoho Desk, Jira, Linear and Pushover also need code, to receive events, post replies and renew tokens.
+One Rust enum lists those six, and the compiler flags any part a new one leaves out.
 
 For a static key such as a Grafana or Fly token, create a workspace `custom_secret` with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'`.
 You can also use `{username, password}` or `{headers}` shapes, with no browser sign-in or platform app secret needed.
@@ -44,7 +48,7 @@ The egress guard attaches those headers automatically when a fleet sends a plain
 
 This is a fleet calling other servers. For AI apps calling `agentsfleet`, see “AI apps over MCP” in `docs/AUTH.md`.
 
-To make remote tools available to a workspace, register a Model Context Protocol (`MCP`) server that supports Streamable HTTP.
+To make remote tools available to a workspace, register an MCP server that supports Streamable HTTP.
 Use `agentsfleet mcp add` or the `/v1/workspaces/{workspace_id}/mcp-servers*` routes.
 The daemon saves the settings in `connector.mcp_servers`.
 
@@ -72,12 +76,20 @@ A subagent is offered the workspace's MCP servers, as the fleet that started it 
 
 ### The registry
 
-`afd_connector`'s `catalogue!` macro declares the `Provider` enum and `Provider::ALL`.
-Each provider has an ID and display name. The same ID appears in the route, the registry and the vault key.
+A row in `connector.apps` describes one app. Its ID is also the ID in the route and the name of the vault key.
+
+| App | In the row | In `afd_connector` |
+|---|---|---|
+| Any app | Name, description, search words and whether it is retired | Nothing |
+| Reached over an MCP server | The server's address, the sign-in addresses, the permissions, how our client signs in, and how people can use their own key | Nothing that names the app |
+| Slack, GitHub, Zoho Desk, Jira, Linear | The sign-in addresses, the permissions and the extra sign-in parameters | A `Provider` variant: its flow, its events and what a sign-in saves |
+| Pushover | The addresses to subscribe and to check a user key | A `Provider` variant, as above |
+
+A provider's type is its archetype, which picks the sign-in flow.
 
 | Archetype | Flow | Providers | Inbound events | Outbound replies |
 |---|---|---|---|---|
-| `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [hosted MCP providers](#hosted-mcp-sign-in) | `/v1/connectors/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
+| `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [apps reached over an MCP server](#hosted-mcp-sign-in) | `/v1/connectors/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
 | `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
 | `Subscription` | The user subscribes at the vendor and returns a user key, relayed in a POST JSON body and validated before storage. | `pushover` | None | Daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications` under `run::effect`. |
 
@@ -95,13 +107,12 @@ Jira Cloud dynamic webhooks expire after 30 days.
 The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
 If a renewal fails, the 1-hour claim window lets a replica retry on the next sweep.
 
-`Provider::parse(segment)` reads the provider ID from the route.
-An unknown ID returns 404 `UZ-CONN-004`.
-If the provider exists but the system workspace lacks a valid `app-<provider>` entry, the daemon returns 503 `UZ-CONN-001`.
+The daemon looks up the route's ID in the list. An ID that names no app returns 404 `UZ-CONN-004`.
+If the system workspace lacks a valid `app-<provider>` entry for a listed app, the daemon returns 503 `UZ-CONN-001`.
 
-Unit tests check that each ID maps back to its provider and each display name is unique.
-Every OAuth provider must request at least one scope.
-Tests also check that each provider has a separate domain for signed state and a separate namespace for single-use values (nonces).
+A row this build cannot use is left out, and the daemon logs `app_row_unusable` with the app's ID. The other apps keep working.
+
+Tests check that each provider has a separate domain for signed state and a separate namespace for single-use values (nonces).
 
 ### Connecting a provider
 
@@ -118,8 +129,11 @@ Codes, state and vendor response bodies never appear there.
 For Jira, Linear and Zoho, the vault keeps the refresh token and account details.
 The credential broker uses them to request fresh access tokens, so the vault skips the first access token.
 
-`GET /v1/workspaces/{workspace_id}/connectors` lists each provider's sign-in type, configuration status, connection status and public account label.
-It returns no token and makes no provider call.
+`GET /v1/workspaces/{workspace_id}/connectors` lists every app with its name, description, search words and whether it is retired.
+Each entry also carries the sign-in type, the configuration and connection status, and the public account label.
+
+An app reached over an MCP server adds `mcp`, with the server's address and how people can use their own key.
+The route returns no token and makes no provider call.
 
 **Connected** confirms that the workspace saved the authorization. The token may have expired.
 
@@ -130,10 +144,10 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 
 1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
 2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
-3. **Platform app secrets.** Each `app-<provider>` (`platform_key`) entry stays in the system workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
+3. **Platform app secrets.** Each `app-<provider>` (`platform_key`) entry stays in the system workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets. The daemon sends a client secret to the `token_url` in the app's row, so its database role can read `connector.apps` but never write it.
 4. **Provider verification.** The daemon checks GitHub (`app-github.webhook_secret`), Slack (`app-slack.signing_secret`), Linear (`app-linear.signing_secret`), Jira JSON Web Tokens (JWTs) (`app-jira.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
-6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
+6. **The restriction.** The daemon checks whether someone [restricted](user_flow.md#access) the fleet from the provider before it hands a run any token.
 
 Detailed refusal codes live in [`../AUTH.md`](../AUTH.md) §"OAuth connectors".
 
@@ -208,17 +222,14 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | App installation on GitHub | The most repositories the App can see |
 | Workspace connection | Installation-to-workspace routing and the token handle |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
-| Integration grant | Whether that fleet may call GitHub at all |
+| Access restriction | Whether that fleet is kept from GitHub |
 | Queued turn (`loops.active_turns`) | One queued turn per matching fleet per delivery |
 
 When a fleet calls a connected GitHub host (such as `api.github.com`), the runner's egress guard matches the host. It asks the daemon to mint a token on first use.
-The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.
+If no one restricted the fleet from GitHub, the daemon requests an [installation token](runner_execution.md#credentials).
 
-A read grant requests `contents` read access.
-It also requests read access to `actions`, `checks` and `pull_requests` where the installation allows it.
-
-A write grant adds write access to `contents`, `pull_requests` and `workflows`.
-The runner still gets a read-only token for a task run.
+The token carries every permission the installation holds, on every repository it covers.
+For a read-only subagent or a read-only durable task, the daemon narrows each permission to `read`.
 
 The App private key and webhook secret never enter a run, the runner, a sandbox, a log or a response.
 
@@ -250,11 +261,15 @@ Set Slack deadlines for posting, reading threads and checking earlier answers un
 
 ### Adding a provider
 
-1. Add one `Provider` variant to `catalogue!`, with its id and display name.
-2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)`, `Archetype::AppInstall(..)`, or `Archetype::Subscription(..)`, and to `state_binding()` and `event_ingress()`.
+An app reached over an MCP server needs no code: [add it to the list](../../playbooks/operations/apps/001_playbook.md#add-an-app).
+A provider that sends events, needs an installation or takes replies needs the steps below and a deploy.
+
+1. Add one line to `natives!` in `afd_connector/src/provider.rs`, with its ID and its archetype (`Oauth2`, `AppInstall` or `Subscription`).
+2. Add its arm to `Provider::state_binding()` and `Provider::event_ingress()`.
 3. Add its completion handling in `complete` (`read` or subscription validation) to produce the saved handle.
-4. Create the `app-<provider>` bag in the system workspace vault.
-5. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
+4. Add its entry to `apps.json` with its words, addresses and permissions, and [publish the list](../../playbooks/operations/apps/001_playbook.md#publish-the-list).
+5. Create the `app-<provider>` bag in the system workspace vault.
+6. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.
 
@@ -269,23 +284,26 @@ Hosted OAuth grants work only with the HTTPS resource registered for that provid
 
 ### Hosted MCP sign-in
 
-In **Apps & tools → MCP servers**, select **Sign in**. A deployment needs a registered client for each provider. See [Publish hosted MCP connectors](../../playbooks/operations/connector_catalogue/001_playbook.md).
+In **Apps & tools → MCP servers**, select **Sign in** beside an app. The app's vendor hosts the MCP server.
+
+| Question | Answer |
+|---|---|
+| Where are our client credentials? | `app-<id>` in the system workspace vault, read on each sign-in and token renewal. Without them the app reads **Requires platform setup**. |
+| Where is a workspace's token? | In the workspace vault under the app's ID. `connector.mcp_servers` names that entry and stores the server's address. |
+| Which fleets can use a new connection? | Every fleet in the workspace, at once, unless [restricted](user_flow.md#access). Reconnecting keeps the workspace's own **Enable for all fleets** choice. |
+| Which changes to a row are refused? | A new `resource`, because every connection is stored with it. Any other change is allowed, and people sign in again to get a new permission. |
 
 ```text
-reviewed JSON -> scripts/connector-catalogue -> connector.provider_versions
-                                           -> connector.catalogue (current revision)
-Apps & tools  -> tenant API -> afd_connector::mcp::McpServers::resolve
-              -> start -> provider consent -> callback
-              -> verify -> spend -> redeem -> vault + server (one transaction)
+Apps & tools -> tenant API -> connector.apps row
+             -> start -> provider consent -> callback
+             -> verify -> spend -> redeem -> vault + server (one transaction)
 ```
 
 The tenant handler checks workspace access. The daemon checks the signed state, subject and expiry with `verify`. The first callback consumes the nonce with `spend` to prevent replay.
 
-Then `redeem` exchanges the code and PKCE verifier for tokens. A native adapter such as GitHub can also require installation discovery. Hosted servers use a fixed resource and need no installation lookup.
+Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) verifier for tokens. A hosted server has a fixed resource and needs no installation lookup.
 
-The workspace vault holds token fields. The MCP server references the vault entry by name and stores the endpoint.
-
-Notion and Sentry retain their existing enabled default and load from the same bundled manifests before the first prime. New providers start disabled. Reconnect preserves the workspace setting.
+A `retired` app accepts no new sign-in, and only workspaces that are connected still list it. Their connections keep working, and their tokens keep renewing.
 
 A replica locks the server row, reads the database clock and claims the expired grant for 30 seconds. Other replicas wait and reuse the saved token.
 

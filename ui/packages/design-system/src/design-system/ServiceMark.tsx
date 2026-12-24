@@ -1,5 +1,3 @@
-import { ProviderMark } from "./ProviderMark";
-
 const plug = "M14 4v5m4-5v5m-6 0h8v3a4 4 0 0 1-4 4v2a3 3 0 0 1-3 3H8a4 4 0 0 1 0-8h1M12 9v3a4 4 0 0 0 4 4";
 const paths = new Map([
   ["pushover", "M5 17h14l-1.5-3V9a5.5 5.5 0 0 0-11 0v5ZM10 20q2 2 4 0"],
@@ -22,11 +20,12 @@ const paths = new Map([
 ]);
 
 // Match stable catalog IDs and user-chosen server slugs. Artwork never decides access.
+// The tile shares ProviderMark's styles, not its code, so an app list does not load the model artwork.
 export function ServiceMark({service, state}: {service: string; state?: "sign-in" | "failed"}) {
   const key = service.toLowerCase().replace(/-mcp$/, "").replace(/^elasticsearch$/, "elastic");
   const path = paths.get(key) ?? plug;
-  return <ProviderMark provider={key} className={state ? "service-mark " + state : "service-mark"}>
+  return <span data-slot="provider-mark" data-provider={key} className={state ? "service-mark " + state : "service-mark"} aria-hidden="true">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
       strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
-  </ProviderMark>;
+  </span>;
 }

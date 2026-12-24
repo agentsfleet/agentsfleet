@@ -4,6 +4,8 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_crypto::entropy::Entropy;
 use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpServerPatch, McpServers};
+use afd_connector::registry::test_apps::{app_entry, publish_app};
+use afd_db::test_util::{TestDatabase, mint_id};
 use afd_vault::{Kind, SecretName};
 
 use super::fixture::{Fixture, NOW, StubProbe, sample_server};
@@ -147,20 +149,21 @@ async fn a_server_with_an_incomplete_or_removed_credential_cannot_probe() {
 #[tokio::test]
 async fn integration_mcp_hosted_refresh_and_destination_guard() {
     let fx = Fixture::setup().await;
+    let provider = publish_app(&TestDatabase::shared(), app_entry("amber-otter-mcp")).await;
     let err = fx
         .servers
-        .refresh_credential(&fx.workspace, Some("notion-mcp"), NOW)
+        .refresh_credential(&fx.workspace, Some(provider.id()), NOW)
         .await
         .expect_err("hosted refresh without OAuth app must fail");
     assert_eq!(err.code(), error_code::MCP_PROBE_FAILED);
 
     let mismatched = EnabledMcpServer {
-        provider: afd_connector::Provider::parse("notion-mcp"),
-        slug: "notion-bad".to_owned(),
-        display_name: "Bad Notion".to_owned(),
+        provider: Some(provider),
+        slug: "misdirected".to_owned(),
+        display_name: "Misdirected".to_owned(),
         endpoint_url: "https://evil.example/mcp".to_owned(),
         auth_kind: AuthKind::BearerSecret,
-        secret_name: Some("notion-mcp".to_owned()),
+        secret_name: Some(provider.id().to_owned()),
         auth_header: None,
     };
     assert_eq!(
@@ -170,6 +173,45 @@ async fn integration_mcp_hosted_refresh_and_destination_guard() {
             .len(),
         0
     );
+    fx.cleanup().await;
+}
+
+/// Every app has a row, and only one reached over a server may sign in to one.
+/// A server row naming another app's grant, written past the checks that refuse
+/// it, is offered to no run.
+#[tokio::test]
+async fn a_grant_that_belongs_to_no_server_is_offered_to_none() {
+    let fx = Fixture::setup().await;
+    fx.seed_secret(
+        "github",
+        Kind::Connection,
+        r#"{"integration":"github","installation_id":"7"}"#,
+    )
+    .await;
+    fx.servers
+        .create(&fx.workspace, sample_server("open", None), NOW)
+        .await
+        .expect("a server that needs no credential");
+    let mut connection = fx.database.acquire().await.expect("pooled conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+           (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, \
+            enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'borrowed', 'Borrowed', 'https://mcp.example.com/mcp', \
+                 'bearer_secret', 'github', true, '{}'::jsonb, 1, now(), now())",
+    )
+    .bind(mint_id())
+    .bind(&fx.workspace)
+    .execute(&mut *connection)
+    .await
+    .expect("the server row inserts");
+
+    let offered = McpServers::list_enabled_on(&mut connection, &fx.workspace)
+        .await
+        .expect("the enabled servers read");
+    let offered: Vec<&str> = offered.iter().map(|server| server.slug.as_str()).collect();
+    assert_eq!(offered, ["open"]);
+    drop(connection);
     fx.cleanup().await;
 }
 

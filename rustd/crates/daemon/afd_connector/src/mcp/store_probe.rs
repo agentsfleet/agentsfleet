@@ -34,7 +34,7 @@ impl McpServers {
             && let Some(provider) = self
                 .resolve(name)
                 .await?
-                .filter(|provider| provider.mcp_resource().is_some())
+                .filter(|provider| provider.hosted().is_some())
         {
             self.refresh_hosted(workspace, provider, now).await?;
         }

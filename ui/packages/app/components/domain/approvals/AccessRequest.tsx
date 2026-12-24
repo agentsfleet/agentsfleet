@@ -5,10 +5,14 @@ import { useFleetLists } from "../fleet/FleetListsProvider";
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
 import { connectorLabels } from "@/lib/connectors/labels";
 
-export function accessTitle(gate: SummaryApproval) {
-  const name = gate.evidence?.service;
+/** Names the resource as the fleet's access list does, or by its id while that list is not loaded. */
+export function useAccessTitle(gate: SummaryApproval) {
+  const access = useFleetLists()?.access;
+  const {service: name, namespace, kind} = gate.evidence ?? {};
   if (typeof name !== "string" || !name) return null;
-  const label = gate.evidence?.kind === "app" ? connectorLabels.get(name) ?? name : name;
+  const rows = access?.kind === "ready" ? access.items : [];
+  const label = rows.find(row => row.name === name && row.namespace === namespace)?.label
+    ?? (kind === "app" ? connectorLabels.get(name) : undefined) ?? name;
   return `Restore ${label} access?`;
 }
 

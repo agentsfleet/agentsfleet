@@ -37,14 +37,10 @@ pub(in crate::run) fn hosted_mcp_allowed(
     enabled_mcp
         .iter()
         .filter_map(|server| {
-            let name = server.secret_name.as_deref()?;
-            let resource = server
-                .provider
-                .filter(|p| {
-                    p.id() == name && server.auth_kind == afd_connector::mcp::AuthKind::BearerSecret
-                })
-                .and_then(afd_connector::Provider::mcp_resource)?;
-            (resource == server.endpoint_url).then_some(name)
+            let resource = server.provider?.mcp_resource()?;
+            let direct = resource == server.endpoint_url
+                && server.auth_kind == afd_connector::mcp::AuthKind::BearerSecret;
+            direct.then_some(server.secret_name.as_deref()?)
         })
         .collect()
 }
@@ -207,15 +203,7 @@ pub(super) fn filter_enabled_mcp(
                 .is_some_and(|name| restrictions.is_vault_restricted(name))
     });
     if !has_workspace_mcp {
-        enabled_mcp.retain(|server| {
-            !server.secret_name.as_deref().is_some_and(|name| {
-                server
-                    .provider
-                    .filter(|p| p.id() == name)
-                    .and_then(afd_connector::Provider::mcp_resource)
-                    .is_some()
-            })
-        });
+        enabled_mcp.retain(|server| server.provider.is_none());
     }
 }
 
@@ -224,6 +212,7 @@ mod tests {
     use std::collections::{BTreeSet, HashMap};
 
     use afd_connector::mcp::{AuthKind, EnabledMcpServer};
+    use afd_connector::registry::test_apps::hosted_app;
     use serde_json::json;
 
     use super::{append_static_sign_ins, filter_enabled_mcp, push_mcp_names};
@@ -231,7 +220,9 @@ mod tests {
 
     fn mcp(slug: &str, secret_name: Option<&str>) -> EnabledMcpServer {
         EnabledMcpServer {
-            provider: secret_name.and_then(afd_connector::Provider::parse),
+            provider: secret_name
+                .filter(|name| name.ends_with("-mcp"))
+                .map(hosted_app),
             slug: slug.to_owned(),
             display_name: slug.to_owned(),
             endpoint_url: "https://mcp.example.test/v1".to_owned(),

@@ -2,8 +2,8 @@
 //!
 //! # One exchange, five handles
 //!
-//! The redeem is provider-agnostic: an authorization code posted to whichever
-//! endpoint issued it. What differs is what the answer MEANS, and that is the
+//! The redeem is provider-agnostic: an authorization code posted to the
+//! address the app's row lists. What differs is what the answer MEANS, and that is the
 //! per-provider parse — Slack's install envelope, the ordinary refresh triple,
 //! and the two extras that ride it. Splitting there keeps a new refresh
 //! connector a small delta rather than a copied file.
@@ -27,7 +27,7 @@ use crate::exchange::Exchanged;
 use crate::github::{self, Found};
 use crate::grant::{Grant, parse};
 use crate::provider::Provider;
-use crate::registry::Archetype;
+use crate::registry::catalogue::{App, Flow, Hosted, Oauth2Flow, SubscriptionFlow};
 use crate::zoho;
 
 /// What one connect is being finished with.
@@ -71,8 +71,10 @@ pub enum Landed {
     Connected,
     /// A subscription unsubscribe return removed this workspace's connection.
     Disconnected,
-    /// This deployment has configured no app for the provider.
+    /// This deployment has configured no app for the provider, or retired it.
     NotConfigured,
+    /// No published app is this provider any more.
+    Unlisted,
 }
 
 impl Connectors {
@@ -87,12 +89,18 @@ impl Connectors {
     /// refused, an answer carrying no readable grant, and a vault or datastore
     /// that would not take the write.
     pub async fn finish(&self, finishing: Finishing<'_>, now: Timestamp) -> Result<Landed> {
-        if finishing.provider.hosted().is_some_and(|p| p.retired) {
+        let Some(app) = self.listed(finishing.provider).await? else {
+            return Ok(Landed::Unlisted);
+        };
+        if app.retired {
             return Ok(Landed::NotConfigured);
         }
-        if let Archetype::Subscription(flow) = finishing.provider.archetype() {
-            return self.finish_subscription(flow, finishing, now).await;
-        }
+        let flow = match &app.flow {
+            Flow::Subscription(flow) => {
+                return self.finish_subscription(flow, finishing, now).await;
+            }
+            Flow::Oauth2(flow) | Flow::Hosted(Hosted { sign_in: flow, .. }) => flow,
+        };
         let Some(credentials) = self
             .app
             .credentials(finishing.admin, finishing.provider)
@@ -101,8 +109,7 @@ impl Connectors {
             return Ok(Landed::NotConfigured);
         };
         let provider = finishing.provider.id();
-        let endpoint = token_endpoint(finishing.provider, finishing.location)
-            .ok_or_else(error::exchange_unreadable)?;
+        let endpoint = token_url(finishing.provider, flow, finishing.location);
         let exchanged = self
             .exchange
             .redeem(
@@ -117,7 +124,7 @@ impl Connectors {
             .await?;
         let (grant, pending_webhook) = self
             .read(
-                finishing.provider,
+                app,
                 &exchanged,
                 finishing.location,
                 finishing.installation_id,
@@ -150,7 +157,7 @@ impl Connectors {
 
     async fn finish_subscription(
         &self,
-        flow: crate::registry::SubscriptionFlow,
+        flow: &SubscriptionFlow,
         finishing: Finishing<'_>,
         now: Timestamp,
     ) -> Result<Landed> {
@@ -172,7 +179,7 @@ impl Connectors {
         let valid = crate::subscription::validate_user_key(
             &self.client,
             self.exchange.pinned_endpoint(),
-            flow.validate_url,
+            &flow.validate_url,
             &creds.token,
             &user_key,
         )
@@ -229,7 +236,7 @@ impl Connectors {
     /// per-workspace webhook registration to run after the secret has landed.
     async fn read(
         &self,
-        provider: Provider,
+        app: &'static App,
         exchanged: &Exchanged,
         location: Option<&str>,
         installation_id: Option<&str>,
@@ -240,8 +247,9 @@ impl Connectors {
             .map_err(|_unreadable| error::exchange_unreadable())?;
         let connected_at = self.grants.stamp(now);
 
-        // Total over the providers, so a sixth cannot land with an exchange
+        // Total over the providers, so a seventh cannot land with an exchange
         // that works and a handle nobody wrote.
+        let provider = app.provider();
         let grant = match provider {
             Provider::Slack => parse::slack(&body),
             Provider::Zoho => {
@@ -250,7 +258,10 @@ impl Connectors {
                     .await;
             }
             Provider::Jira => return self.read_jira(&body, api_base_url, connected_at).await,
-            Provider::Linear => return Ok((self.read_linear(&body, connected_at).await?, None)),
+            Provider::Linear => {
+                let grant = self.read_linear(&body, &app.name, connected_at).await?;
+                return Ok((grant, None));
+            }
             Provider::Hosted(_) => crate::mcp::hosted::grant(provider, &body, connected_at),
             // A GitHub App's user-authorization answer is a bearer for the
             // PERSON, with no installation behind it. The installation is the
@@ -317,18 +328,16 @@ impl Connectors {
     }
 }
 
-/// Where this provider's code is redeemable.
+/// Where this provider's code is redeemable: the address its row lists.
 ///
 /// Per-callback rather than per-provider for exactly one connector: a Zoho code
-/// is only redeemable at the data centre that issued it, named by the
-/// callback's own `location`. Everything else answers its registry endpoint.
-fn token_endpoint(provider: Provider, location: Option<&str>) -> Option<String> {
-    match (provider, provider.archetype()) {
-        (Provider::Zoho, _) => Some(zoho::token_endpoint(location)),
-        (_, Archetype::Oauth2(flow)) => Some(flow.token_endpoint.to_owned()),
-        (_, Archetype::AppInstall(install)) => Some(install.token_endpoint.to_owned()),
-        (_, Archetype::Subscription(_)) => None,
-    }
+/// is only redeemable at the data centre that issued it, so one whose callback
+/// names a region is redeemed there instead.
+fn token_url(provider: Provider, flow: &Oauth2Flow, location: Option<&str>) -> String {
+    location
+        .filter(|_named| provider == Provider::Zoho)
+        .and_then(zoho::token_url)
+        .unwrap_or_else(|| flow.token_url.clone())
 }
 
 #[cfg(test)]

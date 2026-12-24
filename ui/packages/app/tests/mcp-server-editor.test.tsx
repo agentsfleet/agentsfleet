@@ -149,19 +149,20 @@ it.each([
   ["Apollo", "https://mcp.apollo.io/mcp", "header_secret", "X-Api-Key"],
   ["Buffer", "https://mcp.buffer.com/mcp", "bearer_secret", null],
   ["X", "https://api.x.com/mcp", "bearer_secret", null],
-])("requires an explicit token and opts out of fleet access for %s", async (name, url, kind, header) => {
+])("requires an explicit token and opens %s to every fleet at once", async (name, url, kind, header) => {
   render(<McpServerEditor {...editor()} />);
   expect(actions.names).not.toHaveBeenCalled();
   change("Quick setup", name!);
   await screen.findByRole("option", {name: "MY_TOKEN"});
   expect(screen.getByText(url!)).toBeTruthy();
+  expect(screen.getByRole("checkbox", {name: "Enable for all fleets"}).getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByLabelText("Endpoint URL")).toBeNull();
   await submit();
   expect(actions.add).not.toHaveBeenCalled();
   change("Workspace secret", "MY_TOKEN");
   await submit();
   expect(actions.add).toHaveBeenCalledExactlyOnceWith(workspace, {display_name: name, slug: name!.toLowerCase(),
-    auth_kind: kind, auth_header: header, endpoint_url: url, secret_name: "MY_TOKEN", enabled: false});
+    auth_kind: kind, auth_header: header, endpoint_url: url, secret_name: "MY_TOKEN", enabled: true});
 });
 
 it("never carries a selected token to another destination and keeps the custom draft", async () => {

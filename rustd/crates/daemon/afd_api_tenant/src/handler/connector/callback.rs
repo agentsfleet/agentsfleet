@@ -37,7 +37,7 @@ use serde::Deserialize;
 use super::landing::{connected, disconnected};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{Acting, PersonIdentity};
-use crate::handler::{BrokenEscape, Refusal, decoded_parameter};
+use crate::handler::{BrokenEscape, Refusal, decoded_parameter, unknown_provider};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// The scoped event a refused callback is logged under.
@@ -91,7 +91,7 @@ const REASON_SLOT_SPENT: &str = "state_slot_spent";
 /// `POST /v1/connectors/{provider}/callback` — the dashboard, completing.
 ///
 /// # Errors
-/// `UZ-CONN-004` for an unshipped provider, `UZ-REQ-001` for a missing state or
+/// `UZ-CONN-004` for a provider no published app is, `UZ-REQ-001` for a missing state or
 /// code or a malformed `installation_id`, `UZ-CONN-002` for a state that is
 /// forged, expired, spent or somebody else's, `UZ-AUTH-001` for a caller who
 /// does not hold the workspace the state names, `UZ-CONN-001` for a provider
@@ -196,6 +196,7 @@ async fn finish_callback<D: TenantPlane>(
         Landed::Connected => Ok(connected(services, workspace)),
         Landed::Disconnected => Ok(disconnected(services, workspace)),
         Landed::NotConfigured => Err(unconfigured()),
+        Landed::Unlisted => Err(unknown_provider()),
     }
 }
 
@@ -224,7 +225,7 @@ fn parse_callback_params(
 ) -> Result<CallbackParams, Refusal> {
     let state = optional(query, PARAM_STATE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
-    if matches!(provider.archetype(), Archetype::Subscription(_)) {
+    if provider.archetype() == Archetype::Subscription {
         return parse_subscription_params(state, query, body);
     }
     let code = optional(query, PARAM_CODE)?

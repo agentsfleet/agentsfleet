@@ -57,7 +57,6 @@ fn only_a_datastore_that_would_not_answer_and_a_failed_statement_are_retryable()
         super::ErrorKind::DataTooLarge,
         super::ErrorKind::NotFound,
         super::ErrorKind::NameTaken,
-        super::ErrorKind::NameReserved,
         super::ErrorKind::StillReferenced,
         super::ErrorKind::ProviderRequired,
         super::ErrorKind::ProviderMustBeCustomEndpoint,
@@ -116,11 +115,6 @@ fn every_vault_error_kind_answers_its_code_and_detail() {
             super::ErrorKind::NameTaken,
             error_code::SECRET_NAME_TAKEN,
             detail::NAME_TAKEN,
-        ),
-        (
-            super::ErrorKind::NameReserved,
-            error_code::SECRET_NAME_RESERVED,
-            detail::NAME_RESERVED,
         ),
         (
             super::ErrorKind::StillReferenced,

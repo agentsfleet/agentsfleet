@@ -61,13 +61,8 @@ Never use a production teardown in a routine deployment.
    - Verify then fails at the `approval-signing` sync until priming mints the `platform-priming` key; rerun that job once priming is done.
 4. Continue with founding step 04 (development) or 07 (production).
    Founding step 05 (development) or 08 (production) sets the variable back to `true` after storing the new token.
-5. After migrations, prime the model catalogue the teardown emptied, as the gate prints.
-
-   ```bash
-   ACTION=diff ENV=dev ALLOW_VAULT_READS=1 ./playbooks/operations/model_catalogue/00_gate.sh
-   ACTION=apply ENV=dev ALLOW_VAULT_READS=1 ALLOW_MODEL_CATALOGUE_WRITES=1 \
-     ./playbooks/operations/model_catalogue/00_gate.sh
-   ```
+5. After migrations, load the [models](../../models/001_playbook.md) and the [apps](../../apps/001_playbook.md) again, because the teardown emptied both lists.
+   A fleet needs a model, and nobody can connect an app that is not listed.
 
 ## Verify it works
 

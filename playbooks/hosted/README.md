@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-24
 executable: false
 ---
 
@@ -28,7 +28,7 @@ The [operations index](../operations/README.md) also covers capabilities and sha
 
 - The Pipeline reads vaults through its GitHub environment without asking.
 - The Agent asks the Human before it reads a vault or changes a provider.
-- `check` and `verify` actions are read-only. `apply` needs a Human-approved `ALLOW_*` variable.
+- `check`, `diff` and `verify` actions are read-only. `apply` needs a Human-approved `ALLOW_*` variable.
 - Each action names its verifier: a `00_gate.sh` or `verify.sh` for Agent work, a green job URL for Pipeline work.
 - A failed or skipped verification is not evidence, and it blocks the next action.
 - Secrets move through 1Password. Never paste a provider credential into chat or a command argument.
@@ -73,35 +73,38 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, then run `playbooks/lib/admin_identity_replay.sh`. Run `agentsfleet login --force`, create a fleetless `system` workspace, and save its ID in 1Password and Fly. Mint the `platform-priming` `ak_` key into `agentsfleet-admin/api-key`.
    
    Proof: `agentsfleet whoami` lists the platform scopes.
-3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
-4. Sync all 19 system workspace vault bags in one command:
+3. [Load the models and their prices](../operations/models/001_playbook.md).
+   Proof: a second diff reads `0 added; 0 changed; 0 deleted`.
+4. [Publish the app list](../operations/apps/001_playbook.md#publish-the-list). The daemon refuses the credentials of a Model Context Protocol (MCP) app it does not list, so this comes before the sync.
+   Proof: a second diff reads `0 added; 0 changed`.
+5. Sync every system workspace vault bag in one command:
    `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
-   Proof: all 19 bags print `✓ <BAG> created` (or `replaced`).
-5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$AF_ADMIN_WORKSPACE_ID"`).
+   Proof: each bag prints `✓ <BAG> created` (or `replaced`), and an MCP app with no client yet is named as skipped.
+6. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
-6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
+7. [Seed the decision model](../operations/models/001_playbook.md#seed-the-decision-model).
    Proof: `agentsfleet platform models list` shows `typesafe`.
-7. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model.
-8. Flip `DEV_RUNNER_READY=true` (for dev) and redeploy; the restart also loads the startup-read bags (`app-github`, `analytics-posthog`, etc.).
+8. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model.
+9. Flip `DEV_RUNNER_READY=true` (for dev) and redeploy; the restart also loads the startup-read bags (`app-github`, `analytics-posthog`, etc.).
    Proof: `agentsfleet platform runners list` shows the runner online.
-9. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
-   Proof: the dashboard's **Connected apps** page reads **Connected** for both, and the acceptance lanes rerun green.
-10. [Configure observability](../operations/observability/001_playbook.md).
+10. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
+    Proof: the dashboard's **Apps & tools** page reads **Connected** for both, and the acceptance lanes rerun green.
+11. [Configure observability](../operations/observability/001_playbook.md).
     Proof: runtime series arrive.
-11. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
+12. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
     Proof: the named lanes pass.
 
 The founding route splits this list.
-Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08](../founding/08_runner_bootstrap_prod/001_playbook.md) run steps 2 to 6 here, then enroll the runner and redeploy in their own steps.
+Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08](../founding/08_runner_bootstrap_prod/001_playbook.md) run steps 2 to 7 here, then enroll the runner and redeploy in their own steps.
 
-Step 9 runs in founding step 05, after the redeploy.
-Steps 10 and 11 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
+Step 10 runs in founding step 05, after the redeploy.
+Steps 11 and 12 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 7 when you arrive from there.
 
 After a database wipe, signing in creates no rows; `playbooks/lib/admin_identity_replay.sh` replays the existing Clerk user's signed `user.created` event.
 Never resend it from the Clerk dashboard: the daemon replaces the scopes on every delivery.
 
 A green health check proves neither credentials nor inference.
-A provider registered earlier keeps its 1Password item, so a wipe needs only step 3; a new provider starts at its registration page.
+A provider registered earlier keeps its 1Password item, so step 5 restores it after a wipe. A new provider starts at its registration page.
 
 ### Restore the fixture connections
 
@@ -129,14 +132,14 @@ After a wipe, choose either route:
 1. Ensure the fixture person's database row exists (either from a `user.created` replay or the first acceptance run).
 2. Invite the fixture person with `agentsfleet members invite "$FIXTURE_EMAIL" --json`.
    Accept the returned invite ID as `$FIXTURE_EMAIL` through a short-lived Clerk session (`POST /v1/users/me/invites/<INVITE_ID>/accept`), then revoke the session immediately.
-3. Open **Connected apps** in the owner's personal workspace, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+3. Open **Apps & tools** in the owner's personal workspace, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
 4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
 
 **Direct fixture sign-in (fallback):**
 
 1. Wait for the first acceptance run to create the fixture person's tenant.
    Set a password for that user in the Clerk dashboard, then sign in to the dashboard as the fixture person.
-2. Open **Connected apps** in any workspace the fixture person belongs to, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+2. Open **Apps & tools** in any workspace the fixture person belongs to, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
 3. Rerun the failed acceptance jobs.
    The two lanes pass once each app shows **Connected**.
 

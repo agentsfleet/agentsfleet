@@ -20,7 +20,6 @@ lint-website:  ## Lint website only (Oxlint + tsrs)
 
 lint-app: lint-source  ## Lint ui/packages/app only (Oxlint + tsrs + source rules)
 	@echo "→ [app] Running Oxlint + TypeScript check..."
-	@bun scripts/sync-human-app.mjs --check
 	@cd ui/packages/app && bun run lint
 	@cd ui/packages/app && bun run typecheck
 	@echo "✓ [app] Lint passed"
@@ -36,11 +35,11 @@ lint-cli: lint-source  ## Lint agentsfleet CLI and its public text
 	@echo "✓ [agentsfleet] Lint passed"
 
 # A repository convention rather than compile correctness, so it rides lint-all.
-check-models:  ## Check the curated model catalogue: identities, context evidence and exact sourced prices
-	@echo "→ [models] Checking curated identities, context evidence and exact sourced prices..."
-	@bun run --bun tsrs --project scripts/catalogue/tsconfig.json
-	@bun test scripts/model-catalogue scripts/connector-catalogue
-	@bun scripts/model-catalogue/check.mjs
+check-models:  ## Check the published models and apps: identities, context evidence, exact sourced prices and app entries
+	@echo "→ [models] Checking the published models and apps..."
+	@bun run --bun tsrs --project playbooks/operations/models/tsconfig.json
+	@bun run --bun tsrs --project playbooks/operations/apps/tsconfig.json
+	@bun test playbooks/operations/models playbooks/operations/apps
 
 # No `lint-source` prerequisite: lint-all already runs it once. `--all-targets`,
 # so a test file is no refuge from clippy.

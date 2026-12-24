@@ -3,12 +3,7 @@
 import { useOptimistic, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import {
-  DataTable,
-  EmptyState,
-  type DataTableColumn,
-} from "@agentsfleet/design-system";
-import { KeyIcon } from "@phosphor-icons/react/ssr";
+import { DataTable, type DataTableColumn } from "@agentsfleet/design-system";
 import { deleteSecretAction } from "../actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import type { Secret } from "@/lib/api/secrets";
@@ -127,30 +122,19 @@ export default function SecretsList({
 
   return (
     <div className="flex min-h-0 flex-col gap-lg">
-      {/* "No secrets" is the server's claim to make: the optimistic hide of the
-          last row keeps the table shell until the delete is answered, so the
-          status region never announces an emptiness the server may retract. */}
-      {secrets.length === 0 ? (
-        <EmptyState
-          icon={<KeyIcon size={28} />}
-          title="Keep your credentials in one place"
-          description="Create a secret for the services your fleets need. Saved values are encrypted and stay hidden; you can replace them whenever needed."
-        />
-      ) : (
-        <SecretTable
-          secrets={visibleSecrets}
-          pending={pending}
-          protectedSecretName={protectedSecretName}
-          onEdit={(name) => {
-            setError(null);
-            setEditTarget(name);
-          }}
-          onDelete={(name) => {
-            setError(null);
-            setTarget(name);
-          }}
-        />
-      )}
+      <SecretTable
+        secrets={visibleSecrets}
+        pending={pending}
+        protectedSecretName={protectedSecretName}
+        onEdit={(name) => {
+          setError(null);
+          setEditTarget(name);
+        }}
+        onDelete={(name) => {
+          setError(null);
+          setTarget(name);
+        }}
+      />
       <SecretDialogs
         workspaceId={workspaceId}
         editTarget={secrets.find((s) => s.name === editTarget) ?? null}

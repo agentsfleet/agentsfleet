@@ -1,4 +1,4 @@
-//! Pushover HTTP client (`messages.json` and `users/validate.json`).
+//! Pushover HTTP client (`messages.json`).
 
 use std::time::Duration;
 
@@ -15,9 +15,6 @@ use crate::error::raise;
 
 /// Pushover's notification send endpoint.
 pub const MESSAGES_URL: &str = "https://api.pushover.net/1/messages.json";
-
-/// Pushover's user-key validation endpoint.
-pub const VALIDATE_URL: &str = "https://api.pushover.net/1/users/validate.json";
 
 /// Maximum response bytes read from Pushover error/status replies.
 const MAX_REPLY_BYTES: usize = 16 * 1024;
@@ -47,16 +44,8 @@ struct MessageBody<'a> {
     priority: Option<i8>,
 }
 
-#[derive(Serialize)]
-struct ValidateBody<'a> {
-    token: &'a str,
-    user: &'a str,
-}
-
 #[derive(Deserialize)]
 struct PushoverReply {
-    #[serde(default)]
-    status: i32,
     #[serde(default)]
     errors: Vec<String>,
 }
@@ -66,7 +55,6 @@ struct PushoverReply {
 pub struct Pushover {
     client: Client,
     messages_url: Url,
-    validate_url: Url,
 }
 
 impl Pushover {
@@ -86,11 +74,9 @@ impl Pushover {
             .build()
             .map_err(raise::client)?;
         let messages_url = Url::parse(MESSAGES_URL)?;
-        let validate_url = Url::parse(VALIDATE_URL)?;
         Ok(Self {
             client,
             messages_url,
-            validate_url,
         })
     }
 
@@ -141,52 +127,6 @@ impl Pushover {
         }
         Err(NotifyFailure::DeadlineExceeded)
     }
-
-    async fn validate_inner(
-        &self,
-        token: &SecretString,
-        user_key: &SecretString,
-        timeout: Duration,
-    ) -> std::result::Result<bool, NotifyFailure> {
-        if token.is_empty() || user_key.is_empty() {
-            return Err(NotifyFailure::InvalidCredential);
-        }
-        let payload = ValidateBody {
-            token: token.expose(),
-            user: user_key.expose(),
-        };
-        let encoded = encode_json(&payload)?;
-        let response = match self
-            .client
-            .post(self.validate_url.clone())
-            .timeout(timeout)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(encoded)
-            .send()
-            .await
-        {
-            Ok(response) => response,
-            Err(source) => {
-                log_transport_fault("pushover_validate_failed", source);
-                return Err(NotifyFailure::DeadlineExceeded);
-            }
-        };
-        let status = response.status().as_u16();
-        let bytes = read_bounded(response).await?;
-        if (200..300).contains(&status) {
-            let Ok(parsed) = serde_json::from_slice::<PushoverReply>(&bytes) else {
-                return Err(NotifyFailure::DeadlineExceeded);
-            };
-            return Ok(parsed.status == 1);
-        }
-        if status == 429 {
-            return Err(NotifyFailure::AllowanceExhausted);
-        }
-        if (400..500).contains(&status) {
-            return Ok(false);
-        }
-        Err(NotifyFailure::DeadlineExceeded)
-    }
 }
 
 impl Vendor for Pushover {
@@ -198,15 +138,6 @@ impl Vendor for Pushover {
         timeout: Duration,
     ) -> BoxFuture<'a, std::result::Result<(), NotifyFailure>> {
         Box::pin(self.send_inner(token, user_key, notification, timeout))
-    }
-
-    fn validate_user<'a>(
-        &'a self,
-        token: &'a SecretString,
-        user_key: &'a SecretString,
-        timeout: Duration,
-    ) -> BoxFuture<'a, std::result::Result<bool, NotifyFailure>> {
-        Box::pin(self.validate_inner(token, user_key, timeout))
     }
 }
 

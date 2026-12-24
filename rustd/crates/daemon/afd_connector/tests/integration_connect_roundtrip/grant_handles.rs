@@ -2,6 +2,7 @@
 
 use super::*;
 use afd_connector::grant::{Grant, Install, InstallClaim};
+use afd_connector::registry::test_apps::{app_entry, publish_app};
 use serde_json::{Map, Value, json};
 
 fn json_map(value: Value) -> Map<String, Value> {
@@ -13,18 +14,14 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
     let grants = round.grants();
+    let hosted = publish_app(&round.lane, app_entry("amber-otter-mcp")).await;
     let mcp = Grant {
         external_person_id: None,
         handle: json_map(json!({"access_token": "tok-mcp"})),
         install: None,
     };
     grants
-        .land(
-            &round.workspace,
-            Provider::parse("notion-mcp").expect("bootstrap profile"),
-            &mcp,
-            NOW,
-        )
+        .land(&round.workspace, hosted, &mcp, NOW)
         .await
         .expect("hosted MCP lands");
     let linear = Grant {
@@ -42,15 +39,10 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         .expect("Linear grant lands");
 
     let listed = grants
-        .connections(&round.workspace)
+        .connections(&round.workspace, &[Provider::Linear, hosted])
         .await
         .expect("connections list");
-    assert_eq!(
-        listed
-            .get(&Provider::parse("notion-mcp").expect("bootstrap profile"))
-            .map(|c| c.label.as_deref()),
-        Some(None)
-    );
+    assert_eq!(listed.get(&hosted).map(|c| c.label.as_deref()), Some(None));
     assert_eq!(
         listed
             .get(&Provider::Linear)
@@ -58,10 +50,7 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         Some("Acme Linear")
     );
     let mcp_handle = grants
-        .grant_handle(
-            &round.workspace,
-            Provider::parse("notion-mcp").expect("bootstrap profile"),
-        )
+        .grant_handle(&round.workspace, hosted)
         .await
         .expect("MCP grant_handle reads");
     assert!(mcp_handle.is_some());

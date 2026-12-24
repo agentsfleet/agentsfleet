@@ -184,6 +184,7 @@ async fn open_broker(
     client: reqwest::Client,
 ) -> Arc<afd_credential::credential::Broker> {
     let broker = crate::credentials::resolve(
+        database,
         &afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
         config.platform_admin_workspace(),
         client,

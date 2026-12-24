@@ -9,6 +9,7 @@ use crate::harness;
 
 use af_core::id::Uuid7;
 use afd_auth::scope::{Scope, ScopeSet};
+use afd_connector::registry::test_apps::{app_entry, publish_app};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
@@ -21,6 +22,8 @@ const SUBJECT: &str = "user_live_secrets";
 const SECRET: &str = "anthropic-live";
 /// The person the checkpoint-key case signs in as.
 const KEY_SUBJECT: &str = "user_live_checkpoint_key";
+/// The person the published-app case signs in as.
+const APP_SUBJECT: &str = "user_live_app_name";
 
 #[tokio::test]
 async fn secrets_and_onboarding_round_trip_through_http() {
@@ -54,13 +57,22 @@ async fn stored_checkpoint_key(database: &Db, workspace: &Uuid7) -> Option<Vec<u
     .expect("the vault answers")
 }
 
-/// One tenant write to the checkpoint key's name, and what it must answer.
-async fn refused_as_reserved(router: &axum::Router, method: Method, uri: &str, token: &str) {
+/// One tenant write to a reserved `name`, and what it must answer.
+async fn refused_as_reserved(
+    router: &axum::Router,
+    method: Method,
+    collection: &str,
+    name: &str,
+    token: &str,
+) {
+    let item = format!("{collection}/{name}");
+    let uri = if method == Method::POST {
+        collection
+    } else {
+        &item
+    };
     let body = if method == Method::POST {
-        format!(
-            r#"{{"name":"{}","kind":"custom_secret","data":{{"token":"tenant-chosen"}}}}"#,
-            afd_vault::CHECKPOINT_KEY_NAME
-        )
+        format!(r#"{{"name":"{name}","kind":"custom_secret","data":{{"token":"tenant-chosen"}}}}"#)
     } else if method == Method::PUT {
         r#"{"data":{"token":"tenant-chosen"}}"#.to_owned()
     } else {
@@ -93,9 +105,12 @@ async fn the_checkpoint_secret_is_listed_and_refuses_a_tenant_write() {
     let keys = afd_api_operator::OperatorPlane::checkpoint_keys(&fleet).clone();
     let router = fleet.router();
     let collection = format!("/v1/workspaces/{}/secrets", fixture.workspace.as_str());
-    let item = format!("{collection}/{}", afd_vault::CHECKPOINT_KEY_NAME);
+    let refuse = async |method| {
+        let name = afd_vault::CHECKPOINT_KEY_NAME;
+        refused_as_reserved(&router, method, &collection, name, &fixture.token).await;
+    };
 
-    refused_as_reserved(&router, Method::POST, &collection, &fixture.token).await;
+    refuse(Method::POST).await;
     assert_eq!(
         stored_checkpoint_key(&fixture.database, &fixture.workspace).await,
         None,
@@ -118,14 +133,38 @@ async fn the_checkpoint_secret_is_listed_and_refuses_a_tenant_write() {
         .collect();
     assert_eq!(names, [afd_vault::CHECKPOINT_KEY_NAME]);
 
-    refused_as_reserved(&router, Method::POST, &collection, &fixture.token).await;
-    refused_as_reserved(&router, Method::PUT, &item, &fixture.token).await;
-    refused_as_reserved(&router, Method::DELETE, &item, &fixture.token).await;
+    for method in [Method::POST, Method::PUT, Method::DELETE] {
+        refuse(method).await;
+    }
     assert_eq!(
         stored_checkpoint_key(&fixture.database, &fixture.workspace).await,
         written,
         "the stored bytes are unchanged"
     );
+
+    fixture.cleanup().await;
+}
+
+// The name holds the connection a person makes later, so it is taken from the
+// moment the app's row exists.
+#[tokio::test]
+async fn a_published_app_reserves_its_name_in_every_workspace() {
+    let fixture = Fixture::signed_in_as(APP_SUBJECT, "app-name-live@example.test").await;
+    fixture.seed().await;
+    let app = publish_app(&fixture.lane, app_entry("amber-otter-mcp")).await;
+    let router = Fleet::live(
+        fixture.database.clone(),
+        APP_SUBJECT,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_live_api_key(&fixture.token, APP_SUBJECT)
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+    let collection = format!("/v1/workspaces/{}/secrets", fixture.workspace.as_str());
+
+    for method in [Method::POST, Method::PUT] {
+        refused_as_reserved(&router, method, &collection, app.id(), &fixture.token).await;
+    }
 
     fixture.cleanup().await;
 }

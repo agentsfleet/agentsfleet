@@ -91,7 +91,8 @@ pub enum Outcome {
     ReconnectRequired,
     /// The exchange did not produce a credential.
     MintFailed(Retry),
-    /// This DEPLOYMENT holds no platform credential for the connector.
+    /// This DEPLOYMENT holds no platform credential for the connector, or
+    /// publishes no usable token address for it.
     ///
     /// Its own arm rather than a permanent failure, because it is the only
     /// outcome here that is nobody's fault but the operator's: the tenant

@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::handler::Refusal;
+use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 use super::{DETAIL_BODY_REQUIRED, DETAIL_MALFORMED_JSON, EVENT_DELETE, STATE_REFERENCED};
 
@@ -28,6 +29,8 @@ pub(super) const DETAIL_NAME_RESERVED: &str =
 /// Guard sentence for deleting a connector row by secret name.
 pub(super) const DETAIL_DISCONNECT_SCOPE: &str = "Requires scope connector:write";
 const DETAIL_PLATFORM_KEY_SCOPE: &str = "Requires scope platform-key:admin";
+/// Refusal sentence for writes to the name an app keeps its connection under.
+const DETAIL_APP_NAME: &str = "This name belongs to an app; connect it from Apps & tools instead";
 const DETAIL_KIND_REQUIRED: &str = "kind is required; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
 const DETAIL_KIND_INVALID: &str = "unknown kind; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
 const DETAIL_KIND_CONNECTION: &str =
@@ -56,7 +59,7 @@ pub(super) fn summary<'a>(
         restricted_fleets: access
             .filter(|_| {
                 let is_non_mcp_connection = matches!(held.kind(), Some(Kind::Connection))
-                    && Provider::parse(&held.name).is_some_and(|p| p.mcp_resource().is_none());
+                    && Provider::parse(&held.name).is_some();
                 is_non_mcp_connection
                     || (held.kind() == Some(Kind::CustomSecret) && held.host().is_some())
             })
@@ -102,11 +105,6 @@ pub(super) fn read_store_body<'b>(body: &'b Bytes) -> Result<StoreSecretRequest<
     Err(Refusal::malformed(DETAIL_MALFORMED_JSON))
 }
 
-/// The connector whose connection `name` holds, if it is a grant key.
-pub(super) fn connection_named(name: &SecretName) -> Option<Provider> {
-    Provider::parse(name.as_str()).filter(|provider| provider.grant_key() == name.as_str())
-}
-
 /// Refuses any write (create, replace, delete) to the workspace's checkpoint key.
 pub(super) fn writable_checkpoint(name: &SecretName) -> Result<(), Refusal> {
     if name.as_str() == afd_vault::CHECKPOINT_KEY_NAME {
@@ -115,21 +113,41 @@ pub(super) fn writable_checkpoint(name: &SecretName) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Refuses create or replace targeting the checkpoint key or a connector provider id.
+/// Refuses create or replace targeting the checkpoint key or a native connector's id.
 pub(super) fn writable_name(name: &SecretName) -> Result<(), Refusal> {
     writable_checkpoint(name)?;
-    if let Some(provider) = Provider::parse(name.as_str()) {
-        return Err(Refusal::coded_sentence(
-            INVALID_REQUEST,
-            format!(
-                "{} is reserved for the {} connector; connect {} from Connectors instead",
-                provider.id(),
-                provider.display_name(),
-                provider.display_name()
-            ),
-        ));
+    if Provider::parse(name.as_str()).is_some() {
+        return Err(Refusal::coded(INVALID_REQUEST, DETAIL_APP_NAME));
     }
     Ok(())
+}
+
+/// The provider `id` names, native or published.
+pub(super) async fn provider_named<D: TenantPlane>(
+    services: &D,
+    id: &str,
+    event: &'static str,
+) -> Result<Option<Provider>, Refusal> {
+    services
+        .connectors()
+        .mcp()
+        .resolve(id)
+        .await
+        .map_err(Refusal::at(event))
+}
+
+/// Refuses create or replace targeting the name a published app keeps its
+/// connection under.
+pub(super) async fn unpublished_name<D: TenantPlane>(
+    services: &D,
+    name: &SecretName,
+    event: &'static str,
+) -> Result<(), Refusal> {
+    provider_named(services, name.as_str(), event)
+        .await?
+        .map_or(Ok(()), |_app| {
+            Err(Refusal::coded(SECRET_NAME_RESERVED, DETAIL_APP_NAME))
+        })
 }
 
 /// Parses the `kind` stated on a create request, refusing non-route-writable kinds.
@@ -195,13 +213,14 @@ pub(super) fn require_system_scope(
     })
 }
 
-/// Enforces workspace-role and closed platform-key-name rules on create.
+/// Enforces workspace-role and closed platform-key-name rules on create. `app`
+/// is the provider an `app-<id>` name holds client credentials for.
 pub(super) fn writable_create(
-    hosted: Option<Provider>,
     principal: &Principal,
     is_system: bool,
     name: &SecretName,
     kind: Kind,
+    app: Option<Provider>,
     storage_credential_name: &str,
 ) -> Result<(), Refusal> {
     if !is_system {
@@ -215,7 +234,7 @@ pub(super) fn writable_create(
     }
     require_system_scope(principal, "store", name)?;
     match kind {
-        Kind::PlatformKey => check_known_platform_name(name, storage_credential_name, hosted),
+        Kind::PlatformKey => check_known_platform_name(name, app, storage_credential_name),
         Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
         Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
             log_system_refusal("store", name.as_str(), "disallowed_kind", INVALID_REQUEST);
@@ -229,14 +248,10 @@ pub(super) fn writable_create(
 
 fn check_known_platform_name(
     name: &SecretName,
+    app: Option<Provider>,
     storage_credential_name: &str,
-    hosted: Option<Provider>,
 ) -> Result<(), Refusal> {
-    let connectors: Vec<&str> = Provider::ALL
-        .iter()
-        .chain(hosted.iter())
-        .map(|p| p.id())
-        .collect();
+    let connectors: Vec<&str> = app.iter().map(|provider| provider.id()).collect();
     let search_vendors: Vec<&str> = afd_fleet::run::web::VendorName::ALL
         .iter()
         .map(|v| v.name())

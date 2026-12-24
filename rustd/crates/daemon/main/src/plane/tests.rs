@@ -53,7 +53,7 @@ fn plane_storing(
     >,
 ) -> ServingPlane {
     let database = afd_db::test_util::unreachable_db();
-    let vendors = Vendors::new(Platform::empty(), reqwest::Client::new());
+    let vendors = Vendors::new(database.clone(), Platform::empty(), reqwest::Client::new());
     ServingPlane::new(PlaneParts {
         runtime: crate::preflight::runtime::read(&af_core::env::MapEnv::default())
             .expect("default runtime settings"),

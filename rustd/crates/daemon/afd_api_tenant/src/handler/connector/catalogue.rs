@@ -2,9 +2,8 @@
 //! connect to, and what it already has.
 //!
 //! The dashboard renders its connector cards from this and from no hard-coded
-//! list, which is the whole reason the endpoint exists: a connector shipped in
-//! `afd_connector`'s registry appears here without a front-end release, and one
-//! withdrawn disappears the same way.
+//! list, which is the whole reason the endpoint exists: a published app appears
+//! here with no release of anything, and a retired one leaves the same way.
 //!
 //! # `configured` and `connected` are different facts and stay apart
 //!
@@ -19,7 +18,8 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use afd_api_wire::connector::{
-    ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, ARCHETYPE_SUBSCRIPTION, CatalogueEntry,
+    ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, ARCHETYPE_SUBSCRIPTION, CatalogueEntry, HostedSetup,
+    TokenSetup,
 };
 use afd_connector::{Archetype, Catalogued};
 use axum::Json;
@@ -37,47 +37,41 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 /// Both strings are a wire shape the dashboard switches on rather than a
 /// description this surface is free to improve.
 fn entry(row: Catalogued) -> CatalogueEntry<'static> {
-    let archetype = match row.provider.archetype() {
-        Archetype::AppInstall(_) => ARCHETYPE_APP_INSTALL,
-        Archetype::Oauth2(_) => ARCHETYPE_OAUTH2,
-        Archetype::Subscription(_) => ARCHETYPE_SUBSCRIPTION,
+    let app = row.app;
+    let archetype = match app.provider().archetype() {
+        Archetype::AppInstall => ARCHETYPE_APP_INSTALL,
+        Archetype::Oauth2 => ARCHETYPE_OAUTH2,
+        Archetype::Subscription => ARCHETYPE_SUBSCRIPTION,
     };
     CatalogueEntry {
-        mcp: row
-            .provider
-            .hosted()
-            .map(|p| afd_api_wire::connector::HostedSetup {
-                resource: Cow::Borrowed(&p.resource),
-                description: Cow::Borrowed(&p.description),
-                keywords: p
-                    .keywords
-                    .iter()
-                    .map(|k| Cow::Borrowed(k.as_str()))
-                    .collect(),
-                retired: p.retired,
-                token: p
-                    .token
-                    .as_ref()
-                    .map(|t| afd_api_wire::connector::TokenSetup {
-                        header: t.header.as_deref().map(Cow::Borrowed),
-                        hint: Cow::Borrowed(&t.hint),
-                        read_only: t.read_only,
-                    }),
-            }),
-        id: Cow::Borrowed(row.provider.id()),
+        id: Cow::Borrowed(&app.id),
         archetype: Cow::Borrowed(archetype),
-        display_name: Cow::Borrowed(row.provider.display_name()),
+        display_name: Cow::Borrowed(&app.name),
+        description: Cow::Borrowed(&app.description),
+        keywords: app
+            .keywords
+            .iter()
+            .map(|word| Cow::Borrowed(word.as_str()))
+            .collect(),
+        retired: app.retired,
         configured: row.configured,
         connected: row.connected,
         label: row.label.map(Cow::Owned),
+        mcp: app.hosted().map(|server| HostedSetup {
+            resource: Cow::Borrowed(&server.resource),
+            token: server.token.as_ref().map(|token| TokenSetup {
+                header: token.header.as_deref().map(Cow::Borrowed),
+                hint: Cow::Borrowed(&token.hint),
+                read_only: token.read_only,
+            }),
+        }),
     }
 }
 
 /// `GET …/connectors`.
 ///
-/// A bare array rather than an envelope: the list is the registry's own length
-/// — five today — so there is nothing to page and no cursor for an envelope to
-/// carry.
+/// A bare array rather than an envelope: the list is as long as the published
+/// apps, so there is nothing to page and no cursor for an envelope to carry.
 ///
 /// # Errors
 /// Reports a datastore that would not answer.
@@ -122,59 +116,74 @@ mod tests {
     use super::{
         ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, ARCHETYPE_SUBSCRIPTION, Catalogued, entry,
     };
-    use afd_connector::Provider;
+    use afd_connector::registry::test_apps::{app_entry, native_app, read, with};
+    use afd_connector::{App, Provider};
+    use serde_json::{Value, json};
 
-    /// A row for one provider, in the two states the dashboard acts on.
-    const fn row(provider: Provider, configured: bool, connected: bool) -> Catalogued {
+    /// A row for one app, in the two states the dashboard acts on.
+    const fn row(app: &'static App, configured: bool, connected: bool) -> Catalogued {
         Catalogued {
-            provider,
+            app,
             configured,
             connected,
             label: None,
         }
     }
 
-    /// Every shipped provider renders with its own id and display name.
-    ///
-    /// The dashboard renders cards from this and no hard-coded list, so a
-    /// provider whose entry borrowed another's id would draw one card twice and
-    /// send the second one's connect button at the first.
+    /// What a client reads for `app`.
+    fn rendered(app: &'static App) -> Value {
+        serde_json::to_value(entry(row(app, true, false))).unwrap_or_default()
+    }
+
+    /// An app's card is its published row, whatever kind of app it is, and only
+    /// one reached over an MCP server says anything more.
     #[test]
-    fn every_provider_renders_under_its_own_identity() {
-        for provider in Provider::ALL.iter().copied() {
-            let rendered = entry(row(provider, true, false));
-            assert_eq!(rendered.id, provider.id());
-            assert_eq!(rendered.display_name, provider.display_name());
-        }
+    fn every_app_renders_what_its_row_lists() {
+        assert_eq!(
+            rendered(native_app(Provider::Zoho)),
+            json!({
+                "id": "zoho", "archetype": ARCHETYPE_OAUTH2, "display_name": "Zoho Desk",
+                "description": "Answer support tickets", "keywords": ["support"], "retired": false,
+                "configured": true, "connected": false, "label": null,
+            })
+        );
+
+        let changes = json!({
+            "keywords": ["docs"], "retired": true,
+            "token": {"header": "X-Api-Key", "hint": "Acts as you", "read_only": false},
+        });
+        let hosted = read(with(app_entry("example-mcp"), &changes));
+        assert_eq!(
+            hosted.map(rendered),
+            Some(json!({
+                "id": "example-mcp", "archetype": ARCHETYPE_OAUTH2, "display_name": "example",
+                "description": "A fixture app", "keywords": ["docs"], "retired": true,
+                "configured": true, "connected": false, "label": null,
+                "mcp": {
+                    "resource": "https://mcp.example.com/mcp",
+                    "token": {"header": "X-Api-Key", "hint": "Acts as you", "read_only": false},
+                },
+            }))
+        );
     }
 
     /// The archetype is the registry's, spelled as the wire shape.
     ///
-    /// Both strings are `afd_api_wire::connector`'s archetype constants — the
-    /// dashboard switches on them to decide which connect flow to start, so a
-    /// GitHub row rendered as `oauth2` would start a consent round-trip for a
-    /// connector that installs an App instead.
+    /// The dashboard switches on these strings to decide which connect flow to
+    /// start, so a GitHub row rendered as `oauth2` would start a consent
+    /// round-trip for a connector that installs an App instead.
     #[test]
-    fn an_app_install_and_an_oauth2_connector_are_told_apart() {
-        assert_eq!(
-            entry(row(Provider::GitHub, true, true)).archetype,
-            ARCHETYPE_APP_INSTALL
-        );
-        assert_eq!(
-            entry(row(Provider::Pushover, true, true)).archetype,
-            ARCHETYPE_SUBSCRIPTION
-        );
-        for provider in [
-            Provider::Slack,
-            Provider::Zoho,
-            Provider::Jira,
-            Provider::Linear,
+    fn each_app_renders_the_kind_of_flow_its_code_runs() {
+        for (provider, archetype) in [
+            (Provider::GitHub, ARCHETYPE_APP_INSTALL),
+            (Provider::Pushover, ARCHETYPE_SUBSCRIPTION),
+            (Provider::Slack, ARCHETYPE_OAUTH2),
+            (Provider::Zoho, ARCHETYPE_OAUTH2),
+            (Provider::Jira, ARCHETYPE_OAUTH2),
+            (Provider::Linear, ARCHETYPE_OAUTH2),
         ] {
-            assert_eq!(
-                entry(row(provider, true, true)).archetype,
-                ARCHETYPE_OAUTH2,
-                "`{provider}` runs a consent round-trip",
-            );
+            let card = entry(row(native_app(provider), true, true));
+            assert_eq!(card.archetype, archetype, "`{provider}`");
         }
     }
 
@@ -189,9 +198,9 @@ mod tests {
     fn the_deployment_fact_and_the_workspace_fact_do_not_collapse() {
         for configured in [false, true] {
             for connected in [false, true] {
-                let rendered = entry(row(Provider::Slack, configured, connected));
-                assert_eq!(rendered.configured, configured);
-                assert_eq!(rendered.connected, connected);
+                let card = entry(row(native_app(Provider::Slack), configured, connected));
+                assert_eq!(card.configured, configured);
+                assert_eq!(card.connected, connected);
             }
         }
     }

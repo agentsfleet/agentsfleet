@@ -216,16 +216,6 @@ impl af_providers::notify::Vendor for OkNotifier {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(std::future::ready(Ok(())))
     }
-
-    fn validate_user<'a>(
-        &'a self,
-        _token: &'a af_crypto::secret::SecretString,
-        _user_key: &'a af_crypto::secret::SecretString,
-        _timeout: std::time::Duration,
-    ) -> futures_util::future::BoxFuture<'a, Result<bool, af_providers::notify::NotifyFailure>>
-    {
-        Box::pin(std::future::ready(Ok(true)))
-    }
 }
 
 #[tokio::test]

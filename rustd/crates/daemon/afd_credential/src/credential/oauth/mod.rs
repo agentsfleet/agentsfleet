@@ -1,11 +1,9 @@
 //! The refresh-grant half of the mint: a vaulted refresh token exchanged for a
 //! short-lived access token at the provider's token endpoint (RFC 6749 §6).
 //!
-//! One implementation, three providers. Zoho, Jira and Linear differ by the URL
-//! they post to and by nothing else, which is why the endpoint is a field on
-//! [`crate::secrets::connector::Exchange`] and there is no per-provider type
-//! here — a fourth refresh provider is a row in that table and no code in this
-//! file.
+//! One implementation, three providers. Zoho, Jira and Linear differ by the
+//! address they post to, which the caller reads from the app's published row,
+//! so there is no per-provider type here.
 //!
 //! # What the crates own
 //!
@@ -138,8 +136,9 @@ pub struct Refresh<'a> {
     pub app: &'a OauthApp,
     /// The workspace's stored handle, carrying the refresh token.
     pub handle: &'a Value,
-    /// The endpoint the connector's descriptor declares. A handle's own
-    /// `accounts_base` overrides it only when listed in `allowed_accounts_bases`.
+    /// The app's published token address, already held to `https` and a public
+    /// host. A handle's own `accounts_base` overrides it only when listed in
+    /// `allowed_accounts_bases`.
     pub token_url: &'a str,
     /// Exact `accounts_base` origins allowed for this connector.
     pub allowed_accounts_bases: &'a [&'a str],

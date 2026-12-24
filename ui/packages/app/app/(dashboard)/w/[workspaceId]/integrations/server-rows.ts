@@ -1,29 +1,26 @@
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
-type ServerRow = {entry: ConnectorCatalogEntry} | {
-  server: McpServer;
-  provider?: string;
-  signIn?: ConnectorCatalogEntry;
-};
+/** One line of the MCP list: an app to sign in to, a server, or an app and the server it is reached through. */
+type ServerRow = {app: ConnectorCatalogEntry; server?: undefined} | {app?: ConnectorCatalogEntry; server: McpServer};
 
 // Keep one directory row for a manually configured provider until OAuth is connected.
 export function serverRows(hosted: ConnectorCatalogEntry[], servers: McpServer[]): ServerRow[] {
   const managed = new Map(servers.filter(server => server.slug === server.secret_name).map(server => [server.slug, server]));
-  const manualSignIn = new Map<string, ConnectorCatalogEntry>();
-  const rows = hosted.flatMap((entry): ServerRow[] => {
-    const server = managed.get(entry.id);
-    if (entry.connected && server) return [{server, provider: entry.id}];
-    if (!entry.connected && entry.mcp?.token) {
-      const manual = servers.find(row => row.endpoint_url === entry.mcp?.resource && row.secret_name && row.slug !== entry.id);
-      if (manual) {
-        if (entry.configured && !entry.mcp.retired) manualSignIn.set(manual.id, entry);
+  const manual = new Map<string, ConnectorCatalogEntry>();
+  const rows = hosted.flatMap((app): ServerRow[] => {
+    const server = managed.get(app.id);
+    if (app.connected && server) return [{app, server}];
+    if (!app.connected && app.mcp?.token) {
+      const stand = servers.find(row => row.endpoint_url === app.mcp?.resource && row.secret_name && row.slug !== app.id);
+      if (stand) {
+        manual.set(stand.id, app);
         return [];
       }
     }
-    return [{entry}];
+    return [{app}];
   });
-  const reserved = new Set(hosted.map(entry => managed.get(entry.id)));
+  const reserved = new Set(hosted.map(app => managed.get(app.id)));
   const custom = servers.filter(server => !reserved.has(server));
-  return [...rows, ...custom.map(server => ({server, signIn: manualSignIn.get(server.id)}))];
+  return [...rows, ...custom.map(server => ({server, app: manual.get(server.id)}))];
 }
