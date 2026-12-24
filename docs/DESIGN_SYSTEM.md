@@ -130,6 +130,23 @@ Indy's inspected Amp references establish the compact scale; Manrope remains the
 | Model explanation and prompt strip | 14px / 20px | 400 | Same |
 | Dialog title | 18px / 24px | 650 | Same |
 | Technical content | 13px / 20px | 400 | Same, with bounded scrolling |
+| Go to results | 13px / 20px | 400 | Same |
+| Summary changed-file paths | 12px / 20px | 600 | Same |
+| Files changed strip label | 12px / 16px | 600 | Same |
+| Composer model name | 12px / 16px | 600 | Same |
+| Summary network labels | 13px / 20px | 500 | Same |
+| Run details disclosure | 13px / 20px | 600 | Conversation reading scale |
+| Conversation failure heading | 13px / 20px | 650 | Conversation reading scale |
+| Loading wordmark | 22px / 22px | 750 | Same |
+| Search shortcut key | 12px / 16px | 500 | Hidden in the phone rail |
+| CLI authorization account | 14px / 20px | 500 | Same |
+| CLI authorization field labels | 12px / 16px | 500 | Same |
+
+Use the secondary text color for the search shortcut key and the activity caption color for the unconfirmed tool icon.
+Use “Confirmed access” and “Access already available” when a run already holds the requested grant.
+Trigger and approval rows show the recorded app identifier while the access list loads or is unavailable. Use the confirmed display name when the list supplies it.
+
+At narrow Apps & tools widths, keep app marks beside names and descriptions and place status and actions below the copy. Clearing search returns focus to the search field.
 
 Use normal tracking for interface text, with −0.04em for dashboard titles and −0.035em for New fleet. Use sentence case for navigation, actions, and table headings.
 Keep ordinary reading at weight 400; use stronger weight for headings and emphasis.

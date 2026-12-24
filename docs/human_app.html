@@ -359,7 +359,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .browser-thumbnail img{display:block;width:144px;height:96px;object-fit:cover;border:1px solid var(--soft-line);border-radius:var(--radius-sm);background:#fff}
 .browser-thumbnail i{position:absolute;right:var(--s1);bottom:var(--s1);width:20px;height:20px;padding:3px;border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
 .run-disclosure { margin-block: var(--s2); }
-.run-disclosure > summary { display:inline-flex; align-items:center; gap:var(--s2); min-height:36px; color:var(--secondary); font-size:var(--fs-control); cursor:pointer; }
+.run-disclosure > summary { display:inline-flex; align-items:center; gap:var(--s2); min-height:36px; color:var(--secondary); font-size:var(--fs-control); font-weight:600; cursor:pointer; }
 .run-disclosure > summary::-webkit-details-marker { display:none; }
 .run-disclosure > summary i { width:14px; height:14px; }
 .run-disclosure[open] > summary i { transform:rotate(180deg); }
@@ -414,7 +414,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
   transform: translate(var(--ray-x), var(--ray-y)) rotate(var(--ray-angle));
 }
 .app-loading-signature { display: flex; align-items: center; gap: var(--s2); }
-.app-loading-wordmark { color: var(--text); font-size: 22px; font-weight: 650; line-height: 1; }
+.app-loading-wordmark { color: var(--text); font-size: 22px; font-weight: 750; line-height: 1; }
 .app-loading-full { display: block; padding: 0; }
 .app-loading-full > .rail, .app-loading-full .topbar { display: none; }
 .app-loading-full > .surface { height: 100%; border: 0; border-radius: 0; background: var(--canvas); }
@@ -642,7 +642,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 }
 .summary .summary-row > .overflow-label { flex: 1; min-width: 0; }
 .summary .summary-row > :is(i, .row-state, .diff-stat) { flex: none; margin: 0; }
-.summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
+.summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 400; white-space: nowrap; }
 .summary .summary-row > .attention, .summary .attention { color: var(--amber); }
 .summary .summary-label.failure { color: var(--error); }
 @media (prefers-reduced-motion:reduce) {
@@ -850,7 +850,7 @@ button.completion-question:hover { text-decoration: underline; }
 .tool-example-row[data-command] .tool-target { font-family: 'Commit Mono', ui-monospace, monospace; }
 .tool-example-row .chat-log { font-weight: 400; }
 .resource-detail:has(details) > p { font-weight: 500; }
-.tool-example-row[data-command][data-state="Recorded"] > summary > i:first-child { color: var(--muted); }
+.tool-example-row[data-command][data-state="Recorded"] > summary > i:first-child { color: var(--activity-caption); }
 .tool-example-row[data-command][open] .tool-target { display: none; }
 .tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
 .screenshot-preview { display: block; width: 100%; padding: 0; cursor: pointer; }
@@ -979,17 +979,19 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .summary-scope { color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
 .summary .summary-empty { color: var(--muted); }
 .changed-files { min-width: 0; }
-.changed-files .work-flap { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; cursor: default; }
+.changed-files .work-flap { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; font-weight: 600; cursor: default; }
 .changed-files button.work-flap { cursor: pointer; color: var(--text); background: var(--lake); border-color: var(--mist); }
+.changed-files .diff-stat { font-weight: 400; }
+.changed-files .diff-stat b { font-weight: inherit; }
 .changed-files button.work-flap:is(:hover,:focus-visible) { background: var(--raised); }
 .composer-wrap > .changed-files { padding-block-end: var(--s2); }
 .changed-file-list { margin: 0; padding: 0; list-style: none; }
 .changed-file { display: flex; gap: var(--s2); align-items: baseline; padding-block: var(--s1); font-size: var(--fs-control); }
 .changed-file + .changed-file { border-top: 1px solid var(--soft-line); }
-.changed-file .file-path { flex: 1; min-width: 0; font-family: "Commit Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.changed-file .file-path { flex: 1; min-width: 0; font-family: "Commit Mono", ui-monospace, monospace; font-size: var(--fs-meta); font-weight: 600; line-height: var(--lh-control); overflow-wrap: anywhere; }
 .changed-file .diff-stat { flex: none; white-space: nowrap; }
 .changed-file .diff-stat, .file-group-heading .diff-stat { color: var(--success); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.changed-file .diff-stat b, .file-group-heading .diff-stat b { color: var(--error); font-weight: 500; }
+.changed-file .diff-stat b, .file-group-heading .diff-stat b { color: var(--error); font-weight: 400; }
 .changed-file i { width: 16px; height: 16px; flex: none; align-self: flex-start; margin-block-start: 2px; color: var(--secondary); }
 .file-group-heading { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s1); color: var(--secondary); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .file-group-heading .diff-stat { margin-inline-start: auto; white-space: nowrap; }
@@ -1765,7 +1767,7 @@ i svg[fill="none"] { fill: none; }
 .app-tiles { border:1px solid var(--horizon-line); border-radius:var(--radius-lg); overflow:hidden; margin-bottom:24px }
 .app-tiles .resource-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px 12px; align-items:center; padding:9px 16px }
 .app-tiles .resource-row[hidden], .connections-page .mcp-server[hidden] { display:none }
-.app-tiles .resource-copy { display:grid; grid-template-columns:minmax(8rem,0.8fr) 1.2fr; align-items:center; min-width:0; gap:12px }
+.app-tiles .resource-copy { display:grid; grid-template-columns:minmax(8rem,1.2fr) minmax(0,.8fr); align-items:center; min-width:0; gap:12px }
 .app-tiles .resource-copy :is(strong, summary) { font-size:14px; line-height:20px; font-weight:600; overflow-wrap:anywhere }
 .app-tiles .resource-copy strong { display:block }
 .app-tiles summary { cursor:pointer; position:relative; display:flex; gap:8px; align-items:center; list-style:none }
@@ -1785,11 +1787,11 @@ i svg[fill="none"] { fill: none; }
   .app-tiles .resource-row { padding:10px; gap:6px }
   .app-tiles .secondary { padding-inline:8px }
 }
-@container (max-width: 290px) {
-  .app-tiles .resource-row { grid-template-columns:minmax(0,1fr) auto }
-  .app-tiles .resource-icon { display:none }
-  .app-tiles .resource-copy .service-state { grid-column:1/-1 }
-  .app-tiles .app-hint { grid-column:1/-1 }
+@container (width < 24rem) {
+  .app-tiles .resource-row { grid-template-columns:auto minmax(0,1fr) }
+  .app-tiles .resource-icon { width:32px; height:32px; align-self:start }
+  .app-tiles .resource-copy .service-state { grid-area:2/2/3/-1 }
+  .app-tiles .resource-row > button { grid-area:3/2/4/-1; justify-self:start }
 }
 .connections-page .service-state {
   display: flex; align-items: baseline; gap: 7px; margin: 3px 0 0; color: var(--secondary); font-size: 12px;
@@ -2181,7 +2183,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .cli-auth-scopes p { margin-top: 2px; }
 .cli-auth-callback { display: grid; gap: 2px; margin-top: 12px; }
 .cli-auth-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 12px; }
-.cli-auth-actions button { min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+.cli-auth-actions button { min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 .cli-auth-actions .cli-deny { border: 1px solid var(--line); background: var(--panel); }
 .cli-auth-actions .cli-allow { background: var(--accent); color: var(--accent-text); }
 .cli-auth-actions .cli-allow:hover { background: var(--accent); filter: brightness(.95); }
@@ -7184,8 +7186,8 @@ function linkwardenSummary(view) {
 }
 function linkwardenLiveAccess() {
   return toolExampleGroup('Worked for 3s · 1 tool', 'check-circle-fill', [
-    chatToolCall('live-request-access', 'request_access', {presentation: {...toolPresentation.get('request_access'), glyph: 'shield-check'}, input: restoreAccessInput, duration: '264ms',
-      output: ['github is already available to this fleet, and this run holds it.'], result: 'Already available'}),
+    chatToolCall('live-request-access', 'request_access', {label: 'Confirmed access', presentation: {...toolPresentation.get('request_access'), glyph: 'shield-check'}, input: restoreAccessInput, duration: '264ms',
+      output: ['github is already available to this fleet, and this run holds it.'], result: 'Access already available'}),
   ]);
 }
 function linkwardenLiveCommands() {
