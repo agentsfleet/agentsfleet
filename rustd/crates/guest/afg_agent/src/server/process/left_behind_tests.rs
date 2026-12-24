@@ -20,9 +20,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::launch::ProcessPlacement;
 use super::ProcessRun;
-use super::group::EVENT_SUBCGROUP_CLEANUP_FAILED;
+use super::group::{EVENT_SUBCGROUP_CLEANUP_FAILED, wait_subcgroup_or_stop};
 use super::tests::{PATIENCE, QUEUED, SH, started_within};
 use af_guest_wire::protocol::{NOTIFY_EXITED, NOTIFY_OUTPUT};
+use af_guest_wire::{Chunk, Ending, SIGKILL, Stream};
 
 /// A sub-cgroup that still holds a process.
 #[derive(Debug)]
@@ -118,6 +119,50 @@ async fn a_stop_or_a_deadline_ends_it_while_the_writer_is_behind() {
             stop.cancel();
         }
         assert_eq!(ending(written).await, kind);
+    }
+}
+
+/// A chunk the wait took while the writer was behind is handed back for the
+/// drain, whether a stop or the deadline ended the wait.
+#[tokio::test]
+async fn a_stop_or_a_deadline_hands_back_the_chunk_the_writer_had_not_taken() {
+    for (by_stop, ended) in [(true, Ending::Signaled(SIGKILL)), (false, Ending::TimedOut)] {
+        let placement: Arc<dyn ProcessPlacement> = Arc::new(Populated);
+        let (lines, _unread) = mpsc::channel(1);
+        lines.send(Bytes::new()).await.unwrap();
+        let (printing, mut output) = mpsc::channel(1);
+        let late = Chunk {
+            stream: Stream::Stdout,
+            data: Bytes::from_static(b"late"),
+        };
+        printing.send(late).await.unwrap();
+        let (stop, lapse) = (CancellationToken::new(), CancellationToken::new());
+        let deadline = lapse.cancelled();
+        tokio::pin!(deadline);
+
+        let waiting = wait_subcgroup_or_stop(
+            &placement,
+            &mut output,
+            (&lines, 4),
+            &stop,
+            deadline.as_mut(),
+            Ending::Exited(0),
+        );
+        let interrupt = async {
+            // The wait holds the chunk once the queue it came from has room again.
+            while printing.capacity() == 0 {
+                tokio::task::yield_now().await;
+            }
+            if by_stop {
+                stop.cancel();
+            } else {
+                lapse.cancel();
+            }
+        };
+        let ((ending, held), ()) = tokio::join!(waiting, interrupt);
+
+        assert!(ending == ended, "by a stop: {by_stop}");
+        assert_eq!(held.unwrap().data, b"late"[..]);
     }
 }
 
