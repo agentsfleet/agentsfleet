@@ -3,6 +3,7 @@ import {test} from "./fixtures/chat-probe";
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {newFleetTurn} from "./fixtures/new-fleet-data";
 import {FLEET_ID} from "@/tests/helpers/fleet-fixtures";
+import {appCatalogue} from "@/tests/helpers/hosted-catalogue";
 
 test("configuration rows keep long text and controls reachable with reduced motion", async ({page, chatProbe, isMobile}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
@@ -126,4 +127,31 @@ test("package help opens inline and leaves both network settings alone", async (
   }
   await expect(note).toBeHidden();
   expect(await values()).toEqual(before);
+});
+
+test("a long access list opens on demand with its row actions", async ({page, chatProbe, isMobile}) => {
+  const connected = ["github", "jira", "linear", "pushover", "slack", "zoho", "hubspot-mcp", "notion-mcp", "sentry-mcp", "x-mcp"];
+  const items = appCatalogue.filter(({id}) => connected.includes(id))
+    .map(({id, display_name, mcp}) => ({name: id, label: display_name, namespace: mcp ? "mcp" : "vault",
+      resource_type: mcp ? "mcp" : "app", status: "allowed", host: null, restriction_id: null, pending_gate_id: null, restricted_at: null}));
+  await page.route(`**/fleets/${FLEET_ID}/access`, route => route.fulfill({json: {items}}));
+  await page.goto(chatProbe + "?visual=1&state=completed");
+  const access = page.getByRole("region", {name: "Can access", exact: true});
+  const rows = access.getByRole("listitem");
+  const toggle = access.getByRole("button", {name: "View all 10 access entries"});
+  const sentry = access.getByRole("button", {name: "Restrict access: Sentry"});
+  await expect(rows).toHaveCount(5);
+  await expect(sentry).toHaveCount(0);
+  const previewHeight = await access.evaluate(element => element.getBoundingClientRect().height);
+  if (isMobile) await toggle.tap();
+  else await toggle.press("Enter");
+  await expect(rows).toHaveCount(10);
+  expect(await access.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(previewHeight);
+  await sentry.click();
+  const dialog = page.getByRole("alertdialog", {name: "Restrict this access?"});
+  await expect(dialog).toContainText("Sentry");
+  await dialog.getByRole("button", {name: "Cancel"}).click();
+  await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(rows).toHaveCount(5);
 });

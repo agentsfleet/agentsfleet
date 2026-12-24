@@ -4,9 +4,9 @@ import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { DurableTaskDetails } from "@/components/domain/tasks/use-task-details";
 import type { BindFleetQuestion } from "@/components/domain/approvals/FleetQuestion";
 import type { ChangeGroup, RecordedChange, RecordedChangeRepository } from "./recorded-changes";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { Button, List, ListItem, Section, cn } from "@agentsfleet/design-system";
+import { Button, List, ListItem, cn } from "@agentsfleet/design-system";
 import { CaretDownIcon, GitBranchIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger, SummaryValue } from "@/components/domain/shared/summary/SummaryRow";
@@ -15,11 +15,11 @@ import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprova
 import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
+import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
 
 type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
-const SUMMARY_PREVIEW_ROWS = 5;
 
 export function WorkOutputs({children, details, expectedDetails = details.size, hideEmpty = false, previews = []}: {children?: ReactNode; previews?: readonly string[]; details: DurableTaskDetails; expectedDetails?: number; hideEmpty?: boolean}) {
   const published = new Map<string, PullRequestRecord>();
@@ -68,29 +68,6 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
       {preview => <ChangeGroups groups={groups} preview={preview} />}
     </SummaryPreview>
   </WorkSection>;
-}
-
-/** Only Summary previews long lists. The transcript keeps the complete record. */
-function SummaryPreview({kind, count, children}: {
-  kind: "files" | "sources"; count: number; children: (preview: boolean) => ReactNode;
-}) {
-  const listId = useId();
-  const [expanded, setExpanded] = useState(false);
-  const files = kind === "files";
-  if (!files && count <= SUMMARY_PREVIEW_ROWS) return children(false);
-  const canExpand = count > SUMMARY_PREVIEW_ROWS;
-  const showAll = canExpand && expanded;
-  return <>
-    <Section id={listId} data-change-paths={files ? "" : undefined} aria-label={files ? "Changed file paths" : "Web sources"} tabIndex={showAll ? 0 : -1} className={cn("block", showAll &&
-      "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
-      {children(!showAll)}
-    </Section>
-    {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
-      aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
-      <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
-      {showAll ? `Show fewer ${kind}` : `View all ${count} ${kind}`}
-    </Button>}
-  </>;
 }
 
 export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {

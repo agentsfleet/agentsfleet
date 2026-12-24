@@ -11,7 +11,7 @@ export function HostedMcpConnection({workspace, entry, hidden, onToken, tokenId}
   const router = useRouter();
   const status = entry.connected ? "Connection settings unavailable" : entry.configured ? "" : "Requires platform setup";
   return <li ref={focusReturningApp} hidden={hidden} id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name}
-    className={cn("ring-inset target:ring-2 target:ring-pulse grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-md px-xl py-md hover:bg-muted focus-within:bg-muted max-summary:gap-md max-summary:px-md max-summary:[&>[data-slot=provider-mark]]:size-8!", hidden && "hidden")}>
+    className={cn("grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-md px-xl py-md hover:bg-muted focus-within:bg-muted max-summary:gap-md max-summary:px-md max-summary:[&>[data-slot=provider-mark]]:size-8!", hidden && "hidden")}>
     <ServiceMark service={entry.id} state={entry.configured && !entry.connected ? "sign-in" : undefined} />
     <div className="min-w-0 wrap-anywhere">
       <strong className="block text-description font-bold max-summary:text-label">{entry.display_name}</strong>

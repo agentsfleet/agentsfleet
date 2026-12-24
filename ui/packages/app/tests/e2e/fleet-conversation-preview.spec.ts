@@ -3,6 +3,19 @@ import {expect, test} from "@playwright/test";
 const prototype = (route = "linkwarden-restore") =>
   new URL("../../../../../docs/human_app.html#" + route, import.meta.url).href;
 
+test("a tool failure remains in the details while the fleet is thinking", async ({page}) => {
+  const example = new URL(prototype("chat-running"));
+  example.searchParams.set("tool-retry", "1");
+  await page.goto(example.href);
+  const sample = page.getByRole("log", {name: "Sample run"});
+  await expect(sample.getByText("Thinking", {exact: true})).toBeVisible();
+  await expect(page.getByRole("region", {name: "Needs attention"})).toHaveCount(0);
+  const tools = sample.locator('details[aria-label="Tool results"]');
+  await tools.locator(":scope > summary").press("Enter");
+  await tools.locator('[data-tool="shell"] > summary').press("Enter");
+  await expect(tools.getByText("1 test failed", {exact: true})).toBeVisible();
+});
+
 test("chat states are visible together within the fleet while its draft stays put", async ({page, context}) => {
   await page.goto(prototype("chat-outcomes"));
   const draft = page.getByRole("textbox", {name: "Message Chat outcomes"});
@@ -22,6 +35,12 @@ test("chat states are visible together within the fleet while its draft stays pu
     await expect(example).toContainText(text);
     await expect(example).toBeVisible();
   }
+  const thinking = page.getByRole("region", {name: "When reasoning arrives"});
+  await expect(thinking.getByText("Thinking", {exact: true})).toBeVisible();
+  const results = thinking.locator('details[aria-label="Tool results"]');
+  await results.locator(":scope > summary").press("Enter");
+  await results.locator('[data-tool="shell"] > summary').press("Enter");
+  await expect(results.getByText("1 test failed", {exact: true})).toBeVisible();
 
   const history = page.locator('[data-embedded-case="chat-history"]');
   await expect(history.locator(".review-history-turn")).toHaveCount(0);

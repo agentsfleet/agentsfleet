@@ -167,12 +167,13 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([probe, {...probe, toolCallId: "retry"}], [0, 1], false).label).toBe("2 of 2 commands failed");
   });
 
-  it("shows the running retry instead of an earlier nonzero exit while the group is live", () => {
+  it("shows the current call while the group is live and reports an unresolved failure after it stops", () => {
     const probe = {...part(TOOL_NAME.SHELL), toolCallId: "probe", result: {status: CELL_STATE.FAILED, exitCode: 1}};
     const retry = {...part(TOOL_NAME.SHELL), toolCallId: "retry", args: {command: "pnpm test"}};
     expect(toolGroupActivity([probe, retry], [0, 1], true)).toMatchObject({state: RUNNING, label: "Running command", target: "pnpm test"});
     const access = {...part(TOOL_NAME.REQUEST_ACCESS, CELL_STATE.FAILED), toolCallId: "access"};
-    expect(toolGroupActivity([access, retry], [0, 1], true).state).toBe(CELL_STATE.FAILED);
+    expect(toolGroupActivity([access, retry], [0, 1], true)).toMatchObject({state: RUNNING, label: "Running command", target: "pnpm test"});
+    expect(toolGroupActivity([access, retry], [0, 1], false).state).toBe(CELL_STATE.FAILED);
   });
 
   it("keeps a failed turn's final command red even when a later non-shell step succeeded", () => {
@@ -320,13 +321,13 @@ it.each(["file_read", "git", "run_command", "web_fetch", "http_request", "mcp__d
     const success = {...part(name, SUCCESS), toolCallId: "later"};
     const blocked = {...part("propose_change", CELL_STATE.FAILED), toolCallId: "blocked"};
     const content = [failed, {type: "text", text: "Checking again."}, success, blocked] satisfies MessageState["content"];
-    const overrides = turnToolStates(content, "fleet_error");
+    const overrides = turnToolStates(content, "fleet_error", false);
     expect(toolGroupActivity(content, [0], false, null, undefined, overrides)).toMatchObject({
       label: "Worked · 1 step", recoveredCalls: new Set(["earlier"]),
     });
     expect(toolGroupActivity(content, [2, 3], false, null, undefined, overrides).state).toBe(CELL_STATE.FAILED);
-    expect(turnToolStates([success, failed], "fleet_error").has("earlier")).toBe(false);
-    expect(turnToolStates([failed], "cancelled").get("earlier")).toBe(CELL_STATE.ATTENTION);
+    expect(turnToolStates([success, failed], "fleet_error", false).has("earlier")).toBe(false);
+    expect(turnToolStates([failed], "cancelled", false).get("earlier")).toBe(CELL_STATE.ATTENTION);
   },
 );
 
@@ -343,7 +344,9 @@ it.each([
 it("keeps policy refusals amber and distinguishes a pending outcome from recovery", () => {
   const result = {status: CELL_STATE.FAILED, outputHead: "[shared_memory_not_granted] private"};
   const content = [{...part("mcp__memory__put"), result}];
-  const overrides = turnToolStates(content, "processed");
+  const live = turnToolStates(content, "received", true);
+  expect(toolGroupActivity(content, [0], true, null, undefined, live)).toMatchObject({label: "Tool results", state: CELL_STATE.SETTLED});
+  const overrides = turnToolStates(content, "processed", false);
   expect(toolGroupActivity(content, [0], false, null, undefined, overrides).state).toBe(CELL_STATE.ATTENTION);
   expect(receiptActivity("mcp__memory__put", {}, CELL_STATE.ATTENTION, result).note).toBe("Shared memory access not granted");
   expect(receiptActivity("shell", {}, CELL_STATE.ATTENTION, {exitCode: 2}).note).toBe("Exit 2");

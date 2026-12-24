@@ -51,6 +51,7 @@ describe("the fleet page's lists", () => {
     expect(access.getByText("Notion")).toBeTruthy();
     expect(access.getByText("MCP")).toBeTruthy();
     expect(access.getByRole("button", {name: "Restrict access: Notion"})).toBeTruthy();
+    expect(access.queryByRole("button", {name: /^View all/})).toBeNull();
     expect(access.getByRole("link", {name: "Manage in Apps & tools"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations`);
     await screen.findByText(PIN.content, rowLabel);
   });
@@ -88,7 +89,16 @@ describe("the fleet page's lists", () => {
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
+    expect(within(access).getAllByRole("listitem")).toHaveLength(5);
+    const toggle = within(section("Can access")).getByRole("button", {name: "View all 6 access entries"});
+    expect(within(access).queryByText("Linear server")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(within(access).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(access).getByRole("button", {name: "Restrict access: Linear server"})).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(access).getAllByRole("listitem")).toHaveLength(5);
     expect(within(access).getByText("GitHub")).toBeTruthy();
     expect(within(access).getByText("Sends to sentry.io")).toBeTruthy();
     expect(within(access).getByText("Restore requested")).toBeTruthy();

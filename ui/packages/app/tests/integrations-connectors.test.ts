@@ -248,7 +248,22 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     try {
       renderConnectors([GITHUB, {...SLACK, connected: true}]);
       expect(document.activeElement).toBe(screen.getByTestId("integration-slack"));
+      expect(window.location.hash).toBe("");
     } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it("keeps the sign-in return destination when the row cannot take focus", () => {
+    const original = window.location.href;
+    const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementationOnce(() => {});
+    window.history.replaceState(null, "", "#app-slack");
+    try {
+      renderConnectors([{...SLACK, connected: true}]);
+      expect(document.activeElement).not.toBe(screen.getByTestId("integration-slack"));
+      expect(window.location.hash).toBe("#app-slack");
+    } finally {
+      focus.mockRestore();
       window.history.replaceState(null, "", original);
     }
   });

@@ -60,7 +60,7 @@ export function McpServerRow({server, app, workspace, edit, remove, actionId, hi
   const [deleting, setDeleting] = useState(false);
   const {pending, probe, probeError, tested} = useProbe(workspace, server);
   const status = probeError ? "Connection failed" : tested || managed ? "Connected" : "Not tested";
-  return <li hidden={hidden} id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="ring-inset target:ring-2 target:ring-pulse has-[:target]:ring-2 has-[:target]:ring-pulse px-xl py-md hover:bg-muted focus-within:bg-muted">
+  return <li hidden={hidden} id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="ring-inset target:ring-2 target:ring-pulse px-xl py-md hover:bg-muted focus-within:bg-muted">
     <div ref={focusReturningApp} id={app && `app-${app.id}`} tabIndex={app && -1} className="flex scroll-mt-lg flex-wrap items-center gap-lg">
       <div className="flex min-w-0 grow basis-48 items-center gap-md">
         <ServiceMark service={server.slug} state={probeError ? "failed" : undefined} />

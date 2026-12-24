@@ -102,9 +102,9 @@ describe("FleetThread — tool cells", () => {
     const [ok, bad, cut, unsaid, live] = cells();
     if (!ok || !bad || !cut || !unsaid || !live) throw new Error("Missing tool rows");
     expect(bulletOf(ok).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad).getAttribute("class")).toContain("text-(--provider-amber)");
+    expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad)).toContain("Tried making request GET https://x/ Needs attention");
+    expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
     expect(bulletOf(cut).getAttribute("class")).toContain("text-(--provider-amber)");
     expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.

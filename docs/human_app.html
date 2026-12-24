@@ -345,7 +345,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
   .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 .brand .nav-label,.address-options button{font-weight:600;color:var(--text)}
-.web-sources,.web-steps{margin:0;padding:0;list-style:none}
+.web-sources,.web-steps,.summary-access-list{margin:0;padding:0;list-style:none}
 .web-step>summary>span,.web-step .trace-detail{min-width:0;overflow-wrap:anywhere}
 .web-step>summary>i{flex:none}
 .web-step>summary>i:last-child{margin-left:auto;opacity:1}
@@ -4489,6 +4489,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
 Object.assign(window.FLEET_ICONS, {
+  'wrench': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0,88,96,72.34,72.34,0,0,0,94,124.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0,226.76,69ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"></path></svg>',
   'moon': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg>',
   'clock-counter-clockwise': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"></path></svg>',
   'play-fill': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z"></path></svg>',
@@ -5469,12 +5470,17 @@ function summaryWebSources(pages) {
   for (const page of pages) {
     if (page.title?.trim() || !unique.has(page.url)) unique.set(page.url, page);
   }
-  const items = [...unique.values()];
-  const rows = webSourceRows(items.slice(0, summaryPreviewRows));
-  if (items.length <= summaryPreviewRows) return `<ul class="web-sources">${rows}</ul>`;
-  return `<section id="summary-web-links" aria-label="Web sources" tabindex="-1"><ul class="web-sources">${rows}</ul>
-    <template>${webSourceRows(items.slice(summaryPreviewRows))}</template></section>
-    <button type="button" class="text-button file-list-action" data-more-sources="${items.length}" aria-controls="summary-web-links" aria-expanded="false">${icon('caret-down')}<span>View all ${items.length} sources</span></button>`;
+  const rows = [...unique.values()].map(page => webSourceRows([page]));
+  return summaryListPreview(rows, 'summary-web-links', 'Web sources', 'sources', 'web-sources');
+}
+
+function summaryListPreview(rows, id, label, kind, listClass) {
+  const list = `<ul class="${listClass}">${rows.slice(0, summaryPreviewRows).join('')}</ul>`;
+  if (rows.length <= summaryPreviewRows) return list;
+  return `<section id="${id}" aria-label="${label}" tabindex="-1">${list}
+    <template>${rows.slice(summaryPreviewRows).join('')}</template></section>
+    <button type="button" class="text-button file-list-action" data-summary-preview="${kind}" data-count="${rows.length}"
+      aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${rows.length} ${kind}</span></button>`;
 }
 
 function reviewEvidenceSummary(view) {
@@ -5489,9 +5495,9 @@ function reviewEvidenceSummary(view) {
     ${summaryFact('stack', 'PR #49 fix: title-regression check', '<p>The check result was not confirmed for the current pull request head.</p>', 'Blocked')}`) : '';
   const repo = '<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">'
     + icon('git-branch') + overflowLabel('agentsfleet/linkwarden') + icon('arrow-up-right') + '</a>';
-  const access = view === 'many-changed-files' ? '' : summarySection('Can access', (sources
+  const access = view === 'many-changed-files' ? '' : summarySection('Can access', fleetAccessPreview([sources
     ? summaryFact('key', 'posthog-analytics', '<p>Workspace secret</p>')
-    : summaryFact('key', 'GitHub', '<p>Workspace app</p>')) + mcpFleetAccess([{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
+    : summaryFact('key', 'GitHub', '<p>Workspace app</p>')], [{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
   const repositories = !sources && view !== 'many-changed-files' ? summarySection('Repositories', repo) : '';
   return `<div class="summary-stack"><aside class="summary compact-summary review-evidence-summary" aria-label="Fleet summary">
     ${tasks}${content}${fleetList('Wakes on', [], 'Messages only')}${access}${repositories}${pinnedMemories(view)}
@@ -6197,7 +6203,7 @@ function reviewTurnBody() {
   const body = {
     queued: () => reviewLiveCue('Queued'),
     running: () => reviewLiveCue('Working', {motion:'start'}),
-    thinking: () => reviewThoughtCue(0),
+    thinking: () => reviewThoughtCue(0) + (reviewParams.has('tool-retry') ? reviewToolResults() : ''),
     resumed: () => reviewLiveCue('Live updates restored', {target:'Waiting for the next update'}),
     context: () => reviewLiveCue('Compacting conversation context', {motion:'working', target:'Summarizing earlier messages.'}),
     active: () => reviewLiveCue('Re-running the title regression', {target:'Linkwarden PR #11'}),
@@ -6220,6 +6226,12 @@ function reviewTurnBody() {
 function reviewGuffyMotion(state) {
   const motion = {queued:'queue', running:'still', context:'context', active:'active', writing:'writing', question:'still'}[state];
   return motion || 'still';
+}
+function reviewToolResults() {
+  return toolExampleGroup('Tool results', 'wrench', [
+    chatToolCall('review-title-check', 'shell', {label:'Failed: running command', state:'Failed',
+      input:{command:'pnpm test -- title-regression'}, output:['1 test failed'], result:'Exit 1'}),
+  ]);
 }
 function reviewTurnMeta(state) {
   return assistantMeta(appState.view,'11:44', pixelGuffy(reviewGuffyMotion(state)));
@@ -6301,7 +6313,7 @@ function reviewSnapshot(view) {
   Object.assign(conversationReview, initialReviewState(state));
   try {
     const history = state === 'history' ? '<details class="example-history"><summary class="chat-disclosure">Show 400 earlier messages</summary><div></div></details>' : '';
-    const followUp = state === 'running' ? `<section class="review-related-state" aria-label="When reasoning arrives">${reviewThoughtCue()}</section>`
+    const followUp = state === 'running' ? `<section class="review-related-state" aria-label="When reasoning arrives">${reviewThoughtCue()}${reviewToolResults()}</section>`
       : state === 'failure' ? `<section class="review-related-state"><h4>Provider connection interrupted mid-turn</h4>
         ${userTurn(esc(providerReviewRequest),'You · 11:43')}<article class="assistant-turn">${reviewTurnMeta('failure')}${reviewProviderFailure(true)}</article></section>` : '';
     return history + userTurn(esc(conversationReview.request), 'You · 11:43')
@@ -6470,7 +6482,11 @@ function rememberStatusFleet() {
 }
 function openStatusFleet(view) {
   const saved = savedReviewTurns.get(view);
-  if (!saved) { selectConversationReview(statusFleets.get(view)); return; }
+  if (!saved) {
+    const state = statusFleets.get(view);
+    selectConversationReview(state === 'running' && reviewParams.has('tool-retry') ? 'thinking' : state);
+    return;
+  }
   Object.assign(conversationReview, saved.turn);
   mountConversationReview();
   $('#review-request').replaceChildren(saved.prompt);
@@ -7161,7 +7177,7 @@ function restoreAccessRow() {
 }
 function secretAccessRows() {
   return appState.secrets.filter(secret => secret.host).map(secret =>
-    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host)).join('');
+    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host));
 }
 function linkwardenSummary(view) {
   const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
@@ -7171,8 +7187,7 @@ function linkwardenSummary(view) {
     subagents: [[exampleChildName, 'Done', exampleChildReport]],
     processes: [['Title regression', 'Exit 0', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
   });
-  const accessRows = restoreAccessRow() + secretAccessRows() + mcpFleetAccess();
-  const access = accessRows ? summarySection('Can access', accessRows) : '';
+  const access = summarySection('Can access', fleetAccessPreview([restoreAccessRow(), ...secretAccessRows()]));
   const repositories = summarySection('Repositories', `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">${icon('git-branch')}${overflowLabel('agentsfleet/linkwarden · main')}${icon('arrow-up-right')}</a>`);
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `
@@ -7330,9 +7345,12 @@ const mcpAuthHints = {
   header_secret: 'Enter the header name from the server’s setup guide and select its secret.',
   oauth: 'Sign in on the provider’s website to give this workspace access.',
 };
+const connectedMcpSample = new Set(['hubspot', 'notion', 'sentry', 'x']);
 const mcpServers = mcpScenario === 'empty' ? [] : [
-  ...mcpProviders.map(provider => ({...provider, hosted:true, slug:provider.id + '-mcp', auth:'oauth',
-    enabled:false, needsSignIn:true})),
+  ...mcpProviders.map(provider => {
+    const connected = mcpScenario === 'connected' && connectedMcpSample.has(provider.id);
+    return {...provider, hosted:true, slug:provider.id + '-mcp', auth:'oauth', enabled:connected, connected, needsSignIn:!connected};
+  }),
   {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'incident-key',
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
@@ -7360,12 +7378,15 @@ const mcpUsesVaultSecret = auth => auth === 'bearer_secret' || auth === 'header_
 const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
 
 function mcpAccessSection() {
-  return summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>');
+  return summarySection('Can access', fleetAccessPreview([]) || '<p class="summary-empty">No enabled MCP servers</p>');
 }
-function mcpFleetAccess(enabled = mcpServers.filter(server => server.enabled)) {
-  if (!enabled.length) return '';
-  return `<div class="mcp-access">${enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
-    serverGlyphs[server.id] || 'plugs-connected')).join('')}<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a></div>`;
+function fleetAccessPreview(resources, enabled = mcpServers.filter(server => server.enabled)) {
+  const rows = [...resources, ...enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
+    serverGlyphs[server.id] || 'plugs-connected'))];
+  if (!rows.length) return '';
+  const list = summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-access', 'Access entries', 'access entries', 'summary-access-list');
+  const manage = enabled.length ? `<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a>` : '';
+  return `<div class="mcp-access">${list}${manage}</div>`;
 }
 function mcpCallDisclosure(label, text) {
   return `<details class="mcp-call-section"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary>
@@ -7457,7 +7478,7 @@ function mcpRow(server) {
 function mcpRows() {
   if (!mcpServers.length) return '<div class="mcp-empty"><strong>No MCP servers yet</strong><p>Add a remote HTTPS server to make its tools available to your fleets.</p></div>';
   return `<ul class="mcp-server-list">${mcpDirectory().map(server =>
-    `<li class="mcp-server" id="mcp-server-${server.id}" aria-label="${esc(server.name)}">${mcpRow(server)}</li>`).join('')}</ul>`;
+    `<li class="mcp-server" id="mcp-server-${server.id}" tabindex="-1" aria-label="${esc(server.name)}">${mcpRow(server)}</li>`).join('')}</ul>`;
 }
 function mcpServersSection() {
   return `<section class="mcp-servers" aria-labelledby="mcp-servers-title">
@@ -7711,7 +7732,7 @@ document.addEventListener('click', event => {
       server.enabled = true;
       server.probeError = '';
       refreshMcpRow(server);
-      finishMcpDialog($(`#mcp-server-${server.id} [data-mcp-action="manage"]`));
+      finishMcpDialog(document.getElementById('mcp-server-' + server.id));
       $('#action-announcement').textContent = `${server.name} connected in the preview.`;
       break;
     case 'delete':
@@ -7775,7 +7796,7 @@ const exampleNetworks = ['Reddit','Telegram'];
 function connectionRow(app) {
   const connected = appState.connections[app.id], action = connected ? 'Disconnect' : 'Connect';
   const hint = connected || app.id === 'pushover' ? app.hint : '';
-  return `<div class="resource-row" id="app-${app.id}" role="group" aria-label="${app.name}">
+  return `<div class="resource-row" id="app-${app.id}" role="group" tabindex="-1" aria-label="${app.name}">
     <span class="resource-icon">${icon(app.icon)}</span>
     <div class="resource-copy"><div>${hint ? `<details><summary>${app.name}</summary></details>` : `<strong>${app.name}</strong>`}<p class="app-about">${app.about}</p></div>
       <p class="service-state ${connected ? 'ready' : ''}">${connected ? 'Connected' + (app.account !== app.name ? ' · ' + app.account : '') : 'Not connected'}</p>
@@ -8647,28 +8668,29 @@ function sendMessage() {
 }
 function insertText(text) {const input=$('#message');if(!input)return;input.value += (input.value?' ':'')+text;input.focus();appState.inputs[appState.view]=input.value;}
 function confirmLocal(title,copy,action,label='Confirm') {dialog(title,`<p>${copy}</p>${previewNote()}${modalActions(`<button class="danger-button" data-action="${action}">${label}</button>`)}`);}
+function toggleSummaryPreview(button) {
+  const expand = button.getAttribute('aria-expanded') === 'false';
+  const region = document.getElementById(button.getAttribute('aria-controls'));
+  const list = $('ul', region);
+  if (expand) {
+    list.append($('template', region).content.cloneNode(true));
+    icons(list);
+  } else {
+    while (list.childElementCount > summaryPreviewRows) list.lastElementChild.remove();
+  }
+  region.classList.toggle('all-changed-files', expand);
+  region.tabIndex = expand ? 0 : -1;
+  button.setAttribute('aria-expanded', String(expand));
+  const kind = button.dataset.summaryPreview;
+  $('span', button).textContent = expand ? `Show fewer ${kind}` : `View all ${button.dataset.count} ${kind}`;
+}
 document.addEventListener('click', e=>{
   const b=e.target.closest('button, a.fleet-row');if(!b)return;
   if (b.matches('a.fleet-row')) {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
   }
-  if (b.dataset.moreSources) {
-    const expand = b.getAttribute('aria-expanded') === 'false';
-    const region = document.getElementById(b.getAttribute('aria-controls'));
-    const list = $('ul', region);
-    if (expand) {
-      list.append($('template', region).content.cloneNode(true));
-      icons(list);
-    } else {
-      while (list.childElementCount > summaryPreviewRows) list.lastElementChild.remove();
-    }
-    region.classList.toggle('all-changed-files', expand);
-    region.tabIndex = expand ? 0 : -1;
-    b.setAttribute('aria-expanded', String(expand));
-    $('span', b).textContent = expand ? 'Show fewer sources' : `View all ${b.dataset.moreSources} sources`;
-    return;
-  }
+  if (b.dataset.summaryPreview) return toggleSummaryPreview(b);
   if (b.dataset.allChanges) {
     const groups = conversationChanges[b.dataset.allChanges];
     const count = groups.reduce((total, group) => total + group.files.length, 0);
@@ -8798,7 +8820,8 @@ document.addEventListener('click', e=>{
     const action = $(`[data-toggle-connection="${app.id}"]`);
     icons(action.closest('.resource-row'));
     filterDirectory();
-    action.focus({preventScroll:true});
+    const focus = appState.connections[app.id] ? action.closest('.resource-row') : action;
+    focus.focus({preventScroll:true});
     return;
   }
   if(b.dataset.resource){
@@ -8967,9 +8990,13 @@ document.addEventListener('click', e=>{
     case 'toggle-access': {
       const key = appState.pendingResource;
       const blocked = appState.restricted[appState.view] ||= new Set();
+      const selector = '[aria-controls="summary-access"]';
+      const expanded = $(selector)?.getAttribute('aria-expanded') === 'true';
       if (blocked.has(key)) blocked.delete(key); else blocked.add(key);
       $('#modal').close();
       showView(appState.view);
+      const preview = $(selector);
+      if (expanded && preview) toggleSummaryPreview(preview);
       $$('[data-toggle-access]').find(button => button.dataset.toggleAccess === key)?.focus();
       break;
     }
