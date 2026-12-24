@@ -71,15 +71,21 @@ fn a_key_set_keeps_rsa_and_ed25519_keys() {
     assert!(parsed.find("k-rs384").is_none());
     assert!(parsed.find("k-x25519").is_none());
 
-    // Malformed Ed25519 x coordinate (16 bytes instead of 32) is rejected at parse.
+    // Malformed Ed25519 x coordinate (16 bytes instead of 32) and alg mismatch are rejected.
     let short_x = URL_SAFE_NO_PAD.encode([1_u8; 16]);
-    let bad_jwks = format!(
-        "{{\"keys\":[{{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"{ED_KID}\",\"x\":\"{short_x}\"}}]}}"
-    );
-    assert_eq!(
-        JwkKeySet::parse(bad_jwks.as_bytes()).expect_err("short Ed25519 x rejected"),
-        VerifyError::KeySetUnavailable
-    );
+    for bad_jwks in [
+        format!(
+            "{{\"keys\":[{{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"{ED_KID}\",\"x\":\"{short_x}\"}}]}}"
+        ),
+        format!(
+            "{{\"keys\":[{{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"alg\":\"RS256\",\"kid\":\"{ED_KID}\",\"x\":\"{ed_x}\"}}]}}"
+        ),
+    ] {
+        assert_eq!(
+            JwkKeySet::parse(bad_jwks.as_bytes()).expect_err("invalid Ed25519 key rejected"),
+            VerifyError::KeySetUnavailable
+        );
+    }
 }
 
 #[tokio::test]

@@ -164,7 +164,10 @@ async fn each_unbuildable_client_degrades_only_its_own_seam() {
 
 #[tokio::test]
 async fn unconfigured_dispatch_fails_closed() {
-    assert_identity_fails_closed(&Identity::unconfigured()).await;
+    let unconfigured = Identity::unconfigured();
+    let subject = Subject::new("user_fixture").expect("fixture subject is valid");
+    assert_eq!(unconfigured.resolve_subject(&subject).await, Ok(None));
+    assert_identity_fails_closed(&unconfigured, Ok(None)).await;
 
     let db = afd_db::test_util::unreachable_db();
     let degraded = Identity::from_clerk(Clerk::build_with(
@@ -177,16 +180,22 @@ async fn unconfigured_dispatch_fails_closed() {
         |_id, _cfg| Err(MetadataUnwritten::Unreachable),
         |_id, _cfg| Err(ApiKeyStoreError::Unavailable),
     ));
-    assert_identity_fails_closed(&degraded).await;
+    assert_identity_fails_closed(&degraded, Err(afd_auth::error::Unavailable)).await;
 }
 
-async fn assert_identity_fails_closed(identity: &Identity) {
+async fn assert_identity_fails_closed(
+    identity: &Identity,
+    expected_account: Result<Option<af_core::id::Uuid7>, afd_auth::error::Unavailable>,
+) {
     let subject = Subject::new("user_fixture").expect("fixture subject is valid");
     assert!(!identity.is_configured());
     let presented = Presented::new("session.fixture.token").expect("fixture token");
-    let _account = identity
-        .resolve_account(SubjectContext::cli(&subject, None, &presented))
-        .await;
+    assert_eq!(
+        identity
+            .resolve_account(SubjectContext::cli(&subject, None, &presented))
+            .await,
+        expected_account
+    );
     let _cap_err = identity
         .capabilities(&subject)
         .await
@@ -334,4 +343,5 @@ async fn rauthy_boot_fails_fast_when_discovery_or_jwks_is_unreachable() {
         err,
         crate::error::BootFailure::Identity(VerifyError::KeySetUnavailable)
     ));
+    assert_eq!(err.code(), af_core::error_code::AUTH_UNAVAILABLE);
 }

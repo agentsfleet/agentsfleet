@@ -129,3 +129,177 @@ impl<A: AccountResolver, P: ProfileSource> AccountResolver for ProvisioningAccou
         open_account(&self.signups, ctx.subject, &profile).await
     }
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixture values are static and valid"
+)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use af_core::id::Uuid7;
+    use af_crypto::entropy::Entropy;
+    use afd_auth::account::{AccountResolver as _, SubjectContext};
+    use afd_auth::credential::Presented;
+    use afd_auth::error::Unavailable;
+    use afd_auth::mock::MockAccounts;
+    use afd_auth::principal::Subject;
+    use afd_auth::scope::ScopeSet;
+    use afd_auth::verifier::{TokenUse, VerifiedProfile};
+    use afd_identity::{Transport, UserInfoClient};
+    use afd_tenant::signup::Signups;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::{OidcProfiles, ProfileSource, ProvisioningAccounts};
+
+    #[derive(Debug)]
+    struct StubProfiles {
+        hits: Arc<AtomicUsize>,
+        result: Option<VerifiedProfile>,
+    }
+
+    impl ProfileSource for StubProfiles {
+        fn resolve_profile(
+            &self,
+            _ctx: SubjectContext<'_>,
+        ) -> impl Future<Output = Result<Option<VerifiedProfile>, Unavailable>> + Send {
+            self.hits.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(Ok(self.result.clone()))
+        }
+    }
+
+    fn signups() -> Signups {
+        Signups::new(afd_db::test_util::unreachable_db(), Entropy::new())
+    }
+
+    #[tokio::test]
+    async fn existing_subject_and_disallowed_doors_skip_profile_resolution() {
+        let existing = Subject::new("usr_existing").expect("subject");
+        let fresh = Subject::new("usr_fresh").expect("subject");
+        let tenant = Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b").expect("uuid");
+        let tok = Presented::new("header.payload.sig").expect("token");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let profiles = StubProfiles {
+            hits: Arc::clone(&hits),
+            result: None,
+        };
+        let resolver = ProvisioningAccounts::new(
+            MockAccounts::new().with_subject(&existing, tenant.clone()),
+            profiles,
+            signups(),
+        );
+
+        assert_eq!(
+            resolver
+                .resolve_account(SubjectContext::cli(&existing, None, &tok))
+                .await,
+            Ok(Some(tenant))
+        );
+        assert_eq!(
+            resolver
+                .resolve_account(SubjectContext::mcp(&fresh, ScopeSet::EMPTY, None, &tok))
+                .await,
+            Ok(None)
+        );
+        let browser = SubjectContext {
+            subject: &fresh,
+            door: TokenUse::BrowserSession,
+            granted: None,
+            profile: None,
+            presented: &tok,
+        };
+        assert_eq!(resolver.resolve_account(browser).await, Ok(None));
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn missing_profile_bad_email_and_db_outage_are_handled_explicitly() {
+        let fresh = Subject::new("usr_new").expect("subject");
+        let tok = Presented::new("header.payload.sig").expect("token");
+
+        let no_client =
+            ProvisioningAccounts::new(MockAccounts::new(), OidcProfiles::new(None), signups());
+        assert_eq!(
+            no_client
+                .resolve_account(SubjectContext::cli(&fresh, None, &tok))
+                .await,
+            Ok(None)
+        );
+
+        let bad_email = VerifiedProfile {
+            email: "@example.test".into(),
+            display_name: None,
+        };
+        assert_eq!(
+            no_client
+                .resolve_account(SubjectContext::cli(&fresh, Some(&bad_email), &tok))
+                .await,
+            Ok(None)
+        );
+
+        let good = VerifiedProfile {
+            email: "ada@example.test".into(),
+            display_name: Some("Ada".into()),
+        };
+        assert_eq!(
+            no_client
+                .resolve_account(SubjectContext::cli(&fresh, Some(&good), &tok))
+                .await,
+            Err(Unavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn oidc_profiles_falls_back_to_userinfo_when_token_has_no_profile() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let body =
+            r#"{"sub":"usr_ui","email":"ui@example.test","email_verified":true,"name":"UI"}"#;
+        let server = tokio::spawn(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut buf = Vec::new();
+            let mut b = [0_u8; 1];
+            while socket.read_exact(&mut b).await.is_ok() {
+                buf.push(b[0]);
+                if buf.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(socket.write_all(resp.as_bytes()).await);
+            drop(socket.shutdown().await);
+        });
+
+        let client = UserInfoClient::new(
+            format!("http://{addr}/userinfo"),
+            Duration::from_secs(5),
+            &Transport::Direct,
+        )
+        .expect("userinfo client");
+        let profiles = OidcProfiles::new(Some(client));
+        let sub = Subject::new("usr_ui").expect("subject");
+        let tok = Presented::new("header.payload.sig").expect("token");
+        let found = profiles
+            .resolve_profile(SubjectContext::cli(&sub, None, &tok))
+            .await
+            .expect("userinfo ok");
+        server.await.expect("server completes");
+        assert_eq!(
+            found,
+            Some(VerifiedProfile {
+                email: "ui@example.test".into(),
+                display_name: Some("UI".into()),
+            })
+        );
+    }
+}

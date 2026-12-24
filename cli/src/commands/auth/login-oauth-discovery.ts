@@ -75,40 +75,46 @@ export const discoverOidcEndpoints = async (
       return fallback;
     }
     const text = await readBoundedText(response, MAX_OAUTH_RESPONSE_BYTES);
-    const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed)) return fallback;
-    const discoveredIssuer = parsed["issuer"];
-    if (!isString(discoveredIssuer) || trimSlash(discoveredIssuer.trim()) !== expectedIssuer) {
-      return fallback;
-    }
-
-    const authorizationEndpoint =
-      safeDiscoveredEndpoint(parsed["authorization_endpoint"], expectedIssuer) ??
-      fallback.authorizationEndpoint;
-    const tokenEndpoint =
-      safeDiscoveredEndpoint(parsed["token_endpoint"], expectedIssuer) ?? fallback.tokenEndpoint;
-    const discoveredDevice = safeDiscoveredEndpoint(
-      parsed["device_authorization_endpoint"],
-      expectedIssuer,
-    );
-    const deviceAuthorizationEndpoint =
-      discoveredDevice ?? fallback.deviceAuthorizationEndpoint;
-    const revocationEndpoint =
-      safeDiscoveredEndpoint(parsed["revocation_endpoint"], expectedIssuer) ??
-      fallback.revocationEndpoint;
-    const useProviderDeviceVerification =
-      discoveredDevice !== null && discoveredDevice !== fallback.deviceAuthorizationEndpoint;
-
-    return {
-      authorizationEndpoint,
-      tokenEndpoint,
-      deviceAuthorizationEndpoint,
-      revocationEndpoint,
-      useProviderDeviceVerification,
-    };
+    return parseDiscoveredEndpoints(JSON.parse(text), expectedIssuer, fallback);
   } catch {
     return fallback;
   }
+};
+
+const parseDiscoveredEndpoints = (
+  parsed: unknown,
+  expectedIssuer: string,
+  fallback: OidcEndpoints,
+): OidcEndpoints => {
+  if (!isRecord(parsed)) return fallback;
+  const discoveredIssuer = parsed["issuer"];
+  if (!isString(discoveredIssuer) || trimSlash(discoveredIssuer.trim()) !== expectedIssuer) {
+    return fallback;
+  }
+
+  const authorizationEndpoint =
+    safeDiscoveredEndpoint(parsed["authorization_endpoint"], expectedIssuer) ??
+    fallback.authorizationEndpoint;
+  const tokenEndpoint =
+    safeDiscoveredEndpoint(parsed["token_endpoint"], expectedIssuer) ?? fallback.tokenEndpoint;
+  const discoveredDevice = safeDiscoveredEndpoint(
+    parsed["device_authorization_endpoint"],
+    expectedIssuer,
+  );
+  const deviceAuthorizationEndpoint = discoveredDevice ?? fallback.deviceAuthorizationEndpoint;
+  const revocationEndpoint =
+    safeDiscoveredEndpoint(parsed["revocation_endpoint"], expectedIssuer) ??
+    fallback.revocationEndpoint;
+  const useProviderDeviceVerification =
+    discoveredDevice !== null && discoveredDevice !== fallback.deviceAuthorizationEndpoint;
+
+  return {
+    authorizationEndpoint,
+    tokenEndpoint,
+    deviceAuthorizationEndpoint,
+    revocationEndpoint,
+    useProviderDeviceVerification,
+  };
 };
 
 const safeDiscoveredEndpoint = (value: unknown, issuer: string): string | null => {

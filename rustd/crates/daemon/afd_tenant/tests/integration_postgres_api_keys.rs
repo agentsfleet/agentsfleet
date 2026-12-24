@@ -1,5 +1,5 @@
-//! Postgres-backed self-hosted API keys (`identity.api_keys`) and
-//! `Signups::subject_exists` over live Postgres (`api_runtime` role).
+//! Postgres-backed self-hosted API keys (`identity.api_keys`) over live
+//! Postgres (`api_runtime` role).
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -33,14 +33,6 @@ async fn postgres_api_keys_full_lifecycle_and_capabilities() {
     let keys = PostgresApiKeys::new(db, entropy);
 
     let subject = fresh_subject();
-    let unknown = fresh_subject();
-    assert!(
-        !signups
-            .subject_exists(unknown.as_str())
-            .await
-            .expect("unknown query succeeds")
-    );
-
     let email = format!("{}@selfhost.test", subject.as_str());
     let tenant_name = personal_tenant_name(&email).expect("valid email");
     signups
@@ -55,13 +47,6 @@ async fn postgres_api_keys_full_lifecycle_and_capabilities() {
         )
         .await
         .expect("bootstrap user");
-
-    assert!(
-        signups
-            .subject_exists(subject.as_str())
-            .await
-            .expect("provisioned query succeeds")
-    );
 
     let minted = keys
         .mint(
@@ -234,4 +219,30 @@ async fn postgres_api_keys_negative_boundaries_and_name_reuse() {
             .code(),
         error_code::APIKEY_NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn postgres_api_keys_reports_unavailable_on_query_failure() {
+    let disposable = TestDatabase::create().await;
+    let api_db = disposable.open(DbRole::Api, &[]).await;
+    let keys = PostgresApiKeys::new(api_db, Entropy::new());
+    let subject = fresh_subject();
+    let mint_err = keys
+        .mint(
+            &MintRequest {
+                subject: &subject,
+                name: KeyName::parse("broken").expect("valid name"),
+            },
+            SEED,
+        )
+        .await
+        .expect_err("mint query error");
+    assert_eq!(mint_err.code(), error_code::INTERNAL_DB_QUERY);
+
+    let presented = Presented::new("ak_query_failure_probe").expect("valid presented");
+    assert_eq!(
+        keys.verify_api_key(&presented).await,
+        Err(ApiKeyVerifyError::Unavailable)
+    );
+    disposable.cleanup().await;
 }

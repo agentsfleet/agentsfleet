@@ -221,6 +221,23 @@ fn test_preflight_rauthy_boots_without_clerk_knobs() {
         config.identity().provider,
         agentsfleetd::preflight::IdentityProvider::Rauthy
     ));
+
+    let clerk_env = MapEnv::from_pairs(
+        [
+            (DATABASE_KNOB, GOOD_DATABASE),
+            (ENCRYPTION_MASTER_KEY_KNOB, GOOD_KEK),
+            ("IDENTITY_PROVIDER", "clerk"),
+        ]
+        .into_iter()
+        .chain(agentsfleetd::test_util::BUS)
+        .chain(agentsfleetd::test_util::runner_stream::environment())
+        .chain(agentsfleetd::test_util::IDENTITY),
+    );
+    let clerk_cfg = preflight(&clerk_env).expect("explicit clerk provider boots");
+    assert!(matches!(
+        clerk_cfg.identity().provider,
+        agentsfleetd::preflight::IdentityProvider::Clerk(_)
+    ));
 }
 
 #[test]

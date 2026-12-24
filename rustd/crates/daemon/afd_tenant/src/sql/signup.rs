@@ -29,6 +29,3 @@ pub const INSERT_MEMBERSHIP: &str = include_str!("signup/insert_membership.sql")
 /// `DO NOTHING` is what makes this safe to re-run: a replay heals a wallet that
 /// went missing without resetting a balance somebody has already spent down.
 pub const INSERT_WALLET: &str = include_str!("signup/insert_wallet.sql");
-
-/// Checks whether an `oidc_subject` has a provisioned `identity.users` row.
-pub const SELECT_SUBJECT_EXISTS: &str = include_str!("signup/select_subject_exists.sql");

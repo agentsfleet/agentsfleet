@@ -75,10 +75,6 @@ impl TenantPlane for Fleet {
     type Onboarding = Onboarding;
 
     /// A different value from [`Shared::workspaces`], unlike production.
-    ///
-    /// The split is the suites': the ownership seam has to answer HONESTLY for
-    /// both halves of the refusal matrix to be reachable, so it stays
-    /// `Ownership`, while the directory refuses like every other store.
     fn workspace_directory(&self) -> &Self::WorkspaceDirectory {
         &self.workspace_directory
     }
@@ -184,21 +180,11 @@ impl TenantPlane for Fleet {
     }
 
     /// The deployment's own admin workspace, when a suite configured one.
-    ///
-    /// Answered from a field rather than as a constant `None`, because both
-    /// answers are reachable states of a real daemon: a deployment with no
-    /// admin workspace refuses every App delivery as unconfigured, and one with
-    /// it serves them.
     fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
         self.platform_admin.as_ref()
     }
 
     /// The same fixed base the device-flow surface signs its login links with.
-    ///
-    /// A real URL rather than a placeholder, because it is half of what a
-    /// connect proves: the `redirect_uri` a code is minted against is built
-    /// from this, and a base that is not a URL would make every connect refuse
-    /// for a reason no test was about.
     fn dashboard(&self) -> &afd_connector::Dashboard {
         &self.dashboard_base
     }
@@ -336,11 +322,6 @@ impl IngressPlane for Fleet {
     }
 
     /// The deployment's own admin workspace, when a suite configured one.
-    ///
-    /// Answered from a field rather than as a constant `None`, because both
-    /// answers are reachable states of a real daemon: a deployment with no
-    /// admin workspace refuses every App delivery as unconfigured, and one with
-    /// it serves them.
     fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
         self.platform_admin.as_ref()
     }

@@ -44,7 +44,7 @@ use crate::preflight::IdentityConfig;
 #[derive(Debug)]
 pub struct Rauthy {
     accounts: ProvisioningAccounts<Credentials, OidcProfiles>,
-    capabilities: ProviderCapabilities<RauthyClaims>,
+    capabilities: ProviderCapabilities<RauthyClaims<Credentials>>,
     sessions: JwksVerifier<HttpKeySet>,
     api_keys: RauthyApiKeys,
 }
@@ -77,14 +77,7 @@ impl Rauthy {
         let userinfo = discovery
             .ok()
             .and_then(|doc| doc.userinfo_endpoint)
-            .and_then(|url| {
-                UserInfoClient::new(url, timing.provider_timeout, &identity.transport)
-                    .inspect_err(|_err| {
-                        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-                        tracing::warn!(error_code, event = "oidc_userinfo_client_unavailable");
-                    })
-                    .ok()
-            });
+            .and_then(|url| build_userinfo(url, timing.provider_timeout, &identity.transport));
         let key_set: HttpKeySet = build_key_set(identity, resolved_jwks, timing.key_set_timeout)?;
         let sessions = JwksVerifier::new(
             key_set,
@@ -93,16 +86,14 @@ impl Rauthy {
         );
         sessions.prime().await?;
 
+        let credentials = Credentials::new(database.clone());
         let signups = Signups::new(database.clone(), entropy.clone());
-        let accounts = ProvisioningAccounts::new(
-            Credentials::new(database.clone()),
-            OidcProfiles::new(userinfo),
-            signups.clone(),
-        );
+        let accounts =
+            ProvisioningAccounts::new(credentials.clone(), OidcProfiles::new(userinfo), signups);
         Ok(Self {
             accounts,
             capabilities: ProviderCapabilities::new(
-                RauthyClaims::new(signups),
+                RauthyClaims::new(credentials),
                 Arc::new(af_core::clock::SystemClock),
             ),
             sessions,
@@ -195,5 +186,117 @@ impl IdentityService for Rauthy {
 
     async fn evict_subject(&self, subject: &Subject) {
         self.capabilities.evict(subject).await;
+    }
+}
+
+fn build_userinfo(
+    url: Box<str>,
+    timeout: std::time::Duration,
+    transport: &afd_identity::Transport,
+) -> Option<UserInfoClient> {
+    UserInfoClient::new(url, timeout, transport)
+        .inspect_err(|_err| {
+            let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(error_code, event = "oidc_userinfo_client_unavailable");
+        })
+        .ok()
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixture values are static and valid"
+)]
+mod tests {
+    use af_crypto::entropy::Entropy;
+    use afd_api_ingress::services::SignupMetadata as _;
+    use afd_auth::principal::Subject;
+    use afd_identity::MetadataUnwritten;
+    use base64::Engine as _;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use crate::identity::{Identity, Timing};
+    use crate::preflight::{IdentityConfig, IdentityProvider};
+
+    async fn spawn_loopback_oidc() -> (String, tokio::task::JoinHandle<()>) {
+        let signer = af_crypto::signature::testing::Ed25519Signer::generate();
+        let x = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(signer.public_key_bytes());
+        let jwks = format!(
+            "{{\"keys\":[{{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"alg\":\"EdDSA\",\"use\":\"sig\",\"kid\":\"k1\",\"x\":\"{x}\"}}]}}"
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let origin = format!("http://{}", listener.local_addr().expect("addr"));
+        let disc = serde_json::json!({
+            "issuer": origin,
+            "jwks_uri": format!("{origin}/certs"),
+            "userinfo_endpoint": format!("{origin}/userinfo"),
+        })
+        .to_string();
+        let task = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut req = Vec::new();
+                let mut b = [0_u8; 1];
+                while s.read_exact(&mut b).await.is_ok() {
+                    req.push(b[0]);
+                    if req.ends_with(b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let body = if String::from_utf8_lossy(&req).contains("/certs") {
+                    &jwks
+                } else {
+                    &disc
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                drop(s.write_all(resp.as_bytes()).await);
+                drop(s.shutdown().await);
+            }
+        });
+        (origin, task)
+    }
+
+    #[tokio::test]
+    async fn rauthy_identity_open_evict_and_write_signup_work_against_loopback_oidc() {
+        let (origin, server) = spawn_loopback_oidc().await;
+        let cfg = IdentityConfig {
+            provider: IdentityProvider::Rauthy,
+            issuer: origin.into(),
+            audience: "agentsfleet".into(),
+            client_id: Some("agentsfleet-cli".into()),
+            mcp: None,
+            jwks_url: None,
+            transport: afd_identity::Transport::Direct,
+        };
+        let db = afd_db::test_util::unreachable_db();
+        let identity = Identity::open(&cfg, Timing::default(), &db, Entropy::new())
+            .await
+            .expect("rauthy identity opens");
+        server.await.expect("stub completes");
+
+        let subject = Subject::new("usr_rauthy_unit").expect("subject");
+        assert!(identity.is_configured());
+        identity.evict_subject(&subject).await;
+        assert_eq!(
+            identity
+                .write_signup(&subject, "tn_fixture", "fleet:admin")
+                .await,
+            Err(MetadataUnwritten::Unreachable)
+        );
+        assert!(
+            super::build_userinfo(
+                "http://remote.example.test/userinfo".into(),
+                std::time::Duration::from_secs(1),
+                &afd_identity::Transport::Direct,
+            )
+            .is_none()
+        );
     }
 }

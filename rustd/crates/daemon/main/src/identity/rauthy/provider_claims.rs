@@ -1,53 +1,71 @@
 //! Self-hosted Rauthy capability claims (`afd_identity::ClaimSource`).
 //!
-//! Runs inside `afd_identity::ProviderCapabilities<RauthyClaims>` — the exact
+//! Runs inside `afd_identity::ProviderCapabilities<RauthyClaims<A>>` — the exact
 //! same cache, 15-minute outage grace, eviction, and `parse_claim` wrapper used
-//! by Clerk's `ProviderClaims`. Today every provisioned Rauthy user receives
-//! `signup_owner_claim()` (`TENANT_OWNER_GRANT`); future operator-scope lookup
-//! from Rauthy custom user attributes plugs directly into [`RauthyClaims::claim`]
-//! with zero changes outside this file.
+//! by Clerk's `ProviderClaims`. Reuses [`AccountResolver`] (backed by Postgres
+//! `identity.users`) instead of duplicating subject lookups.
 
+use afd_auth::account::AccountResolver;
 use afd_auth::principal::Subject;
 use afd_auth::scope::signup_owner_claim;
 use afd_identity::{ClaimSource, ClaimUnavailable};
-use afd_tenant::signup::Signups;
 
-/// Reads live capability claim strings for Rauthy subjects.
+/// Reads live capability claim strings for Rauthy subjects via an [`AccountResolver`].
 #[derive(Debug, Clone)]
-pub struct RauthyClaims {
-    signups: Signups,
+pub struct RauthyClaims<A> {
+    accounts: A,
 }
 
-impl RauthyClaims {
-    /// Binds Rauthy claim resolution to the tenant signup directory.
+impl<A> RauthyClaims<A> {
+    /// Binds Rauthy claim resolution to an existing account resolver.
     #[must_use]
-    pub const fn new(signups: Signups) -> Self {
-        Self { signups }
+    pub const fn new(accounts: A) -> Self {
+        Self { accounts }
     }
 }
 
-impl ClaimSource for RauthyClaims {
+impl<A: AccountResolver + 'static> ClaimSource for RauthyClaims<A> {
     async fn claim(&self, subject: &Subject) -> afd_identity::Result<String, ClaimUnavailable> {
-        let exists = self
-            .signups
-            .subject_exists(subject.as_str())
-            .await
-            .map_err(|failure| {
-                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-                let cause_error_code = failure.code().as_str();
-                let reason = failure.to_string();
-                tracing::warn!(
-                    error_code,
-                    cause_error_code,
-                    reason,
-                    event = "rauthy_claims_lookup_failed"
-                );
-                ClaimUnavailable::Unreachable
-            })?;
-        if exists {
-            Ok(signup_owner_claim())
-        } else {
-            Err(ClaimUnavailable::UnknownSubject)
+        match self.accounts.resolve_subject(subject).await {
+            Ok(Some(_tenant)) => Ok(signup_owner_claim()),
+            Ok(None) => Err(ClaimUnavailable::UnknownSubject),
+            Err(_unavailable) => Err(ClaimUnavailable::Unreachable),
         }
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixture values are static and valid"
+)]
+mod tests {
+    use af_core::id::Uuid7;
+    use afd_auth::mock::MockAccounts;
+    use afd_auth::principal::Subject;
+    use afd_auth::scope::signup_owner_claim;
+    use afd_identity::{ClaimSource as _, ClaimUnavailable};
+
+    use super::RauthyClaims;
+
+    #[tokio::test]
+    async fn rauthy_claims_maps_existing_missing_and_outage_subjects() {
+        let existing = Subject::new("usr_live").expect("valid subject");
+        let missing = Subject::new("usr_missing").expect("valid subject");
+        let tenant = Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b").expect("valid uuid");
+        let accounts = MockAccounts::new().with_subject(&existing, tenant);
+        let claims = RauthyClaims::new(accounts.clone());
+
+        assert_eq!(claims.claim(&existing).await, Ok(signup_owner_claim()));
+        assert_eq!(
+            claims.claim(&missing).await,
+            Err(ClaimUnavailable::UnknownSubject)
+        );
+
+        accounts.set_unavailable(true);
+        assert_eq!(
+            claims.claim(&existing).await,
+            Err(ClaimUnavailable::Unreachable)
+        );
     }
 }

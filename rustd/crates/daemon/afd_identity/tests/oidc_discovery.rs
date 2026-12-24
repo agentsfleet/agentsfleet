@@ -214,6 +214,7 @@ async fn userinfo_client_enforces_subject_verified_email_safe_urls_and_status_se
 
     for rejected in [
         "not-a-url",
+        "ftp://idp.example.test/userinfo",
         "http://idp.example.test/userinfo",
         "https://user:pass@idp.example.test/userinfo",
     ] {
@@ -228,4 +229,58 @@ async fn userinfo_client_enforces_subject_verified_email_safe_urls_and_status_se
         &Transport::Direct,
     )
     .expect("https userinfo accepted");
+}
+
+#[tokio::test]
+async fn oidc_discovery_and_userinfo_reject_oversized_malformed_and_unreachable_responses() {
+    let subject = Subject::new("usr_rauthy_43").expect("valid subject");
+
+    let (bad_json_url, bad_json_handle) = serve_http(200, b"not-json".to_vec()).await;
+    assert_eq!(
+        discover(&bad_json_url, TIMEOUT, &Transport::Direct).await,
+        Err(VerifyError::KeySetUnavailable)
+    );
+    bad_json_handle.await.expect("bad json server done");
+
+    let huge_discovery = vec![b' '; 70 * 1024];
+    let (huge_disc_url, huge_disc_handle) = serve_http(200, huge_discovery).await;
+    assert_eq!(
+        discover(&huge_disc_url, TIMEOUT, &Transport::Direct).await,
+        Err(VerifyError::KeySetUnavailable)
+    );
+    huge_disc_handle.await.expect("huge discovery server done");
+
+    let (off_scheme_base, off_scheme_handle) = serve_discovery(|origin| {
+        serde_json::json!({
+            "issuer": origin,
+            "jwks_uri": "http://remote.example.test/certs",
+        })
+    })
+    .await;
+    assert_eq!(
+        discover(&off_scheme_base, TIMEOUT, &Transport::Direct).await,
+        Err(VerifyError::KeySetUnavailable)
+    );
+    off_scheme_handle.await.expect("off-scheme server done");
+
+    let dead = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("dead port");
+    let dead_url = format!("http://{}/userinfo", dead.local_addr().expect("addr"));
+    drop(dead);
+    let dead_client = UserInfoClient::new(dead_url, TIMEOUT, &Transport::Direct).expect("client");
+    assert_eq!(
+        dead_client.fetch("bearer-token", &subject).await,
+        Err(ClaimUnavailable::Unreachable)
+    );
+
+    let huge_userinfo = vec![b'a'; 70 * 1024];
+    let (huge_ui_url, huge_ui_handle) = serve_http(200, huge_userinfo).await;
+    let huge_ui_client =
+        UserInfoClient::new(huge_ui_url, TIMEOUT, &Transport::Direct).expect("client");
+    assert_eq!(
+        huge_ui_client.fetch("bearer-token", &subject).await,
+        Err(ClaimUnavailable::Unreachable)
+    );
+    huge_ui_handle.await.expect("huge userinfo server done");
 }

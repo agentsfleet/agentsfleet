@@ -99,7 +99,8 @@ fn parse_discovery(body: &[u8], expected_issuer: &str) -> Result<OidcDiscovery, 
     let issuer = doc
         .issuer
         .filter(|raw| {
-            is_secret_safe_url(raw) && raw.trim().trim_end_matches('/') == expected_issuer
+            parse_secret_safe_url(raw).is_some()
+                && raw.trim().trim_end_matches('/') == expected_issuer
         })
         .ok_or(VerifyError::KeySetUnavailable)?;
     let jwks_uri = doc
@@ -118,10 +119,8 @@ fn parse_discovery(body: &[u8], expected_issuer: &str) -> Result<OidcDiscovery, 
 }
 
 fn is_same_origin_secret_url(raw: &str, issuer: &str) -> bool {
-    if !is_secret_safe_url(raw) {
-        return false;
-    }
-    let (Ok(endpoint), Ok(base)) = (reqwest::Url::parse(raw), reqwest::Url::parse(issuer)) else {
+    let (Some(endpoint), Some(base)) = (parse_secret_safe_url(raw), parse_secret_safe_url(issuer))
+    else {
         return false;
     };
     endpoint.origin() == base.origin()
@@ -130,21 +129,20 @@ fn is_same_origin_secret_url(raw: &str, issuer: &str) -> bool {
 /// Only `https://` or plain `http://` on a loopback host (`localhost`,
 /// `127.0.0.1`, `::1`), with no embedded credentials, may receive live bearer
 /// tokens.
-fn is_secret_safe_url(raw: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(raw) else {
-        return false;
-    };
+fn parse_secret_safe_url(raw: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(raw).ok()?;
     if !url.username().is_empty() || url.password().is_some() {
-        return false;
+        return None;
     }
-    match url.scheme() {
+    let allowed = match url.scheme() {
         "https" => url.host_str().is_some(),
         "http" => matches!(
             url.host_str(),
             Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
         ),
         _ => false,
-    }
+    };
+    allowed.then_some(url)
 }
 
 /// Calls a provider's OIDC `/userinfo` endpoint with a caller's access token to
@@ -167,7 +165,7 @@ impl UserInfoClient {
         transport: &crate::Transport,
     ) -> Result<Self, ClaimUnavailable> {
         let endpoint = endpoint.into();
-        if !is_secret_safe_url(&endpoint) {
+        if parse_secret_safe_url(&endpoint).is_none() {
             return Err(ClaimUnavailable::Unreachable);
         }
         let client = transport

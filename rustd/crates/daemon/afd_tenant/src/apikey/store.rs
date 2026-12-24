@@ -241,3 +241,26 @@ impl ApiKeyVerifier for PostgresApiKeys {
         })
     }
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixture values are static and valid"
+)]
+mod tests {
+    use af_crypto::entropy::Entropy;
+    use afd_auth::api_key::{ApiKeyVerifier as _, ApiKeyVerifyError};
+    use afd_auth::credential::Presented;
+
+    use super::PostgresApiKeys;
+
+    #[tokio::test]
+    async fn verify_api_key_reports_unavailable_when_pool_cannot_connect() {
+        let keys = PostgresApiKeys::new(afd_db::test_util::unreachable_db(), Entropy::new());
+        let presented = Presented::new("ak_unreachable_probe").expect("valid presented");
+        assert_eq!(
+            keys.verify_api_key(&presented).await,
+            Err(ApiKeyVerifyError::Unavailable)
+        );
+    }
+}
