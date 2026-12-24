@@ -40,10 +40,10 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 | Stolen database dump yielding replayable CLI credentials | Zero CLI credential rows or hashes exist in Postgres; Clerk owns all OIDC signing keys, refresh tokens, and API keys. |
 | Scope escalation or deleted user retention | `id_token` proves identity only; live `public_metadata.scopes` is resolved from Clerk on `oidc_subject`. Narrowing or deleting a user in Clerk immediately restricts or blocks their terminal and API keys. |
 | Analytics or referrer leakage on `/oauth/*` | `next.config.ts` sets `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/oauth/:path*`; `auth-privacy.ts` excludes `/oauth/*` from PostHog initialization, capture, and delivery. |
-| `agentsfleet logout` | Revokes the stored OAuth `refresh_token` at `POST <ISSUER>/oauth/revoke` and clears local `credentials.json` without affecting the user's browser session. |
+| `agentsfleet logout` | Revokes the stored OAuth `refresh_token` at `POST <ISSUER>/oauth/token/revoke` and clears local `credentials.json` without affecting the user's browser session. |
 
 ## Operator configuration
 
 - `agentsfleetd.toml` declares public `[identity] issuer` and `[identity] client_id`.
 - Clerk Dashboard **Configure → API Keys** must be enabled on each Clerk instance (backs `ak_...` user API keys).
-- Clerk Dashboard **Configure → Paths** configures **OAuth consent** (`<APP_URL>/oauth/consent`) and **Device verification** (`<APP_URL>/oauth/device`) so users stay 100% on the `agentsfleet` facade.
+- Clerk Dashboard **Configure → Paths** sets **Sign-in** (`<APP_URL>/sign-in`), **OAuth consent** (`<APP_URL>/oauth/consent`), and **Device verification** (`<APP_URL>/oauth/device`). Users stay on the `agentsfleet` facade.

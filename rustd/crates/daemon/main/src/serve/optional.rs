@@ -7,7 +7,7 @@ use afd_vault::Vault;
 use afd_vault::bag::{self, Bag, BagFault};
 use afd_vault::platform::ANALYTICS_POSTHOG;
 
-use crate::identity::Capabilities;
+use crate::identity::Identity;
 
 /// Warn event logged when `analytics-posthog` exists in the vault but is unreadable or malformed.
 const EVENT_POSTHOG_BAG_UNUSABLE: &str = "posthog_analytics_bag_unusable";
@@ -32,33 +32,24 @@ impl Bag for PostHogAnalyticsKey {
 }
 
 /// Says which identity surfaces this instance can actually serve.
-pub(super) fn announce_identity(capabilities: &Capabilities) {
-    match capabilities {
-        Capabilities::Provider(_built) => {
-            {
-                let (event, message) = (
-                    &"identity_provider_configured",
-                    format_args!(
-                        "identity provider configured — tenant and runner planes both serve"
-                    ),
-                );
-                tracing::info!(message, event);
-            };
-        }
-        Capabilities::Unconfigured(_absent) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            {
-                let (error_code, event, message) = (
-                    &code,
-                    &"identity_provider_unusable",
-                    format_args!(
-                        "identity provider unusable — the runner plane serves normally \
+pub(super) fn announce_identity(identity: &Identity) {
+    if identity.is_configured() {
+        let (event, message) = (
+            &"identity_provider_configured",
+            format_args!("identity provider configured — tenant and runner planes both serve"),
+        );
+        tracing::info!(message, event);
+    } else {
+        let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+        let (error_code, event, message) = (
+            &code,
+            &"identity_provider_unusable",
+            format_args!(
+                "identity provider unusable — the runner plane serves normally \
                  and every tenant-plane capability read answers unavailable"
-                    ),
-                );
-                tracing::warn!(message, error_code, event);
-            };
-        }
+            ),
+        );
+        tracing::warn!(message, error_code, event);
     }
 }
 
@@ -98,18 +89,16 @@ pub async fn open_analytics(
 mod tests {
     use std::sync::Arc;
 
+    use super::{PostHogAnalyticsKey, StoredPostHogBag, announce_identity, open_analytics};
+    use crate::identity::Identity;
     use af_crypto::entropy::Entropy;
     use af_crypto::secret::Kek;
-    use afd_auth::capability::NoCapabilitySource;
-
-    use super::{PostHogAnalyticsKey, StoredPostHogBag, announce_identity, open_analytics};
-    use crate::identity::Capabilities;
     use afd_vault::bag::{Bag as _, BagFault};
 
     #[test]
     fn an_unconfigured_identity_is_announced_as_a_reduced_surface() {
         af_core::test_util::trace::install_subscriber();
-        announce_identity(&Capabilities::Unconfigured(NoCapabilitySource));
+        announce_identity(&Identity::unconfigured());
     }
 
     #[test]

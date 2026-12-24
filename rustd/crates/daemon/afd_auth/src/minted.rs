@@ -19,7 +19,7 @@ use af_crypto::secret::{SecretString, Zeroizing};
 use std::fmt;
 
 use crate::credential::CredentialKind;
-use crate::directory::Digest;
+use crate::digest::Digest;
 
 /// Random bytes behind a credential's body, for all three classes.
 ///
@@ -91,6 +91,12 @@ impl Minted {
     pub const fn digest(&self) -> &Digest {
         &self.digest
     }
+
+    /// Consumes this minted credential and returns the one-time secret string.
+    #[must_use]
+    pub fn into_token(self) -> SecretString {
+        self.token
+    }
 }
 
 /// Renders the length, never the value.
@@ -142,10 +148,7 @@ mod tests {
             "and the reader is told the value was withheld rather than absent"
         );
         assert_eq!(rendered, format!("Minted({} bytes, redacted)", token.len()));
-        assert_eq!(
-            minted.digest(),
-            &crate::directory::Digest::of_minted(&token)
-        );
+        assert_eq!(minted.digest(), &crate::digest::Digest::of_minted(&token));
         Ok(())
     }
 }

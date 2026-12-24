@@ -13,6 +13,25 @@ use afd_connector::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
 
+/// Validated Clerk REST credentials, present only in hosted Clerk mode.
+#[derive(Debug, Clone)]
+pub struct ClerkConfig {
+    /// The provider API base a capability claim is read from.
+    pub api_base: Box<str>,
+    /// The secret that authorises that read.
+    pub secret: ProviderSecret,
+}
+
+/// Which identity provider backs this deployment, carrying its own validated settings.
+#[derive(Debug, Clone)]
+pub enum IdentityProvider {
+    /// Hosted Clerk: uses Clerk's backend REST API for scopes, writeback, and `ak_` keys.
+    Clerk(ClerkConfig),
+    /// Self-hosted Rauthy (standard OIDC): discovers JWKS, primes at boot, and stores
+    /// users (first-login provisioning), capabilities, and `ak_` keys in `agentsfleet` Postgres.
+    Rauthy,
+}
+
 /// The identity provider a deployment has, when it has one.
 ///
 /// Owned and complete: a value of this type means every knob the provider needs
@@ -20,6 +39,8 @@ use afd_identity::ProviderSecret;
 /// is the other half of the rule — see [`identity`].
 #[derive(Debug, Clone)]
 pub struct IdentityConfig {
+    /// Active provider mode together with its validated provider-specific settings.
+    pub provider: IdentityProvider,
     /// The required `iss` claim, and the base the key-set URL derives from.
     pub issuer: Box<str>,
     /// The required `aud` claim.
@@ -29,12 +50,8 @@ pub struct IdentityConfig {
     /// The MCP server AI apps connect to, or `None` when `[mcp] resource_url`
     /// is unset and this deployment serves none.
     pub mcp: Option<McpConfig>,
-    /// An explicit key-set endpoint, when the derived one is not wanted.
+    /// An explicit key-set endpoint, when the derived or discovered one is not wanted.
     pub jwks_url: Option<Box<str>>,
-    /// The provider API base a capability claim is read from.
-    pub api_base: Box<str>,
-    /// The secret that authorises that read.
-    pub secret: ProviderSecret,
     /// The explicit identity route; direct unless a trusted proxy was configured.
     pub transport: afd_identity::Transport,
 }
@@ -73,6 +90,9 @@ pub struct BootConfig {
     /// local GitHub stand-in; never an environment option.
     #[cfg(feature = "test-util")]
     pub(crate) github_client: Option<reqwest::Client>,
+    /// Test-only override for JWKS cache TTL, stale grace, and refresh throttling.
+    #[cfg(feature = "test-util")]
+    pub(crate) identity_timing: Option<crate::identity::Timing>,
 }
 
 impl BootConfig {

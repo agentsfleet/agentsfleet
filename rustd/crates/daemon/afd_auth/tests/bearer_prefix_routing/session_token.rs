@@ -5,9 +5,11 @@ use af_wire::paths::RUNNER_TOKEN_PREFIX;
 use afd_auth::authenticate::Registry;
 use afd_auth::capability::NoCapabilitySource;
 use afd_auth::credential::TENANT_API_KEY_PREFIX;
-use afd_auth::directory::{DIGEST_HEX_LEN, Digest};
+use afd_auth::digest::{DIGEST_HEX_LEN, Digest};
 use afd_auth::error::Error;
-use afd_auth::mock::{MockApiKeyVerifier, MockCapabilities, MockDirectory, MockVerifier};
+use afd_auth::mock::{
+    MockAccounts, MockApiKeyVerifier, MockCapabilities, MockRunners, MockVerifier,
+};
 use afd_auth::plane::Plane;
 use afd_auth::principal::PersonCredential;
 use afd_auth::scope::{Scope, parse_claim};
@@ -21,7 +23,8 @@ use super::{BODY, TENANT, WORKSPACE, block_on, present, subject, uuid, verified_
 fn test_every_unusable_header_lands_in_one_refusal() {
     let registry = Registry::new(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -45,7 +48,8 @@ fn test_a_usable_header_reaches_the_same_verdict_as_its_credential() {
     let key = present(&raw);
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         MockCapabilities::new().with(&subject(), parse_claim(Scope::BillingRead.wire())),
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
@@ -64,7 +68,8 @@ fn test_an_unconfigured_provider_is_an_outage_for_a_verified_api_key() {
     let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         NoCapabilitySource,
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
@@ -99,7 +104,8 @@ fn test_a_session_token_reads_its_capabilities_off_the_token() {
     let capabilities = MockCapabilities::new();
     let registry = Registry::new(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         capabilities.clone(),
         MockVerifier::accepting(VerifiedClaims {
             subject: subject(),
@@ -107,6 +113,7 @@ fn test_a_session_token_reads_its_capabilities_off_the_token() {
             workspace_scope: Some(uuid(WORKSPACE)),
             scope_claim: Some("fleet:admin".into()),
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         }),
     );
 
@@ -127,10 +134,11 @@ fn test_a_session_token_reads_its_capabilities_off_the_token() {
 fn test_a_cli_oauth_id_token_resolves_tenant_and_live_scopes() {
     let capabilities =
         MockCapabilities::new().with(&subject(), parse_claim(Scope::FleetWrite.wire()));
-    let directory = MockDirectory::new().with_subject(&subject(), uuid(TENANT));
+    let accounts = MockAccounts::new().with_subject(&subject(), uuid(TENANT));
     let registry = Registry::new(
         Plane::Tenant,
-        directory,
+        MockRunners::new(),
+        accounts,
         capabilities.clone(),
         MockVerifier::accepting(VerifiedClaims {
             subject: subject(),
@@ -138,6 +146,7 @@ fn test_a_cli_oauth_id_token_resolves_tenant_and_live_scopes() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::CliIdentity,
+            profile: None,
         }),
     );
 
@@ -155,7 +164,8 @@ fn test_a_cli_oauth_id_token_resolves_tenant_and_live_scopes() {
 fn test_a_cli_oauth_id_token_for_an_unprovisioned_user_fails_closed() {
     let registry = Registry::new(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         MockCapabilities::new(),
         MockVerifier::accepting(VerifiedClaims {
             subject: subject(),
@@ -163,6 +173,7 @@ fn test_a_cli_oauth_id_token_for_an_unprovisioned_user_fails_closed() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::CliIdentity,
+            profile: None,
         }),
     );
 
@@ -179,7 +190,8 @@ fn an_mcp_grant_resolves_the_person_and_narrows_what_they_hold() {
         MockCapabilities::new().with(&subject(), parse_claim("fleet:admin billing:read"));
     let registry = Registry::new(
         Plane::Mcp,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         capabilities.clone(),
         MockVerifier::accepting(VerifiedClaims {
             subject: subject(),
@@ -187,6 +199,7 @@ fn an_mcp_grant_resolves_the_person_and_narrows_what_they_hold() {
             workspace_scope: None,
             scope_claim: Some("openid fleet:read billing:read".into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         }),
     );
 
@@ -220,7 +233,8 @@ fn test_expiry_is_the_only_token_failure_a_caller_is_told_about() {
     ] {
         let registry = Registry::new(
             Plane::Tenant,
-            MockDirectory::new(),
+            MockRunners::new(),
+            MockAccounts::new(),
             NoCapabilitySource,
             MockVerifier::refusing(reason),
         );
@@ -234,7 +248,8 @@ fn test_expiry_is_the_only_token_failure_a_caller_is_told_about() {
 fn test_a_token_without_a_tenant_claim_does_not_authenticate() {
     let registry = Registry::new(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         NoCapabilitySource,
         MockVerifier::accepting(VerifiedClaims {
             subject: subject(),
@@ -242,6 +257,7 @@ fn test_a_token_without_a_tenant_claim_does_not_authenticate() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         }),
     );
 
@@ -255,7 +271,8 @@ fn test_a_token_without_a_tenant_claim_does_not_authenticate() {
 fn test_an_unmatched_runner_token_is_indistinguishable_from_a_malformed_one() {
     let registry = Registry::new(
         Plane::Runner,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );

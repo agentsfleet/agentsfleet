@@ -175,7 +175,7 @@ async fn extra_model(
 /// Seeds an active runner + active run on `fleet`/`head_turn` so new messages
 /// see a live run in progress.
 pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) -> (String, Uuid7) {
-    use afd_auth::{credential::Presented, directory::Digest};
+    use afd_auth::{credential::Presented, digest::Digest};
     let (runner, run_id) = (mint(), mint());
     let token = format!("agt_r{}{}", mint(), mint()).replace('-', "");
     let digest = Digest::of(&Presented::new(&token).expect("runner credential"));

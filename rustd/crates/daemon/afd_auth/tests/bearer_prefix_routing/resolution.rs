@@ -6,10 +6,10 @@ use afd_auth::api_key::ApiKeyVerifyError;
 use afd_auth::authenticate::Registry;
 use afd_auth::capability::NoCapabilitySource;
 use afd_auth::credential::TENANT_API_KEY_PREFIX;
-use afd_auth::directory::{Liveness, RunnerRecord};
 use afd_auth::error::Error;
-use afd_auth::mock::{MockApiKeyVerifier, MockCapabilities, MockDirectory};
+use afd_auth::mock::{MockAccounts, MockApiKeyVerifier, MockCapabilities, MockRunners};
 use afd_auth::plane::Plane;
+use afd_auth::runner::{Liveness, RunnerRecord};
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_auth::verifier::NoVerifier;
 
@@ -19,10 +19,11 @@ use super::{BODY, RUNNER, TENANT, block_on, live_machine, present, subject, uuid
 
 #[test]
 fn test_a_malformed_runner_token_costs_no_round_trip() {
-    let directory = MockDirectory::new();
+    let runners = MockRunners::new();
     let registry = Registry::new(
         Plane::Runner,
-        directory.clone(),
+        runners.clone(),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -33,7 +34,7 @@ fn test_a_malformed_runner_token_costs_no_round_trip() {
         assert_eq!(refused, Error::InvalidRunnerToken, "{body}");
     }
     assert_eq!(
-        directory.lookups(),
+        runners.lookups(),
         0,
         "a shape refusal must not reach the datastore"
     );
@@ -44,7 +45,8 @@ fn test_a_bare_api_key_prefix_costs_no_provider_call() {
     let api_keys = MockApiKeyVerifier::new();
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
         api_keys.clone(),
@@ -82,7 +84,8 @@ fn test_each_class_answers_its_own_revocation_and_expiry_codes() {
     ] {
         let registry = Registry::with_api_keys(
             Plane::Tenant,
-            MockDirectory::new(),
+            MockRunners::new(),
+            MockAccounts::new(),
             MockCapabilities::new(),
             NoVerifier,
             MockApiKeyVerifier::new().with_error(&raw_key, err),
@@ -95,7 +98,7 @@ fn test_each_class_answers_its_own_revocation_and_expiry_codes() {
     let token = present(&format!("{RUNNER_TOKEN_PREFIX}{BODY}"));
     let registry = Registry::new(
         Plane::Runner,
-        MockDirectory::new().with_runner(
+        MockRunners::new().with_runner(
             &token,
             RunnerRecord {
                 runner: uuid(RUNNER),
@@ -103,6 +106,7 @@ fn test_each_class_answers_its_own_revocation_and_expiry_codes() {
                 live: Liveness::Revoked,
             },
         ),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -112,7 +116,7 @@ fn test_each_class_answers_its_own_revocation_and_expiry_codes() {
 
     let registry = Registry::new(
         Plane::Runner,
-        MockDirectory::new().with_runner(
+        MockRunners::new().with_runner(
             &token,
             RunnerRecord {
                 runner: uuid(RUNNER),
@@ -120,6 +124,7 @@ fn test_each_class_answers_its_own_revocation_and_expiry_codes() {
                 live: Liveness::Paused,
             },
         ),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -134,7 +139,8 @@ fn test_an_api_key_for_an_unprovisioned_user_fails_closed() {
     let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         MockCapabilities::new(),
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
@@ -151,7 +157,8 @@ fn test_a_runner_token_yields_a_machine_principal_carrying_its_verdict() {
         let capabilities = MockCapabilities::new();
         let registry = Registry::new(
             Plane::Runner,
-            MockDirectory::new().with_runner(&token, live_machine(degraded)),
+            MockRunners::new().with_runner(&token, live_machine(degraded)),
+            MockAccounts::new(),
             capabilities.clone(),
             NoVerifier,
         );
@@ -174,9 +181,15 @@ fn test_a_runner_token_yields_a_machine_principal_carrying_its_verdict() {
 #[test]
 fn test_a_datastore_outage_is_never_an_authentication_rejection() {
     let token = present(&format!("{RUNNER_TOKEN_PREFIX}{BODY}"));
-    let directory = MockDirectory::new().with_runner(&token, live_machine(false));
-    directory.set_unavailable(true);
-    let registry = Registry::new(Plane::Runner, directory, NoCapabilitySource, NoVerifier);
+    let runners = MockRunners::new().with_runner(&token, live_machine(false));
+    runners.set_unavailable(true);
+    let registry = Registry::new(
+        Plane::Runner,
+        runners,
+        MockAccounts::new(),
+        NoCapabilitySource,
+        NoVerifier,
+    );
 
     let refused = block_on(registry.authenticate(&token)).expect_err("the datastore is down");
 
@@ -192,7 +205,8 @@ fn test_a_provider_outage_is_an_outage_and_not_an_empty_capability_set() {
     capabilities.set_unavailable(true);
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         capabilities,
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
@@ -209,7 +223,8 @@ fn test_a_subject_the_provider_forgot_authenticates_to_nothing() {
     let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         MockCapabilities::new(),
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
@@ -226,16 +241,17 @@ fn test_a_subject_the_provider_forgot_authenticates_to_nothing() {
 #[test]
 fn test_a_subject_directory_outage_is_never_an_authentication_rejection() {
     let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
-    let directory = MockDirectory::new().with_subject(&subject(), uuid(TENANT));
-    directory.set_unavailable(true);
+    let accounts = MockAccounts::new().with_subject(&subject(), uuid(TENANT));
+    accounts.set_unavailable(true);
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        directory,
+        MockRunners::new(),
+        accounts,
         MockCapabilities::new(),
         NoVerifier,
         MockApiKeyVerifier::new().with_key(&raw, verified_key()),
     );
-    let refused = block_on(registry.authenticate(&present(&raw))).expect_err("directory is down");
+    let refused = block_on(registry.authenticate(&present(&raw))).expect_err("accounts is down");
     assert_eq!(refused, Error::Unavailable);
     assert!(!refused.is_rejection());
 }
@@ -247,7 +263,8 @@ fn test_an_api_key_verifier_outage_is_never_an_authentication_rejection() {
     api_keys.set_unavailable(true);
     let registry = Registry::with_api_keys(
         Plane::Tenant,
-        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockRunners::new(),
+        MockAccounts::new().with_subject(&subject(), uuid(TENANT)),
         MockCapabilities::new(),
         NoVerifier,
         api_keys,

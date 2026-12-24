@@ -106,6 +106,12 @@ if (!isLive) {
       if (credentialExists) {
         const logout = await spawn(["logout", "--json"]);
         assert.equal(logout.code, 0, `logout cleanup exited ${logout.code}: ${logout.stderr}`);
+        const parsed: unknown = JSON.parse(logout.stdout.trim());
+        const revokeStatus =
+          typeof parsed === "object" && parsed !== null && "credential_revoke" in parsed
+            ? parsed.credential_revoke
+            : undefined;
+        assert.equal(revokeStatus, "ok", `logout did not revoke refresh token: ${logout.stdout}`);
       }
       await fs.rm(stateDir, { recursive: true, force: true });
     });

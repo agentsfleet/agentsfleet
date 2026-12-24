@@ -3,7 +3,7 @@
 mod races;
 
 use af_core::{clock, error_code, id::Uuid7};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_runner::capacity::{
     self,
     authority::{Authority, Decision, Refusal},

@@ -58,3 +58,18 @@ pub async fn boot_with_github_client<E: EnvSource + Sync + ?Sized>(
     config.github_client = Some(github);
     open(config, port, supervisor).await
 }
+
+/// Boots the daemon with test-controlled JWKS cache and refresh timing.
+///
+/// # Errors
+/// As [`super::boot`]. This exists only with `test-util`.
+pub async fn boot_with_identity_timing<E: EnvSource + Sync + ?Sized>(
+    env: &E,
+    port: u16,
+    supervisor: &mut Supervisor,
+    timing: crate::identity::Timing,
+) -> Result<Booted, BootFailure> {
+    let mut config = preflight(env)?;
+    config.identity_timing = Some(timing);
+    open(config, port, supervisor).await
+}

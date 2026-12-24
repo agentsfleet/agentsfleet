@@ -1,11 +1,11 @@
-//! Production API-key adapter unifying verification (`ApiKeyVerifier`) and
-//! lifecycle management (`TenantKeys`) over `afd_identity::ClerkApiKeys`.
+//! Clerk API-key adapter bridging `afd_identity::ClerkApiKeys` to
+//! `ApiKeyVerifier` and `TenantKeys`.
 
 use std::sync::Arc;
 
 use af_core::paging::Page;
 use afd_api_tenant::services::TenantKeys;
-use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier, VerifiedApiKey};
+use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, VerifiedApiKey};
 use afd_auth::credential::Presented;
 use afd_auth::principal::Subject;
 use afd_identity::{ApiKeyStoreError, ClerkApiKeys, ProviderApiKey};
@@ -15,46 +15,40 @@ use afd_tenant::apikey::{
 use afd_tenant::error as tenant_error;
 use jiff::Timestamp;
 
-/// Provider-backed API keys, or an unconfigured fail-closed backend.
+/// Clerk-backed user API keys (`v1/api_keys`) with 60 s Moka verification cache.
 #[derive(Debug, Clone)]
-pub enum ApiKeysBackend {
-    /// Clerk Backend API (`v1/api_keys`) with 60 s Moka verification cache.
-    Clerk(Arc<ClerkApiKeys>),
-    /// No provider client configured; verification rejects and CRUD answers 503.
-    Unconfigured(NoApiKeyVerifier),
-}
+pub struct ClerkApiKeyAdapter(Arc<ClerkApiKeys>);
 
-impl ApiKeysBackend {
+impl ClerkApiKeyAdapter {
+    /// Wraps a constructed Clerk API-key client.
+    #[must_use]
+    pub fn new(client: ClerkApiKeys) -> Self {
+        Self(Arc::new(client))
+    }
+
     /// Immediately evicts all cached verifications belonging to `subject`.
     pub fn evict_subject(&self, subject: &Subject) {
-        if let Self::Clerk(client) = self {
-            client.evict_subject(subject);
-        }
+        self.0.evict_subject(subject);
     }
 }
 
-impl ApiKeyVerifier for ApiKeysBackend {
+impl ApiKeyVerifier for ClerkApiKeyAdapter {
     async fn verify_api_key(
         &self,
         presented: &Presented,
     ) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
-        match self {
-            Self::Clerk(client) => client.verify_api_key(presented).await,
-            Self::Unconfigured(absent) => absent.verify_api_key(presented).await,
-        }
+        self.0.verify_api_key(presented).await
     }
 }
 
-impl TenantKeys for ApiKeysBackend {
+impl TenantKeys for ClerkApiKeyAdapter {
     async fn mint(
         &self,
         request: &MintRequest<'_>,
         _now: Timestamp,
     ) -> afd_tenant::Result<Revealed> {
-        let Self::Clerk(client) = self else {
-            return Err(tenant_error::provider_unavailable());
-        };
-        let created = client
+        let created = self
+            .0
             .create(request.subject, request.name.as_str())
             .await
             .map_err(map_store_error)?;
@@ -71,10 +65,7 @@ impl TenantKeys for ApiKeysBackend {
         subject: &Subject,
         page: &Page<ApiKeySort>,
     ) -> afd_tenant::Result<Listing> {
-        let Self::Clerk(client) = self else {
-            return Err(tenant_error::provider_unavailable());
-        };
-        let items = client.list(subject).await.map_err(map_store_error)?;
+        let items = self.0.list(subject).await.map_err(map_store_error)?;
         let rows = items.into_iter().map(into_row).collect();
         Listing::paginate(rows, page)
     }
@@ -85,10 +76,8 @@ impl TenantKeys for ApiKeysBackend {
         key: KeyId<'_>,
         _intent: Deactivation,
     ) -> afd_tenant::Result<Revoked> {
-        let Self::Clerk(client) = self else {
-            return Err(tenant_error::provider_unavailable());
-        };
-        let revoked_at = client
+        let revoked_at = self
+            .0
             .revoke(subject, key.as_str())
             .await
             .map_err(map_store_error)?;
@@ -99,10 +88,7 @@ impl TenantKeys for ApiKeysBackend {
     }
 
     async fn delete(&self, subject: &Subject, key: KeyId<'_>) -> afd_tenant::Result<()> {
-        let Self::Clerk(client) = self else {
-            return Err(tenant_error::provider_unavailable());
-        };
-        client
+        self.0
             .delete(subject, key.as_str())
             .await
             .map_err(map_store_error)

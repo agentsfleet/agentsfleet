@@ -4,7 +4,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_auth::directory::{CredentialDirectory, Liveness, RunnerRecord};
+use afd_auth::runner::{Liveness, RunnerLookup, RunnerRecord};
 use afd_state::Credentials;
 use afd_state::sql::RUNNER_STATUS_ACTIVE as ACTIVE;
 

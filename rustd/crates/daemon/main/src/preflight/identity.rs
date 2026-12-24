@@ -6,13 +6,14 @@ use afd_api_tenant::services::McpConfig;
 use afd_identity::ProviderSecret;
 
 use super::knobs::{
-    IDENTITY_HTTP_PROXY_URL_KNOB, MCP_RESOURCE_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB,
-    OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
-    WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_AUDIENCE, WHY_IDENTITY_PROXY, WHY_ISSUER,
-    WHY_MCP_AUDIENCE, WHY_MCP_RESOURCE_URL, WHY_SECRET,
+    IDENTITY_HTTP_PROXY_URL_KNOB, IDENTITY_PROVIDER_KNOB, MCP_RESOURCE_URL_KNOB,
+    OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB,
+    PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_AUDIENCE,
+    WHY_IDENTITY_PROXY, WHY_ISSUER, WHY_MCP_AUDIENCE, WHY_MCP_RESOURCE_URL, WHY_PROVIDER,
+    WHY_SECRET,
 };
 use super::read::{carries_a_token_safely, classify, required, required_secret};
-use super::{Fault, IdentityConfig};
+use super::{ClerkConfig, Fault, IdentityConfig, IdentityProvider};
 
 /// Resolves the identity provider, which every boot must have.
 ///
@@ -23,25 +24,18 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
     env: &E,
     faults: &mut Vec<Fault>,
 ) -> Option<IdentityConfig> {
+    let provider_kind = identity_provider_kind(env, faults);
     let issuer = required(env, faults, OIDC_ISSUER_KNOB, WHY_ISSUER);
     let audience = required(env, faults, OIDC_AUDIENCE_KNOB, WHY_AUDIENCE);
-    let api_base = required(env, faults, PROVIDER_API_BASE_KNOB, WHY_API_BASE)
-        .and_then(|raw| provider_api_base(raw, faults));
-    let raw_secret = required_secret(env, faults, PROVIDER_SECRET_KNOB, WHY_SECRET);
+    let provider = match provider_kind {
+        Some(ProviderKind::Clerk) => clerk_config(env, faults).map(IdentityProvider::Clerk),
+        Some(ProviderKind::Rauthy) => Some(IdentityProvider::Rauthy),
+        None => None,
+    };
     let transport = identity_transport(env, faults);
 
-    let secret = raw_secret.and_then(|raw| {
-        classify(
-            faults,
-            true,
-            PROVIDER_SECRET_KNOB,
-            WHY_SECRET,
-            ProviderSecret::new(raw.expose()),
-        )
-    });
-
-    let (Some(issuer), Some(audience), Some(api_base), Some(secret), Some(transport)) =
-        (issuer, audience, api_base, secret, transport)
+    let (Some(provider), Some(issuer), Some(audience), Some(transport)) =
+        (provider, issuer, audience, transport)
     else {
         return None;
     };
@@ -61,14 +55,58 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         [Some(&*audience), client_id.as_deref()],
     );
     Some(IdentityConfig {
+        provider,
         mcp,
         issuer: issuer.into(),
         audience: audience.into(),
         client_id,
         jwks_url: optional(env, OIDC_JWKS_URL_KNOB),
-        api_base: api_base.into(),
-        secret,
         transport,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum ProviderKind {
+    Clerk,
+    Rauthy,
+}
+
+fn identity_provider_kind<E: EnvSource + ?Sized>(
+    env: &E,
+    faults: &mut Vec<Fault>,
+) -> Option<ProviderKind> {
+    let Some(raw) = optional(env, IDENTITY_PROVIDER_KNOB) else {
+        return Some(ProviderKind::Clerk);
+    };
+    match raw.trim() {
+        "clerk" => Some(ProviderKind::Clerk),
+        "rauthy" => Some(ProviderKind::Rauthy),
+        _ => {
+            faults.push(Fault::Invalid {
+                knob: IDENTITY_PROVIDER_KNOB,
+                why: WHY_PROVIDER.to_owned(),
+            });
+            None
+        }
+    }
+}
+
+fn clerk_config<E: EnvSource + ?Sized>(env: &E, faults: &mut Vec<Fault>) -> Option<ClerkConfig> {
+    let api_base = required(env, faults, PROVIDER_API_BASE_KNOB, WHY_API_BASE)
+        .and_then(|raw| provider_api_base(raw, faults));
+    let raw_secret = required_secret(env, faults, PROVIDER_SECRET_KNOB, WHY_SECRET);
+    let secret = raw_secret.and_then(|raw| {
+        classify(
+            faults,
+            true,
+            PROVIDER_SECRET_KNOB,
+            WHY_SECRET,
+            ProviderSecret::new(raw.expose()),
+        )
+    });
+    Some(ClerkConfig {
+        api_base: api_base?.into(),
+        secret: secret?,
     })
 }
 

@@ -18,7 +18,7 @@
 
 use crate::harness;
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
 

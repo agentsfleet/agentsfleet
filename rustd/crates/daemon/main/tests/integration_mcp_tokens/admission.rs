@@ -1,7 +1,7 @@
 //! Every credential the daemon knows, on the plane it belongs to and off it.
 
 use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_db::test_util::{RunnerPolicy, RunnerSeed, TestDatabase, mint_id};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

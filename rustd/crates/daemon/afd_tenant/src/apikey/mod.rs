@@ -7,6 +7,7 @@
 
 mod name;
 mod sort;
+mod store;
 mod view;
 
 use std::fmt;
@@ -17,6 +18,7 @@ use jiff::Timestamp;
 
 pub use self::name::{Deactivation, KeyId, KeyName};
 pub use self::sort::ApiKeySort;
+pub use self::store::PostgresApiKeys;
 pub use self::view::{KeyRow, Listing};
 
 /// What minting one provider API key needs.

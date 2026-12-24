@@ -167,8 +167,9 @@ impl Error {
 
 /// A dependency this crate does not own could not be reached.
 ///
-/// The one error both the [`crate::directory::CredentialDirectory`] and
-/// [`crate::capability::CapabilitySource`] seams may return, and it is
+/// The one error [`crate::runner::RunnerLookup`],
+/// [`crate::account::AccountResolver`], and
+/// [`crate::capability::CapabilitySource`] may return, and it is
 /// deliberately opaque: an implementation's reason — a pool timeout, a 502
 /// from the provider, a DNS failure — is an operator's concern, logged where it
 /// happens, and never a fact the authentication decision branches on. Every one

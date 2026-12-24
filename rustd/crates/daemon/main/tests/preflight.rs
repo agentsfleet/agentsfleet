@@ -201,3 +201,62 @@ fn test_a_padded_master_key_still_boots() {
         "the padding is not part of the key"
     );
 }
+
+#[test]
+fn test_preflight_rauthy_boots_without_clerk_knobs() {
+    let env = MapEnv::from_pairs(
+        [
+            (DATABASE_KNOB, GOOD_DATABASE),
+            (ENCRYPTION_MASTER_KEY_KNOB, GOOD_KEK),
+            ("IDENTITY_PROVIDER", "rauthy"),
+            ("OIDC_ISSUER", "http://127.0.0.1:7009/auth/v1"),
+            ("OIDC_AUDIENCE", "agentsfleet"),
+        ]
+        .into_iter()
+        .chain(agentsfleetd::test_util::BUS)
+        .chain(agentsfleetd::test_util::runner_stream::environment()),
+    );
+    let config = preflight(&env).expect("Rauthy mode boots with zero Clerk knobs");
+    assert!(matches!(
+        config.identity().provider,
+        agentsfleetd::preflight::IdentityProvider::Rauthy
+    ));
+
+    let clerk_env = MapEnv::from_pairs(
+        [
+            (DATABASE_KNOB, GOOD_DATABASE),
+            (ENCRYPTION_MASTER_KEY_KNOB, GOOD_KEK),
+            ("IDENTITY_PROVIDER", "clerk"),
+        ]
+        .into_iter()
+        .chain(agentsfleetd::test_util::BUS)
+        .chain(agentsfleetd::test_util::runner_stream::environment())
+        .chain(agentsfleetd::test_util::IDENTITY),
+    );
+    let clerk_cfg = preflight(&clerk_env).expect("explicit clerk provider boots");
+    assert!(matches!(
+        clerk_cfg.identity().provider,
+        agentsfleetd::preflight::IdentityProvider::Clerk(_)
+    ));
+}
+
+#[test]
+fn test_preflight_refuses_unknown_identity_provider() {
+    let env = MapEnv::from_pairs(
+        [
+            (DATABASE_KNOB, GOOD_DATABASE),
+            (ENCRYPTION_MASTER_KEY_KNOB, GOOD_KEK),
+            ("IDENTITY_PROVIDER", "unknown-idp"),
+        ]
+        .into_iter()
+        .chain(agentsfleetd::test_util::BUS)
+        .chain(agentsfleetd::test_util::runner_stream::environment())
+        .chain(agentsfleetd::test_util::IDENTITY),
+    );
+    let refusal = preflight(&env).expect_err("unknown identity provider must be refused");
+    assert_eq!(refusal.knobs(), vec!["IDENTITY_PROVIDER"]);
+    assert!(matches!(
+        refusal.faults().first(),
+        Some(&Fault::Invalid { .. })
+    ));
+}

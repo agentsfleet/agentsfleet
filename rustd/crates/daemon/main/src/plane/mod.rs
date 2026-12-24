@@ -25,13 +25,12 @@ use afd_fleet::run::RunService;
 use afd_http::auth::Planes;
 use afd_runner::Runners;
 use afd_sse::Live;
-use afd_state::Credentials;
 
-use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
+use crate::identity::Identity;
 use crate::probes::LiveDependencies;
 
 /// The authenticator this daemon serves every plane through.
-pub type Authenticator = Planes<Credentials, Capabilities, Sessions, ApiKeysBackend>;
+pub type Authenticator = Planes<afd_state::Credentials, Identity, Identity, Identity, Identity>;
 
 /// Everything one request is served through, in production.
 ///
@@ -46,9 +45,7 @@ pub struct ServingPlane {
     outbound: surfaces::Outbound,
     login: surfaces::Login,
     probes: LiveDependencies,
-    signup_writeback: SignupWriteback,
-    capabilities: Capabilities,
-    api_keys: ApiKeysBackend,
+    identity: Identity,
     authenticator: Authenticator,
     runners: Runners,
     runs: RunService,
@@ -226,10 +223,7 @@ impl ServingPlane {
             &tuning,
             PlaneTail {
                 login: parts.login,
-                signup_writeback: parts.signup_writeback,
-                capabilities: parts.capabilities,
-                sessions: parts.sessions,
-                api_keys: parts.api_keys,
+                identity: parts.identity,
                 bus: parts.bus,
                 identity_webhook_secret: parts.identity_webhook_secret,
                 platform_admin_workspace: parts.platform_admin_workspace,
@@ -248,6 +242,7 @@ impl ServingPlane {
         tuning: &crate::config::tuning::Tuning,
         tail: PlaneTail,
     ) -> Self {
+        let runners = afd_state::Credentials::new(database.clone());
         Self {
             creations,
             tenant,
@@ -256,11 +251,9 @@ impl ServingPlane {
             outbound,
             login: surfaces::login(tail.login),
             probes: LiveDependencies::new(database.clone(), tail.bus.clone()),
-            signup_writeback: tail.signup_writeback,
-            subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
-            capabilities: tail.capabilities.clone(),
-            api_keys: tail.api_keys.clone(),
-            authenticator: authenticator(database, tail.capabilities, tail.sessions, tail.api_keys),
+            subagents: afd_fleet::subagent::SubagentReads::new(database),
+            authenticator: authenticator(runners, tail.identity.clone()),
+            identity: tail.identity,
             runners: native.runners,
             runner_streams: native.streams,
             runner_commands: tail.bus,
@@ -279,10 +272,7 @@ impl ServingPlane {
 
 struct PlaneTail {
     login: LoginConfig,
-    signup_writeback: SignupWriteback,
-    capabilities: Capabilities,
-    sessions: Sessions,
-    api_keys: ApiKeysBackend,
+    identity: Identity,
     bus: afd_bus::Handle,
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
@@ -309,13 +299,14 @@ fn build_stores(
     )
 }
 
-fn authenticator(
-    database: afd_db::Db,
-    capabilities: Capabilities,
-    sessions: Sessions,
-    api_keys: ApiKeysBackend,
-) -> Authenticator {
-    Planes::with_api_keys(Credentials::new(database), capabilities, sessions, api_keys)
+fn authenticator(runners: afd_state::Credentials, identity: Identity) -> Authenticator {
+    Planes::with_api_keys(
+        runners,
+        identity.clone(),
+        identity.clone(),
+        identity.clone(),
+        identity,
+    )
 }
 
 mod config;

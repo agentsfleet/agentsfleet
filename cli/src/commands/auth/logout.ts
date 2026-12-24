@@ -73,6 +73,7 @@ export const logoutEffect = (
               issuer: stored.issuer,
               clientId: stored.clientId,
               refreshToken: Redacted.value(stored.refreshToken.value),
+              revocationEndpoint: stored.revocationEndpoint ?? null,
             })
           : null;
       yield* credentials.clearAccessToken;

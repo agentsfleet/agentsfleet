@@ -1,7 +1,8 @@
 //! What a credential lookup says when the pool gives it no connection.
 
 use af_core::test_util::trace::Capture;
-use afd_auth::directory::{CredentialDirectory as _, Digest};
+use afd_auth::digest::Digest;
+use afd_auth::runner::RunnerLookup as _;
 
 use super::Credentials;
 use crate::error::Unavailable;

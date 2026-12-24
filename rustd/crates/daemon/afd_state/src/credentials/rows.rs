@@ -1,7 +1,7 @@
 //! Postgres rows for runner token and user subject lookups.
 
 use af_core::id::Uuid7;
-use afd_auth::directory::{Liveness, RunnerRecord};
+use afd_auth::runner::{Liveness, RunnerRecord};
 use sqlx::FromRow;
 
 /// `runner.runners`, with the reconciliation verdict riding the same read.

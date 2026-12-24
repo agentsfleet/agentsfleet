@@ -21,8 +21,8 @@ To change how the runner uses a model or tool, find the owner of that step below
 |---|---|---|
 | Model requests and responses | [`guffbolt-ai`](../../rustd/guffbolt-ai/README.md) | Which provider and model to use, and how to supply credentials |
 | Conversation and tool calls | [`guffbolt`](../../rustd/guffbolt/README.md) | Which tools to allow, what to save and when to ask a person |
-| JSON Web Token (JWT) signatures | `jsonwebtoken`, RS256 | time, expiry, issuer, audience, subject, scope and workspace checks in `afd_identity` |
-| JSON Web Key (JWK) parsing | `jsonwebtoken::jwk::Jwk` | refusing non-RSA keys, mismatched `use`, `alg` or `key_ops`, and ambiguous key identifiers |
+| JSON Web Token (JWT) signatures | `jsonwebtoken`, `RS256` and `EdDSA` (`Ed25519`) | time, expiry, issuer, audience, subject, scope, key-bound algorithm match, and workspace checks in `afd_identity` |
+| JSON Web Key (JWK) parsing | `jsonwebtoken::jwk::Jwk` | refusing keys other than RSA (`RS256`) and Ed25519 (`EdDSA`), mismatched `use`, `alg` or `key_ops`, and ambiguous key identifiers |
 | Key set freshness | `afd_identity::jwks::cache` | 6-hour freshness, 30-second refresh throttle, 15 minutes of outage grace |
 | Caches | `moka` | How long a cached value stays valid and when to discard it |
 | Retries | `backon` schedules the next attempt | Each caller decides whether another attempt is safe |

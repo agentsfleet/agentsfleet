@@ -17,7 +17,7 @@
 use crate::requests;
 use crate::support;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_runner::Verdict;
 use afd_runner::reconcile::REASON_NO_CAPABILITY_REPORT;
 

@@ -5,7 +5,7 @@ use crate::harness::{self, Fleet, native::Session};
 use af_core::{error_code, id::Uuid7};
 use afd_auth::{
     credential::Presented,
-    directory::Digest,
+    digest::Digest,
     scope::{Scope, ScopeSet},
 };
 use afd_db::test_util::{RunnerPolicy, RunnerSeed, mint_id};

@@ -57,6 +57,11 @@ export interface PortalPage {
   url(): string;
   goto(url: string, options?: { waitUntil?: "load"; timeout?: number }): Promise<unknown>;
   waitForFunction(pageFunction: () => unknown): Promise<{ jsonValue(): Promise<unknown> }>;
+  waitForFunction(
+    pageFunction: (origin: string) => unknown,
+    arg: string,
+    options?: { timeout?: number },
+  ): Promise<{ jsonValue(): Promise<unknown> }>;
 }
 
 interface BrowserClerk {
@@ -75,6 +80,7 @@ interface BrowserClerk {
 }
 
 const SIGN_IN_PATH = "/sign-in";
+const REDIRECT_URL_PARAM = "redirect_url";
 const BLANK_PAGE = "about:blank";
 /** The query parameter Clerk's sign-in page reads a one-time sign-in ticket from. */
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
@@ -125,10 +131,18 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
  * sessions that sign-in opens are revoked when `operation` ends.
  */
 export async function signInOnPortal<T>(page: PortalPage, portal: PortalSignIn, operation: () => Promise<T>): Promise<T> {
-  const landed = new URL(page.url());
+  let landed = new URL(page.url());
   if (landed.pathname !== SIGN_IN_PATH) return await operation();
   if (landed.origin === portal.dashboardOrigin) {
-    throw new Error("the app session did not carry to the authorize: it landed on the app's own sign-in page");
+    if (!landed.searchParams.has(REDIRECT_URL_PARAM)) {
+      throw new Error("the app session did not carry to the authorize: it landed on the app's own sign-in page");
+    }
+    await settleAppSignInHandoff(page, portal.dashboardOrigin, portal.timeoutMs);
+    landed = new URL(page.url());
+    if (landed.pathname !== SIGN_IN_PATH) return await operation();
+    if (landed.origin === portal.dashboardOrigin) {
+      throw new Error("the app session did not carry to the authorize: it stayed on the app's own sign-in page");
+    }
   }
   // A ticket signs in to whichever instance reads it, so it goes only to the Account
   // Portal Clerk names for this run's Frontend API, checked again once Clerk has settled the URL.
@@ -170,6 +184,23 @@ export async function gotoWithSecret(
   await page.goto(url, { waitUntil: "load", timeout: timeoutMs }).catch((error: unknown) => {
     throw redactSecret(error, forms);
   });
+}
+
+async function settleAppSignInHandoff(
+  page: Pick<PortalPage, "waitForFunction">, dashboardOrigin: string, timeoutMs: number,
+): Promise<void> {
+  const outcome = await page.waitForFunction((origin) => {
+    const loc: unknown = Reflect.get(globalThis, "location");
+    const currentOrigin: unknown = typeof loc === "object" && loc !== null && "origin" in loc ? loc.origin : undefined;
+    const pathname: unknown = typeof loc === "object" && loc !== null && "pathname" in loc ? loc.pathname : undefined;
+    if (currentOrigin !== origin || pathname !== "/sign-in") return "forwarded";
+    const clerk: unknown = Reflect.get(globalThis, "Clerk");
+    if (typeof clerk !== "object" || clerk === null || !("loaded" in clerk) || clerk.loaded !== true) return false;
+    return "user" in clerk && Boolean(clerk.user) ? false : "signed-out";
+  }, dashboardOrigin, { timeout: timeoutMs });
+  if ((await outcome.jsonValue()) === "signed-out") {
+    throw new Error("the app session did not carry to the authorize: Clerk loaded signed out on the app's sign-in page");
+  }
 }
 
 async function signInFixture(
