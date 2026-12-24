@@ -722,7 +722,7 @@ tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync"
 # cache and serializes cross-thread frees under Tokio work-stealing). `mimalloc`
 # handles cross-thread frees via lock-free per-page lists, detects OS page size
 # at runtime across amd64/arm64, and builds cleanly via `cc` with low RSS.
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "3.7.3", default-features = false }
 # The HTTP shell. axum is the router that matches paths and extracts
 # parameters for us — matching logic that is not ours to keep correct.
 #

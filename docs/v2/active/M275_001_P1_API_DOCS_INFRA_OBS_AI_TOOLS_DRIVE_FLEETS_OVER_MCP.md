@@ -492,6 +492,6 @@ S3 runs first, because it writes the log that R1 to R5 read.
     - The rewrite also removed three smaller ones: a tool's own `limit` rule, its own workspace list and its latency metric.
     - One was accepted in part: Grok's sign-in is recorded in `M275_002` and blocks nothing, because the owner asked about it.
   - Fresh reviewer on the rewritten text, claude-opus-5-6: no Blockers, 3 Majors and 10 Nits, all in this spec. All were applied, in the reviewer's words where it gave them. The crate updates in §1 were written after it.
-- **Found while building** — A turn cannot be read until a runner opens it, on the API as well, so an app that reads too soon is told it was not found. The server's instructions say to wait and read again. `mimalloc` has not moved yet; it waits for the comparison the owner asked for.
+- **Found while building** — A turn cannot be read until a runner opens it, on the API as well, so an app that reads too soon is told it was not found. The server's instructions say to wait and read again. `mimalloc` moved after the comparison the owner asked for. Over eight rounds on Alpine, 3.7.3 served as many requests as 3.3.2. It held 61 MB when idle against 102 MB.
 - **Open blockers** — the owner's decisions under Applicable Gates that are not in Approvals: the development setting and the workflow's log step.
 - **Deferrals and transfers** — none.
