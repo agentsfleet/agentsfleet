@@ -91,6 +91,12 @@ impl Minted {
     pub const fn digest(&self) -> &Digest {
         &self.digest
     }
+
+    /// Consumes this minted credential and returns the one-time secret string.
+    #[must_use]
+    pub fn into_token(self) -> SecretString {
+        self.token
+    }
 }
 
 /// Renders the length, never the value.

@@ -41,6 +41,7 @@ pub mod api_keys;
 pub mod capability;
 mod capped;
 pub mod direct;
+pub mod discovery;
 pub mod error;
 pub mod jwks;
 mod jwt;
@@ -50,8 +51,9 @@ pub mod transport;
 mod users;
 
 pub use crate::api_keys::{ApiKeyStoreError, ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
-pub use crate::capability::ProviderCapabilities;
+pub use crate::capability::{ClaimSource, ProviderCapabilities};
 pub use crate::direct::direct;
+pub use crate::discovery::{OidcDiscovery, UserInfoClient, discover};
 pub use crate::error::{ClaimUnavailable, Error, MetadataUnwritten, Result};
 pub use crate::jwks::http::{HttpKeySet, jwks_url};
 pub use crate::jwks::key_set::{JwkKeySet, SigningKey};

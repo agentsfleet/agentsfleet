@@ -34,7 +34,7 @@ impl Bag for PostHogAnalyticsKey {
 /// Says which identity surfaces this instance can actually serve.
 pub(super) fn announce_identity(capabilities: &Capabilities) {
     match capabilities {
-        Capabilities::Provider(_built) => {
+        Capabilities::Clerk(_) | Capabilities::Rauthy(_) => {
             {
                 let (event, message) = (
                     &"identity_provider_configured",

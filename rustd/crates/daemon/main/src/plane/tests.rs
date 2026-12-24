@@ -65,6 +65,9 @@ fn plane_storing(
         signup_writeback: SignupWriteback::Unconfigured(crate::identity::NoWriteback),
         sessions: Sessions::Unconfigured(NoVerifier),
         api_keys: ApiKeysBackend::Unconfigured(NoApiKeyVerifier),
+        directory: crate::identity::Directory::Clerk(afd_state::Credentials::new(
+            afd_db::test_util::unreachable_db(),
+        )),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
             Arc::new(vendors),

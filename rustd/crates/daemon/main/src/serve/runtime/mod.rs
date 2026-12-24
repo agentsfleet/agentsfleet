@@ -49,10 +49,19 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
     let clients = open_clients(config)?;
     let database = open_database(config).await?;
     verify_configured_system_workspace(&database, config).await?;
-    let identity = crate::identity::resolve(
+    #[cfg(feature = "test-util")]
+    let identity_timing = config
+        .identity_timing
+        .unwrap_or_else(|| config.runtime.operations.tuning.identity());
+    #[cfg(not(feature = "test-util"))]
+    let identity_timing = config.runtime.operations.tuning.identity();
+    let identity = crate::identity::resolve_for_boot(
         config.identity(),
-        config.runtime.operations.tuning.identity(),
-    );
+        identity_timing,
+        &database,
+        Entropy::new(),
+    )
+    .await?;
     announce_identity(&identity.capabilities);
     let kek = Arc::new(config.kek().clone());
     let vault = afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new());

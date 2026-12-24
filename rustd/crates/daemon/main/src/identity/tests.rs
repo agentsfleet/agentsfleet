@@ -19,21 +19,25 @@ use afd_identity::{
 };
 use afd_tenant::apikey::{ApiKeySort, Deactivation, KeyId, KeyName, MintRequest};
 
+use super::backend::build_key_set;
+use super::clerk::{build_api_keys, build_claims, build_metadata, resolve, resolve_with};
 use super::{
     ApiKeysBackend, Capabilities, NoWriteback, PROVIDER_TIMEOUT, Sessions, SignupWriteback, Timing,
-    build_api_keys, build_claims, build_key_set, build_metadata, resolve, resolve_with,
 };
-use crate::preflight::IdentityConfig;
+use crate::preflight::{ClerkBackendConfig, IdentityConfig, IdentityProvider};
 
 fn configured() -> IdentityConfig {
     IdentityConfig {
+        provider: IdentityProvider::Clerk,
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
         client_id: None,
         mcp: None,
         jwks_url: None,
-        api_base: "https://api.example.test".into(),
-        secret: ProviderSecret::new("fixture-secret").expect("fixture secret is valid"),
+        clerk: Some(ClerkBackendConfig {
+            api_base: "https://api.example.test".into(),
+            secret: ProviderSecret::new("fixture-secret").expect("fixture secret is valid"),
+        }),
         transport: afd_identity::Transport::Direct,
     }
 }
@@ -41,7 +45,7 @@ fn configured() -> IdentityConfig {
 #[test]
 fn complete_configuration_constructs_all_identity_seams() {
     let resolved = resolve(&configured(), Timing::default());
-    assert!(matches!(resolved.capabilities, Capabilities::Provider(_)));
+    assert!(matches!(resolved.capabilities, Capabilities::Clerk(_)));
     assert!(matches!(resolved.sessions, Sessions::Jwks(_)));
     assert!(matches!(
         resolved.signup_writeback,
@@ -108,7 +112,7 @@ fn each_unbuildable_client_degrades_only_its_own_seam() {
         metadata,
         api_keys,
     );
-    assert!(matches!(r.capabilities, Capabilities::Provider(_)));
+    assert!(matches!(r.capabilities, Capabilities::Clerk(_)));
     assert!(matches!(r.sessions, Sessions::Unconfigured(_)));
     assert!(matches!(r.signup_writeback, SignupWriteback::Provider(_)));
 
@@ -135,7 +139,7 @@ fn each_unbuildable_client_degrades_only_its_own_seam() {
         |_identity| Err(ApiKeyStoreError::Unavailable),
     );
     assert!(matches!(r.api_keys, ApiKeysBackend::Unconfigured(_)));
-    assert!(matches!(r.capabilities, Capabilities::Provider(_)));
+    assert!(matches!(r.capabilities, Capabilities::Clerk(_)));
 }
 
 #[tokio::test]
@@ -226,7 +230,10 @@ async fn a_configured_writeback_reports_the_outage_instead_of_swallowing_it() {
     drop(listener);
 
     let identity = IdentityConfig {
-        api_base: api_base.into(),
+        clerk: Some(ClerkBackendConfig {
+            api_base: api_base.into(),
+            secret: ProviderSecret::new("fixture-secret").expect("fixture secret is valid"),
+        }),
         ..configured()
     };
     let resolved = resolve(&identity, Timing::default());
@@ -253,10 +260,46 @@ fn an_issuer_that_derives_no_key_set_url_leaves_only_the_session_seam_unconfigur
     };
     let resolved = resolve(&identity, Timing::default());
     assert!(matches!(resolved.sessions, Sessions::Unconfigured(_)));
-    assert!(matches!(resolved.capabilities, Capabilities::Provider(_)));
+    assert!(matches!(resolved.capabilities, Capabilities::Clerk(_)));
     assert!(matches!(
         resolved.signup_writeback,
         SignupWriteback::Provider(_)
     ));
     assert!(matches!(resolved.api_keys, ApiKeysBackend::Clerk(_)));
+}
+
+#[tokio::test]
+async fn rauthy_boot_fails_fast_when_discovery_or_jwks_is_unreachable() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let dead_issuer = format!(
+        "http://{}/auth/v1",
+        listener.local_addr().expect("bound addr")
+    );
+    drop(listener);
+
+    let identity = IdentityConfig {
+        provider: IdentityProvider::Rauthy,
+        issuer: dead_issuer.into(),
+        audience: "agentsfleet".into(),
+        client_id: Some("agentsfleet-cli".into()),
+        mcp: None,
+        jwks_url: None,
+        clerk: None,
+        transport: afd_identity::Transport::Direct,
+    };
+    let db = afd_db::test_util::unreachable_db();
+    let err = super::resolve_for_boot(
+        &identity,
+        Timing::default(),
+        &db,
+        af_crypto::entropy::Entropy::new(),
+    )
+    .await
+    .expect_err("Rauthy mode refuses boot when provider is unreachable");
+    assert!(matches!(
+        err,
+        crate::error::BootFailure::Identity(VerifyError::KeySetUnavailable)
+    ));
 }

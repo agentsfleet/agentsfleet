@@ -125,13 +125,16 @@ fn api_key_json(id: &str, name: &str, subject: &str, revoked: bool) -> String {
 
 pub(crate) fn stub_identity_config(api_base: String) -> crate::preflight::IdentityConfig {
     crate::preflight::IdentityConfig {
+        provider: crate::preflight::IdentityProvider::Clerk,
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
         client_id: None,
         mcp: None,
         jwks_url: None,
-        api_base: api_base.into(),
-        secret: afd_identity::ProviderSecret::new("fixture-secret").expect("secret"),
+        clerk: Some(crate::preflight::ClerkBackendConfig {
+            api_base: api_base.into(),
+            secret: afd_identity::ProviderSecret::new("fixture-secret").expect("secret"),
+        }),
         transport: afd_identity::Transport::Direct,
     }
 }

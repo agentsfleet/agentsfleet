@@ -107,6 +107,7 @@ fn test_a_session_token_reads_its_capabilities_off_the_token() {
             workspace_scope: Some(uuid(WORKSPACE)),
             scope_claim: Some("fleet:admin".into()),
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         }),
     );
 
@@ -138,6 +139,7 @@ fn test_a_cli_oauth_id_token_resolves_tenant_and_live_scopes() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::CliIdentity,
+            profile: None,
         }),
     );
 
@@ -163,6 +165,7 @@ fn test_a_cli_oauth_id_token_for_an_unprovisioned_user_fails_closed() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::CliIdentity,
+            profile: None,
         }),
     );
 
@@ -187,6 +190,7 @@ fn an_mcp_grant_resolves_the_person_and_narrows_what_they_hold() {
             workspace_scope: None,
             scope_claim: Some("openid fleet:read billing:read".into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         }),
     );
 
@@ -242,6 +246,7 @@ fn test_a_token_without_a_tenant_claim_does_not_authenticate() {
             workspace_scope: None,
             scope_claim: None,
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         }),
     );
 

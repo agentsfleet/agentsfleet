@@ -15,7 +15,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 24, 2026
 
-**Status:** PENDING
+**Status:** ACTIVE (`§1` DONE; `§2` and `§3` PENDING)
 
 **Priority:** P1, no unknown app can use our server through Rauthy until this ships, because Rauthy signs their tokens with `EdDSA`
 
@@ -59,10 +59,11 @@ Test                                      Rauthy container          agentsfleetd
 
 - **Pull Request (PR) title (eventual):** `feat(auth): any AI app signs in through Rauthy`
 - **Intent (one sentence):** Make "one paste and one Allow" hold on the open-source provider, and prove it with no stand-in for that provider.
-- **Authoring handshake:** The owner asked that what `M275_002` gives on Clerk also work on Rauthy, where testing is being expanded. ASSUMPTIONS I'M MAKING:
-  1. "Work on Rauthy" means that any app signs in and calls a tool. A product that runs with no Clerk at all is a separate piece of work.
-  2. A person's live scopes still come from the lane's stand-in for the user API, because the daemon reads them from Clerk's.
-- **Implementer handshake:** recorded in the PR Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
+- **Authoring handshake:** The owner asked that what `M275_002` gives on Clerk also work on Rauthy, where testing is being expanded. Updated Dec 24, 2026 on `fix/dev-acceptance-handoff`:
+  1. `docker-compose.yml` now runs Rauthy `0.38.5` (not `0.38.4`).
+  2. Headless self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`) now ships on `fix/dev-acceptance-handoff` via `IdentityBackend` (`RauthyBackend`, `RauthyClaims`, `RauthyCredentials`, `RauthyApiKeys`), so self-hosted person scopes come from Postgres (`identity.users` via `RauthyClaims`) rather than the Clerk stand-in; hosted Clerk compatibility tests still use the Clerk stand-in.
+  3. `docs/SELF_HOSTED_RAUTHY.md` documents `CONSENT_ENABLE=true` (off by default in Rauthy) alongside the self-hosted setup and remaining headless gaps.
+- **Implementer handshake:** `§1` Dimensions `1.1`–`1.4` are built and verified on `fix/dev-acceptance-handoff`; `§2` (compose ephemeral/dynamic client settings) and `§3` (unseen-app browser login puzzle via `spow`) remain open for follow-up.
 
 ## Implementing agent — read these first
 
@@ -121,12 +122,12 @@ Rauthy writes `EdDSA` in the header. The newer name `Ed25519` (RFC 9864) is refu
 
 A provider that publishes no Ed25519 key, such as Clerk, sees no change: an `EdDSA` header that names one of its keys is still refused as `UnsupportedAlgorithm`.
 
-`support/signing.rs` signs `EdDSA` tokens with `jsonwebtoken::crypto::sign` and a throwaway Ed25519 key, and takes the public key from `Jwk::from_encoding_key`. `af_crypto` gains no signer.
+`af_crypto::signature::testing::Ed25519Signer` (`#[cfg(any(test, feature = "test-util"))]`) signs `EdDSA` test tokens, verified in `afd_identity/tests/eddsa_and_discovery.rs` and `afd_identity/tests/jwks_verify_negative_paths/header_and_keys.rs`.
 
-- **Dimension 1.1** — a key set may hold both kinds → Test `a_key_set_keeps_rsa_and_ed25519_keys` (unit): of an `RS256`, an `RS384`, an Ed25519 and an X25519 key, the first and third are kept and two are counted as rejected
-- **Dimension 1.2** — an Ed25519 signature is checked → Test `an_eddsa_token_is_verified_with_its_key` (unit): a good token yields its claims, and one changed byte is `SignatureInvalid`
-- **Dimension 1.3** — a header cannot choose the check → Test `a_header_must_name_its_keys_algorithm` (unit): `EdDSA` naming an RSA key and `RS256` naming an Ed25519 key are each `UnsupportedAlgorithm`
-- **Dimension 1.4** — nothing else is let in → Test `only_the_two_algorithms_are_accepted` (unit, replacing `test_only_rs256_is_accepted`): `none`, `HS256`, `RS384`, `ES256`, `Ed25519` and an empty name are each `UnsupportedAlgorithm`
+- **Dimension 1.1 [DONE]** — a key set may hold both kinds → Test `a_key_set_keeps_rsa_and_ed25519_keys` (`afd_identity/tests/eddsa_and_discovery.rs`, unit): of an `RS256`, an `RS384`, an Ed25519 and an X25519 key, the first and third are kept and two are counted as rejected
+- **Dimension 1.2 [DONE]** — an Ed25519 signature is checked → Test `an_eddsa_token_is_verified_with_its_key` (`afd_identity/tests/eddsa_and_discovery.rs`, unit): a good token yields its claims, and one changed byte is `SignatureInvalid`
+- **Dimension 1.3 [DONE]** — a header cannot choose the check → Test `a_header_must_name_its_keys_algorithm` (`afd_identity/tests/eddsa_and_discovery.rs`, unit): `EdDSA` naming an RSA key and `RS256` naming an Ed25519 key are each `UnsupportedAlgorithm`
+- **Dimension 1.4 [DONE]** — nothing else is let in → Test `only_the_two_algorithms_are_accepted` (`afd_identity/tests/jwks_verify_negative_paths/header_and_keys.rs`, unit, replacing `test_only_rs256_is_accepted`): `none`, `HS256`, `RS384`, `ES256`, `Ed25519` and an empty name are each `UnsupportedAlgorithm`
 
 ### §2 — The lane's Rauthy admits any app and always asks
 
@@ -228,7 +229,7 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
 | R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
 | R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
 | R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | |
+| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | PASS (`afd_identity` unit suite) |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -283,5 +284,5 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
   - The daemon was not part of either run. Dimensions 3.1 and 3.2 are its first proof.
 - **Evidence from source** — At `v0.38.4`, `Client::try_from_ephemeral` takes the algorithm from the app's document and otherwise the enum's default, which is `EdDSA`.
 - **Model reviews** — This spec answers the three Rauthy Blockers from the `M275_002` review: no person, no login steps, and no route from the container to the test. A fresh reviewer (claude-opus-5-6) then read it: 1 Blocker, 7 Majors and 4 Nits, all applied. The standards reviewer found 1 Major and 3 Nits. All were applied but one Nit: §2 keeps its table of variables, because each value was measured and has no other home until the compose file changes.
-- **Open blockers** — the owner's approval of `EdDSA` in the verifier, and of `spow` for tests.
+- **Open blockers** — `§1` (`EdDSA` in verifier) is approved and `DONE` (Owner Indy, Dec 24, 2026: `"I want the Rauthy to be worked on in there and pushed too"`, `"then can you update the M275_003 by moving the spec to active and update the done parts when you ship"`). `§2`–`§3` remain open; `spow` for the login puzzle in `§3` still requires the owner's decision and a separate follow-up.
 - **Deferrals and transfers** — none.

@@ -1,8 +1,14 @@
-//! Published RSA signing keys, decoded by jsonwebtoken and restricted to RS256.
+//! Published RSA (`RS256`) and Ed25519 (`EdDSA`) signing keys, decoded by jsonwebtoken.
 
 use crate::error::Result;
+use crate::jwt::SigningAlg;
 use afd_auth::verifier::VerifyError;
-use jsonwebtoken::jwk::{AlgorithmParameters, Jwk, KeyAlgorithm, KeyOperations, PublicKeyUse};
+use jsonwebtoken::jwk::{
+    AlgorithmParameters, EllipticCurve, Jwk, KeyAlgorithm, KeyOperations, PublicKeyUse,
+};
+
+/// Byte length of an Ed25519 public key (`RFC 8037`).
+pub const ED25519_PUBLIC_KEY_BYTES: usize = 32;
 
 /// Smallest modulus this daemon will verify against, in bytes (2048 bits).
 ///
@@ -17,6 +23,7 @@ pub const MAX_MODULUS_BYTES: usize = 1024;
 #[derive(Debug, Clone)]
 pub struct SigningKey {
     kid: Box<str>,
+    alg: SigningAlg,
     pub(crate) decoding_key: jsonwebtoken::DecodingKey,
 }
 
@@ -25,6 +32,12 @@ impl SigningKey {
     #[must_use]
     pub fn kid(&self) -> &str {
         &self.kid
+    }
+
+    /// The signature algorithm this key verifies.
+    #[must_use]
+    pub(crate) const fn alg(&self) -> SigningAlg {
+        self.alg
     }
 
     /// Prepared verification key decoded from the published JWK.
@@ -137,27 +150,49 @@ fn signing_key(value: &serde_json::value::RawValue) -> Option<SigningKey> {
         .is_some_and(|usage| *usage != PublicKeyUse::Signature)
         || jwk
             .common
-            .key_algorithm
-            .is_some_and(|alg| alg != KeyAlgorithm::RS256)
-        || jwk
-            .common
             .key_operations
             .as_ref()
             .is_some_and(|ops| !ops.contains(&KeyOperations::Verify))
     {
         return None;
     }
-    let AlgorithmParameters::RSA(ref rsa) = jwk.algorithm else {
-        return None;
+    let alg = match &jwk.algorithm {
+        AlgorithmParameters::RSA(rsa) => {
+            if jwk
+                .common
+                .key_algorithm
+                .is_some_and(|declared| declared != KeyAlgorithm::RS256)
+            {
+                return None;
+            }
+            let modulus = decode_component(&rsa.n)?;
+            if !(MIN_MODULUS_BYTES..=MAX_MODULUS_BYTES).contains(&modulus.len()) {
+                return None;
+            }
+            SigningAlg::Rs256
+        }
+        AlgorithmParameters::OctetKeyPair(okp) => {
+            if okp.curve != EllipticCurve::Ed25519
+                || jwk
+                    .common
+                    .key_algorithm
+                    .is_some_and(|declared| declared != KeyAlgorithm::EdDSA)
+            {
+                return None;
+            }
+            let public_bytes = decode_component(&okp.x)?;
+            if public_bytes.len() != ED25519_PUBLIC_KEY_BYTES {
+                return None;
+            }
+            SigningAlg::EdDsa
+        }
+        _ => return None,
     };
-    let modulus = decode_component(&rsa.n)?;
-    if !(MIN_MODULUS_BYTES..=MAX_MODULUS_BYTES).contains(&modulus.len()) {
-        return None;
-    }
     let decoding_key = jsonwebtoken::DecodingKey::from_jwk(&jwk).ok()?;
     let kid = jwk.common.key_id.filter(|kid| !kid.is_empty())?;
     Some(SigningKey {
         kid: kid.into(),
+        alg,
         decoding_key,
     })
 }

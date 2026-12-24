@@ -49,6 +49,7 @@ impl Fleet {
             workspace_scope: None,
             scope_claim: (!claimed.is_empty()).then(|| claimed.join(" ").into_boxed_str()),
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         };
         self.verifying(claims, scopes)
     }
@@ -66,6 +67,7 @@ impl Fleet {
             workspace_scope: None,
             scope_claim: Some(granted.into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         };
         self.verifying(claims, live)
     }

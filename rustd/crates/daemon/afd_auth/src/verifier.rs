@@ -38,6 +38,16 @@ pub enum TokenUse {
     McpGrant,
 }
 
+/// Verified email and optional display name lifted from an OIDC token or
+/// `/userinfo` response when `email_verified` is explicitly `true`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedProfile {
+    /// Verified email address for the subject.
+    pub email: Box<str>,
+    /// Optional human-readable display name.
+    pub display_name: Option<Box<str>>,
+}
+
 /// What a token said, once its signature and standard claims checked out.
 ///
 /// Only the fields this daemon acts on. `afd_identity`'s `JwksVerifier` checks
@@ -59,6 +69,8 @@ pub struct VerifiedClaims {
     pub scope_claim: Option<Box<str>>,
     /// What the token was issued for.
     pub issued_for: TokenUse,
+    /// Verified OIDC profile claims when present (`email_verified == true`).
+    pub profile: Option<VerifiedProfile>,
 }
 
 /// Why a token was not accepted.
@@ -72,9 +84,9 @@ pub enum VerifyError {
     Malformed,
     /// The header names an algorithm this daemon does not accept.
     ///
-    /// Only `RS256`. Notably this refuses `none`, the algorithm-confusion
-    /// attack, by refusing everything that is not the one expected value rather
-    /// than by blocklisting the dangerous ones.
+    /// Only `RS256` and `EdDSA` (`Ed25519`). Notably this refuses `none` and
+    /// symmetric algorithms (`HS256`), defeating algorithm-confusion attacks by
+    /// allowlist rather than blocklist.
     #[error("unsupported signing algorithm")]
     UnsupportedAlgorithm,
     /// The header carries no `kid`, so no key can be selected.

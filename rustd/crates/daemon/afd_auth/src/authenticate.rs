@@ -17,7 +17,9 @@ use crate::plane::Plane;
 use crate::principal::{Person, PersonCredential, Principal, Runner, Subject};
 use crate::scope::{ScopeSet, parse_claim};
 use crate::scope_grant::{mcp_grant, narrowed};
-use crate::verifier::{NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifyError};
+use crate::verifier::{
+    NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifiedProfile, VerifyError,
+};
 
 /// Hex characters in a minted runner token body (`32` random bytes as lower-hex).
 const RUNNER_BODY_HEX_LEN: usize = 64;
@@ -177,11 +179,15 @@ where
         let person = match claims.issued_for {
             TokenUse::BrowserSession => self.session(claims)?,
             TokenUse::CliIdentity => {
-                let (tenant, live) = self.resolve_live(&claims.subject).await?;
+                let (tenant, live) = self
+                    .resolve_live(&claims.subject, claims.profile.as_ref(), presented)
+                    .await?;
                 Person::new(PersonCredential::CliSession, tenant, claims.subject, live)
             }
             TokenUse::McpGrant => {
-                let (tenant, live) = self.resolve_live(&claims.subject).await?;
+                let (tenant, live) = self
+                    .resolve_live(&claims.subject, claims.profile.as_ref(), presented)
+                    .await?;
                 let granted = mcp_grant(claims.scope_claim.as_deref());
                 Person::new(
                     PersonCredential::McpGrant { granted },
@@ -212,8 +218,17 @@ where
     }
 
     /// The home tenant and live capabilities of a token's subject.
-    async fn resolve_live(&self, subject: &Subject) -> Result<(Uuid7, ScopeSet)> {
-        let Some(tenant) = self.directory.resolve_subject(subject).await? else {
+    async fn resolve_live(
+        &self,
+        subject: &Subject,
+        profile: Option<&VerifiedProfile>,
+        presented: &Presented,
+    ) -> Result<(Uuid7, ScopeSet)> {
+        let Some(tenant) = self
+            .directory
+            .resolve_or_bootstrap(subject, profile, presented)
+            .await?
+        else {
             return Err(self.refusal());
         };
         let live = self.capabilities.capabilities(subject).await?;

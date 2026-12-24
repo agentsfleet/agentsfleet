@@ -210,6 +210,7 @@ impl Fleet {
             workspace_scope: None,
             scope_claim: None,
             issued_for: afd_auth::verifier::TokenUse::CliIdentity,
+            profile: None,
         };
         self.verifying(claims, scopes)
     }

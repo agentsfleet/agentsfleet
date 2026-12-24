@@ -179,6 +179,7 @@ fn a_narrowed_person_loses_tools_after_the_capability_window() {
             workspace_scope: None,
             scope_claim: Some("fleet:read fleet:write".into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         }),
     );
     let held = || {

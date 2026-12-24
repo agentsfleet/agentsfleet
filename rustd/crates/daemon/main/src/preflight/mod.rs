@@ -36,15 +36,16 @@ pub(crate) mod runtime;
 mod runtime_tests;
 
 pub use self::checkpoint::CHECKPOINT_STORAGE_KNOB;
-pub use self::config::{BootConfig, IdentityConfig};
+pub use self::config::{BootConfig, ClerkBackendConfig, IdentityConfig, IdentityProvider};
 pub use self::runtime::RuntimeSettings;
 use af_otlp::OtlpConfig;
 
 pub use self::knobs::{
     API_URL_KNOB, APP_URL_KNOB, ENCRYPTION_MASTER_KEY_KNOB, IDENTITY_HTTP_PROXY_URL_KNOB,
-    IDENTITY_WEBHOOK_SECRET_KNOB, MCP_RESOURCE_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB,
-    OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PLATFORM_ADMIN_WORKSPACE_KNOB, PROVIDER_API_BASE_KNOB,
-    PROVIDER_SECRET_KNOB, SLACK_API_URL_KNOB,
+    IDENTITY_PROVIDER_KNOB, IDENTITY_WEBHOOK_SECRET_KNOB, MCP_RESOURCE_URL_KNOB,
+    OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB,
+    PLATFORM_ADMIN_WORKSPACE_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
+    SLACK_API_URL_KNOB,
 };
 
 use self::knobs::{API_URL_DEFAULT, APP_URL_DEFAULT, POSTHOG_HOST_KNOB, WHY_DATABASE, WHY_NATS};
@@ -234,6 +235,8 @@ impl Readings {
                 web_clients: None,
                 #[cfg(feature = "test-util")]
                 github_client: None,
+                #[cfg(feature = "test-util")]
+                identity_timing: None,
             }),
             // Anything else: a knob that is missing or unusable, the identity
             // provider included. Every one of them has already pushed its own

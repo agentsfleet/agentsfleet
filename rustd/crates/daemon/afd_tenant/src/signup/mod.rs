@@ -84,6 +84,20 @@ impl Signups {
         Self { database, entropy }
     }
 
+    /// Reports whether `oidc_subject` already has a provisioned user row.
+    ///
+    /// # Errors
+    /// Returns a datastore error when Postgres cannot be queried.
+    pub async fn subject_exists(&self, oidc_subject: &str) -> Result<bool> {
+        let mut conn = self.database.acquire().await?;
+        let found: Option<(Uuid7,)> = sqlx::query_as(sql::SELECT_SUBJECT_EXISTS)
+            .bind(oidc_subject)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(error::query(CONTEXT_EXISTING))?;
+        Ok(found.is_some())
+    }
+
     /// Resolves a signup event to an account, opening one if there is none.
     ///
     /// # Errors

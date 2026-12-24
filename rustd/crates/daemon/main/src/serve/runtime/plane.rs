@@ -48,6 +48,9 @@ pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
         signup_writeback: identity.signup_writeback,
         sessions: identity.sessions,
         api_keys: identity.api_keys,
+        directory: identity.directory.unwrap_or_else(|| {
+            crate::identity::Directory::Clerk(afd_state::Credentials::new(database.clone()))
+        }),
         platform_admin_workspace: config.platform_admin_workspace().cloned(),
         checkpoint_storage: config.checkpoint_storage().cloned(),
         identity_webhook_secret: identity_webhook_secret(config),

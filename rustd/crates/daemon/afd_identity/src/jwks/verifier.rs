@@ -85,7 +85,7 @@ impl VerifierConfig {
     }
 }
 
-/// Verifies RS256 signed tokens against an issuer's published key set.
+/// Verifies `RS256` and `EdDSA` signed tokens against an issuer's published key set.
 #[derive(Debug)]
 pub struct JwksVerifier<S> {
     cache: KeyCache<S>,
@@ -143,6 +143,9 @@ impl<S: KeySetSource> JwksVerifier<S> {
 
         let keys = self.cache.resolve(&kid).await?;
         let key = keys.find(&kid).ok_or(VerifyError::KeyNotFound)?;
+        if key.alg() != header.signing_alg() {
+            return Err(VerifyError::UnsupportedAlgorithm);
+        }
 
         Ok((header, verify_claims(key, segments)?))
     }
@@ -259,6 +262,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
             workspace_scope: None,
             scope_claim,
             issued_for,
+            profile: claims.verified_profile(),
         })
     }
 
@@ -281,6 +285,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
             workspace_scope: ceiling?,
             scope_claim: claims.scopes.as_deref().map(Into::into),
             issued_for: TokenUse::BrowserSession,
+            profile: claims.verified_profile(),
         })
     }
 }
@@ -303,7 +308,7 @@ fn verify_claims(key: &SigningKey, segments: Segments<'_>) -> Result<Claims, Ver
         segments.signature,
         signing_input.as_bytes(),
         &key.decoding_key,
-        jsonwebtoken::Algorithm::RS256,
+        key.alg().to_jsonwebtoken(),
     )
     .map_err(|_invalid_encoding| VerifyError::Malformed)?;
     if !verified {

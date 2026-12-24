@@ -14,6 +14,7 @@ use af_core::id::Uuid7;
 use crate::credential::Presented;
 use crate::error::Unavailable;
 use crate::principal::Subject;
+use crate::verifier::VerifiedProfile;
 
 /// The SHA-256 of a presented credential, lower-case hexadecimal.
 ///
@@ -144,4 +145,21 @@ pub trait CredentialDirectory: Send + Sync + std::fmt::Debug {
         &self,
         subject: &Subject,
     ) -> impl Future<Output = Result<Option<Uuid7>, Unavailable>> + Send;
+
+    /// Resolves `subject` to its home tenant, optionally bootstrapping a new
+    /// self-hosted account from verified OIDC identity claims on first login.
+    ///
+    /// Hosted Clerk directories rely on the default implementation, which
+    /// delegates straight to [`Self::resolve_subject`] without bootstrapping.
+    ///
+    /// # Errors
+    /// [`Unavailable`] when the datastore or identity provider could not answer.
+    fn resolve_or_bootstrap(
+        &self,
+        subject: &Subject,
+        _profile: Option<&VerifiedProfile>,
+        _presented: &Presented,
+    ) -> impl Future<Output = Result<Option<Uuid7>, Unavailable>> + Send {
+        self.resolve_subject(subject)
+    }
 }

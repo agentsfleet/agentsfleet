@@ -29,6 +29,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
 | How is the SSE stream authenticated? | §"SSE stream: Next Route Handler injects Bearer" |
 | What can an AI app's token do, and where is it refused? | §AI apps over MCP |
 | How is an `ak_` Clerk user API key checked? | §"Flow 3: Tenant API key (service-to-service)" |
+| How do I self-host `agentsfleet` with Rauthy instead of Clerk? | [`SELF_HOSTED_RAUTHY.md`](./SELF_HOSTED_RAUTHY.md) |
 | What can a runner token reach — and never reach? | §"Runner token (`agt_r`): the machine principal" → §"Least privilege" |
 | Who can mint Token B, and where do secrets live? | §"Security model: who can mint Token B and where the secrets live" |
 | Where may `CLERK_SECRET_KEY` be *sent*? | §"Where the secret is sent: `CLERK_API_BASE`" |
@@ -226,9 +227,11 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 | tenant that runs its own hosts (granted per account) | `runner:tenant` |
 | read-only collaborator | `fleet:read`, `schedule:read`, `access:read`, `connector:read`, `billing:read`, `approval:read` |
 
-### CLI and API key credentials: resolved from Clerk
+### CLI and API key credentials: resolved from Clerk (hosted) or Postgres (self-hosted Rauthy)
 
-Both CLI OAuth `id_token` sessions (Flow 1) and user-scoped Clerk `ak_` API keys (Flow 3) delegate storage and revocation to Clerk. Both `identity.api_keys` and `identity.cli_credentials` are deleted, so Postgres stores zero hashes or session rows for people.
+In hosted Clerk mode (`IDENTITY_PROVIDER=clerk`, the default), Clerk stores and revokes CLI OAuth sessions and `ak_` API keys.
+
+In self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`), `agentsfleetd` verifies `RS256` and `EdDSA` tokens and creates accounts on first verified login. It resolves owner capabilities from `identity.users` and stores `ak_` API-key SHA-256 hashes in `identity.api_keys`. See [`SELF_HOSTED_RAUTHY.md`](./SELF_HOSTED_RAUTHY.md) for setup and current limits.
 
 ```
 Bearer ak_…   → Clerk /v1/api_keys/verify + GET /v1/api_keys/{id} live check
@@ -1337,7 +1340,7 @@ Each of these is a real concern, named here so future fleets and security-review
 | # | Concern | Owning future work |
 |---|---|---|
 | 1 | **Autonomous fleet identity** — persistent keypair, signed challenges, scoped credentials, server-side fleet inventory, revocation for non-human callers. | Fleet Identity spec, not yet authored (no milestone yet). |
-| 2 | **Browser-session revocation from a terminal** — `agentsfleet logout` revokes the terminal's OAuth `refresh_token` at Clerk `/oauth/revoke` and clears local `credentials.json` (`cli/src/commands/auth/logout.ts`). It deliberately leaves Clerk browser sessions alone. Revoking those would need a Clerk admin-API call (not free, rate-limited). | Separate Clerk-revocation spec, not yet authored (no milestone yet). |
+| 2 | **Browser-session revocation from a terminal** — `agentsfleet logout` revokes the terminal's OAuth `refresh_token` at Clerk `/oauth/token/revoke` and clears local `credentials.json` (`cli/src/commands/auth/logout.ts`). It deliberately leaves Clerk browser sessions alone. Revoking those would need a Clerk admin-API call (not free, rate-limited). | Separate Clerk-revocation spec, not yet authored (no milestone yet). |
 | 3 | **Device-flow social engineering / phishing** — standard RFC 8628 user-code verification requires the user to confirm the code at `app.agentsfleet.net/oauth/device` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threat model*). | Mitigated by origin-bound facade and Clerk consent confirmation. |
 | 4 | **Dashboard-JS-compromise hardening** — Sub-Resource Integrity (SRI) on the dashboard bundle, Content Security Policy (CSP) hardening, dependency-supply-chain pinning ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threat model*). | Future spec (no milestone yet). |
 | 5 | **Per-install scope ceilings** — CLI OIDC sessions and Clerk user API keys currently resolve the person's full live Clerk `public_metadata.scopes` with no narrower per-machine ceiling. | Future spec (no milestone yet). |

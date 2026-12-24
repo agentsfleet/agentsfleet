@@ -12,7 +12,7 @@
 //! not style. See [`Claims::ceiling`].
 
 use af_core::id::Uuid7;
-use afd_auth::verifier::VerifyError;
+use afd_auth::verifier::{VerifiedProfile, VerifyError};
 
 /// The tenant claim's name, in both places it may appear.
 pub(crate) const CLAIM_TENANT_ID: &str = "tenant_id";
@@ -197,6 +197,39 @@ impl Claims {
     /// Whether `aud` is an array carrying more than one audience value.
     pub(crate) fn has_multiple_audiences(&self) -> bool {
         matches!(&self.aud, Some(serde_json::Value::Array(many)) if many.len() > 1)
+    }
+
+    /// Standard OIDC profile claims when `email_verified` is explicitly `true`.
+    ///
+    /// Self-hosted JIT account bootstrap requires a provider-verified address;
+    /// an unverified or missing `email_verified` claim returns `None` so callers
+    /// fail closed or consult `/userinfo`.
+    pub(crate) fn verified_profile(&self) -> Option<VerifiedProfile> {
+        let verified = self
+            .rest
+            .get("email_verified")
+            .and_then(serde_json::Value::as_bool)?;
+        if !verified {
+            return None;
+        }
+        let email = self
+            .rest
+            .get("email")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty() && raw.contains('@'))?;
+        let display_name = self
+            .rest
+            .get("name")
+            .or_else(|| self.rest.get("preferred_username"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty())
+            .map(Into::into);
+        Some(VerifiedProfile {
+            email: email.into(),
+            display_name,
+        })
     }
 }
 

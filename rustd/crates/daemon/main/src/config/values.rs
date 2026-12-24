@@ -112,6 +112,11 @@ fn listener(values: &mut Values, listener: &super::settings::Listener) {
 
 fn identity(values: &mut Values, settings: &ConfigToml) {
     let identity = &settings.identity;
+    insert(
+        values,
+        crate::preflight::IDENTITY_PROVIDER_KNOB,
+        identity.provider.as_ref(),
+    );
     insert(values, "OIDC_ISSUER", identity.issuer.as_ref());
     insert(values, "OIDC_AUDIENCE", identity.audience.as_ref());
     insert(values, "OIDC_CLIENT_ID", identity.client_id.as_ref());
