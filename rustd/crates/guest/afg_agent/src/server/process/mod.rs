@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rustix::process::Signal;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -25,9 +24,7 @@ mod group;
 
 #[cfg(test)]
 use self::group::{EVENT_PROCESS_COMPLETED, EVENT_PROCESS_FAILED, EVENT_SIGNAL_MISSED};
-use self::group::{
-    Group, deadline, kill_subcgroup, notification, output_line, report, wait_subcgroup_or_stop,
-};
+use self::group::{Group, deadline, notification, output_line, report, wait_subcgroup_or_stop};
 use super::launch::{
     OUTPUT_BACKLOG, Placement, Plan, ProcessPlacement, Spawned, launch, prepare_process,
 };
@@ -106,7 +103,7 @@ impl ProcessRun {
         tokio::pin!(deadline);
         let mut unsent = None;
         let mut leader_exited = false;
-        let ending = loop {
+        let mut ending = loop {
             tokio::select! {
                 Some(chunk) = output.recv() => {
                     match forward_unless(&lines, process, chunk, &stop, deadline.as_mut()).await {
@@ -136,19 +133,21 @@ impl ProcessRun {
                 }
             }
         };
-        let ending = if leader_exited && self.proc_placement.cgroup_name().is_some() {
-            wait_subcgroup_or_stop(&self.proc_placement, &stop, deadline.as_mut(), ending).await
-        } else {
-            ending
-        };
+        if leader_exited {
+            (ending, unsent) = wait_subcgroup_or_stop(
+                &self.proc_placement,
+                &mut output,
+                (&lines, process),
+                &stop,
+                deadline.as_mut(),
+                ending,
+            )
+            .await;
+        }
         // Ended, so a write or a kill from here on finds no process — before
         // the supervisor can hear that it ended and ask.
         stop.cancel();
-        // Whatever the leader left in its group goes with it, and when isolated
-        // in a per-process sub-cgroup, `cgroup.kill` ends detached `setsid`
-        // grandchildren and removes `proc-<id>` before exit is reported.
-        group.signal(Signal::KILL);
-        kill_subcgroup(process, &self.proc_placement).await;
+        group.end(&self.proc_placement).await;
         finish_process(process, ending, &mut output, &lines, unsent, tasks).await;
         (process, ending)
     }
@@ -253,6 +252,8 @@ async fn forward_unless(
     }
 }
 
+#[cfg(test)]
+mod left_behind_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
