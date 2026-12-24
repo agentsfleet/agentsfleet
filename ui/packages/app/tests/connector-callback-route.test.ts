@@ -83,6 +83,11 @@ describe("connector callback recovery", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("shows general recovery when the provider supplies conflicting errors", async () => {
+    expectFailure(await complete("jira", "?error=access_denied&error=server_error"), "unavailable");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([400, 401, 500, 503])("recovers backend status %s without returning its body", async (status) => {
     fetchMock.mockResolvedValueOnce(Response.json({ access_token: "private-vendor-detail" }, { status }));
     const response = await complete();
