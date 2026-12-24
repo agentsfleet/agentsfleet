@@ -23,6 +23,12 @@ audience = "https://api-dev.agentsfleet.net"
 client_id = "Ky3rjdwV1MnwI7wU"
 api = "https://api.clerk.com/v1"
 
+# The address AI apps connect to over the Model Context Protocol (MCP), and the
+# audience their tokens must name. A signed call to /mcp under any other hostname
+# is refused; the discovery documents answer on every hostname.
+[mcp]
+resource_url = "https://mcp-dev.agentsfleet.net/mcp"
+
 [database.api]
 # Raise it when requests wait for a database connection and Postgres has free slots;
 # keep the sum across every replica under Postgres max_connections.

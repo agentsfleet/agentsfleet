@@ -100,11 +100,13 @@ async fn a_tool_request_with_no_proven_caller_is_refused() {
     let body = axum::body::to_bytes(refused.into_body(), usize::MAX).await;
     let problem = body
         .ok()
-        .map(|body| String::from_utf8_lossy(&body).into_owned());
-    assert!(
+        .and_then(|body| serde_json::from_slice::<serde_json::Value>(&body).ok());
+    assert_eq!(
         problem
             .as_ref()
-            .is_some_and(|text| text.contains("UZ-AUTH-002")),
+            .and_then(|problem| problem.get("error_code"))
+            .and_then(serde_json::Value::as_str),
+        Some("UZ-AUTH-002"),
         "{problem:?}"
     );
 }
