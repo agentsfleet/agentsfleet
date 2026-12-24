@@ -49,6 +49,7 @@ impl Fleet {
             workspace_scope: None,
             scope_claim: (!claimed.is_empty()).then(|| claimed.join(" ").into_boxed_str()),
             issued_for: TokenUse::BrowserSession,
+            profile: None,
         };
         self.verifying(claims, scopes)
     }
@@ -59,13 +60,14 @@ impl Fleet {
     /// signed ones, in the daemon's own suite.
     pub(crate) fn with_app(self, subject: &str, granted: &str, live: ScopeSet) -> Self {
         let subject = Subject::new(subject).expect("the fixture subject is not blank");
-        let _filed = self.mock_directory.clone().with_subject(&subject, tenant());
+        let _filed = self.mock_accounts.clone().with_subject(&subject, tenant());
         let claims = VerifiedClaims {
             subject,
             tenant: None,
             workspace_scope: None,
             scope_claim: Some(granted.into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         };
         self.verifying(claims, live)
     }
@@ -74,7 +76,8 @@ impl Fleet {
     pub(super) fn verifying(mut self, claims: VerifiedClaims, live: ScopeSet) -> Self {
         self.capabilities = self.capabilities.with(&claims.subject, live);
         self.authenticator = Planes::with_api_keys(
-            self.directory.clone(),
+            self.runner_lookup.clone(),
+            self.account_resolver.clone(),
             self.capabilities.clone(),
             MockVerifier::accepting(claims),
             self.api_keys.clone(),

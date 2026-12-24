@@ -9,11 +9,12 @@ mod person;
 mod request;
 mod runner_stream;
 
+use afd_auth::account::AccountResolver;
 use afd_auth::api_key::{ApiKeyVerifier, NoApiKeyVerifier};
 use afd_auth::authenticate::Registry;
 use afd_auth::capability::CapabilitySource;
-use afd_auth::directory::CredentialDirectory;
 use afd_auth::principal::Principal;
+use afd_auth::runner::RunnerLookup;
 use afd_auth::verifier::{NoVerifier, TokenVerifier};
 use afd_auth::{Error, Plane};
 
@@ -47,56 +48,73 @@ pub trait Authenticator: Send + Sync + std::fmt::Debug + 'static {
     ) -> impl Future<Output = Result<Principal, Error>> + Send;
 }
 
-/// One registry per plane, over one directory, capability source, token
-/// verifier, and external API-key verifier.
+/// One registry per plane, over one runner lookup, account resolver,
+/// capability source, token verifier, and external API-key verifier.
 #[derive(Debug, Clone)]
-pub struct Planes<D, C, V = NoVerifier, K = NoApiKeyVerifier> {
-    tenant: Registry<D, C, V, K>,
-    runner: Registry<D, C, V, K>,
-    mcp: Registry<D, C, V, K>,
+pub struct Planes<R, A, C, V = NoVerifier, K = NoApiKeyVerifier> {
+    tenant: Registry<R, A, C, V, K>,
+    runner: Registry<R, A, C, V, K>,
+    mcp: Registry<R, A, C, V, K>,
 }
 
-impl<D, C, V> Planes<D, C, V, NoApiKeyVerifier>
+impl<R, A, C, V> Planes<R, A, C, V, NoApiKeyVerifier>
 where
-    D: CredentialDirectory + Clone,
+    R: RunnerLookup + Clone,
+    A: AccountResolver + Clone,
     C: CapabilitySource + Clone,
     V: TokenVerifier + Clone,
 {
     /// Builds every plane with no external API-key verifier configured.
-    pub fn new(directory: D, capabilities: C, verifier: V) -> Self {
-        Self::with_api_keys(directory, capabilities, verifier, NoApiKeyVerifier)
+    pub fn new(runners: R, accounts: A, capabilities: C, verifier: V) -> Self {
+        Self::with_api_keys(runners, accounts, capabilities, verifier, NoApiKeyVerifier)
     }
 }
 
-impl<D, C, V, K> Planes<D, C, V, K>
+impl<R, A, C, V, K> Planes<R, A, C, V, K>
 where
-    D: CredentialDirectory + Clone,
+    R: RunnerLookup + Clone,
+    A: AccountResolver + Clone,
     C: CapabilitySource + Clone,
     V: TokenVerifier + Clone,
     K: ApiKeyVerifier + Clone,
 {
     /// Builds every plane over one set of seams, including an API-key verifier.
-    pub fn with_api_keys(directory: D, capabilities: C, verifier: V, api_keys: K) -> Self {
+    pub fn with_api_keys(
+        runners: R,
+        accounts: A,
+        capabilities: C,
+        verifier: V,
+        api_keys: K,
+    ) -> Self {
         Self {
             tenant: Registry::with_api_keys(
                 Plane::Tenant,
-                directory.clone(),
+                runners.clone(),
+                accounts.clone(),
                 capabilities.clone(),
                 verifier.clone(),
                 api_keys.clone(),
             ),
             runner: Registry::with_api_keys(
                 Plane::Runner,
-                directory.clone(),
+                runners.clone(),
+                accounts.clone(),
                 capabilities.clone(),
                 verifier.clone(),
                 api_keys.clone(),
             ),
-            mcp: Registry::with_api_keys(Plane::Mcp, directory, capabilities, verifier, api_keys),
+            mcp: Registry::with_api_keys(
+                Plane::Mcp,
+                runners,
+                accounts,
+                capabilities,
+                verifier,
+                api_keys,
+            ),
         }
     }
 
-    const fn of(&self, plane: Plane) -> &Registry<D, C, V, K> {
+    const fn of(&self, plane: Plane) -> &Registry<R, A, C, V, K> {
         match plane {
             Plane::Tenant => &self.tenant,
             Plane::Runner => &self.runner,
@@ -105,9 +123,10 @@ where
     }
 }
 
-impl<D, C, V, K> Authenticator for Planes<D, C, V, K>
+impl<R, A, C, V, K> Authenticator for Planes<R, A, C, V, K>
 where
-    D: CredentialDirectory + Clone + 'static,
+    R: RunnerLookup + Clone + 'static,
+    A: AccountResolver + Clone + 'static,
     C: CapabilitySource + Clone + 'static,
     V: TokenVerifier + Clone + 'static,
     K: ApiKeyVerifier + Clone + 'static,
@@ -140,8 +159,10 @@ mod tests {
 
     #[tokio::test]
     async fn planes_new_defaults_to_no_api_key_verifier() {
+        let credentials = afd_state::Credentials::new(afd_db::test_util::unreachable_db());
         let planes = Planes::new(
-            afd_state::Credentials::new(afd_db::test_util::unreachable_db()),
+            credentials.clone(),
+            credentials,
             NoCapabilitySource,
             NoVerifier,
         );

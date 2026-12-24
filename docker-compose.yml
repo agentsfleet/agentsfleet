@@ -142,7 +142,7 @@ services:
   # address, the one setting those files cannot hold.
   # make/test-infra.mk derives every key below from the checkout's path.
   rauthy:
-    image: ghcr.io/sebadob/rauthy:0.38.4
+    image: ghcr.io/sebadob/rauthy:0.38.5
     profiles: [identity]
     ports:
       - "127.0.0.1:${AGENTSFLEET_RAUTHY_PORT:-7009}:8080"
@@ -172,7 +172,13 @@ configs:
   rauthy-keys:
     content: |
       [{"name": "lane", "secret": {"Plain": "${TEST_RAUTHY_SECRET:-}"},
-        "access": [{"group": "Clients", "access_rights": ["read", "update"]}]}]
+        "access": [
+          {"group": "Clients", "access_rights": ["read", "create", "update", "delete"]},
+          {"group": "Users", "access_rights": ["read", "create", "update", "delete"]},
+          {"group": "Secrets", "access_rights": ["read", "update"]},
+          {"group": "Scopes", "access_rights": ["read", "create", "update", "delete"]},
+          {"group": "Sessions", "access_rights": ["read", "delete"]}
+        ]}]
   rauthy-scopes:
     content: |
       [{"name": "fleet:read"}, {"name": "fleet:write"}]

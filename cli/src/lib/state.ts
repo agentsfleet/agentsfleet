@@ -52,6 +52,8 @@ export interface Credentials {
   expires_at: number | null;
   issuer: string | null;
   client_id: string | null;
+  token_endpoint?: string | null;
+  revocation_endpoint?: string | null;
   saved_at: number | null;
   api_url: string | null;
 }
@@ -87,6 +89,8 @@ export function emptyCredentials(): Credentials {
     expires_at: null,
     issuer: null,
     client_id: null,
+    token_endpoint: null,
+    revocation_endpoint: null,
     saved_at: null,
     api_url: null,
   };
@@ -238,6 +242,8 @@ function parseCredentialsRecord(rec: Record<string, unknown> | null): Credential
     expires_at: optFinite(rec["expires_at"]),
     issuer: optString(rec["issuer"]),
     client_id: optString(rec["client_id"]),
+    token_endpoint: optString(rec["token_endpoint"]),
+    revocation_endpoint: optString(rec["revocation_endpoint"]),
     saved_at: optFinite(rec["saved_at"]),
     api_url: optString(rec["api_url"]),
   };

@@ -1,6 +1,6 @@
 // What `agentsfleet logout` ends, and what it deliberately leaves alone.
 //
-// Logout revokes this machine's OAuth refresh token at Clerk (`/oauth/revoke`)
+// Logout revokes this machine's OAuth refresh token at Clerk (`/oauth/token/revoke`)
 // when stored, and always clears local state without touching any browser
 // session or failing offline.
 
@@ -21,7 +21,7 @@ useFreshStateDir();
 const ISSUER = "https://clerk.logout-test.local";
 const CLIENT_ID = "cli_client_logout";
 const REFRESH_TOKEN = "rt_logout_fixture";
-const REVOKE_URL = `${ISSUER}/oauth/revoke`;
+const REVOKE_URL = `${ISSUER}/oauth/token/revoke`;
 
 interface OAuthCall {
   readonly url: string;

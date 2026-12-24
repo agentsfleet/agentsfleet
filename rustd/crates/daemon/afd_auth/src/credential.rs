@@ -47,7 +47,7 @@ use std::fmt;
 /// It was, and the attribute made the paragraph above false. `#[non_exhaustive]`
 /// forces every crate OUTSIDE this one to write a `_` arm, and the crate that
 /// most needs to match exhaustively — whichever one implements
-/// [`crate::directory::CredentialDirectory`] — is outside by construction,
+/// [`crate::runner::RunnerLookup`] — is outside by construction,
 /// because `afd_auth` cannot name `sqlx`. A new class would have fallen into
 /// somebody's catch-all and resolved to nothing, silently, which is the exact
 /// failure the doc promises cannot happen.
@@ -195,7 +195,7 @@ const BLANK_BYTES: [char; 4] = [' ', '\t', '\r', '\n'];
 ///   that transitively holds one is how it gets there.
 ///
 /// The value is stored untrimmed. Whitespace is consulted only to decide
-/// blankness; [`crate::directory::Digest::of`] hashes the raw bytes, so a
+/// blankness; [`crate::digest::Digest::of`] hashes the raw bytes, so a
 /// stored digest matches exactly what the minter rendered. The bytes live in a
 /// [`SecretString`], which wipes them when the request that carried them ends
 /// (Invariant 5).

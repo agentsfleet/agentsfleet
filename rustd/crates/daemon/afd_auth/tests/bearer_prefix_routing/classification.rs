@@ -6,7 +6,7 @@ use afd_auth::authenticate::Registry;
 use afd_auth::capability::NoCapabilitySource;
 use afd_auth::credential::{CredentialKind, TENANT_API_KEY_PREFIX};
 use afd_auth::error::Error;
-use afd_auth::mock::{MockApiKeyVerifier, MockCapabilities, MockDirectory};
+use afd_auth::mock::{MockAccounts, MockApiKeyVerifier, MockCapabilities, MockRunners};
 use afd_auth::plane::Plane;
 use afd_auth::principal::PersonCredential;
 use afd_auth::scope::{Scope, parse_claim};
@@ -93,10 +93,12 @@ fn the_plane_table_is_exact() {
 /// refused as a missing token would be.
 #[test]
 fn the_mcp_plane_refuses_every_other_class_without_a_lookup() {
-    let directory = MockDirectory::new();
+    let runners = MockRunners::new();
+    let accounts = MockAccounts::new();
     let registry = Registry::new(
         Plane::Mcp,
-        directory.clone(),
+        runners.clone(),
+        accounts.clone(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -105,15 +107,18 @@ fn the_mcp_plane_refuses_every_other_class_without_a_lookup() {
             .expect_err("only a signed token is considered here");
         assert_eq!(refused, Error::InvalidOrMissingToken, "{marker}");
     }
-    assert_eq!(directory.lookups(), 0);
+    assert_eq!(runners.lookups(), 0);
+    assert_eq!(accounts.lookups(), 0);
 }
 
 #[test]
 fn test_the_runner_plane_refuses_a_tenant_credential_without_a_lookup() {
-    let directory = MockDirectory::new();
+    let runners = MockRunners::new();
+    let accounts = MockAccounts::new();
     let registry = Registry::new(
         Plane::Runner,
-        directory.clone(),
+        runners.clone(),
+        accounts.clone(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -124,19 +129,18 @@ fn test_the_runner_plane_refuses_a_tenant_credential_without_a_lookup() {
 
     assert_eq!(refused, Error::InvalidRunnerToken);
     assert_eq!(refused.code().as_str(), "UZ-RUN-001");
-    assert_eq!(
-        directory.lookups(),
-        0,
-        "the refusal must cost no round trip"
-    );
+    assert_eq!(runners.lookups(), 0, "the refusal must cost no round trip");
+    assert_eq!(accounts.lookups(), 0);
 }
 
 #[test]
 fn test_the_tenant_plane_refuses_a_runner_token_without_a_lookup() {
-    let directory = MockDirectory::new();
+    let runners = MockRunners::new();
+    let accounts = MockAccounts::new();
     let registry = Registry::new(
         Plane::Tenant,
-        directory.clone(),
+        runners.clone(),
+        accounts.clone(),
         NoCapabilitySource,
         NoVerifier,
     );
@@ -147,7 +151,8 @@ fn test_the_tenant_plane_refuses_a_runner_token_without_a_lookup() {
 
     assert_eq!(refused, Error::InvalidOrMissingToken);
     assert_eq!(refused.code().as_str(), "UZ-AUTH-002");
-    assert_eq!(directory.lookups(), 0);
+    assert_eq!(runners.lookups(), 0);
+    assert_eq!(accounts.lookups(), 0);
 }
 
 // ── Provider API keys & unconfigured deployments ─────────────────────────
@@ -156,12 +161,18 @@ fn test_the_tenant_plane_refuses_a_runner_token_without_a_lookup() {
 fn test_an_api_key_resolves_without_a_jwt_verifier() {
     let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
     let tenant_key = present(&raw);
-    let directory = MockDirectory::new().with_subject(&subject(), uuid(TENANT));
+    let accounts = MockAccounts::new().with_subject(&subject(), uuid(TENANT));
     let capabilities =
         MockCapabilities::new().with(&subject(), parse_claim(Scope::FleetWrite.wire()));
     let api_keys = MockApiKeyVerifier::new().with_key(&raw, verified_key());
-    let registry =
-        Registry::with_api_keys(Plane::Tenant, directory, capabilities, NoVerifier, api_keys);
+    let registry = Registry::with_api_keys(
+        Plane::Tenant,
+        MockRunners::new(),
+        accounts,
+        capabilities,
+        NoVerifier,
+        api_keys,
+    );
 
     let principal =
         block_on(registry.authenticate(&tenant_key)).expect("api key authenticates via provider");
@@ -174,7 +185,8 @@ fn test_an_api_key_resolves_without_a_jwt_verifier() {
 fn test_a_deployment_with_no_identity_provider_refuses_tokens_and_api_keys() {
     let registry = Registry::new(
         Plane::Tenant,
-        MockDirectory::new(),
+        MockRunners::new(),
+        MockAccounts::new(),
         NoCapabilitySource,
         NoVerifier,
     );

@@ -28,7 +28,7 @@ use afd_tenant::workspace::Workspaces;
 use afd_turns::view::History;
 use afd_vault::Vault as SecretVault;
 
-use crate::identity::{ApiKeysBackend, SignupWriteback};
+use crate::identity::Identity;
 
 use super::{Authenticator, ServingPlane};
 
@@ -61,7 +61,7 @@ impl Shared for ServingPlane {
 
 impl TenantPlane for ServingPlane {
     type WorkspaceDirectory = Workspaces;
-    type ApiKeys = ApiKeysBackend;
+    type ApiKeys = Identity;
     type Team = afd_tenant::team::Team;
     type Billing = Billing;
     type Catalogue = Models;
@@ -88,7 +88,7 @@ impl TenantPlane for ServingPlane {
     }
 
     fn api_keys(&self) -> &Self::ApiKeys {
-        &self.api_keys
+        &self.identity
     }
 
     fn team(&self) -> &Self::Team {
@@ -309,7 +309,7 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
     type Approvals = Inbox;
     type Connectors = afd_connector::Connectors;
     type Signups = afd_tenant::signup::Signups;
-    type SignupMetadata = SignupWriteback;
+    type SignupMetadata = Identity;
 
     fn ingress(&self) -> &Self::Ingress {
         &self.activity.ingress
@@ -332,7 +332,7 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
     }
 
     fn signup_metadata(&self) -> &Self::SignupMetadata {
-        &self.signup_writeback
+        &self.identity
     }
 
     fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
@@ -344,7 +344,6 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
     }
 
     async fn on_user_deleted(&self, subject: &afd_auth::principal::Subject) {
-        self.capabilities.evict(subject).await;
-        self.api_keys.evict_subject(subject);
+        self.identity.evict_subject(subject).await;
     }
 }

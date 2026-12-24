@@ -8,7 +8,8 @@ use af_core::id::Uuid7;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::RunnerAdminAction;
 use afd_auth::credential::Presented;
-use afd_auth::directory::{CredentialDirectory as _, Digest};
+use afd_auth::digest::Digest;
+use afd_auth::runner::RunnerLookup as _;
 use afd_state::Credentials;
 
 use self::requests::enrolment;

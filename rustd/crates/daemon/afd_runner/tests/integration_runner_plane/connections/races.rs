@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use af_core::clock;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_db::Db;
 use afd_runner::capacity::authority::{Decision, Refusal};
 use sqlx::Connection as _;

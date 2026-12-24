@@ -4,6 +4,7 @@
 //! records: Rust has real modules, so no file needs a re-export to stay
 //! findable and `grep -rn 'SELECT' src/sql/` still returns everything.
 
+pub mod apikey;
 pub mod invite;
 pub mod member;
 pub mod models;

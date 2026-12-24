@@ -25,6 +25,8 @@ export interface SaveAccessTokenInput {
   readonly expiresAt?: number | null;
   readonly issuer?: string | null;
   readonly clientId?: string | null;
+  readonly tokenEndpoint?: string | null;
+  readonly revocationEndpoint?: string | null;
   readonly apiUrl: string | undefined;
 }
 
@@ -36,6 +38,8 @@ export interface CredentialsSnapshot {
   readonly expiresAt: number | null;
   readonly issuer: string | null;
   readonly clientId: string | null;
+  readonly tokenEndpoint?: string | null;
+  readonly revocationEndpoint?: string | null;
   readonly savedAt: number | null;
   readonly apiUrl: string | null;
 }
@@ -115,6 +119,15 @@ function parseSnapshot(raw: unknown): CredentialsSnapshot {
       typeof rec["client_id"] === "string" && rec["client_id"].length > 0
         ? rec["client_id"]
         : null,
+    tokenEndpoint:
+      typeof rec["token_endpoint"] === "string" && isSafeEndpointUrl(rec["token_endpoint"])
+        ? rec["token_endpoint"]
+        : null,
+    revocationEndpoint:
+      typeof rec["revocation_endpoint"] === "string" &&
+      isSafeEndpointUrl(rec["revocation_endpoint"])
+        ? rec["revocation_endpoint"]
+        : null,
     savedAt:
       typeof rec["saved_at"] === "number" && Number.isFinite(rec["saved_at"])
         ? rec["saved_at"]
@@ -137,6 +150,8 @@ function makeLive(env: NodeJS.ProcessEnv): CredentialsShape {
             expires_at: input.expiresAt ?? null,
             issuer: input.issuer ?? null,
             client_id: input.clientId ?? null,
+            token_endpoint: input.tokenEndpoint ?? null,
+            revocation_endpoint: input.revocationEndpoint ?? null,
             saved_at: Date.now(),
             api_url: input.apiUrl ?? null,
           }),

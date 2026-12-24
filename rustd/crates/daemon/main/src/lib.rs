@@ -46,7 +46,7 @@ pub mod tty;
 pub use self::cli::{Cli, Command};
 pub use self::daemon::{Daemon, Outcome, StopCause};
 pub use self::error::{BootFailure, Fault, MigrateFailure, Refusal};
-pub use self::identity::{Capabilities, Sessions};
+pub use self::identity::Identity;
 pub use self::inventory::{
     ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE,
     CONNECTOR_WEBHOOK_DRAIN, OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,

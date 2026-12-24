@@ -15,7 +15,7 @@ use crate::{Gateway, Result, error::ErrorKind};
 use af_core::{id::Uuid7, timing::STREAM_ANSWER_TIMEOUT};
 use af_stream::{Budget, OwnedFrame, Reader};
 use af_wire::protocol::{StreamKind, Up};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 use tokio::{
     io::DuplexStream,

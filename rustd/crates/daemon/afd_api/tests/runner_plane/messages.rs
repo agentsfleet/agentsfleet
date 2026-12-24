@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_core::error_code::{self, ErrorCode};
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use afd_fleet::run::refusal::FleetRefusal;
 use axum::Router;
 use http::{Method, StatusCode};

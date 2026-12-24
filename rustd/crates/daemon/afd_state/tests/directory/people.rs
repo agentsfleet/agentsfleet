@@ -4,8 +4,9 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_auth::directory::CredentialDirectory;
+use afd_auth::account::AccountResolver;
 use afd_auth::principal::Subject;
+use afd_auth::runner::RunnerLookup;
 use afd_state::Credentials;
 
 use crate::support::{Fixtures, digest_of, identifier, per_run};

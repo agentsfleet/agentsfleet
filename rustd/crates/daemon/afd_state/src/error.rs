@@ -4,8 +4,8 @@
 //! of its own. This one does not, and the reason is worth stating rather than
 //! leaving a reader to infer from a missing file:
 //! [`Credentials`](crate::Credentials) exists to implement `afd_auth`'s
-//! [`CredentialDirectory`](afd_auth::directory::CredentialDirectory) and
-//! [`CapabilitySource`](afd_auth::capability::CapabilitySource) seams, and both
+//! [`RunnerLookup`](afd_auth::runner::RunnerLookup) and
+//! [`AccountResolver`](afd_auth::account::AccountResolver) seams, and both
 //! of those signatures mandate [`Unavailable`]. A crate implementing a foreign
 //! trait does not get to choose the trait's error type, and inventing a second
 //! one to convert from at the boundary would add a type that exists only to be

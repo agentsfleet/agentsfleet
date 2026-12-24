@@ -22,6 +22,8 @@ mod capability_windows;
 mod claim_authority_bounds;
 #[path = "claim_shapes.rs"]
 mod claim_shapes;
+#[path = "eddsa_and_discovery.rs"]
+mod eddsa_and_discovery;
 #[path = "http_key_set.rs"]
 mod http_key_set;
 #[path = "jwks_lifetime.rs"]
@@ -31,6 +33,8 @@ mod jwks_verify_negative_paths;
 mod key_policy;
 #[path = "key_set_parsing.rs"]
 mod key_set_parsing;
+#[path = "oidc_discovery.rs"]
+mod oidc_discovery;
 #[path = "provider_claims.rs"]
 mod provider_claims;
 #[path = "provider_metadata.rs"]

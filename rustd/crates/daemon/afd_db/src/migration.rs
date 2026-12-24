@@ -184,6 +184,7 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261218110000_fleet_uploads.sql"),
     migration!("20261223090000_fleet_artifacts.sql"),
     migration!("20261224044700_connector_apps.sql"),
+    migration!("20261224050000_identity_api_keys.sql"),
 ];
 
 /// Derives the version from the filename during constant evaluation: its UTC

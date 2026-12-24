@@ -38,8 +38,8 @@ pub mod testing {
     use aws_lc_rs::encoding::AsDer as _;
     use aws_lc_rs::rand::SystemRandom;
     use aws_lc_rs::signature::{
-        ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair,
-        RsaPublicKeyComponents,
+        ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair as _,
+        RSA_PKCS1_SHA256, RsaKeyPair, RsaPublicKeyComponents,
     };
 
     /// A fresh ECDSA P-256 key, signing as `cosign sign-blob` does.
@@ -139,6 +139,33 @@ pub mod testing {
                 )
                 .expect("an RS256 signature");
             signature
+        }
+    }
+
+    /// An Ed25519 key signing `EdDSA` (`RFC 8037`), as Rauthy signs by default.
+    #[derive(Debug)]
+    pub struct Ed25519Signer(Ed25519KeyPair);
+
+    impl Ed25519Signer {
+        /// Generates an ephemeral Ed25519 test signing key pair.
+        ///
+        /// # Panics
+        /// When AWS-LC cannot generate an Ed25519 key pair.
+        #[must_use]
+        pub fn generate() -> Self {
+            Self(Ed25519KeyPair::generate().expect("ephemeral Ed25519 test key pair"))
+        }
+
+        /// The 32-byte raw public key, as a JSON Web Key's `x` carries it.
+        #[must_use]
+        pub fn public_key_bytes(&self) -> Vec<u8> {
+            self.0.public_key().as_ref().to_vec()
+        }
+
+        /// `message`'s 64-byte `EdDSA` signature.
+        #[must_use]
+        pub fn sign(&self, message: &[u8]) -> Vec<u8> {
+            self.0.sign(message).as_ref().to_vec()
         }
     }
 }

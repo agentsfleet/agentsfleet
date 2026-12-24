@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use af_core::{clock, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::runner::{AssignedPolicy, NetworkPolicy, RegisterRequest, SandboxTier};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_db::{
     Db,
     config::DbRole,

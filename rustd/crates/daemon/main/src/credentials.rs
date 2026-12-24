@@ -14,7 +14,7 @@
 //!
 //! # An unconfigured connector is not a boot refusal
 //!
-//! The rule [`crate::identity::resolve`] follows too. A deployment that
+//! The rule [`crate::identity::Clerk`] follows too. A deployment that
 //! connected only GitHub is an ordinary deployment; one that connected nothing
 //! still serves every other verb. A mint for a connector this
 //! deployment holds no credential for answers `UZ-CRED-002` — one endpoint

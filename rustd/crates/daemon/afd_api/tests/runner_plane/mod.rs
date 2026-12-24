@@ -26,7 +26,7 @@ use crate::harness;
 
 use crate::harness::code_of;
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
 
@@ -134,13 +134,13 @@ async fn test_planes_refuse_each_others_credentials() {
 
 /// A datastore that will not answer is a 503, never a 401.
 ///
-/// The distinction the whole `CredentialDirectory` seam exists for. Collapsing
+/// The distinction the whole `RunnerLookup` seam exists for. Collapsing
 /// them would report a Postgres outage as an authentication rejection, and the
 /// runner client counts rejections toward a self-termination ceiling.
 #[tokio::test]
 async fn test_runner_auth_pg_outage_503() {
     let fleet = Fleet::new().with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live);
-    fleet.directory().set_unavailable(true);
+    fleet.runner_lookup().set_unavailable(true);
     let router = fleet.router();
 
     let outage = send(&router, Method::GET, SELF_PATH, Some(RUNNER_TOKEN), "").await;
@@ -205,7 +205,7 @@ async fn test_register_enroll_gate() {
 #[tokio::test]
 async fn test_revocation_immediate() {
     let fleet = Fleet::new().with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live);
-    let directory = fleet.directory().clone();
+    let runners = fleet.runner_lookup().clone();
     let router = fleet.router();
 
     let before = send(&router, Method::GET, SELF_PATH, Some(RUNNER_TOKEN), "").await;
@@ -216,13 +216,13 @@ async fn test_revocation_immediate() {
     );
 
     // The operator cordons the host. Nothing is told to the daemon.
-    file_runner(&directory, RUNNER_TOKEN, &runner_id(), Liveness::Revoked);
+    file_runner(&runners, RUNNER_TOKEN, &runner_id(), Liveness::Revoked);
 
     let after = send(&router, Method::GET, SELF_PATH, Some(RUNNER_TOKEN), "").await;
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(code_of(after).await, "UZ-RUN-009");
     assert_eq!(
-        directory.lookups(),
+        runners.lookups(),
         2,
         "one lookup per request. Fewer means a verdict was cached, and a cached \
          verdict is a revocation that does not take effect"

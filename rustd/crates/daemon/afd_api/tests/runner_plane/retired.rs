@@ -2,13 +2,13 @@
 
 use super::{RUN_ID, RUNNER_TOKEN, TENANT_KEY};
 use crate::harness::{Fleet, runner_id, send};
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
 
 #[tokio::test]
 async fn retired_runner_routes_never_reach_authentication_or_a_handler() {
     let fleet = Fleet::new().with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live);
-    let directory = fleet.directory().clone();
+    let runners = fleet.runner_lookup().clone();
     let router = fleet.router();
     let prefix = af_wire::paths::RUNNER_SELF;
     let paths = [
@@ -33,7 +33,7 @@ async fn retired_runner_routes_never_reach_authentication_or_a_handler() {
         }
     }
     assert_eq!(
-        directory.lookups(),
+        runners.lookups(),
         0,
         "an absent route never checks a runner"
     );

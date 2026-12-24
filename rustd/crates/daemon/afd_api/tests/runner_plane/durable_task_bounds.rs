@@ -5,7 +5,7 @@
 //! datastore, which answers 503 rather than the 400 asserted here, so each
 //! refusal also carries its admitted twin.
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 

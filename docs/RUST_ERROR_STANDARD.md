@@ -117,7 +117,7 @@ the line must say which property put it there, in its own module note. Being a
 plain enum today is not the argument.
 
 **`afd_state` inherits rather than declares.** It implements `afd_auth`'s
-`CredentialDirectory` and `CapabilitySource`, whose signatures mandate
+`RunnerLookup` and `AccountResolver`, whose signatures mandate
 `Unavailable`, so it owns no error to give a hull to. A crate implementing a
 foreign trait does not choose the trait's error type.
 
