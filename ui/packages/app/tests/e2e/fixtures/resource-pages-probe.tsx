@@ -13,6 +13,7 @@ import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/Se
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
 import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 import type { McpServer } from "@/lib/api/mcp-servers";
@@ -75,6 +76,7 @@ function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
 
 function ConnectedAppsFixture() {
   const query = new URLSearchParams(location.search);
+  const catalogue = query.get("catalogue");
   const [servers, setServers] = useState<McpServer[] | null>(() => {
     if (query.get("mcp") === "unavailable") return null;
     if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
@@ -83,13 +85,23 @@ function ConnectedAppsFixture() {
   });
   const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
     ? hostedCatalogue.map(entry => ({...entry, connected: entry.id === "notion-mcp" && query.get("hosted") === "connected"})) : [];
+  const native = catalogue === "full" ? appCatalogue.filter(entry => !entry.mcp).map(entry => ({
+    ...entry,
+    display_name: entry.id === "jira" ? "Jira Service Management for Customer Operations" : entry.display_name,
+    description: entry.id === "jira" ? "Follow issues across regional support teams and answer questions in long-running customer handoffs." : entry.description,
+    connected: entry.id === "github" || entry.id === "linear",
+    label: entry.id === "github" ? "Release workspace" : null,
+    retired: entry.id === "linear",
+    configured: entry.id !== "jira" && entry.id !== "linear",
+  })) : catalogue === "empty" || catalogue === "unavailable" ? [] : query.has("directory") ? DIRECTORY : CONNECTORS;
   const refresh = () => {
     if (query.has("mcpTransport")) {
       void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={query.has("directory") ? DIRECTORY : CONNECTORS} />
+    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
+      ? <ConnectorsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>

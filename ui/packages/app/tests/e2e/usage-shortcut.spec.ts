@@ -58,7 +58,10 @@ test("the search keycap follows the platform and opens the keyboard search", asy
   }));
   for (const [platform, label, key] of [["MacIntel", "⌘K", "Meta+k"], ["Linux x86_64", "Ctrl K", "Control+k"]] as const) {
     await page.goto(chatProbe + "?alignment=1&platform=" + encodeURIComponent(platform));
-    await expect(page.getByRole("button", {name: "Search fleets and pages"}).locator("kbd")).toHaveText(label);
+    const keycap = page.getByRole("button", {name: "Search fleets and pages"}).locator("kbd");
+    await expect(keycap).toHaveText(label);
+    await expect(keycap).toHaveCSS("font-size", "12px");
+    await expect(keycap).toHaveCSS("color", "rgb(209, 214, 223)");
     await page.keyboard.press(key);
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");

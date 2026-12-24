@@ -284,7 +284,7 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
   for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Tried opening pull request", "rgb(223, 182, 152)"],
-    ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(182, 190, 203)"]] as const) {
+    ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(133, 139, 149)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
     await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", color);

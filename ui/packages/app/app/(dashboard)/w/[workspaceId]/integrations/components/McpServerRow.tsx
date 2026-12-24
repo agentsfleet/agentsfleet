@@ -8,7 +8,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { directRequestOrAction, directVoidOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
-import { AppDescription, disconnectApp } from "./connector-rows";
+import { AppDescription, disconnectApp, focusReturningApp } from "./connector-rows";
 import { useDirectory } from "./IntegrationsConnectors";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
@@ -61,7 +61,7 @@ export function McpServerRow({server, app, workspace, edit, remove, actionId, hi
   const {pending, probe, probeError, tested} = useProbe(workspace, server);
   const status = probeError ? "Connection failed" : tested || managed ? "Connected" : "Not tested";
   return <li hidden={hidden} id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="ring-inset target:ring-2 target:ring-pulse has-[:target]:ring-2 has-[:target]:ring-pulse px-xl py-md hover:bg-muted focus-within:bg-muted">
-    <div id={app && `app-${app.id}`} className="flex scroll-mt-lg flex-wrap items-center gap-lg">
+    <div ref={focusReturningApp} id={app && `app-${app.id}`} tabIndex={app && -1} className="flex scroll-mt-lg flex-wrap items-center gap-lg">
       <div className="flex min-w-0 grow basis-48 items-center gap-md">
         <ServiceMark service={server.slug} state={probeError ? "failed" : undefined} />
         <div className="min-w-0"><strong className="wrap-anywhere text-description font-bold">{server.display_name}</strong>

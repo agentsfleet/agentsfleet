@@ -18,6 +18,33 @@ async function fits(locator: Locator) {
   })).toBe(true);
 }
 
+for (const width of [320, 390]) {
+  test(`a long app description keeps its action reachable at ${width}px`, async ({page, chatProbe}) => {
+   await page.setViewportSize({width, height: 680});
+   await page.goto(chatProbe + path + "&catalogue=full&hosted=available");
+   const search = page.getByRole("searchbox", {name: "Search apps and MCP servers"});
+   await search.fill("customer handoffs");
+   const jira = page.getByTestId("integration-jira");
+   const heading = jira.getByRole("heading", {name: "Jira Service Management for Customer Operations"});
+   const status = jira.getByText("Requires platform setup");
+   const request = jira.getByRole("button", {name: "Request access to Jira Service Management for Customer Operations"});
+   await expect(jira.locator("[data-provider=jira]")).toBeVisible();
+   await expect(heading).toBeVisible();
+   await expect(status).toBeVisible();
+   await fits(jira);
+   const nameBox = (await heading.boundingBox())!;
+   const statusBox = (await status.boundingBox())!;
+   const actionBox = (await request.boundingBox())!;
+   expect(statusBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+   expect(actionBox.y).toBeGreaterThanOrEqual(statusBox.y + statusBox.height);
+   expect(actionBox.height).toBeGreaterThanOrEqual(44);
+   await page.getByRole("button", {name: "Clear search"}).press("Enter");
+   await expect(search).toBeFocused();
+   await expect(page.getByRole("button", {name: "Disconnect Linear"})).toBeVisible();
+   await expect(page.getByRole("button", {name: "Sign in to Notion"})).toBeVisible();
+  });
+}
+
 for (const theme of ["dark", "light"] as const) {
   test(`Apps & tools and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
     await page.setViewportSize(info.project.name === "chromium" ? {width: 1440, height: 900} : {width: 390, height: 844});
@@ -361,6 +388,7 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   const search = page.getByRole("searchbox", {name:"Search apps and MCP servers"});
   const linear = page.getByTestId("integration-linear");
   await expect(linear).toBeInViewport();
+  await expect(linear).toBeFocused();
   await expect(linear).toContainText("Connected");
   await expect(linear).not.toContainText("Connected · Linear");
   const requests: string[] = [];
@@ -389,6 +417,11 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   await page.getByRole("button", {name: "MCP servers", exact: true}).click();
   await expect(page.getByRole("region", {name: "MCP servers"})).toBeFocused();
   expect(requests).toEqual([]);
+
+  await page.goto(chatProbe + path + "&hosted=connected#app-notion-mcp");
+  const notion = page.getByRole("listitem", {name: "Notion"}).locator("#app-notion-mcp");
+  await expect(notion).toBeInViewport();
+  await expect(notion).toBeFocused();
 });
 
 test("finds Buffer through its channels and reviews the destination before saving", async ({page, chatProbe, isMobile}, info) => {

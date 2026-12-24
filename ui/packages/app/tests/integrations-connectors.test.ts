@@ -242,6 +242,17 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     }
   });
 
+  it("focuses the connector in the sign-in return URL when its row mounts", () => {
+    const original = window.location.href;
+    window.history.replaceState(null, "", "#app-slack");
+    try {
+      renderConnectors([GITHUB, {...SLACK, connected: true}]);
+      expect(document.activeElement).toBe(screen.getByTestId("integration-slack"));
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("disconnects from the row and shows Connect when the catalog refreshes", async () => {
     disconnectConnectorActionMock.mockResolvedValue({ ok: true, data: undefined });
     const view = renderConnectors([{ ...GITHUB, connected: true }]);
@@ -346,6 +357,7 @@ it("searches connected apps, clears the query, and focuses the MCP section", () 
   fireEvent.change(search, {target: {value: "nowhere"}});
   expect(screen.getByText("No matching apps")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Clear search"}));
+  expect(document.activeElement).toBe(search);
   const mcp = screen.getByRole("region", {name: "MCP list"});
   const scroll = vi.fn();
   mcp.scrollIntoView = scroll;

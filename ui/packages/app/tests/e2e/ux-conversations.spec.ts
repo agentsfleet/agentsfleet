@@ -111,7 +111,8 @@ test("the restore drill and separate tool reference share one receipt presentati
   await chat.locator("#live-request-access > summary").click();
   const access = chat.locator("#live-request-access");
   await expect(access.locator(".log-meta")).toHaveText("Duration 264ms");
-  await expect(access.locator("footer")).toHaveText("Already available");
+  await expect(access.locator("summary .tool-action")).toHaveText("Confirmed access github");
+  await expect(access.locator("footer")).toHaveText("Access already available");
   await expect(page).toHaveURL(review("linkwarden-restore"));
 });
 

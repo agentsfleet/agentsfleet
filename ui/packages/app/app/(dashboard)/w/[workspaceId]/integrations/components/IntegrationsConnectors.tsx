@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, DashboardPanel, Input, Section } from "@agentsfleet/design-system";
-import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspaceNotice, WorkspaceNotice } from "@/components/layout/WorkspaceNotice";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -23,16 +23,17 @@ export function useDirectory() {
 
 export function ConnectionDirectory({icons, children}: {icons: Icons; children: ReactNode}) {
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const label = "Search apps and MCP servers";
   const clear = () => setSearch("");
   return <Directory value={{query: search.trim().toLowerCase(), clear, icons}}>
     <div className="flex flex-wrap items-center justify-between gap-sm">
       <div className="relative min-w-0 grow basis-72 sm:max-w-search">
         {icons.search}
-        <Input type="search" aria-label={label} placeholder="Search apps & tools" value={search} className="min-h-11 w-full pl-9"
+        <Input ref={searchInput} type="search" aria-label={label} placeholder="Search apps & tools" value={search} className="min-h-11 w-full pl-9"
           onChange={event => setSearch(event.target.value)} />
       </div>
-      {search ? <Button variant="ghost" onClick={clear}>Clear search</Button> :
+      {search ? <Button variant="ghost" onClick={() => {clear(); searchInput.current?.focus();}}>Clear search</Button> :
         <Button variant="ghost" onClick={() => {
           const section = document.getElementById("mcp-servers");
           section?.focus({preventScroll: true});

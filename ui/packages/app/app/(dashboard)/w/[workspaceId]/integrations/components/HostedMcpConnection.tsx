@@ -2,7 +2,7 @@
 
 import { ServiceMark, ServiceStatus, Button, Spinner, cn } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
-import { AppDescription, useConnectorRedirect } from "./connector-rows";
+import { AppDescription, focusReturningApp, useConnectorRedirect } from "./connector-rows";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 
 const REDIRECTING_LABEL = "Redirecting…";
@@ -10,7 +10,7 @@ const REDIRECTING_LABEL = "Redirecting…";
 export function HostedMcpConnection({workspace, entry, hidden, onToken, tokenId}: {onToken?: () => void; tokenId?: string; hidden?: boolean; workspace: string; entry: ConnectorCatalogEntry}) {
   const router = useRouter();
   const status = entry.connected ? "Connection settings unavailable" : entry.configured ? "" : "Requires platform setup";
-  return <li hidden={hidden} id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name}
+  return <li ref={focusReturningApp} hidden={hidden} id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name}
     className={cn("ring-inset target:ring-2 target:ring-pulse grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-md px-xl py-md hover:bg-muted focus-within:bg-muted max-summary:gap-md max-summary:px-md max-summary:[&>[data-slot=provider-mark]]:size-8!", hidden && "hidden")}>
     <ServiceMark service={entry.id} state={entry.configured && !entry.connected ? "sign-in" : undefined} />
     <div className="min-w-0 wrap-anywhere">
