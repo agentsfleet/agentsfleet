@@ -1,4 +1,5 @@
 import {expect, test} from "@playwright/test";
+import {CONNECTOR_FAILURE_COPY} from "@/lib/connectors/completion";
 
 function prototype(route: string): string {
   return new URL(`../../../../../docs/human_app.html#${route}`, import.meta.url).href;
@@ -30,6 +31,14 @@ test("the review opens Terminal, the replayable setup in a new tab, and the comp
   await animation.emulateMedia({reducedMotion: "reduce"});
   await expect(replay).toBeHidden();
   await animation.close();
+  const [connection] = await Promise.all([
+    context.waitForEvent("page"),
+    walkthrough.getByRole("link", {name: "App connection recovery"}).click(),
+  ]);
+  await expect(connection).toHaveURL(prototype("app-connection"));
+  await expect(connection.getByRole("heading", {name: "App connection recovery"})).toBeFocused();
+  await expect(page).toHaveURL(prototype("review"));
+  await connection.close();
   await walkthrough.getByRole("link", {name: "Compact Summary"}).click();
   await expect(page).toHaveURL(prototype("compact-summary"));
   const landscape = page.locator("#fleet-summary .watch-sky");
@@ -53,6 +62,30 @@ test("the setup demo enables Continue only after confirming readiness", async ({
   await next.click();
   await expect(page).toHaveURL(prototype("empty"));
   await expect(page.locator("#message")).toBeFocused();
+});
+
+test("workspace setup previews each app connection recovery with the app’s copy", async ({page}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(prototype("workspace-setup"));
+  await page.getByRole("link", {name: "Connection screens"}).click();
+  await expect(page).toHaveURL(prototype("app-connection"));
+  await expect(page).toHaveTitle("App connection recovery · agentsfleet");
+  const gallery = page.getByRole("region", {name: "App connection recovery"});
+  await expect(gallery.getByRole("heading", {level: 2})).toBeFocused();
+  await expect(gallery.getByRole("article")).toHaveCount(4);
+  for (const {title, description} of Object.values(CONNECTOR_FAILURE_COPY)) {
+    const sample = gallery.getByRole("article", {name: title});
+    await expect(sample.getByText(description, {exact: true})).toBeVisible();
+    await expect(sample.getByRole("link", {name: "Back to Apps & tools"})).toHaveAttribute("href", "#connections");
+  }
+  await gallery.getByRole("link", {name: "Workspace setup"}).click();
+  await expect(page).toHaveURL(prototype("workspace-setup"));
+  await expect(page.getByRole("heading", {name: "Setting up your workspace"})).toBeFocused();
+  await expect(page.getByRole("button", {name: "Continue to New fleet"})).toBeInViewport();
+  await page.getByRole("link", {name: "Connection screens"}).click();
+  await expect(page).toHaveURL(prototype("app-connection"));
+  await gallery.getByRole("article", {name: "Couldn’t confirm the connection"}).getByRole("link").click();
+  await expect(page).toHaveURL(prototype("connections"));
 });
 
 test("workspace setup opens New fleet before sending the first task", async ({page}) => {

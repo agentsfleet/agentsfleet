@@ -56,15 +56,61 @@ body {
   scrollbar-gutter: auto;
 }
 
-.dashboard-recovery-art {
+.dashboard-recovery-art, .app-connection-art {
   display: grid;
-  height: clamp(6rem, 28dvh, 9rem);
   place-items: center;
   background:
     radial-gradient(ellipse at center, color-mix(in srgb, var(--info) 22%, transparent), transparent 73%),
     repeating-linear-gradient(0deg, transparent 0 23px, var(--border) 24px),
     repeating-linear-gradient(90deg, transparent 0 23px, var(--border) 24px),
     var(--surface-2);
+}
+
+.dashboard-recovery-art { height: clamp(6rem, 28dvh, 9rem); }
+
+.app-connection-art {
+  min-block-size: clamp(4.5rem, 20dvh, 6rem);
+  border-block-end: 1px solid var(--border);
+}
+
+.app-connection-diagram {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-md);
+  color: var(--info);
+}
+
+.app-connection-node {
+  box-sizing: border-box;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: var(--sp-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+}
+
+.app-connection-trace {
+  position: relative;
+  inline-size: 3.5rem;
+  border-block-start: 1px dashed currentColor;
+}
+
+.app-connection-trace::after {
+  position: absolute;
+  inset-block-start: -.25rem;
+  inset-inline-start: calc(50% - .25rem);
+  inline-size: .5rem;
+  aspect-ratio: 1;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--surface-2);
+  content: "";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-connection-diagram { animation: app-connection-reveal .6s ease-out both; }
+  @keyframes app-connection-reveal { from { opacity: 0; transform: translateY(.25rem); } }
 }
 
 .app-dashboard-canvas:has(> div > .dashboard-recovery-layout) {

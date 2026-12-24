@@ -3,20 +3,32 @@
 export const CONNECTOR_RETURN_COOKIE = "connector_return_";
 export const CONNECTOR_COMPLETION_PATH = "/connectors/complete";
 export const CONNECTOR_FAILURE_COPY = {
-  denied: "Authorization was cancelled. You can start a new connection when you are ready.",
-  session: "Your session expired. Sign in, then start a new connection from Apps & tools.",
-  expired: "This connection attempt expired or was already used. Start a new connection from Apps & tools.",
-  unavailable: "We could not finish the connection. Check its status in Apps & tools, then try again if needed.",
+  denied: {
+    title: "App access wasn’t granted",
+    description: "To connect the app, start again from Apps & tools and approve access when prompted.",
+  },
+  session: {
+    title: "Sign in to connect the app",
+    description: "Your session ended. Sign in again, then start a new connection in Apps & tools.",
+  },
+  expired: {
+    title: "Connection link is no longer valid",
+    description: "Start a new connection from Apps & tools to get a fresh link.",
+  },
+  unavailable: {
+    title: "Couldn’t confirm the connection",
+    description: "Check the app’s status in Apps & tools. If it’s disconnected, start a new connection.",
+  },
 } as const;
 
 const RETURN_PATH_PATTERN = /^\/w\/[a-zA-Z0-9_-]{1,128}\/integrations$/;
 
-export function connectorReturnPath(value: string | undefined): string | null {
-  return value && RETURN_PATH_PATTERN.test(value) ? value : null;
+export function connectorReturnPath(value: string | string[] | undefined): string | null {
+  return typeof value === "string" && RETURN_PATH_PATTERN.test(value) ? value : null;
 }
 
-export function connectorFailureCopy(reason: string | undefined): string {
-  return reason && Object.hasOwn(CONNECTOR_FAILURE_COPY, reason)
+export function connectorFailureCopy(reason: string | string[] | undefined) {
+  return typeof reason === "string" && Object.hasOwn(CONNECTOR_FAILURE_COPY, reason)
     ? CONNECTOR_FAILURE_COPY[reason as keyof typeof CONNECTOR_FAILURE_COPY]
     : CONNECTOR_FAILURE_COPY.unavailable;
 }

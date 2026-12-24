@@ -239,6 +239,35 @@ describe("an addressed chat message", () => {
     expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
   });
 
+  it("keeps the open chat’s receipt when a previous chat’s send is acknowledged later", async () => {
+    const previousPosted = Promise.withResolvers<void>();
+    const previousReply = Promise.withResolvers<Response>();
+    const accepted = () => Response.json({status: "accepted", turn_id: TURN_ID, replayed: false}, {status: 202});
+    network.mockImplementation(async url => {
+      if (url === BOB_LOOKUP) return listOf(summary(BOB, BOB_NAME));
+      if (url === `${LIST_ROUTE}name=${HERE_NAME}`) return listOf(summary(HERE, HERE_NAME));
+      if (url === messagesOf(BOB)) {
+        previousPosted.resolve();
+        return previousReply.promise;
+      }
+      if (url === messagesOf(HERE)) return accepted();
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const {hook} = chat();
+    const earlier = hook.result.current.delivery.onNew(message("@agentbob Please send your status"));
+    await act(() => previousPosted.promise);
+    hook.rerender({id: BOB, name: BOB_NAME});
+    await act(() => hook.result.current.delivery.onNew(message("@support-triage The leads are ready")));
+    const receipt = {fleetId: HERE, fleetName: HERE_NAME, turnId: TURN_ID};
+    expect(hook.result.current.delivery.forwarded).toEqual(receipt);
+    await act(async () => {
+      previousReply.resolve(accepted());
+      await earlier;
+    });
+    expect(posts().map(post => post.url)).toEqual([messagesOf(BOB), messagesOf(HERE)]);
+    expect(hook.result.current.delivery.forwarded).toEqual(receipt);
+  });
+
   it("delivery_resends_to_the_fleet_the_first_attempt_resolved_even_if_the_name_moved", async () => {
     const OTHER = "0199a801-1000-7000-8000-0000000000c0";
     let saved = summary(BOB, BOB_NAME);

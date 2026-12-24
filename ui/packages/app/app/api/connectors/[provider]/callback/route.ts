@@ -20,6 +20,7 @@ const JSON_CONTENT_TYPE = "application/json";
 const BEARER_PREFIX = "Bearer ";
 const PUSHOVER_USER_KEY_PARAM = "pushover_user_key";
 const PUSHOVER_UNSUBSCRIBED_PARAM = "pushover_unsubscribed";
+const PROVIDER_DENIAL_CODES = new Set(["access_denied", "denied"]);
 const REDIRECT_STATUS = 302;
 const INVALID_PROVIDER_STATUS = 400;
 const STATE_REFUSED_STATUS = 400;
@@ -47,7 +48,10 @@ async function relay(req: Request, provider: string, signal: AbortSignal): Promi
   signal.throwIfAborted();
   if (!token) return failed(req, provider, "session");
   const incoming = new URL(req.url);
-  if (incoming.searchParams.has("error")) return failed(req, provider, "denied");
+  const providerError = incoming.searchParams.get("error");
+  if (providerError !== null) {
+    return failed(req, provider, PROVIDER_DENIAL_CODES.has(providerError) ? "denied" : "unavailable");
+  }
   const upstream = new URL(`${COMPLETE_PATH_PREFIX}${provider}${COMPLETE_PATH_SUFFIX}`, requireApiOrigin());
   const forwardParams = new URLSearchParams(incoming.searchParams);
   const userKey = forwardParams.get(PUSHOVER_USER_KEY_PARAM);

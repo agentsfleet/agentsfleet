@@ -437,10 +437,35 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .workspace-opening-art .guffy-portrait { position: absolute; inset: auto calc(50% - 3.75rem) 0; width: 7.5rem; height: 7.5rem; }
 .workspace-opening-star { position: absolute; top: 26%; left: 23%; width: 10px; aspect-ratio: 1; color: var(--info); background: currentColor; opacity: .65; clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
 .workspace-opening-star + .workspace-opening-star { top: 19%; left: 73%; width: 13px; }
-.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]) {
+.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]), .app-connection-art {
   background: radial-gradient(ellipse at center, var(--lake), transparent 73%),
     repeating-linear-gradient(0deg, transparent 0 23px, var(--soft-line) 24px),
     repeating-linear-gradient(90deg, transparent 0 23px, var(--soft-line) 24px), var(--surface);
+}
+.connection-review { max-width: 55rem; margin-inline: auto; padding: var(--s5) var(--s4) var(--s6); }
+.connection-review-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); margin-block-end: var(--s4); }
+.connection-review-header h2 { font-size: var(--fs-page-title); line-height: 1.3; font-weight: 650; }
+.connection-review-grid { display: grid; gap: var(--s4); }
+@media (min-width: 50rem) { .connection-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.connection-preview-card { display: flex; flex-direction: column; width: 100%; border-radius: var(--radius); }
+.app-connection-art { display: grid; min-block-size: clamp(4.5rem, 20dvh, 6rem); place-items: center; border-block-end: 1px solid var(--line); }
+.app-connection-diagram { display: flex; align-items: center; gap: var(--s2); color: var(--info); }
+.app-connection-node { display: grid; inline-size: 2.75rem; block-size: 2.75rem; place-items: center; border: 1px solid var(--strong-line); border-radius: var(--radius-sm); background: var(--panel); }
+.app-connection-node i { width: 26px; height: 26px; }
+.app-connection-trace { position: relative; inline-size: 3.5rem; border-block-start: 1px dashed currentColor; }
+.app-connection-trace::after { content: ''; position: absolute; inset-block-start: -.25rem; inset-inline-start: calc(50% - .25rem); inline-size: .5rem; aspect-ratio: 1; border: 1px solid currentColor; border-radius: 50%; background: var(--surface); }
+.connection-preview-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s4); }
+@media (min-width: 40rem) { .connection-preview-body { padding: var(--s6); } }
+.connection-preview-body h3 { font-size: var(--fs-page-title); line-height: 1.3; font-weight: 650; }
+.connection-preview-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }
+.connection-preview-body .connection-preview-label { font-weight: 600; }
+.connection-preview-action { display: inline-flex; align-items: center; gap: var(--s2); margin-block-start: auto; padding-block-start: var(--s2); }
+@media (min-width: 40rem) { .connection-preview-action { padding-block-start: var(--s4); } }
+.connection-preview-action > a { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; text-decoration: none; }
+.workspace-preview-jump { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; color: var(--secondary); font-size: var(--fs-control); }
+@media (prefers-reduced-motion: no-preference) {
+  .connection-review:has(#app-connection:target) .app-connection-diagram { animation: app-connection-reveal .6s ease-out both; }
+  @keyframes app-connection-reveal { from { opacity: 0; transform: translateY(.25rem); } }
 }
 .workspace-opening-signal { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 6rem; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; }
 .workspace-opening-signal::before, .workspace-opening-signal::after { content: ''; position: absolute; inset: 14%; border: 1px solid var(--line); border-radius: 50%; }
@@ -4766,6 +4791,32 @@ const SIGNUP_PREVIEW_MS = 2400;
 const RETRY_PREVIEW_SECONDS = 2;
 let workspaceOpeningTimers = [];
 
+const connectorRecoveryExamples = [
+  ['Couldn’t confirm the connection', 'Check the app’s status in Apps & tools. If it’s disconnected, start a new connection.'],
+  ['App access wasn’t granted', 'To connect the app, start again from Apps & tools and approve access when prompted.'],
+  ['Connection link is no longer valid', 'Start a new connection from Apps & tools to get a fresh link.'],
+  ['Sign in to connect the app', 'Your session ended. Sign in again, then start a new connection in Apps & tools.'],
+];
+
+function connectorRecoveryPreview() {
+  return `<section class="connection-review" aria-labelledby="app-connection">
+    <header class="connection-review-header"><h2 id="app-connection" tabindex="-1">App connection recovery</h2>
+      <a class="workspace-preview-jump" href="#workspace-setup">${icon('caret-up')}Workspace setup</a></header>
+    <div class="connection-review-grid">${connectorRecoveryExamples.map(([title, description], index) => `
+      <article class="workspace-opening-card connection-preview-card" aria-labelledby="connection-preview-title-${index}">
+        <div class="app-connection-art" aria-hidden="true"><div class="app-connection-diagram">
+          <span class="app-connection-node">${icon('app-grid')}</span><span class="app-connection-trace"></span>
+          <span class="app-connection-node">${icon('plugs-connected')}</span>
+        </div></div>
+        <div class="connection-preview-body">
+          <p class="connection-preview-label">Apps &amp; tools</p><h3 id="connection-preview-title-${index}">${esc(title)}</h3>
+          <p>${esc(description)}</p>
+          <div class="connection-preview-action"><a class="primary" href="#connections">Back to Apps &amp; tools ${icon('caret-right')}</a></div>
+        </div>
+      </article>`).join('')}</div>
+  </section>`;
+}
+
 function brandSignal() {
   const rays = ['M12 2v6', 'M19.07 4.93l-4.24 4.24', 'M22 12h-6', 'M19.07 19.07l-4.24-4.24',
     'M12 22v-6', 'M4.93 19.07l4.24-4.24', 'M2 12h6', 'M4.93 4.93l4.24 4.24'];
@@ -4818,15 +4869,17 @@ function workspaceOpeningView(view) {
   const action = view === 'sign-up-loading' ? '' : `<div class="workspace-opening-actions">
     ${setupPreview ? '<button type="button" class="secondary" data-action="replay-workspace-setup">Replay animation</button>' : ''}
     <button type="button" class="primary" ${paused ? 'data-view="workspace-retry"' : 'data-action="finish-workspace-opening"'}${setupPreview ? ' disabled' : ''}>
-    ${setup ? 'Continue to New fleet' : paused ? 'Try again' : 'Retry now'}</button></div>`;
+    ${setup ? 'Continue to New fleet' : paused ? 'Try again' : 'Retry now'}</button>
+    ${setupPreview ? `<a class="workspace-preview-jump" href="#app-connection">Connection screens ${icon('caret-down')}</a>` : ''}</div>`;
   const variant = setupPreview ? 'setup-preview' : setup ? 'setup' : paused ? 'paused' : 'retry';
   const brand = setup ? `<div class="auth-loading-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg>agentsfleet</div>` : '';
   return `<div class="workspace-opening"><section class="workspace-opening-card" aria-labelledby="workspace-opening-title">${brand}
     <div class="workspace-opening-art" data-variant="${variant}" aria-hidden="true">${art}</div>
     <div class="workspace-opening-body">
-      <h1 id="workspace-opening-title">${title}</h1><p id="workspace-opening-description">${description}</p>
+      <h1 id="workspace-opening-title"${setupPreview ? ' tabindex="-1"' : ''}>${title}</h1><p id="workspace-opening-description">${description}</p>
       <output id="workspace-opening-status">${status}</output>${action}
-      ${paused ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>`;
+      ${paused ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>
+    ${setupPreview ? connectorRecoveryPreview() : ''}`;
 }
 
 function workspaceRetryStatus(seconds) {
@@ -8611,6 +8664,7 @@ function reviewView() {
     <a href="#compact-summary">${icon('rail-right')}Compact Summary</a>
     <a href="#chat-blocked">${icon('wrench')}Mixed tool results</a>
     <a href="#workspace-retry">${icon('clock-clockwise')}Error screen</a>
+    <a href="#app-connection" target="_blank" rel="noopener">${icon('plugs-connected')}App connection recovery ${icon('arrow-up-right')}</a>
     <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
     <a href="#cli-sign-in">${icon('key')}CLI sign-in</a>
     <a href="#cli-browser-approval">${icon('terminal-window')}CLI authorization</a>
@@ -8644,7 +8698,7 @@ function reviewView() {
   </section>
   <section class="prior-review" aria-labelledby="onboarding-review-title">
     <h3 id="onboarding-review-title">Workspace setup and recovery</h3>
-    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-paused">Retry paused</a></p>
+    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-paused">Retry paused</a> · <a href="#app-connection" target="_blank" rel="noopener">App connection recovery (opens in a new tab)</a></p>
   </section>
   <section class="prior-review" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Previously approved by Indy</h3>
@@ -9720,6 +9774,16 @@ function openLinkedView() {
   if (view === 'cli-sign-in' || cliAuthorizationViews.has(view)) {
     showView('cli-sign-in', false, view);
     $(view === 'cli-sign-in' ? '#sign-in-title' : '#cli-authorization-title').focus({preventScroll:true});
+    return;
+  }
+  if (view === 'workspace-setup' || view === 'app-connection') {
+    if (appState.view !== 'workspace-setup') showView('workspace-setup', false, view);
+    else appState.route = view;
+    const connections = view === 'app-connection';
+    document.title = connections ? 'App connection recovery · agentsfleet' : 'Workspace animation · agentsfleet';
+    $(connections ? '#app-connection' : '#workspace-opening-title').focus({preventScroll:true});
+    if (connections) $('.connection-review').scrollIntoView({block:'start', behavior:'instant'});
+    else $('#main').scrollTop = 0;
     return;
   }
   if (view === 'compact-summary') {

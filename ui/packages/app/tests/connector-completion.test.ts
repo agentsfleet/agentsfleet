@@ -9,23 +9,32 @@ describe("connector recovery hints", () => {
   it.each(["//evil.example", "https://evil.example", "/w/../integrations", "/w/ws/integrations?code=private", "/w/ws/integrations#fragment", undefined])("refuses an unsafe return path: %s", value => {
     expect(connectorReturnPath(value)).toBeNull();
   });
+  it("refuses a repeated return path", () => {
+    expect(connectorReturnPath(["/w/ws_1/integrations", "/w/ws_2/integrations"])).toBeNull();
+  });
   it("retains only a workspace integrations path", () => {
     expect(connectorReturnPath("/w/ws_1/integrations")).toBe("/w/ws_1/integrations");
   });
-  it("never echoes an unknown reason", () => {
-    expect(connectorFailureCopy("private-vendor-detail")).toBe(connectorFailureCopy("unavailable"));
-    expect(connectorFailureCopy("constructor")).toBe(connectorFailureCopy("unavailable"));
+  it("uses generic recovery copy for unknown or repeated reasons", () => {
+    for (const reason of ["private-vendor-detail", "constructor", ["denied", "session"], undefined]) {
+      expect(connectorFailureCopy(reason)).toEqual({
+        title: "Couldn’t confirm the connection",
+        description: "Check the app’s status in Apps & tools. If it’s disconnected, start a new connection.",
+      });
+    }
   });
 
-  it("offers a fresh workspace attempt without exposing provider details", async () => {
-    render(await CompletionPage({ searchParams: Promise.resolve({
-      reason: "private-vendor-detail", return_to: "/w/ws_1/integrations",
-    }) }));
-    const recovery = within(screen.getByRole("main", { name: "Connection could not finish" }));
-    expect(recovery.getByRole("heading", { level: 1, name: "Connection could not finish" })).toBeTruthy();
-    expect(recovery.getByRole("status").textContent).toBe(connectorFailureCopy("unavailable"));
-    expect(recovery.getByRole("link", { name: "Back to Apps & tools" }).getAttribute("href"))
-      .toBe("/w/ws_1/integrations");
+  it.each([
+    ["denied", "App access wasn’t granted", "To connect the app, start again from Apps & tools and approve access when prompted."],
+    ["session", "Sign in to connect the app", "Your session ended. Sign in again, then start a new connection in Apps & tools."],
+    ["expired", "Connection link is no longer valid", "Start a new connection from Apps & tools to get a fresh link."],
+    ["private-vendor-detail", "Couldn’t confirm the connection", "Check the app’s status in Apps & tools. If it’s disconnected, start a new connection."],
+  ])("shows the next step for %s and returns to the workspace", async (reason, title, nextStep) => {
+    render(await CompletionPage({ searchParams: Promise.resolve({ reason, return_to: "/w/ws_1/integrations" }) }));
+    const recovery = within(screen.getByRole("main", { name: title }));
+    expect(recovery.getByRole("heading", { level: 1, name: title })).toBeTruthy();
+    expect(recovery.getByText(nextStep)).toBeTruthy();
+    expect(recovery.getByRole("link", { name: "Back to Apps & tools" }).getAttribute("href")).toBe("/w/ws_1/integrations");
     expect(screen.queryByText("private-vendor-detail")).toBeNull();
   });
 
