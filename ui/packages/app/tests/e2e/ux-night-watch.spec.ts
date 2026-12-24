@@ -226,7 +226,7 @@ test("native issue and support connections are independent of MCP servers", asyn
     const connect = apps.getByRole("button", {name:"Connect " + name, exact:true});
     await connect.click();
     const disconnect = apps.getByRole("button", {name:"Disconnect " + name, exact:true});
-    await expect(disconnect).toBeFocused();
+    await expect(apps.getByRole("group", {name, exact: true})).toBeFocused();
     await disconnect.press("Enter");
     await expect(connect).toBeFocused();
   }
