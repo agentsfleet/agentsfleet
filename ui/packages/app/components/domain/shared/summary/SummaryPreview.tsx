@@ -1,12 +1,14 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useId, useState } from "react";
 import { Button, Section, cn } from "@agentsfleet/design-system";
 import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 
+export type SummaryPreviewKind = keyof typeof LIST_LABEL;
+
 export const SUMMARY_PREVIEW_ROWS = 5;
 const LIST_LABEL = {files: "Changed file paths", sources: "Web sources", "access entries": "Access entries"};
-export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
 export function SummaryPreview({kind, count, children}: {
   kind: SummaryPreviewKind; count: number; children: (preview: boolean) => ReactNode;

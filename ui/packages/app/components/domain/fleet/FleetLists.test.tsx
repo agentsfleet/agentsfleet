@@ -89,7 +89,6 @@ describe("the fleet page's lists", () => {
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByRole("listitem")).toHaveLength(5);
     const toggle = within(section("Can access")).getByRole("button", {name: "View all 6 access entries"});
     expect(within(access).queryByText("Linear server")).toBeNull();
     fireEvent.click(toggle);

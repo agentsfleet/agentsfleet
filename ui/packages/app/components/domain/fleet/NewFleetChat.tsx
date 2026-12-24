@@ -64,14 +64,16 @@ export function NewFleetChat({workspace}: {workspace: string}) {
           </Button>
         </ThreadPrimitive.Suggestion>)}
       </div>
-    </>}>
-      <div role="log" aria-live="off" className="mx-auto flex w-full flex-1 flex-col">
-        <div className="content-entrance flex w-full flex-col items-center text-center">
-          <WatchSky variant="fleet" />
-          <PageTitle className="mb-lg text-new-fleet-title leading-new-fleet-title tracking-new-fleet-title">New fleet</PageTitle>
-          <p className="text-new-fleet-description leading-label text-muted-foreground">What should your agents work on?</p>
-        </div>
-      </div>
-    </ChatThread>
+    </>}><NewFleetIntro /></ChatThread>
   </div></FleetModelContext></AssistantRuntimeProvider>;
+}
+
+function NewFleetIntro() {
+  return <div role="log" aria-live="off" className="mx-auto flex w-full flex-1 flex-col">
+    <div className="content-entrance flex w-full flex-col items-center text-center">
+      <WatchSky variant="fleet" />
+      <PageTitle className="mb-lg text-new-fleet-title leading-new-fleet-title tracking-new-fleet-title">New fleet</PageTitle>
+      <p className="text-new-fleet-description leading-label text-muted-foreground">What should your agents work on?</p>
+    </div>
+  </div>;
 }
