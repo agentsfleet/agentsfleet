@@ -55,6 +55,7 @@ describe("cn", () => {
   it("preserves the font family while resolving semantic weight and size overrides", () => {
     expect(cn("font-sans font-control", "font-semibold")).toBe("font-sans font-semibold");
     expect(cn("font-sans font-semibold", "font-title")).toBe("font-sans font-title");
+    expect(cn("font-sans font-title", "font-section")).toBe("font-sans font-section");
     expect(cn("font-sans font-normal", "font-activity-group")).toBe("font-sans font-activity-group");
     expect(cn("text-foreground text-composer leading-composer", "text-muted-foreground"))
       .toBe("text-composer leading-composer text-muted-foreground");

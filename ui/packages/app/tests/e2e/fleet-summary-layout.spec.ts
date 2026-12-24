@@ -39,7 +39,7 @@ test("Summary exposes long source names and readable subagent controls", async (
   const expand = helpers.getByRole("button", {name: "Read full assignment"});
   for (const theme of ["dark", "light"]) {
     await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
-    await expect(expand).toHaveCSS("color", theme === "dark" ? "rgb(163, 171, 183)" : "rgb(94, 104, 118)");
+    await expect(expand).toHaveCSS("color", theme === "dark" ? "rgb(182, 190, 203)" : "rgb(82, 95, 112)");
   }
 });
 

@@ -54,7 +54,7 @@ export function OAuthCard({ title, description, focusTitle = false, children }: 
           <BrandMark className="size-7" />
           <span className="text-brand-wordmark">agentsfleet</span>
         </div>
-        <PageTitle className="wrap-anywhere" ref={focusTitle ? focusNoticeHeading : undefined} tabIndex={focusTitle ? -1 : undefined}>{title}</PageTitle>
+        <PageTitle className="wrap-anywhere text-xl font-section leading-display-md tracking-normal" ref={focusTitle ? focusNoticeHeading : undefined} tabIndex={focusTitle ? -1 : undefined}>{title}</PageTitle>
         {description && <CardDescription className="wrap-anywhere">{description}</CardDescription>}
       </CardHeader>
       {children}

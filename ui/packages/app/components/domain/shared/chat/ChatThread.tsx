@@ -61,7 +61,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
           <div ref={log} tabIndex={-1} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
-            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl sm:pt-2xl"),
+            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl font-normal sm:pt-2xl"),
             columns && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           {summary && <FleetWorkSidebar id={panelId} hidden={hidden}>
             <div className="fleet-summary-banner">

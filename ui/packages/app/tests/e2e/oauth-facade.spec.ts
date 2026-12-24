@@ -8,7 +8,8 @@ function layout(card: Locator) {
     const cardStyle = getComputedStyle(node);
     const titleStyle = getComputedStyle(title);
     return {padding: cardStyle.paddingLeft, radius: cardStyle.borderRadius, titleSize: titleStyle.fontSize,
-      titleLine: titleStyle.lineHeight, actionHeight: action.getBoundingClientRect().height};
+      titleLine: titleStyle.lineHeight, titleWeight: titleStyle.fontWeight, titleTracking: titleStyle.letterSpacing,
+      actionHeight: action.getBoundingClientRect().height};
   });
 }
 

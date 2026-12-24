@@ -25,7 +25,7 @@ export function RecordedChangeRows({changes, preview}: {changes: readonly Record
 /** Unknown is never rendered as zero, and incomplete receipts remain visibly partial. */
 export function RecordedChangeCounts({lines}: {lines: ChangeTotals}) {
   if (lines.kind === "unknown") return <span className="font-sans text-eyebrow text-muted-foreground">Line totals unavailable</span>;
-  return <span className="shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow text-success">
+  return <span className="shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow text-success">
     {lines.kind === "partial" ? <span className="font-sans text-muted-foreground">At least </span> : null}
     {lines.added > 0 || lines.removed === 0 ? <span className="text-success">+{lines.added}</span> : null}
     {lines.removed > 0 ? <>{lines.added > 0 && " "}<span className="font-medium text-destructive">−{lines.removed}</span></> : null}
@@ -36,7 +36,7 @@ export function RecordedChangeCounts({lines}: {lines: ChangeTotals}) {
  * normally so a large change set stays one keyboard stop. */
 function PreviewPath({path}: {path: string}) {
   const [expanded, setExpanded] = useState(false);
-  return <Button variant="ghost" size="compact" wrap className="change-path motion-reduce:transition-none block min-w-0 flex-1 px-0 text-inherit rounded-sm text-left font-mono font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
+  return <Button variant="ghost" size="compact" wrap className="change-path motion-reduce:transition-none block min-w-0 flex-1 px-0 text-inherit rounded-sm text-left font-mono wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
     title={path} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
     <span>{path}</span>
   </Button>;

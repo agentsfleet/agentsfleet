@@ -28,7 +28,7 @@ test("fleet status text has a muted-to-foreground sweep with accessible motion f
     for (const theme of ["light", "dark"]) {
       await page.locator("html").evaluate((node, value) => node.setAttribute("data-theme", value), theme);
       const gradient = await label.evaluate(node => getComputedStyle(node).backgroundImage);
-      expect(gradient).toContain(theme === "dark" ? "rgb(163, 171, 183)" : "rgb(94, 104, 118)");
+      expect(gradient).toContain(theme === "dark" ? "rgb(182, 190, 203)" : "rgb(82, 95, 112)");
       expect(gradient).toContain(theme === "dark" ? "rgb(245, 246, 248)" : "rgb(32, 36, 43)");
     }
     const before = await label.boundingBox();
@@ -284,7 +284,7 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
   for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Tried opening pull request", "rgb(223, 182, 152)"],
-    ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(163, 171, 183)"]] as const) {
+    ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(182, 190, 203)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
     await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", color);

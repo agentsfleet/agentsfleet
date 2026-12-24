@@ -17,7 +17,7 @@ export function ChatComposerModel({ children, select, ...trigger }: ModelProps) 
 }
 
 export function ChatComposerHint() {
-  return <div data-composer-part="hint" className="mt-md flex items-center justify-between gap-lg px-sm font-sans text-eyebrow leading-eyebrow text-text-dim">
+  return <div data-composer-part="hint" className="mt-md flex items-center justify-between gap-lg px-sm font-sans text-eyebrow font-normal leading-eyebrow text-text-dim">
     <span className="min-w-0">Enter to send · Shift + Enter for a new line</span>
   </div>;
 }
@@ -52,7 +52,7 @@ export function ChatComposerInput({inputRef, placeholder, disabled, ...fieldProp
   // The chat frame leaves less room for a draft when the window is short.
   return (<ComposerPrimitive.Input asChild placeholder={placeholder} submitMode="enter" disabled={disabled}>
           <Textarea appearance="composer" {...fieldProps} ref={inputRef} aria-label={placeholder} rows={2}
-            className="field-sizing-content min-h-chat-input max-h-[min(12rem,30dvh,30cqh)] flex-1 resize-none overflow-y-auto px-sm py-0" />
+            className="field-sizing-content min-h-chat-input max-h-[min(12rem,30dvh,30cqh)] flex-1 resize-none overflow-y-auto px-sm py-0 font-normal" />
         </ComposerPrimitive.Input>);
 }
 

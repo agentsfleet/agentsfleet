@@ -131,7 +131,7 @@ export function DialogTitle({ className, children, ref, ...props }: DialogTitleP
   return (
     <DialogPrimitive.Title
       ref={ref}
-      className={cn("flex min-h-10 items-center pr-3xl font-sans text-heading font-section leading-heading tracking-display-md", className)}
+      className={cn("flex min-h-10 items-center pr-3xl font-sans text-heading font-section leading-heading tracking-normal", className)}
       {...props}
     >
       <span className="min-w-0 truncate">{children}</span>

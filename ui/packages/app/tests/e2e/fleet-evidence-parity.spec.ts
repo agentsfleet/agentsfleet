@@ -42,6 +42,7 @@ async function goTo(page: Page, touch: boolean) {
   const dialog = page.getByRole("dialog", {name: "Go to"});
   const field = dialog.getByRole("searchbox");
   await expect(field).toBeFocused();
+  const tracking = await dialog.getByRole("heading", {name: "Go to"}).evaluate(title => getComputedStyle(title).letterSpacing);
   const result = {name: "Restore and verify", exact: true};
   const row = dialog.getByRole("link", result).or(dialog.getByRole("button", result));
   await row.waitFor();
@@ -56,7 +57,7 @@ async function goTo(page: Page, touch: boolean) {
   const selected = await metrics(row);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  return {focused, rest, hover, selected};
+  return {tracking, focused, rest, hover, selected};
 }
 
 test("the Fleet and reference agree on dense Sources and Go to states", async ({page, chatProbe, isMobile}) => {

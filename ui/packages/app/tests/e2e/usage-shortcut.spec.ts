@@ -22,7 +22,7 @@ test("the Usage shortcut shares the account row and reveals the balance", async 
   await expect(circle).toHaveCSS("width", await avatarIcon.evaluate(node => getComputedStyle(node).width));
   await expect(circle.locator("rect")).toHaveAttribute("width", "7");
   await expect(circle.locator("circle")).toHaveAttribute("stroke-width", "1.5");
-  for (const [mode, tone] of [["dark", "rgb(163, 171, 183)"], ["light", "rgb(94, 104, 118)"]] as const) {
+  for (const [mode, tone] of [["dark", "rgb(182, 190, 203)"], ["light", "rgb(82, 95, 112)"]] as const) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, mode);
     await expect(usage).toHaveCSS("color", tone);
   }

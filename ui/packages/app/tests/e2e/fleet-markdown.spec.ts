@@ -59,8 +59,12 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await expect(reply.locator("th").nth(2)).toHaveCSS("text-align", "right");
   expect(await reply.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   const code = reply.locator("pre").last();
+  // Chromium drops a link's jump while another scroll is still moving.
+  const scrolled = await code.evaluateHandle(el => ({
+    end: new Promise<number>(resolve => el.addEventListener("scrollend", () => resolve(el.scrollLeft), {once: true})),
+  }));
   await code.press("ArrowRight");
-  await expect.poll(() => code.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await scrolled.evaluate(({end}) => end)).toBeGreaterThan(0);
   await reply.locator("sup a").first().press("Enter");
   await expect(reply.locator(".footnotes li")).toBeInViewport();
   expect(images).toBe(0);

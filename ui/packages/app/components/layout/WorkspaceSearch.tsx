@@ -20,7 +20,7 @@ import { ArchivedDate, PickFleet } from "./FleetSelection";
 const subscribePlatform = () => () => {};
 const shortcutKey = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 const PAGES = [...PRIMARY_NAV, ...WORKSPACE_NAV, ...ACCOUNT_NAV];
-const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
+const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label font-normal hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
 
 export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
   const key = useSyncExternalStore(subscribePlatform, shortcutKey, () => "Ctrl K");

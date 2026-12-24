@@ -8037,7 +8037,7 @@ function catalogExampleRow([name, , input, output, result], walkthrough = false)
     schedule: input.prompt,
     list_mcp_resources: input.server, list_mcp_resource_templates: input.server,
   }[name];
-  const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
+  const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep', 'request_access'].includes(name);
   return chatToolCall('tool-case-' + name, name, {
     screenshot: walkthrough === true && name === 'screenshot' ? exampleDomainScreenshot : undefined,
     input, output, target: infer ? undefined : target || '', duration: command ? '' : '264ms', result, summary: '',
