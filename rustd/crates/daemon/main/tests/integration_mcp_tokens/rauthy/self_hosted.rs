@@ -145,7 +145,7 @@ async fn assert_owner_secret_write_and_logout_revoke(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_real_person_jit_bootstrap_cli_config_and_logout_revoke() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")
@@ -234,7 +234,7 @@ async fn rauthy_real_person_jit_bootstrap_cli_config_and_logout_revoke() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_eddsa_mcp_narrow_scope_and_disallowed_resource() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")

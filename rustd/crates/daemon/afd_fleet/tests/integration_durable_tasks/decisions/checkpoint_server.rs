@@ -2,10 +2,17 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io,
+    net::SocketAddr,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{io::AsyncWriteExt as _, net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio::{
+    io::AsyncWriteExt as _,
+    net::{TcpListener, TcpStream},
+    sync::oneshot,
+    task::JoinHandle,
+};
 use tokio_rustls::TlsAcceptor;
 
 mod delete;
@@ -24,6 +31,7 @@ struct Honours {
 
 pub(crate) struct Server {
     pub client: reqwest::Client,
+    address: SocketAddr,
     pub objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     /// Every request served, as its method and path, in order.
     pub requests: Arc<Mutex<Vec<(String, String)>>>,
@@ -141,6 +149,7 @@ impl Server {
         let worker = tokio::spawn(serve(socket, tls, state, stopped));
         Self {
             client,
+            address,
             objects,
             requests,
             refused,
@@ -192,29 +201,36 @@ async fn serve(
             accepted = socket.accept() => accepted,
         };
         let (socket, _) = accepted.expect("SDK connects");
-        let mut stream = tls.accept(socket).await.expect("verified TLS handshake");
-        let request = protocol::read(&mut stream).await;
-        state
-            .requests
-            .lock()
-            .expect("request log")
-            .push((request.method.clone(), request.path.clone()));
-        let (status, body) = if request.method == "PUT" && refused(&state.refused) {
-            (503, vec![])
-        } else {
-            respond(request, &state)
-        };
-        let header = format!(
-            "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nETag: \"fixture-etag\"\r\nLast-Modified: Wed, 04 Nov 2026 00:00:00 GMT\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        stream
-            .write_all(header.as_bytes())
-            .await
-            .expect("response headers");
-        stream.write_all(&body).await.expect("response body");
-        stream.shutdown().await.expect("TLS close");
+        // A client may hang up once it has its answer, or before: that ends its
+        // own connection, and the next client is still served.
+        let _hung_up = answer(socket, &tls, &state).await;
     }
+}
+
+/// Answers the one request `socket` carries.
+///
+/// # Errors
+/// The client left before its connection closed.
+async fn answer(socket: TcpStream, tls: &TlsAcceptor, state: &State) -> io::Result<()> {
+    let mut stream = tls.accept(socket).await?;
+    let request = protocol::read(&mut stream).await?;
+    state
+        .requests
+        .lock()
+        .expect("request log")
+        .push((request.method.clone(), request.path.clone()));
+    let (status, body) = if request.method == "PUT" && refused(&state.refused) {
+        (503, vec![])
+    } else {
+        respond(request, state)
+    };
+    let header = format!(
+        "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nETag: \"fixture-etag\"\r\nLast-Modified: Wed, 04 Nov 2026 00:00:00 GMT\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    stream.write_all(&body).await?;
+    stream.shutdown().await
 }
 
 /// Whether this PUT is the one a test asked refused, counting down to it.
@@ -270,4 +286,23 @@ fn checksum_matches(request: &protocol::Request) -> bool {
         let digest = hex::decode(af_core::etag::sha256_hex(&request.body)).expect("hex digest");
         *bound == base64::Engine::encode(&base64::prelude::BASE64_STANDARD, digest)
     })
+}
+
+/// A client that hangs up costs only its own connection.
+#[tokio::test]
+async fn a_client_that_hangs_up_leaves_the_next_one_served() {
+    let server = Server::start().await;
+    drop(
+        TcpStream::connect(server.address)
+            .await
+            .expect("a connection"),
+    );
+    let next = server
+        .client
+        .get(format!("https://{HOST}/bucket/absent"))
+        .send()
+        .await
+        .expect("the next client is served");
+    assert_eq!(next.status(), reqwest::StatusCode::NOT_FOUND);
+    server.finish().await;
 }
