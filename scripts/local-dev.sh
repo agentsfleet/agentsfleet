@@ -100,6 +100,42 @@ dev_load_environment() {
   export AGENTSFLEET_DEV_NAMESPACE="$DEV_ID"
   export API_URL
   API_URL="$(dev_api_origin)"
+  dev_runner_listener
+}
+
+# Runners connect on a TLS port of their own. Each checkout gets its own port and
+# certificate, so several daemons run side by side. Settings already named win.
+dev_runner_listener() {
+  export AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR="${AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR:-[::]:$DEV_RUNNER_PORT}"
+  [ -z "${AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE:-}" ] || return 0
+  # Named by address, so a machine that changes network gets a new certificate
+  # and a restart keeps the one its runner already trusts.
+  local host identity
+  host="$(dev_url_host "$API_URL")"
+  identity="$DEV_STATE/runner-stream-$host"
+  if [ ! -s "$identity.pem" ]; then
+    # Not a certificate authority: a runner refuses one as a server's own.
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+      -config /dev/stdin -keyout "$identity.key" -out "$identity.pem.new" 2>/dev/null <<EOF ||
+[req]
+prompt = no
+distinguished_name = name
+x509_extensions = server
+[name]
+CN = $DEV_ID
+[server]
+basicConstraints = critical, CA:FALSE
+subjectAltName = DNS:localhost, IP:127.0.0.1, IP:$host
+EOF
+      dev_fail 'openssl could not create the runner certificate'
+    mv "$identity.pem.new" "$identity.pem"
+  fi
+  export AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE="$identity.pem" AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE="$identity.key"
+}
+
+dev_url_host() {
+  local host="${1#*://}"
+  printf '%s' "${host%%[:/]*}"
 }
 
 dev_api_origin() {
@@ -149,12 +185,17 @@ dev_launch() {
   printf 'API: %s\nLogs: %s\nNamespace: %s\n' "$DEV_URL" "$DEV_LOG" "$DEV_ID"
 }
 
-dev_build() (
-  dev_lock "$DEV_SHARED/build.lock"
-  cd "$DEV_ROOT/rustd"
-  CARGO_TARGET_DIR="$DEV_SHARED/build" cargo build -p agentsfleetd --bin agentsfleetd
+# Acceptance names the executable it already built in LOCAL_DEV_BINARY.
+dev_install_binary() (
+  local built="${LOCAL_DEV_BINARY:-}"
+  if [ -z "$built" ]; then
+    dev_lock "$DEV_SHARED/build.lock"
+    cd "$DEV_ROOT/rustd"
+    CARGO_TARGET_DIR="$DEV_SHARED/build" cargo build -p agentsfleetd --bin agentsfleetd
+    built="$DEV_SHARED/build/debug/agentsfleetd"
+  fi
   mkdir -p "$(dirname "$DEV_BINARY")"
-  cp "$DEV_SHARED/build/debug/agentsfleetd" "$DEV_BINARY.new"
+  cp "$built" "$DEV_BINARY.new"
   mv "$DEV_BINARY.new" "$DEV_BINARY"
 )
 
@@ -162,24 +203,10 @@ dev_up() {
   if ! dev_owned_process; then dev_port_available; fi
   dev_infrastructure database
   dev_load_environment
-  dev_build
+  dev_install_binary
   "$DEV_BINARY" migrate
   dev_stop
   dev_port_available
-  dev_launch
-}
-
-# Acceptance supplies the executable built by acceptance-build.
-dev_ensure() {
-  [ -n "${LOCAL_DEV_BINARY:-}" ] && [ -x "$LOCAL_DEV_BINARY" ] || dev_fail 'LOCAL_DEV_BINARY must name a built executable'
-  dev_infrastructure database
-  dev_load_environment
-  "$LOCAL_DEV_BINARY" migrate
-  dev_stop
-  dev_port_available
-  mkdir -p "$(dirname "$DEV_BINARY")"
-  cp "$LOCAL_DEV_BINARY" "$DEV_BINARY.new"
-  mv "$DEV_BINARY.new" "$DEV_BINARY"
   dev_launch
 }
 
@@ -192,7 +219,8 @@ dev_ensure() {
 dev_runner_environment() {
   local url="${AGENTSFLEET_API_URL:-}"
   [ -n "$url" ] || url="$(dev_api_origin)"
-  printf 'AGENTSFLEET_API_URL=%q\nRUNNER_STORAGE_HOME=%q\n' "$url" \
+  printf 'AGENTSFLEET_API_URL=%q\nAGENTSFLEET_RUNNER_STREAM_URL=%q\nRUNNER_STORAGE_HOME=%q\n' \
+    "$url" "https://$(dev_url_host "$url"):$DEV_RUNNER_PORT" \
     "${RUNNER_STORAGE_HOME:-/var/lib/agentsfleet-runner}/worktrees/$DEV_REPO_ID/$DEV_ID"
 }
 
@@ -212,14 +240,14 @@ case "${1:-up}" in
   identity) printf '%s\n' "$DEV_ID" ;;
   runner-env) dev_runner_environment ;;
   infra-up) dev_infrastructure up ;;
-  up|down|ensure)
+  up|down)
     dev_state
     dev_lock "$DEV_STATE/process.lock"
-    case "${1:-up}" in up) dev_up ;; ensure) dev_ensure ;; down) dev_stop ;; esac
+    case "${1:-up}" in up) dev_up ;; down) dev_stop ;; esac
     ;;
   logs)
     [ -f "$DEV_LOG" ] || dev_fail 'no daemon log exists; run make up first'
     tail -f "$DEV_LOG"
     ;;
-  *) dev_fail 'expected up, ensure, down, infra-up, infra-down, url, identity, runner-env, status or logs' ;;
+  *) dev_fail 'expected up, down, infra-up, infra-down, url, identity, runner-env, status or logs' ;;
 esac
