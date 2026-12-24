@@ -91,13 +91,14 @@ acceptance_runner_stream_identity
 acceptance_daemon_environment
 export LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE="$LOCAL_DEV_ENV_FILE"
 export LOCAL_DEV_ENV_FILE="$LOCAL_ACCEPTANCE_STATE/daemon.env"
+[ ! -L "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml" ] || dev_fail 'CI checkpoint config cannot be a symlink'
 make --no-print-directory _ensure-local-daemon
-if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ]; then
+if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ] || { [ -n "${ACCEPTANCE_CI_CHECKPOINT_VAULT:-}" ] && [ ! -f "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml" ]; }; then
   acceptance_platform
   set -a
   source "$LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE"
   set +a
-  # Restart the daemon so it recognizes the dedicated system workspace before seeding platform keys.
+  # Restart the daemon so it recognizes the system workspace and ci-checkpoints.toml before seeding platform keys.
   make --no-print-directory _ensure-local-daemon
 fi
 # The daemon offers only the apps its database lists, and the platform setup checks that one is ready.

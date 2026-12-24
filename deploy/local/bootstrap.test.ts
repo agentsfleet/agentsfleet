@@ -1,12 +1,13 @@
 // The acceptance and daemon environment files, hosted task checkpoints, the local target and the platform fixture refresh.
 
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { localTarget, platformSession } from "./bootstrap";
-import { checkpointKeys, checkpointToml, configureCiCheckpoints } from "./ci-checkpoints";
+import { localTarget, platformSession, prepareBootstrapRestart } from "./bootstrap";
+import { LocalBootstrapError } from "./bootstrap-vault";
+import { CHECKPOINT_CONFIG_FILE, checkpointKeys, checkpointToml, configureCiCheckpoints, writeCheckpointConfig } from "./ci-checkpoints";
 import { fakeFetch, fakeRequest, FIXTURE_WORKSPACE, installHooks, LOCAL_API, root, ROOT, SCRIPT, SECRET_BAG, SECRETS_PATH, SHELL_TIMEOUT_MS } from "./bootstrap.fixture";
 
 installHooks();
@@ -154,6 +155,13 @@ describe("hosted task checkpoints", () => {
     expect(reads).toEqual(["account-id", "bucket", "access-key-id", "secret-access-key", "account-id", "bucket"]);
   });
 
+  async function expectBootstrapError(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+    let caught: unknown;
+    try { await promise; } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(LocalBootstrapError);
+    if (caught instanceof LocalBootstrapError) expect(caught.message).toMatch(pattern);
+  }
+
   test("the daemon loads hosted storage only on the restart after the vault has been seeded", async () => {
     const config = join(root, "ci-checkpoints.toml");
     await writeFile(join(root, "bootstrap.env"), "");
@@ -165,6 +173,10 @@ describe("hosted task checkpoints", () => {
       // dev_load_environment sources this file with automatic export on each launch.
       'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
       '[[ -z "${AGENTSFLEET_CONFIG_FILE:-}" ]]',
+      'ln -s "$3" "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"',
+      'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
+      '[[ -z "${AGENTSFLEET_CONFIG_FILE:-}" ]]',
+      'rm "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"',
       'mv "$3" "$LOCAL_ACCEPTANCE_STATE/ci-checkpoints.toml"',
       'set -a; source "$LOCAL_ACCEPTANCE_STATE/daemon.env"; set +a',
       "bash -c 'test -r \"$AGENTSFLEET_CONFIG_FILE\"'",
@@ -178,6 +190,99 @@ describe("hosted task checkpoints", () => {
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toBe(config);
     expect(Bun.TOML.parse(await readFile(config, "utf8"))).toEqual({checkpoint: {storage}});
+  });
+
+  test("pass 1 writes ci-checkpoints.toml before persisting the system workspace and restarting the daemon", async () => {
+    const envFile = join(root, "acceptance.env");
+    await writeFile(envFile, "ENCRYPTION_MASTER_KEY=fixture\n", { mode: 0o600 });
+    const fields: Record<string, string> = {"account-id": account, bucket: storage.bucket};
+    const reads: string[] = [];
+    const op = async ([, , ref]: string[]) => {
+      const name = (ref ?? "").split("/").at(-1) ?? "";
+      reads.push(name);
+      return fields[name] ?? "";
+    };
+
+    const failOp = async () => { throw new Error("op unavailable"); };
+    await expect(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, undefined, { state: root, vault, op: failOp })).rejects.toThrow(/op unavailable/);
+    expect(readFileSync(envFile, "utf8")).not.toContain("PLATFORM_ADMIN_WORKSPACE_ID");
+    expect(existsSync(join(root, CHECKPOINT_CONFIG_FILE))).toBe(false);
+
+    expect(await prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, undefined, { state: root, vault, op })).toBe(true);
+    const configPath = join(root, CHECKPOINT_CONFIG_FILE);
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+    expect(Bun.TOML.parse(readFileSync(configPath, "utf8"))).toEqual({checkpoint: {storage}});
+    expect(readFileSync(envFile, "utf8")).toContain(`PLATFORM_ADMIN_WORKSPACE_ID=${FIXTURE_WORKSPACE}`);
+
+    expect(await prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, { state: root, vault, op })).toBe(false);
+    expect(reads).toEqual(["account-id", "bucket"]);
+
+    const retryEnv = join(root, "retry.env");
+    await writeFile(retryEnv, "ENCRYPTION_MASTER_KEY=fixture\n", { mode: 0o600 });
+    expect(await prepareBootstrapRestart(retryEnv, FIXTURE_WORKSPACE, undefined, { state: root, vault, op })).toBe(true);
+    expect(reads).toEqual(["account-id", "bucket"]);
+    expect(readFileSync(retryEnv, "utf8")).toContain(`PLATFORM_ADMIN_WORKSPACE_ID=${FIXTURE_WORKSPACE}`);
+  });
+
+  test("prepareBootstrapRestart handles omitted checkpoints and reused workspaces missing ci-checkpoints.toml", async () => {
+    const plainEnv = join(root, "plain.env");
+    await writeFile(plainEnv, "ENCRYPTION_MASTER_KEY=fixture\n", { mode: 0o600 });
+    expect(await prepareBootstrapRestart(plainEnv, FIXTURE_WORKSPACE, undefined)).toBe(true);
+    expect(readFileSync(plainEnv, "utf8")).toContain(`PLATFORM_ADMIN_WORKSPACE_ID=${FIXTURE_WORKSPACE}`);
+    expect(await prepareBootstrapRestart(plainEnv, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE)).toBe(false);
+
+    const envFile = join(root, "acceptance.env");
+    await writeFile(envFile, `PLATFORM_ADMIN_WORKSPACE_ID=${FIXTURE_WORKSPACE}\n`, { mode: 0o600 });
+    const fields: Record<string, string> = {"account-id": account, bucket: storage.bucket};
+    const reads: string[] = [];
+    const op = async ([, , ref]: string[]) => {
+      const name = (ref ?? "").split("/").at(-1) ?? "";
+      reads.push(name);
+      return fields[name] ?? "";
+    };
+
+    await expectBootstrapError(
+      prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, "other-workspace", { state: root, vault, op }),
+      /platform workspace/,
+    );
+    expect(reads).toEqual([]);
+
+    expect(await prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, { state: root, vault, op })).toBe(true);
+    expect(reads).toEqual(["account-id", "bucket"]);
+  });
+
+  test("checkpoint config writes atomically over valid 0600 files and refuses symlinks, directories, or loose modes", async () => {
+    const configPath = await writeCheckpointConfig(root, storage);
+    const updated = { ...storage, bucket: "test-ci-updated" };
+    await writeCheckpointConfig(root, updated);
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+    expect(Bun.TOML.parse(readFileSync(configPath, "utf8"))).toEqual({checkpoint: {storage: updated}});
+
+    const envFile = join(root, "acceptance.env");
+    await writeFile(envFile, `PLATFORM_ADMIN_WORKSPACE_ID=${FIXTURE_WORKSPACE}\n`, { mode: 0o600 });
+    let opCalls = 0;
+    const op = async () => { opCalls += 1; return ""; };
+
+    chmodSync(configPath, 0o644);
+    await expectBootstrapError(writeCheckpointConfig(root, storage), /private, owned regular file/);
+    await expectBootstrapError(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, { state: root, vault, op }), /private, owned regular file/);
+    await expectBootstrapError(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, undefined, { state: root, vault, op }), /private, owned regular file/);
+
+    const symlinkDir = join(root, "symlink-case");
+    mkdirSync(symlinkDir);
+    writeFileSync(join(root, "target.toml"), "keep\n");
+    symlinkSync(join(root, "target.toml"), join(symlinkDir, CHECKPOINT_CONFIG_FILE));
+    await expectBootstrapError(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, FIXTURE_WORKSPACE, { state: symlinkDir, vault, op }), /private, owned regular file/);
+
+    const danglingDir = join(root, "dangling-case");
+    mkdirSync(danglingDir);
+    symlinkSync(join(root, "missing.toml"), join(danglingDir, CHECKPOINT_CONFIG_FILE));
+    await expectBootstrapError(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, undefined, { state: danglingDir, vault, op }), /private, owned regular file/);
+
+    const dirCase = join(root, "dir-case");
+    mkdirSync(join(dirCase, CHECKPOINT_CONFIG_FILE), { recursive: true });
+    await expectBootstrapError(prepareBootstrapRestart(envFile, FIXTURE_WORKSPACE, undefined, { state: dirCase, vault, op }), /private, owned regular file/);
+    expect(opCalls).toBe(0);
   });
 
   test("cleanup names exact objects from this job and refuses malformed IDs and different buckets", () => {
