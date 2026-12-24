@@ -80,7 +80,10 @@ pub(crate) async fn start_background(agent: &dyn GuestAgent) -> Result<Process, 
         )
     })
     .await;
-    ready.map_err(|_elapsed| Failed::from("the command hung"))??;
+    ready.map_err(|_elapsed| {
+        let printed = String::from_utf8_lossy(&output).trim().to_owned();
+        Failed::from(format!("the command hung, having printed {printed:?}"))
+    })??;
     Ok(process)
 }
 /// Whether that background process runs anywhere a new inner environment

@@ -10,7 +10,7 @@ use af_core::{error_code, id::Uuid7};
 use af_wire::report::{Outcome, ReportCheckpoint, ReportRequest, ReportTelemetry};
 use afd_fleet::{
     durable_task::DurableTaskLifecycle as _,
-    run::{Acquired, Billed, Issued, sql::queue},
+    run::{Acquired, Billed, Issued, Runs, sql::queue},
 };
 use afd_turns::Producer;
 use jiff::Timestamp;
@@ -51,28 +51,38 @@ pub(super) async fn raise_worker_capacity(case: &Case, workers: i32) {
         .expect("update worker_count");
 }
 
-pub(super) async fn assign_and_issue(case: &Case, runner: &Uuid7) -> (Acquired, Issued) {
-    let acquired = select_fleet(&case.held.runs, runner, &case.held.fleet)
-        .await
-        .expect("a queue head is assigned");
-    let issued = case
-        .held
-        .runs
-        .issue(
-            runner,
-            &acquired,
-            Billed {
-                tenant_id: &case.held.tenant,
-                posture: afd_billing::sql::posture::PLATFORM,
-                provider: PROVIDER,
-                model: MODEL,
-            },
-            af_core::clock::now(),
-        )
-        .await
-        .expect("issue answers")
-        .expect("run is issued");
+/// Assigns `runner` the fleet's next turn through `runs`, and starts its run.
+pub(super) async fn assign_and_issue(
+    case: &Case,
+    runs: &Runs,
+    runner: &Uuid7,
+) -> (Acquired, Issued) {
+    let acquired = assign(case, runs, runner).await;
+    let issued = issue(case, runs, runner, &acquired).await;
     (acquired, issued)
+}
+
+pub(super) async fn assign(case: &Case, runs: &Runs, runner: &Uuid7) -> Acquired {
+    select_fleet(runs, runner, &case.held.fleet)
+        .await
+        .expect("a queue head is assigned")
+}
+
+pub(super) async fn issue(case: &Case, runs: &Runs, runner: &Uuid7, acquired: &Acquired) -> Issued {
+    runs.issue(
+        runner,
+        acquired,
+        Billed {
+            tenant_id: &case.held.tenant,
+            posture: afd_billing::sql::posture::PLATFORM,
+            provider: PROVIDER,
+            model: MODEL,
+        },
+        af_core::clock::now(),
+    )
+    .await
+    .expect("issue answers")
+    .expect("run is issued")
 }
 
 pub(super) async fn bind_tasks(case: &Case, count: usize) -> Vec<Uuid7> {
@@ -129,7 +139,7 @@ async fn integration_two_rows_of_one_fleet_move_apart() {
     exercise(async |case| {
         raise_worker_capacity(case, 4).await;
         let [task_id] = bind_tasks(case, 1).await.try_into().expect("one task");
-        let (task_acquired, task_issued) = assign_and_issue(case, &case.held.runner).await;
+        let (task_acquired, task_issued) = assign_and_issue(case, &case.held.runs, &case.held.runner).await;
         assert_eq!(task_acquired.durable_task_id.as_ref(), Some(&task_id));
         assert_eq!(task_acquired.fence, case.held.fence);
 
@@ -232,7 +242,8 @@ async fn integration_memory_proves_the_calling_runs_fence() {
     exercise(async |case| {
         raise_worker_capacity(case, 4).await;
         let [task_id] = bind_tasks(case, 1).await.try_into().expect("one task");
-        let (_task_acquired, task_issued) = assign_and_issue(case, &case.held.runner).await;
+        let (_task_acquired, task_issued) =
+            assign_and_issue(case, &case.held.runs, &case.held.runner).await;
         let plane = case.held.fixtures.plane();
 
         plane
@@ -270,7 +281,7 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
     exercise(async |case| {
         raise_worker_capacity(case, 4).await;
         let [task_id] = bind_tasks(case, 1).await.try_into().expect("one task");
-        let (task_acquired, _issued) = assign_and_issue(case, &case.held.runner).await;
+        let (task_acquired, _issued) = assign_and_issue(case, &case.held.runs, &case.held.runner).await;
         assert_eq!(task_acquired.durable_task_id.as_ref(), Some(&task_id));
 
         let fleet_of_row: Uuid7 =

@@ -13,7 +13,7 @@ use super::daemon::{RauthyDaemon, jwt_header, own_database};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_disabled_user_and_deleted_client_block_refresh() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")
@@ -121,7 +121,7 @@ async fn rauthy_disabled_user_and_deleted_client_block_refresh() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_expired_token_rejected_and_refresh_admitted() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")
@@ -209,7 +209,7 @@ async fn rauthy_expired_token_rejected_and_refresh_admitted() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_live_signing_key_rotation_admits_new_kid() {
-    let rauthy = Rauthy::from_lane();
+    let (rauthy, _alone) = Rauthy::to_rotate().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")

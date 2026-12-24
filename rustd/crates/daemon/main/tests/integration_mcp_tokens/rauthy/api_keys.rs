@@ -101,7 +101,7 @@ async fn verify_revoke_and_delete(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rauthy_self_hosted_postgres_api_keys_end_to_end() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let issuer = discovery
         .get("issuer")

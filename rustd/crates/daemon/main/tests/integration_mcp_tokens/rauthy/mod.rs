@@ -4,6 +4,7 @@
 mod api_keys;
 mod client;
 mod daemon;
+mod lane;
 mod lifecycle;
 mod outage;
 mod self_hosted;
@@ -18,7 +19,7 @@ use crate::integration_cli_oauth_and_vault::sign_in::Harness;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_real_rauthy_token_is_admitted() {
-    let rauthy = Rauthy::from_lane();
+    let rauthy = Rauthy::from_lane().await;
     let discovery = rauthy.discovery().await;
     let published = |name: &str| discovery.get(name).and_then(Value::as_str);
     let settings = [
