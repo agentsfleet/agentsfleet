@@ -70,7 +70,7 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   const summary = page.getByRole("complementary", {name: "Summary"});
   const design = reference.locator("aside.summary");
   const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes(summary).getByRole("listitem")).toHaveCount(5);
+  await expect(changes(summary).getByRole("listitem")).toHaveCount(3);
   if (!isMobile) {
     const insets = (panel: Locator) => panel.evaluate(element => {
       const viewport = element.closest(".fleet-thread-viewport,.workspace")!.getBoundingClientRect();
@@ -317,7 +317,7 @@ test("long repository names and file paths are readable without hover or horizon
 test("32 confirmed paths expand in place and keep the conversation available", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
   const changes = page.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes.getByRole("listitem")).toHaveCount(5);
+  await expect(changes.getByRole("listitem")).toHaveCount(3);
   const trigger = changes.getByRole("button", {name: "View all 32 files"});
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -339,7 +339,7 @@ test("32 confirmed paths expand in place and keep the conversation available", a
   await composer.fill("Keep this draft while I review the files.");
   await collapse.press("Enter");
   await expect(composer).toHaveValue("Keep this draft while I review the files.");
-  await expect(changes.getByRole("listitem")).toHaveCount(5);
+  await expect(changes.getByRole("listitem")).toHaveCount(3);
   await expect(body).toHaveAttribute("tabindex", "-1");
   await expect(trigger).toBeFocused();
 });

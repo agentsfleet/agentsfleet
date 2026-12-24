@@ -130,15 +130,15 @@ it("omits empty approval guidance and names the total when linking to the fleet"
   expect(screen.getByRole("link", {name: "Open fleet with 2 pending approvals"}).getAttribute("href")).toBe("/review");
 });
 
-it.each([1, 5, 6, 32])("previews %i unique web sources independently of uploads and repositories", count => {
+it.each([1, 3, 4, 6, 32])("previews %i unique web sources independently of uploads and repositories", count => {
   const sources = Array.from({length: count}, (_, index) => ({title: `Article ${index + 1}`, url: `https://example.com/${index + 1}`}));
   const turns = [evt({tools: [tool({sources}), tool({sources: [{url: "https://example.com/1"}]})]})];
   render(<WorkSources turns={turns} files={[{id: "file", name: "brief.md"}]} sources={fleetSources({repositories: ["a/b"]})} />);
   const section = within(screen.getByRole("region", {name: "Sources"}));
-  expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(Math.min(5, count));
+  expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(Math.min(3, count));
   expect(section.getByRole("link", {name: "Article 1"})).toBeTruthy();
   const toggle = section.queryByRole("button", {name: `View all ${count} sources`});
-  if (count <= 5) return expect(toggle).toBeNull();
+  if (count <= 3) return expect(toggle).toBeNull();
   if (!toggle) throw new Error("Missing source list toggle");
   fireEvent.click(toggle);
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(count);
@@ -147,6 +147,7 @@ it.each([1, 5, 6, 32])("previews %i unique web sources independently of uploads 
   fireEvent.click(section.getByText("1 attached file"));
   fireEvent.click(section.getByText("a/b"));
   fireEvent.click(section.getByRole("button", {name: "Show fewer sources"}));
+  expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(3);
   expect(section.getByText("brief.md")).toBeTruthy();
   expect(section.getByRole("link", {name: "Open a/b on GitHub"})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(-1);
