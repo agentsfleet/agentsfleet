@@ -9,6 +9,7 @@ export type FleetModelChoice = {
   models: readonly WorkspaceModel[];
   selected: string | null;
   label: string;
+  defaultOption?: {ref: string; label: string; modelRef?: string};
   /** A choice is on its way to the daemon: the composer waits for it. */
   changing: boolean;
   loading?: boolean;

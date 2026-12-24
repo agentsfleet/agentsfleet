@@ -225,6 +225,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   .fleet-model-choice button,.fleet-model-choice selectedcontent{display:block;min-width:0;max-width:100%;overflow:hidden}
   .composer-footer .fleet-model-choice button{display:contents}
   .fleet-model-choice selectedcontent{text-overflow:ellipsis;white-space:nowrap}
+  .fleet-model-choice selectedcontent .default-model-name{display:none}
   .fleet-model-choice::picker(select){padding:var(--s1);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--text)}
   .fleet-model-choice option{padding:var(--s2) var(--s3)}
   .fleet-model-choice option:hover,.fleet-model-choice option:focus-visible{background:var(--raised)}
@@ -6011,17 +6012,24 @@ function summary(view) {
 // Stop occupies the Send slot while a turn runs and the draft is empty.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
 function turnRuns(view) {return !!pendingPreviewReply(view);}
+const previewPlatformModel = 'MiniMax M3.1 Flash';
+function previewWorkspaceDefaultModel() {
+  return modelPreview.entries.find(entry => entry.id === modelPreview.active)?.model || previewPlatformModel;
+}
 function composerModel(view) {
-  const platform = 'MiniMax M3.1 Flash';
-  const workspaceDefault = view === 'empty' || view === 'curious-otter' || view === 'nosy-magpie';
-  const selected = appState.models[view] || (workspaceDefault ? '' : platform);
-  const placeholder = view==='empty'?'Workspace model':'Runtime model';
+  const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
+  const inheritsDefault = view === 'empty';
+  const selected = appState.models[view] || (inheritsDefault || followsRuntime ? '' : previewPlatformModel);
+  const placeholder = inheritsDefault ? 'Workspace default' : 'Runtime model';
   const currentLabel = esc(selected || placeholder);
-  const options = [...new Set([platform,...modelPreview.entries.map(entry=>entry.model)])];
+  const models = new Set([previewPlatformModel,...modelPreview.entries.map(entry=>entry.model)]);
+  const defaultModel = previewWorkspaceDefaultModel();
+  if (inheritsDefault) models.delete(defaultModel);
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
-    ${workspaceDefault?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
-    ${options.map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
+    ${inheritsDefault?`<option value="" data-label="Workspace default" ${selected===''?'selected':''}>Workspace default<span class="default-model-name"> · ${esc(defaultModel)}</span></option>`:''}
+    ${followsRuntime?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
+    ${[...models].map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
   </select>${icon('caret-down')}</span>`;
 }
 function connectionFlap(view) {
@@ -8643,7 +8651,7 @@ function sendMessage() {
     const name = 'Fleet '+number;
     fleetNames[destination] = name;
     workspaceFleets.push({view:destination, name, address:destination});
-    appState.models[destination] = appState.models.empty || 'MiniMax M3.1 Flash';
+    appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
     appState.messages[destination] = [entry];
     entry.reply = {id:0,text:'',status:'running'};
     showView(destination);
@@ -9156,7 +9164,8 @@ document.addEventListener('change',e=>{
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
     appState.models[appState.view] = picker.value;
-    picker.title = picker.selectedOptions[0].text;
+    const selected = picker.selectedOptions[0];
+    picker.title = selected.dataset.label || selected.text;
     picker.setAttribute('aria-description', picker.title);
   }
   if(e.target.dataset.network){
