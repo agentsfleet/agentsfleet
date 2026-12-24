@@ -120,13 +120,21 @@ export async function expectAnswerAndSources(
   expect(expectedHrefs.size).toBeGreaterThan(0);
   await expect
     .poll(async () => {
-      const links = answer.getByRole("link");
-      const count = await links.count();
-      for (let index = 0; index < count; index += 1) {
-        const link = links.nth(index);
-        if (!(await link.isVisible())) continue;
-        const href = await link.getAttribute("href");
-        if (href && expectedHrefs.has(new URL(href, page.url()).href)) return href;
+      const hrefs = await answer.getByRole("link").evaluateAll((elements) =>
+        elements
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })
+          .map((el) => el.getAttribute("href"))
+          .filter((href): href is string => typeof href === "string" && href.length > 0),
+      );
+      for (const href of hrefs) {
+        try {
+          if (expectedHrefs.has(new URL(href, page.url()).href)) return href;
+        } catch {
+          // Ignore malformed hrefs while checking remaining links in the answer.
+        }
       }
       return null;
     }, { timeout: RENDER_TIMEOUT_MS })
