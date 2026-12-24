@@ -16,7 +16,7 @@ status:  ## List shared development stacks, registered worktrees and container s
 	@bash scripts/local-dev.sh status
 
 _ensure-local-daemon:
-	@if [ -n "$${LOCAL_DEV_BINARY:-}" ]; then bash scripts/local-dev.sh ensure; else FOLLOW_LOGS=0 $(MAKE) --no-print-directory up; fi
+	@bash scripts/local-dev.sh up
 
 # One target for first fill and refresh, so the refresh path is always exercised.
 # Rates are billing data: it prints a diff until APPLY=1. DATABASE_URL unset

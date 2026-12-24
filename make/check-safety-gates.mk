@@ -63,17 +63,16 @@ check-vault-gate-parity:  ## Every playbooks/operations/ script that reads the v
 	@echo "→ [playbooks] vault-gate self-tests..."
 	@bash playbooks/operations/credential_rotation/vault_gate_test.sh
 
-check-deploy-safety: check-runner-collector-admission  ## shellcheck + every *_test.sh suite under deploy/baremetal/ + the local-development suites + the Fly deploy proofs + the Docker receiver-admission proof
+check-deploy-safety: check-runner-collector-admission  ## shellcheck + every *_test.sh suite under deploy/baremetal/ + the local-development suites + the Docker receiver-admission proof
 	@# deploy/ is outside lint-shell's glob. Suites are found by name; a case
 	@# needing a Linux tool skips locally and hard-fails when CI is set.
 	@$(call _need,$(SHELLCHECK),mise install shellcheck)
 	@$(SHELLCHECK) --severity=error -x deploy/baremetal/*.sh
-	@PLAYBOOK_TEST_SCRUB="$(PLAYBOOK_TEST_SCRUB)" bash scripts/run-playbook-tests.sh deploy/baremetal
+	@$(call _shell_suites,deploy/baremetal)
 	@bash scripts/local-dev-test.sh
 	@bun test deploy/local/bootstrap
 	@bash deploy/local/linux_test.sh
-	@python3 scripts/deploy_fly_test.py
 
 check-runner-collector-admission:  ## Prove the root-only receiver boundary in an isolated network namespace
-	@docker build --tag agentsfleet-runner-collector-admission-test --file scripts/fixtures/runner-collector-admission.Dockerfile scripts/fixtures
+	@docker build --tag agentsfleet-runner-collector-admission-test --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal
 	@docker run --rm --network=none --cap-add=NET_ADMIN --env NO_PROXY=127.0.0.1,localhost --mount "type=bind,src=$(CURDIR),dst=/repository,readonly" agentsfleet-runner-collector-admission-test

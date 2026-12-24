@@ -50,25 +50,24 @@ lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbo
 	@$(_RUSTD_NEED_CARGO)
 	@$(call _need,cargo-shear,mise use -g cargo:cargo-shear@$(CARGO_SHEAR_VERSION))
 	@python3 scripts/rustd_coverage_test.py
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] rustfmt --check" -- cargo fmt --check
+	@echo "→ [rustd] rustfmt --check"; cd $(RUSTD_DIR) && cargo fmt --check
 	@# --all-features: `test-util` code compiles only with it, and lint must see it.
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] clippy -D warnings" -- \
-	  cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+	@echo "→ [rustd] clippy -D warnings"; cd $(RUSTD_DIR) && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 	@# Dead-code lints stop at a crate's edge; shear fails unused dependencies.
 	@# Its unlinked-file notes stay warnings: `#[path]` suites read as unlinked.
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] cargo shear" -- cargo shear --locked
+	@echo "→ [rustd] cargo shear"; cd $(RUSTD_DIR) && cargo shear --locked
 	@# guffbolt and guffbolt-ai ship alone: packaged and built outside the workspace,
 	@# from crates.io only. guffbolt is verified against the packaged guffbolt-ai,
 	@# which cargo serves from a local registry under target/package.
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt standalone" -- cargo publish -p guffbolt-ai -p guffbolt --dry-run --allow-dirty --locked
+	@echo "→ [rustd] guffbolt standalone"; cd $(RUSTD_DIR) && cargo publish -p guffbolt-ai -p guffbolt --dry-run --allow-dirty --locked
 	@# Both crates are documented for outside readers, and most of their API sits
 	@# behind a feature. No other step builds the docs, and a link from
 	@# always-built docs to a gated item breaks only with the feature off.
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt docs, default features" -- cargo doc --locked --no-deps -p guffbolt-ai -p guffbolt
+	@echo "→ [rustd] guffbolt docs, default features"; cd $(RUSTD_DIR) && cargo doc --locked --no-deps -p guffbolt-ai -p guffbolt
 	@# `reqwest` alone builds the providers module with no provider in it, where a
 	@# factory's name in the module's table has nothing to link to.
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt-ai docs, no provider" -- cargo doc --locked --no-deps -p guffbolt-ai --features reqwest
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt docs, all features" -- cargo doc --locked --no-deps --all-features -p guffbolt-ai -p guffbolt
+	@echo "→ [rustd] guffbolt-ai docs, no provider"; cd $(RUSTD_DIR) && cargo doc --locked --no-deps -p guffbolt-ai --features reqwest
+	@echo "→ [rustd] guffbolt docs, all features"; cd $(RUSTD_DIR) && cargo doc --locked --no-deps --all-features -p guffbolt-ai -p guffbolt
 	@# guffbolt-ai's default build links only the four crates its types are written
 	@# in; every wire crate waits behind a feature (M253_004 Dimension 1.3).
 	@# The Fireworks live example spends money on a real key, so it runs by hand
@@ -78,11 +77,11 @@ lint-rustd:  ## Lint the Rust workspace (rustfmt + clippy + cargo shear + guffbo
 	@# A durable task's config sections are `[durable_tasks]` and
 	@# `[fleet.durable_tasks]`, and nothing aliases the old `[tasks]`.
 	@! git grep --untracked -nE '^\[(fleet\.)?tasks(\.[a-z_]+)?\]' -- '*.toml' || { echo "a config names the retired [tasks] section; it is [durable_tasks]"; exit 1; }
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] guffbolt-ai default build" -- sh -c 'extra=$$(cargo tree -q --locked -p guffbolt-ai -e normal --no-default-features --depth 1 --prefix none --format "{p}" | tail -n +2 | cut -d" " -f1 | sort -u | grep -vxE "bytes|futures-util|serde|serde_json"); test -z "$$extra" || { echo "guffbolt-ai default build links: $$extra"; exit 1; }'
+	@echo "→ [rustd] guffbolt-ai default build"; cd $(RUSTD_DIR) && sh -c 'extra=$$(cargo tree -q --locked -p guffbolt-ai -e normal --no-default-features --depth 1 --prefix none --format "{p}" | tail -n +2 | cut -d" " -f1 | sort -u | grep -vxE "bytes|futures-util|serde|serde_json"); test -z "$$extra" || { echo "guffbolt-ai default build links: $$extra"; exit 1; }'
 	@# agentsfleet reaches rig only through guffbolt-ai: no other crate links
 	@# rig-core but af_observability, whose provider labels are read from rig's
 	@# registry. Dev-dependencies are a suite's (M253_004 Dimension 12.1).
-	@cd $(RUSTD_DIR) && $(WITH_PROGRESS) "[rustd] rig only through guffbolt-ai" -- sh -c 'extra=$$(cargo tree -q --locked --workspace --all-features --target all -e normal,build -i rig-core --depth 1 --prefix none --format "{p}" | tail -n +2 | cut -d" " -f1 | sort -u | grep -vxE "guffbolt-ai|af_observability"); test -z "$$extra" || { echo "rig-core linked directly by: $$extra"; exit 1; }'
+	@echo "→ [rustd] rig only through guffbolt-ai"; cd $(RUSTD_DIR) && sh -c 'extra=$$(cargo tree -q --locked --workspace --all-features --target all -e normal,build -i rig-core --depth 1 --prefix none --format "{p}" | tail -n +2 | cut -d" " -f1 | sort -u | grep -vxE "guffbolt-ai|af_observability"); test -z "$$extra" || { echo "rig-core linked directly by: $$extra"; exit 1; }'
 
 SHELLCHECK ?= shellcheck
 
@@ -114,7 +113,7 @@ check-playbooks: check-playbooks-refs check-vault-gate-parity  ## Validate playb
 	@$(call _need,$(SHELLCHECK),mise install shellcheck)
 	@find playbooks -name '*.sh' -print0 | xargs -0 $(SHELLCHECK) --severity=error -x
 	@echo "→ [playbooks] focused shell regression tests (bounded parallel)..."
-	@PLAYBOOK_TEST_SCRUB="$(PLAYBOOK_TEST_SCRUB)" bash scripts/run-playbook-tests.sh
+	@$(call _shell_suites,playbooks)
 
 check-playbooks-refs:  ## playbooks/ reference integrity only (cheap; what a Makefile edit can break)
 	@echo "→ [playbooks] reference integrity — every playbooks/ path resolves..."

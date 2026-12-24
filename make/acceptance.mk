@@ -7,11 +7,21 @@ ACCEPTANCE_SCOPE ?= full
 acceptance:  ## Build and start the full stack on this Linux machine, then run acceptance (SUITE=e2e|cli|execution; default: all).
 	@bash deploy/local/acceptance.sh "$(SUITE)"
 
+_ACCEPTANCE_TARGET = $(abspath $(or $(CARGO_TARGET_DIR),$(RUSTD_DIR)/target))
+
+# Two builds, so one binary's features cannot reach the other. Mode 755, because
+# acceptance.sh builds under umask 077 and any user may start a staged binary.
+acceptance-build:  ## Build the daemon, runner, CLI and dashboard for acceptance.
+	@echo "→ [acceptance] Building the daemon, runner, CLI and dashboard..."
+	@mkdir -p dist/acceptance
+	@cd $(RUSTD_DIR) && cargo build --locked --bin agentsfleetd --target-dir "$(_ACCEPTANCE_TARGET)"
+	@cd $(RUSTD_DIR) && cargo build --locked --bin agentsfleet-runner --target-dir "$(_ACCEPTANCE_TARGET)"
+	@install -m 755 "$(_ACCEPTANCE_TARGET)/debug/agentsfleetd" "$(_ACCEPTANCE_TARGET)/debug/agentsfleet-runner" dist/acceptance
+	@cd cli && rm -rf dist && bun run --bun build
+	@cd ui/packages/app && rm -rf .next && bun run --bun build
+
 # Local twins of CI's acceptance jobs: same command, target from the environment.
 # `acceptance-execution` is one journey of acceptance-e2e, for the inner loop.
-
-acceptance-build:  ## Build the daemon, runner, CLI and dashboard for acceptance.
-	@bun scripts/build-acceptance.ts
 
 acceptance-e2e:  ## Dashboard acceptance (ACCEPTANCE_SCOPE=full|post-deploy|soak-mini|ten-fleets; default: full).
 	@echo "→ [app] Running dashboard acceptance e2e (Clerk sign-in + lifecycle)..."

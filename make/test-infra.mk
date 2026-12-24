@@ -1,10 +1,18 @@
 .PHONY: _ensure-test-infra _reset-test-db
 
-# Fixed host ports from scripts/test-infra-ports.sh: a linked worktree derives
-# its own, a primary checkout (CI) keeps 5432/7006/4222. Exported, never written to
-# `.env`: CI's container wrote it as root and moved ports under the workflow.
-# `?=` so an override wins.
-TEST_INFRA_PORTS := $(shell bash scripts/test-infra-ports.sh 2>/dev/null)
+# The first host port of Postgres, the API and NATS. A primary checkout (CI)
+# keeps 5432/7006/4222, which CI's connection strings name. A linked worktree,
+# whose git folder is not the shared one, hashes its Compose project name into
+# one of 750 slots of 16 ports, so two worktrees can run the lane at once. The
+# slots fill 20000-31999, below the ports Linux (from 32768) and macOS (from
+# 49152) hand out. Two worktrees in one slot fail to bind; rename one's folder.
+# Exported, never written to `.env`: CI's container runs as root, so the host
+# could not read the file. `?=` so an override wins.
+TEST_INFRA_PORTS := $(shell set -- $$(git rev-parse --git-dir --git-common-dir 2>/dev/null); \
+  [ "$$1" = "$$2" ] || { \
+  hash=$$(printf '%s' "$${COMPOSE_PROJECT_NAME:-$(notdir $(CURDIR))}" | git hash-object --stdin | cut -c1-6); \
+  base=$$(( 20000 + 0x$$hash % 750 * 16 )); \
+  echo $$base $$(( base + 8 )) $$(( base + 12 )); })
 AGENTSFLEET_PG_HOST_PORT  ?= $(or $(word 1,$(TEST_INFRA_PORTS)),5432)
 # The daemon container's API port, in the mailpit service's namespace.
 AGENTSFLEET_API_HOST_PORT ?= $(or $(word 2,$(TEST_INFRA_PORTS)),7006)

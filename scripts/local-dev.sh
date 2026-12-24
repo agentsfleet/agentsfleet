@@ -149,12 +149,17 @@ dev_launch() {
   printf 'API: %s\nLogs: %s\nNamespace: %s\n' "$DEV_URL" "$DEV_LOG" "$DEV_ID"
 }
 
-dev_build() (
-  dev_lock "$DEV_SHARED/build.lock"
-  cd "$DEV_ROOT/rustd"
-  CARGO_TARGET_DIR="$DEV_SHARED/build" cargo build -p agentsfleetd --bin agentsfleetd
+# Acceptance names the executable it already built in LOCAL_DEV_BINARY.
+dev_install_binary() (
+  local built="${LOCAL_DEV_BINARY:-}"
+  if [ -z "$built" ]; then
+    dev_lock "$DEV_SHARED/build.lock"
+    cd "$DEV_ROOT/rustd"
+    CARGO_TARGET_DIR="$DEV_SHARED/build" cargo build -p agentsfleetd --bin agentsfleetd
+    built="$DEV_SHARED/build/debug/agentsfleetd"
+  fi
   mkdir -p "$(dirname "$DEV_BINARY")"
-  cp "$DEV_SHARED/build/debug/agentsfleetd" "$DEV_BINARY.new"
+  cp "$built" "$DEV_BINARY.new"
   mv "$DEV_BINARY.new" "$DEV_BINARY"
 )
 
@@ -162,24 +167,10 @@ dev_up() {
   if ! dev_owned_process; then dev_port_available; fi
   dev_infrastructure database
   dev_load_environment
-  dev_build
+  dev_install_binary
   "$DEV_BINARY" migrate
   dev_stop
   dev_port_available
-  dev_launch
-}
-
-# Acceptance supplies the executable built by acceptance-build.
-dev_ensure() {
-  [ -n "${LOCAL_DEV_BINARY:-}" ] && [ -x "$LOCAL_DEV_BINARY" ] || dev_fail 'LOCAL_DEV_BINARY must name a built executable'
-  dev_infrastructure database
-  dev_load_environment
-  "$LOCAL_DEV_BINARY" migrate
-  dev_stop
-  dev_port_available
-  mkdir -p "$(dirname "$DEV_BINARY")"
-  cp "$LOCAL_DEV_BINARY" "$DEV_BINARY.new"
-  mv "$DEV_BINARY.new" "$DEV_BINARY"
   dev_launch
 }
 
@@ -212,14 +203,14 @@ case "${1:-up}" in
   identity) printf '%s\n' "$DEV_ID" ;;
   runner-env) dev_runner_environment ;;
   infra-up) dev_infrastructure up ;;
-  up|down|ensure)
+  up|down)
     dev_state
     dev_lock "$DEV_STATE/process.lock"
-    case "${1:-up}" in up) dev_up ;; ensure) dev_ensure ;; down) dev_stop ;; esac
+    case "${1:-up}" in up) dev_up ;; down) dev_stop ;; esac
     ;;
   logs)
     [ -f "$DEV_LOG" ] || dev_fail 'no daemon log exists; run make up first'
     tail -f "$DEV_LOG"
     ;;
-  *) dev_fail 'expected up, ensure, down, infra-up, infra-down, url, identity, runner-env, status or logs' ;;
+  *) dev_fail 'expected up, down, infra-up, infra-down, url, identity, runner-env, status or logs' ;;
 esac

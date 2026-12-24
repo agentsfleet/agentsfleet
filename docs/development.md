@@ -286,9 +286,6 @@ If health still fails, inspect the failing service; teardown remains restricted 
 Lock waits are bounded separately: 6 minutes for infrastructure, 20 minutes for builds and 30 minutes for this worktree's process operation. After an interrupted owner, verify that owner has exited before removing its named lock directory.
 
 Run `bash scripts/local-dev-test.sh` for launcher regression checks; success prints `OK` and exits 0.
-Set `<SIBLING_CHECKOUT>` to an existing sibling checkout's absolute path; its `local-dev.sh` and `local-dev-state.sh` must match this checkout.
-
-Run `bash scripts/local-dev-test.sh --live "<SIBLING_CHECKOUT>"` for the two-worktree proof; success prints `OK` and exits 0.
 `make test-integration` retains its own disposable stack and destructive reset behavior.
 See [shared development worktrees](#shared-development-worktrees) for the isolation boundaries.
 
@@ -296,7 +293,6 @@ See [shared development worktrees](#shared-development-worktrees) for the isolat
 
 TypeScript package scripts run `tsrs` `0.20.0-ts7.1.0-beta` through Bun, pinned in the root, command-line and user-interface package manifests.
 Use `make lint-cli`, `make lint-app`, `make lint-website` or `make lint-design-system` for the affected package.
-`make acceptance-build` also uses the migrated build scripts.
 
 Keep the `typescript` dependency: Next.js still uses its compiler to read configuration with `--showConfig` and check the dashboard during builds.
 The pinned `tsrs` release does not support `--showConfig`.

@@ -12,10 +12,9 @@
 # starts by dropping every schema, so concurrent agents silently destroyed each
 # other's runs.
 #
-# Their host ports are FIXED, and `make` exports the values —
-# scripts/test-infra-ports.sh decides them. Letting Docker assign an ephemeral
-# port instead — the obvious way to keep worktrees apart — is what that script's
-# header documents as broken: an ephemeral published port moves on every
+# Their host ports are FIXED: make/test-infra.mk derives and exports them.
+# Letting Docker assign an ephemeral port instead — the obvious way to keep
+# worktrees apart — breaks the lane: an ephemeral published port moves on every
 # container restart, and the Makefile resolves it into a URL exactly once, so a
 # restart mid-run points the whole suite at a dead port.
 #
@@ -54,9 +53,8 @@ services:
       # requirement without restructuring the volume.
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      # Per-worktree but fixed — see the header. scripts/test-infra-ports.sh
-      # writes the value, and make/test-infra.mk builds the URLs from the same
-      # declared AGENTSFLEET_*_HOST_PORT values, which compose publishes verbatim.
+      # Per-worktree but fixed — see the header. make/test-infra.mk builds the
+      # URLs from the same AGENTSFLEET_*_HOST_PORT values compose publishes.
       - "127.0.0.1:${AGENTSFLEET_PG_HOST_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
