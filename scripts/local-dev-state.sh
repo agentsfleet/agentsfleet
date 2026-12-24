@@ -29,6 +29,7 @@ dev_identity() {
   DEV_INFRA="$DEV_SHARED/infrastructure"
   DEV_PROJECT="agentsfleet-dev-$DEV_REPO_ID"
   DEV_PORT=$((DEV_DAEMON_PORT_START + 16#${DEV_ID#wt_} % DEV_DAEMON_PORT_COUNT))
+  DEV_RUNNER_PORT=$((DEV_PORT + 10003))
   DEV_URL="http://127.0.0.1:$DEV_PORT"
   DEV_DB="dev_$DEV_ID"
   DEV_PID_FILE="$DEV_STATE/daemon.pid"
@@ -94,13 +95,8 @@ dev_snapshot_check() {
 
 dev_compose() {
   dev_snapshot_check
-  local extra=()
-  if [ -n "${LOCAL_DEV_COMPOSE_FILE:-}" ]; then
-    [ -f "$LOCAL_DEV_COMPOSE_FILE" ] || dev_fail 'selected local Compose overlay does not exist'
-    extra=(--file "$LOCAL_DEV_COMPOSE_FILE")
-  fi
   docker compose --project-name "$DEV_PROJECT" --project-directory "$DEV_INFRA" \
-    --env-file "$DEV_INFRA/ports.env" --file "$DEV_INFRA/compose.yml" ${extra[@]+"${extra[@]}"} "$@"
+    --env-file "$DEV_INFRA/ports.env" --file "$DEV_INFRA/compose.yml" "$@"
 }
 
 dev_snapshot() {
@@ -126,24 +122,13 @@ EOF
 
 dev_infra_up() {
   dev_snapshot
-  local services status count=0 orphans=0 service state health restart=()
-  # The stack's own snapshot names its services, so a stack created from an
-  # older compose file keeps reusing the containers it declared.
-  services="$(dev_compose config --services)"
-  status="$(dev_compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')"
-  if [ -n "$status" ]; then
-    while read -r service state health; do
-      # A service the snapshot does not declare is an orphan.
-      if ! grep -qxF "$service" <<<"$services"; then orphans=1; continue; fi
-      if [ "$state" = running ] && [ "$health" = healthy ]; then count=$((count + 1)); fi
-      if [ "$state" = running ] && [ "$health" = unhealthy ]; then restart+=("$service"); fi
-    done <<<"$status"
-  fi
-  if [ "$count" = "$(grep -c . <<<"$services")" ] && [ "$orphans" = 0 ]; then
-    printf 'Reusing shared infrastructure %s\n' "$DEV_PROJECT"
-    return
-  fi
-  if [ "${#restart[@]}" -gt 0 ]; then dev_compose restart "${restart[@]}"; fi
+  local status service health
+  # `up` never restarts an unhealthy service. `restart` refuses an orphan, a
+  # service the snapshot does not declare, so the listing leaves those out.
+  status="$(dev_compose ps --orphans=false --format '{{.Service}} {{.Health}}')"
+  while read -r service health; do
+    if [ "$health" = unhealthy ]; then dev_compose restart "$service" </dev/null; fi
+  done <<<"$status"
   dev_compose up -d --wait --wait-timeout 330 --no-recreate --remove-orphans
 }
 

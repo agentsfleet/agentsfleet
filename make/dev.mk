@@ -16,7 +16,7 @@ status:  ## List shared development stacks, registered worktrees and container s
 	@bash scripts/local-dev.sh status
 
 _ensure-local-daemon:
-	@if [ -n "$${LOCAL_DEV_BINARY:-}" ]; then bash scripts/local-dev.sh ensure; else FOLLOW_LOGS=0 $(MAKE) --no-print-directory up; fi
+	@bash scripts/local-dev.sh up
 
 # Always this worktree's own database, whatever DATABASE_URL the shell holds. dev
 # and prod take their lists only through the 00_gate.sh beside each seed.ts.

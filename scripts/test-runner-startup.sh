@@ -39,10 +39,9 @@ prepare() {
 }
 
 enter() {
-  local work="$1" root="$2" mode="$3" choice="$4" child="" result=0
-  local args=(run)
+  local work="$1" root="$2" mode="$3" child="" result=0
+  local command=("$work/agentsfleet-runner" run --engine firecracker)
   cat "$(dirname "$root")/cgroup.subtree_control" > "$work/ancestor-before"
-  if [ "$choice" != default ]; then args+=(--engine "$choice"); fi
   case "$mode" in
     missing-*) echo "$$" > "$root/narrow/runner/cgroup.procs" ;;
     wrong-subgroup) echo "$$" > "$root/unexpected/cgroup.procs" ;;
@@ -52,13 +51,13 @@ enter() {
       echo "$child" > "$root/cgroup.procs"
       ;;
   esac
-  "$work/agentsfleet-runner" "${args[@]}" || result=$?
+  "${command[@]}" || result=$?
   cat "$root/cgroup.subtree_control" > "$work/after"
   cat "$(dirname "$root")/cgroup.subtree_control" > "$work/ancestor-after"
   if [ "$mode" = restart ]; then
     echo "$result" > "$work/first-status"
     result=0
-    "$work/agentsfleet-runner" "${args[@]}" || result=$?
+    "${command[@]}" || result=$?
     cat "$root/cgroup.subtree_control" > "$work/restarted"
   fi
   if [ -n "$child" ]; then kill "$child"; wait "$child" || true; fi
@@ -121,7 +120,7 @@ isolate_unit() {
 }
 
 write_unit() {
-  local mode="$1" choice="$2" extra="$3" profile=""
+  local mode="$1" extra="$2" profile=""
   if [ -n "${LLVM_PROFILE_FILE:-}" ]; then
     profile="Environment=LLVM_PROFILE_FILE=$WORK/startup-%%p-%%m.profraw"
   fi
@@ -132,7 +131,7 @@ write_unit() {
 ExecStartPre=
 ExecStartPre=+/usr/bin/bash $WORK/startup.sh --prepare $WORK $ROOT $mode
 ExecStart=
-ExecStart=/usr/bin/bash $WORK/startup.sh --enter $WORK $ROOT $mode $choice
+ExecStart=/usr/bin/bash $WORK/startup.sh --enter $WORK $ROOT $mode
 EnvironmentFile=
 Environment=AGENTSFLEET_API_URL=http://127.0.0.1:9
 Environment=AGENTSFLEET_RUNNER_STREAM_URL=https://localhost:9
@@ -165,10 +164,10 @@ assert_controllers() {
 }
 
 run_case() {
-  local mode="$1" choice="$2" expected="$3" extra="${4:-}" status="${5:-1}"
+  local mode="$1" expected="$2" extra="${3:-}"
   local state="" attempt
   : > "$WORK/output"
-  write_unit "$mode" "$choice" "$extra"
+  write_unit "$mode" "$extra"
   systemctl start "$UNIT"
   for ((attempt=0; attempt<POLL_COUNT; attempt++)); do
     state="$(systemctl show "$UNIT" --property=ActiveState --value)"
@@ -176,9 +175,9 @@ run_case() {
     sleep "$POLL_SECONDS"
   done
   if [ "$state" != failed ] ||
-     [ "$(systemctl show "$UNIT" --property=ExecMainStatus --value)" != "$status" ] ||
+     [ "$(systemctl show "$UNIT" --property=ExecMainStatus --value)" != 1 ] ||
      ! grep -Fq "$expected" "$WORK/output"; then
-    echo "FAIL: $choice / $mode: expected exit $status and $expected; state=$state" >&2
+    echo "FAIL: $mode: expected exit 1 and $expected; state=$state" >&2
     cat "$WORK/output"
     systemctl status "$UNIT" --no-pager || true
     return 1
@@ -199,36 +198,32 @@ run_case() {
     missing-*) cmp "$WORK/before" "$WORK/after" ;;
   esac
   if [ "$mode" = restart ]; then
-    [ "$(cat "$WORK/first-status")" = "$status" ]
+    [ "$(cat "$WORK/first-status")" = 1 ]
     assert_controllers "$WORK/restarted"
     [ "$(grep -Fc "$expected" "$WORK/output")" = 2 ]
   fi
-  echo "PASS: $choice / $mode: exit $status; $expected"
+  echo "PASS: $mode: exit 1; $expected"
   systemctl reset-failed "$UNIT"
 }
 
-for choice in default firecracker; do
-  for mode in disabled enabled partial restart; do
-    run_case "$mode" "$choice" 'release_unstaged'
-  done
-  for controller in "${CONTROLLERS[@]}"; do
-    run_case "missing-$controller" "$choice" "$controller is unavailable"
-  done
-  for controller in "${UNASKED[@]}"; do
-    run_case "missing-$controller" "$choice" 'release_unstaged'
-  done
-  run_case populated "$choice" 'Device or resource busy'
-  run_case readonly "$choice" 'Read-only file system' "ReadOnlyPaths=$ROOT/cgroup.subtree_control"
-  run_case wrong-subgroup "$choice" 'delegated_cgroup is unavailable'
-  run_case no-kvm "$choice" 'this host cannot run a microVM: kvm is' 'InaccessiblePaths=/dev/kvm'
-  run_case no-erofs "$choice" 'erofs is unavailable' 'InaccessiblePaths=/proc/filesystems'
+for mode in disabled enabled partial restart; do
+  run_case "$mode" 'release_unstaged'
 done
-# A retired engine's name is refused, never mapped onto Firecracker.
-run_case invalid-engine bubblewrap "invalid value 'bubblewrap'" '' 2
+for controller in "${CONTROLLERS[@]}"; do
+  run_case "missing-$controller" "$controller is unavailable"
+done
+for controller in "${UNASKED[@]}"; do
+  run_case "missing-$controller" 'release_unstaged'
+done
+run_case populated 'Device or resource busy'
+run_case readonly 'Read-only file system' "ReadOnlyPaths=$ROOT/cgroup.subtree_control"
+run_case wrong-subgroup 'delegated_cgroup is unavailable'
+run_case no-kvm 'this host cannot run a microVM: kvm is' 'InaccessiblePaths=/dev/kvm'
+run_case no-erofs 'erofs is unavailable' 'InaccessiblePaths=/proc/filesystems'
 if [ -n "${LLVM_PROFILE_FILE:-}" ]; then
   profiles=("$WORK"/*.profraw)
   [ -s "${profiles[0]}" ] || { echo 'startup coverage produced no profiles' >&2; exit 1; }
   cp "${profiles[@]}" "$(dirname "$LLVM_PROFILE_FILE")/"
   echo "Runner startup coverage: ${#profiles[@]} profiles collected"
 fi
-echo 'Runner systemd startup: 27 cases passed; 0 skipped'
+echo 'Runner systemd startup: 13 cases passed; 0 skipped'

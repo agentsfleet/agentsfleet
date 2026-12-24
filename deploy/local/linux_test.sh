@@ -124,30 +124,6 @@ acceptance_toolbox
         self.assertNotEqual(wrong_version.returncode, 0)
         self.assertIn('does not admit this runner version', wrong_version.stderr)
 
-    def test_optional_compose_overlay_preserves_argv_and_refuses_a_missing_file(self):
-        infrastructure = self.root / 'infrastructure'
-        infrastructure.mkdir()
-        for name in ('compose.yml', 'ports.env'):
-            (infrastructure / name).write_text('# owned snapshot\n')
-        overlay = self.root / 'session trust.json'
-        overlay.write_text('{"services":{}}')
-        body = '''
-source "$DEV_ROOT/scripts/local-dev-state.sh"
-dev_fail() { printf '%s\n' "$*" >&2; exit 1; }
-docker() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@"; }
-dev_compose up --detach
-'''
-        result = self.shell(body, DEV_INFRA=str(infrastructure), DEV_PROJECT='fixture', LOCAL_DEV_COMPOSE_FILE=str(overlay))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args = json.loads(result.stdout)
-        position = args.index(str(overlay))
-        self.assertEqual(args[position - 1], '--file')
-        self.assertEqual(args[-2:], ['up', '--detach'])
-        missing = self.shell(body, DEV_INFRA=str(infrastructure), DEV_PROJECT='fixture',
-                             LOCAL_DEV_COMPOSE_FILE=str(self.root / 'missing.json'))
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn('overlay does not exist', missing.stderr)
-
     def test_start_failure_removes_the_exact_created_container(self):
         state = self.root / 'state'
         state.mkdir()

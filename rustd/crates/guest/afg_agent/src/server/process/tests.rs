@@ -31,7 +31,7 @@ use af_guest_wire::{Ending, Stream};
 /// A program that writes for as long as its output is taken.
 pub(super) const YES: &str = "/usr/bin/yes";
 /// The shell the scripted processes run under.
-const SH: &str = "/bin/sh";
+pub(super) const SH: &str = "/bin/sh";
 /// The lines the writer's queue holds in the backpressure test.
 pub(super) const QUEUED: usize = 2;
 /// Longer than any wait below takes when it works.
