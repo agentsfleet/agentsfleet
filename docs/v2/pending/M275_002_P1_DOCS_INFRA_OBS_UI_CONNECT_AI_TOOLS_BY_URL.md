@@ -37,7 +37,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Problem:** After `M275_001` the server runs, but no app is allowed to sign in and it has no hostname of its own. Nothing in the dashboard mentions it. The consent page assumes every caller is our command-line interface (CLI).
 
-**Solution summary:** A playbook opens the identity provider to any AI app and adds one hostname to the existing Cloudflare tunnel. The dashboard gains a section with the address and the steps for each app. The consent page uses wording that fits any app.
+**Solution summary:** A playbook opens the identity provider to any AI app and adds one hostname to the existing Cloudflare tunnel. The dashboard gains a section with the address and the steps for each app. The consent page uses wording that fits any app. The integration lane proves the same sign-in against its Rauthy container.
 
 An **app** is Claude or Cursor. A **tool** is one operation the server offers, such as `post_fleet_message`.
 
@@ -107,7 +107,11 @@ Person                                          Underneath
 | `ui/packages/app/tests/ai-apps.test.tsx`, `ui/packages/app/tests/e2e/ai-apps.spec.ts` | CREATE | §3: unit and browser proofs |
 | `ui/packages/app/tests/{integrations-page.test.ts,oauth-facade-routes.test.tsx}`, `ui/packages/app/tests/e2e/oauth-facade.spec.ts`, `ui/packages/app/tests/e2e/fixtures/resource-pages-probe.tsx` | EDIT | §3, §4: page and consent proofs, and the probe page the browser suite renders |
 | `docs/human_app.html` | EDIT | §4: the reference views that `oauth-facade.spec.ts` compares with the page |
-| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §4: consent serves more than the CLI |
+| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §4: consent serves more than the CLI. §6: Rauthy's settings |
+| `docker-compose.yml` | EDIT | §6: both ways on in the lane's Rauthy, with our scopes, our address and `RS256` |
+| `rustd/crates/daemon/main/tests/integration_mcp_tokens/{mod,rauthy,apps}.rs` | EDIT, and CREATE `apps.rs` | §6: Dimensions 6.1 to 6.3 |
+| `rustd/crates/e2e/af_e2e/tests/integration_mcp_round_trip.rs` | EDIT | §6: Dimension 6.4 |
+| `rustd/crates/daemon/afd_identity/src/{jwt.rs,jwks/key_set.rs,jwks/verifier.rs}` | EDIT, only if §6 finds `EdDSA`, with the owner's approval | §6: verify a second algorithm |
 | The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before this PR merges | §3: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
 
 ## Applicable Rules
@@ -150,17 +154,18 @@ clerk agents mcp configure https://mcp-dev.agentsfleet.net/mcp
 clerk agents mcp configure https://mcp.agentsfleet.net/mcp --instance prod
 ```
 
-The command changes nothing else, so the owner sets the rest on the **OAuth applications** page:
+The command changes nothing else, so the owner sets the rest on the **OAuth applications** page. The last column gives the same setting in Rauthy 0.38, from its book:
 
-| Setting | Purpose | In Clerk |
-|---|---|---|
-| Publish CIMD support | An app can say who it is | Set by the command. Settings, Client onboarding |
-| Client admission: **Any compatible CIMD client** | No app waits for approval | Clerk's default once CIMD is published. Settings, Client onboarding |
-| Publish DCR support | An app that publishes nothing can still register | Settings, Client onboarding |
-| Include the audience, and the two fleet scopes | Set for `M275_001`; the command confirms the audience | Settings and Scopes |
-| Default scopes for dynamic clients: `fleet:read`, `fleet:write` | An app may name no scope when it asks, and would then get a token that can do nothing. Clerk names Claude and ChatGPT as apps that may name none | Settings, Client onboarding |
-| Allow one retry of a refresh, for 30 seconds | A dropped response does not sign the person out. Clerk calls this a common reason MCP apps ask people to reconnect, and older instances start at 0 | OAuth applications, Settings, Refresh token grace period |
-| Sign-in and consent on our own pages | One sign-in, on pages that carry our wording. On Dec 23, 2026 production sent a signed-out person to `accounts.agentsfleet.net`, with Clerk's own consent page next, and development to Clerk's own sign-in page | Configure, Paths: `<APP_URL>/sign-in` and `<APP_URL>/oauth/consent` |
+| Setting | Purpose | In Clerk | In Rauthy |
+|---|---|---| ---|
+| Publish CIMD support | An app can say who it is | Set by the command. Settings, Client onboarding | `[ephemeral_clients] enable = true` |
+| Client admission: **Any compatible CIMD client** | No app waits for approval | Clerk's default once CIMD is published. Settings, Client onboarding | Any app, once enabled. `ignore_unknown_auth_flows = true` accepts a document naming a flow Rauthy lacks, as Claude's does |
+| Publish DCR support | An app that publishes nothing can still register | Settings, Client onboarding | `[dynamic_clients] enable = true` |
+| Include the audience, and the two fleet scopes | Set for `M275_001`; the command confirms the audience | Settings and Scopes | `allowed_resources` holds the MCP address and `allowed_scopes` both scopes, in both tables |
+| Default scopes for dynamic clients: `fleet:read`, `fleet:write` | An app may name no scope when it asks, and would then get a token that can do nothing. Clerk names Claude and ChatGPT as apps that may name none | Settings, Client onboarding | `default_scopes`, in both tables |
+| Allow one retry of a refresh, for 30 seconds | A dropped response does not sign the person out. Clerk calls this a common reason MCP apps ask people to reconnect, and older instances start at 0 | OAuth applications, Settings, Refresh token grace period | Its book names no such setting |
+| Sign-in and consent on our own pages | One sign-in, on pages that carry our wording. On Dec 23, 2026 production sent a signed-out person to `accounts.agentsfleet.net`, with Clerk's own consent page next, and development to Clerk's own sign-in page | Configure, Paths: `<APP_URL>/sign-in` and `<APP_URL>/oauth/consent` | Rauthy's own login page, which asks for consent |
+| Sign tokens with `RS256` | The daemon verifies `RS256` | Clerk's only choice | `[dynamic_clients] default_token_alg = 'RS256'`; Rauthy's default is `EdDSA` |
 
 **What protects a person without a list.** Clerk always shows the consent page to both kinds of app. Under CIMD an app's identity is its own address, so an impostor cannot name `claude.ai`, and §4 shows that address. A token reaches only that person's fleets, with the two fleet scopes, and never more than the person holds.
 
@@ -293,6 +298,25 @@ The device page shares this component. Only the CLI uses that page, and it keeps
 - **Dimension 5.1** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this PR merges, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
 - **Dimension 5.2** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 
+### §6 — The same holds on Rauthy
+
+Clerk serves the hosted product and Rauthy a self-hosted one, so any app must connect there too. The integration lane's Rauthy container proves it, with no stand-in for the provider.
+
+> Owner (Indy, Dec 24, 2026): "also the same stuff must work with the rauthy opensource cause we are expanding the testing now on it."
+
+`docker-compose.yml` turns on both ways in the lane's Rauthy, with the settings in §1's last column. It also sets `danger_allow_private_addresses`, because a test serves its identity document from this machine.
+
+Each test plays an app Rauthy has never seen. A person signs in through Rauthy's own login with the code flow and `S256`, and the app asks for our address as `resource`.
+
+`default_token_alg` covers apps that register themselves. Rauthy's book names no such setting for published identities, so Dimension 6.1 shows which algorithm signs their tokens. If it is `EdDSA`, the verifier learns `EdDSA`, with the owner's approval because it changes sign-in.
+
+A person's scopes still come from the lane's stand-in for the user API, as in `a_real_rauthy_token_is_admitted`. Where a self-hosted person's scopes live is outside this spec.
+
+- **Dimension 6.1** — an app that publishes who it is signs in → Test `an_unseen_app_signs_in_by_its_published_identity` (integration, real Rauthy): the test serves an identity document. Its token is admitted on `/mcp` and refused on `/v1/users/me`
+- **Dimension 6.2** — an app that publishes nothing registers itself → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration needs no approval, and the token is admitted on `/mcp`
+- **Dimension 6.3** — an app cannot aim a token elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): a `resource` Rauthy was not given ends with `invalid_target`, for both kinds of app
+- **Dimension 6.4** — a real client needs no hand-made token → Test `a_client_finds_rauthy_and_calls_a_tool` (integration, `af_e2e`): the `rmcp` client goes from the `401` through discovery, registration and sign-in to `list_fleets`
+
 ## Interfaces
 
 No HTTP interface changes. The dashboard becomes a reader of the discovery document that `M275_001` defines.
@@ -313,6 +337,7 @@ The provider settings are made once in each environment, because each has its ow
 | Misleading app | security | anyone can publish an identity or register a name | the consent page shows the app's own address, and nothing is granted without **Allow** | `consent_names_the_app_and_where_access_goes` |
 | Hostname exposes the API | security | a loose tunnel path | `404` outside the three MCP paths | `mcp_host_serves_only_mcp` |
 | An app's maker changes its document | failure | a new identity or return address | Clerk reads the new document at the next sign-in; a refusal ends at Clerk with its message, and the guide says to report it | `known_apps_sign_in` |
+| Rauthy signs with another algorithm | failure | `EdDSA` is its default | the daemon answers `401` and logs the algorithm; §6 sets `RS256` or teaches the verifier `EdDSA` | `an_unseen_app_signs_in_by_its_published_identity` |
 | CIMD switched off | failure | a changed provider setting | the check after each deploy fails and names the missing field | `public_mcp_check` |
 | Server not configured or slow | failure | unset address, or an outage | the section is absent; the rest of the page works | `no_published_address_renders_no_section` |
 | The opening goes wrong | failure | any fault after step 3 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
@@ -339,6 +364,7 @@ Who may ask is a provider setting, so it is a procedure with a check (Dimensions
 | R3 | Apps can say who they are (§1) | `bash -c 'curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq -r .client_id_metadata_document_supported .tmp/issuer.json'` | `true` | P0 | |
 | R4 | The section and the consent page behave in a browser (§3, §4) | `make dry-app` | exit 0 | P0 | |
 | R5 | The owner connected Claude and Cursor (§5) | `gh pr view --json body --jq .body` | the body shows two screenshots, each with a fleet's reply | P0 | |
+| R6 | Any app signs in on Rauthy too (§6) | `grep -cE "PASS .*(an_unseen_app_signs_in_by_its_published_identity|an_app_registers_itself_and_signs_in)" .tmp/rustd-integration.log` | `2` | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
