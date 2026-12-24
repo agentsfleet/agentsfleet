@@ -287,9 +287,9 @@ fn an_init_reaps_a_child_that_ended_and_is_woken_by_its_signal() {
         // SAFETY: the child makes system calls only, then ends at once.
         let child = unsafe { libc::fork() };
         if child == 0 {
-            // SAFETY: `setsid` takes no arguments, and `_exit` ends the child
-            // at once, as a forked one must.
-            unsafe { libc::_exit(i32::from(libc::setsid() == -1)) };
+            let leads = rustix::process::setsid().is_ok();
+            // SAFETY: `_exit` ends the child at once, as a forked one must.
+            unsafe { libc::_exit(i32::from(!leads)) };
         }
         let ended = rustix::process::Pid::from_raw(child).unwrap();
         rustix::process::waitid(
