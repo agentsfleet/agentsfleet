@@ -104,7 +104,7 @@ Person                                          Underneath
 | `ui/packages/app/lib/analytics/events.ts`, `docs/architecture/product_analytics.md` | EDIT | §3: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT | §4: who is asking, and wording that fits any app |
 | `ui/packages/app/tests/ai-apps.test.tsx`, `ui/packages/app/tests/e2e/ai-apps.spec.ts` | CREATE | §3: unit and browser proofs |
-| `ui/packages/app/tests/{integrations-page.test.ts,oauth-facade-routes.test.tsx}`, `ui/packages/app/tests/e2e/oauth-facade.spec.ts`, `ui/packages/app/tests/e2e/fixtures/resource-pages-probe.tsx` | EDIT | §3, §4: page and consent proofs, and the probe page the browser suite renders |
+| `ui/packages/app/tests/{integrations-page.test.ts,oauth-facade-routes.test.tsx}`, `ui/packages/app/tests/e2e/oauth-facade.spec.ts`, `ui/packages/app/tests/e2e/fixtures/{resource-pages-probe,oauth-facade-probe}.tsx` | EDIT | §3, §4: page and consent proofs, and the two probe pages the browser suite renders |
 | `docs/human_app.html` | EDIT | §4: the reference views that `oauth-facade.spec.ts` compares with the page |
 | `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §4: consent serves more than the CLI |
 | The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before this PR merges | §3: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
@@ -167,13 +167,13 @@ A token carries the two fleet scopes and never more than the person holds. It re
 
 **To stop new sign-ins, change two settings.** **Client admission** goes to **Pre-registered clients only**, which also blocks apps already seen. **Publish DCR support** goes off. An app already in keeps access until its token expires, up to one day, because the daemon checks tokens by itself. Removing the hostname (§2) stops every app at once.
 
-**Open registration has a cost.** Clerk discourages it, because anyone can create a client without signing in. The owner accepted that on Dec 24, 2026. A registered client holds no access until a person selects **Allow**.
+**Open registration has a cost.** Clerk discourages it, because anyone can create a client without signing in. The owner reported that advice on Dec 23, 2026 and asked for any app on Dec 24. A registered client holds no access until a person selects **Allow**.
 
 Claude, Cursor and an app Clerk has never seen must sign in before this PR merges. A refusal from any other app is fixed in a change of its own.
 
 - **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): after §2 step 3, `clerk agents mcp check` passes its four checks on development. The development issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. Metadata does not show the scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
-- **Dimension 1.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual): on development, the owner signs in from the MCP Inspector, which registers itself. It reaches our consent page, and after **Allow** its `list_fleets` call answers. Its screenshot lands in the PR without the token
-- **Dimension 1.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual): on development, with both settings changed, an app that signed in before and one Clerk has not seen are each refused at sign-in, and `agentsfleet login` still completes. The owner then restores both
+- **Dimension 1.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual): on development, the owner signs in from the MCP Inspector, which registers itself. It reaches our consent page, and after **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`. Its screenshot lands in the PR without the token
+- **Dimension 1.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): on development, with **Publish DCR support** alone off, a self-registering app is refused and one that publishes its identity still signs in. With both settings changed, an app that signed in before is refused too. `agentsfleet login` completes each time. The owner restores both, and a screenshot of each refusal lands in the PR
 
 ### §2 — One hostname opens the server, and closes it again
 
@@ -223,13 +223,13 @@ The public check runs inline in the existing workflows and adds no script. It fa
 - **Dimension 2.1** — the public surface is complete → Test `public_mcp_check` (manual on development, then CI in `deploy-dev-verify.yml`): `401` with a challenge, a discovery document naming this host and issuer, and an issuer that still advertises CIMD and a `registration_endpoint`
 - **Dimension 2.2** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (manual, then the same CI step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
 - **Dimension 2.3** — the undo works → Test `hostname_removal_leaves_the_api` (manual): with the hostname removed, it stops answering and `api-dev` `/readyz` stays green. The owner then restores it
-- **Dimension 2.4** — the other apps people use sign in → Test `known_apps_sign_in` (manual): one attempt each from Claude Code, ChatGPT and Visual Studio Code, each ending with a tool call that answers. A refusal is recorded with Clerk's message. Dimension 5.1 covers Claude and Cursor
+- **Dimension 2.4** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot of the answered tool call, or of Clerk's refusal, lands in the PR. Dimension 5.1 covers Claude and Cursor
 
 ### §3 — The dashboard offers the address and the steps for each app
 
 **Apps & tools** gains a section, **Use `agentsfleet` in your AI apps**, below the existing MCP servers. The address comes from the daemon's own discovery document, read on the server at `/.well-known/oauth-protected-resource` on the API's origin (`requireApiOrigin()`).
 
-The read uses the app's existing proxy read timeout. A `404`, a timeout or a malformed document renders no section and no error.
+The read uses `proxyReadTimeoutMs()` inside its own Suspense boundary with an empty fallback, so the rest of the page never waits for it. A `404`, a timeout or a malformed document renders no section and no error.
 
 | App | What its row offers to copy | And links to |
 |---|---|---|
@@ -277,13 +277,13 @@ Six strings assume our CLI. Each gets one wording that is true for every caller.
 
 Clerk gives every app `offline_access`, asked for or not, and leaves it out of the list it sends this page. A real sign-in on Dec 23, 2026 showed that. The consent page therefore always shows the "Stay signed in" line.
 
-The device page shares this component. The CLI uses that page, and it keeps its own title. Its fallback name becomes "Unknown app" too.
+The device page shares this component. The CLI uses that page, and it keeps its own title. It never shows the new line, because Clerk's device information carries neither field. Its fallback name becomes "Unknown app" too.
 
 `docs/human_app.html` holds the reference views `cli-device-approval` and `cli-browser-approval`. `oauth-facade.spec.ts` compares their text with the page's, so the same strings change in both.
 
 - **Dimension 4.1** — the person sees who and where → Test `consent_names_the_app_and_where_access_goes` (unit, Vitest, rendering the real page): Claude's client shows "Claude", `claude.ai`, the plain words for both fleet scopes, and the "Stay signed in" line although Clerk's list omits it
 - **Dimension 4.2** — an unnamed app is not called ours → Test `an_unnamed_app_is_labelled_unknown` (unit, Vitest): a missing name reads "Unknown app", and a return to `localhost` reads "a program on this computer"
-- **Dimension 4.3** — CLI sign-in keeps working → Test `cli_consent_still_submits_the_same_fields` (unit, Vitest): the CLI's client posts the same hidden fields and action as before, on both pages
+- **Dimension 4.3** — CLI sign-in keeps working → Test `cli_consent_still_submits_the_same_fields` (unit, Vitest): on the consent page the CLI's client posts the same hidden fields and action as before, and on the device page **Allow** still approves the same `userCode`
 - **Dimension 4.4** — a borrowed name is not trusted → Test `a_self_registered_app_is_marked_unchecked` (unit, Vitest): a `dynamic` client named "Claude Code" that returns to `localhost` shows the unchecked line. The `metadata_document` client of the same name shows `claude.ai`
 
 ### §5 — The owner connects real apps
@@ -334,9 +334,9 @@ Who may ask is a provider setting, so it is a procedure with a check (Dimensions
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | The development server is open and asks for sign-in (§2) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
 | R2 | The hostname serves only MCP (§2) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
-| R3 | Apps can say who they are, both ways (§1) | `bash -c 'curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
+| R3 | Apps can say who they are, both ways (§1) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
 | R4 | The section and the consent page behave in a browser (§3, §4) | `make dry-app` | exit 0 | P0 | |
-| R5 | The owner connected Claude and Cursor (§5) | `gh pr view --json body --jq .body` | the body shows two screenshots, each with a fleet's reply | P0 | |
+| R5 | The owner connected Claude, Cursor and an app Clerk had never seen (§1, §5) | `gh pr view --json body --jq .body` | the body shows three screenshots, each with a fleet's reply | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -386,7 +386,8 @@ N/A: no files deleted.
   - the metadata of Notion, Sentry and Linear on Dec 24, 2026, each advertising CIMD and a registration endpoint;
   - Clerk's pages on OAuth and CIMD, Cloudflare's on Tunnel, Claude's on connectors, OpenAI's on authentication, and Cursor's at docs.grok.com.
 - **Model reviews** — EGM (Elephant-Goldfish Model) review. `M275_001` Discovery holds the first counts. After the Dec 24, 2026 rewrite, three fresh reviewers (claude-opus-5-6) read it: scope found 1 Blocker, 11 Majors and 8 Nits; design 1, 11 and 5; build readiness 3, 13 and 5.
-  - All were applied except one, in part: Dimension 2.4 records a refusal and does not drop the app, because the owner wants every app to connect.
+  - All were applied except one, in part: Dimension 2.4 records a refusal, and that app has no named row until a later change fixes it, because the owner wants every app to connect.
+  - A fourth reader then confirmed both specs: here no Blocker, 3 Majors and 5 Nits. All were applied.
   - The three Blockers on Rauthy moved with that section to `M275_003`, which answers them from a real container.
 - **Open blockers** — `M275_001` deployed to development; the owner's steps in Clerk and Cloudflare.
 - **Deferrals and transfers** — none. Opening production is a step of its first deploy, not a criterion here.

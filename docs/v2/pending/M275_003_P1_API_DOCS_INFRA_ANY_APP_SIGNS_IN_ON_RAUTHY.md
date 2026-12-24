@@ -17,7 +17,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Status:** PENDING
 
-**Priority:** P1, no unknown app can use our server through a Rauthy left at its defaults until this ships
+**Priority:** P1, no unknown app can use our server through Rauthy until this ships, because Rauthy signs their tokens with `EdDSA`
 
 **Categories:** API, DOCS, INFRA
 
@@ -66,7 +66,7 @@ Test                                      Rauthy container          agentsfleetd
 
 ## Implementing agent — read these first
 
-1. `rustd/crates/daemon/afd_identity/src/{jwt.rs,jwks/key_set.rs,jwks/verifier.rs}` — the three places that fix `RS256`.
+1. `rustd/crates/daemon/afd_identity/src/{jwt.rs,jwks/key_set.rs,jwks/verifier.rs}` — the three places in this crate that fix `RS256`. Zoho webhooks read their keys through the same `JwkKeySet` and stay on `RS256`: `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verifier_jwt.rs` checks the header and names the algorithm itself, and does not change.
 2. `rustd/crates/daemon/main/tests/integration_mcp_tokens/rauthy.rs` — the suite this extends.
 3. `docker-compose.yml`, service `rauthy` — the lane's container and its bootstrap files.
 4. https://github.com/sebadob/rauthy/blob/v0.38.4/config.toml — every setting, with the environment variable that carries it.
@@ -84,7 +84,10 @@ Test                                      Rauthy container          agentsfleetd
 | `rustd/crates/daemon/main/tests/integration_mcp_tokens/unseen_apps.rs` | CREATE | §3: a person signs in from each kind of app |
 | `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/mock_clerk.rs` | EDIT | §3: the person's scopes |
 | `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/crates/daemon/main/Cargo.toml` | EDIT, with the owner's approval | §3: `spow`, for tests alone |
-| `docs/AUTH.md` | EDIT | §1, §2: both algorithms, and Rauthy's settings |
+| `rustd/crates/daemon/afd_auth/src/verifier.rs` | EDIT, with the owner's approval | §1: the comment on `UnsupportedAlgorithm` |
+| `docs/AUTH.md`, `docs/architecture/rust-ownership.md` | EDIT | §1, §2: both algorithms, which keys are refused, and Rauthy's settings |
+
+No changelog entry: nothing a reader can observe changes while the product still needs Clerk.
 
 ## Applicable Rules
 
@@ -116,7 +119,9 @@ A signing key carries its algorithm, set when the key set is read: `RS256` for a
 
 Rauthy writes `EdDSA` in the header. The newer name `Ed25519` (RFC 9864) is refused, because no provider we support sends it. `jsonwebtoken` 12 already carries `EdDSA` with the `aws_lc_rs` feature we use.
 
-A provider that publishes no Ed25519 key, such as Clerk, sees no change: an `EdDSA` header finds no key of that kind.
+A provider that publishes no Ed25519 key, such as Clerk, sees no change: an `EdDSA` header that names one of its keys is still refused as `UnsupportedAlgorithm`.
+
+`support/signing.rs` signs `EdDSA` tokens with `jsonwebtoken::crypto::sign` and a throwaway Ed25519 key, and takes the public key from `Jwk::from_encoding_key`. `af_crypto` gains no signer.
 
 - **Dimension 1.1** — a key set may hold both kinds → Test `a_key_set_keeps_rsa_and_ed25519_keys` (unit): of an `RS256`, an `RS384`, an Ed25519 and an X25519 key, the first and third are kept and two are counted as rejected
 - **Dimension 1.2** — an Ed25519 signature is checked → Test `an_eddsa_token_is_verified_with_its_key` (unit): a good token yields its claims, and one changed byte is `SignatureInvalid`
@@ -140,27 +145,43 @@ These variables join the `rauthy` service. Each was set on a throwaway 0.38.4 co
 
 `DYN_CLIENT_DEFAULT_TOKEN_ALG` stays unset, so both kinds of app get `EdDSA` tokens. That is what an operator meets who changes nothing.
 
-The service gains `extra_hosts: ["host.docker.internal:host-gateway"]`, so the container reaches the test on Linux as on a Mac.
+The service gains `extra_hosts: ["host.docker.internal:host-gateway"]`, and the test serves its document on `0.0.0.0:0`. On Linux the container arrives through Docker's bridge address, which a loopback listener such as `mock_clerk.rs` does not answer.
 
-A bootstrap file, `users.json`, declares one person. Rauthy requires an `id` of 24 letters and digits, and the token's `sub` is that `id`. The password is `TEST_RAUTHY_SECRET`, which `make` already derives.
+A new config, `rauthy-users`, is mounted at `/app/bootstrap/users.json` and declares one person:
 
-`docs/AUTH.md` gains this table for operators. It leaves out the last two rows and says never to set the two `DANGER` variables on a Rauthy others can reach.
+```json
+[{"id": "lanepersonsignsinrauthy1", "email": "morning-rooster@fixture.test", "given_name": "Morning",
+  "password": {"Plain": "${TEST_RAUTHY_SECRET:-}"}, "roles": ["user"], "enabled": true, "email_verified": true}]
+```
+
+Rauthy requires an `id` of 24 letters and digits, and the token's `sub` is that `id`. `make` already derives the secret.
+
+`docs/AUTH.md` gains the table above for operators, with three changes. The address is the operator's own `[mcp] resource_url`. The rate-limit row gives Rauthy's default and what it stops, and no value. The last two rows are left out, and the page says never to set the two `DANGER` variables on a Rauthy others can reach.
 
 - **Dimension 2.1** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
 
 ### §3 — A person signs in from an app nobody approved
 
+Both kinds of app are described by one object, as the Dec 24, 2026 run sent it:
+
+```json
+{"client_name": "Unseen app", "redirect_uris": ["http://127.0.0.1:9777/callback"],
+ "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none"}
+```
+
+A published identity adds `"client_id": "<the document's own address>"`. An app that registers itself posts the object to the metadata's `registration_endpoint` and uses the `client_id` in the `201` answer. The registration limit is one a second, and tests may run at once. A refused registration is sent again after one second, for at most 30 seconds.
+
 `unseen_apps.rs` holds one helper that plays the browser. It sends these requests, in this order:
 
 1. `GET /auth/v1/oidc/authorize` with the client, `S256` challenge, scopes and `resource`. It keeps the cookies, and reads the token inside `<template id="tpl_csrf_token">`.
 2. `POST /auth/v1/pow`, solved with `spow`.
-3. `POST /auth/v1/oidc/authorize` as JSON, with the cookies and `x-csrf-token`. With no consent in it, Rauthy answers `400`, and the error's `message` holds the consent content as JSON.
-4. The same request with a fresh proof of work, and `consent` set to that `content_hash` and the accepted scope names. Rauthy answers `202` with the code in `location`.
+3. `POST /auth/v1/oidc/authorize` as JSON, with the cookies and `x-csrf-token`. Its members are `email`, `password`, `pow`, `client_id`, `redirect_uri`, `scopes`, `state`, `code_challenge`, `code_challenge_method` and `resource`. With no consent in it, Rauthy answers `400`, and the error's `message` holds the consent content as JSON.
+4. The same request with a fresh proof of work, and `"consent": {"content_hash": "<from step 3>", "accepted_scopes": ["openid", "fleet:read", "fleet:write"]}`. Rauthy answers `202` with the code in `location`.
 5. `POST /auth/v1/oidc/token` with the code, the verifier and `resource`.
 
 The document's address is `http://host.docker.internal:<port>/<random>/app.json`. The random part is new for each run, because Rauthy keeps a document for one hour.
 
-`mock_clerk.rs` answers for the person's `id` as it does for `SIGN_IN_SUBJECT`. The test's own database holds that person, as `a_real_rauthy_token_is_admitted` already arranges.
+`mock_clerk.rs` gains `pub(crate) const RAUTHY_PERSON`, that `id`, and answers for it as it does for `SIGN_IN_SUBJECT`. The test's own database holds that person, as `a_real_rauthy_token_is_admitted` already arranges.
 
 `spow` 0.7 is the crate Rauthy itself uses. It is a development dependency of `agentsfleetd` only.
 
@@ -191,8 +212,8 @@ No HTTP interface changes. The daemon accepts one more kind of token signature.
 
 ## Invariants
 
-1. The header never chooses how a signature is checked. The algorithm is a field of the signing key, so no verify call can be written without one: `a_header_must_name_its_keys_algorithm`.
-2. A token works on one plane only, whichever algorithm signed it: Dimensions 3.1 and 3.2.
+1. The header never chooses how a signature is checked. `verify_claims` takes the algorithm from the signing key: `a_header_must_name_its_keys_algorithm`. The Zoho webhook verifier passes `RS256` itself, and `jsonwebtoken` refuses that for an Ed25519 key.
+2. A token works on one plane only, whichever algorithm signed it. `JwksVerifier::issued_for` refuses any `aud` holding the MCP address off that plane, after the signature check: the `401` in `an_app_with_a_published_identity_signs_in`.
 
 ## Metrics & Observability
 
@@ -200,14 +221,14 @@ N/A: no event or metric changes. A refused token is counted as it is today.
 
 ## Acceptance Rubric (single scoring surface)
 
-S3 runs first, because it writes the log that R1 to R3 read.
+S2 and S3 run first, because they write the logs that R1 to R4 read.
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
 | R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
 | R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | The header never chooses the check (§1) | `bash -c 'cd rustd && cargo nextest run --all-features -p agentsfleetd -p afd_identity a_header_must_name_its_keys_algorithm'` | `1 passed` | P0 | |
+| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -218,7 +239,7 @@ S3 runs first, because it writes the log that R1 to R3 read.
 
 | Deleted file or symbol | Verify | Expected |
 |------------------------|--------|----------|
-| `ACCEPTED_ALG` | `git grep -n -w "ACCEPTED_ALG"` | no output |
+| `ACCEPTED_ALG` | `git grep -n -w "ACCEPTED_ALG" -- rustd` | no output |
 
 ## Out of Scope
 
@@ -261,6 +282,6 @@ S3 runs first, because it writes the log that R1 to R3 read.
   - in a second run with no algorithm set, and a password derived as the lane derives its secret, both tokens were signed with `EdDSA`.
   - The daemon was not part of either run. Dimensions 3.1 and 3.2 are its first proof.
 - **Evidence from source** — At `v0.38.4`, `Client::try_from_ephemeral` takes the algorithm from the app's document and otherwise the enum's default, which is `EdDSA`.
-- **Model reviews** — This spec answers the three Rauthy Blockers from the `M275_002` review by claude-opus-5-6: no person, no login steps, and no route from the container to the test. Its own review runs before it leaves `pending/`.
+- **Model reviews** — This spec answers the three Rauthy Blockers from the `M275_002` review: no person, no login steps, and no route from the container to the test. A fresh reviewer (claude-opus-5-6) then read it: 1 Blocker, 7 Majors and 4 Nits, all applied. The standards reviewer found 1 Major and 3 Nits. All were applied but one Nit: §2 keeps its table of variables, because each value was measured and has no other home until the compose file changes.
 - **Open blockers** — the owner's approval of `EdDSA` in the verifier, and of `spow` for tests.
 - **Deferrals and transfers** — none.
