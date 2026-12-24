@@ -1,0 +1,169 @@
+import {expect, test} from "@playwright/test";
+
+function prototype(route: string): string {
+  return new URL(`../../../../../docs/human_app.html#${route}`, import.meta.url).href;
+}
+
+const CLOCK = new Date("2026-12-25T00:00:00Z");
+
+test("the review opens Terminal, the replayable setup in a new tab, and the compact Summary", async ({context, page, isMobile}) => {
+  await page.goto(prototype("review"));
+  const walkthrough = page.getByRole("navigation", {name: "Night Watch walkthrough"});
+  const review = page.getByRole("link", {name: "Review Night Watch"});
+  await walkthrough.getByRole("link", {name: "Terminal", exact: true}).click();
+  await expect(page.getByRole("region", {name: "Orbit game"})).toBeVisible();
+  await review.click();
+  const [animation] = await Promise.all([
+    context.waitForEvent("page"),
+    walkthrough.getByRole("link", {name: /^Workspace animation/}).click(),
+  ]);
+  await expect(animation).toHaveURL(prototype("workspace-setup"));
+  await expect(animation).toHaveTitle("Workspace animation · agentsfleet");
+  await expect(page).toHaveURL(prototype("review"));
+  await animation.emulateMedia({reducedMotion: "no-preference"});
+  const setup = animation.getByRole("region", {name: "Setting up your workspace"});
+  const mascot = setup.locator(".guffy-portrait");
+  await mascot.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+  const replay = setup.getByRole("button", {name: "Replay animation"});
+  await replay.click();
+  await expect.poll(() => mascot.evaluate(node => node.getAnimations().some(animation => animation.playState === "running"))).toBe(true);
+  await animation.emulateMedia({reducedMotion: "reduce"});
+  await expect(replay).toBeHidden();
+  await animation.close();
+  await walkthrough.getByRole("link", {name: "Compact Summary"}).click();
+  await expect(page).toHaveURL(prototype("compact-summary"));
+  const landscape = page.locator("#fleet-summary .watch-sky");
+  await expect(landscape).toBeInViewport({ratio: 1});
+  await expect(landscape).toHaveCSS("height", isMobile ? "100px" : "76px");
+});
+
+test("the setup demo enables Continue only after confirming readiness", async ({page}) => {
+  await page.clock.install({time: CLOCK});
+  await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
+  await page.goto(prototype("workspace-setup"));
+  const setup = page.getByRole("region", {name: "Setting up your workspace"});
+  const next = setup.getByRole("button", {name: "Continue to New fleet"});
+  await expect(next).toBeDisabled();
+  await expect(setup.getByRole("status")).toHaveText("Creating your account");
+  await page.clock.runFor(2_399);
+  await expect(next).toBeDisabled();
+  await page.clock.runFor(1);
+  await expect(setup.getByRole("status")).toHaveText("Workspace ready");
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page).toHaveURL(prototype("empty"));
+  await expect(page.locator("#message")).toBeFocused();
+});
+
+test("workspace setup opens New fleet before sending the first task", async ({page}) => {
+  await page.clock.install({time: CLOCK});
+  await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
+  await page.goto(prototype("sign-up"));
+  await page.getByRole("button", {name: "Preview loading"}).click();
+  const setup = page.getByRole("region", {name: "Setting up your workspace"});
+  await expect(setup).toBeVisible();
+  await expect(setup.getByRole("status")).toHaveText("Creating your account");
+  await expect(page).toHaveURL(prototype("sign-up-loading"));
+  await page.clock.runFor(2_400);
+  await expect(page).toHaveURL(prototype("empty"));
+  const composer = page.locator("#message");
+  await expect(composer).toBeFocused();
+  await composer.fill("Gather the latest leads.");
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/#fleet-1$/);
+});
+
+test("the retry countdown recovers automatically and Retry now skips the wait", async ({page, isMobile}) => {
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.clock.install({time: CLOCK});
+  await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
+  await page.goto(prototype("review"));
+  await page.getByRole("link", {name: "Error screen", exact: true}).click();
+  await expect(page).toHaveURL(prototype("workspace-retry"));
+  const countdown = page.getByRole("status").filter({hasText: /^Retrying in /});
+  await expect(countdown).toHaveText("Retrying in 2s · attempt 2 of 3");
+  if (!isMobile) {
+    await page.locator(".workspace-opening-art").hover();
+    await expect(page.locator(".workspace-opening-sweep")).toHaveCSS("animation-name", "workspace-signal-hover");
+  }
+  await page.clock.runFor(1_000);
+  await expect(countdown).toHaveText("Retrying in 1s · attempt 2 of 3");
+  await page.clock.runFor(1_000);
+  await expect(page).toHaveURL(prototype("empty"));
+  await expect(page.locator("#message")).toBeFocused();
+
+  await page.goto(prototype("workspace-retry-paused"));
+  const paused = page.getByRole("region", {name: "Still couldn’t open this page"});
+  await expect(paused).toBeVisible();
+  await expect(paused.getByRole("status")).toHaveText("Stopped after 3 automatic attempts.");
+  await page.getByRole("button", {name: "Try again", exact: true}).click();
+  await page.getByRole("button", {name: "Retry now", exact: true}).click();
+  await expect(page).toHaveURL(prototype("empty"));
+  await expect(page.locator("#message")).toBeFocused();
+
+  await page.goto(prototype("workspace-retry"));
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await page.clock.runFor(2_000);
+  await expect(page).toHaveURL(prototype("sign-in"));
+});
+
+test("the short opening motion respects reduced motion and fits a phone", async ({page, isMobile}) => {
+  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 920});
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.goto(prototype("workspace-setup"));
+  const card = page.getByRole("region", {name: "Setting up your workspace"});
+  await expect(card).toBeInViewport({ratio: 1});
+  const mascot = card.locator(".guffy-portrait");
+  await expect(mascot).toHaveCSS("animation-name", "workspace-guffy-arrive");
+  if (!isMobile) {
+    await card.locator(".workspace-opening-art").hover();
+    await expect(card.locator(".workspace-opening-star").first()).toHaveCSS("animation-name", "workspace-star-glint");
+  }
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(mascot).toHaveCSS("animation-name", "none");
+  await expect(card.locator(".workspace-opening-star").first()).toHaveCSS("animation-name", "none");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("the setup animation and both controls fit in a short landscape window", async ({page}) => {
+  await page.setViewportSize({width: 568, height: 320});
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.goto(prototype("workspace-setup"));
+  await expect(page.locator(".guffy-portrait")).toBeInViewport({ratio: 1});
+  await expect(page.getByRole("button", {name: "Replay animation"})).toBeInViewport({ratio: 1});
+  await expect(page.getByRole("button", {name: "Continue to New fleet"})).toBeInViewport({ratio: 1});
+});
+
+test("landscape recovery offers a visible retry action and reveals the composer", async ({page}) => {
+  await page.clock.install({time: CLOCK});
+  await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
+  for (const viewport of [{width: 568, height: 320}, {width: 932, height: 430}]) {
+    await page.setViewportSize(viewport);
+    await page.goto(prototype("workspace-retry"));
+    await expect(page.getByRole("heading", {name: "Trying again"})).toBeInViewport({ratio: 1});
+    await expect(page.getByRole("button", {name: "Retry now"})).toBeInViewport({ratio: 1});
+  }
+  await page.clock.runFor(2_000);
+  const composer = page.locator("#message");
+  await expect(composer).toBeInViewport();
+  await expect(composer).toBeFocused();
+});
+
+test("recovery waits for the workspace switcher to close", async ({page}) => {
+  await page.clock.install({time: CLOCK});
+  await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
+  await page.goto(prototype("workspace-retry"));
+  await page.keyboard.press("Control+k");
+  const switcher = page.getByRole("dialog", {name: "Go to"});
+  const query = switcher.getByRole("searchbox", {name: "Search fleets and pages"});
+  await query.fill("Models");
+  await page.clock.runFor(2_000);
+  await expect(query).toBeFocused();
+  await expect(query).toHaveValue("Models");
+  await expect(page).toHaveURL(prototype("workspace-retry"));
+  await switcher.getByRole("button", {name: "Close dialog"}).click();
+  await expect(switcher).toBeHidden();
+  await page.clock.runFor(100);
+  await expect(page).toHaveURL(prototype("empty"));
+  await expect(page.locator("#message")).toBeFocused();
+});

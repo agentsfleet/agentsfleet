@@ -182,6 +182,8 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   const tools = calls.length - commands;
   const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
   if (firstFailure) {
+    // Mixed results describe the work recorded here. The turn reports its own outcome separately.
+    if (lastSuccess >= 0) return {label: `Tool results · ${counts}`, target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};
     const label = tools === 0 ? `${failures} of ${commands} commands failed` : `${failureSummary(firstFailure, failures)} · ${counts}`;
     return {label, target: "", state, kind: "tool", ...recovery};
   }

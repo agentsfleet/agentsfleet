@@ -179,7 +179,7 @@ function ListSection({title, empty, unavailable, resource, retry, onAction, foot
   title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onAction: (action: PendingAction) => void; footer?: ReactNode;
   previewKind?: SummaryPreviewKind;
 }) {
-  const renderList = (items: readonly Row[]) => <List variant="plain" aria-label={title} className="text-label leading-label">
+  const renderList = (items: readonly Row[]) => <List variant="plain" aria-label={title} className={cn("text-label leading-label", previewKind === "access entries" && "space-y-0")}>
     {items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} />)}
   </List>;
   return <WorkSection title={title}>
@@ -266,8 +266,8 @@ function accessRow(entry: FleetAccessEntry): Row {
     icon,
     label: entry.label,
     inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
-      <span className={cn("min-w-0 flex-auto basis-24 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
-      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
+      <span className={cn("min-w-0 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
+      {badge ? <small className="shrink-0 rounded-sm border border-border px-sm py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground">{badge}</small> : null}
       {status ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{status}</span> : null}
     </span>,
     action,

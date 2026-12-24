@@ -17,6 +17,7 @@ import { ChangesStrip } from "../summary/ChangesStrip";
 import { FleetConversationApproval } from "./FleetConversationApproval";
 import { FleetQuestionPresentation } from "../../approvals/FleetQuestionPresentation";
 import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
+import type { AddressedSendReceipt } from "../delivery/useFleetMessageDelivery";
 
 const PANEL_TITLE = "Chat";
 const EMPTY_HINT = "Message this fleet or wait for its next trigger. Activity and outcomes appear here.";
@@ -31,12 +32,14 @@ type FleetThreadViewportProps = Omit<SteerComposerProps, "inputRef"> & {
   bindQuestion?: BindFleetQuestion;
   historyFailed?: boolean;
   historyRecovery?: UseFleetTurnStreamResult["historyRecovery"];
+  forwarded?: AddressedSendReceipt;
+  onOpenAddressedChat?: (fleetId: string) => void;
 };
 
 // Memoised: the thread re-renders on every streamed flush, and nothing this
 // shell draws moves with one. The messages below subscribe on their own.
 export const FleetThreadViewport = memo(function FleetThreadViewport({
-  schedulesInSummary, turnsCount, connectionStatus, onRetry, pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed, historyRecovery,
+  schedulesInSummary, turnsCount, connectionStatus, onRetry, pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed, historyRecovery, forwarded, onOpenAddressedChat,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
   const paused = connectionStatus === CONNECTION_STATUS.OFFLINE || connectionStatus === CONNECTION_STATUS.RECONNECTING
@@ -46,6 +49,10 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
       <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" question={answeringQuestion} footer={<>
         {archived ? null : <><ChangesStrip />{!schedulesInSummary && <WakeupStrip />}</>}
         <FleetConnectionNotice status={connectionStatus} historyRecovery={historyRecovery} onRetry={onRetry} focusTarget={draft} />
+        {forwarded && onOpenAddressedChat && <div key={forwarded.turnId} className="mb-sm flex flex-wrap items-center gap-sm text-label text-muted-foreground">
+          <output className="wrap-anywhere">Sent to @{forwarded.fleetName}</output>
+          <Button type="button" variant="ghost" size="compact" className="min-h-11 summary:min-h-9" onClick={() => onOpenAddressedChat(forwarded.fleetId)}>Open chat</Button>
+        </div>}
         {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
           : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} heldFilesFor={heldFilesFor} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
       </>}>

@@ -95,13 +95,13 @@ describe("the fleet page's lists", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(within(access).getAllByRole("listitem")).toHaveLength(6);
     expect(within(access).getByRole("button", {name: "Restrict access: Linear server"})).toBeTruthy();
+    expect(within(access).getByText("Notion")).toBeTruthy();
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(within(access).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(access).getAllByRole("listitem")).toHaveLength(3);
     expect(within(access).getByText("GitHub")).toBeTruthy();
     expect(within(access).getByText("Sends to sentry.io")).toBeTruthy();
     expect(within(access).getByText("Restore requested")).toBeTruthy();
-    expect(within(access).getByText("Notion")).toBeTruthy();
     const repos = await screen.findByRole("list", {name: "Repositories"});
     expect(within(repos).getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
     expect(within(repos).getByRole("link", {name: "group/sub/project"}).getAttribute("href")).toBe("https://gitlab.com/group/sub/project");

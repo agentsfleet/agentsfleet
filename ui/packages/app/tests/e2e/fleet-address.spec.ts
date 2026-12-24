@@ -12,7 +12,7 @@ const fleets = ["bob", "bob-archive", "chief-of-staff"].map((name, index) => ({
     description: null, created_at: AT, updated_at: AT, events_processed: "0", budget_used_nanos: "0",
   }));
 
-test("chat_sends_an_addressed_message_and_opens_the_named_fleet", async ({page, chatProbe}) => {
+test("an addressed send stays in the current chat until the operator opens the recipient", async ({page, chatProbe}) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   const lookups: string[] = [];
@@ -29,6 +29,12 @@ test("chat_sends_an_addressed_message_and_opens_the_named_fleet", async ({page, 
   await page.goto(`${chatProbe}?address=1`);
   await page.getByRole("textbox", {name: "Message your fleet…"}).fill("@agentbob retry");
   await page.getByRole("button", {name: "Send", exact: true}).click();
+  await expect(page.getByText("Sent to @agentbob", {exact: true})).toBeVisible();
+  await expect(page).toHaveURL(`${chatProbe}?address=1`);
+  await expect(page.getByLabel("Opened fleet")).toBeEmpty();
+  await expect(page.getByText("@agentbob retry", {exact: true})).toHaveCount(0);
+  await expect(page.getByRole("textbox", {name: COMPOSER_NAME})).toHaveValue("");
+  await page.getByRole("button", {name: "Open chat", exact: true}).click();
   await expect(page.getByLabel("Opened fleet")).toHaveText(BOB);
   expect(lookups).toEqual(["?name=agentbob"]);
   expect(posts).toEqual([{path: `/live/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`,
@@ -136,4 +142,26 @@ test("the @ toolbar opens the workspace picker and can replace the current recip
   await input.press("Backspace");
   await page.getByRole("option", {name: "@chief-of-staff", exact: true}).click();
   await expect(input).toHaveValue("@chief-of-staff Please check the deployment");
+});
+
+test("a later refusal preserves the previous addressed receipt", async ({page, chatProbe}) => {
+  await page.route("**/live/v1/workspaces/*/fleets?*", route => {
+    const name = new URL(route.request().url()).searchParams.get("name");
+    const items = name === "agentbob" ? [{id: BOB, name, description: null, status: "active",
+      created_at: AT, updated_at: AT, events_processed: "0", budget_used_nanos: "0"}] : [];
+    return route.fulfill({json: {items, total: null, next_cursor: null}});
+  });
+  await page.route("**/live/v1/workspaces/*/fleets/*/messages", route =>
+    route.fulfill({status: 202, json: {status: "accepted", turn_id: "0199a801-1000-7000-8000-0000000000e0", replayed: false}}));
+  await page.goto(`${chatProbe}?address=1`);
+  const input = page.getByRole("textbox", {name: COMPOSER_NAME});
+  const send = page.getByRole("button", {name: SEND_LABEL, exact: true});
+  await input.fill("@agentbob Check status");
+  await send.click();
+  await expect(page.getByText("Sent to @agentbob", {exact: true})).toBeVisible();
+  await input.fill("@carol Check status");
+  await send.click();
+  await expect(page.getByText(/Fleet @carol was not found/)).toBeVisible();
+  await expect(page.getByText("Sent to @agentbob", {exact: true})).toBeVisible();
+  await expect(input).toHaveValue("@carol Check status");
 });

@@ -109,7 +109,7 @@ describe("recorded tool activity", () => {
   it("summarizes only the group's own actions and preserves mixed outcomes", () => {
     const content = [part("file_read", SUCCESS), {type: "text", text: "reply"}, part("file_write", CELL_STATE.FAILED), part("unknown", SUCCESS)] satisfies MessageState["content"];
     expect(toolGroupActivity(content, [0], false).label).toBe("Read file");
-    expect(toolGroupActivity(content, [0, 2, 3], false)).toMatchObject({state: CELL_STATE.FAILED, label: "Failed: writing file · 3 tools"});
+    expect(toolGroupActivity(content, [0, 2, 3], false)).toMatchObject({state: CELL_STATE.SETTLED, label: "Tool results · 3 tools"});
     expect(toolGroupActivity([part("file_read", SUCCESS), part("file_read", SUCCESS)], [0, 1], false).label).toBe("Worked · 2 tools");
     expect(toolGroupActivity([part("file_read", CELL_STATE.INTERRUPTED), part("file_read", SUCCESS)], [0, 1], false).state).toBe(CELL_STATE.INTERRUPTED);
     expect(toolGroupActivity([part("unknown")], [0], false)).toMatchObject({label: "Interrupted: using", target: "unknown"});
@@ -126,7 +126,7 @@ describe("recorded tool activity", () => {
     const read = part(TOOL_NAME.WEB_FETCH, SUCCESS);
     expect(toolGroupActivity([search, read], [0, 1], false)).toMatchObject({label: "Searched the web and read a page", state: SUCCESS});
     expect(toolGroupActivity([read, search], [0, 1], false).label).toBe("Worked · 2 tools");
-    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH, CELL_STATE.FAILED)], [0, 1], false).label).toBe("Failed: reading page · 2 tools");
+    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH, CELL_STATE.FAILED)], [0, 1], false).label).toBe("Tool results · 2 tools");
     expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH)], [0, 1], true).label).toBe("Reading page");
   });
 
@@ -163,7 +163,7 @@ describe("recorded tool activity", () => {
       state: CELL_STATE.SUCCEEDED, label: "Worked for 2s · 2 steps", recoveredCalls: new Set(["probe"]),
     });
     expect(toolGroupActivity(content, [0], false).state).toBe(CELL_STATE.FAILED);
-    expect(toolGroupActivity([retry, probe], [0, 1], false).label).toBe("1 of 2 commands failed");
+    expect(toolGroupActivity([retry, probe], [0, 1], false).label).toBe("Tool results · 2 commands");
     expect(toolGroupActivity([probe, {...probe, toolCallId: "retry"}], [0, 1], false).label).toBe("2 of 2 commands failed");
   });
 
@@ -176,13 +176,15 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([access, retry], [0, 1], false).state).toBe(CELL_STATE.FAILED);
   });
 
-  it("keeps a failed turn's final command red even when a later non-shell step succeeded", () => {
+  it("keeps a failed turn's final command out of recovery when only diagnostics succeeded afterward", () => {
     const probe = {...part(TOOL_NAME.SHELL), result: {status: SUCCESS, exitCode: 1}};
     const read = part(TOOL_NAME.FILE_READ, SUCCESS);
     const content = [part(TOOL_NAME.RUN_COMMAND, SUCCESS), probe, read];
     expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Worked · 3 steps");
-    expect(toolGroupActivity(content, [0, 1, 2], false, null, probe.toolCallId).state).toBe(CELL_STATE.FAILED);
-    expect(toolGroupActivity([probe, read], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+    const group = toolGroupActivity(content, [0, 1, 2], false, null, probe.toolCallId);
+    expect(group).toMatchObject({label: "Tool results · 1 tool, 2 commands", state: CELL_STATE.SETTLED});
+    expect(group.recoveredCalls).toBeUndefined();
+    expect(toolGroupActivity([probe, read], [0, 1], false).recoveredCalls).toBeUndefined();
   });
 
   it.each([
@@ -200,7 +202,7 @@ describe("recorded tool activity", () => {
     const group = toolGroupActivity([failed, later], [0, 1], false);
     expect(group.label).toMatch(/^Worked · /);
     expect(group).toMatchObject({state: CELL_STATE.SUCCEEDED, recoveredCalls: new Set(["failed"])});
-    expect(toolGroupActivity([later, failed], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+    expect(toolGroupActivity([later, failed], [0, 1], false).recoveredCalls).toBeUndefined();
     const retrying = toolGroupActivity([failed, {...later, result: undefined}], [0, 1], true);
     expect(retrying.state).toBe(RUNNING);
   });
@@ -214,11 +216,11 @@ describe("recorded tool activity", () => {
     ["a list of the schedules after one was refused", [TOOL_NAME.SCHEDULE, {action: "create"}], [TOOL_NAME.SCHEDULE, {action: "list"}]],
     ["input to another process", [TOOL_NAME.MANAGE_PROCESS, {process_id: 7}], [TOOL_NAME.MANAGE_PROCESS, {process_id: 8}]],
     ["a status after a refused push", [TOOL_NAME.GIT, {args: ["push"]}], [TOOL_NAME.GIT, {args: ["status"]}]],
-  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("keeps a failure red when the later success was %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
+  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("does not infer recovery when the later success was %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
     const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
     const later = {...part(laterName), toolCallId: "later", args: laterArgs, result: {status: SUCCESS, exitCode: 0}};
     const group = toolGroupActivity([failed, later], [0, 1], false);
-    expect(group.state).toBe(CELL_STATE.FAILED);
+    expect(group.state).toBe(CELL_STATE.SETTLED);
     expect(group.recoveredCalls).toBeUndefined();
   });
 
@@ -229,20 +231,21 @@ describe("recorded tool activity", () => {
   });
 
   it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE])(
-    "keeps a %s tool error red after a successful command", name => {
+    "summarizes a %s tool error and a successful command as mixed results", name => {
       const failure = part(name, CELL_STATE.FAILED);
       const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
-      expect(toolGroupActivity([failure, retry], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+      const group = toolGroupActivity([failure, retry], [0, 1], false);
+      expect(group).toMatchObject({state: CELL_STATE.SETTLED, label: "Tool results · 1 tool, 1 command"});
+      expect(group.recoveredCalls).toBeUndefined();
     },
   );
 
-  it("keeps an actively failing group red and names the tool that blocked publication", () => {
+  it("names a failed publication when no work in its group succeeded", () => {
     const test = {...part(TOOL_NAME.SHELL), result: {status: CELL_STATE.FAILED, exitCode: 1}};
-    const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
     const publish = part(TOOL_NAME.PROPOSE_CHANGE, CELL_STATE.FAILED);
-    const group = toolGroupActivity([test, retry, publish], [0, 1, 2], false);
+    const group = toolGroupActivity([test, publish], [0, 1], false);
     expect(group.state).toBe(CELL_STATE.FAILED);
-    expect(group.label).toBe("Failed: validating and publishing changes · 1 more failure · 1 tool, 2 commands");
+    expect(group.label).toBe("Failed: validating and publishing changes · 1 more failure · 1 tool, 1 command");
     expect(group.recoveredCalls).toBeUndefined();
   });
 
@@ -250,24 +253,27 @@ describe("recorded tool activity", () => {
     const passed = part(TOOL_NAME.SHELL, SUCCESS);
     const failed = {...part(TOOL_NAME.RUN_COMMAND), result: {status: SUCCESS, exitCode: 1}};
     const interrupted = part(TOOL_NAME.SHELL, CELL_STATE.INTERRUPTED);
-    expect(toolGroupActivity([passed, failed, interrupted], [0, 1, 2], false)).toEqual({
-      state: CELL_STATE.FAILED, label: "1 of 3 commands failed", target: "", kind: "tool",
+    expect(toolGroupActivity([passed, failed, interrupted], [0, 1, 2], false)).toMatchObject({
+      state: CELL_STATE.SETTLED, label: "Tool results · 3 commands",
+    });
+    expect(toolGroupActivity([failed, interrupted], [0, 1], false)).toMatchObject({
+      state: CELL_STATE.FAILED, label: "1 of 2 commands failed",
     });
     expect(toolGroupActivity([failed, part(TOOL_NAME.SHELL, CELL_STATE.FAILED)], [0, 1], false).label).toBe("2 of 2 commands failed");
   });
 
   it("identifies the failing action without promoting arguments, output or private tool names into a heading", () => {
-    const passed = part(TOOL_NAME.FILE_READ, SUCCESS);
+    const interrupted = part(TOOL_NAME.FILE_READ, CELL_STATE.INTERRUPTED);
     const failed = Object.defineProperty(part(TOOL_NAME.SHELL, CELL_STATE.FAILED), "args", {
       get() {throw new Error("A collapsed group read a command line");},
     });
     const task = part(TOOL_NAME.TASK_START, CELL_STATE.FAILED);
     const unknown = part("private_tool", CELL_STATE.FAILED);
     const pull = {...part(TOOL_NAME.HTTP_REQUEST, CELL_STATE.FAILED), args: {url: `${GITHUB}/pulls?token=private`, method: "POST"}};
-    expect(toolGroupActivity([passed, pull], [0, 1], false)).toMatchObject({label: "Failed: opening pull request · 2 tools", target: ""});
-    expect(toolGroupActivity([passed, failed], [0, 1], false).label).toBe("Command failed · 1 tool, 1 command");
-    expect(toolGroupActivity([passed, task, passed], [0, 1, 2], false).label).toBe("Failed: starting background task · 3 tools");
-    expect(toolGroupActivity([passed, unknown], [0, 1], false).label).toBe("Failed: using tool · 2 tools");
+    expect(toolGroupActivity([interrupted, pull], [0, 1], false)).toMatchObject({label: "Failed: opening pull request · 2 tools", target: ""});
+    expect(toolGroupActivity([interrupted, failed], [0, 1], false).label).toBe("Command failed · 1 tool, 1 command");
+    expect(toolGroupActivity([interrupted, task, interrupted], [0, 1, 2], false).label).toBe("Failed: starting background task · 3 tools");
+    expect(toolGroupActivity([interrupted, unknown], [0, 1], false).label).toBe("Failed: using tool · 2 tools");
     expect(toolGroupActivity([failed, task], [0, 1], false).label).toBe("Command failed · 1 more failure · 1 tool, 1 command");
     expect(toolGroupActivity([task, failed, unknown], [0, 1, 2], false).label).toBe("Failed: starting background task · 2 more failures · 2 tools, 1 command");
   });
@@ -325,7 +331,8 @@ it.each(["file_read", "git", "run_command", "web_fetch", "http_request", "mcp__d
     expect(toolGroupActivity(content, [0], false, null, undefined, overrides)).toMatchObject({
       label: "Worked · 1 step", recoveredCalls: new Set(["earlier"]),
     });
-    expect(toolGroupActivity(content, [2, 3], false, null, undefined, overrides).state).toBe(CELL_STATE.FAILED);
+    expect(overrides.has("blocked")).toBe(false);
+    expect(toolGroupActivity(content, [2, 3], false, null, undefined, overrides).state).toBe(CELL_STATE.SETTLED);
     expect(turnToolStates([success, failed], "fleet_error", false).has("earlier")).toBe(false);
     expect(turnToolStates([failed], "cancelled", false).get("earlier")).toBe(CELL_STATE.ATTENTION);
   },

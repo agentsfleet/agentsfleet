@@ -3,10 +3,10 @@ import { test } from "./fixtures/chat-probe";
 
 // Use --workers=1 for comparable timings. Keep raw frame/arrival samples in
 // the Playwright report so a change in p95 can be investigated afterwards.
-test("420 messages preserve historical rows while a new reply streams", async ({page, chatProbe}, info) => {
+test("420 messages preserve large Markdown history while a new reply streams", async ({page, chatProbe}, info) => {
   const history = page.locator('[role="log"] [data-role]');
   await page.setViewportSize(info.project.name.startsWith("mobile") ? {width: 390, height: 844} : {width: 1440, height: 1000});
-  await page.goto(chatProbe + "?scroll=1");
+  await page.goto(chatProbe + "?scroll=1&large=1");
   const input = page.getByRole("textbox");
   const viewport = page.locator('[data-testid="fleet-thread-root"] [role="presentation"]');
   await expect(input).toBeVisible();
@@ -47,12 +47,19 @@ test("420 messages preserve historical rows while a new reply streams", async ({
     return {appendMs, frames, scrollPx: end};
   }, start);
   const beforeSend = await page.locator('[data-role="assistant"]').count();
+  await expect(history.locator("table")).toHaveCount(beforeSend);
+  const historical = await history.evaluateAll(rows => rows.map(node => node.textContent?.length ?? 0).reduce((total, length) => total + length, 0));
   await input.fill("Send a fresh title regression status.");
   await input.press("Enter");
   await expect(page.locator('[data-role="assistant"]')).toHaveCount(beforeSend + 1);
   await expect(page.locator('[data-role="assistant"]').last()).toBeVisible();
   const stream = await page.evaluate(async () => {
-    const answer = [...document.querySelectorAll('[data-role="assistant"]')].at(-1)!;
+    const replies = [...document.querySelectorAll('[data-role="assistant"]')];
+    const answer = replies.pop();
+    if (!answer) throw new Error("Missing streamed reply");
+    let historyMutations = 0;
+    const historyObserver = new MutationObserver(records => {historyMutations += records.length;});
+    for (const reply of replies) historyObserver.observe(reply, {subtree: true, characterData: true, childList: true});
     const arrivals: number[] = [];
     const frames: number[] = [];
     let previous = 0;
@@ -81,7 +88,9 @@ test("420 messages preserve historical rows while a new reply streams", async ({
     });
     clearInterval(input);
     observation.disconnect();
-    return {first, arrivals, frames, count};
+    historyMutations += historyObserver.takeRecords().length;
+    historyObserver.disconnect();
+    return {first, arrivals, frames, count, historyMutations};
   });
   expect(stream.count).toBeGreaterThanOrEqual(60);
   expect(await firstRow!.evaluate(node => node.isConnected)).toBe(true);
@@ -90,9 +99,10 @@ test("420 messages preserve historical rows while a new reply streams", async ({
   // Catch sustained freezes while allowing for the runner's own refresh rate.
   // Attach samples before assertions so a budget failure retains its evidence.
   const frameBudget = Math.max(100, 4 * p95(idleFrames)!);
-  const metrics = {rows: initialCount + 380, frameBudget, idleFrames, scrollP95Ms: p95(scroll.frames), streamP95Ms: p95(stream.frames),
+  const metrics = {rows: initialCount + 380, historicalMarkdownCharacters: historical, frameBudget, idleFrames, scrollP95Ms: p95(scroll.frames), streamP95Ms: p95(stream.frames),
     arrivalGapP95Ms: p95(stream.arrivals), firstChunkDomMs: stream.first, scroll, stream};
   await info.attach("conversation-timing", {body: JSON.stringify(metrics), contentType: "application/json"});
+  expect(stream.historyMutations).toBe(0);
   expect(metrics.scrollP95Ms).toBeLessThan(frameBudget);
   expect(metrics.streamP95Ms).toBeLessThan(frameBudget);
 });

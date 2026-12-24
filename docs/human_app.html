@@ -426,6 +426,69 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
   }
   .app-loading-stroke { animation: app-loading-form 2.4s cubic-bezier(.45, 0, .22, 1) var(--delay) infinite backwards; }
 }
+
+/* The setup illustration and retry signal share the same card and typography. */
+.workspace-opening { display: grid; min-height: 100%; place-items: center; padding: var(--s6); }
+.workspace-opening-card { width: min(100%, 32rem); overflow: clip; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.workspace-opening-card .auth-loading-brand { padding: var(--s2) var(--s5); border-bottom: 1px solid var(--soft-line); }
+.workspace-opening-art { position: relative; height: clamp(8rem, 27vw, 12rem); overflow: clip; isolation: isolate; background: radial-gradient(ellipse at 60% 100%, var(--lake), transparent 72%), var(--canvas); }
+.workspace-opening-ridge { position: absolute; inset: 18% 0 0; background: color-mix(in srgb, var(--info) 33%, var(--surface)); clip-path: polygon(0 73%,15% 48%,26% 62%,43% 26%,54% 49%,69% 14%,82% 57%,93% 40%,100% 57%,100% 100%,0 100%); }
+.workspace-opening-ridge.is-near { inset-block-start: 43%; background: color-mix(in srgb, var(--info) 17%, var(--surface)); clip-path: polygon(0 58%,10% 47%,20% 62%,36% 25%,54% 63%,69% 44%,82% 72%,100% 41%,100% 100%,0 100%); }
+.workspace-opening-art .guffy-portrait { position: absolute; inset: auto calc(50% - 3.75rem) 0; width: 7.5rem; height: 7.5rem; }
+.workspace-opening-star { position: absolute; top: 26%; left: 23%; width: 10px; aspect-ratio: 1; color: var(--info); background: currentColor; opacity: .65; clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
+.workspace-opening-star + .workspace-opening-star { top: 19%; left: 73%; width: 13px; }
+.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]) {
+  background: radial-gradient(ellipse at center, var(--lake), transparent 73%),
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--soft-line) 24px),
+    repeating-linear-gradient(90deg, transparent 0 23px, var(--soft-line) 24px), var(--surface);
+}
+.workspace-opening-signal { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 6rem; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; }
+.workspace-opening-signal::before, .workspace-opening-signal::after { content: ''; position: absolute; inset: 14%; border: 1px solid var(--line); border-radius: 50%; }
+.workspace-opening-signal::after { inset: 28%; background: radial-gradient(circle, var(--info) 0 5px, transparent 6px); }
+.workspace-opening-sweep { position: absolute; inset: -1px; rotate: 110deg; border: 2px solid transparent; border-top-color: var(--info); border-radius: 50%; }
+.workspace-opening-signal:has(.workspace-opening-readout)::after { background: none; }
+.workspace-opening-readout { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: var(--info); font-weight: 750; font-variant-numeric: tabular-nums; }
+.workspace-opening-readout i { width: 22px; height: 22px; }
+.workspace-opening-body { display: grid; justify-items: start; gap: var(--s2); padding: var(--s5); }
+.workspace-opening-body h1 { font-size: var(--fs-page-title); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
+.workspace-opening-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }
+.workspace-opening-body output { color: var(--info); font-size: var(--fs-meta); font-weight: 750; font-variant-numeric: tabular-nums; }
+.workspace-opening-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s2); }
+.workspace-opening-actions button { min-height: 44px; }
+.workspace-opening-actions .primary:disabled { color: var(--muted); background: var(--panel); border-color: var(--line); cursor: default; }
+.workspace-opening-actions [data-action="replay-workspace-setup"] { display: none; }
+@media (max-height: 540px) {
+  .workspace-opening { align-items: start; padding: var(--s2) var(--s4); }
+  .workspace-opening-art { display: none; }
+  .workspace-opening-art[data-variant="setup-preview"] { display: block; height: clamp(3.75rem, 18dvh, 5rem); }
+  .workspace-opening-art[data-variant="setup-preview"] .guffy-portrait { inset-inline: calc(50% - 2.25rem); width: 4.5rem; height: 4.5rem; }
+  .workspace-opening-body { gap: var(--s1); padding: var(--s2) var(--s4); }
+  .workspace-opening-actions { margin-block-start: var(--s1); }
+}
+@media (max-height: 360px) {
+  .workspace-opening-card .auth-loading-brand { padding-block: var(--s1); }
+  .workspace-opening-art[data-variant="setup-preview"] { height: 3.5rem; }
+  .workspace-opening-art[data-variant="setup-preview"] .guffy-portrait { inset-inline: calc(50% - 1.625rem); width: 3.25rem; height: 3.25rem; }
+  .workspace-opening-body h1 { font-size: clamp(1.1rem, 4vw, 1.375rem); }
+  .workspace-opening-body p { margin-block: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-opening-actions [data-action="replay-workspace-setup"] { display: inline-flex; }
+  .workspace-opening-art .guffy-portrait { animation: workspace-guffy-arrive .85s ease-out both; }
+  .workspace-opening-star { animation: workspace-star-arrive .95s ease-out both; }
+  .workspace-opening-art:hover .workspace-opening-star { animation: workspace-star-glint .85s ease-out; }
+  .workspace-opening-art:hover .workspace-opening-star + .workspace-opening-star { animation-delay: .13s; }
+  .workspace-opening-signal { animation: workspace-signal-arrive .75s ease-out both; }
+  .workspace-opening-art[data-variant="retry"] .workspace-opening-sweep { animation: workspace-signal-sweep 1.15s ease-out; }
+  .workspace-opening-art[data-variant="retry"]:hover .workspace-opening-sweep { animation: workspace-signal-hover .85s ease-out; }
+  @keyframes workspace-guffy-arrive { from { opacity: 0; transform: translateY(12px) scale(.94); } }
+  @keyframes workspace-star-arrive { 0% { opacity: 0; } 45% { opacity: 1; scale: 1.35; } }
+  @keyframes workspace-star-glint { 45% { opacity: 1; scale: 1.55; } }
+  @keyframes workspace-signal-arrive { from { opacity: .25; scale: .83; } }
+  @keyframes workspace-signal-sweep { from { rotate: -250deg; } }
+  @keyframes workspace-signal-hover { to { rotate: 470deg; } }
+}
+
 @media (forced-colors: active) { .app-loading-mark { color: CanvasText; } }
 .auth-loading-brand { display: flex; align-items: center; gap: 4px; padding: 12px 32px; font-weight: 500; }
 .auth-loading-brand, .rail .brand .nav-label { color: var(--brand-wordmark); }
@@ -940,8 +1003,8 @@ button.completion-question:hover { text-decoration: underline; }
   .task-journey:hover .restore-task-actions .restore-task-action,
   .task-journey .restore-task-actions .restore-task-action:focus { opacity: 1; }
 }
-.journey-question { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--orchid); }
-.journey-question .inline-chat-label { color: var(--orchid); font-weight: 600; }
+.journey-question { padding-inline-start: var(--s3); border: 1px solid var(--line); background: var(--panel); }
+.journey-question .inline-chat-label { color: var(--secondary); font-weight: 600; }
 .journey-receipt { color: var(--secondary); font-size: var(--fs-control); }
 .recorded-run .assistant-turn p, .recorded-run .user-bubble p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .recorded-run .tool-example-group { margin-block-start: var(--s2); }
@@ -1873,16 +1936,20 @@ i svg[fill="none"] { fill: none; }
 #summary-toggle { color: var(--secondary); border: 1px solid var(--mist); }
 #summary-toggle[aria-expanded=true], #summary-toggle:hover { color: var(--aurora); background: var(--glow); }
 #summary-toggle.needs-reply::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
-body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--orchid); }
+body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--secondary); }
 .surface:has(.workspace) .star-map, .surface:has(.workspace) #heading-new-fleet { display: none; }
 .workspace:has(> [hidden]#fleet-summary) { grid-template-columns: minmax(0,1fr); padding-right: 0; }
-.workspace > .summary { border-color: var(--horizon-line); scrollbar-color: var(--mist) transparent; }
+.workspace > .summary { --summary-surface: var(--panel); border-color: var(--horizon-line); scrollbar-color: var(--mist) transparent; }
 .summary-banner {
   position: relative; display: flex; justify-content: space-between; align-items: start; isolation: isolate;
-  margin: -20px -20px 12px; padding: 14px 20px; min-height: 104px; overflow: hidden;
+  margin: -20px -20px 12px; padding: 11px 20px; min-height: 76px; overflow: hidden;
 }
 .summary-banner .watch-sky { position: absolute; inset: 0; height: 100%; z-index: -1; --surface: var(--lake); }
-.summary-banner .moon { left: 65%; top: 15%; width: 14px; box-shadow: 0 0 14px 5px #fff7cb40; }
+.summary-banner .watch-sky::after {
+  content: ""; position: absolute; inset: auto 0 0; height: var(--s4);
+  background: linear-gradient(transparent, var(--summary-surface)); pointer-events: none;
+}
+.summary-banner .moon { left: 65%; top: 15%; width: 12px; box-shadow: 0 0 14px 5px #fff7cb40; }
 .summary-banner .horizon svg { width: 100%; margin: 0; }
 .summary-banner .clouds { animation: none; }
 .summary-banner strong { font-size: 18px; font-weight: 750; line-height: 1.3; letter-spacing: -.035em; }
@@ -1890,20 +1957,20 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .plan-snapshot { margin-block: 0 18px; }
 .plan-snapshot button { width: 100%; padding-inline: 0; justify-content: space-between; color: var(--secondary); min-height: 30px; }
 .plan-snapshot button:hover { color: var(--text); }
-.plan-snapshot b { color: var(--aurora); font-variant-numeric: tabular-nums; }
+.plan-snapshot b { color: var(--aurora); font-weight: 600; font-variant-numeric: tabular-nums; }
 .progress-track { display: flex; gap: 4px; margin-top: 3px; }
-.progress-track span { height: 5px; flex: 1; border-radius: 4px; background: var(--aurora); transform-origin: left; }
+.progress-track span { height: var(--s1); flex: 1; border-radius: 4px; background: var(--aurora); transform-origin: left; }
 .plan-snapshot:not([data-state=done]) .progress-track span:last-child { background: var(--mist); }
-.plan-snapshot[data-state=blocked] .progress-track span:last-child { background: var(--amber); }
 .plan-snapshot .question-jump {
   justify-content: start; min-height: 40px; padding-inline: 12px; margin-top: 16px;
-  color: var(--orchid); background: color-mix(in srgb,var(--orchid) 10%,transparent);
+  color: var(--secondary); background: var(--panel); border: 1px solid var(--line);
 }
 .question-jump i:last-child { margin-left: auto; }
 .workspace .summary .summary-section { border-color: var(--horizon-line); }
 .workspace .summary .summary-section:has(.restore-summary-task) { padding-top: 0; border: none; }
 .workspace .summary:has(.restore-summary-task) { background: var(--lake); }
-.workspace .compact-summary > .summary-section { padding-block: var(--s2) var(--s1); }
+.workspace .summary > .summary-section { padding-block: var(--s2) var(--s1); }
+.workspace .summary > .summary-section > .summary-label { margin-block: 0 var(--s1); }
 /* Match plain values and single file paths to the 36px Summary rows. */
 .summary { --summary-row-pad: 8px; }
 @media (max-width: 680px), (pointer: coarse) { .summary { --summary-row-pad: 12px; } }
@@ -1911,11 +1978,12 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   padding-block: var(--summary-row-pad);
   line-height: 20px;
 }
+.summary .summary-section > p:only-of-type { color: var(--secondary); }
 .summary-stack .compact-summary > .summary-section > .wake-strip { margin-block-end: 0; }
 
 
-.summary .restore-summary-task > .task-title { white-space: normal; line-height: 1.5; font-weight: 650; }
-.summary .restore-summary-task .row-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.summary :is(.restore-summary-task, .summary-task > summary) .task-title { white-space: normal; line-height: 1.5; font-weight: 650; }
+.summary :is(.restore-summary-task, .summary-task > summary) .row-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
 @media (hover:hover) { .summary .summary-row:is(a,button,summary):hover { background: var(--glow); border-radius: 6px; } }
 .summary:has(.restore-summary-task) .summary-row > i:first-child { color: var(--aurora); }
@@ -1945,12 +2013,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   }
 }
 .summary .web-sources .summary-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.summary-stack:has(.review-evidence-summary) .summary-banner { --lake: var(--cloud); }
+.summary-stack:has(.review-evidence-summary) .summary-banner { --lake: var(--cloud); --summary-surface: var(--cloud); }
 .workspace .summary-stack .review-evidence-summary { background: var(--cloud); }
 .review-evidence-summary > .summary-section[aria-label="Sources"] { display: block; }
-@media (max-width:360px), (min-width:681px) and (max-width:800px) {
-  #restore-access { gap: var(--s1); }
-}
 @media (min-width:681px) and (max-width:800px) {
   .summary-banner { margin: -12px -12px 10px; padding-inline: 12px; }
 }
@@ -1960,9 +2025,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 @media (max-width:680px) {
   .expanded .app:not(.app-loading-full) .surface { grid-column: 2; }
   .workspace > .summary { margin-top: 0; }
-  .summary-banner { margin: -16px -16px 10px; padding-inline: 16px; min-height: 128px; }
+  .workspace > .summary:has(.summary-task) { --summary-surface: var(--canvas); background: var(--summary-surface); }
+  .summary-banner { margin: -16px -16px 10px; padding-inline: 16px; min-height: 100px; }
   .summary-banner button { display: inline-flex; font-size: 12px; padding: 6px 10px; margin-top: -5px; background: var(--lake); }
-  .summary-banner .moon { left: 43%; top: 34%; width: 13px; }
+  .summary-banner .moon { left: 43%; top: 34%; }
   .workspace .summary-row { min-height: 44px; }
   .surface:has(.workspace) .title-group { flex-wrap: nowrap; flex: 1; gap: var(--s2); }
   .surface:has(.workspace) .title-group h1 { max-width: none; }
@@ -2053,7 +2119,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 @media (max-width: 680px), (pointer: coarse) {
   .conversation .helper-row .chat-disclosure { min-height: 44px; }
 }
-#restore-journey .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 16px; border-radius: 16px; }
+#restore-journey .journey-question { padding: 16px; border-radius: 16px; }
 #restore-journey .journey-question p { margin: 4px 0; }
 #restore-journey .journey-question i { width: 16px; height: 16px; }
 #restore-journey .journey-question p:not(.inline-chat-label) { font-size: 14px; line-height: 1.6; }
@@ -2063,7 +2129,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .reply-choices button { background: var(--cloud); color: var(--text); border: 1px solid var(--mist); }
 .reply-choices button:hover { border-color: var(--aurora); color: var(--aurora); }
 #restore-jump { transform: none; inset: 12px 32px auto auto; height: auto; width: auto; border-radius: 24px; padding: 6px 10px; border-color: var(--mist); background: var(--cloud); color: var(--text); box-shadow: var(--surface-shadow); }
-#restore-jump.needs-reply { color: var(--orchid); gap: 6px; padding-inline: 14px; }
+#restore-jump.needs-reply { color: var(--secondary); gap: 6px; padding-inline: 14px; }
 #restore-jump.needs-reply::after { content: 'Question for you'; font-size: 12px; font-weight: 650; }
 @media (max-width:680px) {
   #restore-journey .task-journey { padding: 0 10px; }
@@ -2094,15 +2160,15 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 }
 
 .summary-stack {
+  --summary-surface: var(--lake);
   width: 100%; min-width: 0; align-self: start; max-height: calc(100% - 32px); overflow: auto;
-  margin-block: 24px 8px; border-radius: var(--radius-lg); background: var(--lake);
+  margin-block: 24px 8px; border-radius: var(--radius-lg); background: var(--summary-surface);
   box-shadow: var(--surface-shadow), 0 0 0 1px var(--mist); scrollbar-width: thin; scrollbar-color: var(--mist) transparent;
 }
 .summary-stack .summary-banner { margin: 0; }
 .summary-stack .plan-snapshot { margin: 0 20px; }
 .workspace .summary-stack .summary { margin: 0; width: 100%; max-height: none; padding: 20px; border-color: transparent; border-radius: 0; box-shadow: none; overflow: visible; }
 .workspace .summary-stack .summary:has(.restore-summary-task) { padding-block-start: calc(var(--s2) - 1px); }
-.summary-stack .plan-snapshot[data-state="blocked"] button:first-child { color: var(--amber); }
 .summary-stack [data-action=open-plan]:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .return-to-chat { display: none; }
 #restore-journey .journey-start { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--horizon-line); padding-block: 12px; }
@@ -2166,6 +2232,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .cli-auth-preview { display: grid; justify-items: center; min-height: 100%; padding: 16px 12px; }
 .cli-auth-views { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; text-align: center; color: var(--secondary); font-size: 12px; }
 .cli-auth-card { width: min(100%, 28rem); padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.cli-auth-card .cli-pair { margin-block-end: var(--s2); }
 @media (min-width:640px) { .cli-auth-card { padding: 24px; } }
 .cli-auth-card h2 { margin: 0 0 8px; font-size: 20px; line-height: 26px; font-weight: 650; }
 .cli-auth-card p { margin: 0; overflow-wrap: anywhere; }
@@ -2190,9 +2257,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .cli-auth-actions .cli-allow { background: var(--accent); color: var(--accent-text); }
 .cli-auth-actions .cli-allow:hover { background: var(--accent); filter: brightness(.95); }
 @media (prefers-reduced-motion: no-preference) {
-  .cli-pair > span:not(.guffy-portrait)::after { animation: pair-signal 1.2s ease-in-out 3; }
+  .cli-pair > span:not(.guffy-portrait)::after { animation: cli-pair-signal 1.2s ease-in-out 3; }
   .cli-pair span:last-of-type::after { animation-delay: .6s; }
-  @keyframes pair-signal { from { left: 0; opacity: 0; } 50% { opacity: 1; } to { left: 100%; opacity: 0; } }
+  @keyframes cli-pair-signal { from { left: 0; opacity: 0; } 50% { opacity: 1; } to { left: 100%; opacity: 0; } }
 }
 @media (max-width:800px) {
   .sign-in-preview { padding-inline: 10px; }
@@ -2280,8 +2347,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   }
   .workspace > .chat { background: var(--lake); border-inline: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > #fleet-summary {
+    --summary-surface: var(--cloud);
     width: 100%; align-self: stretch; max-height: none;
-    background: var(--cloud); overscroll-behavior: contain;
+    background: var(--summary-surface); overscroll-behavior: contain;
   }
   .workspace > #fleet-summary.summary-stack { border: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > .summary-stack > .summary { background: transparent; }
@@ -2330,13 +2398,15 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   gap: 8px; align-items: start; min-height: var(--access-control);
 }
 .summary .summary-resource.access-item {
-  display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:center; padding:0;
+  display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:start; padding:0;
 }
 .summary .summary-resource.access-item > i { align-self:start; color:var(--aurora); }
 .access-item .text-button { min-height:var(--access-control); padding-inline:0; }
 .access-item .access-label { white-space:normal; overflow-wrap:anywhere; min-width:0; }
-.summary .access-item .mcp-chip { width:auto; padding-inline:6px; margin-left:4px; }
-.access-item small { display:block; color:var(--secondary); font-size:var(--fs-meta); }
+.access-item > .access-label { align-self:center; }
+.summary .access-item .mcp-chip { width:auto; padding-inline:6px; margin-left:4px; font-size:var(--fs-meta); }
+.access-item small { display:block; margin-inline-start:0; color:var(--secondary); font-size:var(--fs-meta); }
+.summary .access-item .summary-detail { padding-inline-start:0; font-family:"Commit Mono",monospace; font-size:12px; line-height:16px; }
 .summary .mcp-chip {
   display: inline-flex; justify-content: center; width: 100%; margin: 0; padding: 1px 0;
   font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: .025em;
@@ -2389,8 +2459,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .review-live-cue { color: var(--secondary); overflow-wrap: anywhere; }
 .review-live-cue small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .review-live-cue[data-tone="active"] { color: var(--info); }
-.review-live-cue[data-tone="question"], .summary .summary-label.question,
-.summary .summary-label.question + button > i:first-child { color: var(--amber); }
+.review-live-cue[data-tone="failure"] { display: flex; align-items: center; gap: var(--s2); color: var(--error); }
+.review-live-cue[data-tone="question"],
+.summary .summary-label.question + button > i:first-child { color: var(--secondary); }
+.summary .summary-label.question { color: var(--muted); }
 /* Start at the visible part of the shared sweep for this short transition. */
 .review-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; color: var(--info); }
 .review-thought > summary { display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--muted); }
@@ -2418,7 +2490,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .review-history-tools button { color: var(--accent); }
 .review-history-turn { content-visibility: auto; contain-intrinsic-block-size: auto 160px; }
 .review-scroll [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#review-sample .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 12px; border-radius: 12px; }
+#review-sample .journey-question { padding: 12px; border-radius: 12px; }
 .review-connection .work-flap { margin-bottom: 8px; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .review-mini-guffy[data-motion="queue"] .eyes { animation: guffy-blink 3.6s steps(1) 2; }
@@ -2466,7 +2538,6 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .conversation .tool-example-group > summary { color: var(--secondary); font-weight: 550; }
 #restore-write-request:has(.approval-actions) .inline-chat-label,
 #restore-write-request:has(.approval-actions) .inline-chat-label i { color: var(--amber); }
-.conversation .journey-question { --orchid: var(--amber); }
 .outcome-card h3 + p { margin-block: var(--s2); }
 /* Warm, low-saturation amber is local to chat. Failure and brand colors stay independent. */
 .workspace { --amber: #dfb698; }
@@ -4625,6 +4696,7 @@ const outcomeTurns = {
   'chat-approval': ['Write access', '11:54', 'key'],
   'chat-retry': ['Retry', '11:57', 'arrow-clockwise'],
   'chat-files': ['File delivery', '11:59', 'file-text'],
+  'chat-blocked': ['Mixed tool results', '12:01', 'wrench'],
 };
 function jumpToOutcome(id) {
   const turn = document.getElementById(id);
@@ -4678,7 +4750,7 @@ let refuseFirstFleet = new URLSearchParams(location.search).has('refuse-first');
 let titleSavedTimer;
 const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
   empty: 'New fleet', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
-  'fleet-chat-loading': 'Release watch' };
+  'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-paused': 'New fleet' };
 const appLoadingViews = new Map([
   ['app-loading', 'Opening your workspace…'],
   ['sign-in', 'Sign in'],
@@ -4687,6 +4759,12 @@ const appLoadingViews = new Map([
   ['sign-in-loading', 'Loading sign-in…'],
   ['sign-up-loading', 'Loading sign-up…'],
 ]);
+
+const workspaceOpeningViews = new Set(['sign-up-loading', 'workspace-setup', 'workspace-retry', 'workspace-retry-paused']);
+const prototypeTitle = document.title;
+const SIGNUP_PREVIEW_MS = 2400;
+const RETRY_PREVIEW_SECONDS = 2;
+let workspaceOpeningTimers = [];
 
 function brandSignal() {
   const rays = ['M12 2v6', 'M19.07 4.93l-4.24 4.24', 'M22 12h-6', 'M19.07 19.07l-4.24-4.24',
@@ -4724,6 +4802,73 @@ function appLoadingView(label) {
     </div>
   </div>`;
 }
+
+function workspaceOpeningView(view) {
+  const setupPreview = view === 'workspace-setup';
+  const setup = view === 'sign-up-loading' || setupPreview;
+  const paused = view === 'workspace-retry-paused';
+  const title = setup ? 'Setting up your workspace' : paused ? 'Still couldn’t open this page' : 'Trying again';
+  const status = setup ? 'Creating your account' : paused ? 'Stopped after 3 automatic attempts.' : workspaceRetryStatus(RETRY_PREVIEW_SECONDS);
+  const description = setup ? 'We’ll open your workspace when it’s ready.' : paused ? 'Try again now or come back in a few minutes.' : 'We couldn’t load this page. We’ll retry automatically.';
+  const art = setup
+    ? `<span class="workspace-opening-star"></span><span class="workspace-opening-star"></span>
+      <span class="workspace-opening-ridge"></span><span class="workspace-opening-ridge is-near"></span>${guffyPortrait}`
+    : `<span class="workspace-opening-signal"><span class="workspace-opening-sweep"></span>
+      <span class="workspace-opening-readout">${paused ? icon('clock-clockwise') : `${RETRY_PREVIEW_SECONDS}s`}</span></span>`;
+  const action = view === 'sign-up-loading' ? '' : `<div class="workspace-opening-actions">
+    ${setupPreview ? '<button type="button" class="secondary" data-action="replay-workspace-setup">Replay animation</button>' : ''}
+    <button type="button" class="primary" ${paused ? 'data-view="workspace-retry"' : 'data-action="finish-workspace-opening"'}${setupPreview ? ' disabled' : ''}>
+    ${setup ? 'Continue to New fleet' : paused ? 'Try again' : 'Retry now'}</button></div>`;
+  const variant = setupPreview ? 'setup-preview' : setup ? 'setup' : paused ? 'paused' : 'retry';
+  const brand = setup ? `<div class="auth-loading-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg>agentsfleet</div>` : '';
+  return `<div class="workspace-opening"><section class="workspace-opening-card" aria-labelledby="workspace-opening-title">${brand}
+    <div class="workspace-opening-art" data-variant="${variant}" aria-hidden="true">${art}</div>
+    <div class="workspace-opening-body">
+      <h1 id="workspace-opening-title">${title}</h1><p id="workspace-opening-description">${description}</p>
+      <output id="workspace-opening-status">${status}</output>${action}
+      ${paused ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>`;
+}
+
+function workspaceRetryStatus(seconds) {
+  return `Retrying in ${seconds}s · attempt 2 of 3`;
+}
+
+function finishWorkspaceOpeningPreview() {
+  showView('empty');
+  const composer = $('#message');
+  composer.scrollIntoView({block:'nearest',behavior:'instant'});
+  composer.focus({preventScroll:true});
+}
+
+function startWorkspaceOpeningPreview(view) {
+  const preview = workspaceOpeningTimers;
+  function openWhenReady() {
+    if (workspaceOpeningTimers !== preview) return;
+    if (view === 'workspace-setup') {
+      $('#workspace-opening-status').textContent = 'Workspace ready';
+      $('#workspace-opening-description').textContent = 'You can now start your first fleet.';
+      $('[data-action="finish-workspace-opening"]').disabled = false;
+      return;
+    }
+    const modal = $('#modal');
+    if (modal.open) {
+      $('#workspace-opening-status').textContent = view === 'sign-up-loading' ? 'Workspace ready' : 'Page ready';
+      modal.addEventListener('close',openWhenReady,{once:true});
+      return;
+    }
+    finishWorkspaceOpeningPreview();
+  }
+  if (view === 'sign-up-loading' || view === 'workspace-setup') preview.push(setTimeout(openWhenReady, SIGNUP_PREVIEW_MS));
+  if (view === 'workspace-retry') {
+    preview.push(setTimeout(() => {
+      const seconds = RETRY_PREVIEW_SECONDS - 1;
+      $('#workspace-opening-status').textContent = workspaceRetryStatus(seconds);
+      $('.workspace-opening-readout').textContent = `${seconds}s`;
+    }, 1000));
+    preview.push(setTimeout(openWhenReady, RETRY_PREVIEW_SECONDS * 1000));
+  }
+}
+
 function pixelGuffy(motion) {
   const attributes = motion ? `class="guffy-loader review-mini-guffy" data-motion="${motion}" aria-hidden="true"` : 'class="guffy-loader"';
   return `<span ${attributes}>
@@ -5067,6 +5212,8 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
   closeChatName(false);
   clearTimeout(titleSavedTimer);
+  workspaceOpeningTimers.forEach(timer => clearTimeout(timer));
+  workspaceOpeningTimers = [];
   $('#page-title').removeAttribute('data-name-saved');
   dismissedAddress=null;addressIndex=0;rememberComposer();
   const home = fleetView(view);
@@ -5074,10 +5221,12 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   else if (appState.lifecycle[home] === 'archived') { view=home; route=view; }
   if (workspaceFleets.some(fleet => fleet.view === home)) archiveMode = appState.lifecycle[home] === 'archived';
   appState.view = view; appState.route = route; closeMenus();
+  document.title = view === 'workspace-setup' ? 'Workspace animation · agentsfleet' : prototypeTitle;
   const loadingLabel = appLoadingViews.get(view);
   const appLoading = loadingLabel !== undefined;
   const account = ['sign-in', 'sign-up', 'sign-in-loading', 'sign-up-loading'].includes(view);
-  const fullScreenLoading = view === 'app-loading';
+  const workspaceOpening = workspaceOpeningViews.has(view);
+  const fullScreenLoading = view === 'app-loading' || view === 'workspace-setup';
   $('.app').classList.toggle('app-loading-full', fullScreenLoading || account);
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetTitle(view) || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
@@ -5096,7 +5245,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
   toolCalls.clear();
-  $('#main').innerHTML = account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
+  $('#main').innerHTML = workspaceOpening ? workspaceOpeningView(view) : account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   const examples = $('.conversation > .fleet-examples');
   const firstReply = $('.conversation > [data-preview-reply]');
   if (examples && firstReply?.previousElementSibling) firstReply.previousElementSibling.before(examples);
@@ -5113,6 +5262,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     }
   }
   if($('#message')) $('#message').value=appState.inputs[view] || '';
+  if (workspaceOpening) startWorkspaceOpeningPreview(view);
   syncPreviewControls(view);
   const archived=appState.lifecycle[view]==='archived';
   if(archived){$('#header-state').textContent='Archived';$('#header-state').classList.add('neutral');$$('#transcript button').forEach(b=>b.disabled=true);}
@@ -5296,7 +5446,7 @@ function changeTotals(groups) {
     partial: counted.length < records.length,
   };
 }
-const summaryPreviewRows = 5;
+const summaryPreviewRows = 3;
 function fileGroupList(groups, preview, interactive) {
   let offset = 0;
   return groups.map(group => {
@@ -5634,9 +5784,21 @@ function outcomeConversation(view) {
       <section id="restore-write-request" class="outcome-card" tabindex="-1">${restoreApprovalBody(appState.outcomeDecision)}</section>
     </article>`;
   const turns = {'chat-outcomes':recovered, 'chat-attention':question, 'chat-expired':expired,
-    'chat-approval':approval, 'chat-retry':modelTimeoutExample(view)};
+    'chat-approval':approval, 'chat-retry':modelTimeoutExample(view), 'chat-blocked':mixedToolOutcome(view)};
   return Object.entries(turns).map(([id, content]) =>
     `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`).join('');
+}
+function mixedToolOutcome(view) {
+  return `${userTurn('Verify the title check for the latest pull request commit.', 'You · 12:01')}
+    <article class="assistant-turn">${assistantMeta(view, '12:01')}
+      ${toolExampleGroup('Tool results · 2 tools, 1 command', 'wrench', [
+        chatToolCall('blocked-check-log', 'file_read', {input:{path:'title-check.log'}, state:'Failed', output:['File not found: title-check.log']}),
+        chatToolCall('blocked-local-test', 'shell', {input:{command:'pnpm test -- title-regression'}, output:['1 test passed'], result:'Exit 0'}),
+        chatToolCall('blocked-checks', 'http_request', {input:{url:'https://api.example.test/checks'}, output:['The recorded check belongs to an earlier commit.'], result:'HTTP 200'}),
+      ])}
+      <p>Work is blocked because its completion or recovery evidence could not be verified.</p>
+      <p class="review-live-cue" data-tone="failure">${icon('warning-circle')}Your fleet couldn’t complete this request.</p>
+    </article>`;
 }
 function previousAttempt() {
   return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
@@ -8442,7 +8604,22 @@ function chatComponentReview() {
 }
 
 function reviewView() {
-  return `<div class="page">${pageHeading('Night Watch','Open Conversation and use Summary to find the fleet’s question. Use Search to find Slack, then open Terminal to play Orbit.')}
+  return `<div class="page">${pageHeading('Night Watch','Choose a preview to try with sample data.')}
+  <nav class="review-tour" aria-label="Night Watch walkthrough">
+    <a href="#terminal">${icon('shell')}Terminal</a>
+    <a href="#workspace-setup" target="_blank" rel="noopener" aria-label="Workspace animation (opens in a new tab)">${icon('lightning')}Workspace animation ${icon('arrow-up-right')}</a>
+    <a href="#compact-summary">${icon('rail-right')}Compact Summary</a>
+    <a href="#chat-blocked">${icon('wrench')}Mixed tool results</a>
+    <a href="#workspace-retry">${icon('clock-clockwise')}Error screen</a>
+    <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
+    <a href="#cli-sign-in">${icon('key')}CLI sign-in</a>
+    <a href="#cli-browser-approval">${icon('terminal-window')}CLI authorization</a>
+    <a href="#sign-up">${icon('users')}Sign up</a>
+    <a href="#sign-in">${icon('key')}Sign in</a>
+    <a href="#empty">${icon('new-flight')}New fleet</a>
+    <a href="#connections">${icon('app-grid')}Apps &amp; tools</a>
+    <a href="#usage">${icon('chart-bar')}Usage</a>
+  </nav>
   <section class="prior-review" aria-labelledby="delivery-review-title">
     <h3 id="delivery-review-title">File delivery · Approved by Indy</h3>
     <p>Select a filename to save it. You can also attach a file, send it and save it from your message.</p>
@@ -8452,16 +8629,6 @@ function reviewView() {
       <a href="#files-restored">${icon('clock')}Restored files</a>
     </nav>
   </section>
-  <nav class="review-tour" aria-label="Night Watch walkthrough">
-    <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
-    <a href="#terminal">${icon('shell')}Terminal</a>
-    <a href="#cli-sign-in">${icon('key')}CLI sign-in</a>
-    <a href="#sign-up">${icon('users')}Sign up</a>
-    <a href="#sign-in">${icon('key')}Sign in</a>
-    <a href="#empty">${icon('new-flight')}New fleet</a>
-    <a href="#connections">${icon('app-grid')}Apps &amp; tools</a>
-    <a href="#usage">${icon('chart-bar')}Usage</a>
-  </nav>
   <details class="mcp-design-review">
     <summary>Apps &amp; tools design notes</summary>
     <p><a href="#connections">Configure servers in Apps &amp; tools</a></p>
@@ -8474,6 +8641,10 @@ function reviewView() {
   <section class="prior-review" aria-labelledby="conversation-review-title">
     <h3 id="conversation-review-title">Fleet conversation update</h3>
     <p>In Conversation, use Chat status to inspect an example or Play sample run to follow a turn.</p>
+  </section>
+  <section class="prior-review" aria-labelledby="onboarding-review-title">
+    <h3 id="onboarding-review-title">Workspace setup and recovery</h3>
+    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-paused">Retry paused</a></p>
   </section>
   <section class="prior-review" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Previously approved by Indy</h3>
@@ -8491,26 +8662,36 @@ function scheduleDialog() { dialog('Scheduled wake-up',`<p>${esc(fleetNames[appS
 const PREVIEW_REPLIES={first:'I’ve started on your message. I’ll ask here if I need access.',greeting:'Hello! What would you like me to check on the release?',checklist:'I can help with the release checklist. Which step would you like to review?',restore:'The title regression reproduces on PR #11. I’ll check the title parser before changing the test.'};
 const PREVIEW_REPLY_DELAY_MS=500;
 const PREVIEW_WORD_INTERVAL_MS=48;
+function visibleAddressedReceipt() {
+  if (!phoneLayout.matches) return null;
+  const receipt = $('#composer-status:not([hidden]):has([data-open-preview-turn])');
+  if (!receipt) return null;
+  const bounds = receipt.getBoundingClientRect();
+  const main = $('#main').getBoundingClientRect();
+  return bounds.top >= main.top && bounds.bottom <= main.bottom + 1 ? receipt : null;
+}
 function syncPreviewReply(view, reply) {
   if(appState.view!==view)return;
   const body=$(`[data-preview-reply="${reply.id}"] .preview-reply-body`);
   if(!body)return;
+  const receipt = visibleAddressedReceipt();
   const text=$('.preview-reply-text',body);
   if(text && reply.status==='running') {
     text.textContent = reply.text;
-    return;
-  }
-  if (reply.retry && reply.status === 'settled') {
-    const previous = $('#restore-model-error .model-failure');
-    if (previous) {
-      $('#restore-model-error .model-failure-details').remove();
-      previous.outerHTML = previousAttempt();
-      icons($('#restore-model-error'));
+  } else {
+    if (reply.retry && reply.status === 'settled') {
+      const previous = $('#restore-model-error .model-failure');
+      if (previous) {
+        $('#restore-model-error .model-failure-details').remove();
+        previous.outerHTML = previousAttempt();
+        icons($('#restore-model-error'));
+      }
     }
+    body.innerHTML=previewReplyBody(reply);
+    icons(body);
+    syncPreviewControls(view);
   }
-  body.innerHTML=previewReplyBody(reply);
-  icons(body);
-  syncPreviewControls(view);
+  receipt?.scrollIntoView({block:'nearest',behavior:'instant'});
 }
 function syncPreviewControls(view) {
   if ($('#review-current')) {
@@ -8666,14 +8847,20 @@ function sendMessage() {
   const messages = appState.messages[destination] ||= [];
   entry.reply = {id:messages.length,text:'',status:'running'};
   messages.push(entry);
+  $('.attached-files').replaceChildren();
+  closeAddresses();
+  const status = $('#composer-status');
   if(view===destination){
     appendPreviewTurn(destination,entry);
-    $('.attached-files').replaceChildren();
-    closeAddresses();
-    $('#composer-status').hidden=true;
-  } else showView(destination);
+    status.hidden=true;
+  } else {
+    status.hidden=false;
+    status.innerHTML=`<output>Sent to @${esc(target.address)}</output> <button type="button" class="text-button" data-view="${esc(destination)}" data-open-preview-turn>Open chat</button>`;
+    syncPreviewControls(view);
+    status.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   $('#message').focus({preventScroll:true});
-  anchorPreviewPrompt();
+  if(view===destination) anchorPreviewPrompt();
   runPreviewReply(destination,entry);
 }
 function insertText(text) {const input=$('#message');if(!input)return;input.value += (input.value?' ':'')+text;input.focus();appState.inputs[appState.view]=input.value;}
@@ -8755,6 +8942,7 @@ document.addEventListener('click', e=>{
     if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
     if (landingTargets.has(view)) openLinkedView();
     else showView(view,true,view);
+    if (b.hasAttribute('data-open-preview-turn')) anchorPreviewPrompt();
     if (b.matches('.fleet-row')) {
       const marker = $(`.fleet-row[data-view="${CSS.escape(b.dataset.view)}"] .fleet-light`);
       if (marker && pickMotion.matches) marker.dataset.picked = '';
@@ -8916,6 +9104,7 @@ document.addEventListener('click', e=>{
     }
     case 'find-fleet':openSwitcher();break;
     case 'summary-toggle':toggleSummary();break;
+    case 'finish-workspace-opening':finishWorkspaceOpeningPreview();break;
     case 'show-path':
       b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded') !== 'true'));
       break;
@@ -8966,8 +9155,9 @@ document.addEventListener('click', e=>{
     case 'fleet-more':toggleMenu('fleet-menu',b);break;
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
+    case 'replay-workspace-setup':
     case 'replay-flight':
-      for (const animation of b.closest('.watch-sky').getAnimations({subtree: true})) {
+      for (const animation of (b.closest('.watch-sky') || $('.workspace-opening-art')).getAnimations({subtree: true})) {
         animation.currentTime = 0;
         animation.play();
       }
@@ -9414,6 +9604,10 @@ const cliAuthNavigation = `<nav class="cli-auth-views" aria-label="CLI sign-in e
   <a href="#cli-device-approval">Device approval</a><a href="#cli-browser-approval">Browser approval</a><a href="#cli-sign-in">Terminal confirmation</a>
 </nav>`;
 
+function cliConnectionArt() {
+  return `<div class="cli-pair" data-testid="cli-connection-art" aria-hidden="true">${icon('terminal-window')}<span></span>${guffyPortrait}<span></span>${icon('browser')}</div>`;
+}
+
 function signInView() {
   const route = appState.route;
   if (cliAuthorizationViews.has(route)) {
@@ -9431,12 +9625,13 @@ function signInView() {
         <div class="cli-auth-actions"><button type="button" class="cli-deny" data-action="cli-auth-result" data-destination="cli-authorization-denied">Deny</button>
           <button type="button" class="cli-allow" data-action="cli-auth-result" data-destination="${device ? 'cli-device-approved' : 'cli-sign-in'}">Allow</button></div>`;
     return `<div class="cli-auth-preview"><article class="cli-auth-card">
+      ${denied ? '' : cliConnectionArt()}
       <div class="cli-auth-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg><span>agentsfleet</span></div>
       <h2 id="cli-authorization-title" tabindex="-1">${title}</h2>${body}</article>${cliAuthNavigation}</div>`;
   }
   return `<div class="sign-in-preview"><section class="sign-in-card" id="sign-in-card" aria-labelledby="sign-in-title">
-    <div class="cli-pair" aria-hidden="true">${icon('terminal-window')}<span></span>${guffyPortrait}<span></span>${icon('browser')}</div>
-    <h2 id="sign-in-title">Authorization granted</h2>
+    ${cliConnectionArt()}
+    <h2 id="sign-in-title" tabindex="-1">Authorization granted</h2>
     <p>Return to your terminal to continue.</p>
     <p class="cli-note">You can close this tab.</p>
   </section>${cliAuthNavigation}</div>`;
@@ -9522,7 +9717,17 @@ function openLinkedView() {
     return;
   }
   if (['app-loading-tiles', 'app-loading-full', 'guffy-loading'].includes(view)) { showView('app-loading'); return; }
-  if (cliAuthorizationViews.has(view)) { showView('cli-sign-in', false, view); $('#cli-authorization-title').focus({preventScroll:true}); return; }
+  if (view === 'cli-sign-in' || cliAuthorizationViews.has(view)) {
+    showView('cli-sign-in', false, view);
+    $(view === 'cli-sign-in' ? '#sign-in-title' : '#cli-authorization-title').focus({preventScroll:true});
+    return;
+  }
+  if (view === 'compact-summary') {
+    summaryCollapsed = false;
+    showView('linkwarden-restore', false, view);
+    if (phoneLayout.matches && $('#fleet-summary')) toggleSummary();
+    return;
+  }
   if (view === 'orbit') { showView('terminal', true, 'orbit'); return; }
   if (view === teamInviteView) {
     showView('team');

@@ -63,6 +63,8 @@
 .fleet-light[data-state=active] { background: var(--aurora); box-shadow: 0 0 0 4px var(--glow); }
 .fleet-summary {
   --summary-row-pad: 8px;
+  --summary-surface: var(--card);
+  background-color: var(--summary-surface);
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -91,6 +93,13 @@
   text-underline-offset: 4px;
 }
 .fleet-summary .web-sources > li { margin-block-end: 0; }
+.fleet-summary [aria-label="Can access"] .overflow-label > span {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transform: none;
+  transition: none;
+}
 /* A tap follows the link, so touch readers need its complete title before activation. */
 @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
   .fleet-summary .web-sources .overflow-label { overflow: clip; }
@@ -146,39 +155,48 @@
   margin: calc(-1px - var(--summary-inset)) calc(-1px - var(--summary-inset)) 0;
 }
 .fleet-summary-banner + :not(.summary-plan) { margin-top: calc(var(--summary-inset) + 1px); }
+.fleet-summary-banner + .work-section:has(> .summary-plan) { margin-top: var(--sp-sm); }
 .fleet-summary-banner + section:empty { margin-top: var(--summary-inset); }
 .fleet-summary-banner + [data-has-tasks], .summary-plan + * { margin-top: 8px; }
 .fleet-summary .summary-plan { margin-inline: -1px; min-height: 40px; }
 .fleet-summary-banner .watch-sky[data-variant="summary"] {
   --surface: var(--bg);
   border-radius: 0;
-  height: 104px;
+  height: 76px;
   margin: 0;
+}
+.fleet-summary-banner .watch-sky[data-variant="summary"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--sp-xl);
+  background: linear-gradient(transparent, var(--summary-surface));
+  pointer-events: none;
 }
 .fleet-summary-banner .watch-title {
   background: none;
   color: var(--text);
-  padding: 14px var(--summary-inset);
+  padding: 11px var(--summary-inset);
   font-size: 18px;
   line-height: 1.3;
   letter-spacing: -.035em;
   font-weight: 750;
 }
-.fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 65%; width: 14px; top: 15%; box-shadow: 0 0 14px 5px #fff7cb40; }
+.fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 65%; width: 12px; top: 15%; box-shadow: 0 0 14px 5px #fff7cb40; }
 .fleet-summary-banner .clouds { animation: none; }
 @media (min-width: 42.5625rem) and (max-width: 50rem) {
   .fleet-summary-banner .watch-title { padding-inline: 12px; }
 }
 @media (max-width: 42.5rem) {
   .fleet-summary:has(> [data-has-tasks]) {
-    background: var(--bg);
+    --summary-surface: var(--bg);
     border-color: transparent;
     box-shadow: 0 0 0 1px var(--border);
   }
   .fleet-summary-banner { border-radius: var(--r-lg) var(--r-lg) 0 0; overflow: clip; }
   .fleet-summary-banner .watch-title { font-size: 16px; }
   .fleet-summary-banner button {
-    top: 9px;
+    top: 6px;
     min-height: 36px;
     height: auto;
     padding: 6px 10px;
@@ -187,8 +205,8 @@
     font-size: 12px;
     font-weight: 650;
   }
-  .fleet-summary-banner .watch-sky[data-variant="summary"] { height: 128px; }
-  .fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 43%; top: 34%; width: 13px; }
+  .fleet-summary-banner .watch-sky[data-variant="summary"] { height: 100px; }
+  .fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 43%; top: 34%; }
 }
 .fleet-summary[hidden] { display: none; }
 [data-conversation-footer] { --chat-input-height: 2.75rem; }
@@ -226,11 +244,11 @@
     justify-content: start;
   }
   .fleet-chat-heading .chat-summary-controls.with-summary button {
-    width: 100%;
+    width: fit-content;
     justify-content: start;
     min-height: 36px;
     height: 36px;
-    padding: 0;
+    padding: 0 var(--sp-md) 0 0;
   }
   .fleet-chat-heading, .with-summary { --pane-edge: var(--sp-lg); }
   .with-summary {
@@ -247,6 +265,7 @@
     padding-inline: 0;
     border: 0;
   }
+  .fleet-thread-viewport:has(.fleet-summary) { scrollbar-gutter: stable both-edges; }
   .fleet-thread-viewport.with-summary { margin-bottom: var(--pane-edge); }
   /* A sticky frame shares the log and footer's grid area without wrapping
      them in another scroll container or changing the native turn anchor. */

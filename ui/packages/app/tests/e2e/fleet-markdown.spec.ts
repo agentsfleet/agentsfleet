@@ -10,10 +10,18 @@ function structure(reply: Locator) {
 }
 
 test("streamed Markdown settles and reopens with the same structure and no automatic image requests", async ({page, chatProbe}, info) => {
+  const turn = "0199a801-1000-7000-8000-0000000000d7";
   const pageErrors: string[] = [];
   page.on("pageerror", err => pageErrors.push(err.message));
+  const reads = {streams: 0, history: 0, detail: 0};
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "GET" || !path.includes("/fleets/")) return;
+    if (path.endsWith("/turns/stream")) reads.streams++;
+    else if (path.endsWith("/messages")) reads.history++;
+    else if (path.endsWith("/turns/" + turn)) reads.detail++;
+  });
   const answer = await readFile(new URL("../../../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", import.meta.url), "utf8");
-  const turn = "0199a801-1000-7000-8000-0000000000d7";
   const start = {actor: "steer:fixture-owner", event_type: "chat", message: "Review the release.", created_at: "2026-12-08T11:44:00.000Z"};
   const row = {...SCHEDULE_TURN, ...start, turn_id: turn, fleet_id: FLEET_ID, workspace_id: WORKSPACE, updated_at: start.created_at,
     request_json: JSON.stringify({message: start.message}), response_text: answer, tool_calls: null, status: "processed"};
@@ -25,6 +33,8 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await page.goto(chatProbe + "?restoreChat=1");
   const transport = chatProbe + "/fixture/conversation/frames";
   await expect.poll(async () => (await (await page.request.get(transport)).json()).readers).toBeGreaterThan(0);
+  await expect.poll(() => reads.history).toBeGreaterThan(0);
+  const openingReads = {...reads};
   const send = async (kind: string, data: object) => {
     const response = await page.request.post(transport, {data: {kind, turn_id: turn, fencing_token: "1", ...data}});
     expect(response.ok()).toBe(true);
@@ -45,12 +55,18 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await composer.fill("Follow up while the reply is running");
   await expect(composer).toBeFocused();
   expect(await structure(reply)).toEqual(live);
+  expect(reads).toEqual(openingReads);
   complete = true;
   await send("turn_complete", {...row, final_reply: answer, pending_approvals: 0, fleet_status: "active"});
   await expect(page.getByRole("button", {name: "Show less", exact: true})).toBeVisible();
   expect(await structure(reply)).toEqual(live);
   expect(await heading.evaluate(node => node.isConnected)).toBe(true);
   await expect(composer).toHaveValue("Follow up while the reply is running");
+  expect(reads.streams).toBe(1);
+  // The saved detail supplies artifacts for this reply's workspace references.
+  await expect.poll(() => reads.detail).toBe(openingReads.detail + 1);
+  expect(reads.history).toBe(openingReads.history);
+  await info.attach("fleet-chat-requests", {body: JSON.stringify(reads), contentType: "application/json"});
   await page.reload();
   await page.getByRole("button", {name: "Show more", exact: true}).click();
   await expect(reply.locator("table")).toHaveCount(2);

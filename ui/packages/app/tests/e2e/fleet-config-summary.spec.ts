@@ -140,7 +140,7 @@ test("a long access list opens on demand with its row actions", async ({page, ch
   const rows = access.getByRole("listitem");
   const toggle = access.getByRole("button", {name: "View all 10 access entries"});
   const sentry = access.getByRole("button", {name: "Restrict access: Sentry"});
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(3);
   await expect(sentry).toHaveCount(0);
   const previewHeight = await access.evaluate(element => element.getBoundingClientRect().height);
   if (isMobile) await toggle.tap();
@@ -153,5 +153,5 @@ test("a long access list opens on demand with its row actions", async ({page, ch
   await dialog.getByRole("button", {name: "Cancel"}).click();
   await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
   await expect(toggle).toBeFocused();
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(3);
 });

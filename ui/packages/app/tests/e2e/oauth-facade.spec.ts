@@ -51,6 +51,19 @@ for (const theme of ["light", "dark"] as const) {
       await expect(example.getByRole("heading", {name: "Authorize agentsfleet CLI"})).toBeVisible();
       await expect(example.getByRole("region", {name: "Requested access"})).toHaveText(await requested.innerText(), {useInnerText: true});
       expect(await layout(example)).toEqual(await layout(card));
+      const referenceArt = example.getByTestId("cli-connection-art");
+      const liveArt = card.getByTestId("cli-connection-art");
+      for (const art of [referenceArt, liveArt]) {
+        await expect(art).toBeVisible();
+        await expect(art).toHaveAttribute("aria-hidden", "true");
+      }
+      const artHeight = await referenceArt.evaluate(element => element.getBoundingClientRect().height);
+      expect(await liveArt.evaluate(element => element.getBoundingClientRect().height)).toBe(artHeight);
+      const animation = () => liveArt.locator(".cli-connection-link").first().evaluate(element => getComputedStyle(element, "::after").animationName);
+      expect(await animation()).toBe("none");
+      await page.emulateMedia({reducedMotion: "no-preference"});
+      expect(await animation()).toBe("cli-pair-signal");
+      await page.emulateMedia({reducedMotion: "reduce"});
       await page.screenshot({path: info.outputPath(`${type}-approval-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
 
       const deny = card.getByRole("button", {name: "Deny"});
@@ -63,16 +76,17 @@ for (const theme of ["light", "dark"] as const) {
       await expect(deny).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(allow).toBeFocused();
-      if (type === "device") {
-        await page.keyboard.press("Enter");
-        await expect(page.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
-        await expect(card.getByText("Return to your terminal to continue. You can close this tab.")).toBeVisible();
-        await example.getByRole("button", {name: "Allow"}).click();
-        await expect(example.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
-        await expect(example.getByText("Return to your terminal to continue. You can close this tab.")).toBeVisible();
-        expect((await card.boundingBox())!.width).toBe(box!.width);
-        await page.screenshot({path: info.outputPath(`device-confirmation-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
-      }
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
+      await expect(card.getByText("Return to your terminal to continue. You can close this tab.")).toBeVisible();
+      await example.getByRole("button", {name: "Allow"}).click();
+      await expect(reference).toHaveURL(type === "device" ? /#cli-device-approved$/ : /#cli-sign-in$/);
+      await expect(reference.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
+      await expect(reference.getByText(/Return to your terminal to continue/)).toBeVisible();
+      const confirmation = await card.boundingBox();
+      if (!confirmation || !box) throw new Error("Missing CLI approval or confirmation card");
+      expect(confirmation.width).toBe(box.width);
+      await page.screenshot({path: info.outputPath(`${type}-confirmation-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
       await reference.close();
     });
   }

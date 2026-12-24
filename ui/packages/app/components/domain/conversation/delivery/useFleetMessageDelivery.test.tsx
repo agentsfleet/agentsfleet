@@ -61,7 +61,7 @@ function delivery(appendOptimistic: (text: string, actor: string) => string = ()
   const ctx = {
     workspaceId: WORKSPACE,
     fleetId: FLEET,
-    fleetName: "release-watch", openFleet: vi.fn(),
+    fleetName: "release-watch",
     appendOptimistic,
     reconcileOptimistic: vi.fn(),
     discardOptimistic: vi.fn(),

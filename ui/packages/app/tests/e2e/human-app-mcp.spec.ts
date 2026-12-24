@@ -279,7 +279,7 @@ test("the access preview keeps expanded rows actionable", async ({page}) => {
   const access = page.getByRole("region", {name: "Can access"});
   const toggle = access.getByRole("button", {name: "View all 6 access entries"});
   const restrict = access.getByRole("button", {name: "Restrict access: Incident tools"});
-  await expect(access.getByRole("listitem")).toHaveCount(5);
+  await expect(access.getByRole("listitem")).toHaveCount(3);
   await expect(restrict).toHaveCount(0);
   await toggle.press("Enter");
   await expect(access.getByRole("listitem")).toHaveCount(6);
@@ -289,7 +289,7 @@ test("the access preview keeps expanded rows actionable", async ({page}) => {
   await expect(access.getByRole("button", {name: "Allow access: Incident tools"})).toBeFocused();
   await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
   await expect(toggle).toBeFocused();
-  await expect(access.getByRole("listitem")).toHaveCount(5);
+  await expect(access.getByRole("listitem")).toHaveCount(3);
 });
 
 test("a completed preview connection focuses its row once", async ({page}) => {

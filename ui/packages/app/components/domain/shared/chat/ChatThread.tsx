@@ -33,7 +33,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
     const workspace = viewport.current?.closest("[data-fleet-workspace]");
     setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
   }, [viewport]);
-  const controls = <div className={cn("chat-summary-controls", columns && "with-summary")}>
+  const controls = <div className="chat-summary-controls with-summary">
     <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
       <SidebarSimpleIcon aria-hidden="true" />Summary
     </Button>

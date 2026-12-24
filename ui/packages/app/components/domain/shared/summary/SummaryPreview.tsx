@@ -7,7 +7,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 
 export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
-export const SUMMARY_PREVIEW_ROWS = 5;
+export const SUMMARY_PREVIEW_ROWS = 3;
 const LIST_LABEL = {files: "Changed file paths", sources: "Web sources", "access entries": "Access entries"};
 
 export function SummaryPreview({kind, count, children}: {

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import * as activity from "@/components/domain/activity/tools/presentation/tool-call-activity";
+import * as adapters from "@/components/domain/conversation/thread/fleet-chat-adapters";
 import type { FleetToolCall, FleetTurnStatus } from "@/lib/streaming/fleet-stream-row";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { ev, mockStream, renderThread, threadElement } from "./fleet-thread/harness";
@@ -34,5 +35,28 @@ it("keeps unchanged tool activity out of streamed text updates and refreshes cha
     expect(screen.getByRole("button", {name: /^Tool activity: Worked.* · 2 steps$/})).toBeTruthy();
   } finally {
     summary.mockRestore();
+  }
+});
+
+it("does not rebuild settled message elements when a different reply streams", () => {
+  const history = Array.from({length: 30}, (_, index) => ev({
+    id: `saved-${index}`, role: "user", actor: "operator", text: `Confirm issue ${index}`,
+    reply: `## Result ${index}\n\n${"**Recorded** evidence for the checked release.\n\n".repeat(20)}`,
+  }));
+  const element = vi.spyOn(adapters, "fleetChatElements");
+  const active = ev({id: "active", role: "user", actor: "operator", text: "Check the next release", status: "received"});
+  try {
+    mockStream([...history, active]);
+    const view = renderThread();
+    expect(element.mock.calls.filter(([message]) => message.id.startsWith("saved-"))).toHaveLength(60);
+    element.mockClear();
+    for (let chunk = 1; chunk <= 8; chunk++) {
+      mockStream([...history, {...active, reply: "New evidence. ".repeat(chunk)}]);
+      view.rerender(threadElement());
+    }
+    expect(element.mock.calls.filter(([message]) => message.id.startsWith("saved-"))).toHaveLength(0);
+    expect(element.mock.calls.filter(([message]) => message.id === "active:reply")).toHaveLength(8);
+  } finally {
+    element.mockRestore();
   }
 });

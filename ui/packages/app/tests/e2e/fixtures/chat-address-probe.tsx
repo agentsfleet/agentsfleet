@@ -52,8 +52,7 @@ export function ChatAddressFixture({workspaceId = WORKSPACE, fleetId = FLEET_ID,
     return id;
   }, []);
   const discardOptimistic = useCallback((id: string) => setPainted(rows => rows.filter(row => row.id !== id)), []);
-  // Records where an addressed send landed, where the thread would push that fleet's page.
-  const delivery = useMessageDelivery({workspaceId, fleetId, fleetName, openFleet: setOpened,
+  const delivery = useMessageDelivery({workspaceId, fleetId, fleetName,
     appendOptimistic, reconcileOptimistic: unreconciled, discardOptimistic, writers: ledger.writers});
   const runtimeRef = useRef<AssistantRuntime | null>(null);
   const queue = useFleetSteerQueue(delivery.onNew, runtimeRef);
@@ -66,7 +65,7 @@ export function ChatAddressFixture({workspaceId = WORKSPACE, fleetId = FLEET_ID,
     <output aria-label="Opened fleet" className="px-xl py-sm text-eyebrow text-muted-foreground">{opened}</output>
     <AssistantRuntimeProvider runtime={runtime}>
       <FleetThreadViewport modelLabel="MiniMax M3" turnsCount={painted.length} connectionStatus={CONNECTION_STATUS.LIVE} pending={ledger.pending}
-        onRetry={ignore} onResend={delivery.resend} onDismiss={ledger.writers.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} />
+        onRetry={ignore} onResend={delivery.resend} forwarded={delivery.forwarded} onOpenAddressedChat={setOpened} onDismiss={ledger.writers.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} />
     </AssistantRuntimeProvider>
   </FixtureShell>;
 }

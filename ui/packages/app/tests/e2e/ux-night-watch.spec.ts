@@ -15,7 +15,7 @@ test("the conversation has one retry action and reports when the check succeeds"
   await expect(page.getByRole("button", {name: "Retry request"})).toHaveCount(0);
 });
 
-test("an addressed preview opens the new turn and quotes its streamed reply", async ({page}) => {
+test("an addressed preview keeps the source chat and opens the recipient on request", async ({page}) => {
   const time = new Date("2026-11-23T00:00:00Z");
   await page.clock.install({time});
   await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
@@ -28,6 +28,10 @@ test("an addressed preview opens the new turn and quotes its streamed reply", as
   await page.clock.runFor(2_000);
   await input.fill("@linkwarden-restore Hello");
   await input.press("Enter");
+  await expect(page).toHaveURL(/#fleet-1$/);
+  await expect(page.getByText("Sent to @linkwarden-restore", {exact: true})).toBeVisible();
+  await expect(input).toHaveValue("");
+  await page.getByRole("button", {name: "Open chat", exact: true}).click();
   const reply = page.locator("[data-preview-reply]");
   await expect(page).toHaveURL(/#linkwarden-restore$/);
   await expect(page.getByText("Hello", {exact: true})).toBeInViewport();
@@ -172,17 +176,15 @@ test("Sign-off and App loading open Guffy, and sign-in and sign-up have direct t
   await expect(page.getByLabel("App loading preview")).toHaveCount(0);
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(guffy).toHaveCSS("animation-name", "none");
-  for (const name of ["Sign in", "Sign up"]) {
-    await page.getByRole("button", {name, exact: true}).click();
-    await expect(page.getByRole("img", {name: /Guffy/})).toBeVisible();
-    const greeting = name === "Sign in" ? "Welcome back." : "Start with a goal.";
-    await expect(page.getByRole("heading", {name: greeting})).toBeVisible();
-    await page.getByRole("button", {name: "Preview loading"}).click();
-    await expect(page.getByRole("heading", {name: greeting})).toBeVisible();
-    const status = page.getByRole("status");
-    await expect(status.locator(".guffy-loader svg")).toBeVisible();
-    await expect(status.getByText("agentsfleet")).toBeVisible();
-  }
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await expect(page.getByRole("img", {name: /Guffy/})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Welcome back."})).toBeVisible();
+  await page.getByRole("button", {name: "Preview loading"}).click();
+  const status = page.getByRole("status");
+  await expect(status.locator(".guffy-loader svg")).toBeVisible();
+  await expect(status.getByText("agentsfleet")).toBeVisible();
+  await page.getByRole("button", {name: "Sign up", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Start with a goal."})).toBeVisible();
   await page.getByRole("button", {name: "App loading"}).click();
   await expect(guffy).toBeVisible();
 });

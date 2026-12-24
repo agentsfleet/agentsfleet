@@ -26,7 +26,8 @@ import { senderNamesFrom, type SenderName } from "@/lib/turns/sender-names";
 import { useFleetPendingSends } from "../delivery/useFleetPendingSends";
 import { useCurrentUser } from "@/lib/auth/client";
 import { ACTOR } from "@/lib/turns/turn-summary";
-import { useMessageDelivery, useOpenFleet } from "../delivery/useFleetMessageDelivery";
+import { useMessageDelivery } from "../delivery/useFleetMessageDelivery";
+import { useOpenFleet } from "../delivery/useFleetMessageRoute";
 import { useFleetSteerQueue } from "../delivery/useFleetSteerQueue";
 import { useTurnStop } from "../composer/useTurnStop";
 import { reportsOwnRun } from "../../activity/replies/fleetReplyMessage";
@@ -93,6 +94,7 @@ export function FleetThread(props: FleetThreadProps) {
 function OwnedFleetThread(props: FleetThreadProps) {
   const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, retries} = useThreadRuntime(props);
   const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
+  const openFleet = useOpenFleet(props.workspaceId, props.fleetId);
   const {connectionStatus} = stream;
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
   const {workTurns} = stream;
@@ -108,7 +110,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
               <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed} historyRecovery={stream.historyRecovery}
                 turnsCount={stream.turns.length} connectionStatus={connectionStatus}
-                onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend}
+                onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend} forwarded={delivery.forwarded} onOpenAddressedChat={openFleet}
                 heldFilesFor={delivery.heldFilesFor} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
               </FleetDurableTaskProvider>
             </FleetThreadPanel>
@@ -137,14 +139,13 @@ function useThreadRuntime(props: FleetThreadProps) {
   const {stream, subject, history, files} = useThreadStream(props);
   const names = useMemo(() => senderNamesFrom(subject, senderNames), [subject, senderNames]);
   const ledger = useFleetPendingSends({ subject, workspaceId, fleetId });
-  const openFleet = useOpenFleet(workspaceId, fleetId);
   // Stable registry methods keep delivery independent of streamed frames.
   const retries = useRetryHistory(workspaceId, fleetId, subject, stream.turns);
   const delivery = useMessageDelivery({
     retryAccepted: retries.accepted,
     workspaceId,
     fleetId,
-    fleetName: senderLabel, openFleet,
+    fleetName: senderLabel,
     sentAs: subject === null ? undefined : `${ACTOR.STEER_PREFIX}${subject}`,
     appendOptimistic: stream.appendOptimistic,
     reconcileOptimistic: stream.reconcileOptimistic,

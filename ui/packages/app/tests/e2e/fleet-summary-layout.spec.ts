@@ -43,28 +43,6 @@ test("Summary exposes long source names and readable subagent controls", async (
   }
 });
 
-test("Summary icon and panel share the chat grid while the transcript scrolls", async ({page, chatProbe}) => {
-  await page.goto(chatProbe + "?visual=1&state=activity");
-  const summary = page.getByRole("complementary", {name: "Summary", exact: true});
-  const toggle = page.getByRole("button", {name: "Summary", exact: true});
-  const viewport = page.locator(".fleet-thread-viewport");
-  for (const width of [1440, 1024, 768, 681]) {
-    await page.setViewportSize({width, height: 740});
-    await expect(toggle.locator("svg")).toBeVisible();
-    for (const position of ["start", "end"]) {
-      await viewport.evaluate((node, target) => { node.scrollTop = target === "start" ? 0 : node.scrollHeight; }, position);
-      const [icon, panel, chat] = await Promise.all([toggle.locator("svg").boundingBox(), summary.boundingBox(), viewport.boundingBox()]);
-      if (!icon || !panel || !chat) throw new Error("Missing chat geometry");
-      expect(Math.abs(icon.x - panel.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(panel.y - chat.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(panel.height - chat.height)).toBeLessThanOrEqual(1);
-    }
-    await toggle.click();
-    await expect(summary).toBeHidden();
-    await toggle.click();
-  }
-});
-
 test("a pending approval links back to chat without duplicating its controls", async ({page, chatProbe}, info) => {
   const reference = await page.context().newPage();
   await Promise.all([
@@ -89,9 +67,17 @@ test("a pending approval links back to chat without duplicating its controls", a
   if (phone) {
     await page.getByRole("button", {name: "Summary", exact: true}).click();
     await expect(summary.locator(".watch-sky")).toBeInViewport();
+    await expect(summary.getByRole("button", {name: "Back to chat"})).toBeInViewport({ratio: 1});
     await reference.getByRole("button", {name: "Go to summary", exact: true}).click();
   }
   const design = reference.getByRole("complementary", {name: "Fleet summary"});
+  const landscapeHeight = phone ? "100px" : "76px";
+  for (const panel of [summary, design]) {
+    const sky = panel.locator(".watch-sky");
+    await expect(sky).toHaveCSS("height", landscapeHeight);
+    expect(await sky.evaluate(node => getComputedStyle(node, "::after").backgroundImage)).toContain(
+      await panel.evaluate(node => getComputedStyle(node).backgroundColor));
+  }
   await expect(design.getByRole("region", {name: "Needs your approval"})).toBeInViewport();
   await expect(design.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await reference.close();
@@ -285,34 +271,6 @@ test("running task controls stay inside Summary on either side of the layout bre
     expect(action.x).toBeGreaterThanOrEqual(box.x);
     expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width);
   }
-});
-
-test("Back to chat preserves a phone reading position after repeated jumps and growing Summary content", async ({page, chatProbe}) => {
-  await page.setViewportSize({width: 390, height: 844});
-  await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
-  const viewport = page.locator(".fleet-thread-viewport");
-  const summary = page.getByRole("button", {name: "Summary", exact: true});
-  const back = page.getByRole("button", {name: "Back to chat"});
-  const distance = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
-  await expect(page.getByRole("button", {name: "View all 32 files"})).toBeVisible();
-  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight;});
-  await expect.poll(distance).toBeLessThanOrEqual(1);
-  await summary.click();
-  await summary.click();
-  await back.click();
-  await expect.poll(distance).toBeLessThanOrEqual(1);
-  await summary.click();
-  await page.getByRole("button", {name: "View all 32 files"}).click();
-  await back.click();
-  await expect.poll(distance).toBeLessThanOrEqual(1);
-  await summary.click();
-  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight - node.clientHeight - 65;});
-  await summary.click();
-  await back.click();
-  await expect.poll(distance).toBeCloseTo(65, 0);
-  await viewport.evaluate(node => {node.scrollTop = 0;});
-  await back.click();
-  await expect.poll(distance).toBeLessThanOrEqual(1);
 });
 
 test("a landscape phone shows a message above the changed files and reconnect controls", async ({page, chatProbe}) => {

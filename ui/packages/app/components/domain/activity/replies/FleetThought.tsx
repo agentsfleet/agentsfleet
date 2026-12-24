@@ -1,7 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useScrollLock } from "@assistant-ui/react";
+import { useState, type ReactNode } from "react";
 import {
   Accordion,
   AccordionContent,
@@ -21,9 +20,6 @@ export const THOUGHT_LIVE_LABEL = "Thinking";
 export const THOUGHT_LABEL = "Thought";
 const THOUGHT_VALUE = "thought";
 const DURATION_SEPARATOR = " · ";
-// The accordion's fold (tw-animate-css `accordion-up`, .2s), so the viewport
-// holds still for exactly that long.
-const FOLD_ANIMATION_MS = 200;
 // Only the tail can hold the latest sentence; scanning more costs every frame.
 const SENTENCE_TAIL_CHARS = 400;
 const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
@@ -43,20 +39,9 @@ export type FleetThoughtProps = {
  */
 export function FleetThought({ live, reasoning, startedAtMs, endedAtMs, children }: FleetThoughtProps) {
   const [value, setValue] = useState("");
-  // The item stays mounted through a fold; the content does not, so the lock
-  // finds the scroller from here.
-  const itemRef = useRef<HTMLDivElement | null>(null);
-  const lockScroll = useScrollLock(itemRef, FOLD_ANIMATION_MS);
-  // Taken as the fold commits and before it paints, for a click and for the
-  // fold the answer triggers alike: the library locks before the height moves.
-  const previous = useRef(value);
-  useLayoutEffect(() => {
-    if (previous.current !== value) lockScroll();
-    previous.current = value;
-  }, [value, lockScroll]);
   return (
     <Accordion type="single" collapsible value={value} onValueChange={setValue} className="mb-md">
-      <AccordionItem ref={itemRef} value={THOUGHT_VALUE} className="border-0">
+      <AccordionItem value={THOUGHT_VALUE} className="border-0">
         <AccordionTrigger className="min-h-9 min-w-0 py-xs text-label font-normal text-text-dim max-sm:min-h-11 pointer-coarse:min-h-11 hover:no-underline">
           {live ? (
             <LiveLabel reasoning={reasoning} startedAtMs={startedAtMs} />
