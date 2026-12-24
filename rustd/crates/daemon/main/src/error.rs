@@ -192,7 +192,7 @@ pub enum BootFailure {
     SystemWorkspaceDefaults(#[source] afd_admin::Error),
     /// The self-hosted OIDC identity provider could not be discovered or primed at boot.
     #[error("agentsfleetd cannot boot: identity provider key set could not be primed")]
-    Identity(#[source] afd_auth::verifier::VerifyError),
+    Identity(#[from] afd_auth::verifier::VerifyError),
 }
 
 impl From<af_otlp::Error> for BootFailure {

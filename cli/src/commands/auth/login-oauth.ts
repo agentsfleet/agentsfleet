@@ -231,7 +231,7 @@ export const refreshIdToken = (
   if (!isSafeEndpointUrl(params.issuer)) {
     return Effect.fail(oauthAuthError("stored OAuth issuer URL is unsafe"));
   }
-  if (params.tokenEndpoint && !isSafeEndpointUrl(params.tokenEndpoint)) {
+  if (params.tokenEndpoint && !isSafeSameOrigin(params.tokenEndpoint, params.issuer)) {
     return Effect.fail(oauthAuthError("stored OAuth token endpoint URL is unsafe"));
   }
   const tokenUrl = params.tokenEndpoint
@@ -271,7 +271,7 @@ export const revokeRefreshToken = (
   if (!isSafeEndpointUrl(params.issuer)) {
     return Effect.succeed("stored OAuth issuer URL is unsafe");
   }
-  if (params.revocationEndpoint && !isSafeEndpointUrl(params.revocationEndpoint)) {
+  if (params.revocationEndpoint && !isSafeSameOrigin(params.revocationEndpoint, params.issuer)) {
     return Effect.succeed("stored OAuth revocation endpoint URL is unsafe");
   }
   const revokeUrl = params.revocationEndpoint
@@ -306,6 +306,9 @@ export const isSafeEndpointUrl = (raw: string): boolean => {
     return false;
   }
 };
+
+const isSafeSameOrigin = (candidate: string, issuer: string): boolean =>
+  isSafeEndpointUrl(candidate) && new URL(candidate).origin === new URL(issuer).origin;
 
 const base64Url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64url");

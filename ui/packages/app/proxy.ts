@@ -25,7 +25,9 @@ export default clerkMiddleware(async (auth, request) => {
       && request.nextUrl.searchParams.has(CLERK_DEV_BROWSER_JWT_PARAM)) {
       const cleanUrl = request.nextUrl.clone();
       cleanUrl.searchParams.delete(CLERK_DEV_BROWSER_JWT_PARAM);
-      return NextResponse.redirect(cleanUrl);
+      const response = NextResponse.redirect(cleanUrl);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     }
     // Route unauthenticated hits to our embedded `/sign-in` page (Clerk would
     // otherwise use the hosted Account Portal, since NEXT_PUBLIC_CLERK_SIGN_IN_URL

@@ -41,10 +41,13 @@ export const deviceVerificationUrl = (
   auth?: Pick<DeviceAuthorizationResponse, "verification_uri" | "verification_uri_complete">,
 ): string => {
   if (cfg.endpoints?.useProviderDeviceVerification && auth) {
-    if (auth.verification_uri_complete && isSafeVerificationUrl(auth.verification_uri_complete)) {
+    if (
+      auth.verification_uri_complete &&
+      isSafeVerificationUrl(auth.verification_uri_complete, cfg.issuer)
+    ) {
       return auth.verification_uri_complete;
     }
-    if (auth.verification_uri && isSafeVerificationUrl(auth.verification_uri)) {
+    if (auth.verification_uri && isSafeVerificationUrl(auth.verification_uri, cfg.issuer)) {
       return auth.verification_uri;
     }
   }

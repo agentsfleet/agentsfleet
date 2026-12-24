@@ -92,6 +92,11 @@ async fn rauthy_self_hosted_postgres_api_keys_end_to_end() {
         .await
         .expect("GET /v1/users/me after revoke");
     assert_eq!(after_revoke.status(), StatusCode::UNAUTHORIZED);
+    let revoke_err: Value = after_revoke.json().await.expect("revoked problem JSON");
+    assert_eq!(
+        revoke_err.get("error_code").and_then(Value::as_str),
+        Some(af_core::error_code::APIKEY_REVOKED.as_str())
+    );
 
     let deleted = daemon
         .client

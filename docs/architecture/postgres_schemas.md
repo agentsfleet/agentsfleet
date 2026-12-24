@@ -13,7 +13,7 @@ executable: false
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
-Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (58 tables across 9 schemas).
+Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (60 tables across 9 schemas).
 
 ## Why it exists
 
@@ -75,7 +75,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 | Schema | Owns |
 |---|---|
-| `identity` | Accounts, people, workspaces, memberships, invites (API keys and CLI sessions live in Clerk) |
+| `identity` | Accounts, people, workspaces, memberships, invites, and self-hosted Rauthy user API keys (`api_keys`; hosted keys live in Clerk) |
 | `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
 | `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
@@ -89,7 +89,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ```
  tenants ◀── workspaces
-    ▲  ◀── users
+    ▲  ◀── users ◀── api_keys (self-hosted Rauthy)
     ▲  ◀── memberships ──▶ users
     ▲  ◀── invites ──▶ users (invited_by / accepted_by)
 ```
@@ -98,7 +98,8 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 |---|---|---|
 | `tenants` | Billing and ownership root | Immutable; `identity.lock_tenant` locks it for model selection writes |
 | `workspaces` | Isolation unit inside a tenant | Immutable; `UNIQUE (id, tenant_id)` for composite references; `identity.lock_thread_storage` (shared workspace + exclusive lane/repo) and `identity.lock_workspace_storage` (exclusive key rotation and Garbage Collection (GC)) |
-| `users` | One person, bound to a sign-in subject | Immutable; `identity.lock_user` holds a person against deletion; `oidc_subject` resolves Clerk API keys and CLI OIDC tokens |
+| `users` | One person, bound to a sign-in subject | Immutable; `identity.lock_user` holds a person against deletion; `oidc_subject` resolves API keys and CLI OIDC tokens |
+| `api_keys` | Self-hosted Rauthy user `ak_` API keys (`token_hash` SHA-256) | Empty on hosted Clerk deployments; `ON DELETE CASCADE` from `identity.users`; unique active name where `revoked_at IS NULL` |
 | `memberships` | Person to tenant, with a role | Immutable; a role change is a delete and an insert |
 | `invites` | An emailed offer to join a tenant | `resolved_at` is NULL while pending |
 
@@ -225,7 +226,7 @@ The API switches to that role inside the transaction.
 
 ### Deletion matrix
 
-- **User.** Goes: memberships; Clerk revokes their OIDC refresh tokens and user-scoped `ak_` API keys at the identity provider. Stays: usage events.
+- **User.** Goes: memberships and self-hosted `identity.api_keys` (cascade-deleted with `identity.users`). Hosted Clerk revokes OIDC refresh tokens and `ak_` keys at the provider. Stays: usage events.
 - **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, access restrictions, repositories, channels, memory, active runs, tasks, and checkpoints.
   It also queues bucket removal in `runner.checkpoint_purges`.
   Keeps usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.

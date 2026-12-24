@@ -17,6 +17,7 @@ import {
 import {
   defaultOidcEndpoints,
   discoverOidcEndpoints,
+  isSameOriginEndpoint,
   isSafeVerificationUrl,
 } from "../src/commands/auth/login-oauth-discovery.ts";
 import {
@@ -40,6 +41,7 @@ describe("OIDC discovery and Rauthy endpoint routing", () => {
       expect(String(url)).toBe(`${RAUTHY_ISSUER}/.well-known/openid-configuration`);
       return new Response(
         JSON.stringify({
+          issuer: `${RAUTHY_ISSUER}/`,
           authorization_endpoint: `${RAUTHY_ISSUER}/oidc/authorize/`,
           token_endpoint: `${RAUTHY_ISSUER}/oidc/token`,
           device_authorization_endpoint: `${RAUTHY_ISSUER}/oidc/device`,
@@ -116,12 +118,28 @@ describe("OIDC discovery and Rauthy endpoint routing", () => {
       ),
     ).toEqual(fallbackClerk);
 
-    // Partial or unsafe endpoints fall back individually, and Clerk device endpoint keeps app_url branding.
+    // Mismatched or missing issuer rejects the discovery document cleanly.
+    expect(
+      await discoverOidcEndpoints(
+        async () =>
+          new Response(
+            JSON.stringify({
+              issuer: "https://other.example.test",
+              authorization_endpoint: `${CLERK_ISSUER}/oidc/authorize`,
+            }),
+            { status: 200 },
+          ),
+        CLERK_ISSUER,
+      ),
+    ).toEqual(fallbackClerk);
+
+    // Partial, off-origin, or unsafe endpoints fall back individually, and Clerk device endpoint keeps app_url branding.
     const partial = await discoverOidcEndpoints(
       async () =>
         new Response(
           JSON.stringify({
-            authorization_endpoint: "http://evil.example/auth",
+            issuer: CLERK_ISSUER,
+            authorization_endpoint: "https://evil.example/auth",
             token_endpoint: 123,
             device_authorization_endpoint: `${CLERK_ISSUER}/oauth/device_authorization`,
           }),
@@ -132,14 +150,18 @@ describe("OIDC discovery and Rauthy endpoint routing", () => {
     expect(partial).toEqual(fallbackClerk);
   });
 
-  test("isSafeVerificationUrl permits HTTPS and loopback HTTP with query strings, rejecting credentials and remote HTTP", () => {
-    expect(isSafeVerificationUrl("https://id.example.test/oidc/device?code=ABCD")).toBe(true);
-    expect(isSafeVerificationUrl("http://127.0.0.1:7009/auth/v1/oidc/device?code=1")).toBe(true);
-    expect(isSafeVerificationUrl("http://localhost:7009/device")).toBe(true);
-    expect(isSafeVerificationUrl("http://[::1]:7009/device")).toBe(true);
-    expect(isSafeVerificationUrl("https://user:pass@id.example.test/device")).toBe(false);
-    expect(isSafeVerificationUrl("http://remote.example.test/device")).toBe(false);
-    expect(isSafeVerificationUrl("not a url")).toBe(false);
+  test("isSameOriginEndpoint and isSafeVerificationUrl pin endpoints to the issuer origin", () => {
+    expect(isSameOriginEndpoint("https://id.example.test/oidc/token", "https://id.example.test")).toBe(true);
+    expect(isSameOriginEndpoint("https://evil.example.test/oidc/token", "https://id.example.test")).toBe(false);
+    expect(isSameOriginEndpoint("http://127.0.0.1:7009/oidc/token", "https://id.example.test")).toBe(false);
+    expect(isSafeVerificationUrl("https://id.example.test/oidc/device?code=ABCD", "https://id.example.test")).toBe(true);
+    expect(isSafeVerificationUrl("http://127.0.0.1:7009/auth/v1/oidc/device?code=1", RAUTHY_ISSUER)).toBe(true);
+    expect(isSafeVerificationUrl("http://localhost:7009/device", "http://localhost:7009")).toBe(true);
+    expect(isSafeVerificationUrl("http://[::1]:7009/device", "http://[::1]:7009")).toBe(true);
+    expect(isSafeVerificationUrl("https://evil.example.test/device", "https://id.example.test")).toBe(false);
+    expect(isSafeVerificationUrl("https://user:pass@id.example.test/device", "https://id.example.test")).toBe(false);
+    expect(isSafeVerificationUrl("http://remote.example.test/device", "http://remote.example.test")).toBe(false);
+    expect(isSafeVerificationUrl("not a url", "https://id.example.test")).toBe(false);
   });
 
   test("exchange, device flow, refresh, and revoke honor discovered Rauthy endpoints and reject unsafe overrides", async () => {
@@ -225,7 +247,7 @@ describe("OIDC discovery and Rauthy endpoint routing", () => {
         issuer: RAUTHY_ISSUER,
         clientId: "rauthy_cli",
         refreshToken: "rt_rauthy",
-        tokenEndpoint: "http://evil.example/token",
+        tokenEndpoint: "https://evil.example/token",
       }),
     );
     expect(
@@ -239,7 +261,7 @@ describe("OIDC discovery and Rauthy endpoint routing", () => {
           issuer: RAUTHY_ISSUER,
           clientId: "rauthy_cli",
           refreshToken: "rt_rauthy",
-          revocationEndpoint: "http://evil.example/revoke",
+          revocationEndpoint: "https://evil.example/revoke",
         }),
       ),
     ).toContain("unsafe");

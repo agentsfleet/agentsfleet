@@ -78,23 +78,25 @@ pub async fn discover(
     let body = read_capped(response, DISCOVERY_MAX_BYTES, INITIAL_BODY_BYTES)
         .await
         .map_err(|_broke| VerifyError::KeySetUnavailable)?;
-    parse_discovery(&body)
+    parse_discovery(&body, base)
 }
 
-fn parse_discovery(body: &[u8]) -> Result<OidcDiscovery, VerifyError> {
+fn parse_discovery(body: &[u8], expected_issuer: &str) -> Result<OidcDiscovery, VerifyError> {
     let doc: DiscoveryDocument = af_core::json::object_from_slice(body)
         .map_err(|_invalid| VerifyError::KeySetUnavailable)?;
     let issuer = doc
         .issuer
-        .filter(|raw| is_http_url(raw))
+        .filter(|raw| {
+            is_secret_safe_url(raw) && raw.trim().trim_end_matches('/') == expected_issuer
+        })
         .ok_or(VerifyError::KeySetUnavailable)?;
     let jwks_uri = doc
         .jwks_uri
-        .filter(|raw| is_http_url(raw))
+        .filter(|raw| is_same_origin_secret_url(raw, &issuer))
         .ok_or(VerifyError::KeySetUnavailable)?;
     let userinfo_endpoint = doc
         .userinfo_endpoint
-        .filter(|raw| is_http_url(raw))
+        .filter(|raw| is_same_origin_secret_url(raw, &issuer))
         .map(Into::into);
     Ok(OidcDiscovery {
         issuer: issuer.into(),
@@ -103,9 +105,34 @@ fn parse_discovery(body: &[u8]) -> Result<OidcDiscovery, VerifyError> {
     })
 }
 
-fn is_http_url(raw: &str) -> bool {
-    reqwest::Url::parse(raw)
-        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+fn is_same_origin_secret_url(raw: &str, issuer: &str) -> bool {
+    if !is_secret_safe_url(raw) {
+        return false;
+    }
+    let (Ok(endpoint), Ok(base)) = (reqwest::Url::parse(raw), reqwest::Url::parse(issuer)) else {
+        return false;
+    };
+    endpoint.origin() == base.origin()
+}
+
+/// Only `https://` or plain `http://` on a loopback host (`localhost`,
+/// `127.0.0.1`, `::1`), with no embedded credentials, may receive live bearer
+/// tokens.
+fn is_secret_safe_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return false;
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.scheme() {
+        "https" => url.host_str().is_some(),
+        "http" => matches!(
+            url.host_str(),
+            Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+        ),
+        _ => false,
+    }
 }
 
 /// Calls a provider's OIDC `/userinfo` endpoint with a caller's access token to
@@ -137,7 +164,7 @@ impl UserInfoClient {
         transport: &crate::Transport,
     ) -> Result<Self, ClaimUnavailable> {
         let endpoint = endpoint.into();
-        if !is_http_url(&endpoint) {
+        if !is_secret_safe_url(&endpoint) {
             return Err(ClaimUnavailable::Unreachable);
         }
         let client = transport
@@ -172,7 +199,7 @@ impl UserInfoClient {
                 ClaimUnavailable::Unreachable
             })?;
         let status = response.status().as_u16();
-        if matches!(status, 401 | 403) {
+        if matches!(status, 400 | 401 | 403) {
             return Ok(None);
         }
         if !(200..=299).contains(&status) {
@@ -210,9 +237,14 @@ fn extract_userinfo(body: &[u8], expected_subject: &Subject) -> Option<VerifiedP
     let display_name = doc
         .name
         .as_deref()
-        .or(doc.preferred_username.as_deref())
         .map(str::trim)
         .filter(|raw| !raw.is_empty())
+        .or_else(|| {
+            doc.preferred_username
+                .as_deref()
+                .map(str::trim)
+                .filter(|raw| !raw.is_empty())
+        })
         .map(Into::into);
     Some(VerifiedProfile {
         email: email.into(),

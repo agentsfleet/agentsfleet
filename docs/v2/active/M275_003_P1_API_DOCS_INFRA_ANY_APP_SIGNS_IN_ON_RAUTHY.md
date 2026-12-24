@@ -15,7 +15,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 24, 2026
 
-**Status:** ACTIVE (`§1` DONE; `§2` and `§3` PENDING)
+**Status:** IN_PROGRESS (`§1` DONE; `§2` and `§3` PENDING)
 
 **Priority:** P1, no unknown app can use our server through Rauthy until this ships, because Rauthy signs their tokens with `EdDSA`
 
@@ -62,7 +62,7 @@ Test                                      Rauthy container          agentsfleetd
 - **Authoring handshake:** The owner asked that what `M275_002` gives on Clerk also work on Rauthy, where testing is being expanded. Updated Dec 24, 2026 on `fix/dev-acceptance-handoff`:
   1. `docker-compose.yml` now runs Rauthy `0.38.5` (not `0.38.4`).
   2. Headless self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`) now ships on `fix/dev-acceptance-handoff` via `IdentityBackend` (`RauthyBackend`, `RauthyClaims`, `RauthyCredentials`, `RauthyApiKeys`), so self-hosted person scopes come from Postgres (`identity.users` via `RauthyClaims`) rather than the Clerk stand-in; hosted Clerk compatibility tests still use the Clerk stand-in.
-  3. `docs/SELF_HOSTED_RAUTHY.md` documents `CONSENT_ENABLE=true` (off by default in Rauthy) alongside the self-hosted setup and remaining headless gaps.
+  3. `docs/SELF_HOSTED.md` documents `CONSENT_ENABLE=true` (off by default in Rauthy) alongside the self-hosted setup and remaining headless gaps.
 - **Implementer handshake:** `§1` Dimensions `1.1`–`1.4` are built and verified on `fix/dev-acceptance-handoff`; `§2` (compose ephemeral/dynamic client settings) and `§3` (unseen-app browser login puzzle via `spow`) remain open for follow-up.
 
 ## Implementing agent — read these first
@@ -229,7 +229,7 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
 | R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
 | R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
 | R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | PASS (`afd_identity` unit suite) |
+| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |

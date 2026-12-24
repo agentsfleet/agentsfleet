@@ -73,7 +73,7 @@ impl PostgresApiKeys {
     ///
     /// # Errors
     /// Returns `APIKEY_NAME_TAKEN` when an active key with the same name exists,
-    /// `INVALID_REQUEST` when the subject has no user row, or a datastore error.
+    /// `AUTH_FORBIDDEN` when the subject has no user row, or a datastore error.
     pub async fn mint(&self, request: &MintRequest<'_>, now: Timestamp) -> Result<Revealed> {
         let id = self.entropy.uuid7(now)?;
         let minted = Minted::draw(CredentialKind::TenantApiKey, &self.entropy)?;
@@ -186,8 +186,8 @@ impl PostgresApiKeys {
             .await
             .map_err(error::query(CONTEXT_LOOKUP))?;
         match existing {
-            Some(_) => Err(error::apikey_must_revoke_first()),
-            None => Err(error::apikey_not_found()),
+            Some(row) if row.revoked_at.is_none() => Err(error::apikey_must_revoke_first()),
+            _ => Err(error::apikey_not_found()),
         }
     }
 }
@@ -196,7 +196,7 @@ impl ApiKeyVerifier for PostgresApiKeys {
     async fn verify_api_key(
         &self,
         presented: &Presented,
-    ) -> std::result::Result<VerifiedApiKey, ApiKeyVerifyError> {
+    ) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
         let digest = Digest::of(presented);
         let mut conn = self
             .database

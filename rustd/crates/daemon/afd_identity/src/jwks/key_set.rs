@@ -143,49 +143,12 @@ struct Document<'a> {
 /// Malformed or incompatible individual keys do not discard usable siblings.
 fn signing_key(value: &serde_json::value::RawValue) -> Option<SigningKey> {
     let jwk: Jwk = serde_json::from_str(value.get()).ok()?;
-    if jwk
-        .common
-        .public_key_use
-        .as_ref()
-        .is_some_and(|usage| *usage != PublicKeyUse::Signature)
-        || jwk
-            .common
-            .key_operations
-            .as_ref()
-            .is_some_and(|ops| !ops.contains(&KeyOperations::Verify))
-    {
+    if !has_sig_use(&jwk) {
         return None;
     }
     let alg = match &jwk.algorithm {
-        AlgorithmParameters::RSA(rsa) => {
-            if jwk
-                .common
-                .key_algorithm
-                .is_some_and(|declared| declared != KeyAlgorithm::RS256)
-            {
-                return None;
-            }
-            let modulus = decode_component(&rsa.n)?;
-            if !(MIN_MODULUS_BYTES..=MAX_MODULUS_BYTES).contains(&modulus.len()) {
-                return None;
-            }
-            SigningAlg::Rs256
-        }
-        AlgorithmParameters::OctetKeyPair(okp) => {
-            if okp.curve != EllipticCurve::Ed25519
-                || jwk
-                    .common
-                    .key_algorithm
-                    .is_some_and(|declared| declared != KeyAlgorithm::EdDSA)
-            {
-                return None;
-            }
-            let public_bytes = decode_component(&okp.x)?;
-            if public_bytes.len() != ED25519_PUBLIC_KEY_BYTES {
-                return None;
-            }
-            SigningAlg::EdDsa
-        }
+        AlgorithmParameters::RSA(rsa) => rsa_key_alg(&jwk, rsa)?,
+        AlgorithmParameters::OctetKeyPair(okp) => ed25519_key_alg(&jwk, okp)?,
         _ => return None,
     };
     let decoding_key = jsonwebtoken::DecodingKey::from_jwk(&jwk).ok()?;
@@ -195,6 +158,50 @@ fn signing_key(value: &serde_json::value::RawValue) -> Option<SigningKey> {
         alg,
         decoding_key,
     })
+}
+
+fn has_sig_use(jwk: &Jwk) -> bool {
+    let use_ok = jwk
+        .common
+        .public_key_use
+        .as_ref()
+        .is_none_or(|usage| *usage == PublicKeyUse::Signature);
+    let ops_ok = jwk
+        .common
+        .key_operations
+        .as_ref()
+        .is_none_or(|ops| ops.contains(&KeyOperations::Verify));
+    use_ok && ops_ok
+}
+
+fn rsa_key_alg(jwk: &Jwk, rsa: &jsonwebtoken::jwk::RSAKeyParameters) -> Option<SigningAlg> {
+    if jwk
+        .common
+        .key_algorithm
+        .is_some_and(|declared| declared != KeyAlgorithm::RS256)
+    {
+        return None;
+    }
+    let modulus = decode_component(&rsa.n)?;
+    (MIN_MODULUS_BYTES..=MAX_MODULUS_BYTES)
+        .contains(&modulus.len())
+        .then_some(SigningAlg::Rs256)
+}
+
+fn ed25519_key_alg(
+    jwk: &Jwk,
+    okp: &jsonwebtoken::jwk::OctetKeyPairParameters,
+) -> Option<SigningAlg> {
+    if okp.curve != EllipticCurve::Ed25519
+        || jwk
+            .common
+            .key_algorithm
+            .is_some_and(|declared| declared != KeyAlgorithm::EdDSA)
+    {
+        return None;
+    }
+    let public_bytes = decode_component(&okp.x)?;
+    (public_bytes.len() == ED25519_PUBLIC_KEY_BYTES).then_some(SigningAlg::EdDsa)
 }
 
 /// Decodes the modulus to enforce the daemon's supported RSA size range.

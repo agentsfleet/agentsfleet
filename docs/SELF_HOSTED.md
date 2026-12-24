@@ -32,7 +32,7 @@ Self-hosted mode gives you headless control over fleets through the CLI, REST AP
 
 ## Required configuration
 
-Configure `agentsfleetd` with environment variables or the `[identity]` table in `agentsfleet.toml`.
+Configure `agentsfleetd` with environment variables or the `[identity]` table in `agentsfleetd.toml`.
 
 ```toml
 [identity]
@@ -45,7 +45,7 @@ client_id = "agentsfleet-cli"
 resource_url = "https://mcp.example.internal/mcp"
 ```
 
-Environment variable equivalents are `IDENTITY_PROVIDER=rauthy`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`, and `MCP_RESOURCE_URL`.
+Environment variable equivalents are `IDENTITY_PROVIDER=rauthy`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`, and `MCP_RESOURCE_URL`. Set `OIDC_ISSUER` to match the exact `issuer` string published in Rauthy's `/.well-known/openid-configuration` document.
 
 You can set `OIDC_JWKS_URL` to override the `jwks_uri` advertised by Rauthy's discovery document. Leave `CLERK_API_BASE` and `CLERK_SECRET_KEY` unset.
 

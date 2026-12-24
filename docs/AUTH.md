@@ -29,7 +29,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
 | How is the SSE stream authenticated? | §"SSE stream: Next Route Handler injects Bearer" |
 | What can an AI app's token do, and where is it refused? | §AI apps over MCP |
 | How is an `ak_` Clerk user API key checked? | §"Flow 3: Tenant API key (service-to-service)" |
-| How do I self-host `agentsfleet` with Rauthy instead of Clerk? | [`SELF_HOSTED_RAUTHY.md`](./SELF_HOSTED_RAUTHY.md) |
+| How do I self-host `agentsfleet` with Rauthy instead of Clerk? | [`SELF_HOSTED.md`](./SELF_HOSTED.md) |
 | What can a runner token reach — and never reach? | §"Runner token (`agt_r`): the machine principal" → §"Least privilege" |
 | Who can mint Token B, and where do secrets live? | §"Security model: who can mint Token B and where the secrets live" |
 | Where may `CLERK_SECRET_KEY` be *sent*? | §"Where the secret is sent: `CLERK_API_BASE`" |
@@ -231,7 +231,7 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 
 In hosted Clerk mode (`IDENTITY_PROVIDER=clerk`, the default), Clerk stores and revokes CLI OAuth sessions and `ak_` API keys.
 
-In self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`), `agentsfleetd` verifies `RS256` and `EdDSA` tokens and creates accounts on first verified login. It resolves owner capabilities from `identity.users` and stores `ak_` API-key SHA-256 hashes in `identity.api_keys`. See [`SELF_HOSTED_RAUTHY.md`](./SELF_HOSTED_RAUTHY.md) for setup and current limits.
+In self-hosted Rauthy mode (`IDENTITY_PROVIDER=rauthy`), `agentsfleetd` verifies `RS256` and `EdDSA` tokens and creates accounts on first verified login. It resolves owner capabilities from `identity.users` and stores `ak_` API-key SHA-256 hashes in `identity.api_keys`. See [`SELF_HOSTED.md`](./SELF_HOSTED.md) for setup and current limits.
 
 ```
 Bearer ak_…   → Clerk /v1/api_keys/verify + GET /v1/api_keys/{id} live check

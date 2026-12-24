@@ -11,7 +11,7 @@ mod self_hosted;
 use axum::http::StatusCode;
 use serde_json::Value;
 
-use self::client::{LEGACY_CLIENT, Rauthy};
+use self::client::{COMPOSE_RS256_CLIENT, Rauthy};
 use self::daemon::own_database;
 use super::{RESOURCE, SERVED, fleets_in, list_fleets};
 use crate::integration_cli_oauth_and_vault::sign_in::Harness;
@@ -26,11 +26,16 @@ async fn a_real_rauthy_token_is_admitted() {
         ("OIDC_ISSUER", published("issuer").expect("an issuer")),
         ("OIDC_JWKS_URL", published("jwks_uri").expect("a key set")),
     ];
-    rauthy.allow(LEGACY_CLIENT, RESOURCE).await;
-    let daemon = Harness::start_as(own_database().await, LEGACY_CLIENT.to_owned(), &settings).await;
+    rauthy.allow(COMPOSE_RS256_CLIENT, RESOURCE).await;
+    let daemon = Harness::start_as(
+        own_database().await,
+        COMPOSE_RS256_CLIENT.to_owned(),
+        &settings,
+    )
+    .await;
 
     let (status, issued) = rauthy
-        .client_credentials_token(LEGACY_CLIENT, &rauthy.secret, None, Some(RESOURCE))
+        .client_credentials_token(COMPOSE_RS256_CLIENT, &rauthy.secret, None, Some(RESOURCE))
         .await;
     assert_eq!(status, StatusCode::OK, "Rauthy issues MCP token: {issued}");
     let for_us = issued
@@ -51,7 +56,7 @@ async fn a_real_rauthy_token_is_admitted() {
     assert_eq!(at_api.status(), StatusCode::UNAUTHORIZED, "issued for /mcp");
 
     let (status, unaddressed) = rauthy
-        .client_credentials_token(LEGACY_CLIENT, &rauthy.secret, None, None)
+        .client_credentials_token(COMPOSE_RS256_CLIENT, &rauthy.secret, None, None)
         .await;
     assert_eq!(status, StatusCode::OK);
     let for_nobody = unaddressed

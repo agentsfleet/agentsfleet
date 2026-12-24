@@ -25,10 +25,16 @@ const SAME_ORIGIN_BASE = "https://same-origin.invalid";
 function sameOriginDestination(destination: string): string {
   if (!destination.startsWith("/")) return "/";
   if (destination.startsWith("//") || destination.startsWith("/\\")) return "/";
-  const parsed = new URL(destination, SAME_ORIGIN_BASE);
+  let parsed: URL;
+  try {
+    parsed = new URL(destination, SAME_ORIGIN_BASE);
+  } catch {
+    return "/";
+  }
   if (parsed.origin !== SAME_ORIGIN_BASE) return "/";
-  if (!parsed.searchParams.has(CLERK_DEV_BROWSER_JWT_PARAM)) return destination;
-  parsed.searchParams.delete(CLERK_DEV_BROWSER_JWT_PARAM);
+  if (parsed.searchParams.has(CLERK_DEV_BROWSER_JWT_PARAM)) {
+    parsed.searchParams.delete(CLERK_DEV_BROWSER_JWT_PARAM);
+  }
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 

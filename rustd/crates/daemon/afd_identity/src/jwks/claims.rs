@@ -218,13 +218,15 @@ impl Claims {
             .and_then(serde_json::Value::as_str)
             .map(str::trim)
             .filter(|raw| !raw.is_empty() && raw.contains('@'))?;
-        let display_name = self
-            .rest
-            .get("name")
-            .or_else(|| self.rest.get("preferred_username"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty())
+        let non_empty = |key: &str| {
+            self.rest
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|raw| !raw.is_empty())
+        };
+        let display_name = non_empty("name")
+            .or_else(|| non_empty("preferred_username"))
             .map(Into::into);
         Some(VerifiedProfile {
             email: email.into(),

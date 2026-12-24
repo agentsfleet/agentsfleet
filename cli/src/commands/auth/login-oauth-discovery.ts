@@ -35,26 +35,19 @@ export const defaultOidcEndpoints = (issuer: string): OidcEndpoints => {
   };
 };
 
-export const isSafeVerificationUrl = (raw: string): boolean => {
+export const isSameOriginEndpoint = (candidate: string, issuer: string): boolean => {
+  if (!isSafeEndpointUrl(candidate) || !isSafeEndpointUrl(issuer)) return false;
+  return new URL(candidate).origin === new URL(issuer).origin;
+};
+
+export const isSafeVerificationUrl = (raw: string, issuer: string): boolean => {
+  if (!isSafeEndpointUrl(issuer)) return false;
   try {
     const parsed = new URL(raw);
-    if (parsed.username || parsed.password) return false;
-    if (parsed.protocol === "https:") return true;
-    return (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" ||
-        parsed.hostname === "127.0.0.1" ||
-        parsed.hostname === "[::1]")
-    );
+    return !parsed.username && !parsed.password && parsed.origin === new URL(issuer).origin;
   } catch {
     return false;
   }
-};
-
-const safeDiscoveredEndpoint = (value: unknown): string | null => {
-  if (!isString(value)) return null;
-  const trimmed = trimSlash(value.trim());
-  return trimmed.length > 0 && isSafeEndpointUrl(trimmed) ? trimmed : null;
 };
 
 export const discoverOidcEndpoints = async (
@@ -65,7 +58,8 @@ export const discoverOidcEndpoints = async (
   const fallback = defaultOidcEndpoints(issuer);
   if (!isSafeEndpointUrl(issuer)) return fallback;
 
-  const url = `${trimSlash(issuer)}/.well-known/openid-configuration`;
+  const expectedIssuer = trimSlash(issuer);
+  const url = `${expectedIssuer}/.well-known/openid-configuration`;
   const timeout = AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
@@ -76,25 +70,34 @@ export const discoverOidcEndpoints = async (
       redirect: "error",
       signal: requestSignal,
     });
-    if (!response.ok) return fallback;
+    if (!response.ok) {
+      await response.body?.cancel();
+      return fallback;
+    }
     const text = await readBoundedText(response, MAX_OAUTH_RESPONSE_BYTES);
     const parsed: unknown = JSON.parse(text);
     if (!isRecord(parsed)) return fallback;
+    const discoveredIssuer = parsed["issuer"];
+    if (!isString(discoveredIssuer) || trimSlash(discoveredIssuer.trim()) !== expectedIssuer) {
+      return fallback;
+    }
 
     const authorizationEndpoint =
-      safeDiscoveredEndpoint(parsed["authorization_endpoint"]) ??
+      safeDiscoveredEndpoint(parsed["authorization_endpoint"], expectedIssuer) ??
       fallback.authorizationEndpoint;
     const tokenEndpoint =
-      safeDiscoveredEndpoint(parsed["token_endpoint"]) ?? fallback.tokenEndpoint;
-    const discoveredDevice = safeDiscoveredEndpoint(parsed["device_authorization_endpoint"]);
+      safeDiscoveredEndpoint(parsed["token_endpoint"], expectedIssuer) ?? fallback.tokenEndpoint;
+    const discoveredDevice = safeDiscoveredEndpoint(
+      parsed["device_authorization_endpoint"],
+      expectedIssuer,
+    );
     const deviceAuthorizationEndpoint =
       discoveredDevice ?? fallback.deviceAuthorizationEndpoint;
     const revocationEndpoint =
-      safeDiscoveredEndpoint(parsed["revocation_endpoint"]) ??
+      safeDiscoveredEndpoint(parsed["revocation_endpoint"], expectedIssuer) ??
       fallback.revocationEndpoint;
     const useProviderDeviceVerification =
-      discoveredDevice !== null &&
-      !discoveredDevice.endsWith("/oauth/device_authorization");
+      discoveredDevice !== null && discoveredDevice !== fallback.deviceAuthorizationEndpoint;
 
     return {
       authorizationEndpoint,
@@ -106,4 +109,10 @@ export const discoverOidcEndpoints = async (
   } catch {
     return fallback;
   }
+};
+
+const safeDiscoveredEndpoint = (value: unknown, issuer: string): string | null => {
+  if (!isString(value)) return null;
+  const trimmed = trimSlash(value.trim());
+  return trimmed.length > 0 && isSameOriginEndpoint(trimmed, issuer) ? trimmed : null;
 };

@@ -140,3 +140,98 @@ async fn postgres_api_keys_full_lifecycle_and_capabilities() {
         Err(ApiKeyVerifyError::Invalid)
     );
 }
+
+#[tokio::test]
+async fn postgres_api_keys_negative_boundaries_and_name_reuse() {
+    let lane = TestDatabase::shared();
+    let db = lane.open(DbRole::Api, &[]).await;
+    let entropy = Entropy::new();
+    let signups = Signups::new(db.clone(), entropy.clone());
+    let keys = PostgresApiKeys::new(db, entropy);
+
+    let subject = fresh_subject();
+    let unknown = fresh_subject();
+    let email = format!("{}@selfhost.test", subject.as_str());
+    let tenant_name = personal_tenant_name(&email).expect("valid email");
+    signups
+        .bootstrap(
+            NewAccount {
+                oidc_subject: subject.as_str(),
+                email: &email,
+                display_name: Some("Self Host"),
+            },
+            tenant_name,
+            SEED,
+        )
+        .await
+        .expect("bootstrap user");
+
+    let first = keys
+        .mint(
+            &MintRequest {
+                subject: &subject,
+                name: KeyName::parse("ci-runner").expect("valid name"),
+            },
+            SEED,
+        )
+        .await
+        .expect("mint first key");
+    let first_id = KeyId::parse(&first.id).expect("valid key id");
+    keys.revoke(&subject, first_id).await.expect("revoke first");
+
+    // Partial unique index (WHERE revoked_at IS NULL) lets the revoked name be reused.
+    let reused = keys
+        .mint(
+            &MintRequest {
+                subject: &subject,
+                name: KeyName::parse("ci-runner").expect("valid name"),
+            },
+            SEED,
+        )
+        .await
+        .expect("name reuse succeeds after revoke");
+    assert_ne!(reused.id, first.id);
+
+    // Negative boundaries: unknown subject, malformed KeyId, and cross-subject isolation.
+    let missing_sub = keys
+        .mint(
+            &MintRequest {
+                subject: &unknown,
+                name: KeyName::parse("orphan-key").expect("valid name"),
+            },
+            SEED,
+        )
+        .await
+        .expect_err("unknown subject cannot mint");
+    assert_eq!(missing_sub.code(), error_code::AUTH_FORBIDDEN);
+
+    let non_uuid = KeyId::parse("not_a_uuid").expect("valid key id syntax");
+    assert_eq!(
+        keys.revoke(&subject, non_uuid)
+            .await
+            .expect_err("non-UUID revoke")
+            .code(),
+        error_code::APIKEY_NOT_FOUND
+    );
+    assert_eq!(
+        keys.delete(&subject, non_uuid)
+            .await
+            .expect_err("non-UUID delete")
+            .code(),
+        error_code::APIKEY_NOT_FOUND
+    );
+    assert_eq!(
+        keys.revoke(&unknown, KeyId::parse(&reused.id).expect("valid id"))
+            .await
+            .expect_err("cross-subject revoke")
+            .code(),
+        error_code::APIKEY_NOT_FOUND
+    );
+    assert_eq!(
+        keys.delete(&unknown, first_id)
+            .await
+            .expect_err("cross-subject delete")
+            .code(),
+        error_code::APIKEY_NOT_FOUND
+    );
+}

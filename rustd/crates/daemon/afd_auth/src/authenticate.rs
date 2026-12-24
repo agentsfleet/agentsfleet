@@ -185,10 +185,11 @@ where
                 Person::new(PersonCredential::CliSession, tenant, claims.subject, live)
             }
             TokenUse::McpGrant => {
-                let (tenant, live) = self
-                    .resolve_live(&claims.subject, claims.profile.as_ref(), presented)
-                    .await?;
                 let granted = mcp_grant(claims.scope_claim.as_deref());
+                let Some(tenant) = self.directory.resolve_subject(&claims.subject).await? else {
+                    return Err(self.refusal());
+                };
+                let live = self.capabilities.capabilities(&claims.subject).await?;
                 Person::new(
                     PersonCredential::McpGrant { granted },
                     tenant,

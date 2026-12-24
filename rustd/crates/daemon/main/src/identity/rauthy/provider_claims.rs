@@ -33,9 +33,15 @@ impl ClaimSource for RauthyClaims {
             .subject_exists(subject.as_str())
             .await
             .map_err(|failure| {
-                let error_code = af_core::error_code::INTERNAL_DB_QUERY.as_str();
+                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                let cause_error_code = failure.code().as_str();
                 let reason = failure.to_string();
-                tracing::warn!(error_code, reason, event = "rauthy_claims_lookup_failed");
+                tracing::warn!(
+                    error_code,
+                    cause_error_code,
+                    reason,
+                    event = "rauthy_claims_lookup_failed"
+                );
                 ClaimUnavailable::Unreachable
             })?;
         if exists {

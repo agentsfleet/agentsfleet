@@ -8,8 +8,8 @@ use axum::http::StatusCode;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-/// The legacy RS256 client declared in `docker-compose.yml`.
-pub(super) const LEGACY_CLIENT: &str = "user_live_sign_in_secrets_rauthy";
+/// The RS256 fixture client declared in `docker-compose.yml`.
+pub(super) const COMPOSE_RS256_CLIENT: &str = "user_live_sign_in_secrets_rauthy";
 
 /// Maximum wait for the Rauthy container to accept its first request.
 const READY_WITHIN: Duration = Duration::from_secs(30);

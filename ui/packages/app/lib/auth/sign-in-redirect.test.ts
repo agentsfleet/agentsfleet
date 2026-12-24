@@ -48,9 +48,9 @@ describe("buildSignInUrl", () => {
     expect(url.searchParams.get("redirect_url")).toBe("/w/ws_1/fleets/f_9");
   });
 
-  it("collapses a tab-stripped cross-origin authority trick to root", () => {
-    const url = new URL(buildSignInUrl(`${ORIGIN}/`, "/\t/evil.example/path"));
-    expect(url.searchParams.get("redirect_url")).toBe("/");
+  it("collapses tab-stripped cross-origin and malformed authority tricks to root", () => {
+    expect(new URL(buildSignInUrl(`${ORIGIN}/`, "/\t/evil.example/path")).searchParams.get("redirect_url")).toBe("/");
+    expect(new URL(buildSignInUrl(`${ORIGIN}/`, "/\t//[")).searchParams.get("redirect_url")).toBe("/");
   });
 
   it("strips Clerk's transient dev-browser token from redirect_url while preserving OAuth query parameters", () => {

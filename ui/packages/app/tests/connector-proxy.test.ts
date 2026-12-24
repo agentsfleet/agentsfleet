@@ -84,6 +84,7 @@ describe("connector recovery through the dashboard proxy", () => {
       const redirected = response as Response;
       expect(redirected.status).toBe(307);
       expect(redirected.headers.get("location")).toBe(`${APP_ORIGIN}/oauth/consent?client_id=Ky3&state=s1`);
+      expect(redirected.headers.get("cache-control")).toBe("no-store");
     }
   });
 

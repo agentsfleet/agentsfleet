@@ -36,25 +36,29 @@ impl IdentityBackend for RauthyBackend {
         .await;
         let resolved_jwks = match identity.jwks_url.as_deref().map(str::trim) {
             Some(explicit) if !explicit.is_empty() => explicit.to_owned(),
-            _ => discovery
-                .as_ref()
-                .map(|doc| doc.jwks_uri.to_string())
-                .map_err(|err| BootFailure::Identity(*err))?,
+            _ => match &discovery {
+                Ok(doc) => doc.jwks_uri.to_string(),
+                Err(err) => return Err((*err).into()),
+            },
         };
         let userinfo = discovery
             .ok()
             .and_then(|doc| doc.userinfo_endpoint)
             .and_then(|url| {
-                UserInfoClient::new(url, timing.provider_timeout, &identity.transport).ok()
+                UserInfoClient::new(url, timing.provider_timeout, &identity.transport)
+                    .inspect_err(|_err| {
+                        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                        tracing::warn!(error_code, event = "oidc_userinfo_client_unavailable");
+                    })
+                    .ok()
             });
-        let key_set: HttpKeySet = build_key_set(identity, resolved_jwks, timing.key_set_timeout)
-            .map_err(BootFailure::Identity)?;
+        let key_set: HttpKeySet = build_key_set(identity, resolved_jwks, timing.key_set_timeout)?;
         let verifier = Arc::new(JwksVerifier::new(
             key_set,
             verifier_config(identity, timing),
             Arc::new(af_core::clock::SystemClock),
         ));
-        verifier.prime().await.map_err(BootFailure::Identity)?;
+        verifier.prime().await?;
 
         let signups = Signups::new(ctx.database.clone(), ctx.entropy.clone());
         Ok(ResolvedIdentity {
