@@ -164,7 +164,8 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 | Operation | Locks, in order | Statement |
 |---|---|---|
 | Message intake | `loops.threads` (`NO KEY UPDATE`), `loops.active_turns` insert, `loops.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
-| Lane claim | `loops.threads` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_threads_ready_schedule`), `loops.active_turns`, `loops.runs` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
+| Lane claim | `runner.runners` `KEY SHARE`, then fleet `KEY SHARE` and `loops.threads` `NO KEY UPDATE` (both `SKIP LOCKED`, on `idx_threads_ready_schedule`), `loops.active_turns`, the previous `loops.runs` row | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
+| Run start | Fleet `KEY SHARE`, `runner.runners` `FOR UPDATE`, then `loops.threads`, `loops.active_turns` `FOR SHARE`, `loops.runs` insert, `fleet.tasks` | `afd_fleet`'s `run/issue/mod.rs` |
 | Host-heartbeat | Single `runner.connections` row (`heartbeat_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
 | Host-heartbeat bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
 | Stop | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`; then `loops.active_turns`, `loops.runs`, the turn's gate | `afd_turns`'s `view/stop/` |
@@ -183,6 +184,10 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
 Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
+
+A claim keeps the lock on a lane it passes over because another claim just won it.
+The run starting on that lane holds the runner's row and waits for the lane.
+So the claim takes the runner's row before any lane (`integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
 
 Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.active_turns` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
 

@@ -10,9 +10,7 @@
 -- $14 ms_per_sec · $15 run_nanos_per_sec · $16 runtime line kind · $17 max_runtime_ms ·
 -- $18 runtime line id · $19 active_connection_id · $20 parked fleet ids · $21 wake hint lane id ·
 -- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running'
-WITH instant AS MATERIALIZED (
-  SELECT clock_timestamp() AS checked_at
-), host AS MATERIALIZED (
+WITH host AS MATERIALIZED (
   SELECT id, platform_owned, tenant_id,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)
@@ -22,6 +20,11 @@ WITH instant AS MATERIALIZED (
               ELSE '{}'::text[] END AS tags
   FROM runner.runners
   WHERE id = $1 AND cordon IS NULL
+  -- Before any lane, the order a starting run takes them in. A lane another claim just won
+  -- stays locked here though it is passed over, so waiting for the host after it could deadlock.
+  FOR KEY SHARE
+), instant AS MATERIALIZED (
+  SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM host) locked
 ), conn_ok AS MATERIALIZED (
   SELECT COALESCE(
            (SELECT c.heartbeat_expires_at FROM runner.connections c
