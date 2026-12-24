@@ -15,7 +15,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 23, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, people cannot reach their fleets from the AI apps they already work in
 
@@ -114,7 +114,7 @@ Step 7 reads three sources in order: the issuer's cached key set, `identity.user
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/pending/M275_001_P1_API_DOCS_INFRA_OBS_AI_TOOLS_DRIVE_FLEETS_OVER_MCP.md` | MOVE to `active/`, then close into Notion | this spec |
-| `docs/v2/pending/M275_002_P1_DOCS_INFRA_OBS_UI_CONNECT_AI_TOOLS_BY_URL.md` | CREATE | the follow-up this spec names, queued with it |
+| `docs/v2/pending/M275_002_P1_DOCS_INFRA_OBS_UI_CONNECT_AI_TOOLS_BY_URL.md`, `docs/v2/pending/M275_003_P1_API_DOCS_INFRA_ANY_APP_SIGNS_IN_ON_RAUTHY.md` | CREATE | the follow-up this spec names, queued with it |
 | `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/guffbolt/Cargo.toml`, `rustd/crates/daemon/{afd_api,afd_api_tenant}/Cargo.toml` | EDIT | §1: every crate at its newest version, apart from those held. §1, §3: `rmcp` keeps no features at the workspace; `guffbolt` names its client ones and `afd_api` the server ones. `rmcp-openapi` arrives under the `openapi` feature only |
 | `rustd/crates/daemon/afd_api/src/mcp/**`, including the generated `tools.json` | CREATE | §1, §3: discovery document, endpoint, tool list, tool call |
 | `rustd/crates/daemon/afd_api/src/openapi/mcp_tools.rs`, `rustd/crates/daemon/afd_api/src/router/tools.rs`, `rustd/crates/daemon/afd_auth/src/scope_grant.rs`, `rustd/crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/actor.rs`, `rustd/crates/daemon/afd_api/tests/route_inventory_mcp.rs` | CREATE | §2, §3: the generator, the private router, the grant's limit, the sender label, the new routes' roster |
@@ -388,21 +388,21 @@ The endpoint itself is recorded as `/mcp`, which gives the total from AI apps. N
 
 ## Acceptance Rubric (single scoring surface)
 
-S3 runs first, because it writes the log that R1 to R5 read.
+S3 runs first, because it writes the log that R1 to R5 read. Graded on Dec 24, 2026 at `4599471ac7`; the final `orly gate pr` run is in the Pull Request's Session Notes.
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | An unsigned call leads to sign-in (§1) | `grep -cE "PASS .*an_unsigned_call_is_pointed_at_discovery" .tmp/rustd-integration.log` | `1` | P0 | |
-| R2 | Each token works only on its own plane (§2) | `grep -cE "PASS .*each_token_reaches_only_its_own_plane" .tmp/rustd-integration.log` | `1` | P0 | |
-| R3 | A real Rauthy token is admitted here and nowhere else (§2) | `grep -cE "PASS .*a_real_rauthy_token_is_admitted" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | No tool reaches another tenant (§3) | `grep -cE "PASS .*every_workspace_tool_refuses_a_foreign_workspace" .tmp/rustd-integration.log` | `1` | P0 | |
-| R5 | A real client sends and reads a reply (§3) | `grep -cE "PASS .*an_mcp_client_sends_and_reads_a_reply" .tmp/rustd-integration.log` | `1` | P0 | |
-| R6 | The tools are generated from the API (§3) | `bash -c 'cd rustd && cargo run -q -p agentsfleetd --features openapi --bin agentsfleetd -- --no-banner mcp-tools > ../.tmp/mcp-tools.json && diff ../.tmp/mcp-tools.json crates/daemon/afd_api/src/mcp/tools.json'` | no output, exit 0 | P0 | |
-| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
-| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
-| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
-| S4 | Declared version check green | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | An unsigned call leads to sign-in (§1) | `grep -cE "PASS .*an_unsigned_call_is_pointed_at_discovery" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R2 | Each token works only on its own plane (§2) | `grep -cE "PASS .*each_token_reaches_only_its_own_plane" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R3 | A real Rauthy token is admitted here and nowhere else (§2) | `grep -cE "PASS .*a_real_rauthy_token_is_admitted" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R4 | No tool reaches another tenant (§3) | `grep -cE "PASS .*every_workspace_tool_refuses_a_foreign_workspace" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R5 | A real client sends and reads a reply (§3) | `grep -cE "PASS .*an_mcp_client_sends_and_reads_a_reply" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R6 | The tools are generated from the API (§3) | `bash -c 'cd rustd && cargo run -q -p agentsfleetd --features openapi --bin agentsfleetd -- --no-banner mcp-tools > ../.tmp/mcp-tools.json && diff ../.tmp/mcp-tools.json crates/daemon/afd_api/src/mcp/tools.json'` | no output, exit 0 | P0 | ✅ no difference, exit 0, 9,114 bytes generated |
+| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | ✅ `✓ All lint checks passed` |
+| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | ✅ `✓ All unit lanes passed`; Rust `3624 passed`, `264 passed`, `2969 passed` |
+| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | ✅ `1869 tests run: 1869 passed`, then `3 tests run: 3 passed` |
+| S4 | Declared version check green | `make check-version` | exit 0 | P0 | ✅ `✓ all versions match 0.400.0` |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found`, 9,540 commits scanned |
 
 ## Dead Code Sweep
 
@@ -494,7 +494,7 @@ S3 runs first, because it writes the log that R1 to R5 read.
     - One was accepted in part: Grok's sign-in is recorded in `M275_002` and blocks nothing, because the owner asked about it.
   - Fresh reviewer on the rewritten text, claude-opus-5-6: no Blockers, 3 Majors and 10 Nits, all in this spec. All were applied, in the reviewer's words where it gave them. The crate updates in §1 were written after it.
 - **Found while building** — A turn cannot be read until a runner opens it, on the API as well, so an app that reads too soon is told it was not found. The server's instructions say to wait and read again. `mimalloc` moved after the comparison the owner asked for. Over eight rounds on Alpine, 3.7.3 served as many requests as 3.3.2. It held 61 MB when idle against 102 MB.
-- **Open blockers** — the owner's decisions under Applicable Gates that are not in Approvals: the development setting and the workflow's log step.
+- **Open blockers** — none. The owner approved the last two, the MCP addresses and the workflow's log step, on Dec 24, 2026.
 - **Deferrals and transfers** — none.
 - > Owner (Indy, Dec 24, 2026: 08:59 AM IST (03:29 AM UTC)): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: Asked whether to set [mcp] resource_url in the development daemon config; the owner added production. Applies to deploy/fly/agentsfleetd-dev/agentsfleetd.toml and deploy/fly/agentsfleetd-prod/agentsfleetd.toml
 - > Owner (Indy, Dec 24, 2026: 08:59 AM IST (03:29 AM UTC)): "Yes to Rauthy logs." — context: Asked whether .github/workflows/test-integration-rustd.yml may add the Rauthy container to the logs it shows when an integration shard fails
