@@ -54,8 +54,7 @@ pub(crate) fn app_event_verifier<D: IngressPlane>(
         Provider::Slack
         | Provider::GitHub
         | Provider::Linear
-        | Provider::NotionMcp
-        | Provider::SentryMcp
+        | Provider::Hosted(_)
         | Provider::Pushover => Box::new(PlatformHmacVerifier::new(scheme)),
     }
 }

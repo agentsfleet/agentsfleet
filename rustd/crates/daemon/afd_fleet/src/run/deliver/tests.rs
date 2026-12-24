@@ -197,6 +197,7 @@ fn should_deliver_all_unrestricted_workspace_apps_including_github_and_host_boun
 fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
     let enabled = [
         afd_connector::mcp::EnabledMcpServer {
+            provider: None,
             slug: "docs".to_owned(),
             display_name: "Docs MCP".to_owned(),
             endpoint_url: "https://docs.example/mcp".to_owned(),
@@ -205,6 +206,7 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
             auth_header: Some("x-docs-key".to_owned()),
         },
         afd_connector::mcp::EnabledMcpServer {
+            provider: Some(afd_connector::registry::test_apps::hosted_app("notion-mcp")),
             slug: "notion-mcp".to_owned(),
             display_name: "Notion".to_owned(),
             endpoint_url: "https://mcp.notion.com/mcp".to_owned(),

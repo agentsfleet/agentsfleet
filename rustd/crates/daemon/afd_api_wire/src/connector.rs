@@ -14,16 +14,12 @@
 //! # Borrowed, like the rest of this crate
 //!
 //! `Cow<'a, str>` behind `#[serde(borrow)]` rather than `String`. A catalogue
-//! row's provider id and display name are `&'static str` from the registry, and
-//! a connection's label is a slice of a document already in memory — none of
-//! them needs a copy to be written out.
+//! entry's words are slices of the published row, and a connection's label is a
+//! slice of a document already in memory — none of them needs a copy to be
+//! written out.
 //!
-//! # No `skip_serializing_if`
-//!
-//! An absent optional is `null`, never a missing key. A dashboard reading
-//! `label` on an object that sometimes lacks it would have to branch on
-//! `undefined` as well as on `null`, which is two states for one fact. The
-//! whole crate holds this rule for the same reason.
+//! Connection labels keep the existing nullable wire field. An app reached over
+//! no MCP server omits `mcp`.
 
 use std::borrow::Cow;
 
@@ -40,8 +36,7 @@ pub const STATUS_NOT_CONNECTED: &str = "not_connected";
 
 /// The wire spelling of a connector whose flow is a consent hop.
 ///
-/// This and [`ARCHETYPE_APP_INSTALL`] are wire spellings the dashboard switches
-/// on rather than descriptions this surface is free to improve.
+/// The CLI prints this and the two below as an app's kind.
 pub const ARCHETYPE_OAUTH2: &str = "oauth2";
 
 /// The wire spelling of a connector whose flow is an App installation.
@@ -68,8 +63,8 @@ pub struct ConnectionView<'a> {
 
 /// One row of `GET …/connectors`.
 ///
-/// No secret material and no field that could carry any — the whole document is
-/// four facts about availability.
+/// No secret material and no field that could carry any: what the app is, and
+/// whether it can be connected.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogueEntry<'a> {
@@ -79,12 +74,21 @@ pub struct CatalogueEntry<'a> {
     pub archetype: Cow<'a, str>,
     /// The name a card shows.
     pub display_name: Cow<'a, str>,
-    /// Whether this DEPLOYMENT has been set up to connect it.
+    /// Short directory copy.
+    pub description: Cow<'a, str>,
+    /// Additional search terms.
+    pub keywords: Vec<Cow<'a, str>>,
+    /// True when the app takes no new connections. Existing ones keep working.
+    pub retired: bool,
+    /// Whether this DEPLOYMENT is set up to connect it. False for a retired app.
     pub configured: bool,
     /// Whether THIS workspace holds a landed grant for it.
     pub connected: bool,
     /// The public name of this workspace’s connection, when available.
     pub label: Option<Cow<'a, str>>,
+    /// The MCP server the app is reached over. Omitted for other apps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<HostedSetup<'a>>,
 }
 
 /// `POST …/connectors/{provider}/connect` — where a person is sent to consent.
@@ -181,4 +185,28 @@ mod tests {
         assert!(rendered.contains("pushover_unsubscribed: Some(false)"));
         assert!(!rendered.contains("uSecretKey1234567890"));
     }
+}
+
+/// An app's MCP server, and how to use it with an existing token.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HostedSetup<'a> {
+    /// Destination displayed before consent.
+    pub resource: Cow<'a, str>,
+    /// Optional manual token instructions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<TokenSetup<'a>>,
+}
+
+/// Public token configuration. No token values.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TokenSetup<'a> {
+    /// Custom header when required. Bearer tokens omit this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<Cow<'a, str>>,
+    /// Scope and billing warning.
+    pub hint: Cow<'a, str>,
+    /// Whether the token is read-only.
+    pub read_only: bool,
 }

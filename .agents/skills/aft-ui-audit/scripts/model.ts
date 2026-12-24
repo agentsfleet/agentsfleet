@@ -1,7 +1,7 @@
 import type {Manifest, Placement} from "./manifest";
 
-export const APPROVED_REFERENCE_COMMIT = "7b5910877dcd5d5b47e9337fade7c1b6b7935966";
-export const APPROVED_REFERENCE_SHA256 = "732c21dc2bc5bace8720b992f416f7ce7bdf6665868bace2e03312c0a3e3c7ed";
+export const APPROVED_REFERENCE_COMMIT = "a84dd9014b74f326263716ce55bff6d1fa39069d";
+export const APPROVED_REFERENCE_SHA256 = "29a02b63ca4f9a2bdd3ab6004c7120837adf623a657094199a2a9df3d9c6387d";
 
 export const SIDEBAR_FLEETS = [
   {name: "Restore and verify", home: "linkwarden-restore"},

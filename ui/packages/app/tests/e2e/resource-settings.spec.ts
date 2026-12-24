@@ -179,11 +179,22 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
 
   await page.getByRole("button", {name: "Add secret", exact: true}).click();
   const add = page.getByRole("dialog", {name: "Add secret", exact: true});
-  await add.getByLabel(/^Name/).fill("SAMPLE_METRICS_KEY");
-  await add.getByLabel("Value", {exact: true}).fill("preview-only");
+  await add.getByLabel(/^Name/).fill("sample-metrics-key");
+  await add.getByLabel("Username and password").check();
+  await expect(add.getByLabel("Password", {exact: true})).toBeVisible();
+  await add.getByLabel("Custom headers").check();
+  await add.getByRole("button", {name: "Add header"}).click();
+  await expect(add.getByLabel("Header name")).toHaveCount(2);
+  await add.getByLabel("API token").check();
+  await add.getByPlaceholder("api.example.com").fill("https://api.example.com/v1");
+  await add.getByLabel("Token", {exact: true}).fill("preview-only");
   await add.getByRole("button", {name: "Add secret", exact: true}).click();
   await expect(add).toBeHidden();
-  await expect(secrets.getByText("SAMPLE_METRICS_KEY", {exact: true})).toBeVisible();
+  const row = secrets.getByRole("row").filter({hasText: "sample-metrics-key"});
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("api.example.com");
+  await expect(row).not.toContainText(/preview-only|https:|\/v1/);
+  await expect(secrets.getByRole("row").filter({hasText: "incident-key"})).toContainText("MCP servers only");
   expect(errors).toEqual([]);
 });
 
@@ -228,7 +239,10 @@ test("the Apps & tools prototype switches between Connect and Disconnect on the 
   await page.goto(new URL("../../../../../docs/human_app.html#connections", import.meta.url).href);
   const disconnect = page.getByRole("button", {name: "Disconnect Slack", exact: true});
   await expect(disconnect).toBeVisible();
-  await expect(page.getByText("Invite the app to the Slack channels your fleets use.")).toBeVisible();
+  const hint = page.getByText("Invite the app to the Slack channels your fleets use.");
+  await expect(hint).toBeHidden();
+  await page.getByRole("group", {name:"Slack"}).locator("summary").press("Enter");
+  await expect(hint).toBeVisible();
   await disconnect.focus();
   await page.keyboard.press("Enter");
   const connect = page.getByRole("button", {name: "Connect Slack", exact: true});

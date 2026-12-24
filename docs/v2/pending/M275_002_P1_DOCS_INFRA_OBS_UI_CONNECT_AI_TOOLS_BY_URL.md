@@ -83,7 +83,7 @@ Person                                          Underneath
 ## Implementing agent — read these first
 
 1. `playbooks/ARCHITECTURE.md` — how one tunnel carries public traffic to the daemon.
-2. `playbooks/operations/sentry_mcp_app_registration/001_playbook.md` — the playbook form to mirror.
+2. `playbooks/operations/linear_app_registration/001_playbook.md` — the playbook form to mirror.
 3. `ui/packages/app/app/oauth/OAuthShell.tsx` — the consent wording, shared by the consent and device pages.
 4. `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection.tsx` — the neighbouring section, and its design-system parts.
 5. https://clerk.com/docs/guides/configure/auth-strategies/oauth/client-id-metadata-documents — admission settings, and what an app's document must hold.
@@ -129,7 +129,7 @@ Person                                          Underneath
 
 ## Prior-Art / Reference Implementations
 
-- **Reference:** `playbooks/operations/sentry_mcp_app_registration/001_playbook.md`, for operator steps in a vendor's console with evidence and an undo.
+- **Reference:** `playbooks/operations/linear_app_registration/001_playbook.md`, for operator steps in a vendor's console with evidence and an undo.
 - **Reference:** `McpServersSection.tsx`, for layout and design-system parts. Divergence: this section reads and never writes.
 
 ## Sections (implementation slices)

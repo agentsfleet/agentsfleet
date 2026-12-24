@@ -8,6 +8,7 @@
 
 use super::*;
 use afd_connector::grant::{Grant, Install, InstallClaim};
+use afd_connector::registry::test_apps::hosted_app;
 use serde_json::{Map, Value, json};
 
 /// The provider every case stores a grant for.
@@ -181,7 +182,7 @@ async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
     );
     assert!(
         grants
-            .workspace_webhook_secret(workspace, Provider::NotionMcp)
+            .workspace_webhook_secret(workspace, hosted_app("notion-mcp"))
             .await
             .expect("no webhook fallback")
             .is_none()

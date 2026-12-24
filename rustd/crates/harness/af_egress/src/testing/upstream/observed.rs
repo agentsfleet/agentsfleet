@@ -38,13 +38,7 @@ impl Resolve for Lookups {
 }
 
 impl Upstream {
-    /// A client that resolves each named upstream to its own listener.
-    ///
-    /// # Panics
-    /// The fixture HTTP client cannot be built.
-    #[expect(clippy::expect_used, reason = "a test client must build")]
-    #[must_use]
-    pub fn observed_network(upstreams: &[&Self]) -> (crate::Network, Arc<Lookups>) {
+    fn lookups(upstreams: &[&Self]) -> Arc<Lookups> {
         let routes = upstreams
             .iter()
             .flat_map(|upstream| {
@@ -54,7 +48,37 @@ impl Upstream {
                     .map(|&host| (host, (upstream.address, AtomicUsize::new(0))))
             })
             .collect();
-        let lookups = Arc::new(Lookups(routes));
+        Arc::new(Lookups(routes))
+    }
+
+    /// A plain client for code that dials a vendor's own address. It resolves
+    /// the hosts this fake answers and no other, so nothing reaches a real one.
+    ///
+    /// # Panics
+    /// The fixture HTTP client cannot be built.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::expect_used,
+        reason = "a test client must build, and its resolver knows only this listener"
+    )]
+    #[must_use]
+    pub fn client(&self) -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .add_root_certificate(self.root.clone())
+            .dns_resolver(Self::lookups(&[self]))
+            .build()
+            .expect("the fixture client builds")
+    }
+
+    /// A client that resolves each named upstream to its own listener.
+    ///
+    /// # Panics
+    /// The fixture HTTP client cannot be built.
+    #[expect(clippy::expect_used, reason = "a test client must build")]
+    #[must_use]
+    pub fn observed_network(upstreams: &[&Self]) -> (crate::Network, Arc<Lookups>) {
+        let lookups = Self::lookups(upstreams);
         let roots = upstreams.iter().map(|upstream| upstream.root.clone());
         let network = crate::Network::observed(roots, Arc::clone(&lookups))
             .expect("the observed client builds");

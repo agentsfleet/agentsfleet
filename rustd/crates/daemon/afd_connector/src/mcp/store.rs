@@ -15,6 +15,7 @@ use super::model::{
 };
 use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
 use super::row::{EnabledRow, ServerRow};
+use crate::Provider;
 use crate::error::{Result, query, raise};
 
 const LIST_SERVERS: &str = include_str!("sql/list_servers.sql");
@@ -30,7 +31,7 @@ const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
 /// Workspace MCP server directory, CRUD writer, and live prober.
 #[derive(Debug, Clone)]
 pub struct McpServers {
-    pub(super) database: Db,
+    pub(crate) database: Db,
     pub(super) vault: Vault,
     entropy: Entropy,
     pub(super) probe: Arc<dyn McpProbe>,
@@ -87,8 +88,10 @@ impl McpServers {
         client: reqwest::Client,
         endpoint_override: Option<&str>,
     ) -> Self {
-        self.hosted = admin.map(|admin| {
-            super::refresh::HostedRefresh::new(admin, client, endpoint_override.map(str::to_owned))
+        self.hosted = admin.map(|admin| super::refresh::HostedRefresh {
+            admin,
+            client,
+            endpoint_override: endpoint_override.map(str::to_owned),
         });
         self
     }
@@ -119,20 +122,28 @@ impl McpServers {
         let now = af_core::clock::now();
         for server in servers {
             if let Some(name) = server.secret_name.as_deref()
-                && super::hosted::check_destination(name, &server.endpoint_url, server.auth_kind)
-                    .is_err()
+                && super::hosted::check_destination(
+                    server.provider,
+                    name,
+                    &server.endpoint_url,
+                    server.auth_kind,
+                )
+                .is_err()
             {
                 continue;
             }
-            if self
-                .refresh_credential(workspace, server.secret_name.as_deref(), now)
-                .await
-                .is_ok()
+            if let Some(provider) = server.provider
+                && let Err(failure) = self.refresh_hosted(workspace, provider, now).await
             {
-                ready.push(server);
-            } else {
-                tracing::warn!(event = "mcp_server_connect_failed", slug = %server.slug);
+                let (error_code, slug, event) = (
+                    failure.code().as_str(),
+                    server.slug.as_str(),
+                    "mcp_server_connect_failed",
+                );
+                tracing::warn!(error_code, slug, event);
+                continue;
             }
+            ready.push(server);
         }
         ready
     }
@@ -145,19 +156,16 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         workspace: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
-        let hosted_keys: Vec<&str> = crate::provider::Provider::ALL
-            .iter()
-            .filter(|provider| provider.mcp_resource().is_some())
-            .map(|provider| provider.grant_key())
-            .collect();
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(workspace)
             .bind(afd_vault::Kind::CustomSecret.as_str())
             .bind(afd_vault::Kind::Connection.as_str())
-            .bind(&hosted_keys)
             .fetch_all(conn)
             .await?;
-        Ok(rows.into_iter().map(EnabledRow::into_enabled).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(EnabledRow::into_enabled)
+            .collect())
     }
 
     /// Reads one MCP server in `workspace`, returning `UZ-MCP-001` if absent.
@@ -182,20 +190,22 @@ impl McpServers {
     ///
     /// # Errors
     /// Returns `UZ-MCP-004` if `secret_name` does not exist, `UZ-MCP-002` on
-    /// duplicate slug, or datastore/query errors.
+    /// a slug already taken or held for a published app, or datastore/query
+    /// errors.
     pub async fn create(
         &self,
         workspace: &Uuid7,
         new: NewMcpServer,
         now: Timestamp,
     ) -> Result<McpServerRecord> {
+        // Signing in to a hosted app writes a server under the app's id, so one
+        // already there would make that sign-in fail after the person consented.
+        let app = self.resolve(new.slug.as_str()).await?;
+        if app.and_then(Provider::mcp_resource).is_some() {
+            return Err(raise::mcp_slug_taken());
+        }
         if let Some(secret) = new.secret_name.as_ref() {
-            super::hosted::check_destination(
-                secret.as_str(),
-                new.endpoint_url.as_str(),
-                new.auth_kind,
-            )?;
-            self.ensure_secret_exists(workspace, secret, new.endpoint_url.as_str())
+            self.ensure_secret_exists(workspace, secret, new.endpoint_url.as_str(), new.auth_kind)
                 .await?;
         }
         let id = self.entropy.uuid7(now)?;
@@ -239,11 +249,12 @@ impl McpServers {
         {
             return Err(raise::mcp_version_conflict());
         }
-        let managed = super::hosted::managed(
-            &current.slug,
-            current.secret_name.as_deref(),
-            &current.endpoint_url,
-        );
+        let managed = current.secret_name.as_deref() == Some(current.slug.as_str())
+            && self
+                .resolve(&current.slug)
+                .await?
+                .and_then(Provider::mcp_resource)
+                == Some(current.endpoint_url.as_str());
         let display_name = match patch.display_name {
             Some(name) => validate_display_name(&name)?,
             None => current.display_name,
@@ -264,17 +275,10 @@ impl McpServers {
         let (secret_name, auth_header) =
             validate_auth_parts(auth_kind, raw_secret.as_deref(), raw_header.as_deref())?;
         if let Some(secret) = secret_name.as_ref() {
-            super::hosted::check_destination(secret.as_str(), &endpoint_url, auth_kind)?;
-            self.ensure_secret_exists(workspace, secret, &endpoint_url)
+            self.ensure_secret_exists(workspace, secret, &endpoint_url, auth_kind)
                 .await?;
         }
-        if managed
-            && !super::hosted::managed(
-                &current.slug,
-                secret_name.as_ref().map(SecretName::as_str),
-                &endpoint_url,
-            )
-        {
+        if managed && secret_name.as_ref().map(SecretName::as_str) != Some(current.slug.as_str()) {
             return Err(super::hosted::managed_error());
         }
         let enabled = patch.enabled.unwrap_or(current.enabled);
@@ -315,7 +319,12 @@ impl McpServers {
             .await
             .map_err(query("delete workspace mcp server"))?;
         if let Some((slug, secret, endpoint)) = &removed
-            && super::hosted::managed(slug, secret.as_deref(), endpoint)
+            && secret.as_ref() == Some(slug)
+            && Provider::resolve_on(&mut tx, slug)
+                .await
+                .map_err(query("read the app behind an MCP server"))?
+                .and_then(Provider::mcp_resource)
+                == Some(endpoint.as_str())
         {
             return Err(super::hosted::managed_error());
         }

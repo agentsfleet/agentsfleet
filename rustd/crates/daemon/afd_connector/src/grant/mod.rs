@@ -220,16 +220,16 @@ impl Grants {
         provider: Provider,
         now: Timestamp,
     ) -> Result<()> {
-        let Some(resource) = provider.mcp_resource() else {
+        let Provider::Hosted(app) = provider else {
             return Ok(());
         };
         let id = self.entropy.uuid7(now)?;
         let inserted = sqlx::query(include_str!("../mcp/sql/connect_hosted.sql"))
             .bind(&id)
             .bind(workspace)
-            .bind(provider.id())
-            .bind(provider.display_name())
-            .bind(resource)
+            .bind(&app.id)
+            .bind(&app.name)
+            .bind(provider.mcp_resource())
             .bind(now.to_sqlx())
             .execute(&mut **transaction)
             .await

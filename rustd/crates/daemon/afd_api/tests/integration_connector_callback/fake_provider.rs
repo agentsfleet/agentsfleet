@@ -4,8 +4,8 @@
 //! took it for a real vendor client would look here for the daemon's own
 //! exchange, which lives in `afd_connector::Exchange`.
 //!
-//! `Exchange::pointed_at` exists because a token endpoint is a `&'static str`
-//! in the registry and no test may post to Slack's. Pointing it here is what
+//! `Exchange::pointed_at` exists because the lane publishes each vendor's real
+//! token address and no test may post to Slack's. Pointing it here is what
 //! makes a COMPLETED connect reachable at all: `Connectors::finish` redeems the
 //! code before it reads a grant, so everything past the exchange — the parse,
 //! the seal under the provider's key, the routing row — is unreachable without

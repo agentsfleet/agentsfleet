@@ -14,7 +14,7 @@ use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
 
 use super::support::{
-    connection_named, delete_refusal, may_disconnect, require_system_scope, writable_checkpoint,
+    delete_refusal, may_disconnect, provider_named, require_system_scope, writable_checkpoint,
 };
 use super::{EVENT_DELETE, SecretPath};
 
@@ -53,18 +53,19 @@ pub(crate) async fn remove<D: TenantPlane>(
     if services.platform_admin_workspace() == Some(&owned.workspace) {
         require_system_scope(&principal, "delete", &name)?;
     }
-    if let Some(provider) = connection_named(&name) {
+    if let Some(provider) = provider_named(services.as_ref(), name.as_str(), EVENT_DELETE).await? {
         may_disconnect(&principal)?;
-        return match services
+        match services
             .connectors()
             .forget(&owned.workspace, provider)
             .await
         {
-            Ok(Forgotten::Disconnected | Forgotten::AlreadyAbsent) => {
-                Ok(StatusCode::NO_CONTENT.into_response())
-            }
-            Err(refused) => Err(delete_refusal(refused.is_still_referenced(), refused)),
-        };
+            Ok(Forgotten::Disconnected) => return Ok(StatusCode::NO_CONTENT.into_response()),
+            // The workspace may have saved a secret of its own under this name
+            // before an app took it, and only this route can remove one.
+            Ok(Forgotten::AlreadyAbsent) => {}
+            Err(refused) => return Err(delete_refusal(refused.is_still_referenced(), refused)),
+        }
     }
 
     match services.secrets().remove(&owned.workspace, &name).await {

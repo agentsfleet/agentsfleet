@@ -34,12 +34,7 @@ struct FakeReply {
 
 async fn spawn_fake(
     reply: FakeReply,
-) -> (
-    Url,
-    Url,
-    Arc<Mutex<Vec<String>>>,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (Url, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
     let recorded = Arc::new(Mutex::new(Vec::<String>::new()));
     let status = reply.status;
     let body = Bytes::from(reply.body);
@@ -60,11 +55,10 @@ async fn spawn_fake(
         let _served = axum::serve(listener, app).await;
     });
     let messages_url = Url::parse(&format!("http://{addr}/messages.json")).expect("url");
-    let validate_url = Url::parse(&format!("http://{addr}/users/validate.json")).expect("url");
-    (messages_url, validate_url, recorded, handle)
+    (messages_url, recorded, handle)
 }
 
-fn client_for(messages_url: Url, validate_url: Url) -> Pushover {
+fn client_for(messages_url: Url) -> Pushover {
     #[expect(
         clippy::disallowed_methods,
         reason = "unit tests target a loopback fake Pushover server without the egress guard"
@@ -76,7 +70,6 @@ fn client_for(messages_url: Url, validate_url: Url) -> Pushover {
     Pushover {
         client,
         messages_url,
-        validate_url,
     }
 }
 
@@ -95,7 +88,6 @@ fn priority_maps_to_pushover_integers() {
 fn pushover_new_builds_production_client() {
     let client = Pushover::new().expect("production client builds");
     assert_eq!(client.messages_url.as_str(), super::MESSAGES_URL);
-    assert_eq!(client.validate_url.as_str(), super::VALIDATE_URL);
 }
 
 #[test]
@@ -140,12 +132,12 @@ async fn send_handles_ok_empty_creds_oversized_and_429() {
     let empty = secret("");
     let timeout = Duration::from_secs(5);
 
-    let (msg_url, val_url, seen, server) = spawn_fake(FakeReply {
+    let (msg_url, seen, server) = spawn_fake(FakeReply {
         status: StatusCode::OK,
         body: vec![b'a'; MAX_REPLY_BYTES + 2048],
     })
     .await;
-    let vendor = client_for(msg_url, val_url);
+    let vendor = client_for(msg_url);
     let note = |message, title, priority| OutboundNotification {
         message,
         title,
@@ -178,13 +170,13 @@ async fn send_handles_ok_empty_creds_oversized_and_429() {
     assert!(first.contains("\"title\":\"ops\""), "{first}");
     server.abort();
 
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
+    let (msg_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::TOO_MANY_REQUESTS,
         body: br#"{"status":0,"errors":["application limit reached"]}"#.to_vec(),
     })
     .await;
     assert_eq!(
-        client_for(msg_url, val_url)
+        client_for(msg_url)
             .send(&tok, &usr, note("hi", None, NotifyPriority::Low), timeout)
             .await,
         Err(NotifyFailure::AllowanceExhausted)
@@ -203,12 +195,12 @@ async fn send_handles_4xx_5xx_and_unreachable() {
         priority: NotifyPriority::Normal,
     };
 
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
+    let (msg_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::BAD_REQUEST,
         body: br#"{"status":0,"errors":["bad user demo-usr-key"]}"#.to_vec(),
     })
     .await;
-    let err = client_for(msg_url, val_url)
+    let err = client_for(msg_url)
         .send(&tok, &usr, note, timeout)
         .await
         .expect_err("400 refused");
@@ -221,15 +213,13 @@ async fn send_handles_4xx_5xx_and_unreachable() {
     );
     server.abort();
 
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
+    let (msg_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         body: b"upstream down".to_vec(),
     })
     .await;
     assert_eq!(
-        client_for(msg_url, val_url)
-            .send(&tok, &usr, note, timeout)
-            .await,
+        client_for(msg_url).send(&tok, &usr, note, timeout).await,
         Err(NotifyFailure::DeadlineExceeded)
     );
     server.abort();
@@ -247,9 +237,7 @@ async fn send_handles_4xx_5xx_and_unreachable() {
     });
     let trunc_url = Url::parse(&format!("http://{trunc_addr}/messages.json")).expect("url");
     assert_eq!(
-        client_for(trunc_url.clone(), trunc_url)
-            .send(&tok, &usr, note, timeout)
-            .await,
+        client_for(trunc_url).send(&tok, &usr, note, timeout).await,
         Err(NotifyFailure::DeadlineExceeded)
     );
     let _joined = trunc_server.await;
@@ -260,72 +248,8 @@ async fn send_handles_4xx_5xx_and_unreachable() {
 
     let closed = Url::parse("http://127.0.0.1:9/messages.json").expect("url");
     assert_eq!(
-        client_for(closed.clone(), closed)
+        client_for(closed)
             .send(&tok, &usr, note, Duration::from_millis(200))
-            .await,
-        Err(NotifyFailure::DeadlineExceeded)
-    );
-}
-
-fn validate_user_cases() -> [(StatusCode, &'static [u8], Result<bool, NotifyFailure>); 6] {
-    [
-        (StatusCode::OK, br#"{"status":1}"#, Ok(true)),
-        (StatusCode::OK, br#"{"status":0}"#, Ok(false)),
-        (
-            StatusCode::OK,
-            b"not-json",
-            Err(NotifyFailure::DeadlineExceeded),
-        ),
-        (
-            StatusCode::BAD_REQUEST,
-            br#"{"status":0,"errors":["user identifier is not a valid user"]}"#,
-            Ok(false),
-        ),
-        (
-            StatusCode::TOO_MANY_REQUESTS,
-            b"{}",
-            Err(NotifyFailure::AllowanceExhausted),
-        ),
-        (
-            StatusCode::BAD_GATEWAY,
-            b"bad gateway",
-            Err(NotifyFailure::DeadlineExceeded),
-        ),
-    ]
-}
-
-#[tokio::test]
-async fn validate_user_handles_valid_invalid_4xx_5xx_malformed_and_unreachable() {
-    let tok = secret("demo-app-tok");
-    let usr = secret("demo-usr-key");
-    let empty = secret("");
-    let timeout = Duration::from_secs(5);
-
-    for (status, body, expected) in validate_user_cases() {
-        let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-            status,
-            body: body.to_vec(),
-        })
-        .await;
-        assert_eq!(
-            client_for(msg_url, val_url)
-                .validate_user(&tok, &usr, timeout)
-                .await,
-            expected,
-            "{status}"
-        );
-        server.abort();
-    }
-
-    let closed = Url::parse("http://127.0.0.1:9/users/validate.json").expect("url");
-    let unreachable = client_for(closed.clone(), closed);
-    assert_eq!(
-        unreachable.validate_user(&tok, &empty, timeout).await,
-        Err(NotifyFailure::InvalidCredential)
-    );
-    assert_eq!(
-        unreachable
-            .validate_user(&tok, &usr, Duration::from_millis(200))
             .await,
         Err(NotifyFailure::DeadlineExceeded)
     );

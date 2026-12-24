@@ -114,9 +114,8 @@ pub trait Connectors: Debug + Send + Sync {
 /// behind every provider, so a fourth refresh-token provider is a fourth type
 /// that reimplements what three others already do. Here it is a fourth ROW.
 ///
-/// Zoho, Jira and Linear differ by exactly one string: the endpoint their
-/// refresh grant posts to. That is a field, not a subclass. The broker matches
-/// on this enum ONCE, so adding a provider that mints the way an existing one
+/// Zoho, Jira and Linear run the same refresh grant. The broker matches on
+/// this enum ONCE, so adding a provider that mints the way an existing one
 /// does costs no dispatch code at all, and adding a genuinely new KIND of
 /// exchange adds a variant the compiler then forces every match to answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,11 +128,9 @@ pub enum Exchange {
     /// installation is addressed by an id out of the stored handle, and
     /// read-only vs full reach comes from the run's execution mode.
     GithubApp,
-    /// An RFC 6749 §6 `refresh_token` grant, posted to `token_url`.
+    /// An RFC 6749 §6 `refresh_token` grant, posted to the token address in
+    /// the app's `connector.apps` row.
     OAuthRefresh {
-        /// Where the grant is posted. The only thing separating these
-        /// providers from one another.
-        token_url: &'static str,
         /// Exact `accounts_base` origins a handle may steer refreshes to; empty
         /// for single-region providers so cross-provider handles cannot divert
         /// platform client secrets.
@@ -193,13 +190,6 @@ impl Descriptor {
     }
 }
 
-/// Zoho's refresh-grant endpoint.
-const ZOHO_TOKEN_URL: &str = "https://accounts.zoho.com/oauth/v2/token";
-/// Jira's, which is Atlassian's shared one.
-const JIRA_TOKEN_URL: &str = "https://auth.atlassian.com/oauth/token";
-/// Linear's.
-const LINEAR_TOKEN_URL: &str = "https://api.linear.app/oauth/token";
-
 /// Every connector this daemon declares, in resolution order.
 ///
 /// **Adding one is ONE line here, and that is the whole point of the table.**
@@ -223,12 +213,11 @@ const DECLARED: &[Descriptor] = &[
     Descriptor::new("static", Exchange::Stored, &[]),
     // GitHub: an App JWT exchanged for an installation token sized to run mode.
     Descriptor::new("github", Exchange::GithubApp, GITHUB_API_HOSTS),
-    // Zoho, Jira and Linear: one exchange, three providers, differing by a
-    // single URL.
+    // Zoho, Jira and Linear: one exchange, three providers. Only Zoho has
+    // regions.
     Descriptor::new(
         "zoho",
         Exchange::OAuthRefresh {
-            token_url: ZOHO_TOKEN_URL,
             allowed_accounts_bases: &af_core::credential::ZOHO_ACCOUNTS_SERVERS,
         },
         ZOHO_API_HOSTS,
@@ -236,7 +225,6 @@ const DECLARED: &[Descriptor] = &[
     Descriptor::new(
         "jira",
         Exchange::OAuthRefresh {
-            token_url: JIRA_TOKEN_URL,
             allowed_accounts_bases: &[],
         },
         JIRA_API_HOSTS,
@@ -244,7 +232,6 @@ const DECLARED: &[Descriptor] = &[
     Descriptor::new(
         "linear",
         Exchange::OAuthRefresh {
-            token_url: LINEAR_TOKEN_URL,
             allowed_accounts_bases: &[],
         },
         LINEAR_API_HOSTS,

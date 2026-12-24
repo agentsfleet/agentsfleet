@@ -82,7 +82,7 @@ pub(crate) async fn read<D: TenantPlane>(
     WorkspaceContext(owned): WorkspaceContext,
     Path((_workspace, provider_segment)): Path<(String, String)>,
 ) -> Result<Response, Refusal> {
-    let provider = provider_of(&provider_segment)?;
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let connection = services
         .connectors()
         .connection(&owned.workspace, provider)
@@ -131,7 +131,7 @@ pub(crate) async fn disconnect<D: TenantPlane>(
     WorkspaceContext(owned): WorkspaceContext,
     Path((_workspace, provider_segment)): Path<(String, String)>,
 ) -> Result<Response, Refusal> {
-    let provider = provider_of(&provider_segment)?;
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let forgotten = services
         .connectors()
         .forget(&owned.workspace, provider)

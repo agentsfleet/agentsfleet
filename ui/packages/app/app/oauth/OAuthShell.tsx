@@ -54,7 +54,7 @@ export function OAuthCard({ title, description, focusTitle = false, children }: 
           <BrandMark className="size-7" />
           <span className="text-brand-wordmark">agentsfleet</span>
         </div>
-        <PageTitle className="wrap-anywhere" ref={focusTitle ? focusNoticeHeading : undefined} tabIndex={focusTitle ? -1 : undefined}>{title}</PageTitle>
+        <PageTitle className="wrap-anywhere text-xl font-section leading-display-md tracking-normal" ref={focusTitle ? focusNoticeHeading : undefined} tabIndex={focusTitle ? -1 : undefined}>{title}</PageTitle>
         {description && <CardDescription className="wrap-anywhere">{description}</CardDescription>}
       </CardHeader>
       {children}
@@ -94,12 +94,12 @@ export function OAuthApproval({ applicationName, userEmail, scopes, verification
 }) {
   return (
     <OAuthCard title={`Authorize ${applicationName}`} description={userEmail
-      ? <>Signed in as <strong className="font-medium text-foreground">{userEmail}</strong></>
+      ? <span className="text-description leading-label">Signed in as <strong className="font-medium text-foreground">{userEmail}</strong></span>
       : "Continue only if you started this sign-in."}>
       <CardContent className="space-y-lg">
         {verification.kind === "device" && (
           <div className="space-y-xs border-b border-border pb-lg">
-            <p className="text-eyebrow font-medium text-muted-foreground">Device code</p>
+            <p className="text-eyebrow font-medium leading-eyebrow text-muted-foreground">Device code</p>
             <code className="inline-block max-w-full overflow-x-auto whitespace-nowrap rounded-sm bg-muted px-sm py-xs font-mono text-body-lg tracking-wider">{verification.code}</code>
             <p className="text-body-sm text-muted-foreground">Make sure this matches the code in your terminal.</p>
           </div>
@@ -127,7 +127,7 @@ function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[]
   if (scopes.length === 0) return null;
   return (
     <section aria-labelledby={label} className="rounded-md border border-border bg-muted/30 px-md pt-md">
-      <h2 id={label} className="text-eyebrow font-medium text-muted-foreground">Requested access</h2>
+      <h2 id={label} className="text-eyebrow font-medium leading-eyebrow text-muted-foreground">Requested access</h2>
       <ul className="list-disc divide-y divide-border text-body-sm marker:text-transparent">
         {scopes.map(({scope, description}) => {
           const summary = SCOPE_DESCRIPTIONS.get(scope) ?? description;

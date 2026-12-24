@@ -85,6 +85,10 @@ type ToolCase = (typeof toolCases)[ToolScenario][number];
 const ATTEMPTS = new Map([["shell", "Ran command"], ["propose_change", "Tried validating and publishing changes"]]);
 
 function rowHeading(tool: ToolCase) {
+  // The run already held this access, so nothing was requested.
+  if (tool.name === "request_access" && tool.output[0]?.includes("is already available")) {
+    return `Confirmed access ${String(tool.arguments.name)}`;
+  }
   return (tool.status === "failed" ? ATTEMPTS.get(tool.name) : undefined) ?? tool.label;
 }
 

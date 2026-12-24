@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // What the shell adds for teams: the Members entry and the invite notice. Only
@@ -21,7 +21,7 @@ vi.mock("@clerk/nextjs", () => ({
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname, useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({
-  default: ({ children, ...props }: React.PropsWithChildren<React.AnchorHTMLAttributes<HTMLAnchorElement>>) =>
+  default: ({ children, prefetch: _prefetch, ...props }: React.PropsWithChildren<React.AnchorHTMLAttributes<HTMLAnchorElement> & {prefetch?: boolean}>) =>
     React.createElement("a", props, children),
 }));
 
@@ -38,6 +38,22 @@ function shell(props: Omit<React.ComponentProps<typeof ShellFrame>, "children"> 
 afterEach(() => {cleanup(); vi.clearAllMocks();});
 
 describe("shell for teams", () => {
+  it("keeps the page mounted as delayed balance and invite reads settle independently", async () => {
+    usePathname.mockReturnValue("/w/ws_1/integrations");
+    const balance = Promise.withResolvers<import("@/lib/types").TenantBilling>();
+    const invites = Promise.withResolvers<typeof WAITING>();
+    await act(async () => {render(<ShellFrame billing={balance.promise} waitingInvites={invites.promise}><p>Linear connected</p></ShellFrame>);});
+    const card = screen.getByText("Linear connected");
+    expect(screen.queryByTestId("invite-notice")).toBeNull();
+    await act(async () => invites.resolve(WAITING));
+    expect(await screen.findByTestId("invite-notice")).toBeTruthy();
+    await act(async () => balance.resolve({
+      balance_nanos: "3680000000", updated_at: "2026-10-19T00:00:00Z", is_exhausted: false, exhausted_at: null,
+    }));
+    expect(await screen.findByRole("link", {name: /Credits \$3.68/})).toBeTruthy();
+    expect(screen.getByText("Linear connected")).toBe(card);
+  });
+
   it("keeps the served credit balance beside Usage in the account menu", async () => {
     usePathname.mockReturnValue("/w/ws_1/fleets");
     render(<ShellFrame billing={{

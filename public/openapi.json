@@ -22708,11 +22708,14 @@
       },
       "CatalogueEntry": {
         "type": "object",
-        "description": "One row of `GET …/connectors`.\n\nNo secret material and no field that could carry any — the whole document is\nfour facts about availability.",
+        "description": "One row of `GET …/connectors`.\n\nNo secret material and no field that could carry any: what the app is, and\nwhether it can be connected.",
         "required": [
           "id",
           "archetype",
           "display_name",
+          "description",
+          "keywords",
+          "retired",
           "configured",
           "connected"
         ],
@@ -22723,11 +22726,16 @@
           },
           "configured": {
             "type": "boolean",
-            "description": "Whether this DEPLOYMENT has been set up to connect it."
+            "description": "Whether this DEPLOYMENT is set up to connect it. False for a retired app."
           },
           "connected": {
             "type": "boolean",
             "description": "Whether THIS workspace holds a landed grant for it."
+          },
+          "description": {
+            "type": "string",
+            "description": "Short directory copy. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "display_name": {
             "type": "string",
@@ -22737,12 +22745,38 @@
             "type": "string",
             "description": "The provider's route segment, which is also its stored id."
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Additional search terms. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "label": {
             "type": [
               "string",
               "null"
             ],
             "description": "The public name of this workspace’s connection, when available."
+          },
+          "mcp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HostedSetup",
+                "description": "The MCP server the app is reached over. Omitted for other apps."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "True when the app takes no new connections. Existing ones keep working. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },
@@ -28369,6 +28403,33 @@
         },
         "additionalProperties": false
       },
+      "HostedSetup": {
+        "type": "object",
+        "description": "An app's MCP server, and how to use it with an existing token.",
+        "required": [
+          "resource"
+        ],
+        "properties": {
+          "resource": {
+            "type": "string",
+            "description": "Destination displayed before consent. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "token": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenSetup",
+                "description": "Optional manual token instructions."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          }
+        }
+      },
       "HttpEgress": {
         "type": "string",
         "description": "Which public HTTPS destinations HTTP tools may reach.",
@@ -33350,6 +33411,34 @@
               "null"
             ],
             "description": "IANA timezone for recurring timers."
+          }
+        }
+      },
+      "TokenSetup": {
+        "type": "object",
+        "description": "Public token configuration. No token values.",
+        "required": [
+          "hint",
+          "read_only"
+        ],
+        "properties": {
+          "header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom header when required. Bearer tokens omit this field. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "hint": {
+            "type": "string",
+            "description": "Scope and billing warning. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "Whether the token is read-only. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },

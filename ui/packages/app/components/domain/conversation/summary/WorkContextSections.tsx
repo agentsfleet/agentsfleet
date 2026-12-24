@@ -12,7 +12,7 @@ import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger, SummaryValue } from "@/components/domain/shared/summary/SummaryRow";
 import { confirmed } from "@/components/domain/tasks/use-task-read";
 import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprovalSummary";
-import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
+import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
@@ -97,18 +97,20 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
   const configured = useFleetLists()?.repositories;
   const attached = new Set(configured?.kind === "ready" ? configured.items.map(repo => repo.repository.toLowerCase()) : []);
   const repositories = sources?.repositories.filter(repository => !attached.has(repository.toLowerCase())) ?? [];
-  const pages = new Map<string, WebSource>();
-  for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
-    if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
-  }
-  const links = [...pages.values()];
-  if (configured && !repositories.length && !files?.length && !pages.size) return null;
+  const links = useMemo(() => {
+    const pages = new Map<string, WebSource>();
+    for (const turn of turns) for (const call of turn.tools ?? []) for (const source of call.sources ?? []) {
+      if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
+    }
+    return [...pages.values()];
+  }, [turns]);
+  if (configured && !repositories.length && !files?.length && !links.length) return null;
   return <WorkSection title="Sources">
     <SummaryPreview kind="sources" count={links.length}>
       {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}
     </SummaryPreview>
     {files?.length ? <AttachedSources files={files} /> : null}
-    {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || pages.size ? null :
+    {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || links.length ? null :
       <SummaryValue>No sources configured.</SummaryValue>}
   </WorkSection>;
 }
@@ -116,7 +118,7 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
 export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?: boolean; approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number};
   bindQuestion?: BindFleetQuestion}) {
   // An approved or denied access card changes what "Can access" lists.
-  const reloadLists = useFleetLists()?.reload;
+  const reloadLists = useFleetListCommands()?.reloadAccess;
   if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} bindQuestion={bindQuestion} />;
   if (!approvals?.count) return null;
   return <WorkSection title="Needs your approval" count={approvals.count} attention>

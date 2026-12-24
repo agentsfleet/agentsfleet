@@ -199,3 +199,15 @@ it("accepts and round-trips bare IPv6 hosts stored by the backend when editing",
     }),
   );
 });
+
+it("saves an MCP-only token without sending a host or reloading the page", async () => {
+  create.mockResolvedValue({ok: true, data: {name: "x-token"}});
+  const done = vi.fn();
+  render(<AddSecretForm workspaceId={WORKSPACE} initialName="x-token" initialHost="example.com" mcpOnly onDone={done} />);
+  expect(screen.queryByLabelText("Sends to")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Token"), {target: {value: TOKEN}});
+  fireEvent.click(screen.getByRole("button", {name: "Add secret"}));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(create).toHaveBeenCalledExactlyOnceWith(WORKSPACE, {name: "x-token", kind: "custom_secret", data: {token: TOKEN}});
+  expect(refresh).not.toHaveBeenCalled();
+});

@@ -58,14 +58,14 @@ async fn test_an_unknown_provider_is_permanent_and_reaches_no_poster() {
 }
 
 /// Every conversational provider dispatches to its own typed poster, and
-/// hosted MCP providers without reply surfaces answer `Permanent` (`M269_002` §2).
+/// Pushover, which has no reply surface, answers `Permanent`.
 #[tokio::test]
 async fn test_every_shipped_provider_reaches_its_own_poster() {
     let posters: Posters<Counting> = Posters::default();
 
     for provider in Provider::ALL {
         let verdict = dispatch(&posters, &job(provider.id()), Attempt::First).await;
-        if provider.mcp_resource().is_some() || *provider == Provider::Pushover {
+        if *provider == Provider::Pushover {
             assert_eq!(verdict, Verdict::Permanent, "{}", provider.id());
         } else {
             assert_eq!(verdict, Verdict::Delivered, "{}", provider.id());

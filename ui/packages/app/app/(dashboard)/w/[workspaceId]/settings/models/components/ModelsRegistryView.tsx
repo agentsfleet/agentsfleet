@@ -70,7 +70,7 @@ export function ModelsRegistryView({
 }
 
 function Active() {
-  return <span className="inline-flex items-center gap-md rounded-full bg-pulse/15 px-lg py-1.5 text-label font-title text-success">
+  return <span className="inline-flex items-center gap-md rounded-full bg-pulse/15 px-lg py-1.5 text-label font-section text-success">
     <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />Active
   </span>;
 }

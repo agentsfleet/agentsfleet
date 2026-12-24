@@ -56,19 +56,25 @@ A self-hosted operator can use 1Password or an equivalent product that delivers 
 
 **Evidence** A successful webhook receipt, intended identity, effective scopes, selected workspace ID and readiness after setting the platform workspace.
 
-## Seed the model catalogue
+## Load the models and the apps
 
-Use the same checkout and Compose project as the installation. The seeder opens the migration-role database and diffs it against the pinned catalogue. Install the root Bun dependencies first.
+Use the same checkout and Compose project as the installation. The command opens the migration-role database and compares it with the two lists in the checkout. Install the root Bun dependencies first.
 
-1. Run `af_compose run --rm catalogue`. Read the identities, changes and prices in the diff.
-2. Run `af_compose run --rm catalogue --apply` after reviewing the diff. Expect the apply to exit zero.
+1. Run `af_compose run --rm catalogue`. Read which models and apps would change, with the old and new rates.
+2. Run `af_compose run --rm catalogue --apply` after reviewing both. Expect the apply to exit zero.
 3. Run `agentsfleet platform models list --json`. Verify the required model and its price.
+4. Run `agentsfleet connections list`. It names every app, each `unconfigured` until you add its credentials.
 
-Apply the diff once reviewed for this deployment. The seeder updates model identities and prices in one transaction and removes catalogue rows absent from the snapshot, except decision rows. An identical apply has no writes.
+Each list is written in one transaction, and an identical apply writes nothing. An apply also deletes each model the list lacks, except decision models.
 
-For catalogue overrides and decision model pricing, use [Model catalogue priming](./operations/model_catalogue/001_playbook.md).
+Do this before you add any credentials for an app. The daemon refuses the ones for a Model Context Protocol (MCP) app it does not list.
 
-**Evidence** Capture the diff and confirm the intended model, its context and its price are in the applied catalogue.
+For one-off model changes and decision model pricing, use [the models playbook](./operations/models/001_playbook.md).
+
+To add, change or retire an app, edit [`apps.json`](./operations/apps/apps.json) and repeat steps 1 and 2 above. [The apps playbook](./operations/apps/001_playbook.md#add-an-app) says what each field means, but its commands reach only the hosted environments.
+Store a new app's `client_id` and `client_secret` as JSON with `agentsfleet secrets create app-<APP_ID> --kind platform_key --data=@-`, where `<APP_ID>` is the entry's `id`.
+
+**Evidence** Capture both diffs and confirm the intended model, its context and its price are in the applied catalogue.
 
 ## Configure inference
 
@@ -98,7 +104,7 @@ For an existing valid secret, select the default directly. When rotating a crede
 
 When the runner policy names a decision model, create the `decision-typesafe` (`--kind platform_key`) secret with the account's `api_key`. Seed the decision model using approved pricing. Record the model's ID for the runner policy.
 
-[Decision model seeding](./operations/model_catalogue/001_playbook.md#seed-the-decision-model)
+[Decision model seeding](./operations/models/001_playbook.md#seed-the-decision-model)
 
 Fix the secret or catalogue before retrying a failed model selection.
 

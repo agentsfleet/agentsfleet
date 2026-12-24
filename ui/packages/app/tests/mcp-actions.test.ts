@@ -14,9 +14,12 @@ it("only returns eligible secret names for a validated workspace and active sess
   expect(listSecrets).not.toHaveBeenCalled();
   vi.mocked(listSecrets).mockResolvedValueOnce({secrets: [
     {name: "TOKEN", kind: "custom_secret", created_at: "0"},
+    {name: "BOUND", kind: "custom_secret", shape: "token", host: "example.com", created_at: "0"},
+    {name: "LOGIN", kind: "custom_secret", shape: "basic", created_at: "0"},
+    {name: "HEADERS", kind: "custom_secret", shape: "headers", created_at: "0"},
     {name: "HIDDEN", kind: "connection", created_at: "0"},
   ]}).mockRejectedValueOnce(new Error("private"));
-  expect(await mcpSecretNames(workspace)).toEqual(["TOKEN"]);
+  expect(await mcpSecretNames(workspace)).toEqual([{name: "TOKEN", host: null}, {name: "BOUND", host: "example.com"}]);
   expect(listSecrets).toHaveBeenCalledExactlyOnceWith(workspace, "session");
   expect(await mcpSecretNames(workspace)).toBeNull();
 });

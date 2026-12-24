@@ -95,6 +95,20 @@ async fn test_secret_name_is_bounded_on_body_and_path() {
 }
 
 #[tokio::test]
+async fn a_name_an_app_keeps_its_connection_under_is_refused_as_reserved() {
+    let slack = format!("{}/slack", collection());
+    let create = r#"{"name":"slack","kind":"custom_secret","data":{"token":"v"}}"#;
+    for (method, path, body) in [
+        (Method::POST, collection(), create),
+        (Method::PUT, slack, VALID_REPLACE),
+    ] {
+        let refused = authorised(method.clone(), &path, body).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(code_of(refused).await, "UZ-VAULT-006", "{method}");
+    }
+}
+
+#[tokio::test]
 async fn a_body_this_daemon_cannot_read_is_told_apart_from_one_that_is_absent() {
     // Two different sentences, because the remedies differ. The fleet install
     // defaults an empty body to `{}` — every field there is optional — and here

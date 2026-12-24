@@ -116,7 +116,7 @@ describe("Secrets page", () => {
     const markup = renderToStaticMarkup(await renderPage(Page));
 
     expect(markup).toContain("Secrets");
-    expect(markup).toContain("Saving a sign-in authenticates every fleet in this workspace to its host.");
+    expect(markup).toContain("Fleets inherit sign-ins with a destination unless restricted.");
     expect(markup).not.toContain("text-info");
     expect(markup).not.toContain("Encrypted and hidden");
     expect(markup).toContain('data-testid="add-secret-dialog"');
@@ -144,10 +144,22 @@ describe("Secrets page", () => {
     // The secret backing the active model can't be deleted from this page —
     // regression pin for the delete-protection guard being wired at all.
     expect(markup).toContain('data-protected-secret="anthropic-prod"');
+    expect(getConnectorCatalogCached).not.toHaveBeenCalled();
+  });
+
+  it("explains an empty vault and still offers to add a secret", async () => {
+    listSecretsCached.mockResolvedValue({ secrets: [] });
+
+    const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
+    const markup = renderToStaticMarkup(await renderPage(Page));
+
+    expect(markup).toContain("Keep your credentials in one place");
+    expect(markup).toContain('data-testid="add-secret-dialog"');
+    expect(markup).not.toContain('data-testid="secrets-list"');
   });
 
   it("passes no protectedSecretName when the provider is platform-managed", async () => {
-    listSecretsCached.mockResolvedValue({ secrets: [] });
+    listSecretsCached.mockResolvedValue({ secrets: [{ kind: "custom_secret", name: "stripe" }] });
     getTenantProviderCached.mockResolvedValue(platformProvider());
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
@@ -166,22 +178,22 @@ describe("Secrets page", () => {
     await expect(renderPage(Page)).rejects.toThrow("503");
   });
 
-  it("hands the list only the connections the workspace has live", async () => {
-    listSecretsCached.mockResolvedValue({ secrets: [] });
+  it("names the app behind each live connection, including one the dashboard has no code for", async () => {
+    listSecretsCached.mockResolvedValue({ secrets: [{ kind: "connection", name: "harbor-mcp" }] });
     getConnectorCatalogCached.mockResolvedValue([
-      { id: "github", archetype: "app_install", display_name: "GitHub", configured: true, connected: true },
-      { id: "jira", archetype: "oauth2", display_name: "Jira", configured: true, connected: false },
+      { id: "harbor-mcp", display_name: "Harbor", configured: true, connected: true },
+      { id: "jira", display_name: "Jira", configured: true, connected: false },
     ]);
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
     const markup = renderToStaticMarkup(await renderPage(Page));
 
     expect(getConnectorCatalogCached).toHaveBeenCalledWith(WORKSPACE_ID, "token_123");
-    expect(markup).toContain(`data-connections="${JSON.stringify({ github: "GitHub" }).replaceAll('"', "&quot;")}"`);
+    expect(markup).toContain(`data-connections="${JSON.stringify({ "harbor-mcp": "Harbor" }).replaceAll('"', "&quot;")}"`);
   });
 
   it("still renders, with no connections, when the connector catalogue read fails", async () => {
-    listSecretsCached.mockResolvedValue({ secrets: [] });
+    listSecretsCached.mockResolvedValue({ secrets: [{kind: "connection", name: "github"}] });
     getConnectorCatalogCached.mockRejectedValue(new Error("503"));
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");

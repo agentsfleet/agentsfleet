@@ -163,7 +163,7 @@ test("a recovered command keeps a neutral label and an amber exit in both themes
   await reference.getByRole("group", {name: "Worked · 3 steps"}).locator(":scope > summary").click();
   const recovered = page.locator('li[data-state="recovered"]');
   const example = reference.locator("#test-call");
-  for (const [theme, neutral, amber] of [["dark", "rgb(194, 199, 208)", "rgb(223, 182, 152)"], ["light", "rgb(73, 83, 97)", "rgb(134, 81, 46)"]] as const) {
+  for (const [theme, neutral, amber] of [["dark", "rgb(209, 214, 223)", "rgb(223, 182, 152)"], ["light", "rgb(65, 77, 92)", "rgb(134, 81, 46)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.mouse.move(0, 0);
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
@@ -186,13 +186,13 @@ test("A recovered group keeps the command gutter and hover color when the pointe
   const metrics = await rowMetrics(command);
   expect(metrics).toMatchObject({height: 36, padding: "8px 0px", textLeft: 24, caretInset: 0});
   await command.hover();
-  await expect(command).toHaveCSS("color", "rgb(194, 199, 208)");
+  await expect(command).toHaveCSS("color", "rgb(209, 214, 223)");
   expect(await rowMetrics(command)).toMatchObject({height: metrics.height, textLeft: metrics.textLeft, caretInset: metrics.caretInset});
   await command.press("Tab");
   await page.mouse.move(0, 0);
   await page.keyboard.press("Shift+Tab");
   await expect(command).toBeFocused();
-  await expect(command).toHaveCSS("color", "rgb(194, 199, 208)");
+  await expect(command).toHaveCSS("color", "rgb(209, 214, 223)");
 });
 
 test("long command targets remain readable with reduced motion", async ({page, chatProbe}) => {

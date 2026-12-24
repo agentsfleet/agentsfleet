@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { MobileNavigation } from "./MobileNavigation";
 import { FleetSelectionProvider } from "./FleetSelection";
@@ -315,8 +316,7 @@ it("reveals an older archived search result outside the first sidebar page, incl
 it("reopens a mobile drawer at the selected archived fleet from page two without duplicating it", async () => {
   const firstPage = async () => response({items: [active], total: null, next_cursor: "next"});
   const secondPage = async () => response({items: [archived], total: null, next_cursor: null});
-  fetcher.mockImplementationOnce(firstPage).mockImplementationOnce(secondPage)
-    .mockImplementationOnce(firstPage).mockImplementationOnce(secondPage);
+  fetcher.mockImplementationOnce(firstPage).mockImplementationOnce(secondPage);
   const drawer = () => <TooltipProvider><FleetSelectionProvider>
     <MobileNavigation pathname={navigation.path} workspaceId={WORKSPACE} account="account" />
   </FleetSelectionProvider></TooltipProvider>;
@@ -334,9 +334,35 @@ it("reopens a mobile drawer at the selected archived fleet from page two without
   const current = await screen.findByRole("link", {name: /Archived fleet/});
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("link", {name: active.name})).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(3);
-  fireEvent.click(screen.getByRole("button", {name: "Load more fleets"}));
-  await waitFor(() => expect(screen.queryByRole("button", {name: "Load more fleets"})).toBeNull());
+  expect(screen.queryByRole("button", {name: "Load more fleets"})).toBeNull();
   expect(screen.getAllByRole("link", {name: /Archived fleet/})).toHaveLength(1);
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a warm list through settings and drawer changes, and drops it with its owner", async () => {
+  const tree = (key: string, open = true) => <FleetSelectionProvider key={key}>
+    {open && <RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} />}
+  </FleetSelectionProvider>;
+  const view = render(tree("one", false));
+  expect(fetcher).not.toHaveBeenCalled();
+  view.rerender(tree("one"));
+  await screen.findByRole("link", {name: active.name});
+  for (const path of ["secrets", "settings/models", "settings/members", "fleets/new"]) {
+    navigation.path = `/w/${WORKSPACE}/${path}`;
+    view.rerender(tree("one"));
+  }
+  view.rerender(tree("one", false));
+  view.rerender(tree("one"));
+  await screen.findByRole("link", {name: active.name});
+  expect(fetcher).toHaveBeenCalledOnce();
+  view.rerender(tree("two"));
+  expect(calls[0]?.init?.signal?.aborted).toBe(true);
+  await screen.findByRole("link", {name: active.name});
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("shares one visible fleet list during a repeated mount at the same route", async () => {
+  render(<StrictMode><RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} /></StrictMode>);
+  expect(await screen.findAllByRole("link", {name: active.name})).toHaveLength(1);
+  expect(calls.filter(call => call.path.endsWith("/fleets?limit=50")).length).toBeGreaterThan(0);
 });

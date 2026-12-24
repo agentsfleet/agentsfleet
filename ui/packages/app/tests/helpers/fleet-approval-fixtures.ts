@@ -2,10 +2,10 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
 export const mocks = {
-  list: vi.fn(), check: vi.fn(), deny: vi.fn(), approve: vi.fn(), answer: vi.fn(), refresh: vi.fn(), capture: vi.fn(),
+  read: vi.fn(), list: vi.fn(), check: vi.fn(), deny: vi.fn(), approve: vi.fn(), answer: vi.fn(), refresh: vi.fn(), capture: vi.fn(),
 };
 vi.mock("@/lib/actions/fleet-approvals", () => ({
-  listApprovalsAction: mocks.list, checkApprovalStatusAction: mocks.check, denyApprovalAction: mocks.deny,
+  readApprovalAction: mocks.read, listApprovalsAction: mocks.list, checkApprovalStatusAction: mocks.check, denyApprovalAction: mocks.deny,
   approveApprovalAction: mocks.approve, answerApprovalAction: mocks.answer,
 }));
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh: mocks.refresh})}));
@@ -35,6 +35,7 @@ export async function openRequest(label = "Pending") {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.list.mockReset().mockResolvedValue(page());
+  mocks.read.mockReset();
   mocks.check.mockReset();
   mocks.deny.mockReset();
   mocks.approve.mockReset();

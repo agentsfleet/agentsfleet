@@ -110,13 +110,17 @@ impl Connection {
 }
 
 impl Grants {
-    /// Landed handles and their public labels, combining `connector.installs`,
-    /// `connector.mcp_servers`, and one batched vault read.
+    /// Landed handles and their public labels for `providers`, combining
+    /// `connector.installs`, `connector.mcp_servers`, and one batched vault read.
     ///
     /// # Errors
     /// Reports a failed workspace read or envelope open.
-    pub async fn connections(&self, workspace: &Uuid7) -> Result<BTreeMap<Provider, Connection>> {
-        let names = Provider::ALL
+    pub async fn connections(
+        &self,
+        workspace: &Uuid7,
+        providers: &[Provider],
+    ) -> Result<BTreeMap<Provider, Connection>> {
+        let names = providers
             .iter()
             .map(|provider| SecretName::parse(provider.grant_key()))
             .collect::<afd_vault::Result<Vec<_>>>()?;
@@ -132,7 +136,7 @@ impl Grants {
             .load_many_on_with_kind(&mut connection, workspace, &names)
             .await?;
         drop(connection);
-        Ok(Provider::ALL
+        Ok(providers
             .iter()
             .filter_map(|provider| {
                 let entry = opened.get(provider.grant_key())?;

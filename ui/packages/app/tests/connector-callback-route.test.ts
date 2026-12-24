@@ -43,12 +43,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 describe("connector callback recovery", () => {
-  it.each(["github", "slack", "jira", "linear", "zoho"])("relays %s once and returns to the authorized workspace", async (provider) => {
+  it.each(["github", "slack", "jira", "linear", "zoho", "notion-mcp", "sentry-mcp", "hubspot-mcp", "apollo-mcp", "clay-mcp", "attio-mcp", "buffer-mcp", "x-mcp"])("relays %s once and returns to the authorized workspace", async (provider) => {
     fetchMock.mockResolvedValueOnce(new Response(null, {
       headers: { location: `${APP_ORIGIN}${REDIRECT_PATH}?code=untrusted#fragment` }, status: 302,
     }));
     const response = await complete(provider);
-    expect(landing(response).href).toBe(`${APP_ORIGIN}${REDIRECT_PATH}`);
+    expect(landing(response).href).toBe(`${APP_ORIGIN}${REDIRECT_PATH}#app-${provider}`);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, options] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe(`${API_ORIGIN}/v1/connectors/${provider}/callback${QUERY}`);

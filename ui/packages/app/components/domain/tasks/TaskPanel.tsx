@@ -137,7 +137,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
       const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="font-[650] leading-normal" trailing={
-        <span data-chat-loading={active} className={status.attention ? "shrink-0 text-eyebrow text-warning" : "sr-only"}>{status.label}</span>
+        <span data-chat-loading={active} className={status.attention ? "shrink-0 text-eyebrow font-normal leading-eyebrow text-warning" : "sr-only"}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
       if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
         className={cn(SUMMARY_ROW, "w-full rounded-chip py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>

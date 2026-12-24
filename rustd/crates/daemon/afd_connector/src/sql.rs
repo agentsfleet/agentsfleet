@@ -53,7 +53,7 @@ pub const CLAIM_STALE_WEBHOOKS: &str = include_str!("sql/claim_stale_webhooks.sq
 /// `$1` workspace · `$2` provider.
 pub const SELECT_WORKSPACE_INSTALL: &str = include_str!("sql/select_workspace_install.sql");
 
-/// Lists hosted MCP provider slugs bound to one workspace.
+/// Lists the published apps whose own server one workspace holds.
 ///
 /// `$1` workspace.
 pub const SELECT_HOSTED_MCP_SERVERS: &str = include_str!("sql/select_hosted_mcp_servers.sql");

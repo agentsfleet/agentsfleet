@@ -104,7 +104,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::SECRET_NAME_RESERVED,
         status: 403,
         title: "Secret name reserved",
-        hint: "The platform writes this secret itself. The list shows it, and no request can create, replace or delete it. Choose another name.",
+        hint: "The platform keeps its own secret, or an app's connection, under this name. No request can create or replace it. Choose another name.",
         user_message: Some(
             "That name belongs to a secret the platform manages for this workspace. Choose another name.",
         ),

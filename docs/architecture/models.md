@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-24
 executable: false
 ---
 
@@ -139,11 +139,11 @@ Signed-in accounts can read the catalogue with `GET /v1/models`. Pass `next_curs
 
 A catalogue entry can be missing from the fleet's model picker. The picker lists only eligible owner entries and the enabled platform default.
 
-Review the curated entries in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. A Bun validator checks each identity, source, exact decimal rate, date range, context evidence, and stated `inputs` proof. A zero rate needs an end date.
+The reviewed list is `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. [The models playbook](../../playbooks/operations/models/001_playbook.md) shows the old and new rates, then writes the list in one transaction.
 
-Entries declare `inference.inputs` only when the model differs from `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's official host. The seeder drops `inputs_source_url` before writing to Postgres.
+The command refuses a price list with a gap, an overlap or an unpaid end, which would leave requests with no clear price. Each price links to the provider's own site. Each context window links to the provider's models API or OpenRouter's public listing.
 
-Follow the [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md) to review the changes and apply them in one transaction. Record the source and time for each context window using the provider's models API or OpenRouter's public listing.
+An entry states `inference.inputs` when the model reads anything but `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's own site, which stays out of Postgres.
 
 If two entries show the same name, compare their API identifiers. Native Gemini uses `gemini`, while Gemini through OpenRouter uses `openrouter`. They have separate keys, prices and routes.
 

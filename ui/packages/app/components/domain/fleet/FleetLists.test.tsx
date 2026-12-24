@@ -14,19 +14,20 @@ import {
   section,
   serve,
 } from "@/tests/helpers/fleet-lists-fixture";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { useFleetLists } from "./FleetListsProvider";
+
+const readRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/actions/fleet-approvals", () => ({readApprovalAction: readRequest}));
 
 const APP_EVENT = {id: "0199a801-1000-7000-8000-0000000000c1", kind: "app_event", source: "github", repositories: ["org/app"], events: ["check_suite"], created_at: "2026-11-24T10:00:00Z"};
 const APP_EVENT_ANY = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c2", repositories: null, events: null};
 const LINEAR_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c6", source: "linear", repositories: null, events: ["Issue", "Comment"]};
 const JIRA_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c7", source: "jira", repositories: null, events: null};
 const ZOHO_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c8", source: "zoho", repositories: null, events: ["Ticket_Add"]};
-const PROTO_KEY_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c9", source: "constructor", repositories: null, events: null};
-const PROTO_TOSTRING_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000ca", source: "toString", repositories: null, events: null};
 const MENTION = {id: "0199a801-1000-7000-8000-0000000000c3", kind: "mention", source: "slack", channel: "C42", created_at: "2026-11-24T10:00:00Z"};
 const MENTION_ANY = {...MENTION, id: "0199a801-1000-7000-8000-0000000000c4", channel: null};
 const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", source: "inbox", created_at: "2026-11-24T10:00:00Z"};
@@ -68,8 +69,9 @@ describe("the fleet page's lists", () => {
 
   it("lists wakes, effective workspace access, repositories and memories with actions", async () => {
     lists({
-      triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, PROTO_KEY_EVENT, PROTO_TOSTRING_EVENT, MENTION, MENTION_ANY, FUTURE],
-      access: [GITHUB_ACCESS, SENTRY_ACCESS, {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"}, NOTION_MCP],
+      triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, MENTION, MENTION_ANY, FUTURE],
+      access: [GITHUB_ACCESS, SENTRY_ACCESS, {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"}, NOTION_MCP,
+        {...GITHUB_ACCESS, name: "zoho", label: "Support desk"}, {...NOTION_MCP, name: "linear", label: "Linear server"}],
       repositories: [REPO, GITLAB_REPO],
       schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}],
     });
@@ -80,13 +82,13 @@ describe("the fleet page's lists", () => {
     expect(labels(wakes)).toEqual([
       SCHEDULE.description, "Every hour at :07Paused",
       "Webhook · sentry", "GitHub · org/app", "GitHub · every repository",
-      "Linear · Issue, Comment", "Jira · every event", "Zoho Desk · Ticket_Add", "constructor · every event", "toString · every event",
+      "linear · Issue, Comment", "jira · every event", "Support desk · Ticket_Add",
       "Slack · C42", "Slack · any channel", "email · inbox"]);
-    expect(screen.getByRole("button", {name: "Delete trigger: Linear · Issue, Comment"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Delete trigger: Support desk · Ticket_Add"})).toBeTruthy();
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(access).getAllByRole("listitem")).toHaveLength(6);
     expect(within(access).getByText("GitHub")).toBeTruthy();
     expect(within(access).getByText("Sends to sentry.io")).toBeTruthy();
     expect(within(access).getByText("Restore requested")).toBeTruthy();
@@ -235,6 +237,20 @@ describe("the fleet page's lists", () => {
     expect(await within(dialog).findByText("This resource is not restricted.")).toBeTruthy();
   });
 
+  it("stops a stale Allow confirmation when a pending request arrives", async () => {
+    lists();
+    page();
+    fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
+    const dialog = await screen.findByRole("alertdialog");
+    const pending = {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"};
+    serve("GET", `${BASE}/access`, () => response({items: [pending]}));
+    fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
+    expect(await within(dialog).findByText(/review the updated list/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
+    expect(await screen.findByRole("button", {name: "Review access: grafana"})).toBeTruthy();
+    expect(calls.some(call => call.method === "DELETE")).toBe(false);
+  });
+
   it("restores sibling MCP rows sharing the same backing secret restriction id", async () => {
     const sharedMcp = {
       ...NOTION_MCP,
@@ -245,13 +261,81 @@ describe("the fleet page's lists", () => {
       restricted_at: "2026-11-24T10:00:00Z",
     };
     lists({access: [RESTRICTED_GRAFANA, sharedMcp]});
-    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, () => response(null, 204));
+    let restored = false;
+    serve("GET", `${BASE}/access`, () => response({items: restored ? [
+      {...SENTRY_ACCESS, name: "grafana", label: "grafana"}, {...NOTION_MCP, name: "kb-shared", label: "KB Shared"},
+    ] : [RESTRICTED_GRAFANA, sharedMcp]}));
+    serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, () => {restored = true; return response(null, 204);});
     page();
     fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Allow access"}));
+    const confirmation = await screen.findByRole("alertdialog");
+    expect(confirmation.textContent).toContain("grafana, KB Shared");
+    fireEvent.click(within(confirmation).getByRole("button", {name: "Allow access"}));
     await waitFor(() => {
+      expect(calls.filter(call => call.path === `${BASE}/access`)).toHaveLength(2);
       expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy();
       expect(screen.getByRole("button", {name: "Restrict access: KB Shared"})).toBeTruthy();
     });
   });
+});
+
+const PENDING_GATE = "0199a801-1000-7000-8000-0000000000e8";
+const WITH_REQUEST = {...RESTRICTED_GRAFANA, pending_gate_id: PENDING_GATE};
+it.each(["details", "div"] as const)("opens the existing %s approval when Review points to it", async Tag => {
+  lists({access: [WITH_REQUEST, {...GITHUB_ACCESS, host: "api.github.com"}]});
+  page(<><FleetListSections /><div id="fleet-approvals"><Tag data-approval-gate={PENDING_GATE} tabIndex={-1}>Existing request</Tag></div></>);
+  const card = screen.getByText("Existing request");
+  const scroll = vi.fn();
+  card.scrollIntoView = scroll;
+  expect(screen.getByText("Primary destination api.github.com")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", {name: "Review access: grafana"}));
+  if (Tag === "details") expect(card.hasAttribute("open")).toBe(true);
+  expect(document.activeElement).toBe(card);
+  expect(scroll).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("reads a different pending request and refreshes only access when it becomes unavailable", async () => {
+  lists({access: [WITH_REQUEST]});
+  readRequest.mockResolvedValueOnce({ok: false, error: "Unavailable"});
+  page(<><FleetListSections /><div id="fleet-approvals"><div data-approval-gate="another" /></div></>);
+  fireEvent.click(await screen.findByRole("button", {name: "Review access: grafana"}));
+  expect(readRequest).toHaveBeenLastCalledWith(WORKSPACE, expect.any(String));
+  expect(await screen.findByRole("dialog", {name: "Review access request"})).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", {name: "Refresh access"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(calls.filter(call => call.path === `${BASE}/access`)).toHaveLength(1);
+  expect(calls.some(call => call.method === "DELETE")).toBe(false);
+});
+
+it("refuses a stale restore after the access state changes and skips reloads after unmount", async () => {
+  let commands: ReturnType<typeof useFleetLists> = null;
+  function Capture() {commands = useFleetLists(); return null;}
+  lists({access: [RESTRICTED_GRAFANA]});
+  const view = page(<><FleetListSections /><Capture /></>);
+  fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
+  const dialog = await screen.findByRole("alertdialog");
+  serve("GET", `${BASE}/access`, () => response({items: [WITH_REQUEST]}));
+  await act(async () => commands?.reloadAccess());
+  await screen.findByRole("button", {name: "Review access: grafana", hidden: true});
+  fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
+  expect(await within(dialog).findByText(/review the current request/)).toBeTruthy();
+  expect(calls.some(call => call.method === "DELETE")).toBe(false);
+  const before = calls.length;
+  view.unmount();
+  const skipLateReload = () => commands?.reloadAccess();
+  skipLateReload();
+  expect(calls).toHaveLength(before);
+});
+
+it("keeps a single MCP restriction in place when its final access read fails", async () => {
+  lists({access: [{...NOTION_MCP, restriction_id: RESTRICTION_ID, status: "restricted", restricted_at: "2026-11-24T10:00:00Z"}]});
+  serve("GET", `${BASE}/access`, () => response({user_message: "Temporarily unavailable"}, 503));
+  page();
+  fireEvent.click(await screen.findByRole("button", {name: "Allow access: Notion"}));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain("Remove the restriction affecting Notion.");
+  fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
+  expect(await within(dialog).findByText(/unavailable|try again/i)).toBeTruthy();
+  expect(calls.some(call => call.method === "DELETE")).toBe(false);
 });

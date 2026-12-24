@@ -4,7 +4,7 @@
 //! a Zoho handle names the accounts server that post lands on. The handle is
 //! bytes the workspace wrote, and the generic secrets route accepts any of
 //! them, so the server is held HERE, at the code that posts: [`endpoint`] dials
-//! only the descriptor's own URL or one of [`ZOHO_ACCOUNTS_SERVERS`], and
+//! only the app's published address or one of [`ZOHO_ACCOUNTS_SERVERS`], and
 //! refuses everything else before a byte leaves the process. The SSRF guard a
 //! tenant `base_url` passes is not enough for this, because it admits any
 //! public `https` host.
@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 /// Where a stored handle asks its refresh to be posted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Steer<'a> {
-    /// Where the connector's descriptor says; the handle names no server.
+    /// Where the app's published row says; the handle names no server.
     Declared,
     /// To the accounts server `base` the handle names.
     To(&'a str),
@@ -28,7 +28,7 @@ pub enum Steer<'a> {
 /// Where `handle` asks its refresh to be posted.
 ///
 /// A base that is not a string is no override at all, as the exchange has
-/// always read it: the post goes where the descriptor says.
+/// always read it: the post goes where the app's published row says.
 #[must_use]
 pub fn steer(handle: &Value) -> Steer<'_> {
     handle.as_object().map_or(Steer::Declared, fields)
@@ -50,11 +50,10 @@ fn fields(handle: &Map<String, Value>) -> Steer<'_> {
 
 /// Where this exchange posts, or `None` to refuse the mint unsent.
 ///
-/// The handle's own accounts server wins over the descriptor's declared
-/// endpoint, because a refresh token is redeemable at one data centre and
-/// posting it at another fails `invalid_grant`. It wins only when it is one of
-/// the servers a callback writes: every address dialled is then a constant of
-/// this build, so there is nothing tenant-shaped left to parse or validate.
+/// The handle's own accounts server wins over the published address, because a
+/// refresh token is redeemable at one data centre and posting it at another
+/// fails `invalid_grant`. It wins only when it is one of the servers a callback
+/// writes, so no address dialled is ever one a tenant wrote.
 pub(super) fn endpoint(
     handle: &Map<String, Value>,
     declared: &str,

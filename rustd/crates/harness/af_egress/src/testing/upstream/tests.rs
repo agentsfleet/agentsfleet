@@ -85,3 +85,33 @@ async fn a_failed_handshake_leaves_the_fake_serving_and_stop_closes_it() {
     assert_eq!(refused.refusal(), Some(Refusal::UpstreamUnreachable));
     assert!(upstream.seen().is_empty(), "nothing reached a stopped fake");
 }
+
+/// A plain client dials a vendor's own address and lands on the fake, and any
+/// host the fake does not answer for is one it cannot find.
+#[tokio::test]
+async fn a_plain_client_reaches_the_fakes_hosts_and_no_other() {
+    let upstream = Upstream::serve(vec![Route::new(
+        GRAFANA,
+        Method::POST,
+        "/api/token",
+        vec![Reply::text(200, "granted")],
+    )])
+    .await;
+    let client = upstream.client();
+    let granted = client
+        .post(format!("https://{GRAFANA}/api/token"))
+        .body("a-code")
+        .send()
+        .await
+        .expect("the fake answers at the vendor's address");
+    assert_eq!(granted.text().await.expect("a body"), "granted");
+    let seen = upstream.seen();
+    let seen: Vec<_> = seen
+        .iter()
+        .map(|seen| (seen.host.as_str(), seen.path.as_str(), seen.body.as_str()))
+        .collect();
+    assert_eq!(seen, [(GRAFANA, "/api/token", "a-code")]);
+
+    let elsewhere = client.get("https://example.com/").send().await;
+    assert!(elsewhere.is_err_and(|unreached| unreached.is_connect()));
+}

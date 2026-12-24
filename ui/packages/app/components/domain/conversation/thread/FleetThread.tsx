@@ -87,7 +87,7 @@ export type FleetThreadProps = {
 export function FleetThread(props: FleetThreadProps) {
   const identity = useCurrentUser();
   const subject = identity.isLoaded ? identity.userId : identity.userId ?? props.viewer;
-  return <OwnedFleetThread key={JSON.stringify([props.workspaceId, props.fleetId, subject])} {...props} />;
+  return <OwnedFleetThread key={JSON.stringify([props.workspaceId, props.fleetId, subject])} {...props} viewer={subject} />;
 }
 
 function OwnedFleetThread(props: FleetThreadProps) {
@@ -121,9 +121,8 @@ function OwnedFleetThread(props: FleetThreadProps) {
 
 function useThreadStream({workspaceId, fleetId, initial, historyCursor, viewer}: FleetThreadProps) {
   const stream = useFleetTurnStream(workspaceId, fleetId, initial);
-  // The signed-in identity scopes the durable pending-send ledger.
-  const identity = useCurrentUser();
-  const subject = identity.isLoaded ? identity.userId : identity.userId ?? viewer;
+  // FleetThread keys this owner and its pending sends by the resolved viewer.
+  const subject = viewer;
   const {workTurns} = stream;
   const mergeHistory = useFleetListRefresh(workTurns, initial, stream.reconcileRows);
   const history = useFleetHistory(workspaceId, fleetId, historyCursor ?? stream.recoveredCursor, mergeHistory,

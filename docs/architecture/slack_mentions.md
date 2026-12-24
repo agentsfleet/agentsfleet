@@ -23,7 +23,7 @@ The daemon sends the question to that fleet and posts its answer in the same thr
 | What if no active fleet can answer? | The daemon returns `channel_not_configured` (or a private list of fleets) without creating a fleet or calling a model. |
 | What about private channels and direct messages? | The daemon uses `groups:history` to read private threads (`G...`). Direct messages (`message.im` on `D...`) can reach active fleets across the workspace. |
 | Who posts the answer? | The daemon uses the workspace's bot token. The fleet never holds a Slack credential. |
-| What scopes does the app ask for? | `app_mentions:read`, `chat:write`, `channels:history`, `groups:history`, `im:history`, and `im:read` |
+| What scopes does the app ask for? | The `scopes` of the `slack` entry in [`apps.json`](../../playbooks/operations/apps/apps.json) |
 | Who can answer an approval in Slack? | The daemon checks `connector.person_links` before accepting a button click. The Slack user must link to a current workspace member. |
 | How does the daemon recognize a retry? | Slack repeats the same signed identifiers. The daemon uses `<team_id>:<event_id>` as the turn key. |
 

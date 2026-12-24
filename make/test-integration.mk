@@ -24,6 +24,7 @@ _migrate-test-db: $(TEST_STATE_DEP)
 	  || { echo "✗ [infra] migrate failed"; exit 1; }
 	@echo "✓ [infra] Schema applied"
 	@$(_api_login)
+	@$(_publish_apps)
 
 # A test's name decides its lane: a binary or a module named `integration_*`
 # runs here, with nothing `#[ignore]`d, and every other test runs in
@@ -163,6 +164,7 @@ ifeq ($(_RUSTD_SHARD_NEEDS_DB),yes)
 	  || { echo "✗ [infra] instrumented migrate failed"; exit 1; }; \
 	echo "✓ [infra] Instrumented schema applied ($$(( $$(date +%s) - started ))s, its build included)"
 	@$(_api_login)
+	@$(_publish_apps)
 endif
 ifneq ($(filter foundation,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard foundation: the foundation and protocol layers..."; \

@@ -7,6 +7,7 @@ use super::*;
 
 use af_core::error_code;
 use afd_approval::{Decision, Requested};
+use afd_connector::registry::test_apps::{app_entry, publish_app};
 use serde_json::json;
 
 use crate::grants::GITHUB;
@@ -163,17 +164,24 @@ async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overl
         Requested::Covered
     );
 
+    // A published app the workspace never connected is known by its row alone.
+    let app = publish_app(&fixtures.shared_lane(), app_entry("amber-otter-mcp")).await;
+    assert_eq!(
+        refused(live.ask(&fixtures, app.id()).await),
+        Some(error_code::FLEET_PROVIDER_NOT_CONNECTED)
+    );
+
     // Hosted MCP vault connection without an enabled MCP server is refused.
     fixtures
         .store_secret_kind(
             &live.workspace,
-            "notion-mcp",
+            app.id(),
             afd_vault::Kind::Connection,
             &json!({"access_token": "ntn-fixture"}),
         )
         .await;
     assert!(
-        live.ask(&fixtures, "notion-mcp").await.is_err(),
+        live.ask(&fixtures, app.id()).await.is_err(),
         "hosted MCP connection without enabled server must be refused"
     );
     fixtures.cleanup().await;

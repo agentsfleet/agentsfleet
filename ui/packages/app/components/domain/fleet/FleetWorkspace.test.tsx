@@ -35,7 +35,7 @@ describe("the lists' owner", () => {
     }
     const view = render(<FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}><Actions /></FleetListsProvider>);
     fireEvent.click(screen.getByRole("button", {name: "Update"}));
-    expect(signals.map(signal => signal?.aborted)).toEqual([false, false]);
+    await waitFor(() => expect(signals.map(signal => signal?.aborted)).toEqual([false, false]));
     view.unmount();
     expect(signals.map(signal => signal?.aborted)).toEqual([true, true]);
     remote.resolve();
@@ -192,7 +192,8 @@ describe("the lists' owner", () => {
     expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
     fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
-    await waitFor(() => expect(calls).toHaveLength(8));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls.at(-1)?.path).toBe(`${BASE}/access`);
     expect(within(section("Can access")).getByText(/doesn’t have access here/)).toBeTruthy();
     expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
   });

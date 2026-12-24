@@ -2,7 +2,7 @@
 
 import { createContext, memo, useContext, useDeferredValue, useLayoutEffect, useId, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
-import { Section } from "@agentsfleet/design-system";
+import { Section, cn } from "@agentsfleet/design-system";
 import Image from "next/image";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -64,7 +64,7 @@ const COMPONENTS = {
       </ul>
     );
   },
-  ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
+  ol: ({ children, start, className }) => <ol start={start} className={cn("list-decimal space-y-md ps-[1.4em]", className)}>{children}</ol>,
   li: function Item({children, id, className}) {
     const scope = useContext(DocumentId);
     const isTaskItem = className?.split(/\s+/).includes("task-list-item") ?? false;
@@ -78,7 +78,7 @@ const COMPONENTS = {
       type={type}
       checked={checked}
       disabled={disabled}
-      className="fleet-markdown-checkbox mr-sm align-middle"
+      className="fleet-markdown-checkbox"
     />
   ),
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,

@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_crypto::secret::SecretString;
+use af_crypto::secret::{SecretBytes, SecretString};
 use afd_connector::{
     Archetype, Finishing, Landed, Provider, Rejected, callback, github, subscription,
 };
@@ -91,7 +91,7 @@ const REASON_SLOT_SPENT: &str = "state_slot_spent";
 /// `POST /v1/connectors/{provider}/callback` — the dashboard, completing.
 ///
 /// # Errors
-/// `UZ-CONN-004` for an unshipped provider, `UZ-REQ-001` for a missing state or
+/// `UZ-CONN-004` for a provider no published app is, `UZ-REQ-001` for a missing state or
 /// code or a malformed `installation_id`, `UZ-CONN-002` for a state that is
 /// forged, expired, spent or somebody else's, `UZ-AUTH-001` for a caller who
 /// does not hold the workspace the state names, `UZ-CONN-001` for a provider
@@ -138,14 +138,15 @@ pub(crate) async fn complete<D: TenantPlane>(
     RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    let provider = provider_of(&provider_segment)?;
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let params = parse_callback_params(provider, query.as_deref().unwrap_or_default(), &body)?;
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
+    let secret = state_secret(&services, admin).await?;
     let (workspace, spent) = verify_and_spend_callback(
         &services,
-        admin,
+        &secret,
         provider,
         &principal,
         &person,
@@ -156,6 +157,7 @@ pub(crate) async fn complete<D: TenantPlane>(
     finish_callback(
         services.as_ref(),
         admin,
+        &secret,
         &workspace,
         provider,
         &spent,
@@ -167,6 +169,7 @@ pub(crate) async fn complete<D: TenantPlane>(
 async fn finish_callback<D: TenantPlane>(
     services: &D,
     admin: &Uuid7,
+    secret: &SecretBytes,
     workspace: &Uuid7,
     provider: Provider,
     spent: &afd_connector::Spent,
@@ -187,6 +190,7 @@ async fn finish_callback<D: TenantPlane>(
                 unsubscribed: params.unsubscribed,
                 redirect_uri: &redirect_uri,
                 api_base_url: services.deployment(),
+                secret,
             },
             services.now(),
         )
@@ -224,7 +228,7 @@ fn parse_callback_params(
 ) -> Result<CallbackParams, Refusal> {
     let state = optional(query, PARAM_STATE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
-    if matches!(provider.archetype(), Archetype::Subscription(_)) {
+    if provider.archetype() == Archetype::Subscription {
         return parse_subscription_params(state, query, body);
     }
     let code = optional(query, PARAM_CODE)?
@@ -285,20 +289,19 @@ fn parse_subscription_params(
 
 async fn verify_and_spend_callback<D: TenantPlane>(
     services: &Arc<D>,
-    admin: &Uuid7,
+    secret: &SecretBytes,
     provider: Provider,
     principal: &afd_auth::Principal,
     person: &PersonIdentity,
     method: &str,
     presented: &str,
 ) -> Result<(Uuid7, afd_connector::Spent), Refusal> {
-    let secret = state_secret(services, admin).await?;
     // Step 1 — the signature, the window, and whether this is the person who started it.
     let verified = services
         .connectors()
         .verify(
             provider,
-            &secret,
+            secret,
             presented,
             person.subject(),
             services.now(),

@@ -46,11 +46,16 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
   await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
   const access = summary.getByRole("region", {name: "Can access"});
-  await expect(access.getByText(/GitHub\s+Restricted/)).toBeVisible();
+  await expect(access.getByText("Restore requested", {exact: true})).toBeVisible();
   await access.getByRole("button", {name: "Review access restore request"}).click();
   const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   await approval.getByRole("button", {name: "Approve", exact: true}).click();
-  await expect(access.getByTitle("GitHub · Workspace app")).toBeVisible();
+  await expect(access.getByRole("button", {name: "Restrict access: GitHub"})).toBeVisible();
+  await expect(access.getByText("REGISTRY_TOKEN", {exact: true})).toBeVisible();
+  await expect(access.getByText("incident-key")).toHaveCount(0);
+  await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Restrict access"}).click();
+  await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
   await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
   await page.locator("#watch-capture > summary").click();
@@ -106,7 +111,8 @@ test("the restore drill and separate tool reference share one receipt presentati
   await chat.locator("#live-request-access > summary").click();
   const access = chat.locator("#live-request-access");
   await expect(access.locator(".log-meta")).toHaveText("Duration 264ms");
-  await expect(access.locator("footer")).toHaveText("Already available");
+  await expect(access.locator("summary .tool-action")).toHaveText("Confirmed access github");
+  await expect(access.locator("footer")).toHaveText("Access already available");
   await expect(page).toHaveURL(review("linkwarden-restore"));
 });
 
@@ -183,7 +189,7 @@ test("the public search conversation keeps the page read and the other search re
   await expect(steps.nth(0).locator("summary")).toContainText("Searched the web IANA example domains documentation");
   await expect(steps.nth(1).locator("summary")).toHaveText(`Read page ${firstPage}`);
   await page.mouse.move(0, 0);
-  for (const [theme, heading, caption] of [["light", "rgb(73, 83, 97)", "rgb(102, 112, 123)"], ["dark", "rgb(194, 199, 208)", "rgb(133, 139, 149)"]] as const) {
+  for (const [theme, heading, caption] of [["light", "rgb(65, 77, 92)", "rgb(102, 112, 123)"], ["dark", "rgb(209, 214, 223)", "rgb(133, 139, 149)"]] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await expect(chat.getByText("Searched the web and read a page", {exact: true})).toHaveCSS("color", heading);
     await expect(steps.nth(1).locator("summary")).toHaveCSS("font-weight", "400");

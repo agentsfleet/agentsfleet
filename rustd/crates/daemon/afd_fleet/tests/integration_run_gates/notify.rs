@@ -79,15 +79,6 @@ impl Vendor for FakeNotifier {
             .unwrap_or(Ok(()));
         Box::pin(std::future::ready(outcome))
     }
-
-    fn validate_user<'a>(
-        &'a self,
-        _token: &'a SecretString,
-        _user_key: &'a SecretString,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<bool, NotifyFailure>> {
-        Box::pin(std::future::ready(Ok(true)))
-    }
 }
 
 pub(super) struct NotifyScenario {

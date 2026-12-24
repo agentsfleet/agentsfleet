@@ -1,7 +1,8 @@
+import { use } from "react";
 import Link from "next/link";
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@agentsfleet/design-system";
 import { formatBalance } from "@/lib/money";
-import { NANOS_PER_USD } from "@/lib/types";
+import { NANOS_PER_USD, type TenantBilling } from "@/lib/types";
 
 export const BALANCE_HREF = "/settings/billing";
 export const BALANCE_LABEL = "Usage · Credits";
@@ -16,6 +17,17 @@ export function formatHeaderBalance(nanos: string): string {
   const amount = BigInt(nanos);
   const magnitude = amount < 0n ? -amount : amount;
   return magnitude < NANOS_PER_CENT ? formatBalance(nanos) : formatBalance(nanos, CENT_DIGITS);
+}
+
+export type ShellBilling = TenantBilling | null | Promise<TenantBilling | null>;
+
+/** Only the amount suspends. The workspace switcher and Usage stay usable. */
+export function ShellBalance({billing, menu = false}: {billing: ShellBilling; menu?: boolean}) {
+  const value = billing && "then" in billing ? use(billing) : billing;
+  if (!value) return null;
+  return menu
+    ? <span aria-label="Credit balance" className="text-eyebrow tabular-nums text-muted-foreground">{formatHeaderBalance(value.balance_nanos)}</span>
+    : <BalanceLink balanceNanos={value.balance_nanos} isExhausted={value.is_exhausted} />;
 }
 
 export function BalanceLink({

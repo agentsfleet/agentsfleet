@@ -1,5 +1,7 @@
-import { PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
+import { EmptyState, PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
+import { KeyIcon } from "@phosphor-icons/react/ssr";
 import { requireCredential } from "@/lib/auth/credential";
+import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { PROVIDER_MODE } from "@/lib/types";
 import { getConnectorCatalogCached, getTenantProviderCached, listSecretsCached } from "./lib/reads";
 import SecretsList from "./components/SecretsList";
@@ -17,15 +19,15 @@ export default async function SecretsPage({
   const { workspaceId } = await params;
   const token = await requireCredential();
 
-  const [secretsResp, providerResult, catalog] = await Promise.all([
-    listSecretsCached(workspaceId, token),
+  const secretsRead = listSecretsCached(workspaceId, token);
+  const [{secrets}, providerResult, catalog] = await Promise.all([
+    secretsRead,
     getTenantProviderCached(token),
-    // Only the delete dialog's wording rides on this read, so a failed one
-    // costs the warning rather than the page. The server disconnects a
-    // connection's secret on delete either way.
-    getConnectorCatalogCached(workspaceId, token).catch(() => []),
+    // The catalogue only names a connection's app, so it is read when there is one.
+    secretsRead.then(({secrets}) => secrets.some(secret => secret.kind === SECRET_KIND.connection)
+      ? getConnectorCatalogCached(workspaceId, token).catch(() => [])
+      : []),
   ]);
-  const secrets = secretsResp.secrets;
   // The secret backing the active self-managed provider can't be deleted from
   // here — deleting it would strand the workspace's live model setup.
   const protectedSecretName =
@@ -44,12 +46,18 @@ export default async function SecretsPage({
         <PageTitle>{SECRETS_PAGE_TITLE}</PageTitle>
       </PageHeader>
 
-        <SecretsList
-            workspaceId={workspaceId}
-            secrets={secrets}
-            protectedSecretName={protectedSecretName}
-            connections={connections}
-        />
+      {/* Only the server says there are no secrets. The list hides a row it is
+          deleting before the answer arrives, and shows an empty table until then. */}
+      {secrets.length === 0 ? <EmptyState
+        icon={<KeyIcon size={28} />}
+        title="Keep your credentials in one place"
+        description="Create a secret for the services your fleets need. Saved values are encrypted and stay hidden; you can replace them whenever needed."
+      /> : <SecretsList
+        workspaceId={workspaceId}
+        secrets={secrets}
+        protectedSecretName={protectedSecretName}
+        connections={connections}
+      />}
     </PageLayout>
   );
 }

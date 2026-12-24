@@ -80,15 +80,19 @@ describe("DashboardLayout edge branches", () => {
     vi.doMock("@/lib/api/tenant_billing", () => ({
       getTenantBillingCached: vi.fn().mockRejectedValue(new Error("billing-down")),
     }));
+    const balance = vi.fn();
     vi.doMock("@/components/layout/ShellFrame", () => ({
-      ShellFrame: ({ billing, children }: { billing: unknown; children: React.ReactNode }) =>
-        React.createElement("div", { "data-billing": billing === null ? "null" : "present" }, children),
+      ShellFrame: ({ billing, children }: { billing: unknown; children: React.ReactNode }) => {
+        balance(billing);
+        return children;
+      },
     }));
     const { default: DashboardLayout } = await import("../app/(dashboard)/layout");
     const markup = renderToStaticMarkup(
       await DashboardLayout({ children: React.createElement("span", null, "ok") }),
     );
-    expect(markup).toContain('data-billing="null"');
+    expect(balance).toHaveBeenCalledOnce();
+    expect(await balance.mock.calls[0]![0]).toBeNull();
     expect(markup).toContain("ok");
   });
 });

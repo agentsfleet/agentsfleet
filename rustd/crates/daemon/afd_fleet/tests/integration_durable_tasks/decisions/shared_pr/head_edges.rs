@@ -162,6 +162,7 @@ async fn assert_cold_session_outage(case: &Case, fixture: &Decisions<'_>, task_i
     plane.broker = std::sync::Arc::new(afd_credential::credential::Broker::new(
         std::sync::Arc::new(afd_credential::secrets::connector::Registry::default()),
         std::sync::Arc::new(afd_credential::credential::Vendors::new(
+            case.held.fixtures.database.clone(),
             platform,
             dead_client.clone(),
         )),

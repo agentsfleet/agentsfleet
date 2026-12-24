@@ -1,3 +1,4 @@
+import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -12,6 +13,7 @@ import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/Se
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
 import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 import type { McpServer } from "@/lib/api/mcp-servers";
@@ -30,9 +32,21 @@ const PAGES = [
   {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
+const published = (id: string, state: Pick<ConnectorCatalogEntry, "connected" | "label">) =>
+  appCatalogue.filter(app => app.id === id).map(app => ({...app, ...state}));
 const CONNECTORS: ConnectorCatalogEntry[] = [
-  {id: "github", display_name: "GitHub", archetype: "app_install", configured: true, connected: true, label: "Release workspace"},
-  {id: "slack", display_name: "Slack", archetype: "oauth2", configured: true, connected: false, label: null},
+  ...published("github", {connected: true, label: "Release workspace"}),
+  ...published("slack", {connected: false, label: null}),
+];
+
+const DIRECTORY: ConnectorCatalogEntry[] = [
+  ...Object.entries({github: "agentsfleet", slack: "agentsfleet", zoho: "https://www.zohoapis.com", jira: "agentsfleet", linear: "Linear", pushover: null})
+    .flatMap(([id, label]) => published(id, {connected: true, label})),
+  // Made-up apps bring the list to a length worth filtering.
+  ...["X", "LinkedIn", "Reddit", "Bluesky", "Telegram"].map(name => ({
+    id: name.toLowerCase(), display_name: name, description: "Sample app", keywords: [], retired: false,
+    configured: true, connected: false, label: null,
+  })),
 ];
 
 /** Production components and page composition; explicit samples, no live writes. */
@@ -62,26 +76,35 @@ function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
 
 function ConnectedAppsFixture() {
   const query = new URLSearchParams(location.search);
+  const catalogue = query.get("catalogue");
   const [servers, setServers] = useState<McpServer[] | null>(() => {
     if (query.get("mcp") === "unavailable") return null;
     if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
-      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"}];
+      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
-  const hosted: ConnectorCatalogEntry[] = query.has("hosted") ? [
-    {id: "notion-mcp", display_name: "Notion", archetype: "oauth2", configured: true, connected: query.get("hosted") === "connected", label: null},
-    {id: "sentry-mcp", display_name: "Sentry", archetype: "oauth2", configured: true, connected: false, label: null},
-  ] : [];
+  const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
+    ? hostedCatalogue.map(entry => ({...entry, connected: entry.id === "notion-mcp" && query.get("hosted") === "connected"})) : [];
+  const native = catalogue === "full" ? appCatalogue.filter(entry => !entry.mcp).map(entry => ({
+    ...entry,
+    display_name: entry.id === "jira" ? "Jira Service Management for Customer Operations" : entry.display_name,
+    description: entry.id === "jira" ? "Follow issues across regional support teams and answer questions in long-running customer handoffs." : entry.description,
+    connected: entry.id === "github" || entry.id === "linear",
+    label: entry.id === "github" ? "Release workspace" : null,
+    retired: entry.id === "linear",
+    configured: entry.id !== "jira" && entry.id !== "linear",
+  })) : catalogue === "empty" || catalogue === "unavailable" ? [] : query.has("directory") ? DIRECTORY : CONNECTORS;
   const refresh = () => {
     if (query.has("mcpTransport")) {
       void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
+    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
+      ? <ConnectorsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
   </div></ConnectedAppsLayout>;
 }
 

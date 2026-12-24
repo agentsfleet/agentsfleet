@@ -45,6 +45,8 @@ pub struct McpServerRecord {
 /// Minimal enabled-server projection used when building `ExecutionPolicy`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnabledMcpServer {
+    /// The published app `secret_name` belongs to, read with the server.
+    pub provider: Option<crate::Provider>,
     /// Workspace-unique lowercase slug.
     pub slug: String,
     /// Human-readable display label.
