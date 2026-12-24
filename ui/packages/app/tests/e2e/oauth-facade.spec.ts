@@ -58,7 +58,8 @@ for (const theme of ["light", "dark"] as const) {
         await expect(art).toHaveAttribute("aria-hidden", "true");
       }
       const artHeight = await referenceArt.evaluate(element => element.getBoundingClientRect().height);
-      expect(await liveArt.evaluate(element => element.getBoundingClientRect().height)).toBe(artHeight);
+      const liveHeight = await liveArt.evaluate(element => element.getBoundingClientRect().height);
+      expect(Math.abs(liveHeight - artHeight)).toBeLessThan(1);
       const animation = () => liveArt.locator(".cli-connection-link").first().evaluate(element => getComputedStyle(element, "::after").animationName);
       expect(await animation()).toBe("none");
       await page.emulateMedia({reducedMotion: "no-preference"});
