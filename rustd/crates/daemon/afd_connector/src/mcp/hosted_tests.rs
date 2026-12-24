@@ -6,7 +6,6 @@ use serde_json::json;
 
 #[test]
 fn only_bearer_responses_with_usable_lifetimes_become_hosted_grants() -> Result<(), &'static str> {
-    let provider = hosted_app("notion-mcp");
     let now = Timestamp::UNIX_EPOCH;
     for response in [
         json!({"access_token":"token"}),
@@ -15,11 +14,11 @@ fn only_bearer_responses_with_usable_lifetimes_become_hosted_grants() -> Result<
         json!({"token_type":"Bearer","access_token":"token","expires_in":-1}),
         json!({"token_type":"Bearer","access_token":"token","expires_in":i64::MAX}),
     ] {
-        assert!(grant(provider, &response, now).is_none());
+        assert!(grant(&response, now).is_none());
     }
     let response =
         json!({"token_type":"BEARER","access_token":" token ","refresh_token":"","expires_in":0});
-    let held = grant(provider, &response, now).ok_or("valid grant")?;
+    let held = grant(&response, now).ok_or("valid grant")?;
     assert_eq!(held.handle.get("access_token"), Some(&json!("token")));
     assert_eq!(held.handle.get("expires_at_ms"), Some(&json!(0)));
     assert!(!held.handle.contains_key("refresh_token"));

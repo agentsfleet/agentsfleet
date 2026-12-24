@@ -5,7 +5,7 @@ import { sampleMcpServer } from "../e2e/fixtures/mcp-browser-actions";
 
 export const server = sampleMcpServer;
 export const workspace = "review-workspace";
-export const notion: ConnectorCatalogEntry = {id: "notion-mcp", archetype: "oauth2", display_name: "Notion", description: "Search and edit pages", keywords: ["docs"],
+export const notion: ConnectorCatalogEntry = {id: "notion-mcp", display_name: "Notion", description: "Search and edit pages", keywords: ["docs"],
   retired: false, connected: false, configured: true, label: null};
 const actionMocks = vi.hoisted(() => ({names: vi.fn(), refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), disconnect: vi.fn()}));
 export const actions = actionMocks;

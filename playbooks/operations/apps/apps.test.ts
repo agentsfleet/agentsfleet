@@ -8,7 +8,7 @@ function entry(id: string, change: object = {}): object {
   return { ...apps.find((app) => app.id === id), ...change };
 }
 
-// The MCP apps are not named here, so adding one edits apps.json alone.
+// No test here depends on what a real MCP app's entry says, so adding, changing or retiring one edits apps.json alone.
 test("lists every app the daemon has its own code for", () => {
   expect(apps.map((app) => app.id).filter((id) => !id.endsWith("-mcp")).sort())
     .toEqual(["github", "jira", "linear", "pushover", "slack", "zoho"]);
@@ -35,10 +35,11 @@ test.each(["notion-mcp", "slack", "pushover"])("refuses a field %s does not have
 });
 
 test("refuses one id twice, and one name on two active apps", () => {
-  const twin = entry("notion-mcp", { id: "notion-two-mcp" });
+  const active = { name: "Notion", retired: false };
+  const twin = entry("notion-mcp", { ...active, id: "notion-two-mcp" });
   expect(() => parseApps([entry("notion-mcp"), entry("notion-mcp")])).toThrow(new AppRefused("notion-mcp: two apps share an id"));
-  expect(() => parseApps([entry("notion-mcp"), twin])).toThrow(new AppRefused("Notion: two active apps share a name"));
-  expect(parseApps([entry("notion-mcp", { retired: true }), twin])).toHaveLength(2);
+  expect(() => parseApps([entry("notion-mcp", active), twin])).toThrow(new AppRefused("Notion: two active apps share a name"));
+  expect(parseApps([entry("notion-mcp", { ...active, retired: true }), twin])).toHaveLength(2);
 });
 
 test("the command fails on a refused connection and prints no password", () => {

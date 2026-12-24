@@ -33,9 +33,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// One catalogue row, as the wire renders it.
 ///
-/// The shape and its two archetype spellings are `afd_api_wire::connector`'s.
-/// Both strings are a wire shape the dashboard switches on rather than a
-/// description this surface is free to improve.
+/// The shape and its archetype spellings are `afd_api_wire::connector`'s.
 fn entry(row: Catalogued) -> CatalogueEntry<'static> {
     let app = row.app;
     let archetype = match app.provider().archetype() {
@@ -169,9 +167,8 @@ mod tests {
 
     /// The archetype is the registry's, spelled as the wire shape.
     ///
-    /// The dashboard switches on these strings to decide which connect flow to
-    /// start, so a GitHub row rendered as `oauth2` would start a consent
-    /// round-trip for a connector that installs an App instead.
+    /// The CLI prints these strings as an app's kind, so a GitHub row rendered as
+    /// `oauth2` would name a flow it does not run.
     #[test]
     fn each_app_renders_the_kind_of_flow_its_code_runs() {
         for (provider, archetype) in [

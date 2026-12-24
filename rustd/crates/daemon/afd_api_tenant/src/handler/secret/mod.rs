@@ -29,10 +29,11 @@ mod support;
 pub(crate) use self::delete::__path_remove;
 pub(crate) use self::delete::remove;
 
+pub(crate) use support::provider_named;
 use support::{
-    check_stored_kind_writable, check_system_model_name, parse_writable_kind, provider_named,
-    read_body, read_store_body, require_system_scope, summary, unpublished_name, writable_create,
-    writable_name,
+    check_stored_kind_writable, check_system_model_name, parse_writable_kind, read_body,
+    read_store_body, require_system_scope, summary, unpublished_name, writable_checkpoint,
+    writable_create,
 };
 
 const EVENT_STORE: &str = "secret_store_failed";
@@ -95,7 +96,7 @@ pub(crate) async fn store<D: TenantPlane>(
 ) -> Result<(StatusCode, Json<StoredSecret>), Refusal> {
     let request = read_store_body(&body)?;
     let name = SecretName::parse(&request.name).map_err(Refusal::at(EVENT_STORE))?;
-    writable_name(&name)?;
+    writable_checkpoint(&name)?;
     unpublished_name(services.as_ref(), &name, EVENT_STORE).await?;
     let kind = parse_writable_kind(&request.kind)?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
@@ -224,7 +225,7 @@ pub(crate) async fn replace<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let name = SecretName::parse(&name).map_err(Refusal::at(EVENT_REPLACE))?;
-    writable_name(&name)?;
+    writable_checkpoint(&name)?;
     unpublished_name(services.as_ref(), &name, EVENT_REPLACE).await?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
     if is_system {

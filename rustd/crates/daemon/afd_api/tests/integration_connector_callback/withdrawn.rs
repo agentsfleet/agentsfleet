@@ -1,5 +1,4 @@
-//! A connect whose app is withdrawn between start and finish: its credentials,
-//! or the row that lists it.
+//! A connect whose app is withdrawn between start and finish.
 //!
 //! The start reads the deployment's app to build the consent URL, and the
 //! finish reads it again to redeem the code. An operator can remove it in
@@ -8,13 +7,10 @@
 
 #![cfg(feature = "test-util")]
 
-use afd_connector::registry::test_apps::{native_entry, publish_app};
-use afd_db::config::DbRole;
-
 use super::*;
 
-/// An app no row lists answers like a provider nobody has heard of, on the way
-/// out and on the way back. A workspace's status needs no row.
+/// An app no row lists connects as a provider nobody has heard of. A
+/// workspace's status needs no row.
 #[tokio::test]
 async fn an_app_no_row_lists_connects_as_an_unknown_provider() {
     let fixture = Fixture::create_private().await;
@@ -32,19 +28,6 @@ async fn an_app_no_row_lists_connects_as_an_unknown_provider() {
     assert_unknown(refused).await;
     let read = send(&router, Method::GET, &status, Some(&fixture.token), "").await;
     assert_eq!(read.status(), StatusCode::OK);
-
-    publish_app(&fixture.lane, native_entry(PROVIDER)).await;
-    let state = start_connect(&router, &fixture, PROVIDER).await;
-    let migrator = fixture.lane.open(DbRole::Migrator, &[]).await;
-    sqlx::query("DELETE FROM connector.apps")
-        .execute(&mut *migrator.acquire().await.expect("a migrator connection"))
-        .await
-        .expect("the row is withdrawn");
-    drop(migrator);
-    let refused = complete(&router, &fixture, PROVIDER, &state).await;
-    assert_unknown(refused).await;
-    assert_eq!(provider.exchanges(), 0, "no row, so no code is redeemed");
-    assert!(fixture.grant(PROVIDER).await.is_none());
 
     provider.close();
     fixture.cleanup().await;

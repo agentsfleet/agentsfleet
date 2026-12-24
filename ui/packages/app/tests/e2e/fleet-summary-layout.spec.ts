@@ -335,7 +335,7 @@ test("Review focuses the exact restore request and both decision targets remain 
   const otherId = "0199a801-1000-7000-8000-0000000000e4";
   const gate = {gate_id: gateId, workspace_id: WORKSPACE, fleet_id: FLEET_ID, action_id: "restore", status: "pending",
     gate_type: "access_restore", proposed_action: "restore access to github", tool_name: "request_access", action_name: "github",
-    blast_radius: "lifts the access restriction", evidence: {service: "github", kind: "app", hosts: ["api.github.com", "uploads.github.com"]}};
+    blast_radius: "lifts the access restriction", evidence: {service: "github", namespace: "vault", kind: "app", hosts: ["api.github.com", "uploads.github.com"]}};
   const app = {name: "github", label: "GitHub", resource_type: "app", namespace: "vault", host: "api.github.com",
     status: "restricted", restriction_id: "0199a801-1000-7000-8000-0000000000e0", restricted_at: "2026-11-01T12:00:00Z", pending_gate_id: gateId};
   const server = {...app, name: "incident", label: "Incident tools", namespace: "mcp", resource_type: "mcp", host: null,

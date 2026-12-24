@@ -55,7 +55,7 @@ const modelSchema = z.strictObject({
   const { context, inputs_source_url: inputsLink, inference: { base_url, inputs, max_output_tokens } } = model;
   const onProviderSite = (url: string) => hostOf(url) === PROVIDER_SITES[model.provider];
   const rules: Array<[holds: boolean, otherwise: string]> = [
-    [leaveNoHole(model.prices), "prices must start with a base price, run with no gap or overlap, and end open and paid"],
+    [leaveNoHole(model.prices), "prices must start with a base price already in force, run with no gap or overlap, and end open and paid"],
     [model.prices.every((price) => new Decimal(price.cached_input).lte(price.input)), "cached input costs more than input"],
     [model.prices.every((price) => isFree(price.input) || new Decimal(price.input).gte(LOWEST_INPUT_PRICE)),
       "input is a placeholder, not a price"],
@@ -151,14 +151,17 @@ function pair<T>(next: T[], old: T[], keyOf: (entry: T) => string): Array<Pair<T
 
 /**
  * The daemon charges nothing for tokens no price covers, so a model's prices leave no hole. The first one covers every
- * prompt. Each prompt size then runs from date to date with no gap or overlap, up to a price that is open and paid. A
- * free window is legal, because a paid price has to follow it.
+ * prompt and is already in force, because an apply deletes every price the list lacks. Each prompt size then runs from
+ * date to date with no gap or overlap, up to a price that is open and paid. A free window is legal, because a paid
+ * price has to follow it.
  */
 function leaveNoHole(prices: Price[]): boolean {
   const byDate = prices.toSorted((left, right) => Date.parse(left.effective_from) - Date.parse(right.effective_from)
     || left.prompt_tokens_above - right.prompt_tokens_above);
   const sizes = [...Map.groupBy(byDate, (price) => price.prompt_tokens_above).values()];
-  return byDate[0]?.prompt_tokens_above === 0 && sizes.every((size) => size.every((price, index) => {
+  const [first] = byDate;
+  if (first === undefined || first.effective_from > new Date().toISOString()) return false;
+  return first.prompt_tokens_above === 0 && sizes.every((size) => size.every((price, index) => {
     const next = size[index + 1];
     if (next === undefined) return price.effective_until === null && !RATES.some((rate) => isFree(price[rate]));
     return price.effective_from < next.effective_from && price.effective_until === next.effective_from;

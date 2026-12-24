@@ -206,7 +206,7 @@ A typed "Save" skips that check, because its turn refuses every proposal itself.
 Any other message that proposes an edit still uses the check.
 
 The default model's settings and prices come from the checked catalogue; an existing platform default is preserved.
-Bootstrap also publishes the apps in `playbooks/operations/apps/apps.json` to this worktree's database.
+`make acceptance` also publishes the apps in `playbooks/operations/apps/apps.json` to this worktree's database.
 Signing keys stay in the signing process's environment, and temporary setup sessions are revoked.
 
 An interrupted runner enrollment leaves a private `.enrolling` marker beside the registration file; another run refuses to enroll again.

@@ -31,7 +31,7 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () =
 }));
 
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { CONNECTOR_ARCHETYPE, type ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 
 const WS = "ws_pushover";
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
@@ -41,7 +41,6 @@ const RETURN_PATH = `/w/${WS}/integrations`;
 
 const PUSHOVER: ConnectorCatalogEntry = {
   id: "pushover",
-  archetype: CONNECTOR_ARCHETYPE.subscription,
   display_name: "Pushover",
   description: "Send alerts to your phone",
   keywords: ["alerts"],

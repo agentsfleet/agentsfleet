@@ -3,16 +3,14 @@
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useFleetLists } from "../fleet/FleetListsProvider";
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
-import { connectorLabels } from "@/lib/connectors/labels";
 
 /** Names the resource as the fleet's access list does, or by its id while that list is not loaded. */
 export function useAccessTitle(gate: SummaryApproval) {
   const access = useFleetLists()?.access;
-  const {service: name, namespace, kind} = gate.evidence ?? {};
+  const {service: name, namespace} = gate.evidence ?? {};
   if (typeof name !== "string" || !name) return null;
   const rows = access?.kind === "ready" ? access.items : [];
-  const label = rows.find(row => row.name === name && row.namespace === namespace)?.label
-    ?? (kind === "app" ? connectorLabels.get(name) : undefined) ?? name;
+  const label = rows.find(row => row.name === name && row.namespace === namespace)?.label ?? name;
   return `Restore ${label} access?`;
 }
 

@@ -1,11 +1,11 @@
-// The acceptance and daemon environment files, hosted task checkpoints, the local target, the app list and the platform fixture refresh.
+// The acceptance and daemon environment files, hosted task checkpoints, the local target and the platform fixture refresh.
 
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { localTarget, platformSession, publishApps } from "./bootstrap";
+import { localTarget, platformSession } from "./bootstrap";
 import { checkpointKeys, checkpointToml, configureCiCheckpoints } from "./ci-checkpoints";
 import { fakeFetch, fakeRequest, FIXTURE_WORKSPACE, installHooks, LOCAL_API, root, ROOT, SCRIPT, SECRET_BAG, SECRETS_PATH, SHELL_TIMEOUT_MS } from "./bootstrap.fixture";
 
@@ -210,18 +210,6 @@ describe("local target", () => {
     await expect(platformSession()).rejects.toThrow(/loopback API/);
     expect(fetch).not.toHaveBeenCalled();
   });
-});
-
-test("the app list goes to this worktree's own database, and a failure stops the bootstrap", async () => {
-  process.env.AGENTSFLEET_PG_HOST_PORT = "10016";
-  process.env.PATH = `${root}:${process.env.PATH}`;
-  await writeFile(join(root, "bun"), '#!/bin/sh\nprintf "%s\\n" "$DATABASE_URL" "$@" >"$0.calls"\n', { mode: 0o755 });
-  await publishApps("wt_1234abcd");
-  const [address, script, ...flags] = (await readFile(join(root, "bun.calls"), "utf8")).trimEnd().split("\n");
-  expect([address, ...flags]).toEqual(["postgres://agentsfleet:agentsfleet@127.0.0.1:10016/dev_wt_1234abcd?sslmode=disable", "--apply"]);
-  expect(existsSync(script ?? "")).toBe(true);
-  await writeFile(join(root, "bun"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  await expect(publishApps("wt_1234abcd")).rejects.toThrow("the app list could not be published");
 });
 
 test("local bootstrap refreshes the platform fixture when the first session loses its grant", async () => {

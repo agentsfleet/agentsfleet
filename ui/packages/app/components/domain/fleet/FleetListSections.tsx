@@ -26,7 +26,6 @@ import {
   type FleetRepository,
   type FleetTrigger,
 } from "@/lib/api/fleet-detail";
-import { connectorLabels } from "@/lib/connectors/labels";
 import { repositoryHref } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
 import { workspacePath } from "@/lib/workspace-routes";
@@ -95,7 +94,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     status: schedule.status === "active" ? undefined : scheduleStateText(schedule),
     detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p></>,
     action: {kind: "schedule", schedule}, actionLabel: `Delete schedule: ${schedule.description}`,
-  }), triggerRow);
+  }), trigger => triggerRow(trigger, access));
   const wakeRows = schedules && wakes.kind === "ready"
     ? {...wakes, items: wakes.items.filter(row => row.action.kind !== "schedule")} : wakes;
   const hasMcp = access.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
@@ -220,18 +219,19 @@ function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingActio
   </ListItem>;
 }
 
-function appEventLabel(trigger: FleetTrigger, events?: string): string {
+function appEventLabel(trigger: FleetTrigger, access: readonly FleetAccessEntry[], events?: string): string {
   if (trigger.source === "github") {
     return `GitHub · ${(trigger.repositories ?? []).join(", ") || "every repository"}`;
   }
-  return `${connectorLabels.get(trigger.source) ?? trigger.source} · ${events ?? "every event"}`;
+  const app = access.find(entry => entry.resource_type === ACCESS_RESOURCE_TYPE.app && entry.name === trigger.source);
+  return `${app?.label ?? trigger.source} · ${events ?? "every event"}`;
 }
 
-function triggerRow(trigger: FleetTrigger): Row {
+function triggerRow(trigger: FleetTrigger, access: readonly FleetAccessEntry[]): Row {
   const icon = <LightningIcon className={SUMMARY_ICON} aria-hidden="true" />;
   const events = trigger.events?.length ? trigger.events.join(", ") : undefined;
   const label = trigger.kind === TRIGGER_KIND.webhook ? `Webhook · ${trigger.source}`
-    : trigger.kind === TRIGGER_KIND.appEvent ? appEventLabel(trigger, events)
+    : trigger.kind === TRIGGER_KIND.appEvent ? appEventLabel(trigger, access, events)
     : trigger.kind === TRIGGER_KIND.mention ? `Slack · ${trigger.channel ?? "any channel"}` : `${trigger.kind} · ${trigger.source}`;
   const detailEvents = trigger.kind === TRIGGER_KIND.appEvent && trigger.source !== "github" ? undefined : events;
   return {key: trigger.id, icon, label, detail: [trigger.url, detailEvents].filter(Boolean).join("\n"), action: {kind: "trigger", trigger}, actionLabel: `Delete trigger: ${label}`};

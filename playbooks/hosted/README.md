@@ -80,7 +80,7 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 5. Sync every system workspace vault bag in one command:
    `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
    Proof: each bag prints `✓ <BAG> created` (or `replaced`), and an MCP app with no client yet is named as skipped.
-6. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$AF_ADMIN_WORKSPACE_ID"`).
+6. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
 7. [Seed the decision model](../operations/models/001_playbook.md#seed-the-decision-model).
    Proof: `agentsfleet platform models list` shows `typesafe`.

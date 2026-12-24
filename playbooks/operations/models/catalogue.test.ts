@@ -7,7 +7,7 @@ const NOVEMBER = "2026-11-01T00:00:00.000Z";
 const DECEMBER = "2026-12-01T00:00:00.000Z";
 const FREE = { input: "0", cached_input: "0", output: "0" };
 const RATES = ["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"];
-const HOLE = `${KEY}: prices must start with a base price, run with no gap or overlap, and end open and paid`;
+const HOLE = `${KEY}: prices must start with a base price already in force, run with no gap or overlap, and end open and paid`;
 const EVERY_PROMPT = `prompts over 0 tokens from ${START}`;
 
 function list(...models: unknown[]): unknown {
@@ -40,6 +40,7 @@ describe("dates and amounts leave no token uncharged", () => {
     ["a price that ends the moment it starts", [price({ effective_until: START }), price()]],
     ["a price that ends before it starts", [price({ effective_from: DECEMBER, effective_until: NOVEMBER }), price({ effective_from: NOVEMBER })]],
     ["no base price", [price({ prompt_tokens_above: 272_000 })]],
+    ["a first price that has not started", [price({ effective_from: "9999-01-01T00:00:00.000Z" })]],
     ["a long-prompt price that starts before the base price", [price({ prompt_tokens_above: 272_000 }), price({ effective_from: NOVEMBER })]],
     ["a gap in the long-prompt prices", [price(), price({ prompt_tokens_above: 272_000, effective_until: NOVEMBER }),
       price({ prompt_tokens_above: 272_000, effective_from: DECEMBER })]],

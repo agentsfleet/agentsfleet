@@ -6,11 +6,16 @@ use super::listed::card;
 use super::*;
 use afd_connector::mcp::{AuthKind, McpServerPatch};
 use afd_connector::registry::test_apps::{app_entry, publish_app, with};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use serde_json::{Value, json};
 
-/// Client credentials in every shape an app's token endpoint may take them.
-const HOSTED_APP_BAG: &[u8] =
-    br#"{"client_id":"hosted-client","client_secret":"hosted-secret","pkce_secret":"private-pkce"}"#;
+/// This deployment's client, where the vendor issued it a secret.
+pub(super) const HOSTED_APP_BAG: &[u8] =
+    br#"{"client_id":"hosted-client","client_secret":"hosted-secret"}"#;
+
+/// This deployment's client, where the vendor takes only public ones.
+const PUBLIC_APP_BAG: &[u8] = br#"{"client_id":"hosted-client"}"#;
 
 /// Three apps no build of the daemon has heard of, one per way a client signs
 /// in to a token endpoint.
@@ -73,7 +78,6 @@ async fn assert_token_requests(vendor: &FakeAtlassian, entry: &Value) {
             request.to_lowercase().contains("authorization: basic "),
             auth == "client_secret_basic"
         );
-        assert!(!request.contains("private-pkce"));
     }
 }
 
@@ -83,7 +87,14 @@ async fn verify_hosted_lifecycle(
     provider: Provider,
     entry: &Value,
 ) {
-    let consent = connect_hosted(round, provider).await;
+    let public = field_of(entry, "client_auth") == Some("none");
+    let bag = if public {
+        PUBLIC_APP_BAG
+    } else {
+        HOSTED_APP_BAG
+    };
+    let consent = connect_hosted(round, provider, bag).await;
+    assert_proof_opens_challenge(vendor, &consent).await;
     let named = consent.query_pairs().find(|(key, _)| key == "resource");
     assert_eq!(
         named.map(|(_, value)| value.into_owned()).as_deref(),
@@ -108,6 +119,11 @@ async fn verify_hosted_lifecycle(
     );
     verify_hosted_refresh(round, vendor, provider).await;
     verify_hosted_toggle_and_reconnect(round, provider, server).await;
+    verify_hosted_disconnect(round, vendor, provider).await;
+}
+
+async fn verify_hosted_disconnect(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
+    let servers = round.connectors.mcp();
     let refreshes_before_disconnect = vendor.refreshes();
     round
         .connectors
@@ -116,7 +132,7 @@ async fn verify_hosted_lifecycle(
         .expect("disconnect");
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
     let missing = servers
-        .refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+        .refresh_hosted(&round.workspace, provider, later)
         .await
         .expect_err("a disconnected grant cannot refresh");
     assert_eq!(missing.code(), af_core::error_code::MCP_SECRET_NOT_FOUND);
@@ -129,6 +145,18 @@ async fn verify_hosted_lifecycle(
             .await
             .expect("check vault")
             .is_none()
+    );
+}
+
+/// The code was redeemed with the proof its consent address was challenged by.
+async fn assert_proof_opens_challenge(vendor: &FakeAtlassian, consent: &url::Url) {
+    let requests = vendor.requests.lock().await;
+    let redeemed = requests.last().expect("a token call");
+    let proof = vendor::form_field(redeemed, "code_verifier").expect("a proof");
+    let challenge = BASE64URL.encode(af_crypto::digest::sha256(proof.as_bytes()));
+    assert_eq!(
+        parameter(consent.as_str(), "code_challenge"),
+        Some(challenge)
     );
 }
 
@@ -237,17 +265,16 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
     let servers = round.connectors.mcp();
     let count = vendor.refreshes();
     servers
-        .refresh_credential(&round.workspace, Some(provider.grant_key()), NOW)
+        .refresh_hosted(&round.workspace, provider, NOW)
         .await
         .expect("fresh token");
     assert_eq!(vendor.refreshes(), count);
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
-    let refresh =
-        || servers.refresh_credential(&round.workspace, Some(provider.grant_key()), later);
+    let refresh = || servers.refresh_hosted(&round.workspace, provider, later);
     let other = round.connectors.mcp();
     let (first, second) = tokio::join!(
         refresh(),
-        other.refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+        other.refresh_hosted(&round.workspace, provider, later)
     );
     first.expect("first caller resumes");
     second.expect("second caller resumes");
@@ -297,10 +324,10 @@ async fn assert_hosted_vault_clean(
     );
 }
 
-/// Connects `provider` with this deployment's client, answering the consent URL.
-pub(super) async fn connect_hosted(round: &Round, provider: Provider) -> url::Url {
+/// Connects `provider` with the client in `bag`, answering the consent URL.
+pub(super) async fn connect_hosted(round: &Round, provider: Provider, bag: &[u8]) -> url::Url {
     round
-        .seal_into(&round.admin, &provider.app_key(), HOSTED_APP_BAG)
+        .seal_into(&round.admin, &provider.app_key(), bag)
         .await;
     let url = reconnect_provider(round, provider, None).await;
     assert!(

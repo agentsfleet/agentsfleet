@@ -45,9 +45,8 @@ it("shows where a host-bound secret signs in", () => {
   expect(field("Signs in to")).toBe("randy.grafana.net");
 });
 
-it("uses public connector labels and handles missing evidence", () => {
-  expect(title({kind: "app", service: "github"})).toBe("Restore GitHub access?");
-  expect(title({kind: "app", service: "unknown"})).toBe("Restore unknown access?");
+it("explains an app's restored access and handles missing evidence", () => {
+  expect(title({kind: "app", service: "github"})).toBe("Restore github access?");
   expect(title({service: 8})).toBeNull();
   expect(title({service: ""})).toBeNull();
   expect(title()).toBeNull();

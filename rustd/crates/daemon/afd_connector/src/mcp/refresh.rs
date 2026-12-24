@@ -40,18 +40,6 @@ pub(crate) struct HostedRefresh {
 }
 
 impl HostedRefresh {
-    pub(super) fn new(
-        admin: Uuid7,
-        client: reqwest::Client,
-        endpoint_override: Option<String>,
-    ) -> Self {
-        Self {
-            admin,
-            client,
-            endpoint_override,
-        }
-    }
-
     pub(super) async fn ensure(
         &self,
         servers: &McpServers,
@@ -186,7 +174,7 @@ impl HostedRefresh {
             return Err(reconnect());
         }
         let answer: Value = result.json().await.map_err(|_invalid| reconnect())?;
-        let mut renewed = super::hosted::grant(provider, &answer, now).ok_or_else(reconnect)?;
+        let mut renewed = super::hosted::grant(&answer, now).ok_or_else(reconnect)?;
         renewed
             .handle
             .entry("refresh_token")

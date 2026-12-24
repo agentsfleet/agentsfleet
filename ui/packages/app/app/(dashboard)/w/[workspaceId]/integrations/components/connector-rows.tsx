@@ -28,9 +28,6 @@ const REQUEST_CONNECTOR_LABEL = "Request access";
 const CONNECTION_HINTS: Record<string, string> = {
   github: "Two-way sync active: pull requests and comments wake subscribed fleets and receive replies automatically.",
   slack: "Two-way sync active: mention the app in public or private channels, or send it a direct message.",
-  jira: "Subscribed fleets can follow Jira issues and reply to comments.",
-  linear: "Subscribed fleets can follow Linear issues and reply to comments.",
-  zoho: "Subscribed fleets can follow Zoho Desk tickets and reply to customers.",
   pushover: "To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.",
 };
 const ALWAYS_SHOWN_HINTS: ReadonlySet<string> = new Set(["pushover"]);

@@ -181,8 +181,8 @@ describe("Secrets page", () => {
   it("names the app behind each live connection, including one the dashboard has no code for", async () => {
     listSecretsCached.mockResolvedValue({ secrets: [{ kind: "connection", name: "harbor-mcp" }] });
     getConnectorCatalogCached.mockResolvedValue([
-      { id: "harbor-mcp", archetype: "oauth2", display_name: "Harbor", configured: true, connected: true },
-      { id: "jira", archetype: "oauth2", display_name: "Jira", configured: true, connected: false },
+      { id: "harbor-mcp", display_name: "Harbor", configured: true, connected: true },
+      { id: "jira", display_name: "Jira", configured: true, connected: false },
     ]);
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");

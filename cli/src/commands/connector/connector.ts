@@ -137,7 +137,7 @@ export const connectorStatusEffectFromArgs = (
         suggestion: CONNECTOR_LIST_HINT,
       }));
     }
-    const res = entry.configured
+    const res = entry.configured || entry.connected
       ? yield* http.request<ConnectorStatusResponse>({
           path: wsConnectorPath(workspaceId, provider),
           token,

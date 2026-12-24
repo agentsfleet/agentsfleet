@@ -6,13 +6,14 @@ use crate::registry::catalogue::Flow;
 use crate::registry::test_apps::{native_entry, read, with};
 
 /// A code is redeemed where the row says, except that Zoho's follows the region
-/// its callback names.
+/// its callback names, or the United States when it names none.
 #[test]
 fn a_code_is_redeemed_at_the_listed_address_or_the_region_zoho_names() {
     let listed = "https://accounts.example.com/token";
+    let united_states = "https://accounts.zoho.com/oauth/v2/token";
     for (provider, location, address) in [
-        (Provider::Zoho, None, listed),
-        (Provider::Zoho, Some("mars"), listed),
+        (Provider::Zoho, None, united_states),
+        (Provider::Zoho, Some("mars"), united_states),
         (
             Provider::Zoho,
             Some("eu"),

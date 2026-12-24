@@ -2,11 +2,11 @@ import { z } from "zod";
 import { request } from "./client";
 
 // Connectors API client. The dashboard renders its cards from the published
-// app list (`getConnectorCatalog`): each app's name, description, search
-// keywords and sign-in type arrive from the backend, and nothing here
-// re-declares them. Connecting is a redirect round-trip via `startConnect`, no
-// token paste. (Static vendor keys — Datadog/Grafana/Fly — are workspace
-// `custom_secret` sign-ins bound to their host, rather than connectors.)
+// app list (`getConnectorCatalog`): each app's name, description and search
+// keywords arrive from the backend, and nothing here re-declares them.
+// Connecting is a redirect round-trip via `startConnect`, no token paste.
+// (Static vendor keys — Datadog/Grafana/Fly — are workspace `custom_secret`
+// sign-ins bound to their host, rather than connectors.)
 // One workspace response includes every provider's connection status and label.
 // Reads return public metadata only.
 
@@ -57,17 +57,8 @@ export async function disconnectConnector(
 // platform-side (an operator saved the app's own credentials); `connected` is
 // this workspace's. A retired app is listed only while it is connected.
 
-export const CONNECTOR_ARCHETYPE = {
-  oauth2: "oauth2",
-  appInstall: "app_install",
-  subscription: "subscription",
-} as const;
-
-export type ConnectorArchetype = (typeof CONNECTOR_ARCHETYPE)[keyof typeof CONNECTOR_ARCHETYPE];
-
 const catalog = z.array(z.object({
   id: z.string(),
-  archetype: z.enum(Object.values(CONNECTOR_ARCHETYPE)),
   display_name: z.string(),
   description: z.string(),
   keywords: z.array(z.string()),

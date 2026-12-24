@@ -16,7 +16,7 @@
 //! a site listing that fails leaves nothing half-connected.
 
 use af_core::id::Uuid7;
-use af_crypto::secret::SecretString;
+use af_crypto::secret::{SecretBytes, SecretString};
 use jiff::Timestamp;
 use serde_json::Value;
 use tracing::Instrument as _;
@@ -62,6 +62,8 @@ pub struct Finishing<'f> {
     /// This deployment's public API origin (for example `https://api.agentsfleet.net`),
     /// used to build provider webhook event URLs instead of the dashboard `redirect_uri`.
     pub api_base_url: &'f str,
+    /// What this deployment signs install states with.
+    pub secret: &'f SecretBytes,
 }
 
 /// What a completed connect answers with.
@@ -71,10 +73,8 @@ pub enum Landed {
     Connected,
     /// A subscription unsubscribe return removed this workspace's connection.
     Disconnected,
-    /// This deployment has configured no app for the provider, or retired it.
+    /// No app is configured for the provider, or its row is retired or gone.
     NotConfigured,
-    /// No published app is this provider any more.
-    Unlisted,
 }
 
 impl Connectors {
@@ -89,12 +89,12 @@ impl Connectors {
     /// refused, an answer carrying no readable grant, and a vault or datastore
     /// that would not take the write.
     pub async fn finish(&self, finishing: Finishing<'_>, now: Timestamp) -> Result<Landed> {
-        let Some(app) = self.listed(finishing.provider).await? else {
-            return Ok(Landed::Unlisted);
-        };
-        if app.retired {
+        // An unsubscribe has already happened at the vendor, so it lands even
+        // when the app has been retired since.
+        let app = self.listed(finishing.provider).await?;
+        let Some(app) = app.filter(|app| !app.retired || finishing.unsubscribed) else {
             return Ok(Landed::NotConfigured);
-        }
+        };
         let flow = match &app.flow {
             Flow::Subscription(flow) => {
                 return self.finish_subscription(flow, finishing, now).await;
@@ -110,6 +110,10 @@ impl Connectors {
         };
         let provider = finishing.provider.id();
         let endpoint = token_url(finishing.provider, flow, finishing.location);
+        let verifier = finishing
+            .provider
+            .hosted()
+            .map(|_app| crate::mcp::hosted::verifier(finishing.secret, &finishing.spent.nonce));
         let exchanged = self
             .exchange
             .redeem(
@@ -118,7 +122,7 @@ impl Connectors {
                 &credentials,
                 finishing.code,
                 finishing.redirect_uri,
-                &finishing.spent.nonce,
+                verifier.as_ref(),
             )
             .instrument(tracing::info_span!("oauth.exchange", provider))
             .await?;
@@ -262,7 +266,7 @@ impl Connectors {
                 let grant = self.read_linear(&body, &app.name, connected_at).await?;
                 return Ok((grant, None));
             }
-            Provider::Hosted(_) => crate::mcp::hosted::grant(provider, &body, connected_at),
+            Provider::Hosted(_) => crate::mcp::hosted::grant(&body, connected_at),
             // A GitHub App's user-authorization answer is a bearer for the
             // PERSON, with no installation behind it. The installation is the
             // second round trip — see [`crate::github`] — and it is the one
@@ -331,13 +335,14 @@ impl Connectors {
 /// Where this provider's code is redeemable: the address its row lists.
 ///
 /// Per-callback rather than per-provider for exactly one connector: a Zoho code
-/// is only redeemable at the data centre that issued it, so one whose callback
-/// names a region is redeemed there instead.
+/// is only redeemable at the data centre that issued it, named by the
+/// callback's own `location`. The sealed grant renews at that same server.
 fn token_url(provider: Provider, flow: &Oauth2Flow, location: Option<&str>) -> String {
-    location
-        .filter(|_named| provider == Provider::Zoho)
-        .and_then(zoho::token_url)
-        .unwrap_or_else(|| flow.token_url.clone())
+    if provider == Provider::Zoho {
+        zoho::token_url(location)
+    } else {
+        flow.token_url.clone()
+    }
 }
 
 #[cfg(test)]

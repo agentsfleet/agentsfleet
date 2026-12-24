@@ -257,7 +257,7 @@ impl Connectors {
         Ok(
             oauth::authorize_url(flow, &credentials.client_id, starting.redirect_uri, &state)
                 .and_then(|url| {
-                    crate::mcp::hosted::authorize(starting.provider, url, &credentials, &nonce)
+                    crate::mcp::hosted::authorize(starting.provider, url, starting.secret, &nonce)
                 })
                 .map_or(Started::NotConfigured, Started::Consent),
         )

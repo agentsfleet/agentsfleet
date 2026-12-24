@@ -63,7 +63,7 @@ Rates are United States dollars (USD) per million tokens. Each price links to th
 
 The daemon charges nothing for tokens that no price covers, so the command refuses a list that leaves a hole:
 
-- One price covers every prompt, with `prompt_tokens_above` at `0`.
+- The first price is already in force and covers every prompt, with `prompt_tokens_above` at `0`. To change a rate later, end the current price and add the next one.
 - Each prompt size runs from date to date with no gap and no overlap.
 - The last price for each size has no end date and no zero rate. A free offer needs an end date, and a paid price from that date on.
 
@@ -237,7 +237,7 @@ The command checks the list before it opens the database, and it never retries.
 | Symptom | Cause | Action |
 |---|---|---|
 | Exit code 2 before any step | `ACTION`, `ENV` or the write approval is missing or wrong | Name one environment and get its approval |
-| `prices must start with a base price, run with no gap or overlap, and end open and paid` | Some tokens would have no price | Correct the dates, or add the paid price that follows a free offer |
+| `prices must start with a base price already in force, run with no gap or overlap, and end open and paid` | Some tokens would have no price | Correct the dates, or add the paid price that follows a free offer |
 | Another rule after a model's name | The entry breaks that rule | Correct the entry |
 | `NOT SEEDED` | The entry has no exact context limit | Read it from the provider's models API, never from marketing text |
 | `database error` and a code | The database is down, or a deleted model is still the default | Check the database, or choose another default first |

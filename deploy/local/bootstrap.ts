@@ -189,17 +189,6 @@ export async function configureConnector(request: Request, workspaceId: string, 
   }
 }
 
-/** The daemon offers only the apps its database lists, so a new local database needs the list before an app can connect. */
-export async function publishApps(namespace: string): Promise<void> {
-  // This worktree's own database, at the address `scripts/local-dev.sh` gives its daemon.
-  const port = z.string().min(1).parse(process.env.AGENTSFLEET_PG_HOST_PORT);
-  const publish = Bun.spawn(["bun", join(import.meta.dir, "../../playbooks/operations/apps/seed.ts"), "--apply"], {
-    env: { ...process.env, DATABASE_URL: `postgres://agentsfleet:agentsfleet@127.0.0.1:${port}/dev_${namespace}?sslmode=disable` },
-    stdin: "ignore", stdout: "inherit", stderr: "inherit", signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (await publish.exited !== 0) throw new LocalBootstrapError("the app list could not be published to this worktree's database");
-}
-
 /** A caller that resolved every field (a burst machine) passes them in as LOCAL_<APP>_<FIELD>. */
 function givenFields(prefix: string, fields: readonly string[]): Record<string, string> | undefined {
   const given: Record<string, string> = Object.fromEntries(fields.map(field => [field, process.env[`${prefix}${field.toUpperCase()}`] ?? ""]));
@@ -302,13 +291,12 @@ export async function bootstrap(): Promise<void> {
     await configureBlazeModel(request);
     const decision = await configureDecisions(request, workspaceId, configured);
     await configureSigning(request, workspaceId, configured);
-    await publishApps(namespace);
     await configureConnector(request, workspaceId);
     const entries = await request<{ configured: boolean }[]>(HTTP_METHOD.get, `/v1/workspaces/${workspaceId}/connectors`);
     if (!entries.some(entry => entry.configured))
       throw new LocalBootstrapError("configured platform credential workspace has no ready connector; repair its provider bags before acceptance");
     await enroll(request, base, namespace, record, decision);
-    console.log("Local platform model, decision model, web vendors, apps, connector, and runner configuration ready.");
+    console.log("Local platform model, decision model, web vendors, connector, and runner configuration ready.");
   } finally {
     await revokeSession(sessionId);
   }

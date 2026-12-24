@@ -85,7 +85,7 @@ impl Connectors {
             .app
             .credentials(admin, provider)
             .await?
-            .map(|creds| creds.client_secret))
+            .and_then(|creds| creds.client_secret))
     }
 
     /// Reads the per-workspace manual Admin UI webhook signing secret for `provider`.

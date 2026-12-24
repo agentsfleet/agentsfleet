@@ -17,6 +17,12 @@ describe("connector state summaries", () => {
       archetype: "",
       state: "connected",
     });
+    expect(summarizeConnector({ id: "github", configured: false, connected: true })).toEqual({
+      provider: "github",
+      display_name: "",
+      archetype: "",
+      state: "connected",
+    });
   });
 
   test("provider status preserves reconnect and disconnected as successful states", () => {

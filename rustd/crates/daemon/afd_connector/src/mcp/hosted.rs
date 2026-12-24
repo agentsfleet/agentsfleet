@@ -1,11 +1,12 @@
 //! Hosted MCP OAuth uses the connector callback, one-time state and workspace vault.
-use af_crypto::{mac::HmacSha256Tag, secret::SecretString};
+use af_crypto::mac::HmacSha256Tag;
+use af_crypto::secret::{SecretBytes, SecretString};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::{exchange::AppCredentials, grant::parse::Grant, provider::Provider};
+use crate::{grant::parse::Grant, provider::Provider};
 
 impl Provider {
     /// Canonical audience and destination of a hosted MCP credential.
@@ -18,17 +19,17 @@ impl Provider {
     }
 }
 
-// Recreate the private PKCE verifier on any replica from the spent round-trip nonce.
-pub(crate) fn verifier(app: &AppCredentials, nonce: &str) -> SecretString {
-    let tag =
-        HmacSha256Tag::compute_peppered(&app.client_secret, &[b"mcp-pkce:v1:", nonce.as_bytes()]);
+// Recreate the private PKCE verifier on any replica from the spent round-trip
+// nonce, keyed by what this deployment signs install states with.
+pub(crate) fn verifier(secret: &SecretBytes, nonce: &str) -> SecretString {
+    let tag = HmacSha256Tag::compute_peppered(secret, &[b"mcp-pkce:v1:", nonce.as_bytes()]);
     SecretString::new(URL_SAFE_NO_PAD.encode(tag.as_bytes()))
 }
 
 pub(crate) fn authorize(
     provider: Provider,
     url: String,
-    app: &AppCredentials,
+    secret: &SecretBytes,
     nonce: &str,
 ) -> Option<String> {
     let Some(server) = provider.hosted() else {
@@ -36,7 +37,7 @@ pub(crate) fn authorize(
     };
     let mut url = Url::parse(&url).ok()?;
     let challenge = URL_SAFE_NO_PAD.encode(af_crypto::digest::sha256(
-        verifier(app, nonce).expose().as_bytes(),
+        verifier(secret, nonce).expose().as_bytes(),
     ));
     if server.send_resource {
         url.query_pairs_mut()
@@ -48,7 +49,7 @@ pub(crate) fn authorize(
     Some(url.into())
 }
 
-pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Option<Grant> {
+pub(crate) fn grant(response: &Value, now: Timestamp) -> Option<Grant> {
     if !response
         .get("token_type")?
         .as_str()?
@@ -79,7 +80,6 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
                 .into(),
         );
     }
-    let _resource = provider.mcp_resource()?;
     Some(Grant {
         handle,
         external_person_id: None,

@@ -113,17 +113,8 @@ pub(super) fn writable_checkpoint(name: &SecretName) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Refuses create or replace targeting the checkpoint key or a native connector's id.
-pub(super) fn writable_name(name: &SecretName) -> Result<(), Refusal> {
-    writable_checkpoint(name)?;
-    if Provider::parse(name.as_str()).is_some() {
-        return Err(Refusal::coded(INVALID_REQUEST, DETAIL_APP_NAME));
-    }
-    Ok(())
-}
-
 /// The provider `id` names, native or published.
-pub(super) async fn provider_named<D: TenantPlane>(
+pub(crate) async fn provider_named<D: TenantPlane>(
     services: &D,
     id: &str,
     event: &'static str,
@@ -136,8 +127,8 @@ pub(super) async fn provider_named<D: TenantPlane>(
         .map_err(Refusal::at(event))
 }
 
-/// Refuses create or replace targeting the name a published app keeps its
-/// connection under.
+/// Refuses create or replace targeting the name an app keeps its connection
+/// under.
 pub(super) async fn unpublished_name<D: TenantPlane>(
     services: &D,
     name: &SecretName,

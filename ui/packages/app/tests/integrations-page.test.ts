@@ -46,6 +46,11 @@ describe("workspace connector loading", () => {
     expect(markup).not.toContain("load connectors");
   });
 
+  it("does not report an empty app list as a load failure", async () => {
+    getCatalog.mockResolvedValueOnce([]);
+    expect(renderToStaticMarkup((await load()).props.children[0])).not.toContain("load connectors");
+  });
+
   it.each([new Error("unavailable"), new ApiError("unavailable", 503, "UZ-INTERNAL-003")])("shows a retryable load failure, never invented connection data: %s", async error => {
     getCatalog.mockRejectedValueOnce(error);
     const markup = renderToStaticMarkup((await load()).props.children[0]);
@@ -102,7 +107,7 @@ it("lists an app reached with a saved key once, and separately when the app take
   const resource = "https://api.x.com/mcp";
   const x: ConnectorCatalogEntry = {
     id: "x-mcp", display_name: "X", description: "Search public posts", keywords: [], retired: false,
-    archetype: "oauth2", configured: true, connected: false, label: null,
+    configured: true, connected: false, label: null,
     mcp: {resource, token: {read_only: true, hint: "Uses your API quota"}},
   };
   const manual: McpServer = {

@@ -1419,7 +1419,7 @@ The `UZ-WH-020` vs `UZ-WH-010` split matters: the first is a recoverable misconf
 
 The dashboard's **connectors** (GitHub App, Slack, and every future registry provider) are distinct from both Bearer auth and fleet-trigger webhooks. Here, agentsfleet is the OAuth **client**. Connecting is a browser redirect round-trip that ends with a provider-issued handle vaulted server-side.
 
-The routes are one generic `{provider}` set. The segment names an app in `connector.apps`, which [the apps playbook](../playbooks/operations/apps/001_playbook.md) publishes, and any other segment returns 404 `UZ-CONN-004`.
+The routes are one generic `{provider}` set. The segment names an app in `connector.apps`, which [the apps playbook](../playbooks/operations/apps/001_playbook.md) publishes.
 
 The platform shape lives in [`architecture/connectors.md`](./architecture/connectors.md). This section stays the behavior and trust-anchor reference.
 
@@ -1508,9 +1508,9 @@ The client credentials exchange user-authorization codes.
 
 The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear).
 `app-pushover` holds `{token, subscription_code}` (`platform_key`).
-An app reached over an MCP server holds `{client_id, client_secret}`, or `{client_id, pkce_secret}` when our client is public.
+An app reached over an MCP server holds `{client_id, client_secret}`, or `{client_id}` alone when our client is public.
 
-**Where a client secret is sent.** The daemon sends it to the `token_url` in the app's `connector.apps` row. For Zoho Desk it can be one of a fixed list of regional servers instead.
+**Where a client secret is sent.** The daemon sends it to the `token_url` in the app's `connector.apps` row. For Zoho Desk it is always one of a fixed list of regional servers instead.
 
 The API's database role can read that table and never write it, so a request cannot redirect a secret.
 
@@ -1545,7 +1545,7 @@ A miss answers `UZ-GH-001`, the same reconnect a handle naming no installation g
 
 **A refresh handle posts only where its connect flow points it**. A refresh grant carries the deployment's `<provider>-app` client secret, and a Zoho handle's `accounts_base` names the server it is posted to. The SSRF guard admits any public `https` host, so it does not keep the secret with the provider.
 
-The exchange does. `steer::endpoint` (`rustd/crates/daemon/afd_credential/src/credential/oauth/steer.rs`) dials only the descriptor's own endpoint or one of `af_core::credential::ZOHO_ACCOUNTS_SERVERS`, the list the connect flow writes from. It refuses anything else before a request is built.
+The exchange does. `steer::endpoint` (`rustd/crates/daemon/afd_credential/src/credential/oauth/steer.rs`) dials only the `token_url` in the app's `connector.apps` row or one of `af_core::credential::ZOHO_ACCOUNTS_SERVERS`, the list the connect flow writes from. It refuses anything else before a request is built.
 
 The mint check reads the same predicate first, so a forged handle answers `UZ-CONN-006` and nothing is posted.
 
@@ -1617,7 +1617,7 @@ Slack's signature failures share the webhook codes (`UZ-WH-010`, `UZ-WH-011`, §
 | `UZ-CONN-001` (connector not configured) | platform app secrets missing, or the app retired, at connect or at authenticated callback completion (the status read never emits it — it degrades to `not_connected`; the events ingress answers a missing signing secret with 401 `UZ-WH-020`) | **503** |
 | `UZ-CONN-002` (invalid connect state) | callback `state` forged / expired / replayed, or completed by a different identity (a *missing* state is `UZ-REQ-001`) | 400 on authenticated callback completion |
 | `UZ-CONN-003` (vendor deadline exceeded) | a connector vendor call hit its enforced deadline (vendor accepted, then stalled) or could not be deadline-armed and was refused — never runs unbounded (shape in [`architecture/connectors.md`](./architecture/connectors.md#bounded-outbound-calls) §"Bounded outbound calls") | **502** on the callback exchange; logged + retried on background paths |
-| `UZ-CONN-004` (unknown connector provider) | the `{provider}` route segment names no published app — connect, callback, and status answer identically, body names the id | 404 |
+| `UZ-CONN-004` (unknown connector provider) | the `{provider}` route segment names no app. An app with its own code needs no published row, except to connect. The body names the id | 404 |
 | `UZ-CONN-008` (installation ownership denied) | GitHub user token cannot access the claimed installation, or another workspace already owns its route | **403** on the callback; no vault or routing-row mutation |
 | `UZ-CONN-006` (OAuth exchange failed) | the provider rejected the `code`→token exchange, or a forged refresh handle named a server outside the allowed list | **502** |
 | `UZ-CONN-009` (installation listing failed) | GitHub refused the installation listing after a successful code exchange | **502** on the callback |

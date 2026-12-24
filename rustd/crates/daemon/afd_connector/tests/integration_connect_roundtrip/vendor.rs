@@ -43,8 +43,8 @@ pub(crate) struct FakeAtlassian {
     /// The origin a pinned exchange dials.
     base: String,
     /// The `code` form field the token POST carried, once one arrives.
-    pub(super) requests: Arc<Mutex<Vec<String>>>,
     redeemed: Arc<Mutex<Option<String>>>,
+    pub(super) requests: Arc<Mutex<Vec<String>>>,
     refreshes: Arc<AtomicUsize>,
     /// The accept loop, aborted on drop.
     serving: tokio::task::JoinHandle<()>,

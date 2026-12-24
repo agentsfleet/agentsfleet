@@ -28,8 +28,6 @@ const APP_EVENT_ANY = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c2",
 const LINEAR_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c6", source: "linear", repositories: null, events: ["Issue", "Comment"]};
 const JIRA_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c7", source: "jira", repositories: null, events: null};
 const ZOHO_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c8", source: "zoho", repositories: null, events: ["Ticket_Add"]};
-const PROTO_KEY_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c9", source: "constructor", repositories: null, events: null};
-const PROTO_TOSTRING_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000ca", source: "toString", repositories: null, events: null};
 const MENTION = {id: "0199a801-1000-7000-8000-0000000000c3", kind: "mention", source: "slack", channel: "C42", created_at: "2026-11-24T10:00:00Z"};
 const MENTION_ANY = {...MENTION, id: "0199a801-1000-7000-8000-0000000000c4", channel: null};
 const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", source: "inbox", created_at: "2026-11-24T10:00:00Z"};
@@ -71,8 +69,9 @@ describe("the fleet page's lists", () => {
 
   it("lists wakes, effective workspace access, repositories and memories with actions", async () => {
     lists({
-      triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, PROTO_KEY_EVENT, PROTO_TOSTRING_EVENT, MENTION, MENTION_ANY, FUTURE],
-      access: [GITHUB_ACCESS, SENTRY_ACCESS, {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"}, NOTION_MCP],
+      triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, MENTION, MENTION_ANY, FUTURE],
+      access: [GITHUB_ACCESS, SENTRY_ACCESS, {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"}, NOTION_MCP,
+        {...GITHUB_ACCESS, name: "zoho", label: "Support desk"}, {...NOTION_MCP, name: "linear", label: "Linear server"}],
       repositories: [REPO, GITLAB_REPO],
       schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}],
     });
@@ -83,13 +82,13 @@ describe("the fleet page's lists", () => {
     expect(labels(wakes)).toEqual([
       SCHEDULE.description, "Every hour at :07Paused",
       "Webhook · sentry", "GitHub · org/app", "GitHub · every repository",
-      "Linear · Issue, Comment", "Jira · every event", "Zoho Desk · Ticket_Add", "constructor · every event", "toString · every event",
+      "linear · Issue, Comment", "jira · every event", "Support desk · Ticket_Add",
       "Slack · C42", "Slack · any channel", "email · inbox"]);
-    expect(screen.getByRole("button", {name: "Delete trigger: Linear · Issue, Comment"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Delete trigger: Support desk · Ticket_Add"})).toBeTruthy();
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
     const access = await screen.findByRole("list", {name: "Can access"});
-    expect(within(access).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(access).getAllByRole("listitem")).toHaveLength(6);
     expect(within(access).getByText("GitHub")).toBeTruthy();
     expect(within(access).getByText("Sends to sentry.io")).toBeTruthy();
     expect(within(access).getByText("Restore requested")).toBeTruthy();

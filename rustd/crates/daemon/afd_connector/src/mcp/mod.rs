@@ -19,7 +19,7 @@ pub use self::model::{
 pub use self::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
 pub use self::store::McpServers;
 
-/// The production claim statement, for the integration worker process.
+/// The production claim statement, for a test that claims as another worker.
 #[cfg(feature = "test-util")]
 pub const CLAIM_HOSTED_REFRESH: &str = refresh::CLAIM_HOSTED_REFRESH;
 

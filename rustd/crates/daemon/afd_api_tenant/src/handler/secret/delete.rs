@@ -55,16 +55,17 @@ pub(crate) async fn remove<D: TenantPlane>(
     }
     if let Some(provider) = provider_named(services.as_ref(), name.as_str(), EVENT_DELETE).await? {
         may_disconnect(&principal)?;
-        return match services
+        match services
             .connectors()
             .forget(&owned.workspace, provider)
             .await
         {
-            Ok(Forgotten::Disconnected | Forgotten::AlreadyAbsent) => {
-                Ok(StatusCode::NO_CONTENT.into_response())
-            }
-            Err(refused) => Err(delete_refusal(refused.is_still_referenced(), refused)),
-        };
+            Ok(Forgotten::Disconnected) => return Ok(StatusCode::NO_CONTENT.into_response()),
+            // The workspace may have saved a secret of its own under this name
+            // before an app took it, and only this route can remove one.
+            Ok(Forgotten::AlreadyAbsent) => {}
+            Err(refused) => return Err(delete_refusal(refused.is_still_referenced(), refused)),
+        }
     }
 
     match services.secrets().remove(&owned.workspace, &name).await {

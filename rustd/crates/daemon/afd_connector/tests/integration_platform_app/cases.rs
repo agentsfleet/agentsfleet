@@ -20,7 +20,8 @@ async fn a_configured_app_answers_the_bag_it_was_sealed_with() {
         .expect("a configured app reads")
         .expect("Slack is configured");
     assert_eq!(slack.client_id, "slack-client-1");
-    assert_eq!(slack.client_secret.expose(), b"slack-secret-1");
+    let secret = slack.client_secret.expect("Slack's bag holds a secret");
+    assert_eq!(secret.expose(), b"slack-secret-1");
 
     let jira = apps
         .credentials(&deployment.admin, Provider::Jira)
@@ -28,7 +29,8 @@ async fn a_configured_app_answers_the_bag_it_was_sealed_with() {
         .expect("a configured app reads")
         .expect("Jira is configured");
     assert_eq!(jira.client_id, "jira-client-2");
-    assert_eq!(jira.client_secret.expose(), b"jira-secret-2");
+    let secret = jira.client_secret.expect("Jira's bag holds a secret");
+    assert_eq!(secret.expose(), b"jira-secret-2");
 
     deployment.cleanup().await;
 }

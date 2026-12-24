@@ -101,15 +101,11 @@ impl PlatformApp {
         provider: Provider,
     ) -> Result<Option<AppCredentials>> {
         let key = provider.app_key();
-        if provider
-            .hosted()
-            .is_some_and(|app| app.client_auth == ClientAuth::None)
-        {
-            let read = self.vault.bag::<PublicApp>(Some(admin), &key).await?;
-            return Ok(unusable(read, &key).map(|found| found.0));
-        }
         let read = self.vault.bag::<ConnectorApp>(Some(admin), &key).await?;
-        Ok(unusable(read, &key).map(|found| found.0))
+        Ok(unusable(
+            read.and_then(|app| app.usable_for(provider)),
+            &key,
+        ))
     }
 
     /// What `provider` signs its deliveries to this deployment with.
@@ -219,8 +215,21 @@ struct StoredSigning {
     signing_secret: Option<SecretString>,
 }
 
-/// The OAuth pair a `<provider>-app` bag holds.
+/// The OAuth client a `<provider>-app` bag holds.
 struct ConnectorApp(AppCredentials);
+
+impl ConnectorApp {
+    /// The client `provider` is connected with. Only a public one, which its
+    /// vendor issues no secret for, may lack a secret.
+    fn usable_for(self, provider: Provider) -> core::result::Result<AppCredentials, BagFault> {
+        let public = provider
+            .hosted()
+            .is_some_and(|app| app.client_auth == ClientAuth::None);
+        (public || self.0.client_secret.is_some())
+            .then_some(self.0)
+            .ok_or(BagFault::Missing(FIELD_CLIENT_SECRET))
+    }
+}
 
 impl Bag for ConnectorApp {
     type Stored = StoredOauth;
@@ -228,25 +237,9 @@ impl Bag for ConnectorApp {
     fn from_stored(stored: StoredOauth) -> core::result::Result<Self, BagFault> {
         Ok(Self(AppCredentials {
             client_id: filled(stored.client_id, FIELD_CLIENT_ID)?,
-            client_secret: bytes(&secret(stored.client_secret, FIELD_CLIENT_SECRET)?),
-        }))
-    }
-}
-
-// Public OAuth clients still need private verifier entropy on the platform.
-// It is never presented to the token endpoint as a client secret.
-struct PublicApp(AppCredentials);
-#[derive(Deserialize)]
-struct StoredPublic {
-    client_id: Option<String>,
-    pkce_secret: Option<SecretString>,
-}
-impl Bag for PublicApp {
-    type Stored = StoredPublic;
-    fn from_stored(stored: StoredPublic) -> core::result::Result<Self, BagFault> {
-        Ok(Self(AppCredentials {
-            client_id: filled(stored.client_id, FIELD_CLIENT_ID)?,
-            client_secret: bytes(&secret(stored.pkce_secret, "pkce_secret")?),
+            client_secret: secret(stored.client_secret, FIELD_CLIENT_SECRET)
+                .ok()
+                .map(|found| bytes(&found)),
         }))
     }
 }

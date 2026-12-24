@@ -69,7 +69,10 @@ Each list is written in one transaction, and an identical apply writes nothing. 
 
 Do this before you add any credentials for an app. The daemon refuses the ones for a Model Context Protocol (MCP) app it does not list.
 
-For one-off model changes and decision model pricing, use [the models playbook](./operations/models/001_playbook.md). To add, change or retire an app, use [the apps playbook](./operations/apps/001_playbook.md).
+For one-off model changes and decision model pricing, use [the models playbook](./operations/models/001_playbook.md).
+
+To add, change or retire an app, edit [`apps.json`](./operations/apps/apps.json) and repeat steps 1 and 2 above. [The apps playbook](./operations/apps/001_playbook.md#add-an-app) says what each field means, but its commands reach only the hosted environments.
+Store a new app's `client_id` and `client_secret` as JSON with `agentsfleet secrets create app-<APP_ID> --kind platform_key --data=@-`, where `<APP_ID>` is the entry's `id`.
 
 **Evidence** Capture both diffs and confirm the intended model, its context and its price are in the applied catalogue.
 

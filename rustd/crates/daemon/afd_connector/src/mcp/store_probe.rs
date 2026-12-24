@@ -24,24 +24,7 @@ impl McpServers {
     ///
     /// # Errors
     /// Returns a vault or OAuth failure when the grant cannot be renewed.
-    pub async fn refresh_credential(
-        &self,
-        workspace: &Uuid7,
-        secret: Option<&str>,
-        now: Timestamp,
-    ) -> Result<()> {
-        if let Some(name) = secret
-            && let Some(provider) = self
-                .resolve(name)
-                .await?
-                .filter(|provider| provider.hosted().is_some())
-        {
-            self.refresh_hosted(workspace, provider, now).await?;
-        }
-        Ok(())
-    }
-
-    async fn refresh_hosted(
+    pub async fn refresh_hosted(
         &self,
         workspace: &Uuid7,
         provider: crate::Provider,

@@ -98,7 +98,7 @@ The app shows a plain plug until someone draws its icon in `ui/packages/design-s
 
 Name the client `agentsfleet-dev` on development and `agentsfleet` on production.
 Save its `client_id` and `client_secret` to the 1Password item `<APP_ID>-app`, such as `hubspot-mcp-app`, in `ZMB_CD_DEV` or `ZMB_CD_PROD`.
-A public client has a `pkce_secret` in place of the client secret.
+A public client has only a `client_id`.
 
 | App | Register at | Callback on development |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ On production, the callback starts with `https://app.agentsfleet.net`.
 - **Notion, Sentry, Apollo, Clay, Attio:** These register by request, not on a page ([Notion's guide](https://developers.notion.com/guides/mcp/build-mcp-client)). Post the client name, the callback, the `authorization_code` and `refresh_token` grants, and the entry's `client_auth` to that endpoint. Reuse a client that already exists, because a new one ends every sign-in made with the old one.
 - **HubSpot:** Use a test account. HubSpot assigns permissions when someone installs the connector, so its `scopes` list is empty ([HubSpot guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector)).
 - **X:** Turn on OAuth 2.0 user authentication for a confidential **Web App** with read permission, and set the website to the dashboard, `https://app-dev.agentsfleet.net` on development. Save the OAuth 2.0 client ID and secret from **Keys and tokens**. X can charge for API use, so check the spending limit first.
-- **Buffer:** Register a public client with S256 PKCE. Generate `pkce_secret` once in 1Password as a random password and keep it, because the daemon derives each sign-in proof from it. If Buffer offers only confidential clients, stop and report it.
+- **Buffer:** Register a public client with S256 PKCE. If Buffer offers only confidential clients, stop and report it.
 
 [Slack](../slack_app_registration/001_playbook.md), [GitHub](../github_app_registration/001_playbook.md), [Zoho Desk](../zoho_app_registration/001_playbook.md), [Jira](../jira_app_registration/001_playbook.md), [Linear](../linear_app_registration/001_playbook.md) and [Pushover](../pushover_app_registration/001_playbook.md) need more setup at the vendor, so each has its own page.
 
@@ -129,7 +129,8 @@ Edit its entry, then [publish the list](#publish-the-list).
 | Change | Effect |
 | --- | --- |
 | `name`, `description`, `keywords`, `token` | People see it on their next page load |
-| An address or another sign-in setting | The next sign-in and token renewal use it |
+| An address or another sign-in setting | The next sign-in and token renewal use it. Zoho Desk is the exception: it always signs in and renews at the Zoho server for the person's region |
+| `client_auth` to or from `none` | Our client at the vendor changes too. Save its fields in 1Password first, then publish and repeat step 5 of [Add an app](#add-an-app) at once. Sign-ins and renewals can fail in between |
 | `scopes` | The next sign-in asks for the new permissions |
 
 People who are already connected keep their old permissions until they reconnect.

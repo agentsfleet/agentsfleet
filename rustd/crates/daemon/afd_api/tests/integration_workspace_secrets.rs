@@ -13,6 +13,7 @@ use afd_connector::registry::test_apps::{app_entry, publish_app};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -146,9 +147,9 @@ async fn the_checkpoint_secret_is_listed_and_refuses_a_tenant_write() {
 }
 
 // The name holds the connection a person makes later, so it is taken from the
-// moment the app's row exists.
+// moment the app's row exists. A secret saved before then can still be deleted.
 #[tokio::test]
-async fn a_published_app_reserves_its_name_in_every_workspace() {
+async fn a_published_app_reserves_its_name_and_frees_what_was_saved_under_it() {
     let fixture = Fixture::signed_in_as(APP_SUBJECT, "app-name-live@example.test").await;
     fixture.seed().await;
     let app = publish_app(&fixture.lane, app_entry("amber-otter-mcp")).await;
@@ -165,6 +166,18 @@ async fn a_published_app_reserves_its_name_in_every_workspace() {
     for method in [Method::POST, Method::PUT] {
         refused_as_reserved(&router, method, &collection, app.id(), &fixture.token).await;
     }
+
+    let vault = harness::vault(fixture.database.clone());
+    let name = SecretName::parse(app.id()).expect("an app's id names a secret");
+    let data = serde_json::from_str(r#"{"token":"saved-earlier"}"#).expect("raw JSON");
+    let saved = SecretBody::parse(data, Kind::CustomSecret).expect("a custom secret");
+    let created = vault.create(&fixture.workspace, &name, &saved, af_core::clock::now());
+    created.await.expect("a secret saved before the app was");
+    let item = format!("{collection}/{}", app.id());
+    let deleted = send(&router, Method::DELETE, &item, Some(&fixture.token), "").await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    let left = vault.load(&fixture.workspace, &name).await;
+    assert!(left.expect("the vault answers").is_none(), "it is gone");
 
     fixture.cleanup().await;
 }

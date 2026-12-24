@@ -43,7 +43,7 @@ const DIRECTORY: ConnectorCatalogEntry[] = [
     .flatMap(([id, label]) => published(id, {connected: true, label})),
   // Made-up apps bring the list to a length worth filtering.
   ...["X", "LinkedIn", "Reddit", "Bluesky", "Telegram"].map(name => ({
-    id: name.toLowerCase(), display_name: name, description: "Sample app", keywords: [], retired: false, archetype: "oauth2" as const,
+    id: name.toLowerCase(), display_name: name, description: "Sample app", keywords: [], retired: false,
     configured: true, connected: false, label: null,
   })),
 ];

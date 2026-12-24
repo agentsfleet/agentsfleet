@@ -18,7 +18,7 @@ use af_core::credential::{ZOHO_ACCOUNTS_SERVERS, ZOHO_TOKEN_PATH};
 /// One of Zoho's data centres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DataCentre {
-    /// The default, for a callback that names no centre this build knows.
+    /// The default, and the answer for a `location` this build does not know.
     UnitedStates,
     Europe,
     India,
@@ -29,27 +29,22 @@ enum DataCentre {
 }
 
 impl DataCentre {
-    /// The centre a callback's `location` names, if this build knows it.
-    fn named(location: &str) -> Option<Self> {
-        Some(match location {
-            "us" => Self::UnitedStates,
-            "eu" => Self::Europe,
-            "in" => Self::India,
-            "au" => Self::Australia,
-            "cn" => Self::China,
-            "jp" => Self::Japan,
-            "ca" => Self::Canada,
-            _ => return None,
-        })
-    }
-
-    /// [`Self::named`], or the United States when the callback names none.
+    /// The centre a callback's `location` names.
     ///
-    /// The fail-safe answer rather than a guess: it is where every authorize
-    /// starts, so it is the centre a single-region tenant's code came from, and
-    /// a wrong guess costs a refused exchange rather than a misplaced token.
-    fn of(location: Option<&str>) -> Self {
-        location.and_then(Self::named).unwrap_or(Self::UnitedStates)
+    /// An absent or unrecognised value is the United States, which is the
+    /// fail-safe answer rather than a guess: it is where every authorize starts,
+    /// so it is the centre a single-region tenant's code came from, and a wrong
+    /// guess costs a refused exchange rather than a misplaced token.
+    fn named(location: Option<&str>) -> Self {
+        match location {
+            Some("eu") => Self::Europe,
+            Some("in") => Self::India,
+            Some("au") => Self::Australia,
+            Some("cn") => Self::China,
+            Some("jp") => Self::Japan,
+            Some("ca") => Self::Canada,
+            _ => Self::UnitedStates,
+        }
     }
 
     /// This centre's accounts server, which is also where a refresh is minted.
@@ -89,13 +84,13 @@ impl DataCentre {
 /// original code was issued by.
 #[must_use]
 pub fn accounts_base(location: Option<&str>) -> &'static str {
-    DataCentre::of(location).accounts_base()
+    DataCentre::named(location).accounts_base()
 }
 
 /// The Zoho Desk API base URL for `location`.
 #[must_use]
 pub fn desk_base(location: Option<&str>) -> &'static str {
-    DataCentre::of(location).desk_base()
+    DataCentre::named(location).desk_base()
 }
 
 /// Resolves the Zoho Desk API base from OAuth `api_domain` and `location`.
@@ -151,13 +146,9 @@ pub fn jwks_url(api_domain: Option<&str>) -> String {
 }
 
 /// Where a code issued at the data centre `location` names is redeemed.
-///
-/// `None` for a centre this build does not know, whose code is tried at the
-/// address the app's row lists.
 #[must_use]
-pub(crate) fn token_url(location: &str) -> Option<String> {
-    let base = DataCentre::named(location)?.accounts_base();
-    Some(format!("{base}{ZOHO_TOKEN_PATH}"))
+pub(crate) fn token_url(location: Option<&str>) -> String {
+    format!("{}{ZOHO_TOKEN_PATH}", accounts_base(location))
 }
 
 #[cfg(test)]
@@ -266,19 +257,14 @@ mod tests {
         }
     }
 
-    /// A named centre redeems at its own accounts server, and an unknown one
-    /// names nowhere, so the listed address answers for it.
+    /// A code is redeemed at the server its renewals go to.
     #[test]
-    fn only_a_known_centre_names_where_its_code_is_redeemed() {
+    fn a_code_is_redeemed_at_the_accounts_base_and_the_one_path() {
         for (location, address) in [
-            ("us", Some("https://accounts.zoho.com/oauth/v2/token")),
-            ("eu", Some("https://accounts.zoho.eu/oauth/v2/token")),
-            ("ca", Some("https://accounts.zohocloud.ca/oauth/v2/token")),
-            ("mars", None),
-            ("EU", None),
-            ("", None),
+            (None, "https://accounts.zoho.com/oauth/v2/token"),
+            (Some("ca"), "https://accounts.zohocloud.ca/oauth/v2/token"),
         ] {
-            assert_eq!(token_url(location).as_deref(), address, "`{location}`");
+            assert_eq!(token_url(location), address, "{location:?}");
         }
     }
 }

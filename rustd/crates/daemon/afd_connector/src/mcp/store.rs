@@ -88,8 +88,10 @@ impl McpServers {
         client: reqwest::Client,
         endpoint_override: Option<&str>,
     ) -> Self {
-        self.hosted = admin.map(|admin| {
-            super::refresh::HostedRefresh::new(admin, client, endpoint_override.map(str::to_owned))
+        self.hosted = admin.map(|admin| super::refresh::HostedRefresh {
+            admin,
+            client,
+            endpoint_override: endpoint_override.map(str::to_owned),
         });
         self
     }
@@ -130,19 +132,16 @@ impl McpServers {
             {
                 continue;
             }
-            if let Some(provider) = server.provider {
-                let Some(refresh) = &self.hosted else {
-                    continue;
-                };
-                if let Err(failure) = refresh.ensure(self, workspace, provider, now).await {
-                    let (error_code, slug, event) = (
-                        failure.code().as_str(),
-                        server.slug.as_str(),
-                        "mcp_server_connect_failed",
-                    );
-                    tracing::warn!(error_code, slug, event);
-                    continue;
-                }
+            if let Some(provider) = server.provider
+                && let Err(failure) = self.refresh_hosted(workspace, provider, now).await
+            {
+                let (error_code, slug, event) = (
+                    failure.code().as_str(),
+                    server.slug.as_str(),
+                    "mcp_server_connect_failed",
+                );
+                tracing::warn!(error_code, slug, event);
+                continue;
             }
             ready.push(server);
         }
@@ -191,13 +190,20 @@ impl McpServers {
     ///
     /// # Errors
     /// Returns `UZ-MCP-004` if `secret_name` does not exist, `UZ-MCP-002` on
-    /// duplicate slug, or datastore/query errors.
+    /// a slug already taken or held for a published app, or datastore/query
+    /// errors.
     pub async fn create(
         &self,
         workspace: &Uuid7,
         new: NewMcpServer,
         now: Timestamp,
     ) -> Result<McpServerRecord> {
+        // Signing in to a hosted app writes a server under the app's id, so one
+        // already there would make that sign-in fail after the person consented.
+        let app = self.resolve(new.slug.as_str()).await?;
+        if app.and_then(Provider::mcp_resource).is_some() {
+            return Err(raise::mcp_slug_taken());
+        }
         if let Some(secret) = new.secret_name.as_ref() {
             self.ensure_secret_exists(workspace, secret, new.endpoint_url.as_str(), new.auth_kind)
                 .await?;

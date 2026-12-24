@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_crypto::secret::SecretString;
+use af_crypto::secret::{SecretBytes, SecretString};
 use afd_connector::{
     Archetype, Finishing, Landed, Provider, Rejected, callback, github, subscription,
 };
@@ -37,7 +37,7 @@ use serde::Deserialize;
 use super::landing::{connected, disconnected};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{Acting, PersonIdentity};
-use crate::handler::{BrokenEscape, Refusal, decoded_parameter, unknown_provider};
+use crate::handler::{BrokenEscape, Refusal, decoded_parameter};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// The scoped event a refused callback is logged under.
@@ -143,9 +143,10 @@ pub(crate) async fn complete<D: TenantPlane>(
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
+    let secret = state_secret(&services, admin).await?;
     let (workspace, spent) = verify_and_spend_callback(
         &services,
-        admin,
+        &secret,
         provider,
         &principal,
         &person,
@@ -156,6 +157,7 @@ pub(crate) async fn complete<D: TenantPlane>(
     finish_callback(
         services.as_ref(),
         admin,
+        &secret,
         &workspace,
         provider,
         &spent,
@@ -167,6 +169,7 @@ pub(crate) async fn complete<D: TenantPlane>(
 async fn finish_callback<D: TenantPlane>(
     services: &D,
     admin: &Uuid7,
+    secret: &SecretBytes,
     workspace: &Uuid7,
     provider: Provider,
     spent: &afd_connector::Spent,
@@ -187,6 +190,7 @@ async fn finish_callback<D: TenantPlane>(
                 unsubscribed: params.unsubscribed,
                 redirect_uri: &redirect_uri,
                 api_base_url: services.deployment(),
+                secret,
             },
             services.now(),
         )
@@ -196,7 +200,6 @@ async fn finish_callback<D: TenantPlane>(
         Landed::Connected => Ok(connected(services, workspace)),
         Landed::Disconnected => Ok(disconnected(services, workspace)),
         Landed::NotConfigured => Err(unconfigured()),
-        Landed::Unlisted => Err(unknown_provider()),
     }
 }
 
@@ -286,20 +289,19 @@ fn parse_subscription_params(
 
 async fn verify_and_spend_callback<D: TenantPlane>(
     services: &Arc<D>,
-    admin: &Uuid7,
+    secret: &SecretBytes,
     provider: Provider,
     principal: &afd_auth::Principal,
     person: &PersonIdentity,
     method: &str,
     presented: &str,
 ) -> Result<(Uuid7, afd_connector::Spent), Refusal> {
-    let secret = state_secret(services, admin).await?;
     // Step 1 — the signature, the window, and whether this is the person who started it.
     let verified = services
         .connectors()
         .verify(
             provider,
-            &secret,
+            secret,
             presented,
             person.subject(),
             services.now(),

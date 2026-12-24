@@ -21,15 +21,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The script runs from a copy, beside the real app list plus a new app and a
-# retired one, so the suite proves a new entry needs no change here.
+# The script runs from a copy, beside the real native apps and four made-up MCP
+# apps, so adding, changing or retiring a real MCP app needs no change here.
 stub_dir="$work_dir/bin"
 script_under_test="$work_dir/lib/platform_secret_sync.sh"
 apps_json="operations/apps/apps.json"
 mkdir -p "$stub_dir" "$work_dir/lib" "$work_dir/${apps_json%/*}"
 cp "$script_dir/platform_secret_sync.sh" "$script_dir/common.sh" "$work_dir/lib/"
-jq '. + [.[0] + {id: "new-mcp", retired: false}, .[0] + {id: "retired-mcp", retired: true}]' \
-  "$script_dir/../$apps_json" >"$work_dir/$apps_json"
+jq 'map(select(.id | endswith("-mcp") | not)) + [
+  {id: "new-mcp", client_auth: "client_secret_post"}, {id: "public-mcp", client_auth: "none"},
+  {id: "waiting-mcp", client_auth: "client_secret_basic"}, {id: "retired-mcp", client_auth: "client_secret_post", retired: true}
+]' "$script_dir/../$apps_json" >"$work_dir/$apps_json"
 
 cat >"$stub_dir/op" <<'STUB'
 #!/usr/bin/env bash
@@ -123,7 +125,7 @@ case "$bag_name" in
   app-github) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
   app-slack | app-linear) expected='["client_id","client_secret","signing_secret"]' ;;
   mail-smtp) expected='["from_address","host","password","port","username"]' ;;
-  app-buffer-mcp) expected='["client_id","pkce_secret"]' ;;
+  app-public-mcp) expected='["client_id"]' ;;
   app-zoho | app-jira | app-*-mcp) expected='["client_id","client_secret"]' ;;
   app-pushover) expected='["subscription_code","token"]' ;;
   approval-signing) expected='["webhook_secret"]' ;;
@@ -221,7 +223,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-buffer-mcp app-x-mcp app-pushover memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
+  local -a secret_names=(app-slack app-zoho app-jira app-linear app-new-mcp app-public-mcp app-waiting-mcp app-retired-mcp app-pushover memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0
@@ -258,7 +260,6 @@ test_rejects_invalid_inputs_before_writes() {
     'unknown||unsupported platform secret'
     'github-app||unsupported platform secret'
     'app-unknown-mcp||unsupported platform secret'
-    'app-retired-mcp||unsupported platform secret'
   )
   for case_entry in "${cases[@]}"; do
     arguments="${case_entry#*|}"
@@ -313,10 +314,10 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   local name="all target syncs each bag once, skips an unregistered MCP app and fails closed"
   local synced_log="$work_dir/synced_all" output status=0 flag
   : >"$synced_log"
-  output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log" MISSING_REF_MATCH=notion-mcp-app/client_id)" || status=$?
+  output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log" MISSING_REF_MATCH=waiting-mcp-app/client_id)" || status=$?
   local expected_bags=(
     app-github app-slack app-linear app-jira app-zoho app-pushover
-    app-apollo-mcp app-attio-mcp app-buffer-mcp app-clay-mcp app-hubspot-mcp app-sentry-mcp app-x-mcp app-new-mcp
+    app-new-mcp app-public-mcp
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic
   )
@@ -324,8 +325,8 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   if ! output="$output$(diff <(printf '%s\n' "${expected_bags[@]}" | sort) <(sort "$synced_log"))"; then
     bad "$name" "all target synced other bags: $output"; return
   fi
-  if [[ "$output" != *"app-notion-mcp skipped: no client_id"* ]]; then bad "$name" "the skip was not reported"; return; fi
-  for flag in FAIL_BAG=analytics-posthog MISSING_REF_MATCH=jira-app/client_id MISSING_REF_MATCH=x-mcp-app/client_secret; do
+  if [[ "$output" != *"app-waiting-mcp skipped: no client_id"* ]]; then bad "$name" "the skip was not reported"; return; fi
+  for flag in FAIL_BAG=analytics-posthog MISSING_REF_MATCH=jira-app/client_id MISSING_REF_MATCH=new-mcp-app/client_secret; do
     if run_sync all 0 EXPECTED_NAME="" "$flag" >/dev/null; then bad "$name" "all target passed with $flag"; return; fi
   done
   ok "$name"

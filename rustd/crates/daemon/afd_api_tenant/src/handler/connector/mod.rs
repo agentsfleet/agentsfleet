@@ -37,7 +37,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 
 use super::Refusal;
-use crate::services::{TenantPlane, WebhookDelivery as _, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WebhookDelivery as _};
 
 /// The provider a path segment names.
 ///
@@ -51,12 +51,8 @@ async fn provider_of<D: TenantPlane>(
     services: &D,
     segment: &str,
 ) -> Result<afd_connector::Provider, Refusal> {
-    services
-        .connectors()
-        .mcp()
-        .resolve(segment)
-        .await
-        .map_err(Refusal::at(EVENT_READ))?
+    super::secret::provider_named(services, segment, EVENT_READ)
+        .await?
         .ok_or_else(super::unknown_provider)
 }
 

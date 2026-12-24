@@ -35,6 +35,24 @@ describe("connector commands", () => {
     });
   });
 
+  test("a connected app that takes no new connections shows its connection details", async () => {
+    await authedScope(async () => {
+      const listPath = `/v1/workspaces/${WS_ID}/connectors`;
+      await withMockApi({
+        [`GET ${listPath}`]: () => jsonResponse(200, [{ id: "slack", configured: false, connected: true }]),
+        [`GET ${listPath}/slack`]: () => jsonResponse(200, { status: "connected", label: "Release team" }),
+      }, async (apiUrl) => {
+        const out = bufferStream();
+        const err = bufferStream();
+        const code = await runCli(["connections", "show", "slack", "--workspace", WS_ID, "--json"], {
+          stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+        });
+        expect(code).toBe(0);
+        expect(JSON.parse(out.read())).toMatchObject({ state: "connected", details: { label: "Release team" } });
+      });
+    });
+  });
+
   test("`connector list` prints configured and connected state", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {

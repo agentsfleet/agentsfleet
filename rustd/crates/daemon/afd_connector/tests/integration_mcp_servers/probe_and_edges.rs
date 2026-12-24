@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use af_core::error_code;
+use af_core::test_util::trace::Capture;
 use af_crypto::entropy::Entropy;
 use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpServerPatch, McpServers};
 use afd_connector::registry::test_apps::{app_entry, publish_app};
@@ -152,7 +153,7 @@ async fn integration_mcp_hosted_refresh_and_destination_guard() {
     let provider = publish_app(&TestDatabase::shared(), app_entry("amber-otter-mcp")).await;
     let err = fx
         .servers
-        .refresh_credential(&fx.workspace, Some(provider.id()), NOW)
+        .refresh_hosted(&fx.workspace, provider, NOW)
         .await
         .expect_err("hosted refresh without OAuth app must fail");
     assert_eq!(err.code(), error_code::MCP_PROBE_FAILED);
@@ -166,13 +167,27 @@ async fn integration_mcp_hosted_refresh_and_destination_guard() {
         secret_name: Some(provider.id().to_owned()),
         auth_header: None,
     };
+    let unrenewable = EnabledMcpServer {
+        slug: "unrenewable".to_owned(),
+        endpoint_url: provider.mcp_resource().expect("a server").to_owned(),
+        ..mismatched.clone()
+    };
+    let capture = Capture::install();
     assert_eq!(
         fx.servers
-            .prepare_enabled(&fx.workspace, vec![mismatched])
+            .prepare_enabled(&fx.workspace, vec![mismatched, unrenewable])
             .await
             .len(),
         0
     );
+    let withheld: Vec<String> = capture
+        .events()
+        .iter()
+        .filter(|event| event.field("event") == Some("mcp_server_connect_failed"))
+        .filter_map(|event| event.field("slug").map(str::to_owned))
+        .collect();
+    assert_eq!(withheld, ["unrenewable"]);
+    drop(capture);
     fx.cleanup().await;
 }
 

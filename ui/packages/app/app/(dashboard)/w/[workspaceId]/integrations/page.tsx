@@ -22,7 +22,7 @@ export default async function IntegrationsPage({ params }: {params: Promise<{ wo
   const apps = catalog.filter(entry => !entry.mcp);
   return <div className="grid gap-xl">
     <IntegrationsConnectors workspaceId={workspaceId} catalog={apps}
-      unavailable={apps.length ? undefined : <ConnectorsUnavailable error={error} />} />
+      unavailable={error ? <ConnectorsUnavailable error={error} /> : undefined} />
     <Suspense fallback={<output id="mcp-servers" tabIndex={-1} className="text-label text-muted-foreground">Loading MCP servers…</output>}>
       <Tools key={workspaceId} workspace={workspaceId} hosted={catalog.filter(entry => entry.mcp)} servers={servers} />
     </Suspense>

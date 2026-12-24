@@ -1,4 +1,4 @@
-use super::{parse_writable_kind, writable_checkpoint, writable_name};
+use super::{parse_writable_kind, writable_checkpoint};
 use afd_vault::{Kind, SecretName};
 use axum::response::IntoResponse as _;
 
@@ -9,16 +9,9 @@ fn only_the_checkpoint_key_name_is_refused_as_reserved() {
         .map(|name| writable_checkpoint(&name).map_err(|refusal| refusal.into_response().status()));
     assert!(matches!(refused, Ok(Err(http::StatusCode::FORBIDDEN))));
     for free in ["encryption-checkpoint2", "checkpoint", "stripe"] {
-        let passed = SecretName::parse(free).map(|name| writable_name(&name).is_ok());
+        let passed = SecretName::parse(free).map(|name| writable_checkpoint(&name).is_ok());
         assert!(matches!(passed, Ok(true)), "{free}");
     }
-    let connector = SecretName::parse("github");
-    let conn_refused = connector
-        .map(|name| writable_name(&name).map_err(|refusal| refusal.into_response().status()));
-    assert!(matches!(
-        conn_refused,
-        Ok(Err(http::StatusCode::BAD_REQUEST))
-    ));
 }
 
 #[test]

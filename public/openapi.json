@@ -22726,7 +22726,7 @@
           },
           "configured": {
             "type": "boolean",
-            "description": "Whether this DEPLOYMENT has been set up to connect it."
+            "description": "Whether this DEPLOYMENT is set up to connect it. False for a retired app."
           },
           "connected": {
             "type": "boolean",

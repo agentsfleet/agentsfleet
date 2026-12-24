@@ -40,11 +40,12 @@ export const summarizeConnector = (
   entry: ConnectorCatalogEntry,
 ): ConnectorSummary => {
   const provider = entry.id ?? "";
-  const state: ConnectorState = !entry.configured
-    ? CONNECTOR_STATE.unconfigured
-    : entry.connected
-      ? CONNECTOR_STATE.connected
-      : CONNECTOR_STATE.notConnected;
+  // A retired app reads as unconfigured, and its existing connection still works.
+  const state: ConnectorState = entry.connected
+    ? CONNECTOR_STATE.connected
+    : entry.configured
+      ? CONNECTOR_STATE.notConnected
+      : CONNECTOR_STATE.unconfigured;
   const hint = nextAction(provider, state);
   return {
     provider,

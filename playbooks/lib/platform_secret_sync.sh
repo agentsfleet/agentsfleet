@@ -120,24 +120,19 @@ case "$secret_name" in
     )
     ;;
   app-*)
-    # Any other app is reached over MCP, and its apps.json entry says what its
-    # bag holds. A public client has no secret, so it holds the random value the
-    # daemon derives each sign-in proof from.
-    client_auth="$(jq -r --arg id "${secret_name#app-}" \
-      '.[] | select(.id == $id and (.retired | not)).client_auth' "$apps_json")"
+    # Any other app is reached over MCP. A retired one is synced too, because its
+    # connections still renew. A public client, `none`, has no secret.
+    client_auth="$(jq -r --arg id "${secret_name#app-}" '.[] | select(.id == $id).client_auth' "$apps_json")"
+    op_item="${secret_name#app-}-app"
+    field_refs=("client_id|$op_item/client_id")
     case "$client_auth" in
-      none) secret_field=pkce_secret ;;
-      client_secret_post | client_secret_basic) secret_field=client_secret ;;
+      none) ;;
+      client_secret_post | client_secret_basic) field_refs+=("client_secret|$op_item/client_secret") ;;
       *)
-        echo "ERROR: unsupported platform secret: $secret_name (unknown or retired in apps.json)" >&2
+        echo "ERROR: unsupported platform secret: $secret_name (no MCP app in apps.json has this id)" >&2
         exit 2
         ;;
     esac
-    op_item="${secret_name#app-}-app"
-    field_refs=(
-      "client_id|$op_item/client_id"
-      "$secret_field|$op_item/$secret_field"
-    )
     ;;
   memory-openai)
     # Semantic memory embeddings and single-call fact reconciliation key.

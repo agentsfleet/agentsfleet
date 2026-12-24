@@ -96,7 +96,7 @@ The daemon refuses the credentials of a Model Context Protocol (MCP) app it does
 | `app-slack` | `slack-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | Per request |
 | `app-linear` | `linear-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | At startup / per webhook |
 | `app-jira`, `app-zoho` | `jira-app`, `zoho-app`: `client_id`, `client_secret` (`platform_key`) | At startup |
-| `app-<APP_ID>`, for each app in [`apps.json`](../apps/apps.json) whose `id` ends in `-mcp` | `<APP_ID>-app`: `client_id`, `client_secret`, or `pkce_secret` in its place for a public client (`platform_key`) | Per sign-in and token renewal |
+| `app-<APP_ID>`, for each app in [`apps.json`](../apps/apps.json) whose `id` ends in `-mcp` | `<APP_ID>-app`: `client_id`, and `client_secret` unless our client is public (`platform_key`) | Per sign-in and token renewal |
 | `app-pushover` | `pushover-app`: `token`, `subscription_code` (`platform_key`) | Per Pushover connect and `notify` send |
 | `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` (`platform_key`) | Per semantic recall / async ingest |
 | `analytics-posthog` | `posthog-{env}`: `credential`, stored as `api_key` (`platform_key`) | Once post-database at boot (degrades silently when absent) |

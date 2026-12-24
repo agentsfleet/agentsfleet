@@ -5,7 +5,7 @@ import apps from "../../../../../playbooks/operations/apps/apps.json";
 export const appCatalogue: ConnectorCatalogEntry[] = apps.map(
   ({id, name, description, keywords, retired, resource, token}) => ({
     id, display_name: name, description, keywords, retired,
-    configured: true, connected: false, label: null, archetype: "oauth2",
+    configured: true, connected: false, label: null,
     ...(resource && {mcp: {resource, token}}),
   }),
 );

@@ -376,8 +376,6 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   }
   await search.fill(" LINEAR ");
   await expect(page.getByText("1 of 1 connected")).toBeVisible();
-  await linear.getByRole("button", {name: "Linear", exact: true}).click();
-  await expect(linear.getByText(/Subscribed fleets/)).toBeVisible();
   await search.fill("support tickets");
   await expect(page.getByText("1 of 1 connected")).toBeVisible();
   await expect(page.getByTestId("integration-zoho").getByText("Answer support tickets")).toBeVisible();

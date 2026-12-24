@@ -73,7 +73,7 @@ export default function IntegrationsConnectors({
         {!!catalog.length && <output className="text-label text-muted-foreground">{connected} of {visible.size} connected</output>}
       </div>
       {unavailable ?? <>
-        {!visible.size && <p className="text-label text-muted-foreground">No matching apps</p>}
+        {!visible.size && <p className="text-label text-muted-foreground">{catalog.length ? "No matching apps" : "No apps yet"}</p>}
         <DashboardPanel padding="none" className="@container overflow-clip rounded-lg border-horizon divide-y divide-horizon bg-transparent" hidden={!visible.size}>
           {catalog.map(entry => <OAuthConnectorRow key={entry.id} entry={entry} hidden={!visible.has(entry)} workspaceId={workspaceId}
             onRequest={() => showNotice("success", CONNECTOR_REQUESTED_MESSAGE)} />)}

@@ -36,8 +36,7 @@ pub const STATUS_NOT_CONNECTED: &str = "not_connected";
 
 /// The wire spelling of a connector whose flow is a consent hop.
 ///
-/// This and [`ARCHETYPE_APP_INSTALL`] are wire spellings the dashboard switches
-/// on rather than descriptions this surface is free to improve.
+/// The CLI prints this and the two below as an app's kind.
 pub const ARCHETYPE_OAUTH2: &str = "oauth2";
 
 /// The wire spelling of a connector whose flow is an App installation.
@@ -81,7 +80,7 @@ pub struct CatalogueEntry<'a> {
     pub keywords: Vec<Cow<'a, str>>,
     /// True when the app takes no new connections. Existing ones keep working.
     pub retired: bool,
-    /// Whether this DEPLOYMENT has been set up to connect it.
+    /// Whether this DEPLOYMENT is set up to connect it. False for a retired app.
     pub configured: bool,
     /// Whether THIS workspace holds a landed grant for it.
     pub connected: bool,

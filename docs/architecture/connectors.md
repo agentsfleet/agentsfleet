@@ -267,8 +267,8 @@ A provider that sends events, needs an installation or takes replies needs the s
 1. Add one line to `natives!` in `afd_connector/src/provider.rs`, with its ID and its archetype (`Oauth2`, `AppInstall` or `Subscription`).
 2. Add its arm to `Provider::state_binding()` and `Provider::event_ingress()`.
 3. Add its completion handling in `complete` (`read` or subscription validation) to produce the saved handle.
-4. Add its entry to `apps.json` with its words, addresses and permissions, and [publish the list](../../playbooks/operations/apps/001_playbook.md#publish-the-list).
-5. Create the `app-<provider>` bag in the system workspace vault.
+4. Add its ID to `nativeApp` in `playbooks/operations/apps/apps.ts`, and its words, addresses and permissions to `apps.json` beside it. Then [publish the list](../../playbooks/operations/apps/001_playbook.md#publish-the-list).
+5. Add the fields of its `app-<provider>` bag to `playbooks/lib/platform_secret_sync.sh`, then run that script to store the bag in the system workspace vault.
 6. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.

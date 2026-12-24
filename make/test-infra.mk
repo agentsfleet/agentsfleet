@@ -106,8 +106,11 @@ _reset-test-db: _ensure-test-infra
 	@echo "✓ [infra] Schemas dropped; migrations will rebuild on next step"
 
 # Every suite reads the apps from the database, so a lane publishes them once its
-# schema is in place, with the command an operator's gate runs.
+# schema is in place, with the command an operator's gate runs. The table is
+# emptied first: a suite's own app stays behind under KEEP_TEST_STATE=1, and the
+# command refuses a published app that its list lacks.
 define _publish_apps
+docker compose exec -T postgres psql -U agentsfleet -d agentsfleetdb -v ON_ERROR_STOP=1 -q -c 'TRUNCATE connector.apps' && \
 DATABASE_URL="$(TEST_DATABASE_URL)" bun playbooks/operations/apps/seed.ts --apply \
   || { echo "✗ [infra] publishing the apps failed"; exit 1; }
 endef

@@ -28,14 +28,14 @@ const WS = "ws_test";
 const PAGE_SHOW_EVENT = "pageshow";
 
 function entry(
-  over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id" | "archetype">,
+  over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id">,
 ): ConnectorCatalogEntry {
   return { display_name: over.id, description: "Does its work", keywords: [], retired: false, configured: true, connected: false, label: null, ...over };
 }
 
-const GITHUB = entry({ id: "github", archetype: "app_install", display_name: "GitHub" });
-const SLACK = entry({ id: "slack", archetype: "oauth2", display_name: "Slack" });
-const ZOHO = entry({ id: "zoho", archetype: "oauth2", display_name: "Zoho Desk" });
+const GITHUB = entry({ id: "github", display_name: "GitHub" });
+const SLACK = entry({ id: "slack", display_name: "Slack" });
+const ZOHO = entry({ id: "zoho", display_name: "Zoho Desk" });
 
 function renderConnectors(catalog: ConnectorCatalogEntry[]) {
   return render(React.createElement(IntegrationsConnectors, { workspaceId: WS, catalog }));
@@ -72,15 +72,9 @@ afterEach(() => {
 describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () => {
   it.each([
     {
-      label: "degraded empty catalog without error details",
-      catalogError: null,
-      include: [/couldn't load connectors/i],
-      exclude: [],
-    },
-    {
       label: "surfaces fetch error code and HTTP status when captured (test_connector_fetch_error_logged)",
       catalogError: { code: "UZ-INTERNAL-003", status: 500 },
-      include: ["UZ-INTERNAL-003", "500"],
+      include: ["Couldn't load connectors", "UZ-INTERNAL-003", "500"],
       exclude: [],
     },
     {
@@ -89,17 +83,14 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       include: ["(UZ-UNKNOWN)"],
       exclude: ["·"],
     },
-  ])("empty/error state: $label", ({ catalogError, include, exclude }) => {
+  ])("error state: $label", ({ catalogError, include, exclude }) => {
     render(React.createElement(IntegrationsConnectors, {
       workspaceId: WS, catalog: [], unavailable: React.createElement(ConnectorsUnavailable, { error: catalogError }),
     }));
     const empty = screen.getByTestId("connectors-empty");
     expect(screen.queryByText("No matching apps")).toBeNull();
     expect(screen.queryByTestId("integration-github")).toBeNull();
-    for (const pattern of include) {
-      if (typeof pattern === "string") expect(empty.textContent).toContain(pattern);
-      else expect(empty.textContent).toMatch(pattern);
-    }
+    for (const text of include) expect(empty.textContent).toContain(text);
     for (const forbidden of exclude) expect(empty.textContent).not.toContain(forbidden);
   });
 
@@ -124,7 +115,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     },
     {
       label: "renders a provider with no bespoke icon via generic fallback",
-      catalog: [entry({ id: "webhooks_custom", archetype: "oauth2", display_name: "Custom" })],
+      catalog: [entry({ id: "webhooks_custom", display_name: "Custom" })],
       assert: () => {
         expect(screen.getByTestId("integration-webhooks_custom").textContent).toContain("Custom");
       },
@@ -302,7 +293,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
   });
 
   it("requests connector access and confirms it without navigation or setup actions", () => {
-    renderConnectors([entry({ id: "jira", archetype: "oauth2", display_name: "Jira", configured: false })]);
+    renderConnectors([entry({ id: "jira", display_name: "Jira", configured: false })]);
     const jira = screen.getByTestId("integration-jira");
     const request = within(jira).getByRole("button", { name: "Request access to Jira" });
     expect(request.textContent).toBe("Request access");
@@ -326,8 +317,14 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     expect(routerRefresh).not.toHaveBeenCalled();
   });
 
+  it("says there are no apps yet when none are published", () => {
+    renderConnectors([]);
+    expect(screen.getByText("No apps yet")).toBeTruthy();
+    expect(screen.queryByText("No matching apps")).toBeNull();
+  });
+
   it("offers a real retry after the connector catalogue fails", () => {
-    render(React.createElement(ConnectorsUnavailable, { error: null }));
+    render(React.createElement(ConnectorsUnavailable, { error: { code: "UZ-UNKNOWN", status: null } }));
     const before = routerRefresh.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(routerRefresh).toHaveBeenCalledTimes(before + 1);

@@ -72,8 +72,9 @@ impl std::fmt::Debug for Exchanged {
 pub struct AppCredentials {
     /// The public half, which rides the authorize URL.
     pub client_id: String,
-    /// The half that proves this deployment owns the app.
-    pub client_secret: SecretBytes,
+    /// The half that proves this deployment owns the app. A public client has
+    /// none.
+    pub client_secret: Option<SecretBytes>,
 }
 
 /// The client an exchange goes out on.
@@ -164,17 +165,14 @@ impl Exchange {
         credentials: &AppCredentials,
         code: &str,
         redirect_uri: &str,
-        nonce: &str,
+        verifier: Option<&SecretString>,
     ) -> Result<Exchanged> {
-        let verifier = provider
-            .hosted()
-            .map(|_| crate::mcp::hosted::verifier(credentials, nonce));
         let mut form = vec![
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", redirect_uri),
         ];
-        if let Some(verifier) = &verifier {
+        if let Some(verifier) = verifier {
             form.push(("code_verifier", verifier.expose()));
         }
         let endpoint = self.endpoint_override.as_deref().unwrap_or(endpoint);
@@ -196,9 +194,6 @@ impl Exchange {
             return Err(error::exchange_refused(refused));
         }
 
-        // Read as text rather than through `Response::json`: this workspace
-        // resolves `reqwest` without its `json` feature, and turning one on for
-        // one call site would put `serde_json` inside every other crate's HTTP
         // Read as text so malformed responses keep their bounded body shape.
         Ok(Exchanged {
             body: SecretString::new(answer.text().await?),
@@ -221,16 +216,21 @@ pub(crate) fn token_request<'a>(
         form.push(("resource", &app.resource));
     }
     let id = credentials.client_id.as_str();
-    let secret = std::str::from_utf8(credentials.client_secret.expose())
-        .map_err(|_invalid_utf8| error::exchange_unreadable())?;
+    let secret = || {
+        let held = credentials.client_secret.as_ref().map(SecretBytes::expose);
+        held.and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .ok_or_else(error::exchange_unreadable)
+    };
     match auth {
-        ClientAuth::ClientSecretPost => form.extend([("client_id", id), ("client_secret", secret)]),
+        ClientAuth::ClientSecretPost => {
+            form.extend([("client_id", id), ("client_secret", secret()?)]);
+        }
         ClientAuth::None => form.push(("client_id", id)),
         ClientAuth::ClientSecretBasic => {
             let encode = |value: &str| {
                 url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
             };
-            request = request.basic_auth(encode(id), Some(encode(secret)));
+            request = request.basic_auth(encode(id), Some(encode(secret()?)));
         }
     }
     Ok(request.form(&form))
@@ -263,7 +263,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let creds = super::AppCredentials {
             client_id: "cid".to_owned(),
-            client_secret: af_crypto::secret::SecretBytes::new(b"csec".to_vec()),
+            client_secret: Some(af_crypto::secret::SecretBytes::new(b"csec".to_vec())),
         };
 
         let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -278,7 +278,7 @@ mod tests {
                 &creds,
                 "code-1",
                 "https://app.example.test/cb",
-                "nonce-1",
+                None,
             )
             .await;
         assert!(unreachable.err().is_some());
@@ -302,7 +302,7 @@ mod tests {
                 &creds,
                 "code-1",
                 "https://app.example.test/cb",
-                "nonce-1",
+                None,
             )
             .await;
         let _sent = stop_tx.send(());

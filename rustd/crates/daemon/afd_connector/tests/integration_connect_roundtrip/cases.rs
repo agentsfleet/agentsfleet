@@ -1,5 +1,7 @@
 //! The verbs, driven over the deployment the parent stood up.
 
+use afd_connector::registry::test_apps::{native_entry, publish_app, with};
+
 use super::*;
 
 #[tokio::test]
@@ -100,6 +102,43 @@ async fn an_unconfigured_provider_starts_nothing() {
     round.cleanup().await;
 }
 
+/// The vendor has already let the person go, so their connection goes too, even
+/// when the app was retired while they were on its page.
+#[tokio::test]
+async fn an_unsubscribe_lands_after_its_app_is_retired() {
+    let vendor = FakeAtlassian::serving().await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    let entry = native_entry(Provider::Pushover);
+    let pushover = publish_app(&round.lane, entry.clone()).await;
+    round.configure(pushover).await;
+    round
+        .seal_into(&round.workspace, pushover.grant_key(), b"{}")
+        .await;
+    let (_consent, spent) = begin(&round, pushover).await;
+    let retired = serde_json::json!({"retired": true});
+    publish_app(&round.lane, with(entry, &retired)).await;
+
+    let returned = Finishing {
+        admin: &round.admin,
+        provider: pushover,
+        spent: &spent,
+        code: "",
+        location: None,
+        installation_id: None,
+        user_key: None,
+        unsubscribed: true,
+        redirect_uri: REDIRECT_URI,
+        api_base_url: API_BASE_URL,
+        secret: &signing_secret(),
+    };
+    let landed = round.connectors.finish(returned, NOW).await;
+    assert_eq!(landed.expect("a disconnect"), Landed::Disconnected);
+    let held = round.vault.find(&round.workspace, pushover.grant_key());
+    assert!(held.await.expect("the vault read runs").is_none());
+    round.drop_private().await;
+}
+
 /// The consent screen a started connect answers with.
 fn consent_of(started: Started) -> String {
     match started {
@@ -173,6 +212,7 @@ pub(super) async fn land(
         unsubscribed: false,
         redirect_uri: REDIRECT_URI,
         api_base_url: API_BASE_URL,
+        secret: &signing_secret(),
     };
     round
         .connectors
