@@ -68,6 +68,7 @@ pub mod minted;
 pub mod plane;
 pub mod principal;
 pub mod scope;
+pub mod scope_grant;
 pub mod verifier;
 
 #[cfg(feature = "test-util")]
@@ -83,4 +84,4 @@ pub use crate::gate::{Denied, require_scope};
 pub use crate::plane::Plane;
 pub use crate::principal::{Person, PersonCredential, Principal, Runner, Subject};
 pub use crate::scope::{Scope, ScopeSet};
-pub use crate::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifyError};
+pub use crate::verifier::{NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifyError};

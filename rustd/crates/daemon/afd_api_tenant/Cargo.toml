@@ -72,6 +72,8 @@ futures-util.workspace = true
 # Typed `If-None-Match` and `ETag` for the conditional reads.
 headers.workspace = true
 http.workspace = true
+# The MCP server's address, read once at boot.
+url.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

@@ -1,8 +1,8 @@
-//! One person, three credentials: a browser session, a terminal credential and
-//! an API key reach the same workspaces, so only the sites below may branch on
+//! One person, several credentials: a browser session, a terminal credential, an
+//! API key and an AI app's grant reach the same workspaces, so only the sites below may branch on
 //! which one a request carried. They are the credential's own definition and
-//! resolution, and the labels that record which one acted (`docs/AUTH.md`, "One person, three
-//! credentials"). A branch anywhere else is a second access rule.
+//! resolution, and the labels that record which one acted (`docs/AUTH.md`, "One person, two
+//! credential classes"). A branch anywhere else is a second access rule.
 
 use std::path::Path;
 
@@ -14,7 +14,7 @@ pub(crate) const SITES: [&str; 5] = [
     "crates/daemon/afd_auth/src/authenticate.rs",
     "crates/daemon/afd_auth/src/principal.rs",
     "crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs",
-    "crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/mod.rs",
+    "crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/actor.rs",
     "crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs",
 ];
 

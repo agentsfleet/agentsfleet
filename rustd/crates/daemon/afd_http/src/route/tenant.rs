@@ -10,6 +10,7 @@ use afd_auth::Scope;
 use super::{Guard, NONE, RouteClass, RouteMeta, Scopes, Verb};
 
 const BILLING_READ: &[Scope] = &[Scope::BillingRead];
+const FLEET_READ: &[Scope] = &[Scope::FleetRead];
 const WORKSPACE_ADMIN: &[Scope] = &[Scope::WorkspaceAdmin];
 const SECRET_READ: &[Scope] = &[Scope::SecretRead];
 const SECRET_WRITE: &[Scope] = &[Scope::SecretWrite];
@@ -142,7 +143,10 @@ impl TenantRoute {
                 "/v1/tenants/me/billing/activities/{activity_id}/charges",
                 Scopes::Always(BILLING_READ),
             ),
-            Self::Workspaces => ("/v1/tenants/me/workspaces", Scopes::Always(WORKSPACE_ADMIN)),
+            // Reading the list is not administering it: whoever may read a
+            // fleet has to find the workspace it is in first, and the list
+            // holds only the accounts they belong to.
+            Self::Workspaces => ("/v1/tenants/me/workspaces", Scopes::Always(FLEET_READ)),
             Self::Provider => (
                 "/v1/tenants/me/provider",
                 Scopes::rw(SECRET_READ, SECRET_WRITE),

@@ -13,6 +13,8 @@ agentsfleet exposes a set of machine-readable files at stable public URLs. This 
 - **`openapi.json`** — never hand-edit. Regenerate it after any route change:
   `cargo run -q -p agentsfleetd --features openapi --bin agentsfleetd -- --no-banner openapi > /tmp/openapi.json && cp /tmp/openapi.json public/openapi.json`
   (through a temporary file, so a failed build cannot truncate it).
+- **`rustd/crates/daemon/afd_api/src/mcp/tools.json`** — never hand-edit. It holds the Model Context Protocol (MCP) server's tools, from the same document. After changing an operation marked `x-mcp-tool`, run from `rustd/`:
+  `cargo run -q -p agentsfleetd --features openapi -- --no-banner mcp-tools > /tmp/tools.json && cp /tmp/tools.json crates/daemon/afd_api/src/mcp/tools.json`
 - **`llms.txt`** — hand-edit in place. If you add, rename, or remove an API endpoint, update its operation table to match `openapi.json`.
 - **`agentsfleet-manifest.json`** — hand-edit in place. Update when the operation set, policy classes, or the machine-readable URL map change.
 

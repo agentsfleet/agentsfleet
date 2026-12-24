@@ -115,6 +115,10 @@ impl TenantPlane for ServingPlane {
         self.login.cli_oauth.as_ref()
     }
 
+    fn mcp(&self) -> Option<&afd_api_tenant::services::McpConfig> {
+        self.login.mcp.as_ref()
+    }
+
     fn fleets(&self) -> &Self::Fleets {
         &self.tenant.fleets
     }

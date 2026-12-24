@@ -201,29 +201,17 @@ impl Fleet {
 
     /// Configures a signed-in CLI OIDC session (`CliSession`) for `subject`
     /// holding `scopes`. Present any unmarked JWT string (e.g. `eyJ.cli.sig`).
-    pub(crate) fn with_terminal(
-        mut self,
-        _credential: &str,
-        subject: &str,
-        scopes: ScopeSet,
-    ) -> Self {
+    pub(crate) fn with_terminal(self, _credential: &str, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
         let _filed = self.mock_directory.clone().with_subject(&who, tenant());
-        self.capabilities = self.capabilities.with(&who, scopes);
         let claims = afd_auth::verifier::VerifiedClaims {
             subject: who,
             tenant: None,
             workspace_scope: None,
             scope_claim: None,
-            is_cli_oauth: true,
+            issued_for: afd_auth::verifier::TokenUse::CliIdentity,
         };
-        self.authenticator = Planes::with_api_keys(
-            self.directory.clone(),
-            self.capabilities.clone(),
-            MockVerifier::accepting(claims),
-            self.api_keys.clone(),
-        );
-        self
+        self.verifying(claims, scopes)
     }
 
     /// Handle to the in-memory API-key store for revoking or inspecting keys.

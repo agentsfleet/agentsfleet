@@ -227,7 +227,8 @@ const fn origin(credential: &PersonCredential) -> FleetOrigin {
     match credential {
         PersonCredential::SessionToken { .. } => FleetOrigin::Dashboard,
         PersonCredential::CliSession => FleetOrigin::Cli,
-        PersonCredential::TenantApiKey => FleetOrigin::Api,
+        // No tool creates a fleet; an app that did would be an API caller.
+        PersonCredential::TenantApiKey | PersonCredential::McpGrant { .. } => FleetOrigin::Api,
     }
 }
 

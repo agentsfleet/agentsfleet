@@ -72,7 +72,13 @@ pub(crate) struct Header {
     pub(crate) alg: String,
     /// The key identifier, which selects a key from the set.
     pub(crate) kid: Option<String>,
+    /// What kind of token this is, when the issuer says.
+    typ: Option<String>,
 }
+
+/// The type RFC 9068 gives an OAuth 2.0 access token, less the `application/`
+/// an issuer may write before it.
+const ACCESS_TOKEN: &str = "at+jwt";
 
 /// The only signing algorithm this daemon accepts.
 ///
@@ -97,5 +103,12 @@ impl Header {
         }
         let kid = header.kid.clone().ok_or(VerifyError::MissingKeyId)?;
         Ok((header, kid))
+    }
+
+    /// Whether the token says it is an access token, which a person granted an
+    /// app, rather than proof of a sign-in.
+    pub(crate) fn is_access_token(&self) -> bool {
+        let named = self.typ.as_deref().map(str::to_ascii_lowercase);
+        named.is_some_and(|typ| typ.strip_prefix("application/").unwrap_or(&typ) == ACCESS_TOKEN)
     }
 }

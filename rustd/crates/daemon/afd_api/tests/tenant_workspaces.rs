@@ -39,7 +39,10 @@ const TENANT_KEY: &str = "ak_decafbaddecafbaddecafbaddecafbaddecafbaddecafbaddec
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2workspaces";
 
-/// What the route table demands of both verbs.
+/// What the route table demands of the list.
+const FLEET_READ: ScopeSet = ScopeSet::from_scopes(&[Scope::FleetRead]);
+
+/// What it demands of the create.
 const WORKSPACE_ADMIN: ScopeSet = ScopeSet::from_scopes(&[Scope::WorkspaceAdmin]);
 
 /// One request at a fresh router holding one scoped person.
@@ -58,14 +61,7 @@ async fn send(
 
 #[tokio::test]
 async fn a_scoped_person_reaches_the_list_verb() {
-    let response = send(
-        WORKSPACE_ADMIN,
-        Method::GET,
-        WORKSPACES,
-        Some(TENANT_KEY),
-        "",
-    )
-    .await;
+    let response = send(FLEET_READ, Method::GET, WORKSPACES, Some(TENANT_KEY), "").await;
     assert_reached_the_verb(response, "plain list").await;
 }
 
@@ -75,7 +71,7 @@ async fn every_wrong_limit_earns_the_one_sentence() {
     // list's vocabulary, where the charges walk spells two.
     for wrong in ["lots", "-1", "0", "101"] {
         let path = format!("{WORKSPACES}?limit={wrong}");
-        let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+        let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
         assert_eq!(
             detail_of(response).await,
@@ -100,7 +96,7 @@ async fn a_cursor_from_any_other_list_is_refused() {
         "1712924400000:01924f4e-0000-7000-8000-00000000beef",
     ] {
         let path = format!("{WORKSPACES}?starting_after={foreign}");
-        let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+        let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
         assert_eq!(
             detail_of(response).await,
@@ -116,7 +112,7 @@ async fn a_workspace_cursor_is_accepted() {
         "{WORKSPACES}?starting_after=2024-04-12T12:20:00Z:{}",
         harness::OWNED_WORKSPACE
     );
-    let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+    let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
     assert_reached_the_verb(response, "workspace cursor").await;
 }
 
@@ -126,7 +122,7 @@ async fn a_name_filter_outside_its_bounds_is_refused() {
     // `%00` decodes to NUL, which no stored name can carry.
     for wrong in ["", long.as_str(), "a%00b"] {
         let path = format!("{WORKSPACES}?name={wrong}");
-        let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+        let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
         assert_eq!(
             detail_of(response).await,
@@ -143,7 +139,7 @@ async fn a_percent_encoded_name_filter_is_decoded() {
     // name carries spaces. Reaching the verb is the proof the filter parsed.
     for spelled in ["deploy%20bots", "deploy+bots"] {
         let path = format!("{WORKSPACES}?name={spelled}");
-        let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+        let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_reached_the_verb(response, spelled).await;
     }
 }
@@ -152,7 +148,7 @@ async fn a_percent_encoded_name_filter_is_decoded() {
 async fn a_broken_percent_escape_refuses_the_query_string() {
     for broken in ["name=a%2", "name=a%zz"] {
         let path = format!("{WORKSPACES}?{broken}");
-        let response = send(WORKSPACE_ADMIN, Method::GET, &path, Some(TENANT_KEY), "").await;
+        let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
         assert_eq!(
             detail_of(response).await,

@@ -1,0 +1,218 @@
+[
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}",
+    "tool": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Read one fleet turn\n\nReturns one turn's request body and full reply. Turn lists omit these bodies; fetch details when opening a turn. Missing turns and turns outside your workspace both return 404.\n\nEndpoint: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "fleet_id": {
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "Turn identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          },
+          "workspace_id": {
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "fleet_id",
+          "turn_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_fleet_turn",
+      "title": "Read one fleet turn"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns",
+    "tool": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "List a fleet's turn history\n\nReturns fleet turns with the newest turn first. Filter with `actor` or `since`. You cannot use `since` and `cursor` together. \n\nEndpoint: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "Glob filter against the row's actor. `*` is a wildcard.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "Use the returned `next_cursor` unchanged. Cannot be combined with `since`.",
+            "type": "string"
+          },
+          "fleet_id": {
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          },
+          "limit": {
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
+            "type": "string"
+          },
+          "since": {
+            "description": "Lower bound on `created_at`. Accepts Go-style durations (15s/30m/2h/7d) or RFC 3339 timestamps.",
+            "type": "string"
+          },
+          "workspace_id": {
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "fleet_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_fleet_turns",
+      "title": "List a fleet's turn history"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/{workspace_id}/fleets",
+    "tool": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "List fleets in a workspace\n\nReturns visible fleets with the newest fleet first. Omit `starting_after` for the first page. Use the returned `next_cursor` to read the next page. With `name`, returns the one fleet saved under that name, or no item, and ignores paging.\n\nEndpoint: GET /v1/workspaces/{workspace_id}/fleets",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Page size. Defaults to the deployment's default page size and is clamped to its maximum page size.",
+            "type": "string"
+          },
+          "name": {
+            "description": "A fleet's saved name, matched exactly: 1 to 64 lower-case letters, digits or hyphens.",
+            "type": "string"
+          },
+          "starting_after": {
+            "description": "Use the previous response's `next_cursor` unchanged. Omit for the first page.",
+            "type": "string"
+          },
+          "workspace_id": {
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_fleets",
+      "title": "List fleets in a workspace"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/tenants/me/workspaces",
+    "tool": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "List your workspaces\n\nLists workspaces across your own account and accounts you joined, oldest first. Each includes the account and your role. A browser session, a command-line credential and an API key list the same workspaces.\n\nContinue with `next_cursor` as `starting_after`. Use the exact `name` filter to find a workspace after an uncertain create response. `tenant_id` identifies your own account.\n\nEndpoint: GET /v1/tenants/me/workspaces",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "How many rows to return, from 1. More than a page holds is refused, and the refusal names the most.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Exact tenant-scoped workspace name.",
+            "type": "string"
+          },
+          "starting_after": {
+            "description": "Cursor returned as `next_cursor` by the previous page.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "list_tenant_workspaces",
+      "title": "List your workspaces"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
+    "tool": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Post a chat message to a fleet\n\nSends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge.\n\nEndpoint: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "fleet_id": {
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          },
+          "request_body": {
+            "additionalProperties": false,
+            "description": "`POST /v1/workspaces/{ws}/fleets/{id}/messages` — an operator's steer.\n\nUnknown fields are refused with 400. A field this endpoint does not read is\na typo, or a feature it lacks. Ignoring it would let a client believe a\nsetting took effect.",
+            "properties": {
+              "message": {
+                "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit.",
+                "type": "string"
+              },
+              "operation_id": {
+                "description": "Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "workspace_id": {
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "fleet_id",
+          "request_body"
+        ],
+        "type": "object"
+      },
+      "name": "post_fleet_message",
+      "title": "Post a chat message to a fleet"
+    }
+  }
+]

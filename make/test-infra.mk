@@ -24,6 +24,15 @@ ifeq ($(origin AGENTSFLEET_MAILPIT_UI_PORT),undefined)
 AGENTSFLEET_MAILPIT_UI_PORT := $(shell echo $$(( $(AGENTSFLEET_API_HOST_PORT) + 2 )))
 endif
 export AGENTSFLEET_MAILPIT_SMTP_PORT AGENTSFLEET_MAILPIT_UI_PORT
+# Rauthy, the next port. Its keys come from the checkout's path, so no secret is
+# committed and a container that outlives a run still opens its own data.
+ifeq ($(origin AGENTSFLEET_RAUTHY_PORT),undefined)
+AGENTSFLEET_RAUTHY_PORT := $(shell echo $$(( $(AGENTSFLEET_API_HOST_PORT) + 3 )))
+endif
+ifeq ($(origin AGENTSFLEET_RAUTHY_SEED),undefined)
+AGENTSFLEET_RAUTHY_SEED := $(shell printf '%s' '$(CURDIR)' | git hash-object --stdin)
+endif
+export AGENTSFLEET_RAUTHY_PORT AGENTSFLEET_RAUTHY_SEED
 
 # The services the suites read, by these exact names: `?=` so the environment
 # wins, `export` so a test reads what this file defines. The one service with
@@ -67,6 +76,12 @@ TEST_MAILPIT_SMTP_PORT ?= $(AGENTSFLEET_MAILPIT_SMTP_PORT)
 TEST_MAILPIT_URL ?= http://127.0.0.1:$(AGENTSFLEET_MAILPIT_UI_PORT)
 export TEST_MAILPIT_SMTP_PORT TEST_MAILPIT_URL
 
+# The second OpenID provider, and the secret of its one client and one API key:
+# the seed, filled out to the 64 characters Rauthy asks for.
+TEST_RAUTHY_URL ?= http://127.0.0.1:$(AGENTSFLEET_RAUTHY_PORT)/auth/v1
+TEST_RAUTHY_SECRET ?= $(AGENTSFLEET_RAUTHY_SEED)000000000000000000000000
+export TEST_RAUTHY_URL TEST_RAUTHY_SECRET
+
 # Idempotent: `up --wait` is a no-op when everything is healthy.
 _ensure-test-infra:
 	@if ! docker info >/dev/null 2>&1; then \
@@ -75,10 +90,10 @@ _ensure-test-infra:
 	fi
 	@# No stale-container sweep: compose namespaces per project, and a sweep by
 	@# fixed name once destroyed a sibling worktree's run mid-flight.
-	@echo "→ [infra] Host ports: postgres=$(AGENTSFLEET_PG_HOST_PORT) api=$(AGENTSFLEET_API_HOST_PORT) mailpit=$(AGENTSFLEET_MAILPIT_SMTP_PORT)/$(AGENTSFLEET_MAILPIT_UI_PORT) nats=$(AGENTSFLEET_NATS_BASE_PORT)-$(AGENTSFLEET_NATS_PORT_3)"
-	@echo "→ [infra] Starting postgres + mailpit + nats (waiting for healthchecks)..."
-	@docker compose up -d --wait --remove-orphans postgres mailpit ant bee elk
-	@echo "✓ [infra] postgres + mailpit + nats ready"
+	@echo "→ [infra] Host ports: postgres=$(AGENTSFLEET_PG_HOST_PORT) api=$(AGENTSFLEET_API_HOST_PORT) mailpit=$(AGENTSFLEET_MAILPIT_SMTP_PORT)/$(AGENTSFLEET_MAILPIT_UI_PORT) nats=$(AGENTSFLEET_NATS_BASE_PORT)-$(AGENTSFLEET_NATS_PORT_3) rauthy=$(AGENTSFLEET_RAUTHY_PORT)"
+	@echo "→ [infra] Starting postgres + mailpit + nats + rauthy (waiting for healthchecks)..."
+	@docker compose up -d --wait --remove-orphans postgres mailpit ant bee elk rauthy
+	@echo "✓ [infra] postgres + mailpit + nats + rauthy ready"
 
 # Drops every app schema, since suites leave fixture rows behind. The bus keeps
 # nothing (core NATS), so there is nothing else to reset.

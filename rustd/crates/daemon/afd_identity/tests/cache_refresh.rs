@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use af_core::clock::{Clock, FixedClock, SystemClock};
 use afd_auth::capability::CapabilitySource;
 use afd_auth::credential::Presented;
+use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::verifier::{TokenVerifier, VerifyError};
 use afd_identity::capability::ClaimSource;
@@ -105,7 +106,10 @@ fn test_two_verifications_racing_a_cold_cache_cost_one_fetch() {
         // yield inside the first fetch hands control to the second — a fixed
         // interleaving rather than a scheduling accident.
         let (one, two) = (valid_token(), valid_token());
-        let (first, second) = tokio::join!(verifier.verify(&one), verifier.verify(&two));
+        let (first, second) = tokio::join!(
+            verifier.verify(Plane::Tenant, &one),
+            verifier.verify(Plane::Tenant, &two)
+        );
 
         first.expect("the winner verifies");
         second.expect("the loser verifies against what the winner installed");
@@ -132,7 +136,7 @@ fn test_a_cold_cache_with_no_reachable_source_is_unavailable() {
 
         assert_eq!(
             verifier
-                .verify(&valid_token())
+                .verify(Plane::Tenant, &valid_token())
                 .await
                 .expect_err("nothing held, nothing reachable"),
             VerifyError::KeySetUnavailable
@@ -163,7 +167,7 @@ fn test_declined_keys_are_reported_when_a_set_is_installed() {
             clock(),
         );
         verifier
-            .verify(&valid_token())
+            .verify(Plane::Tenant, &valid_token())
             .await
             .expect("the usable key still verifies");
     });

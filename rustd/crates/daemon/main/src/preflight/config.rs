@@ -8,6 +8,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
+use afd_api_tenant::services::McpConfig;
 use afd_connector::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
@@ -25,6 +26,9 @@ pub struct IdentityConfig {
     pub audience: Box<str>,
     /// Public OAuth 2.0 client identifier for CLI login (`[identity] client_id`).
     pub client_id: Option<Box<str>>,
+    /// The MCP server AI apps connect to, or `None` when `[mcp] resource_url`
+    /// is unset and this deployment serves none.
+    pub mcp: Option<McpConfig>,
     /// An explicit key-set endpoint, when the derived one is not wanted.
     pub jwks_url: Option<Box<str>>,
     /// The provider API base a capability claim is read from.

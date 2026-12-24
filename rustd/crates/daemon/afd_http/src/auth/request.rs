@@ -1,6 +1,7 @@
 //! The router mounts bearer authentication on ordinary guarded routes and the initial runner opening.
 //! Tenant API keys, browser sessions, CLI credentials and runner tokens use the existing registry.
-//! Secondary native runner streams use connection authentication instead; scope checking stays common.
+//! Secondary native runner streams use connection authentication instead, and an MCP tool's request
+//! arrives with its caller already proven; scope checking stays common.
 
 use std::sync::Arc;
 
@@ -93,5 +94,30 @@ impl<D: Shared> RequestAuthentication for BearerAuthentication<D> {
             .map_err(|error| {
                 reject(route, error.code(), error.detail(), "credential_refused").into()
             })
+    }
+}
+
+/// A caller the MCP endpoint's own guard has already proven, read from the
+/// request that endpoint built and never from a header.
+#[derive(Debug, Clone, Copy)]
+pub struct AlreadyProven;
+
+impl RequestAuthentication for AlreadyProven {
+    fn authenticate(
+        &self,
+        parts: &mut Parts,
+        route: RouteMeta,
+    ) -> impl Future<Output = AuthenticationResult> + Send {
+        let proven = parts.extensions.get::<Principal>().cloned();
+        std::future::ready(proven.ok_or_else(|| {
+            let refusal = Plane::Mcp.refusal();
+            reject(
+                route,
+                refusal.code(),
+                refusal.detail(),
+                "credential_refused",
+            )
+            .into()
+        }))
     }
 }

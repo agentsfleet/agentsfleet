@@ -49,6 +49,7 @@
 mod cors;
 mod mount;
 pub(crate) mod probes;
+mod tools;
 mod trace;
 
 use std::num::NonZeroUsize;
@@ -75,8 +76,10 @@ use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::TenantPlane;
+use afd_auth::Plane;
 
 pub use self::probes::{Dependencies, ReadyInputs, ready_decision};
+pub(crate) use self::tools::tools;
 pub use self::trace::record as trace_requests;
 
 /// Everything one mounted route is served through, as a single bound.
@@ -166,7 +169,7 @@ fn mounted_routes<D: Serving>(
     let mut mounted = 0usize;
     let mut merged = Vec::with_capacity(Route::all().count());
     for route in Route::all() {
-        let Some(handler) = mount::handler_for::<D>(route) else {
+        let Some(handler) = mount::handler_for::<D>(route, dependencies, max_request_body) else {
             continue;
         };
         // Outside the mount's own limit, so a route that names a larger one
@@ -217,8 +220,11 @@ fn mounted_routes<D: Serving>(
 /// every `Guard::Bearer` template reports all five verbs.
 #[cfg(feature = "test-util")]
 #[must_use]
-pub fn unlayered_mount<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D>>> {
-    mount::handler_for::<D>(route)
+pub fn unlayered_mount<D: Serving>(
+    route: Route,
+    dependencies: &Arc<D>,
+) -> Option<MethodRouter<Arc<D>>> {
+    mount::handler_for::<D>(route, dependencies, usize::MAX)
 }
 
 /// Wraps `handler` in exactly the layers its route's row calls for.
@@ -230,13 +236,20 @@ fn layered<D: Serving>(
     meta: RouteMeta,
     dependencies: &Arc<D>,
 ) -> MethodRouter<Arc<D>> {
-    let owned = if meta.ownership.is_checked() {
-        let owner = Owner::new(Arc::clone(dependencies), meta);
-        handler.layer(from_fn_with_state(owner, own::<D>))
-    } else {
-        handler
-    };
-    authenticate_route(owned, meta, dependencies)
+    authenticate_route(owned(handler, meta, dependencies), meta, dependencies)
+}
+
+/// `handler` behind the ownership check its route's row calls for, if any.
+fn owned<D: Serving>(
+    handler: MethodRouter<Arc<D>>,
+    meta: RouteMeta,
+    dependencies: &Arc<D>,
+) -> MethodRouter<Arc<D>> {
+    if !meta.ownership.is_checked() {
+        return handler;
+    }
+    let owner = Owner::new(Arc::clone(dependencies), meta);
+    handler.layer(from_fn_with_state(owner, own::<D>))
 }
 
 /// `router`'s routes counted against one in-flight ceiling of `limit`.
@@ -290,8 +303,13 @@ fn authenticate_route<D: Serving>(
         }
         (_, _, Some(plane)) => {
             let authentication = BearerAuthentication::new(Arc::clone(dependencies), plane);
+            // Only an AI app reads a challenge, so only its plane sends one.
+            let challenge = dependencies
+                .mcp()
+                .filter(|_| plane == Plane::Mcp)
+                .map(|mcp| mcp.challenge().clone());
             handler.layer(from_fn_with_state(
-                Gate::new(authentication, meta),
+                Gate::new(authentication, meta).with_challenge(challenge),
                 prove::<BearerAuthentication<D>>,
             ))
         }

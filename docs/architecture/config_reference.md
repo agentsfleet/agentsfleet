@@ -270,6 +270,12 @@ See [API resources](./api_resources.md#shared-wire-rules) for retry errors.
 | `jwks_stale_grace_minutes` | 15 | Sign-in fails during a short identity provider outage |
 | `jwks_min_refresh_seconds` | 30 | Unknown keys cause too many refetches |
 
+#### `[mcp]`
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `resource_url` | unset, or `MCP_RESOURCE_URL` | You want AI apps to connect. Use `https://<host>/mcp` exactly. Unset serves no MCP route |
+
 #### `[credentials]`
 
 | Key | Default | Change it when… |

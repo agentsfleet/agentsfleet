@@ -12,7 +12,7 @@
 //! # Why the enum nests
 //!
 //! More than a hundred variants in one flat list is a thing nobody reads and
-//! therefore nobody reviews. Grouping by family — the ten modules beside this one — keeps
+//! therefore nobody reviews. Grouping by family — the eleven modules beside this one — keeps
 //! each file to a surface a person can hold, and rustc stays exhaustive at BOTH
 //! levels: a new family and a new route within a family each fail the build
 //! until matched.
@@ -36,6 +36,7 @@ mod auth;
 mod connector;
 mod fleet;
 mod identity;
+mod mcp;
 mod ops;
 mod path;
 mod runner;
@@ -53,6 +54,7 @@ pub use self::auth::AuthRoute;
 pub use self::connector::ConnectorRoute;
 pub use self::fleet::FleetRoute;
 pub use self::identity::Route;
+pub use self::mcp::{MCP_DISCOVERY_PATH, MCP_PATH, McpRoute};
 pub use self::ops::OpsRoute;
 pub use self::runner::RunnerRoute;
 pub use self::runner_ops::RunnerOpsRoute;
@@ -215,6 +217,9 @@ pub enum Guard {
     /// A runner-plane credential (`agt_r`). Refused for tenant callers by
     /// [`afd_auth::Plane`], which is data rather than which router mounted it.
     RunnerBearer,
+    /// An access token a person granted an AI app for the MCP server. Refused
+    /// on every other plane, and answered with where to sign in.
+    McpBearer,
     /// An HMAC over the request body, keyed per fleet.
     WebhookHmac,
     /// The per-fleet webhook signature header.

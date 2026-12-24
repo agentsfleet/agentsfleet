@@ -1,8 +1,8 @@
 //! The exhaustive route identity and its family traversal.
 
 use super::{
-    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, OpsRoute, RouteMeta, RunnerOpsRoute,
-    RunnerRoute, TenantRoute, Verb, WebhookRoute, WorkspaceRoute,
+    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, McpRoute, OpsRoute, RouteMeta,
+    RunnerOpsRoute, RunnerRoute, TenantRoute, Verb, WebhookRoute, WorkspaceRoute,
 };
 
 /// Every route this daemon knows, grouped by the surface it belongs to.
@@ -28,6 +28,8 @@ pub enum Route {
     Runner(RunnerRoute),
     /// The operator's view over runners, held by a tenant principal.
     RunnerOps(RunnerOpsRoute),
+    /// The MCP server AI apps connect to.
+    Mcp(McpRoute),
 }
 
 impl Route {
@@ -47,6 +49,7 @@ impl Route {
             .chain(ConnectorRoute::ALL.iter().copied().map(Self::Connector))
             .chain(RunnerRoute::ALL.iter().copied().map(Self::Runner))
             .chain(RunnerOpsRoute::ALL.iter().copied().map(Self::RunnerOps))
+            .chain(McpRoute::ALL.iter().copied().map(Self::Mcp))
     }
 
     /// Everything the shell needs to know about this route.
@@ -63,6 +66,7 @@ impl Route {
             Self::Connector(route) => route.meta(),
             Self::Runner(route) => route.meta(),
             Self::RunnerOps(route) => route.meta(),
+            Self::Mcp(route) => route.meta(),
         }
     }
 
@@ -93,6 +97,7 @@ impl Route {
             Self::Connector(route) => route.verbs(),
             Self::Runner(route) => route.verbs(),
             Self::RunnerOps(route) => route.verbs(),
+            Self::Mcp(route) => route.verbs(),
         }
     }
 }

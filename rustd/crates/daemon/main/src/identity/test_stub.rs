@@ -128,6 +128,7 @@ pub(crate) fn stub_identity_config(api_base: String) -> crate::preflight::Identi
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
         client_id: None,
+        mcp: None,
         jwks_url: None,
         api_base: api_base.into(),
         secret: afd_identity::ProviderSecret::new("fixture-secret").expect("secret"),

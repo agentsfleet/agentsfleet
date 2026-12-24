@@ -55,6 +55,7 @@ const EMPTY_OBJECT: &[u8] = b"{}";
     path = "/v1/tenants/me/workspaces",
     tag = afd_http::openapi::tag::WORKSPACES,
     operation_id = "list_tenant_workspaces",
+    extensions(("x-mcp-tool" = json!(true))),
     summary = "List your workspaces",
     description = concat!(
         "Lists workspaces across your own account and accounts you joined, oldest first. ",

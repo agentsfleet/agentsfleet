@@ -23,6 +23,20 @@
 //!   provider outage is not evidence about the caller's token.
 
 use crate::credential::Presented;
+use crate::plane::Plane;
+
+/// What a signed token was issued for, decided by its audience.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenUse {
+    /// A browser session. Its tenant and scopes ride on the token.
+    BrowserSession,
+    /// A CLI OAuth 2.0 `id_token` (`aud == client_id`), whose tenant and live
+    /// scopes resolve from `identity.users` and the capability provider.
+    CliIdentity,
+    /// An access token a person granted an AI app, issued for the MCP server.
+    /// The person resolves as for the CLI, and the token narrows what they hold.
+    McpGrant,
+}
 
 /// What a token said, once its signature and standard claims checked out.
 ///
@@ -37,14 +51,14 @@ pub struct VerifiedClaims {
     pub tenant: Option<af_core::id::Uuid7>,
     /// The `workspace_id` claim, the only ceiling any credential can carry.
     pub workspace_scope: Option<af_core::id::Uuid7>,
-    /// The raw space-delimited `scopes` claim, absent when the token carries
-    /// none. Left unparsed so [`crate::scope::parse_claim`] stays the single
-    /// place a claim becomes a capability set.
+    /// The raw space-delimited claim that names scopes, absent when the token
+    /// carries none: `scopes` on a browser session, and the standard `scope` on
+    /// an MCP grant. Left unparsed so [`crate::scope::parse_claim`] and
+    /// [`crate::scope_grant::mcp_grant`] stay the only places a claim becomes a
+    /// capability set.
     pub scope_claim: Option<Box<str>>,
-    /// True when the token is a CLI OAuth 2.0 `id_token` (`aud == client_id`),
-    /// whose tenant and live scopes resolve from `identity.users` and the
-    /// capability provider rather than embedded session claims.
-    pub is_cli_oauth: bool,
+    /// What the token was issued for.
+    pub issued_for: TokenUse,
 }
 
 /// Why a token was not accepted.
@@ -137,13 +151,17 @@ impl VerifyError {
 /// key set lives in `afd_identity`, so this crate stays free of an HTTP client
 /// and its branches stay provable with fixtures.
 pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
-    /// Verifies the token (browser session JWT or CLI OAuth `id_token`) and
-    /// returns what it claimed.
+    /// Verifies the token for `plane` and returns what it claimed.
+    ///
+    /// The plane is part of the question because a token's audience is: one
+    /// issued for the MCP server is good there and refused on every other
+    /// plane. There is no default, so a caller cannot forget to say.
     ///
     /// # Errors
     /// [`VerifyError`] describing either the token or the key set.
     fn verify(
         &self,
+        plane: Plane,
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send;
 }
@@ -151,8 +169,8 @@ pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
 /// A shared verifier is still a verifier.
 ///
 /// The composition root holds ONE verifier and hands a handle to each plane's
-/// registry, because a verifier owns a key-set cache: cloning it would give the
-/// two planes two caches, each fetching the provider's key set on its own
+/// registry, because a verifier owns a key-set cache: cloning it would give each
+/// plane a cache of its own, each fetching the provider's key set on its own
 /// schedule and each answering from a different generation of it. `Arc` is what
 /// makes "cheap to clone" (`M-SERVICES-CLONE`) true for a type whose whole
 /// value is that there is one of it.
@@ -163,9 +181,10 @@ pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
 impl<V: TokenVerifier> TokenVerifier for std::sync::Arc<V> {
     fn verify(
         &self,
+        plane: Plane,
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
-        V::verify(self, presented)
+        V::verify(self, plane, presented)
     }
 }
 
@@ -186,6 +205,7 @@ pub struct NoVerifier;
 impl TokenVerifier for NoVerifier {
     fn verify(
         &self,
+        _plane: Plane,
         _presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
         std::future::ready(Err(VerifyError::NotConfigured))

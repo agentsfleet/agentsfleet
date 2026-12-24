@@ -79,11 +79,15 @@ const BEARER_SCHEME: &str = "BearerAuth";
 /// The scheme `document()` registers for the runner plane.
 const RUNNER_SCHEME: &str = "RunnerBearerAuth";
 
+/// The scheme `document()` registers for the MCP endpoint.
+const MCP_SCHEME: &str = "McpBearerAuth";
+
 /// The scheme a guard publishes, or `None` for a route that takes no bearer.
 const fn scheme_of(guard: Guard) -> Option<&'static str> {
     match guard {
         Guard::Bearer => Some(BEARER_SCHEME),
         Guard::RunnerBearer => Some(RUNNER_SCHEME),
+        Guard::McpBearer => Some(MCP_SCHEME),
         Guard::Open | Guard::WebhookHmac | Guard::WebhookSignature | Guard::PayloadSigned => None,
     }
 }
@@ -151,7 +155,7 @@ fn credentialed() -> BTreeMap<Operation, &'static str> {
         serde_json::to_value(afd_api::openapi::document()).expect("the document serializes");
     let scheme_named = |security: Option<&serde_json::Value>| -> Option<&'static str> {
         let requirements = security.and_then(serde_json::Value::as_array)?;
-        [BEARER_SCHEME, RUNNER_SCHEME]
+        [BEARER_SCHEME, RUNNER_SCHEME, MCP_SCHEME]
             .into_iter()
             .find(|scheme| requirements.iter().any(|one| one.get(scheme).is_some()))
     };

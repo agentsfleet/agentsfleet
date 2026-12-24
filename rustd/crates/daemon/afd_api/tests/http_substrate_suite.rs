@@ -37,6 +37,8 @@ mod openapi_problem;
 #[path = "openapi_stream_frames.rs"]
 mod openapi_stream_frames;
 
+#[path = "mcp_tools.rs"]
+mod mcp_tools;
 #[path = "openapi_balance.rs"]
 mod openapi_balance;
 #[path = "openapi_contract.rs"]
@@ -47,6 +49,8 @@ mod openapi_contract_schemas;
 mod openapi_instants;
 #[path = "route_inventory.rs"]
 mod route_inventory;
+#[path = "route_inventory_mcp.rs"]
+mod route_inventory_mcp;
 #[path = "route_meta_scopes.rs"]
 mod route_meta_scopes;
 #[path = "route_meta_total.rs"]

@@ -399,7 +399,7 @@ schemars = { version = "1.2.3", default-features = false, features = ["derive", 
 # `jiff_0_2` publishes every `jiff::Timestamp` field as `type: string, format:
 # date-time`, so no `_at` field carries a hand-written schema attribute.
 utoipa = { version = "6.0.0", default-features = false, features = ["macros", "jiff_0_2"] }
-thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+thiserror = { version = "2.0.24", default-features = false, features = ["std"] }
 async-trait = { version = "0.1.92", default-features = false }
 
 # Field bounds as annotations on the schema rather than as a hand-written
@@ -478,7 +478,7 @@ async-tungstenite = { version = "0.35.0", default-features = false, features = [
 # Return completed SQL sessions to the pool; detach cancelled task transactions.
 scopeguard = "1.2.0"
 
-uuid = { version = "1.29.3", default-features = false, features = ["std"] }
+uuid = { version = "1.30.0", default-features = false, features = ["std"] }
 
 # Civil-calendar arithmetic, for the monthly budget window.
 #
@@ -596,7 +596,7 @@ rustls-pki-types = { version = "1.16.0", default-features = false, features = ["
 
 # Product analytics: the official SDK's async client only. It still compiles
 # chrono, brotli and zstd, which nothing here calls.
-posthog = { version = "1.21.1", default-features = false, features = ["async-client"] }
+posthog = { version = "1.23.0", default-features = false, features = ["async-client"] }
 # The workspace's first-run naming. Declared here like every other dependency:
 # a version in a member manifest is the one place drift can start.
 petname = { version = "3.2.0", default-features = false, features = ["default-words"] }
@@ -663,11 +663,15 @@ html2text = { version = "0.17.4", default-features = false }
 # 2,048 px on a side down to fit. Only the
 # four codecs the provider wires take.
 image = { version = "=0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-# The Model Context Protocol client `guffbolt`'s tools reach a server through:
-# the official SDK. Client side only; a stdio server
-# runs through the harness's own `Env`, so the SDK's child-process transport is
-# left out, and a remote one speaks streamable HTTP over the `reqwest` above.
-rmcp = { version = "3.15.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+# The Model Context Protocol, both ways, from the official SDK. `guffbolt`'s
+# tools reach a server through its client, and `afd_api` serves one; each names
+# the side it needs, so neither binary carries the other's. A stdio server runs
+# through the harness's own `Env`, so the SDK's child-process transport is left
+# out, and a remote one speaks streamable HTTP over the `reqwest` above.
+rmcp = { version = "3.17.0", default-features = false }
+# Turns an OpenAPI operation into an MCP tool. Build-time only: `afd_api` takes
+# it under `openapi`, the feature that writes the published document.
+rmcp-openapi = "0.32.7"
 
 # The model providers' wire: Anthropic Messages, OpenAI Responses and every
 # OpenAI-compatible chat dialect, streamed, with tool calls assembled, usage
@@ -773,7 +777,7 @@ axum = { version = "0.8.9", default-features = false, features = [
 # "jittered" sequence, which is the reconnect storm the jitter exists to
 # prevent, silently. `keys_and_config/mod.rs`'s spread assertion is what catches a
 # future edit that drops it again.
-backon = { version = "1.7.0", default-features = false, features = ["std", "tokio-sleep"] }
+backon = { version = "1.7.1", default-features = false, features = ["std", "tokio-sleep"] }
 # Tower is the middleware algebra axum composes; the in-flight ceiling is its
 # stock concurrency limit and load shedder, enabled where they are used.
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
@@ -1035,9 +1039,10 @@ jsonrpsee-types = { version = "0.26.2", default-features = false }
 # every test that needs a real filesystem.
 tempfile = { version = "3.27.0", default-features = false }
 # The kernel's own numbers and the system calls rustix has no wrapper for.
-# tokio-quiche 0.23.0 and quiche 0.30.1 still cap this below 0.2.190; retain the published
+# tokio-quiche 0.23.0 and quiche 0.30.2 still cap this below 0.2.190; retain the published
 # transport. parking_lot 0.13 waits on the same cap: its parking_lot_core 0.10 needs 0.2.191.
-# gix 0.91 and object_store 0.14.3 wait on it too: both take parking_lot 0.13.
+# gix 0.91 and object_store 0.14.3 wait on it too: both take parking_lot 0.13. So do tokio 1.55,
+# mio 1.2.6, socket2 0.6.7, rustix 1.1.7 and getrandom 0.4.4, which need the newer libc themselves.
 libc = { version = "=0.2.189", default-features = false }
 # The sandbox's egress scope speaks netlink itself: route netlink for the veth
 # pair, its addresses and its route, nf_tables for the host-side rules. Pure

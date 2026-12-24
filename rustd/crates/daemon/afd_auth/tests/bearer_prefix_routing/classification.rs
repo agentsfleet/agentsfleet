@@ -60,15 +60,52 @@ fn test_the_prefix_table_and_the_catalogue_agree() {
 
 // ── The plane boundary ───────────────────────────────────────────────────
 
+/// Every credential kind against every plane, each cell stated.
+///
+/// A signed token is considered on two planes, and its audience decides between
+/// them; `an_audience_admits_a_token_on_one_plane_only` in `afd_identity` holds
+/// that half.
 #[test]
-fn test_planes_partition_the_catalogue() {
-    for kind in CredentialKind::ALL {
-        let planes: Vec<_> = Plane::ALL
-            .into_iter()
-            .filter(|plane| plane.admits(kind))
-            .collect();
-        assert_eq!(planes.len(), 1, "{kind:?} is admitted by {planes:?}");
+fn the_plane_table_is_exact() {
+    use CredentialKind::{OidcSessionToken, RunnerToken, TenantApiKey};
+    let table = [
+        (Plane::Tenant, OidcSessionToken, true),
+        (Plane::Tenant, TenantApiKey, true),
+        (Plane::Tenant, RunnerToken, false),
+        (Plane::Runner, OidcSessionToken, false),
+        (Plane::Runner, TenantApiKey, false),
+        (Plane::Runner, RunnerToken, true),
+        (Plane::Mcp, OidcSessionToken, true),
+        (Plane::Mcp, TenantApiKey, false),
+        (Plane::Mcp, RunnerToken, false),
+    ];
+    for (plane, kind, admitted) in table {
+        assert_eq!(plane.admits(kind), admitted, "{kind:?} on {plane:?}");
     }
+    assert_eq!(
+        table.len(),
+        Plane::ALL.len() * CredentialKind::ALL.len(),
+        "a new plane or kind needs its cells stated here"
+    );
+}
+
+/// An API key or a runner token at the MCP server costs no lookup, and is
+/// refused as a missing token would be.
+#[test]
+fn the_mcp_plane_refuses_every_other_class_without_a_lookup() {
+    let directory = MockDirectory::new();
+    let registry = Registry::new(
+        Plane::Mcp,
+        directory.clone(),
+        NoCapabilitySource,
+        NoVerifier,
+    );
+    for marker in [TENANT_API_KEY_PREFIX, RUNNER_TOKEN_PREFIX] {
+        let refused = block_on(registry.authenticate(&present(&format!("{marker}{BODY}"))))
+            .expect_err("only a signed token is considered here");
+        assert_eq!(refused, Error::InvalidOrMissingToken, "{marker}");
+    }
+    assert_eq!(directory.lookups(), 0);
 }
 
 #[test]

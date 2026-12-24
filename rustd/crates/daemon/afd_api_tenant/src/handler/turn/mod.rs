@@ -120,6 +120,7 @@ pub(crate) async fn workspace_list<D: TenantPlane>(
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "list_fleet_turns",
+    extensions(("x-mcp-tool" = json!(true))),
     summary = "List a fleet's turn history",
     description = concat!(
         "Returns fleet turns with the newest turn first. Filter with ",
@@ -164,6 +165,7 @@ pub(crate) async fn fleet_list<D: TenantPlane>(
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "get_fleet_turn",
+    extensions(("x-mcp-tool" = json!(true))),
     summary = "Read one fleet turn",
     description = concat!(
         "Returns one turn's request body and full reply. Turn lists omit these bodies; ",

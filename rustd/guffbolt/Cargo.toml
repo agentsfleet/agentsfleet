@@ -106,7 +106,7 @@ philiprehberger-cron-parser = { workspace = true, optional = true }
 # over streamable HTTP is reached through the same client.
 reqwest = { workspace = true, optional = true }
 # The MCP client: a server's tools and resources, over stdio or HTTP.
-rmcp = { workspace = true, optional = true }
+rmcp = { workspace = true, optional = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 # A typed tool's parameters are the JSON Schema of the type its arguments
 # parse into.
 schemars = { workspace = true, optional = true }

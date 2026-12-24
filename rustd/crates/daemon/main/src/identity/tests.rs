@@ -10,6 +10,7 @@ use afd_api_tenant::services::TenantKeys as _;
 use afd_auth::api_key::{ApiKeyVerifier as _, ApiKeyVerifyError, NoApiKeyVerifier};
 use afd_auth::capability::{CapabilitySource as _, NoCapabilitySource};
 use afd_auth::credential::Presented;
+use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::verifier::{NoVerifier, TokenVerifier as _, VerifyError};
 use afd_identity::{
@@ -29,6 +30,7 @@ fn configured() -> IdentityConfig {
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
         client_id: None,
+        mcp: None,
         jwks_url: None,
         api_base: "https://api.example.test".into(),
         secret: ProviderSecret::new("fixture-secret").expect("fixture secret is valid"),
@@ -148,7 +150,9 @@ async fn unconfigured_dispatch_fails_closed() {
 
     let presented = Presented::new("session.fixture.token").expect("fixture token");
     assert_eq!(
-        Sessions::Unconfigured(NoVerifier).verify(&presented).await,
+        Sessions::Unconfigured(NoVerifier)
+            .verify(Plane::Tenant, &presented)
+            .await,
         Err(VerifyError::NotConfigured)
     );
 
@@ -196,7 +200,7 @@ async fn configured_session_dispatch_still_refuses_malformed_tokens_locally() {
     let resolved = resolve(&configured(), Timing::default());
     let presented = Presented::new("not-a-jwt").expect("fixture token is nonblank");
     assert_eq!(
-        resolved.sessions.verify(&presented).await,
+        resolved.sessions.verify(Plane::Tenant, &presented).await,
         Err(VerifyError::Malformed)
     );
 }

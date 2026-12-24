@@ -12,9 +12,9 @@ use crate::request_id::RequestId;
 /// The refusal a handler mounted without its guard answers with.
 const DETAIL_UNPROVEN: &str = "person identity required";
 
-/// A person, whatever they proved it with: a browser or terminal session, or
-/// an API key. What they may do is decided by their scopes and membership,
-/// never by which of the three they used.
+/// A person, whatever they proved it with: a browser or terminal session, an
+/// API key, or an app they let in. What they may do is decided by their scopes
+/// and membership, never by which of these they used.
 #[derive(Debug, Clone)]
 pub struct PersonIdentity(Person);
 

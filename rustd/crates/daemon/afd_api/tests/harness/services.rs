@@ -1,13 +1,8 @@
 //! Which store each of the router's seams resolves to, under the suite.
 //!
-//! The mirror of `agentsfleetd::plane::services`, and split from [`super`] for
-//! the same reason: that file BUILDS the fixture — the unreachable pool, the
-//! mock directory, the frozen clock — and this one ANSWERS for it, one block
-//! per plane and one accessor per seam.
-//!
-//! Every store here is the PRODUCTION one, pointed at nothing. That is what
-//! makes the refusal matrix reachable: a verb refuses with the error its own
-//! crate raises rather than one this file invented.
+//! The mirror of `agentsfleetd::plane::services`: [`super`] BUILDS the fixture and
+//! this ANSWERS for it, one accessor per seam. Every store is the PRODUCTION one,
+//! pointed at nothing, so a verb refuses with its own crate's error.
 
 use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
@@ -110,6 +105,10 @@ impl TenantPlane for Fleet {
 
     fn cli_oauth_config(&self) -> Option<&afd_api_tenant::services::CliOAuthConfig> {
         self.cli_oauth_config.as_ref()
+    }
+
+    fn mcp(&self) -> Option<&afd_api_tenant::services::McpConfig> {
+        self.mcp.as_ref()
     }
 
     fn fleets(&self) -> &Self::Fleets {

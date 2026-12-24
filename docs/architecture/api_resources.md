@@ -41,9 +41,9 @@ You can review its work, steer it, approve requests and remove access through wo
 
 The daemon checks workspace membership on each read, write and stream reconnect.
 Your browser session, command-line interface (CLI) credential and API key have the same workspace role.
-An API key acts as its creator (see “One person, three credentials” in `docs/AUTH.md`).
+An API key acts as its creator (see “One person, two credential classes” in `docs/AUTH.md`).
 
-Fleet reads need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
+Fleet reads and the workspace list need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
 Schedules use `schedule:read` and `schedule:write`.
 
 Effective access and per-fleet restrictions use `access:read` and `access:write`.

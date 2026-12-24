@@ -23,6 +23,7 @@ use std::sync::Arc;
 use af_core::clock::{Clock, FixedClock};
 use af_crypto::signature::testing::Rs256Signer;
 use afd_auth::credential::Presented;
+use afd_auth::plane::Plane;
 use afd_auth::verifier::{TokenVerifier, VerifiedClaims, VerifyError};
 use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig};
 use base64::Engine as _;
@@ -42,6 +43,10 @@ pub(crate) const TEST_KEY_PKCS1_B64: &str = "MIIEowIBAAKCAQEAxBs4iJWrDhpuy4GQyfr
 pub(crate) const KID: &str = "signing-fixture";
 pub(crate) const ISSUER: &str = "https://clerk.dev.agentsfleet.net";
 pub(crate) const AUDIENCE: &str = "https://api.agentsfleet.net";
+/// The MCP server's address, which a token issued for it names as `aud`.
+pub(crate) const MCP_RESOURCE: &str = "https://mcp.agentsfleet.net/mcp";
+/// The public client the CLI signs in through.
+pub(crate) const CLI_CLIENT: &str = "cli_client_123";
 /// A valid version-7 identifier — the shape a tenant claim must have.
 pub(crate) const TENANT: &str = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 pub(crate) const WORKSPACE: &str = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7d";
@@ -114,12 +119,46 @@ fn verify_signed_at(
     token: &Presented,
     now: jiff::Timestamp,
 ) -> Result<VerifiedClaims, VerifyError> {
-    let verifier = JwksVerifier::new(
+    let config = VerifierConfig::new(ISSUER, AUDIENCE);
+    block_on(verifier(config, now).verify(Plane::Tenant, token))
+}
+
+/// Verifies `token` for `plane` in a deployment that serves no MCP endpoint.
+pub(crate) fn verify_signed_for(
+    plane: Plane,
+    token: &Presented,
+) -> Result<VerifiedClaims, VerifyError> {
+    block_on(verifier(VerifierConfig::new(ISSUER, AUDIENCE), NOW).verify(plane, token))
+}
+
+/// Verifies `payload` for `plane`, with every kind of audience configured.
+pub(crate) fn verify_on(plane: Plane, payload: &str) -> Result<VerifiedClaims, VerifyError> {
+    verify_configured(plane, &sign(payload))
+}
+
+/// [`verify_on`], for a token that carries the supplied protected header.
+pub(crate) fn verify_typed(
+    plane: Plane,
+    header: &str,
+    payload: &str,
+) -> Result<VerifiedClaims, VerifyError> {
+    verify_configured(plane, &sign_with_header(header, payload))
+}
+
+fn verify_configured(plane: Plane, token: &Presented) -> Result<VerifiedClaims, VerifyError> {
+    let config = VerifierConfig::new(ISSUER, AUDIENCE)
+        .with_client_id(Some(CLI_CLIENT.into()))
+        .with_mcp_resource(Some(MCP_RESOURCE.into()));
+    block_on(verifier(config, NOW).verify(plane, token))
+}
+
+/// A verifier over the fixture key set, judging at `now`.
+fn verifier(config: VerifierConfig, now: jiff::Timestamp) -> JwksVerifier<StaticKeySet> {
+    JwksVerifier::new(
         StaticKeySet::new(key_set().into_bytes()),
-        VerifierConfig::new(ISSUER, AUDIENCE),
+        config,
         Arc::new(FixedClock::at(now)) as Arc<dyn Clock>,
-    );
-    block_on(verifier.verify(token))
+    )
 }
 
 /// Drives `future` to its end on a runtime of its own.

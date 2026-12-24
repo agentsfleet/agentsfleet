@@ -84,6 +84,8 @@ use afd_vault::Vault as SecretVault;
 use axum::Router;
 use jiff::Timestamp;
 
+/// An AI app's calls to the MCP server.
+pub(crate) mod app;
 mod in_memory_api_keys;
 mod readiness;
 mod stubs_identity;
@@ -204,6 +206,8 @@ pub(crate) fn unreachable_ingress(database: Db) -> afd_ingress::Ingress {
 
 /// The dashboard origin a login surface composes links against.
 const FIXTURE_APP_URL: &str = "https://app.fixture.test";
+/// The address the harness serves its MCP server under.
+pub(crate) const FIXTURE_MCP_RESOURCE: &str = "https://mcp.fixture.test/mcp";
 
 /// The seams a suite arranges, and the state the router is built over.
 #[derive(Debug)]
@@ -227,6 +231,8 @@ pub(crate) struct Fleet {
     team: HarnessTeam,
     invite_mail: afd_mail::InviteMailer,
     cli_oauth_config: Option<afd_api_tenant::services::CliOAuthConfig>,
+    /// The MCP server this harness serves, on by default.
+    mcp: Option<afd_api_tenant::services::McpConfig>,
     fleets: Fleets,
     secrets: SecretVault,
     ingress: HarnessIngress,

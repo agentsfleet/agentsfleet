@@ -19,6 +19,8 @@ mod daemon;
 mod integration_cli;
 #[path = "integration_cli_oauth_and_vault/mod.rs"]
 mod integration_cli_oauth_and_vault;
+#[path = "integration_mcp_tokens/mod.rs"]
+mod integration_mcp_tokens;
 #[path = "integration_platform_keys.rs"]
 mod integration_platform_keys;
 #[path = "integration_readyz.rs"]

@@ -28,6 +28,7 @@ use std::sync::OnceLock;
 
 use af_core::env::EnvSource;
 use tracing::level_filters::LevelFilter;
+use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::{Layer, Registry, reload};
 
@@ -120,14 +121,11 @@ pub fn install(env: &(impl EnvSource + ?Sized)) -> bool {
     // The slot is layered FIRST, so what it holds is a layer over the bare
     // registry: a reloadable layer's type names the subscriber beneath it, and
     // adding it last would name the whole stack instead.
-    let subscriber = Registry::default()
-        .with(slot)
-        .with(af_providers::settings::log_filter(level))
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_writer(std::io::stderr)
-                .with_ansi(Rendering::of_stderr() == Rendering::Rich),
-        );
+    let subscriber = Registry::default().with(slot).with(log_filter(level)).with(
+        tracing_subscriber::fmt::layer()
+            .with_writer(std::io::stderr)
+            .with_ansi(Rendering::of_stderr() == Rendering::Rich),
+    );
     if tracing::subscriber::set_global_default(subscriber).is_err() {
         return false;
     }
@@ -137,12 +135,21 @@ pub fn install(env: &(impl EnvSource + ?Sized)) -> bool {
     SIGNALS.set(Signals(handle)).is_ok()
 }
 
+/// What the daemon logs at `level`: rig as `af_providers` holds it, and the MCP
+/// library's errors alone. Below those it writes what an app sent, at any
+/// length, and at `warn` an identifier with its line breaks intact.
+fn log_filter(level: LevelFilter) -> Targets {
+    af_providers::settings::log_filter(level).with_target("rmcp", level.min(LevelFilter::ERROR))
+}
+
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use tracing::Level;
+    use tracing::level_filters::LevelFilter;
     use tracing_subscriber::{Registry, reload};
 
     use tracing_subscriber::layer::SubscriberExt as _;
@@ -165,6 +172,19 @@ mod tests {
             .with_timeout(Duration::from_millis(50));
         let (exports, _instruments) = crate::telemetry::install(&config)?;
         Ok(exports)
+    }
+
+    /// The library repeats what an app sent below its errors, so none of that is
+    /// logged, whatever level an operator asks for.
+    #[test]
+    fn the_mcp_library_logs_its_errors_alone() {
+        let filter = super::log_filter(LevelFilter::TRACE);
+        assert!(!filter.would_enable("rmcp::service", &Level::WARN));
+        assert!(filter.would_enable("rmcp::service", &Level::ERROR));
+        assert!(filter.would_enable("afd_api::mcp", &Level::TRACE));
+
+        let off = super::log_filter(LevelFilter::OFF);
+        assert!(!off.would_enable("rmcp::service", &Level::ERROR));
     }
 
     /// The reload slot takes the bridges, and `Debug` does not unfold it.

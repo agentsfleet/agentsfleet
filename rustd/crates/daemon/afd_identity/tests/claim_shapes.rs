@@ -17,11 +17,13 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+use afd_auth::plane::Plane;
 use afd_auth::scope::{Scope, parse_claim};
-use afd_auth::verifier::VerifyError;
+use afd_auth::verifier::{TokenUse, VerifyError};
 
 use crate::support::signing::{
-    AUDIENCE, ISSUER, KID, NOT_EXPIRED, TENANT, WORKSPACE, verify, verify_with_header,
+    AUDIENCE, CLI_CLIENT, ISSUER, KID, MCP_RESOURCE, NOT_EXPIRED, TENANT, WORKSPACE, sign, verify,
+    verify_on, verify_signed_for, verify_with_header,
 };
 
 /// Signing works, so a failure below means the claim shape and nothing else.
@@ -217,53 +219,105 @@ fn test_an_unparseable_identifier_claim_reads_as_absent() {
     .expect("the token itself is fine");
     assert!(claims.tenant.is_none());
     assert!(claims.workspace_scope.is_none());
-    assert!(!claims.is_cli_oauth);
+    assert_eq!(claims.issued_for, TokenUse::BrowserSession);
 }
 
-/// A configured CLI OAuth client ID verifies with `is_cli_oauth = true`, and a
-/// multi-audience CLI token requires `azp == client_id` (OIDC Core §3.1.3.7).
+/// A `sub`, `iss` and `exp` that are fine, around the `aud` under test.
+fn token_for(aud: &str, rest: &str) -> String {
+    format!("{{\"sub\":\"user_x\",\"iss\":\"{ISSUER}\",\"aud\":{aud},\"exp\":{NOT_EXPIRED}{rest}}}")
+}
+
+/// A token for the configured CLI client is a CLI identity, and one naming
+/// several audiences requires `azp == client_id` (OIDC Core §3.1.3.7).
 #[test]
-fn test_cli_oauth_id_token_sets_flag_and_enforces_azp() {
-    use crate::support::signing::{NOW, key_set, sign};
-    use af_core::clock::{Clock, FixedClock};
-    use afd_auth::verifier::TokenVerifier as _;
-    use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig};
-    use std::sync::Arc;
-
-    const CLI_CLIENT: &str = "cli_client_123";
-    let verifier = JwksVerifier::new(
-        StaticKeySet::new(key_set().into_bytes()),
-        VerifierConfig::new(ISSUER, AUDIENCE).with_client_id(Some(CLI_CLIENT.into())),
-        Arc::new(FixedClock::at(NOW)) as Arc<dyn Clock>,
-    );
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
-
-    let single = sign(&format!(
-        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":\"{CLI_CLIENT}\",\"exp\":{NOT_EXPIRED}}}"
-    ));
-    let claims = rt
-        .block_on(verifier.verify(&single))
+fn test_a_cli_id_token_is_a_cli_identity_and_enforces_azp() {
+    let single = verify_on(Plane::Tenant, &token_for(&format!("\"{CLI_CLIENT}\""), ""))
         .expect("single aud cli token");
-    assert!(claims.is_cli_oauth);
-    assert_eq!(claims.subject.as_str(), "user_cli");
+    assert_eq!(single.issued_for, TokenUse::CliIdentity);
 
-    let multi_no_azp = sign(&format!(
-        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":[\"{CLI_CLIENT}\",\"other\"],\"exp\":{NOT_EXPIRED}}}"
-    ));
+    let several = format!("[\"{CLI_CLIENT}\",\"other\"]");
     assert_eq!(
-        rt.block_on(verifier.verify(&multi_no_azp))
-            .expect_err("multi-aud requires azp"),
+        verify_on(Plane::Tenant, &token_for(&several, "")).expect_err("multi-aud requires azp"),
         VerifyError::AudienceMismatch
     );
+    let azp = format!(",\"azp\":\"{CLI_CLIENT}\"");
+    let with_azp =
+        verify_on(Plane::Tenant, &token_for(&several, &azp)).expect("multi aud with azp");
+    assert_eq!(with_azp.issued_for, TokenUse::CliIdentity);
+}
 
-    let multi_with_azp = sign(&format!(
-        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":[\"{CLI_CLIENT}\",\"other\"],\"azp\":\"{CLI_CLIENT}\",\"exp\":{NOT_EXPIRED}}}"
-    ));
-    let multi_claims = rt
-        .block_on(verifier.verify(&multi_with_azp))
-        .expect("multi aud with azp");
-    assert!(multi_claims.is_cli_oauth);
+/// The MCP server's address in `aud` admits a token on the MCP plane alone,
+/// whatever else it names, and its absence admits one nowhere on that plane.
+///
+/// The two-audience rows are the ones that matter: without them a token could
+/// be read as an app's on one plane and as the person's own on the other.
+#[test]
+fn an_audience_admits_a_token_on_one_plane_only() {
+    let azp = format!(",\"azp\":\"{CLI_CLIENT}\"");
+    let refused = Err(VerifyError::AudienceMismatch);
+    for (aud, on_tenant, on_mcp) in [
+        (
+            format!("\"{AUDIENCE}\""),
+            Ok(TokenUse::BrowserSession),
+            refused,
+        ),
+        (
+            format!("\"{CLI_CLIENT}\""),
+            Ok(TokenUse::CliIdentity),
+            refused,
+        ),
+        (
+            format!("\"{MCP_RESOURCE}\""),
+            refused,
+            Ok(TokenUse::McpGrant),
+        ),
+        (
+            format!("[\"{MCP_RESOURCE}\"]"),
+            refused,
+            Ok(TokenUse::McpGrant),
+        ),
+        (
+            format!("[\"{AUDIENCE}\",\"{MCP_RESOURCE}\"]"),
+            refused,
+            Ok(TokenUse::McpGrant),
+        ),
+        (
+            format!("[\"{CLI_CLIENT}\",\"{MCP_RESOURCE}\"]"),
+            refused,
+            Ok(TokenUse::McpGrant),
+        ),
+        (format!("\"{MCP_RESOURCE}/\""), refused, refused),
+    ] {
+        let verdict =
+            |plane| verify_on(plane, &token_for(&aud, &azp)).map(|claims| claims.issued_for);
+        assert_eq!(verdict(Plane::Tenant), on_tenant, "tenant plane, aud {aud}");
+        assert_eq!(verdict(Plane::Mcp), on_mcp, "MCP plane, aud {aud}");
+    }
+}
+
+/// A grant is read from the standard `scope` claim, and never from `scopes`.
+#[test]
+fn an_mcp_grant_reads_the_standard_scope_claim() {
+    let aud = format!("\"{MCP_RESOURCE}\"");
+    let read = |rest: &str| {
+        verify_on(Plane::Mcp, &token_for(&aud, rest))
+            .expect("a token for this server")
+            .scope_claim
+    };
+    assert_eq!(
+        read(",\"scope\":\"openid fleet:read\",\"scopes\":\"fleet:admin\"").as_deref(),
+        Some("openid fleet:read")
+    );
+    assert_eq!(read(",\"scopes\":\"fleet:read\""), None);
+    assert_eq!(read(",\"scope\":[\"fleet:read\"]"), None);
+}
+
+/// With no MCP server configured, no token is admitted on its plane.
+#[test]
+fn an_unset_resource_admits_no_token_on_the_mcp_plane() {
+    let token = sign(&token_for(&format!("\"{MCP_RESOURCE}\""), ""));
+    assert_eq!(
+        verify_signed_for(Plane::Mcp, &token).expect_err("no server to be issued for"),
+        VerifyError::AudienceMismatch
+    );
 }
