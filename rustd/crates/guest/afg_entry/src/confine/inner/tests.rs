@@ -278,7 +278,8 @@ fn an_init_closes_every_descriptor_it_inherited() {
 
 /// An init reaps every child that has ended and waits for the next to end:
 /// one that ended before the wait is reaped, and its `SIGCHLD`, blocked until
-/// then, wakes the wait.
+/// then, wakes the wait. The child leads a process group of its own, as every
+/// command does.
 #[test]
 fn an_init_reaps_a_child_that_ended_and_is_woken_by_its_signal() {
     let reaped = in_child(|| {
@@ -286,8 +287,9 @@ fn an_init_reaps_a_child_that_ended_and_is_woken_by_its_signal() {
         // SAFETY: the child makes system calls only, then ends at once.
         let child = unsafe { libc::fork() };
         if child == 0 {
-            // SAFETY: `_exit` ends the child at once, as a forked one must.
-            unsafe { libc::_exit(0) };
+            // SAFETY: `setsid` takes no arguments, and `_exit` ends the child
+            // at once, as a forked one must.
+            unsafe { libc::_exit(i32::from(libc::setsid() == -1)) };
         }
         let ended = rustix::process::Pid::from_raw(child).unwrap();
         rustix::process::waitid(
