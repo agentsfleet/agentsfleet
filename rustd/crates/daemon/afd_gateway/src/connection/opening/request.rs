@@ -7,7 +7,7 @@ use crate::{
     stream_headers::StreamHeaders,
 };
 use af_core::{id::Uuid7, timing::STREAM_OPEN_TIMEOUT};
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_http::auth::AuthenticatedRunnerCredential;
 use axum::{body::Body, extract::Request};
 use std::sync::Arc;

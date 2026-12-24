@@ -33,6 +33,8 @@ impl Default for Nats {
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Identity {
+    #[garde(skip)]
+    pub provider: Option<String>,
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub issuer: Option<String>,
     #[garde(skip)]

@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { buildSignInUrl } from "@/lib/auth/sign-in-redirect";
+import { NextResponse } from "next/server";
+import { buildSignInUrl, CLERK_DEV_BROWSER_JWT_PARAM } from "@/lib/auth/sign-in-redirect";
 import { CONNECTOR_COMPLETION_PATH } from "@/lib/connectors/completion";
 
 const CONNECTOR_CALLBACK_ROUTE = /^\/api\/connectors\/[a-z][a-z0-9_-]{0,63}\/callback$/;
@@ -14,6 +15,20 @@ const isPublicRoute = createRouteMatcher([
 
 export default clerkMiddleware(async (auth, request) => {
   if (!isPublicRoute(request)) {
+    // Clerk's development instance appends `__clerk_db_jwt` across origins and
+    // performs its handshake only on `Sec-Fetch-Dest: document` requests. Next.js
+    // soft navigation (`_rsc` fetch) reaches this callback with `__clerk_db_jwt`
+    // still present, which Clerk marks `signedOut` (`dev-browser-sync`) before
+    // reading `__session`. Redirecting `GET`/`HEAD` without that transient param
+    // lets the follow-up request evaluate `__session` under `auth.protect`.
+    if ((request.method === "GET" || request.method === "HEAD")
+      && request.nextUrl.searchParams.has(CLERK_DEV_BROWSER_JWT_PARAM)) {
+      const cleanUrl = request.nextUrl.clone();
+      cleanUrl.searchParams.delete(CLERK_DEV_BROWSER_JWT_PARAM);
+      const response = NextResponse.redirect(cleanUrl);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
     // Route unauthenticated hits to our embedded `/sign-in` page (Clerk would
     // otherwise use the hosted Account Portal, since NEXT_PUBLIC_CLERK_SIGN_IN_URL
     // isn't set outside tests). Carry the intended destination on `redirect_url`

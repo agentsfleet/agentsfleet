@@ -73,6 +73,7 @@ const ROLE_PRIVILEGES: &[(&str, &str, &[Verb])] = &[
     ("identity.users", "api_runtime", WRITE_ONCE),
     ("identity.memberships", "api_runtime", WRITE_ONCE),
     ("identity.invites", "api_runtime", READ_WRITE),
+    ("identity.api_keys", "api_runtime", READ_WRITE),
     ("vault.secrets", "api_runtime", READ_WRITE),
     ("model.platform_models", "api_runtime", READ_WRITE),
     ("model.platform_model_prices", "api_runtime", READ_WRITE),

@@ -25,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       appearance={AUTH_APPEARANCE}
       signInUrl={SIGN_IN_PATH}
       signUpUrl="/sign-up"
+      afterSignOutUrl={SIGN_IN_PATH}
       signInFallbackRedirectUrl={DASHBOARD_ROOT_PATH}
       signUpFallbackRedirectUrl={DASHBOARD_ROOT_PATH}
       localization={{

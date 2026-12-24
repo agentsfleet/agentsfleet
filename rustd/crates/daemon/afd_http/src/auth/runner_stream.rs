@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_wire::protocol::StreamKind;
 use afd_auth::{Principal, principal::Runner};
-use afd_auth::{credential::Presented, directory::Digest};
+use afd_auth::{credential::Presented, digest::Digest};
 use http::{HeaderMap, request::Parts};
 
 use super::{AuthenticationResult, BearerAuthentication, RequestAuthentication};
@@ -160,7 +160,7 @@ mod tests {
     use super::{AuthenticatedRunnerCredential, AuthenticatedRunnerStream};
     use af_core::id::Uuid7;
     use af_wire::protocol::StreamKind;
-    use afd_auth::{credential::Presented, directory::Digest};
+    use afd_auth::{credential::Presented, digest::Digest};
 
     #[test]
     fn the_retained_runner_credential_never_prints_its_digest()

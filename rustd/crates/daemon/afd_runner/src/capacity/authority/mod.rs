@@ -9,7 +9,7 @@ use af_core::{
     error_code::{self, ErrorCode},
     id::Uuid7,
 };
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use jiff::Timestamp;
 use sqlx::PgConnection;
 

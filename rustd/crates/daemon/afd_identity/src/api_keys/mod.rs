@@ -17,7 +17,7 @@ use af_crypto::secret::SecretString;
 use af_validate::not_relative;
 use afd_auth::api_key::{ApiKeyVerifier, ApiKeyVerifyError, VerifiedApiKey};
 use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_auth::principal::Subject;
 use jiff::Timestamp;
 use reqwest::Url;

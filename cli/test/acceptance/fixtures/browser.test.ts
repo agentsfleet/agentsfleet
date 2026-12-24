@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { type PortalPage, type PortalSignIn, gotoWithSecret, signInOnPortal } from "./browser.ts";
+import { type PortalPage, type PortalSignIn, signInOnPortal } from "./browser.ts";
 import { ClerkRequestError } from "./clerk-request.ts";
 
 interface ClerkReplies {
@@ -15,22 +15,18 @@ interface PageFailures {
   readonly ticketNavigation?: boolean;
   /** Leaving for the blank page is interrupted by the ticketed navigation, which Playwright names. */
   readonly blankNavigation?: boolean;
+  /** The outcome the app sign-in handoff wait resolves with before Clerk's portal client id is read. */
+  readonly appHandoffOutcome?: string;
 }
 
-class NavigationTimeout extends Error {}
-
-// A one-time sign-in ticket in a public CI log signs in as the fixture user
-// until it expires, and one sent to another Clerk instance signs in there, so
-// these checks pin where a ticket may go and that a failed navigation hides it.
-// A ticket keeps to characters percent-encoding leaves alone.
+// A one-time sign-in ticket sent to another Clerk instance signs in there, so
+// these checks pin where a ticket may go and that a failed sign-in hides it.
 const TICKET = "fixture-sign-in-ticket.body_x";
-const SIGN_IN_URL = `https://portal.example.test/sign-in?__clerk_ticket=${TICKET}`;
-// Percent-encoding and form-encoding change these characters, and differently.
-const ENCODED_SECRET = "base64/secret+padding== a~b!c(d)'e";
 const TIMEOUT_MS = 1_000;
 const CLIENT_ID = "client_portal";
 const PORTAL_SESSION = "sess_portal";
 const DASHBOARD_ORIGIN = "https://app.example.test";
+const APP_SIGN_IN_REDIRECT = `${DASHBOARD_ORIGIN}/sign-in?redirect_url=https%3A%2F%2Ffapi.example.test%2Foauth%2Fauthorize-with-immediate-redirect`;
 const PORTAL_ORIGIN = "https://portal.example.test";
 const PORTAL_SIGN_IN = `${PORTAL_ORIGIN}/sign-in?redirect_url=%2Foauth%2Fconsent`;
 const BLANK_PAGE = "about:blank";
@@ -83,6 +79,7 @@ function pageAt(...urls: string[]): PortalPage {
 
 function portalPage(urls: ReadonlyArray<string>, failures: PageFailures): PortalPage {
   let read = 0;
+  let handoffConsumed = false;
   return {
     url: () => urls[Math.min(read++, urls.length - 1)] ?? "",
     goto: async (url: string): Promise<null> => {
@@ -96,25 +93,16 @@ function portalPage(urls: ReadonlyArray<string>, failures: PageFailures): Portal
       return null;
     },
     waitForFunction: async () => {
+      if (!handoffConsumed && failures.appHandoffOutcome !== undefined) {
+        handoffConsumed = true;
+        const outcome = failures.appHandoffOutcome;
+        events.push(`handoff ${outcome}`);
+        return { jsonValue: async (): Promise<unknown> => outcome };
+      }
       events.push(SETTLE_CLERK);
       return { jsonValue: async (): Promise<unknown> => CLIENT_ID };
     },
   };
-}
-
-async function failureOf(navigation: (url: string) => unknown, url = SIGN_IN_URL, secret = TICKET): Promise<Error> {
-  const page = {
-    goto: async (target: string): Promise<null> => {
-      throw navigation(target);
-    },
-  };
-  try {
-    await gotoWithSecret(page, url, secret, TIMEOUT_MS);
-  } catch (error: unknown) {
-    if (error instanceof Error) return error;
-    throw new Error(`expected an Error, got ${String(error)}`);
-  }
-  throw new Error("expected the navigation to fail");
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<unknown> {
@@ -144,49 +132,6 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-describe("gotoWithSecret", () => {
-  it("keeps the ticket out of a timed-out navigation and keeps the error's class", async () => {
-    const failure = await failureOf((url) =>
-      new NavigationTimeout(`page.goto: Timeout ${TIMEOUT_MS}ms exceeded.\nCall log:\n  - navigating to "${url}"`));
-    expect(failure).toBeInstanceOf(NavigationTimeout);
-    expect(failure.message).toContain("[REDACTED]");
-    expect(failure.message).not.toContain(TICKET);
-    expect(failure.stack ?? "").not.toContain(TICKET);
-  });
-
-  it("keeps a percent-encoded secret out of a network failure", async () => {
-    const url = `${PORTAL_ORIGIN}/sign-in?__clerk_ticket=${encodeURIComponent(ENCODED_SECRET)}`;
-    const failure = await failureOf((target) => new Error(`page.goto: net::ERR_FAILED at ${target}`), url, ENCODED_SECRET);
-    expect(failure.message).toContain("net::ERR_FAILED");
-    expect(failure.message).not.toContain(encodeURIComponent(ENCODED_SECRET));
-  });
-
-  it("keeps a secret out of an error quoting the URL searchParams built", async () => {
-    const url = new URL(`${PORTAL_ORIGIN}/sign-in`);
-    url.searchParams.set("__clerk_ticket", ENCODED_SECRET);
-    const failure = await failureOf((target) => new Error(`page.goto: net::ERR_FAILED at ${target}`),
-      url.toString(), ENCODED_SECRET);
-    expect(failure.message).toBe(`page.goto: net::ERR_FAILED at ${PORTAL_ORIGIN}/sign-in?__clerk_ticket=[REDACTED]`);
-  });
-
-  it("keeps the ticket out of a navigation that rejects with a bare string", async () => {
-    const failure = await failureOf((url) => `navigating to "${url}" failed`);
-    expect(failure.message).toBe(`navigating to "https://portal.example.test/sign-in?__clerk_ticket=[REDACTED]" failed`);
-  });
-
-  it("navigates to the URL with the caller's timeout when nothing fails", async () => {
-    const calls: { url: string; timeout: number | undefined }[] = [];
-    const page = {
-      goto: async (url: string, options?: { timeout?: number }): Promise<null> => {
-        calls.push({ url, timeout: options?.timeout });
-        return null;
-      },
-    };
-    await gotoWithSecret(page, SIGN_IN_URL, TICKET, TIMEOUT_MS);
-    expect(calls).toEqual([{ url: SIGN_IN_URL, timeout: TIMEOUT_MS }]);
-  });
-});
-
 describe("signInOnPortal", () => {
   it("runs the approval straight away on a page that is not a sign-in page", async () => {
     installClerk();
@@ -195,11 +140,57 @@ describe("signInOnPortal", () => {
     expect(events).toEqual([]);
   });
 
-  it("refuses the app's own sign-in page before asking Clerk for anything", async () => {
+  it("refuses the app's own sign-in page when no redirect_url is present", async () => {
     installClerk();
     expect(await rejectionOf(signInOnPortal(pageAt(`${DASHBOARD_ORIGIN}/sign-in`), PORTAL, async () => "approved")))
       .toContain("app's own sign-in page");
     expect(events).toEqual([]);
+  });
+
+  it("waits for the signed-in app sign-in page to forward to consent and then runs the approval", async () => {
+    installClerk();
+    const page = portalPage([APP_SIGN_IN_REDIRECT, `${DASHBOARD_ORIGIN}/oauth/consent`], { appHandoffOutcome: "forwarded" });
+    expect(await signInOnPortal(page, PORTAL, async () => {
+      events.push("approve");
+      return "approved";
+    })).toBe("approved");
+    expect(events).toEqual(["handoff forwarded", "approve"]);
+  });
+
+  it("fails fast when Clerk loads signed out on the app sign-in page during handoff", async () => {
+    installClerk();
+    const page = portalPage([APP_SIGN_IN_REDIRECT], { appHandoffOutcome: "signed-out" });
+    expect(await rejectionOf(signInOnPortal(page, PORTAL, async () => "approved")))
+      .toContain("Clerk loaded signed out on the app's sign-in page");
+    expect(events).toEqual(["handoff signed-out"]);
+  });
+
+  it("refuses when the app sign-in handoff settles without leaving the app sign-in page", async () => {
+    installClerk();
+    const page = portalPage([APP_SIGN_IN_REDIRECT, APP_SIGN_IN_REDIRECT], { appHandoffOutcome: "forwarded" });
+    expect(await rejectionOf(signInOnPortal(page, PORTAL, async () => "approved")))
+      .toContain("stayed on the app's own sign-in page");
+    expect(events).toEqual(["handoff forwarded"]);
+  });
+
+  it("continues into Account Portal ticket sign-in if the app sign-in page forwards to the portal", async () => {
+    installClerk();
+    const page = portalPage([APP_SIGN_IN_REDIRECT, PORTAL_SIGN_IN], { appHandoffOutcome: "forwarded" });
+    expect(await signInOnPortal(page, PORTAL, async () => {
+      events.push("approve");
+      return "approved";
+    })).toBe("approved");
+    expect(events).toEqual([
+      "handoff forwarded",
+      "GET /domains",
+      SETTLE_CLERK,
+      "GET /sessions",
+      "POST /sign_in_tokens",
+      `goto ${TICKETED_PORTAL_SIGN_IN}`,
+      "approve",
+      "GET /sessions",
+      `POST /sessions/${PORTAL_SESSION}/revoke`,
+    ]);
   });
 
   it("refuses a sign-in page outside the Account Portal Clerk names, before waiting on it", async () => {

@@ -1,7 +1,7 @@
-//! In-memory implementations of the four auth seams, for proving every branch.
+//! In-memory implementations of the five auth seams, for proving every branch.
 //!
 //! `M-TEST-UTIL`: gated behind the `test-util` feature, so a release build has
-//! no constructor that can substitute a directory or verifier that says yes to
+//! no constructor that can substitute a lookup or verifier that says yes to
 //! everything.
 
 use std::collections::HashMap;
@@ -9,44 +9,99 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use af_core::id::Uuid7;
 
+use crate::account::AccountResolver;
 use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, VerifiedApiKey};
 use crate::capability::CapabilitySource;
 use crate::credential::Presented;
-use crate::directory::{CredentialDirectory, Digest, RunnerRecord};
+use crate::digest::Digest;
 use crate::error::Unavailable;
 use crate::plane::Plane;
 use crate::principal::Subject;
+use crate::runner::{RunnerLookup, RunnerRecord};
 use crate::scope::ScopeSet;
 use crate::verifier::{TokenVerifier, VerifiedClaims, VerifyError};
 
-/// A directory backed by in-memory maps, with a switch for the outage branch.
+/// An in-memory runner lookup backed by a map, with a switch for the outage branch.
 #[derive(Debug, Clone, Default)]
-pub struct MockDirectory {
-    inner: Arc<Mutex<DirectoryState>>,
+pub struct MockRunners {
+    inner: Arc<Mutex<RunnerState>>,
 }
 
 #[derive(Debug, Default)]
-struct DirectoryState {
+struct RunnerState {
     runners: HashMap<String, RunnerRecord>,
-    subjects: HashMap<String, Uuid7>,
     unavailable: bool,
     lookups: usize,
 }
 
-impl MockDirectory {
-    /// An empty directory: every runner token and subject is unknown.
+impl MockRunners {
+    /// An empty runner lookup: every runner token is unknown.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Files `record` under the digest of `presented` in the runner store.
+    /// Files `record` under the digest of `presented`.
     #[must_use]
     pub fn with_runner(self, presented: &Presented, record: RunnerRecord) -> Self {
         self.lock()
             .runners
             .insert(Digest::of(presented).as_str().to_owned(), record);
         self
+    }
+
+    /// Makes every later lookup report the datastore as unreachable.
+    pub fn set_unavailable(&self, unavailable: bool) {
+        self.lock().unavailable = unavailable;
+    }
+
+    /// How many runner lookups have been made.
+    #[must_use]
+    pub fn lookups(&self) -> usize {
+        self.lock().lookups
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, RunnerState> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl RunnerLookup for MockRunners {
+    fn resolve_runner(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<RunnerRecord>, Unavailable>> + Send {
+        let found = {
+            let mut state = self.lock();
+            state.lookups += 1;
+            if state.unavailable {
+                Err(Unavailable)
+            } else {
+                Ok(state.runners.get(digest.as_str()).cloned())
+            }
+        };
+        std::future::ready(found)
+    }
+}
+
+/// An in-memory account resolver backed by a map, with a switch for the outage branch.
+#[derive(Debug, Clone, Default)]
+pub struct MockAccounts {
+    inner: Arc<Mutex<AccountState>>,
+}
+
+#[derive(Debug, Default)]
+struct AccountState {
+    subjects: HashMap<String, Uuid7>,
+    unavailable: bool,
+    lookups: usize,
+}
+
+impl MockAccounts {
+    /// An empty account resolver: every subject is unknown.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Maps an identity-provider `subject` to its home `tenant`.
@@ -63,34 +118,18 @@ impl MockDirectory {
         self.lock().unavailable = unavailable;
     }
 
-    /// How many lookups (runner + subject) have been made.
+    /// How many account lookups have been made.
     #[must_use]
     pub fn lookups(&self) -> usize {
         self.lock().lookups
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, DirectoryState> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, AccountState> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-impl CredentialDirectory for MockDirectory {
-    fn resolve_runner(
-        &self,
-        digest: &Digest,
-    ) -> impl Future<Output = Result<Option<RunnerRecord>, Unavailable>> + Send {
-        let found = {
-            let mut state = self.lock();
-            state.lookups += 1;
-            if state.unavailable {
-                Err(Unavailable)
-            } else {
-                Ok(state.runners.get(digest.as_str()).cloned())
-            }
-        };
-        std::future::ready(found)
-    }
-
+impl AccountResolver for MockAccounts {
     fn resolve_subject(
         &self,
         subject: &Subject,

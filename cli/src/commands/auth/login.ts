@@ -26,6 +26,7 @@ import {
   type CliOAuthConfig,
   type OAuthTokens,
 } from "./login-oauth.ts";
+import { discoverOidcEndpoints } from "./login-oauth-discovery.ts";
 import {
   deviceVerificationUrl,
   pollDeviceToken,
@@ -111,6 +112,8 @@ const persistSuccess = Effect.fnUntraced(function* (
       expiresAt: tokens.expiresAt,
       issuer: oauthConfig.issuer,
       clientId: oauthConfig.client_id,
+      tokenEndpoint: oauthConfig.endpoints?.tokenEndpoint ?? null,
+      revocationEndpoint: oauthConfig.endpoints?.revocationEndpoint ?? null,
       apiUrl: config.apiUrl,
     }),
   );
@@ -137,7 +140,7 @@ const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfi
   const tokens = yield* withSigintAbort((signal) =>
     Effect.gen(function* () {
       const auth = yield* startDeviceAuthorization(fetchFn, oauthConfig, signal);
-      const verifyUrl = deviceVerificationUrl(oauthConfig, auth.user_code);
+      const verifyUrl = deviceVerificationUrl(oauthConfig, auth.user_code, auth);
       if (output.format === OUTPUT_FORMAT.text) {
         yield* output.printSection("Sign in to the agentsfleet CLI");
         yield* output.printKeyValue({
@@ -170,7 +173,11 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
     );
   }
 
-  const oauthConfig = yield* fetchCliOAuthConfig();
+  const baseConfig = yield* fetchCliOAuthConfig();
+  const endpoints = yield* Effect.promise(() =>
+    discoverOidcEndpoints(config.fetchImpl ?? fetch, baseConfig.issuer),
+  );
+  const oauthConfig: CliOAuthConfig = { ...baseConfig, endpoints };
   const identity = yield* flags.deviceAuth || config.deviceAuth
     ? deviceGrantLogin(oauthConfig)
     : browserLogin(oauthConfig, (tokens) => completeLogin(oauthConfig, tokens));

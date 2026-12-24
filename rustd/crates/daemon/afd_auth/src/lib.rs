@@ -34,7 +34,7 @@
 //!   Registry::authenticate    a TOTAL match — a new class fails the build
 //!         │
 //!         ├── stored ─── one procedure + a HashedClass const per class
-//!         │                 CredentialDirectory · CapabilitySource
+//!         │                 RunnerLookup · AccountResolver · CapabilitySource
 //!         └── token  ─── TokenVerifier; the claim rides the credential
 //!         │
 //!         ▼
@@ -57,16 +57,18 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
+pub mod account;
 pub mod api_key;
 pub mod authenticate;
 pub mod capability;
 pub mod credential;
-pub mod directory;
+pub mod digest;
 pub mod error;
 pub mod gate;
 pub mod minted;
 pub mod plane;
 pub mod principal;
+pub mod runner;
 pub mod scope;
 pub mod scope_grant;
 pub mod verifier;
@@ -74,14 +76,16 @@ pub mod verifier;
 #[cfg(feature = "test-util")]
 pub mod mock;
 
+pub use crate::account::{AccountResolver, SubjectContext};
 pub use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier, VerifiedApiKey};
 pub use crate::authenticate::Registry;
 pub use crate::capability::{CapabilitySource, NoCapabilitySource};
 pub use crate::credential::{Blank, CredentialKind, Presented};
-pub use crate::directory::{CredentialDirectory, Digest, Liveness, RunnerRecord};
+pub use crate::digest::{DIGEST_HEX_LEN, Digest};
 pub use crate::error::{Error, Unavailable};
 pub use crate::gate::{Denied, require_scope};
 pub use crate::plane::Plane;
 pub use crate::principal::{Person, PersonCredential, Principal, Runner, Subject};
+pub use crate::runner::{Liveness, RunnerLookup, RunnerRecord};
 pub use crate::scope::{Scope, ScopeSet};
 pub use crate::verifier::{NoVerifier, TokenUse, TokenVerifier, VerifiedClaims, VerifyError};

@@ -17,10 +17,13 @@ impl Fleet {
     pub(crate) fn live(database: Db, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
         let mut fleet = Self::stores(database.clone(), InMemoryApiKeys::new());
-        fleet.directory = Directory::Live(Credentials::new(database));
+        let credentials = Credentials::new(database);
+        fleet.runner_lookup = HarnessRunners::Live(credentials.clone());
+        fleet.account_resolver = HarnessAccounts::Live(credentials);
         fleet.capabilities = MockCapabilities::new().with(&who, scopes);
         fleet.authenticator = Planes::with_api_keys(
-            fleet.directory.clone(),
+            fleet.runner_lookup.clone(),
+            fleet.account_resolver.clone(),
             fleet.capabilities.clone(),
             MockVerifier::refusing(VerifyError::NotConfigured),
             fleet.api_keys.clone(),
@@ -60,8 +63,10 @@ impl Fleet {
             bus,
             ledger,
             providers,
-            mock_directory,
-            directory,
+            mock_runners,
+            mock_accounts,
+            runner_lookup,
+            account_resolver,
             capabilities,
             authenticator,
         } = Inputs::new(database, api_keys.clone());
@@ -71,8 +76,10 @@ impl Fleet {
                 database: true,
                 queue: true,
             },
-            mock_directory,
-            directory,
+            mock_runners,
+            mock_accounts,
+            runner_lookup,
+            account_resolver,
             capabilities,
             api_keys,
             authenticator,
@@ -146,19 +153,25 @@ struct Inputs {
     bus: afd_bus::Handle,
     ledger: afd_turns::Turns,
     providers: HarnessProviders,
-    mock_directory: MockDirectory,
-    directory: Directory,
+    mock_runners: MockRunners,
+    mock_accounts: MockAccounts,
+    runner_lookup: HarnessRunners,
+    account_resolver: HarnessAccounts,
     capabilities: MockCapabilities,
-    authenticator: Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>,
+    authenticator:
+        Planes<HarnessRunners, HarnessAccounts, MockCapabilities, MockVerifier, InMemoryApiKeys>,
 }
 
 impl Inputs {
     fn new(database: Db, api_keys: InMemoryApiKeys) -> Self {
-        let mock_directory = MockDirectory::new();
-        let directory = Directory::Mock(mock_directory.clone());
+        let mock_runners = MockRunners::new();
+        let mock_accounts = MockAccounts::new();
+        let runner_lookup = HarnessRunners::Mock(mock_runners.clone());
+        let account_resolver = HarnessAccounts::Mock(mock_accounts.clone());
         let capabilities = MockCapabilities::new();
         let authenticator = Planes::with_api_keys(
-            directory.clone(),
+            runner_lookup.clone(),
+            account_resolver.clone(),
             capabilities.clone(),
             MockVerifier::refusing(VerifyError::NotConfigured),
             api_keys,
@@ -175,8 +188,10 @@ impl Inputs {
             bus,
             ledger,
             providers,
-            mock_directory,
-            directory,
+            mock_runners,
+            mock_accounts,
+            runner_lookup,
+            account_resolver,
             capabilities,
             authenticator,
         }

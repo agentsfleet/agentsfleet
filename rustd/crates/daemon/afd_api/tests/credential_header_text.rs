@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use afd_auth::directory::Liveness;
 use afd_auth::principal::Runner;
+use afd_auth::runner::Liveness;
 use afd_http::auth::{
     AuthenticatedRunnerStream, ConnectionAuthenticationResult, ConnectionCredentials,
     NativeRunnerConnection, RunnerConnectionAuthentication,
@@ -27,7 +27,7 @@ const RUNNER_TOKEN: &str = "agt_r0123456789abcdef0123456789abcdef0123456789abcde
 #[tokio::test]
 async fn a_credential_header_outside_visible_ascii_is_refused_by_each_plane() {
     let fleet = Fleet::new().with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live);
-    let directory = fleet.directory().clone();
+    let runners = fleet.runner_lookup().clone();
     let router = fleet.router();
     for (path, code) in [
         ("/v1/api-keys", "UZ-AUTH-002"),
@@ -48,9 +48,9 @@ async fn a_credential_header_outside_visible_ascii_is_refused_by_each_plane() {
         }
     }
     assert_eq!(
-        directory.lookups(),
+        runners.lookups(),
         0,
-        "an unreadable header never reaches the credential directory"
+        "an unreadable header never reaches the runner lookup"
     );
 }
 
@@ -81,7 +81,7 @@ async fn open(router: &axum::Router, verdict: Verdict) -> axum::response::Respon
 #[tokio::test]
 async fn a_native_connection_refusal_is_the_streams_answer_without_a_bearer() {
     let fleet = Fleet::new().with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live);
-    let directory = fleet.directory().clone();
+    let runners = fleet.runner_lookup().clone();
     let router = fleet.router();
 
     let refused = open(
@@ -117,7 +117,7 @@ async fn a_native_connection_refusal_is_the_streams_answer_without_a_bearer() {
     );
     assert_eq!(code_of(bound).await, "UZ-INTERNAL-003");
     assert_eq!(
-        directory.lookups(),
+        runners.lookups(),
         0,
         "the connection's verdict stands in for the bearer lookup"
     );

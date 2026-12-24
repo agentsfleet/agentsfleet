@@ -1,7 +1,7 @@
 //! Decision bodies are validated after runner authentication and before stores.
 #![expect(clippy::expect_used, reason = "test fixture preconditions fail loudly")]
 
-use afd_auth::directory::Liveness;
+use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 

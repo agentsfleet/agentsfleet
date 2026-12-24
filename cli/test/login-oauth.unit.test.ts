@@ -87,7 +87,10 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     const saved: { token: string | null; refreshToken: string | null } = { token: null, refreshToken: null };
     const callbackState: { response: Promise<Response> | null } = { response: null };
 
-    const oauthFetch: FetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
+    const oauthFetch: FetchImpl = async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/.well-known/openid-configuration")) {
+        return new Response("not found", { status: 404 });
+      }
       const params = new URLSearchParams(String(init?.body ?? ""));
       seenCode = params.get("code") ?? "";
       seenVerifier = params.get("code_verifier") ?? "";

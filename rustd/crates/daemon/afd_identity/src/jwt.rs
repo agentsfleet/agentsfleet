@@ -65,14 +65,52 @@ pub(crate) fn decode_segment(segment: &str) -> Result<Vec<u8>, VerifyError> {
         .map_err(|_invalid| VerifyError::Malformed)
 }
 
-/// The header fields this daemon reads.
-#[derive(Debug, Clone, serde::Deserialize)]
+/// The two signing algorithms this daemon accepts.
+///
+/// An explicit two-entry allowlist (`RS256` for Clerk and RSA OIDC providers,
+/// `EdDSA` for `Ed25519` providers such as Rauthy) rather than a blocklist of
+/// dangerous ones: `none` and symmetric `HS*` algorithms stay unreachable by
+/// construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SigningAlg {
+    /// RSASSA-PKCS1-v1_5 using SHA-256 (`RS256`).
+    Rs256,
+    /// Edwards-curve Digital Signature Algorithm over `Ed25519` (`EdDSA`).
+    EdDsa,
+}
+
+impl SigningAlg {
+    /// Parses a JWS `alg` header string into the allowed algorithm enum.
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "RS256" => Some(Self::Rs256),
+            "EdDSA" => Some(Self::EdDsa),
+            _ => None,
+        }
+    }
+
+    /// Maps into `jsonwebtoken`'s signature algorithm enum.
+    pub(crate) const fn to_jsonwebtoken(self) -> jsonwebtoken::Algorithm {
+        match self {
+            Self::Rs256 => jsonwebtoken::Algorithm::RS256,
+            Self::EdDsa => jsonwebtoken::Algorithm::EdDSA,
+        }
+    }
+}
+
+/// The parsed, validated JWS header fields this verifier acts on.
 pub(crate) struct Header {
-    /// The signing algorithm. Only `RS256` is accepted.
-    pub(crate) alg: String,
-    /// The key identifier, which selects a key from the set.
-    pub(crate) kid: Option<String>,
+    /// The accepted signing algorithm.
+    signing_alg: SigningAlg,
     /// What kind of token this is, when the issuer says.
+    typ: Option<String>,
+}
+
+/// Raw JSON header decoded before allowlist validation.
+#[derive(Debug, serde::Deserialize)]
+struct RawHeader {
+    alg: String,
+    kid: Option<String>,
     typ: Option<String>,
 }
 
@@ -80,29 +118,31 @@ pub(crate) struct Header {
 /// an issuer may write before it.
 const ACCESS_TOKEN: &str = "at+jwt";
 
-/// The only signing algorithm this daemon accepts.
-///
-/// An ALLOWLIST of exactly one, not a blocklist of the dangerous ones. That is
-/// what makes `alg: "none"` — the algorithm-confusion attack, where a token
-/// declares itself unsigned and a lenient verifier agrees — unreachable by
-/// construction rather than by remembering to exclude it.
-pub(crate) const ACCEPTED_ALG: &str = "RS256";
-
 impl Header {
     /// Parses and validates a decoded header.
     ///
     /// # Errors
     /// - [`VerifyError::Malformed`] when it is not a JSON object with an `alg`.
-    /// - [`VerifyError::UnsupportedAlgorithm`] when `alg` is not `RS256`.
+    /// - [`VerifyError::UnsupportedAlgorithm`] when `alg` is neither `RS256` nor `EdDSA`.
     /// - [`VerifyError::MissingKeyId`] when there is no `kid` to select a key.
     pub(crate) fn parse(raw: &[u8]) -> Result<(Self, String), VerifyError> {
-        let header: Self =
+        let parsed: RawHeader =
             af_core::json::object_from_slice(raw).map_err(|_invalid| VerifyError::Malformed)?;
-        if header.alg != ACCEPTED_ALG {
-            return Err(VerifyError::UnsupportedAlgorithm);
-        }
-        let kid = header.kid.clone().ok_or(VerifyError::MissingKeyId)?;
-        Ok((header, kid))
+        let signing_alg =
+            SigningAlg::parse(&parsed.alg).ok_or(VerifyError::UnsupportedAlgorithm)?;
+        let kid = parsed.kid.ok_or(VerifyError::MissingKeyId)?;
+        Ok((
+            Self {
+                signing_alg,
+                typ: parsed.typ,
+            },
+            kid,
+        ))
+    }
+
+    /// The validated signing algorithm from the token header.
+    pub(crate) const fn signing_alg(&self) -> SigningAlg {
+        self.signing_alg
     }
 
     /// Whether the token says it is an access token, which a person granted an

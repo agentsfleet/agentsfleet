@@ -3,10 +3,11 @@
 // and `agentsfleet logout`.
 //
 // Zero custom cryptography: uses Node/Web standard SHA-256 + base64url PKCE
-// (`S256`) and Clerk's standard `/oauth/{authorize,token,revoke}` endpoints.
+// (`S256`) and Clerk's standard `/oauth/{authorize,token}` + `/oauth/token/revoke` endpoints.
 
 import type { FetchImpl } from "../../lib/http.ts";
 import type { NetworkError, ServerError } from "../../errors/index.ts";
+import type { OidcEndpoints } from "./login-oauth-discovery.ts";
 
 import { createHash, randomBytes } from "node:crypto";
 import { Effect } from "effect";
@@ -21,6 +22,7 @@ export interface CliOAuthConfig {
   readonly issuer: string;
   readonly client_id: string;
   readonly app_url: string;
+  readonly endpoints?: OidcEndpoints;
 }
 
 export interface PkcePair {
@@ -38,7 +40,7 @@ export interface OAuthTokens {
 export const OAUTH_SCOPE = "openid profile email offline_access" as const;
 export const RETRY_LOGIN = "retry `agentsfleet login`";
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
-const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
+export const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
 
@@ -108,7 +110,9 @@ export const buildAuthorizeUrl = (
     code_challenge_method: "S256",
     state: pkce.state,
   });
-  return `${trimSlash(cfg.issuer)}/oauth/authorize?${params.toString()}`;
+  const authorizeBase =
+    cfg.endpoints?.authorizationEndpoint ?? `${trimSlash(cfg.issuer)}/oauth/authorize`;
+  return `${authorizeBase}?${params.toString()}`;
 };
 
 export const postOAuthForm = async (
@@ -179,12 +183,14 @@ export const exchangeAuthCode = (
     readonly redirectUri: string;
     readonly signal?: AbortSignal;
   },
-): Effect.Effect<OAuthTokens, AuthError | InterruptedError> =>
-  Effect.tryPromise({
+): Effect.Effect<OAuthTokens, AuthError | InterruptedError> => {
+  const tokenEndpoint =
+    cfg.endpoints?.tokenEndpoint ?? `${trimSlash(cfg.issuer)}/oauth/token`;
+  return Effect.tryPromise({
     try: () =>
       postOAuthForm(
         fetchFn,
-        `${trimSlash(cfg.issuer)}/oauth/token`,
+        tokenEndpoint,
         {
           grant_type: "authorization_code",
           client_id: cfg.client_id,
@@ -211,6 +217,7 @@ export const exchangeAuthCode = (
       );
     }),
   );
+};
 
 export const refreshIdToken = (
   fetchFn: FetchImpl,
@@ -218,14 +225,21 @@ export const refreshIdToken = (
     readonly issuer: string;
     readonly clientId: string;
     readonly refreshToken: string;
+    readonly tokenEndpoint?: string | null;
   },
 ): Effect.Effect<OAuthTokens, AuthError> => {
   if (!isSafeEndpointUrl(params.issuer)) {
     return Effect.fail(oauthAuthError("stored OAuth issuer URL is unsafe"));
   }
+  if (params.tokenEndpoint && !isSafeSameOrigin(params.tokenEndpoint, params.issuer)) {
+    return Effect.fail(oauthAuthError("stored OAuth token endpoint URL is unsafe"));
+  }
+  const tokenUrl = params.tokenEndpoint
+    ? trimSlash(params.tokenEndpoint)
+    : `${trimSlash(params.issuer)}/oauth/token`;
   return Effect.tryPromise({
     try: () =>
-      postOAuthForm(fetchFn, `${trimSlash(params.issuer)}/oauth/token`, {
+      postOAuthForm(fetchFn, tokenUrl, {
         grant_type: "refresh_token",
         client_id: params.clientId,
         refresh_token: params.refreshToken,
@@ -251,14 +265,21 @@ export const revokeRefreshToken = (
     readonly issuer: string;
     readonly clientId: string;
     readonly refreshToken: string;
+    readonly revocationEndpoint?: string | null;
   },
 ): Effect.Effect<string | null> => {
   if (!isSafeEndpointUrl(params.issuer)) {
     return Effect.succeed("stored OAuth issuer URL is unsafe");
   }
+  if (params.revocationEndpoint && !isSafeSameOrigin(params.revocationEndpoint, params.issuer)) {
+    return Effect.succeed("stored OAuth revocation endpoint URL is unsafe");
+  }
+  const revokeUrl = params.revocationEndpoint
+    ? trimSlash(params.revocationEndpoint)
+    : `${trimSlash(params.issuer)}/oauth/token/revoke`;
   return Effect.tryPromise({
     try: () =>
-      postOAuthForm(fetchFn, `${trimSlash(params.issuer)}/oauth/revoke`, {
+      postOAuthForm(fetchFn, revokeUrl, {
         client_id: params.clientId,
         token: params.refreshToken,
         token_type_hint: "refresh_token",
@@ -286,13 +307,16 @@ export const isSafeEndpointUrl = (raw: string): boolean => {
   }
 };
 
+const isSafeSameOrigin = (candidate: string, issuer: string): boolean =>
+  isSafeEndpointUrl(candidate) && new URL(candidate).origin === new URL(issuer).origin;
+
 const base64Url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64url");
 
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
-const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
+export const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
   const declared = Number(response.headers?.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel();

@@ -20,7 +20,7 @@ use af_core::clock::{Clock, FixedClock};
 use af_core::id::Uuid7;
 use afd_auth::authenticate::Registry;
 use afd_auth::capability::CapabilitySource;
-use afd_auth::mock::{MockDirectory, MockVerifier};
+use afd_auth::mock::{MockAccounts, MockRunners, MockVerifier};
 use afd_auth::plane::Plane;
 use afd_auth::principal::Subject;
 use afd_auth::scope::{Scope, ScopeSet, parse_claim};
@@ -168,7 +168,8 @@ fn a_narrowed_person_loses_tools_after_the_capability_window() {
     );
     let app = Registry::new(
         Plane::Mcp,
-        MockDirectory::new().with_subject(
+        MockRunners::new(),
+        MockAccounts::new().with_subject(
             &subject(),
             Uuid7::parse(TENANT).expect("the fixture tenant is canonical"),
         ),
@@ -179,6 +180,7 @@ fn a_narrowed_person_loses_tools_after_the_capability_window() {
             workspace_scope: None,
             scope_claim: Some("fleet:read fleet:write".into()),
             issued_for: TokenUse::McpGrant,
+            profile: None,
         }),
     );
     let held = || {

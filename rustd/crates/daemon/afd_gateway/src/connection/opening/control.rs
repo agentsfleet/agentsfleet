@@ -9,7 +9,7 @@ use crate::{
 use af_core::{id::Uuid7, timing::STREAM_OPEN_TIMEOUT};
 use af_stream::OwnedFrame;
 use af_wire::protocol::{StreamKind, Up};
-use afd_auth::{directory::Digest, principal::Runner};
+use afd_auth::{digest::Digest, principal::Runner};
 use afd_sse::StreamPermit;
 use axum::body::Body;
 use garde::Validate as _;

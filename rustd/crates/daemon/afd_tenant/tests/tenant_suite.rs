@@ -52,6 +52,8 @@ mod integration_invite_resolved_once;
 mod integration_model_catalogue;
 #[path = "integration_onboarding.rs"]
 mod integration_onboarding;
+#[path = "integration_postgres_api_keys.rs"]
+mod integration_postgres_api_keys;
 #[path = "integration_signup.rs"]
 mod integration_signup;
 #[path = "integration_team.rs"]

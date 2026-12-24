@@ -18,7 +18,7 @@
 //! refusal branch over there runs with no runtime, no socket and no clock — and
 //! that stays true only while the network lives somewhere else.
 //!
-//! The Postgres `CredentialDirectory` implementation is NOT here. It belongs
+//! The Postgres `RunnerLookup` and `AccountResolver` implementations are NOT here. They belong
 //! with the host that owns the connection pool, in `afd_state::credentials`.
 
 // A dependency listed but unused is a supply-chain and compile-time cost with
@@ -41,17 +41,20 @@ pub mod api_keys;
 pub mod capability;
 mod capped;
 pub mod direct;
+pub mod discovery;
 pub mod error;
 pub mod jwks;
 mod jwt;
 pub mod metadata;
+pub mod profile;
 pub mod provider;
 pub mod transport;
 mod users;
 
 pub use crate::api_keys::{ApiKeyStoreError, ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
-pub use crate::capability::ProviderCapabilities;
+pub use crate::capability::{ClaimSource, ProviderCapabilities};
 pub use crate::direct::direct;
+pub use crate::discovery::{OidcDiscovery, UserInfoClient, discover};
 pub use crate::error::{ClaimUnavailable, Error, MetadataUnwritten, Result};
 pub use crate::jwks::http::{HttpKeySet, jwks_url};
 pub use crate::jwks::key_set::{JwkKeySet, SigningKey};

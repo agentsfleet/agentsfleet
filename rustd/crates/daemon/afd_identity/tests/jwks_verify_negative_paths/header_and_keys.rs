@@ -3,15 +3,16 @@ use super::*;
 
 // ── Header handling, before any key is involved ──────────────────────────
 
-/// Only `RS256` is accepted, and `none` is refused by that same rule.
+/// Only `RS256` and `EdDSA` are accepted; every other algorithm, including `none`
+/// and RFC 9864's `Ed25519`, is refused by that same allowlist.
 ///
-/// An allowlist of one rather than a blocklist of the dangerous ones: the
+/// An allowlist of two rather than a blocklist of the dangerous ones: the
 /// algorithm-confusion attack is unreachable by construction instead of by
 /// remembering to exclude it.
 #[test]
-fn test_only_rs256_is_accepted() {
+fn only_the_two_algorithms_are_accepted() {
     let verifier = verifier(key_set(TEST_KID), now_after_expiry());
-    for alg in ["none", "HS256", "RS384", "ES256", ""] {
+    for alg in ["none", "HS256", "RS384", "ES256", "Ed25519", ""] {
         let header = URL_SAFE_NO_PAD.encode(format!(
             "{{\"alg\":\"{alg}\",\"typ\":\"JWT\",\"kid\":\"{TEST_KID}\"}}"
         ));
@@ -19,7 +20,7 @@ fn test_only_rs256_is_accepted() {
             Plane::Tenant,
             &token(&header, TEST_PAYLOAD_VALID, TEST_SIG_VALID),
         ))
-        .expect_err("only RS256 is accepted");
+        .expect_err("only RS256 and EdDSA are accepted");
         assert_eq!(refused, VerifyError::UnsupportedAlgorithm, "alg={alg}");
     }
 }

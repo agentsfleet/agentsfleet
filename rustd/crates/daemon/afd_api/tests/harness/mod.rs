@@ -56,10 +56,12 @@ use afd_admin::{Models as AdminModels, PlatformKeys};
 use afd_api::router::{Dependencies, ReadyInputs, build};
 use afd_api_tenant::services::FleetAccessStore;
 use afd_approval::{AccessRestrictions, FleetRepositories, Inbox};
-use afd_auth::directory::{CredentialDirectory, Digest, Liveness, RunnerRecord};
+use afd_auth::account::AccountResolver;
+use afd_auth::digest::Digest;
 use afd_auth::error::Unavailable;
-use afd_auth::mock::{MockCapabilities, MockDirectory, MockVerifier};
+use afd_auth::mock::{MockAccounts, MockCapabilities, MockRunners, MockVerifier};
 use afd_auth::principal::Subject;
+use afd_auth::runner::{Liveness, RunnerLookup, RunnerRecord};
 use afd_auth::scope::ScopeSet;
 use afd_auth::verifier::VerifyError;
 use afd_billing::tenant::Billing;
@@ -215,11 +217,14 @@ pub(crate) struct Fleet {
     native: Option<Db>,
     creations: afd_fleet_lifecycle::Creations,
     ready: ReadyInputs,
-    mock_directory: MockDirectory,
-    directory: Directory,
+    mock_runners: MockRunners,
+    mock_accounts: MockAccounts,
+    runner_lookup: HarnessRunners,
+    account_resolver: HarnessAccounts,
     capabilities: MockCapabilities,
     api_keys: InMemoryApiKeys,
-    authenticator: Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>,
+    authenticator:
+        Planes<HarnessRunners, HarnessAccounts, MockCapabilities, MockVerifier, InMemoryApiKeys>,
     runners: Runners,
     runner_commands: afd_bus::Handle,
     runs: NoWork,
@@ -270,29 +275,34 @@ pub(crate) struct Fleet {
     now: Timestamp,
 }
 
-/// The same auth seam backed either by the fast map or production Postgres.
-///
-/// `Fleet::new` files credentials into the map, which needs no datastore; the
-/// live-router suites resolve the same seam through real Postgres so a scope
-/// gate is proven against the rows a migration actually created.
+/// Runner credential lookup backed either by the fast map or production Postgres.
 #[derive(Debug, Clone)]
-pub(crate) enum Directory {
-    Mock(MockDirectory),
+pub(crate) enum HarnessRunners {
+    Mock(MockRunners),
     Live(Credentials),
 }
 
-impl CredentialDirectory for Directory {
+impl RunnerLookup for HarnessRunners {
     async fn resolve_runner(&self, digest: &Digest) -> Result<Option<RunnerRecord>, Unavailable> {
         match self {
-            Self::Mock(directory) => directory.resolve_runner(digest).await,
-            Self::Live(directory) => directory.resolve_runner(digest).await,
+            Self::Mock(runners) => runners.resolve_runner(digest).await,
+            Self::Live(runners) => runners.resolve_runner(digest).await,
         }
     }
+}
 
+/// Account resolution backed either by the fast map or production Postgres.
+#[derive(Debug, Clone)]
+pub(crate) enum HarnessAccounts {
+    Mock(MockAccounts),
+    Live(Credentials),
+}
+
+impl AccountResolver for HarnessAccounts {
     async fn resolve_subject(&self, subject: &Subject) -> Result<Option<Uuid7>, Unavailable> {
         match self {
-            Self::Mock(directory) => directory.resolve_subject(subject).await,
-            Self::Live(directory) => directory.resolve_subject(subject).await,
+            Self::Mock(accounts) => accounts.resolve_subject(subject).await,
+            Self::Live(accounts) => accounts.resolve_subject(subject).await,
         }
     }
 }

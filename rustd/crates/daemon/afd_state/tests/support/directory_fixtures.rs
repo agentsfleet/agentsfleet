@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use af_core::id::Uuid7;
 use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
+use afd_auth::digest::Digest;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase};
 use afd_db::{Db, Migrator};

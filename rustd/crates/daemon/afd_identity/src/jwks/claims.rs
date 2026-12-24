@@ -12,7 +12,7 @@
 //! not style. See [`Claims::ceiling`].
 
 use af_core::id::Uuid7;
-use afd_auth::verifier::VerifyError;
+use afd_auth::verifier::{VerifiedProfile, VerifyError};
 
 /// The tenant claim's name, in both places it may appear.
 pub(crate) const CLAIM_TENANT_ID: &str = "tenant_id";
@@ -197,6 +197,14 @@ impl Claims {
     /// Whether `aud` is an array carrying more than one audience value.
     pub(crate) fn has_multiple_audiences(&self) -> bool {
         matches!(&self.aud, Some(serde_json::Value::Array(many)) if many.len() > 1)
+    }
+
+    /// Standard `OpenID` Connect profile claims when `email_verified` is explicitly `true`.
+    ///
+    /// Webhook-less self-hosted deployments require a provider-verified address;
+    /// an unverified or missing `email_verified` claim returns `None`.
+    pub(crate) fn verified_profile(&self) -> Option<VerifiedProfile> {
+        crate::profile::verified_profile_from_claims(&self.rest)
     }
 }
 

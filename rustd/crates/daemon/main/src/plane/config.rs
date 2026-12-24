@@ -19,7 +19,7 @@ use afd_connector::Dashboard;
 use afd_db::Db;
 use afd_sse::Live;
 
-use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
+use crate::identity::Identity;
 
 /// Everything [`ServingPlane::new`] is assembled from.
 ///
@@ -49,14 +49,9 @@ pub struct PlaneParts {
     /// key — Milestone Invariant 3 as an ownership fact rather than as a rule
     /// about who reads which variable.
     pub kek: Arc<Kek>,
-    /// Where a subject's capability claim is read from.
-    pub capabilities: Capabilities,
-    /// What verifies a browser session or CLI OAuth token.
-    pub sessions: Sessions,
-    /// What tells the provider a new account's tenant.
-    pub signup_writeback: SignupWriteback,
-    /// Provider-owned API-key verification and CRUD (`ak_...`).
-    pub api_keys: ApiKeysBackend,
+    /// Active identity provider handle (account resolution, capabilities,
+    /// JWT verification, signup writeback, and API-key verification + CRUD).
+    pub identity: Identity,
     /// The credential broker, built before the plane because it reads the
     /// vault, which is asynchronous where this constructor is not.
     pub broker: Arc<afd_credential::credential::Broker>,

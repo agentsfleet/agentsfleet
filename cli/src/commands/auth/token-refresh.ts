@@ -80,6 +80,7 @@ const performRefresh = (
       issuer: latest.issuer as string,
       clientId: latest.clientId as string,
       refreshToken: Redacted.value(refreshToken),
+      tokenEndpoint: latest.tokenEndpoint ?? null,
     });
     const nextToken = Redacted.make(refreshed.idToken);
     yield* credentials.saveAccessToken({
@@ -89,6 +90,8 @@ const performRefresh = (
       expiresAt: refreshed.expiresAt,
       issuer: latest.issuer,
       clientId: latest.clientId,
+      tokenEndpoint: latest.tokenEndpoint ?? null,
+      revocationEndpoint: latest.revocationEndpoint ?? null,
       apiUrl: latest.apiUrl ?? undefined,
     });
     return nextToken;
