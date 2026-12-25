@@ -28,7 +28,6 @@ export interface HttpRequestInput {
   readonly headers?: Record<string, string>;
   readonly body?: unknown;
   readonly token?: Redacted.Redacted<string> | undefined;
-  readonly timeoutMs?: number;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -92,9 +91,18 @@ const renderedDetail = (cause: ApiError): string => {
   return (CORRECTABLE_CODES.has(cause.code) ? detail : undefined) ?? userMessage ?? cause.message;
 };
 
+// A server that refuses a file can close the connection before it has read all
+// of it, so the break may be the answer and not the network.
+const uploadBroken = (url: string): NetworkError => new NetworkError({
+  detail: "the connection closed while your files were being sent",
+  suggestion: "check whether the message arrived before you send it again; a file may be larger than the server takes",
+  url,
+});
+
 const toCliError = (
   url: string,
   cause: unknown,
+  uploading: boolean,
 ): NetworkError | ServerError => {
   if (cause instanceof ApiError) {
     const status = cause.status ?? 0;
@@ -119,6 +127,7 @@ const toCliError = (
     });
   }
   if (isFetchFailed(cause)) {
+    if (uploading && cause instanceof TypeError && DROP_CODES.has(socketCode(cause) ?? "")) return uploadBroken(url);
     return new NetworkError({
       transient: true,
       detail: `cannot reach agentsfleet API at ${url}`,
@@ -208,7 +217,6 @@ const attemptRecord = (method: string, path: string, status: number | undefined,
 const makeLive = (
   apiUrl: string,
   fetchImpl: FetchImpl | undefined,
-  defaultTimeoutMs: number | undefined,
   progress?: Effect.Effect<never>,
 ): HttpClientShape => ({
   request: <T = unknown>(
@@ -232,13 +240,11 @@ const makeLive = (
       try: async (signal) => {
         const startedAt = Date.now();
         try {
-          const timeoutMs = input.timeoutMs ?? defaultTimeoutMs;
           const result = await apiRequest(url, {
             method,
             signal: input.signal ? AbortSignal.any([input.signal, signal]) : signal,
             headers,
             ...(body !== undefined ? { body } : {}),
-            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
             ...(fetchImpl !== undefined ? { fetchImpl } : {}),
           });
           trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
@@ -249,7 +255,7 @@ const makeLive = (
           throw err;
         }
       },
-      catch: (cause) => toCliError(url, cause),
+      catch: (cause) => toCliError(url, cause, multipart),
     });
     // Terminal output belongs to the request scope. A failed draw must not
     // interrupt a write that the server may already have accepted.
@@ -269,9 +275,7 @@ export const httpClientLayer: Layer.Layer<HttpClient, never, CliConfig> =
     HttpClient,
     Effect.gen(function* () {
       const config = yield* CliConfig;
-      return HttpClient.of(
-        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
-      );
+      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
     }),
   );
 
@@ -281,9 +285,7 @@ export const httpClientWithProgressLayer = Layer.effect(
     const config = yield* CliConfig;
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || !output.stdoutIsTty) {
-      return HttpClient.of(
-        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
-      );
+      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
     }
     // Requests can overlap. Only the terminal animation takes a permit.
     const slot = yield* Semaphore.make(1);
@@ -294,7 +296,7 @@ export const httpClientWithProgressLayer = Layer.effect(
       ),
     ));
     return HttpClient.of(
-      makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs, progress),
+      makeLive(config.apiUrl, config.fetchImpl, progress),
     );
   }),
 );

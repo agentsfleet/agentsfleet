@@ -45,7 +45,7 @@ test("streamGet decodes \\n\\n-separated frames into parsed events", async () =>
     ]),
   }));
   const events: SseFrame[] = [];
-  await streamGet("https://example/x", {}, (e) => { events.push(e); }, { fetchImpl, timeoutMs: 0 });
+  await streamGet("https://example/x", {}, (e) => { events.push(e); }, { fetchImpl });
   expect(events).toHaveLength(2);
   expect(events[0]).toEqual({ id: "1", type: "chunk", data: { text: "a" } });
   expect(events[1]).toEqual({ id: "2", type: "done", data: { text: "b" } });
@@ -62,7 +62,7 @@ test("streamGet stops early when onEvent returns false", async () => {
   await streamGet("https://example/x", {}, (e) => {
     events.push(e);
     return false;
-  }, { fetchImpl, timeoutMs: 0 });
+  }, { fetchImpl });
   expect(events).toHaveLength(1);
 });
 
@@ -74,7 +74,7 @@ test("streamGet throws ApiError when the response is non-2xx", async () => {
     text: async () => JSON.stringify({ error_code: "UZ-EXT-001", detail: "boom" }),
   }));
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 0 }),
+    streamGet("https://example/x", {}, () => {}, { fetchImpl }),
   ).rejects.toMatchObject({ status: 500, code: "UZ-EXT-001" });
 });
 
@@ -86,7 +86,7 @@ test("streamGet falls back from RFC 7807 detail to title", async () => {
     text: async () => JSON.stringify({ error_code: "UZ-FLEET-001", title: "Draft is no longer editable" }),
   }));
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 0 }),
+    streamGet("https://example/x", {}, () => {}, { fetchImpl }),
   ).rejects.toMatchObject({ code: "UZ-FLEET-001", message: "Draft is no longer editable" });
 });
 
@@ -98,7 +98,7 @@ test("streamGet non-JSON error bodies fall back to status text and raw body", as
     text: async () => "upstream unavailable",
   }));
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 0 }),
+    streamGet("https://example/x", {}, () => {}, { fetchImpl }),
   ).rejects.toMatchObject({
     status: 502,
     code: "HTTP_502",
@@ -117,7 +117,7 @@ test("streamGet throws when fetch is unavailable", async () => {
   delete (globalThis as { fetch?: typeof fetch }).fetch;
   try {
     await expect(
-      streamGet("https://example/x", {}, () => {}, { timeoutMs: 0 }),
+      streamGet("https://example/x", {}, () => {}, {}),
     ).rejects.toMatchObject({ code: "NO_FETCH" });
   } finally {
     globalThis.fetch = originalFetch;
@@ -127,7 +127,7 @@ test("streamGet throws when fetch is unavailable", async () => {
 test("streamGet throws when the response body is not streamable", async () => {
   const fetchImpl = fakeFetch(() => partialResponse({ body: null }));
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 0 }),
+    streamGet("https://example/x", {}, () => {}, { fetchImpl }),
   ).rejects.toMatchObject({ code: "NO_STREAM_BODY" });
 });
 
@@ -143,7 +143,7 @@ test("streamGet returns silently when the external signal is already aborted", a
     "https://example/x",
     {},
     () => {},
-    { fetchImpl, timeoutMs: 0, signal: ctrl.signal },
+    { fetchImpl, signal: ctrl.signal },
   );
 });
 
@@ -165,7 +165,7 @@ test("streamGet returns silently when the external signal aborts in flight", asy
     "https://example/x",
     {},
     () => {},
-    { fetchImpl, timeoutMs: 0, signal: ctrl.signal },
+    { fetchImpl, signal: ctrl.signal },
   );
   expect(requestSignal?.aborted).toBe(true);
 });
@@ -177,26 +177,8 @@ test("streamGet preserves transport aborts before the deadline", async () => {
     throw err;
   });
   await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 1000 }),
+    streamGet("https://example/x", {}, () => {}, { fetchImpl, idleTimeoutMs: 1000 }),
   ).rejects.toMatchObject({ name: "AbortError" });
-});
-
-test("streamGet timeout aborts the in-flight request", async () => {
-  let requestSignal: AbortSignal | undefined;
-  const fetchImpl = fakeFetch((_url, init) => {
-    requestSignal = init?.signal as AbortSignal | undefined;
-    return new Promise<FakeFetchResult>((_resolve, reject) => {
-      requestSignal?.addEventListener("abort", () => {
-        const err = new Error("timed out");
-        err.name = "AbortError";
-        reject(err);
-      }, { once: true });
-    });
-  });
-  await expect(
-    streamGet("https://example/x", {}, () => {}, { fetchImpl, timeoutMs: 1 }),
-  ).rejects.toMatchObject({ status: 408, code: "TIMEOUT" });
-  expect(requestSignal?.aborted).toBe(true);
 });
 
 test("streamGet sends Accept: text/event-stream and merges caller headers", async () => {
@@ -205,7 +187,7 @@ test("streamGet sends Accept: text/event-stream and merges caller headers", asyn
     captured = init;
     return partialResponse({ body: fakeStream([]) });
   });
-  await streamGet("https://example/x", { Authorization: "Bearer x" }, () => {}, { fetchImpl, timeoutMs: 0 });
+  await streamGet("https://example/x", { Authorization: "Bearer x" }, () => {}, { fetchImpl });
   expect(captured?.method).toBe("GET");
   const headers = captured?.headers as Record<string, string> | undefined;
   expect(headers?.Accept).toBe("text/event-stream");

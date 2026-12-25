@@ -3,11 +3,10 @@ import { isRecord, isString } from "./guards.ts";
 
 const APIERROR = "ApiError" as const;
 
-// HTTP transport: fetch wrapper, JSON envelope unwrap, and a bounded request
-// timeout (default 30s, overridable per call or via AGENTSFLEET_HTTP_TIMEOUT_MS).
-// Every non-OK response surfaces as ApiError; the caller never sees a raw
-// Response. A request is sent once.
-export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+// HTTP transport: fetch wrapper and JSON envelope unwrap. Every non-OK response
+// surfaces as ApiError; the caller never sees a raw Response. A request is sent
+// once, and on no clock of ours: it ends when the server answers, the
+// connection drops, or the caller's signal aborts, as Ctrl-C does.
 
 export interface ApiErrorDetails {
   status?: number;
@@ -54,28 +53,23 @@ export interface ApiRequestOptions {
   method?: string;
   headers?: Record<string, string>;
   body?: string | FormData;
-  timeoutMs?: number;
   fetchImpl?: FetchImpl | undefined;
   signal?: AbortSignal | undefined;
 }
 
 export async function apiRequest(url: string, options: ApiRequestOptions = {}): Promise<unknown> {
   options.signal?.throwIfAborted();
-  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   const fetchImpl: FetchImpl | undefined = options.fetchImpl ?? (globalThis.fetch as FetchImpl | undefined);
   if (typeof fetchImpl !== "function") {
     throw new ApiError("fetch is unavailable", { code: "NO_FETCH" });
   }
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-
   try {
     const init: RequestInit = {
       method: options.method ?? "GET",
       headers: options.headers ?? {},
-      signal: options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal,
     };
+    if (options.signal !== undefined) init.signal = options.signal;
     if (options.body !== undefined) init.body = options.body;
     const res = await fetchImpl(url, init);
 
@@ -106,15 +100,14 @@ export async function apiRequest(url: string, options: ApiRequestOptions = {}): 
     return json ?? {};
   } catch (err) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (isRecord(err) && (err as { name?: unknown }).name === "AbortError") {
-      throw new ApiError(`request timed out after ${timeoutMs}ms`, {
+    // The runtime closes a connection that has been silent for minutes.
+    if (isRecord(err) && err.name === "TimeoutError") {
+      throw new ApiError("the connection went silent and was closed before the server answered", {
         status: 408,
         code: "TIMEOUT",
       });
     }
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

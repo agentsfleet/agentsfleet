@@ -22,7 +22,6 @@ export interface SseFrame {
 }
 
 export interface StreamGetOptions {
-  timeoutMs?: number;
   idleTimeoutMs?: number;
   fetchImpl?: FetchImpl;
   signal?: AbortSignal;
@@ -42,7 +41,6 @@ export async function streamGet(
   onEvent: StreamGetCallback,
   options: StreamGetOptions = {},
 ): Promise<void> {
-  const timeoutMs = options.timeoutMs;
   const fetchImpl: FetchImpl | undefined = options.fetchImpl ?? (globalThis.fetch as FetchImpl | undefined);
   if (typeof fetchImpl !== "function") {
     throw new ApiError("fetch is unavailable", { code: "NO_FETCH" });
@@ -51,7 +49,6 @@ export async function streamGet(
   const ctrl = new AbortController();
   const externalSignal = options.signal;
   const signal = externalSignal ? AbortSignal.any([externalSignal, ctrl.signal]) : ctrl.signal;
-  const timer = timeoutMs !== undefined && timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const resetIdle = () => {
     const ms = options.idleTimeoutMs;
@@ -107,12 +104,11 @@ export async function streamGet(
     if (isRecord(err) && (err as { name?: unknown }).name === "AbortError") {
       if (externalSignal?.aborted) return; // user-cancelled, not a timeout
       if (!ctrl.signal.aborted) throw err;
-      throw new ApiError(`stream timed out after ${timeoutMs ?? options.idleTimeoutMs}ms`, { status: 408, code: "TIMEOUT" });
+      throw new ApiError(`stream timed out after ${options.idleTimeoutMs}ms`, { status: 408, code: "TIMEOUT" });
     }
     throw err;
   } finally {
     clearTimeout(idleTimer);
-    if (timer) clearTimeout(timer);
   }
 }
 

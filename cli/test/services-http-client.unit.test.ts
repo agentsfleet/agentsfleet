@@ -250,3 +250,18 @@ describe("resolveToken helper", () => {
     expect(Option.isNone(result)).toBe(true);
   });
 });
+
+test("a connection that closes while files are sent says so, and never blames the network", async () => {
+  const reset = Object.assign(new TypeError("The socket connection was closed unexpectedly"), { code: "ECONNRESET" });
+  globalThis.fetch = (async () => { throw reset; }) as unknown as typeof globalThis.fetch;
+  const failure = async (body: unknown) => {
+    const exit = await runRequestExit({ path: "/v1/fleets", method: "POST", body });
+    return Exit.isFailure(exit) ? Option.getOrThrow(Cause.findErrorOption(exit.cause)) : undefined;
+  };
+  expect(await failure(new FormData())).toMatchObject({
+    _tag: "NetworkError",
+    detail: "the connection closed while your files were being sent",
+    suggestion: "check whether the message arrived before you send it again; a file may be larger than the server takes",
+  });
+  expect(await failure({ message: "hi" })).toMatchObject({ detail: "cannot reach agentsfleet API at https://api.test.local/v1/fleets" });
+});

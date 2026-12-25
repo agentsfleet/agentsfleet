@@ -35,10 +35,10 @@ export const STATUS_TIMEOUT = "timeout" as const;
 export const KIND_CHUNK = "chunk" as const;
 export const KIND_TURN_COMPLETE = "turn_complete" as const;
 
-// Longest the POST will wait for the tail's subscription to be live. A tail
-// that can't open inside this window degrades to post-then-poll; the send is
-// never blocked on a broken stream.
-export const TAIL_OPEN_MAX_WAIT_MS = 2_000;
+// Longest the POST will wait for the tail's subscription to be live, long
+// enough for a slow link to connect. A tail that can't open inside this window
+// degrades to post-then-poll; the send is never blocked on a broken stream.
+export const TAIL_OPEN_MAX_WAIT_MS = 10_000;
 
 export type SteerOutcome =
   | {

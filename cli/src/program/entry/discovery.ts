@@ -42,8 +42,14 @@ interface DiscoveryInput {
   readonly stdout: WritableStreamLike;
   readonly stderr: WritableStreamLike;
   readonly logLevel: LogLevel | undefined;
+  /** Tests shorten the wait; everything else takes `SCOPES_MAX_WAIT_MS`. */
   readonly timeoutMs?: number | undefined;
 }
+
+// Help and completions answer without the caller's scopes too, only listing
+// more than the caller may use. So a slow server delays them this long and no
+// longer; no request a person asked for is on a clock.
+const SCOPES_MAX_WAIT_MS = 10_000;
 
 const END_OF_FLAGS = "--" as const;
 const FLAG_COMPLETIONS = "--completions" as const;
@@ -132,8 +138,7 @@ const readScopes = (input: DiscoveryInput): Effect.Effect<Visibility, never, Cli
     const body = yield* http.request<unknown>({
       path: USERS_ME_PATH,
       token: token.value,
-      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-    });
+    }).pipe(Effect.timeout(`${input.timeoutMs ?? SCOPES_MAX_WAIT_MS} millis`));
     const decoded = yield* Schema.decodeUnknownEffect(ScopesBody)(body);
     return knownVisibility(decoded.scopes);
   }).pipe(Effect.orElseSucceed(() => UNKNOWN_VISIBILITY));

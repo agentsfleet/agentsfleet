@@ -29,19 +29,30 @@ test("apiRequest throws NO_FETCH when fetchImpl is not a function", async () => 
   ).rejects.toMatchObject({ code: "NO_FETCH" });
 });
 
-test("apiRequest surfaces TIMEOUT when fetch aborts", async () => {
-  const fetchImpl: FetchImpl = (_url, init) => {
+test("apiRequest runs on no clock of its own and ends with the caller's signal", async () => {
+  let init: RequestInit | undefined;
+  const fetchImpl: FetchImpl = (_url, given) => {
+    init = given;
     return new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => {
-        const err = new Error("aborted");
-        err.name = "AbortError";
-        reject(err);
-      });
+      given?.signal?.addEventListener("abort", () => reject(given.signal?.reason));
     });
   };
-  await expect(
-    apiRequest("https://x", { fetchImpl, timeoutMs: 5 }),
-  ).rejects.toMatchObject({ code: "TIMEOUT", status: 408 });
+  // With no signal from the caller there is nothing that could end the request early.
+  void apiRequest("https://x", { fetchImpl });
+  expect(init?.signal).toBeUndefined();
+  const owner = new AbortController();
+  const reading = apiRequest("https://x", { fetchImpl, signal: owner.signal });
+  expect(init?.signal).toBe(owner.signal);
+  const reason = new Error("Ctrl-C");
+  owner.abort(reason);
+  await expect(reading).rejects.toBe(reason);
+});
+
+test("apiRequest says a connection the runtime closed for silence went silent", async () => {
+  const fetchImpl: FetchImpl = async () => { throw new DOMException("The operation timed out.", "TimeoutError"); };
+  await expect(apiRequest("https://x", { fetchImpl })).rejects.toMatchObject({
+    code: "TIMEOUT", status: 408, message: "the connection went silent and was closed before the server answered",
+  });
 });
 
 test("apiRequest tolerates non-JSON response body", async () => {
