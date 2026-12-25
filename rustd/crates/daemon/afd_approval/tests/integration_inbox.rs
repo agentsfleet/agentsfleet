@@ -1,4 +1,4 @@
-//! Answering a gate under a race, and reading one past its deadline.
+//! Answering a gate under a race, and reading one nobody has answered.
 //!
 //! # Why the race is proven against a live datastore and not a stub
 //!
@@ -22,7 +22,7 @@
 use af_core::id::Uuid7;
 use afd_approval::{Decision, Filter, Resolution};
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 
 /// Who answers, when a test needs an operator.
 const OPERATOR: &str = "human:fixture";
@@ -35,7 +35,7 @@ const NOTE: &str = "looks right";
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_operators_answering_one_gate_resolve_to_one_decision() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
 
     // Both run the same statement at the same instant. Postgres decides.
     let (left, right) = tokio::join!(
@@ -74,7 +74,7 @@ async fn two_operators_answering_one_gate_resolve_to_one_decision() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_settled_gate_keeps_its_first_answer() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
 
     let first = lane
         .inbox
@@ -111,7 +111,7 @@ async fn a_settled_gate_keeps_its_first_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_decision_scoped_to_another_fleet_resolves_nothing() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let stranger = afd_db::test_util::mint_id();
 
     let outcome = lane
@@ -150,8 +150,8 @@ async fn a_decision_scoped_to_another_fleet_resolves_nothing() {
 async fn one_workspaces_queue_never_shows_anothers_gate() {
     let mine = Lane::isolated().await;
     let theirs = Lane::isolated().await;
-    mine.seed_gate(Window::Open).await;
-    theirs.seed_gate(Window::Open).await;
+    mine.seed_gate().await;
+    theirs.seed_gate().await;
 
     let page = mine
         .inbox
@@ -178,7 +178,7 @@ async fn one_workspaces_queue_never_shows_anothers_gate() {
 async fn a_gate_id_from_another_workspace_is_indistinguishable_from_absent() {
     let mine = Lane::isolated().await;
     let theirs = Lane::isolated().await;
-    theirs.seed_gate(Window::Open).await;
+    theirs.seed_gate().await;
 
     let their_gate = theirs
         .inbox
@@ -205,44 +205,28 @@ async fn a_gate_id_from_another_workspace_is_indistinguishable_from_absent() {
     assert!(found.is_none(), "another workspace's gate is not visible");
 }
 
-/// Nothing sweeps a gate: past its deadline it reads `timed_out`, its row
-/// stays `pending`, and the `pending` queue still lists it.
+// Value: protects=a person who comes back after a holiday is not told their
+// card expired; fails_when=the age of a gate changes how it reads or hides it
+// from the queue; seam=the page over a real database.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gate_past_its_deadline_reads_timed_out_and_stays_answerable() {
+async fn a_gate_unanswered_for_a_year_still_reads_pending_in_the_queue() {
     let lane = Lane::isolated().await;
-    let lapsed = lane.seed_gate(Window::Lapsed).await;
-    let waiting = lane.seed_gate(Window::Open).await;
-
-    let page = lane
-        .inbox
-        .page(&lane.workspace, Filter::default(), None, 10)
-        .await
-        .expect("the read must not fault");
-    let status = |action: &Uuid7| {
-        page.iter()
-            .find(|row| &row.action_id == action)
-            .map(|row| row.status.clone())
+    let old = lane.seed_gate().await;
+    let pending = Filter {
+        status: Some(afd_api_wire::approval::GateStatus::Pending),
+        ..Filter::default()
     };
-    assert_eq!(status(&lapsed).as_deref(), Some("timed_out"));
-    assert_eq!(status(&waiting).as_deref(), Some("pending"));
-    assert_eq!(
-        lane.status_of(&lapsed).await,
-        "pending",
-        "no sweep moved the row"
-    );
 
-    let queued = lane
-        .inbox
-        .page(
-            &lane.workspace,
-            Filter {
-                status: Some(afd_api_wire::approval::GateStatus::Pending),
-                ..Filter::default()
-            },
-            None,
-            10,
-        )
-        .await
-        .expect("the read must not fault");
-    assert_eq!(queued.len(), 2, "a late gate still waits on a person");
+    for filter in [Filter::default(), pending] {
+        let page = lane
+            .inbox
+            .page(&lane.workspace, filter, None, 10)
+            .await
+            .expect("the read must not fault");
+        let read: Vec<_> = page
+            .iter()
+            .map(|row| (&row.action_id, row.status.as_str()))
+            .collect();
+        assert_eq!(read, [(&old, "pending")]);
+    }
 }

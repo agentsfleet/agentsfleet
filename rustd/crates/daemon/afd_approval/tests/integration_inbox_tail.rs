@@ -19,7 +19,7 @@
 use afd_approval::{Decision, Inbox, Resolution};
 use serde_json::json;
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 use crate::tail_watch::{NOTE, OPERATOR, next_frame, tail};
 
 /// A decision is announced on the fleet's live tail, count included.
@@ -34,8 +34,8 @@ async fn a_decision_is_announced_on_the_fleets_live_tail() {
 
     let mut tail = tail(&lane).await;
 
-    let answered = lane.seed_question(Window::Open).await;
-    let _still_waiting = lane.seed_question(Window::Open).await;
+    let answered = lane.seed_question().await;
+    let _still_waiting = lane.seed_question().await;
     lane.inbox
         .resolve(answered.as_str(), Decision::Denied, OPERATOR, NOTE, None)
         .await
@@ -85,9 +85,9 @@ async fn a_re_raised_actions_rows_are_counted_out_together() {
 
     let mut tail = tail(&lane).await;
 
-    let re_raised = lane.seed_question(Window::Open).await;
-    lane.seed_question_for(&re_raised, Window::Open).await;
-    let _sibling = lane.seed_question(Window::Open).await;
+    let re_raised = lane.seed_question().await;
+    lane.seed_question_for(&re_raised).await;
+    let _sibling = lane.seed_question().await;
     lane.inbox
         .resolve(re_raised.as_str(), Decision::Denied, OPERATOR, NOTE, None)
         .await
@@ -119,7 +119,7 @@ async fn a_bus_that_will_not_take_the_frame_does_not_fail_the_decision() {
         afd_bus::test_util::unreachable(),
         afd_turns::Turns::for_tests(lane.pool.clone(), afd_bus::test_util::unreachable()),
     );
-    let action = lane.seed_question(Window::Open).await;
+    let action = lane.seed_question().await;
 
     let outcome = inbox
         .resolve(action.as_str(), Decision::Denied, OPERATOR, NOTE, None)

@@ -46,8 +46,6 @@ pub struct GateRow {
     pub detail: String,
     /// When the gate was raised.
     pub created_at: Timestamp,
-    /// When it stops waiting.
-    pub expires_at: Timestamp,
     /// When it was resolved, or `None` while pending.
     pub resolved_at: Option<Timestamp>,
     /// Who resolved it, or `None` while pending.
@@ -174,8 +172,6 @@ pub(super) struct StoredGate {
     detail: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     created_at: Timestamp,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    expires_at: Timestamp,
     resolved_at: Option<jiff_sqlx::Timestamp>,
     resolution: Option<sqlx::types::Json<GateResolution>>,
 }
@@ -201,7 +197,6 @@ impl From<StoredGate> for GateRow {
             status: stored.status,
             detail: stored.detail,
             created_at: stored.created_at,
-            expires_at: stored.expires_at,
             resolved_at: stored.resolved_at.map(jiff_sqlx::Timestamp::to_jiff),
             resolved_by,
             resolved_by_name,

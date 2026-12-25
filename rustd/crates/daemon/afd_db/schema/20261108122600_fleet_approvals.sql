@@ -24,7 +24,6 @@ CREATE TABLE fleet.approvals (
     summary            TEXT   NOT NULL,
     evidence           JSONB  NOT NULL,
     impact             TEXT   NOT NULL,
-    expires_at         TIMESTAMPTZ(3) NOT NULL,
     status             TEXT   NOT NULL,
     resolved_at        TIMESTAMPTZ(3),
     -- Resolver attribution `{"by": "<subject|system>", "by_name": "<display|null>"}`; NULL while pending.
@@ -58,8 +57,7 @@ CREATE INDEX idx_approvals_fleet_id_status ON fleet.approvals (fleet_id, status)
 CREATE INDEX idx_approvals_workspace_id_created_at_id
     ON fleet.approvals (workspace_id, created_at, id);
 
--- The same page's seek under a status filter. Unanswered approvals are its `pending` rows, so a
--- page of the ones past their deadline reads them here and needs no index of its own.
+-- The same page's seek under a status filter.
 CREATE INDEX idx_approvals_workspace_id_status_created_at_id
     ON fleet.approvals (workspace_id, status, created_at, id);
 
@@ -78,6 +76,6 @@ CREATE TRIGGER trg_approvals_guard_update
 
 GRANT SELECT, INSERT, UPDATE ON fleet.approvals TO api_runtime;
 
-CREATE INDEX idx_approvals_pending_scope_deadline
-    ON fleet.approvals (fleet_id, turn_id, expires_at)
+CREATE INDEX idx_approvals_pending_scope
+    ON fleet.approvals (fleet_id, turn_id)
     WHERE resolved_at IS NULL;

@@ -27,5 +27,5 @@ pub use self::inbox::{Cursor, Filter, GateRow, Inbox, Resolution, Resolved};
 pub use self::repository::{
     AddRepositoryOutcome, FleetRepositories, RemoveRepositoryOutcome, RepositoryRow,
 };
-pub use self::request::{RESTORE_DECISION_WINDOW, Requested, ResourceKind, Wanted};
+pub use self::request::{Requested, ResourceKind, Wanted};
 pub use self::restriction::{AccessRestrictions, RestoreOutcome, RestrictOutcome, RestrictionRow};

@@ -6,8 +6,6 @@
 //! request raised it carrying the turn, and its answer resumes the turn as a
 //! question's would. That run raises no second gate.
 
-use std::time::Duration;
-
 use af_core::id::Uuid7;
 use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION, GateStatus};
 use jiff::Timestamp;
@@ -25,10 +23,6 @@ const NO_EVIDENCE: &str = "{}";
 
 /// A question reaches nothing beyond the person asked.
 const NO_BLAST_RADIUS: &str = "";
-
-/// How long a question waits before the app shows it as expired, added to the
-/// database clock in `INSERT_GATE`. The question stays answerable after it.
-const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
 
 /// Whether a turn already holds a grant card, answered or not: its run asked
 /// for access, so the turn needs no question card beside it.
@@ -69,7 +63,6 @@ impl Runs {
             .bind(question)
             .bind(NO_EVIDENCE)
             .bind(NO_BLAST_RADIUS)
-            .bind(QUESTION_DEADLINE)
             .bind(GateStatus::Pending.as_str())
             .bind(&run.turn_id)
             .execute(connection)

@@ -58,12 +58,11 @@ const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
     summary = "Approve, reject or answer a pending request",
     description = concat!(
         "Approves or rejects a pending request, or answers a question with ",
-        "`answer` and a body of `{\"answer\":\"…\"}`. A request past its ",
-        "deadline still takes a decision. If two callers resolve it, the first ",
-        "result wins. A repeat of the standing decision receives 200 with the ",
-        "same result; any other caller receives 409 with the existing result ",
-        "and resolver. A request whose fleet is archived receives 409. Requires ",
-        "`approval:resolve`.",
+        "`answer` and a body of `{\"answer\":\"…\"}`. A request never expires. ",
+        "If two callers resolve it, the first result wins. A repeat of the ",
+        "standing decision receives 200 with the same result; any other caller ",
+        "receives 409 with the existing result and resolver. A request whose ",
+        "fleet is archived receives 409. Requires `approval:resolve`.",
     ),
     request_body = ResolveApprovalRequest<'_>,
     params(

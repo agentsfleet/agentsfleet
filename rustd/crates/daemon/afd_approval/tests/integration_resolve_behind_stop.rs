@@ -19,7 +19,7 @@ use afd_turns::view::History;
 use afd_turns::view::stop::{Stop, hold_thread, stop_on};
 use sqlx::Connection as _;
 
-use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane, Window};
+use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane};
 
 const APPROVER: &str = "human:approver";
 
@@ -54,7 +54,7 @@ async fn queues_behind<F: Future + Unpin>(lane: &Lane, pid: i32, work: &mut F) -
 #[tokio::test]
 async fn a_gate_resolution_waits_for_a_stop_holding_the_thread() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let gated = lane.queued_turn().await;
     lane.gate_turn(&action, Some(&gated)).await;
 
@@ -110,7 +110,7 @@ async fn a_gate_resolution_waits_for_a_stop_holding_the_thread() {
 async fn a_gate_resolution_that_waited_on_the_thread_wins_after_it() {
     for writes in [true, false] {
         let lane = Lane::isolated().await;
-        let action = lane.seed_gate(Window::Open).await;
+        let action = lane.seed_gate().await;
         let gated = lane.queued_turn().await;
         lane.gate_turn(&action, Some(&gated)).await;
 
@@ -173,7 +173,7 @@ async fn a_gate_resolution_that_waited_on_the_thread_wins_after_it() {
 async fn a_fleet_delete_finishes_against_a_resolution_and_a_stop() {
     for stopping in [false, true] {
         let lane = Lane::isolated().await;
-        let action = lane.seed_gate(Window::Open).await;
+        let action = lane.seed_gate().await;
         let gated = lane.queued_turn().await;
         lane.gate_turn(&action, Some(&gated)).await;
 

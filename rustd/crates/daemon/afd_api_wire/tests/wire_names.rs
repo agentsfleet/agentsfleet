@@ -15,8 +15,6 @@ use serde_json::{Value, json};
 
 /// A whole-second instant, as jiff writes it.
 const RAISED: &str = "2026-10-18T06:10:00Z";
-/// A millisecond instant, as jiff writes it.
-const EXPIRES: &str = "2026-10-18T06:40:00.25Z";
 
 /// One runner list row as the daemon sends it, `status` included.
 fn runner_item() -> Value {
@@ -93,7 +91,6 @@ fn test_an_approval_names_its_gate_type_and_its_instants_by_column() {
         status: Cow::Borrowed("approved"),
         detail: Cow::Borrowed(""),
         created_at: RAISED.parse().unwrap(),
-        expires_at: EXPIRES.parse().unwrap(),
         resolved_at: Some(RAISED.parse().unwrap()),
         resolved_by: Cow::Borrowed("user"),
         resolved_by_name: Cow::Borrowed(""),
@@ -104,9 +101,8 @@ fn test_an_approval_names_its_gate_type_and_its_instants_by_column() {
 
     assert_eq!(written.get("gate_type"), Some(&json!("approval")));
     assert_eq!(written.get("created_at"), Some(&json!(RAISED)));
-    assert_eq!(written.get("expires_at"), Some(&json!(EXPIRES)));
     assert_eq!(written.get("resolved_at"), Some(&json!(RAISED)));
-    for old in ["gate_kind", "timeout_at", "updated_at"] {
+    for old in ["gate_kind", "timeout_at", "expires_at", "updated_at"] {
         assert!(written.get(old).is_none(), "{old} in {written}");
     }
 }

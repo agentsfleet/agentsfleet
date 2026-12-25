@@ -89,12 +89,12 @@ pub(crate) struct ResolvePath {
     summary = "List workspace approval requests",
     description = concat!(
         "Lists approval requests newest first, including proposed actions, evidence, ",
-        "potential impact, and time remaining. Filter by fleet, request kind, or status. ",
+        "and potential impact. Filter by fleet, request kind, or status. ",
         "All states are included by default. Follow the cursor to continue.",
     ),
     params(
         afd_http::openapi::path::Workspace,
-        ("status" = Option<String>, Query, description = "Narrows to one state: \"pending\", \"approved\", \"denied\", \"timed_out\" or \"archived\". Omit it for every state."),
+        ("status" = Option<String>, Query, description = "Narrows to one state: \"pending\", \"approved\", \"denied\" or \"archived\". Omit it for every state."),
         ("fleet_id" = Option<String>, Query),
         ("gate_type" = Option<String>, Query),
         ("limit" = Option<String>, Query),
@@ -214,7 +214,6 @@ fn summary(gate: &GateRow) -> ApprovalSummary<'_> {
         status: Cow::Borrowed(&gate.status),
         detail: Cow::Borrowed(&gate.detail),
         created_at: gate.created_at,
-        expires_at: gate.expires_at,
         resolved_at: gate.resolved_at,
         resolved_by: Cow::Borrowed(gate.resolved_by.as_deref().unwrap_or_default()),
         resolved_by_name: Cow::Borrowed(gate.resolved_by_name.as_deref().unwrap_or_default()),

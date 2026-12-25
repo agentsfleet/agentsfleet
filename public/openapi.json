@@ -14044,7 +14044,7 @@
           "Approvals"
         ],
         "summary": "List workspace approval requests",
-        "description": "Lists approval requests newest first, including proposed actions, evidence, potential impact, and time remaining. Filter by fleet, request kind, or status. All states are included by default. Follow the cursor to continue.",
+        "description": "Lists approval requests newest first, including proposed actions, evidence, and potential impact. Filter by fleet, request kind, or status. All states are included by default. Follow the cursor to continue.",
         "operationId": "list_workspace_approvals",
         "parameters": [
           {
@@ -14059,7 +14059,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\", \"timed_out\" or \"archived\". Omit it for every state.",
+            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\" or \"archived\". Omit it for every state.",
             "required": false,
             "schema": {
               "type": "string"
@@ -14300,7 +14300,7 @@
           "Approvals"
         ],
         "summary": "Approve, reject or answer a pending request",
-        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
+        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request never expires. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
         "operationId": "approve_workspace_approval",
         "parameters": [
           {
@@ -22215,7 +22215,6 @@
           "status",
           "detail",
           "created_at",
-          "expires_at",
           "resolved_by",
           "resolved_by_name"
         ],
@@ -22247,11 +22246,6 @@
               "null"
             ],
             "description": "The evidence behind the proposal, verbatim."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it stops waiting."
           },
           "fleet_id": {
             "type": "string",
@@ -24283,7 +24277,6 @@
         "type": "object",
         "description": "Context-budget knobs. `model` and `context_cap_tokens` are upstream-populated\npassthrough — the runner does not interpret `model`.",
         "required": [
-          "tool_window",
           "memory_checkpoint_every",
           "stage_chunk_threshold",
           "model",
@@ -24311,12 +24304,6 @@
             "format": "float",
             "description": "Fill fraction at which a stage chunks rather than growing: 0 to 1 of\nthe context window.",
             "maximum": 1,
-            "minimum": 0
-          },
-          "tool_window": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Tool results retained in the working window.",
             "minimum": 0
           }
         }
@@ -24963,7 +24950,7 @@
           },
           "assessment_id": {
             "type": "string",
-            "description": "Stable logical assessment shared by its at most two physical calls."
+            "description": "Stable logical assessment shared by every physical call it takes."
           },
           "assignment": {
             "$ref": "#/components/schemas/DecisionAssignment",
@@ -24972,7 +24959,7 @@
           "attempt": {
             "type": "integer",
             "format": "int32",
-            "description": "Zero for the original call, one for its approved throttling retry.",
+            "description": "Zero for the original call, and one more for each throttling retry.",
             "minimum": 0
           },
           "expires_at": {
@@ -25518,7 +25505,7 @@
               "string",
               "null"
             ],
-            "description": "First physical call when requesting its one permitted throttling retry."
+            "description": "The throttled physical call this one sends again; none for the first."
           },
           "source_turn_id": {
             "type": "string",

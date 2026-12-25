@@ -7,7 +7,6 @@
 //! `lane.seed_gate(...)`.
 
 use af_core::id::Uuid7;
-use std::time::Duration;
 
 use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, GATE_TYPE_QUESTION};
 use afd_db::test_util::{SEEDED_TURN, TurnFacts, TurnSeed};
@@ -15,22 +14,6 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
 use super::{Lane, NOW, mint};
-
-/// How far from the database's clock a fixture gate's deadline sits.
-const WINDOW: Duration = Duration::from_hours(1);
-
-/// Where a fixture gate's deadline sits against the database's clock.
-///
-/// Every read compares it with `now()`, so a deadline written as a fixed instant would be
-/// in the past or the future depending on the day the suite runs. Each seeder
-/// places it relative to the clock that will judge it instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Window {
-    /// The deadline is ahead: the gate reads `pending`.
-    Open,
-    /// The deadline has passed: the gate reads `timed_out` and stays answerable.
-    Lapsed,
-}
 
 /// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 pub(crate) const LOCK_FLEET: &str =
@@ -55,29 +38,25 @@ impl Lane {
     /// verbs answer. It names no service, so its answer moves no grant: these
     /// tests are about the gate row and the answer turn, and the grant suites
     /// raise their cards through the request verb instead.
-    ///
-    /// `window` is a parameter because the late-answer tests need a deadline
-    /// in the past and the race tests need one that has not arrived.
-    pub(crate) async fn seed_gate(&self, window: Window) -> Uuid7 {
+    pub(crate) async fn seed_gate(&self) -> Uuid7 {
         let action = mint();
-        self.seed_row(&action, window, NOW, GATE_TYPE_ACCESS_RESTORE)
-            .await;
+        self.seed_row(&action, NOW, GATE_TYPE_ACCESS_RESTORE).await;
         action
     }
 
     /// One pending `question` gate on a turn of its own, the shape a run's
     /// `waiting` report raises, returning its action id.
-    pub(crate) async fn seed_question(&self, window: Window) -> Uuid7 {
+    pub(crate) async fn seed_question(&self) -> Uuid7 {
         let action = mint();
-        self.seed_question_for(&action, window).await;
+        self.seed_question_for(&action).await;
         action
     }
 
     /// One pending question row for an action that may already have one — a
     /// re-raised action, written as a second row rather than reopening the
     /// first.
-    pub(crate) async fn seed_question_for(&self, action: &Uuid7, window: Window) {
-        self.seed_row(action, window, NOW, GATE_TYPE_QUESTION).await;
+    pub(crate) async fn seed_question_for(&self, action: &Uuid7) {
+        self.seed_row(action, NOW, GATE_TYPE_QUESTION).await;
     }
 
     /// Seeds one pending access card raised at `created_at`, returning its
@@ -87,9 +66,9 @@ impl Lane {
     /// tests need control of: one proves the page walks newest-first and
     /// therefore needs distinct instants, the other proves the cursor's TUPLE
     /// comparison and therefore needs several rows sharing one.
-    pub(crate) async fn seed_gate_at(&self, created_at: Timestamp, window: Window) -> Uuid7 {
+    pub(crate) async fn seed_gate_at(&self, created_at: Timestamp) -> Uuid7 {
         let action = mint();
-        self.seed_row(&action, window, created_at, GATE_TYPE_ACCESS_RESTORE)
+        self.seed_row(&action, created_at, GATE_TYPE_ACCESS_RESTORE)
             .await;
         action
     }
@@ -123,7 +102,7 @@ impl Lane {
         .insert(&mut *self.connection().await)
         .await
         .expect("the waiting turn must insert");
-        let action = self.seed_question(Window::Open).await;
+        let action = self.seed_question().await;
         self.gate_turn(&action, Some(&turn)).await;
         (action, turn)
     }
@@ -156,19 +135,6 @@ impl Lane {
             .expect("the gate moves");
     }
 
-    /// Moves `action`'s deadline to `ago` before the database's clock.
-    pub(crate) async fn lapse_by(&self, action: &Uuid7, ago: Duration) {
-        sqlx::query(
-            "UPDATE fleet.approvals SET expires_at = now() - $2::interval \
-             WHERE action_id = $1",
-        )
-        .bind(action)
-        .bind(ago)
-        .execute(&mut *self.connection().await)
-        .await
-        .expect("the deadline moves");
-    }
-
     /// Archives the lane's fleet.
     pub(crate) async fn archive_fleet(&self) {
         sqlx::query("UPDATE fleet.fleets SET status = $1 WHERE id = $2")
@@ -198,34 +164,24 @@ impl Lane {
     /// Inserts one pending gate row of `gate_type` on a fresh turn: what every
     /// seeder above writes through.
     ///
-    /// The deadline is `now()` plus or minus [`WINDOW`], on the clock every
-    /// read compares it with; the raised-at instant is the caller's, because only the
-    /// page and cursor tests read it and they need to choose it.
-    async fn seed_row(
-        &self,
-        action: &Uuid7,
-        window: Window,
-        created_at: Timestamp,
-        gate_type: &str,
-    ) {
+    /// The raised-at instant is the caller's, because only the page and cursor
+    /// tests read it and they need to choose it.
+    async fn seed_row(&self, action: &Uuid7, created_at: Timestamp, gate_type: &str) {
         let turn = self.asking_turn().await;
         sqlx::query(
             "INSERT INTO fleet.approvals
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-                approval_type, summary, evidence, impact, expires_at,
+                approval_type, summary, evidence, impact,
                 status, detail, created_at, updated_at, turn_id)
              VALUES ($1, $2, $3, $4, 'fixture', 'fixture',
                      $5, 'restore access to the workspace secret fixture', '{}'::jsonb, '',
-                     CASE WHEN $6 THEN now() - $7::interval ELSE now() + $7::interval END,
-                     $8, '', $9, $9, $10)",
+                     $6, '', $7, $7, $8)",
         )
         .bind(mint())
         .bind(&self.fleet)
         .bind(&self.workspace)
         .bind(action)
         .bind(gate_type)
-        .bind(window == Window::Lapsed)
-        .bind(WINDOW)
         .bind(afd_api_wire::approval::status::PENDING)
         .bind(created_at.to_sqlx())
         .bind(turn)

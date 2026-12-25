@@ -241,7 +241,7 @@ A person's answer or the connection's approval creates a new `question_answer` t
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 
-Nothing expires a gate. Past its deadline an unanswered gate reads `timed_out` and stays answerable ([access](user_flow.md#access)).
+Nothing expires a gate. An unanswered one reads `pending` and stays answerable, however long it waits ([access](user_flow.md#access)).
 
 A person's new chat message or a Stop of the asking turn closes an open question as `archived` and tells open chats with `gate_resolved`. An access card stays open: its grant is a person's to decide.
 
