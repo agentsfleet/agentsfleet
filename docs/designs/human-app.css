@@ -2037,6 +2037,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 @media (hover:hover) { .summary .summary-row:is(a,button,summary):hover { background: var(--glow); border-radius: 6px; } }
 .summary:has(.restore-summary-task) .summary-row > i:first-child { color: var(--aurora); }
 .summary .wake-strip { border-radius: 12px; background: var(--cloud); border-color: var(--horizon-line); }
+.wake-strip > i { color: var(--secondary); }
 .summary .summary-row .grant-scope {
   position: relative;
   display: flex; align-items: center; align-self: stretch; font-size: 12px; font-weight: 500;

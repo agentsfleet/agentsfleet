@@ -24,9 +24,9 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(toolList.getByRole("listitem")).toHaveCount(2);
   const recovered = toolList.getByRole("listitem").first();
   await expect(recovered).toHaveAttribute("data-state", "recovered");
-  await recovered.getByRole("button", {name: /Ran command .*Exit 1 \(recovered\)/}).click();
+  await recovered.getByRole("button", {name: /Ran command .*Recovered/}).click();
   await expect(recovered.getByText("Expected the saved title to round-trip unchanged.")).toBeVisible();
-  await expect(recovered.getByText("exit 1", {exact: true})).toHaveClass(/provider-amber/);
+  await expect(recovered.getByText("exit 1", {exact: true})).toHaveClass(/text-attention/);
   const call = toolList.getByRole("listitem").last();
   await call.getByRole("button", {name: /Ran command/}).click();
   expect(reads).toBe(0);
