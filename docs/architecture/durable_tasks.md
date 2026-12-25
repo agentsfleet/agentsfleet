@@ -156,9 +156,12 @@ If the daemon needs a next action, an unknown choice or a missing or non-finite 
 It blocks the task as `completion_unverified`.
 
 A run that fails before it reports also blocks the task as `completion_unverified`.
-The task's message then repeats the runner's own reason, such as a goal check that could not run, and says the task can be resumed.
+The task's message then repeats the runner's own reason and says the task can be resumed.
+One such reason is a goal check that could not run.
+
 That reason is the report's `failure_detail`.
-The task loop writes most of them, as the constants in `afr_agent`'s `loop/stopped.rs`; the supervisor and the model provider write their own.
+The task loop writes most of them, as the constants in `afr_agent`'s `loop/stopped.rs`.
+The supervisor and the model provider write their own.
 
 A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
 
@@ -204,10 +207,12 @@ It also includes the part of the person's message that describes the objective.
 The runner first sends the entire group of completed actions.
 If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before checking funds.
 The runner then sends one summary of that group.
+
 The summary may use the model's whole output limit and the run's remaining time.
 If the summary is cut off, the runner asks for it once more.
 If it is cut off again, empty or still too large, no goal check runs.
-The task blocks, and its message says the summary was cut off or that the work could not be summarised.
+
+The task then blocks, and its message says the summary was cut off or that the work could not be summarised.
 
 If the workspace's wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
 The task blocks, and its message says the workspace is out of credit.

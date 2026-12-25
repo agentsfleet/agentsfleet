@@ -11,6 +11,7 @@ executable: false
 
 Installs one environment folder, six dashboards and seven Grafana-managed alerts from `assets/`.
 The six `dashboard*.json` files and `alerts.json` are the source for apply, review and drift checks.
+
 Reconcile any change made in the Grafana editor back into them.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
 
@@ -81,7 +82,8 @@ Run each command for `dev`, then repeat with `prod`.
 - Queries use the pinned Prometheus datasource.
   Chat latency also takes a Tempo datasource and fleet identifier, which do not filter the other pages.
 - The seven alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
-- The Overview page starts with the panels that show trouble: run success, chat response, where a chat's time goes, memory saves, tasks stopped without a result and runner check-ins.
+- The Overview page starts with the panels that show trouble.
+  They are run success, chat response, where a chat's time goes, memory saves, tasks stopped without a result and runner check-ins.
 - `agentsfleet_worker_running` returns at least one series.
 - No token appears in process arguments or logs.
 
