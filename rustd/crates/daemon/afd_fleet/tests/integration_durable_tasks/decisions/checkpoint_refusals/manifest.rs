@@ -224,19 +224,16 @@ async fn chained(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
-// Value: protects=a commit whose history chunks together hold more than 64 MiB
-// of plaintext is refused as exhausting a limit, and publishes nothing;
-// fails_when=the history total is not bounded at commit, so a manifest names
-// more history than a restore may read; why_new=the history total had no case;
-// seam=the production task verbs over live Postgres, nine verified chunks of
-// the largest size one chunk may have.
+// Value: protects=a long task saves its whole conversation; fails_when=the
+// commit refuses a history past a size nothing forces; seam=the production task
+// verbs over live Postgres, nine verified chunks of the largest size one chunk
+// may have, a chunk past the 64 MiB that once ended it.
 #[tokio::test]
-async fn a_commit_whose_history_chunks_exceed_the_history_ceiling_is_refused() {
-    exercise(history_ceiling).await;
+async fn a_commit_takes_a_history_of_any_length() {
+    exercise(long_history).await;
 }
 
-async fn history_ceiling(case: &Case) {
-    // One chunk may hold 8 MiB, so 64 MiB and a byte of history is nine of them.
+async fn long_history(case: &Case) {
     const CHUNK: u64 = 8 * 1024 * 1024;
     const CHUNKS: u64 = 9;
     let fixture = Decisions::create(case).await;
@@ -245,6 +242,7 @@ async fn history_ceiling(case: &Case) {
     let tasks = storage(&fixture);
     let mut request = incremental(case, &task, 1);
     request.new_bytes = CHUNKS * af_chunk_store::stored_ceiling(CHUNK, CheckpointCipher::default());
+    request.entry_count = 0;
     let plan = planned(&tasks, case, request).await;
     let registered = tasks
         .register_checkpoint_objects(
@@ -265,37 +263,46 @@ async fn history_ceiling(case: &Case) {
         )
         .await
         .expect("chunks of that size are registrations no ceiling refuses");
-    let chunks: Vec<String> = registered
-        .items
-        .into_iter()
-        .map(|object| object.object_id)
-        .collect();
-    assert_eq!(chunks.len(), 9);
-    for chunk in &chunks {
+    for object in &registered.items {
         let accepted = sqlx::query(
             "UPDATE runner.checkpoint_objects SET verified_at = now(), ciphertext_digest = $2, \
              ciphertext_length = 1 WHERE id = $1",
         )
-        .bind(id(chunk))
+        .bind(id(&object.object_id))
         .bind("b".repeat(64))
         .execute(&mut *super::connection(case).await)
         .await
         .expect("the chunk is accepted as an upload leaves it");
         assert_eq!(accepted.rows_affected(), 1);
     }
-    let pages = [write(&tasks, case, &task, &plan, page(0, vec![], chunks)).await];
+    let history = checkpoint_digest::history_root(registered.items.iter().map(|object| {
+        (
+            object.object_id.as_str(),
+            object.plaintext.sha256.as_str(),
+            object.plaintext.size,
+        )
+    }));
+    let chunks = registered
+        .items
+        .iter()
+        .map(|object| object.object_id.clone());
+    let pages = [write(
+        &tasks,
+        case,
+        &task,
+        &plan,
+        page(0, vec![], chunks.collect()),
+    )
+    .await];
+    let mut input = commit(case, &task, &plan, &pages).into_inner();
+    input.history_digest.clone_from(&history);
 
-    refused(
-        tasks
-            .commit_checkpoint(
-                case.run(),
-                &id(&plan.checkpoint_id),
-                &commit(case, &task, &plan, &pages),
-            )
-            .await,
-        error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
-        "history chunks totalling 64 MiB and a byte",
-    );
+    let saved = tasks
+        .commit_checkpoint(case.run(), &id(&plan.checkpoint_id), &valid(input))
+        .await
+        .expect("a history of nine chunks commits");
+
+    assert_eq!(saved.history_digest, Some(history));
     fixture.model.finish().await.expect("fixture cleanup");
 }
 

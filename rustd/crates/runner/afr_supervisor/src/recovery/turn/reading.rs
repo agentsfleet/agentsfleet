@@ -42,18 +42,17 @@ impl Custody for TurnReading<'_, '_, '_> {
             (ids.collect::<Vec<_>>(), link.manifest_root.as_str())
         });
         let last = std::iter::once((self.pages.to_vec(), self.digest));
-        let mut total_bytes = 0_usize;
         for (position, (ids, root)) in links
             .collect::<Vec<_>>()
             .into_iter()
             .chain(last)
             .enumerate()
         {
-            for entry in self.session.manifest(&ids, root, &mut total_bytes).await? {
+            for entry in self.session.manifest(&ids, root).await? {
                 if position == 0 && matches!(entry, CheckpointEntry::Remove { .. }) {
                     return Err(error::config("turn manifest is not a full snapshot"));
                 }
-                tree.apply(entry)?;
+                tree.apply(entry);
             }
         }
         complete(&tree)?;
@@ -118,7 +117,6 @@ impl TurnSession<'_, '_> {
         &mut self,
         pages: &[CheckpointOperationId],
         digest: &str,
-        total_bytes: &mut usize,
     ) -> Result<Vec<CheckpointEntry>> {
         if pages.is_empty() {
             return Err(error::config("file recovery has no complete manifest"));
@@ -137,11 +135,9 @@ impl TurnSession<'_, '_> {
                 .await?;
             page.validate()?;
             let encoded = serde_json::to_vec(&page).map_err(error::encode)?;
-            *total_bytes = total_bytes.saturating_add(encoded.len());
             if usize::try_from(page.page_number).ok() != Some(number)
                 || !page.history_objects.is_empty()
                 || encoded.len() > af_wire::run::TURN_CHECKPOINT_PAGE_BYTES
-                || *total_bytes > 64 * af_wire::run::TURN_CHECKPOINT_PAGE_BYTES
             {
                 return Err(error::config(
                     "turn manifest page has invalid layout or size",

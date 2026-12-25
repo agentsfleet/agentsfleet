@@ -177,12 +177,15 @@ fn build_cache_caps_are_enforced_independently_of_required_entries() {
     );
     assert_eq!(outcome(tree.apply(cache("target/d", 95))), Ok(()));
     assert_eq!(outcome(tree.apply(cache("target/d", 10))), Ok(()));
+}
 
-    // Required-entry ceiling refuses once `MAX_REQUIRED_ENTRIES` is exceeded (`effective.rs:97`).
-    let mut full = Tree::new(BuildCacheCaps::default());
-    full.required_entries = super::MAX_REQUIRED_ENTRIES;
-    assert_eq!(
-        outcome(full.account(CheckpointTier::Required, 0)),
-        Err(Some(DurableTaskRefusal::LimitExhausted))
-    );
+// Value: protects=a workspace of any number of files saves; fails_when=a count
+// of files refuses the checkpoint; seam=one entry past the 400,000 that once
+// ended it, checked whole.
+#[test]
+fn a_workspace_of_any_number_of_files_is_verified() {
+    let files = 0..=400_000_u32;
+    let tree = applied(files.map(|number| file(&format!("f{number}"), 1)).collect());
+
+    assert_eq!(outcome(tree.verify(400_001, 400_001)), Ok(()));
 }

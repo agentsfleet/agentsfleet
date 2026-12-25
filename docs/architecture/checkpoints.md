@@ -105,7 +105,7 @@ By default, the runner treats untracked files under `target`, `node_modules`, `.
 The runner reads these directories from `[durable_tasks.checkpoints.build_cache]`.
 It packs small files from each group into separate encrypted bundles.
 
-The required group allows 1 gibibyte (GiB) and 400,000 entries.
+The required group allows 1 gibibyte (GiB) and any number of files.
 The cache has its own limits of 512 mebibytes (MiB) and 200,000 entries by default.
 If the cache exceeds either limit, the [runner](../../rustd/crates/runner/afr_supervisor/src/recovery/build_cache.rs) trims the largest cache directory first, removing files in reverse path order.
 
@@ -339,8 +339,8 @@ A mismatch stops the restore and leaves the previous checkpoint intact.
 |---|---|---|
 | File chunk | 8 MiB of plaintext | `af_wire` `CHECKPOINT_OBJECT_BYTES` |
 | Turn manifest page | 512 KiB | `af_wire` `TURN_CHECKPOINT_PAGE_BYTES` |
-| Task manifest | 1 MiB pages, 256 objects per authorization, 64 MiB in total | `af_wire` durable-task checkpoint and `afd_fleet` `checkpoint/commit.rs` |
-| Conversation history | 64 MiB serialized | `afr_agent` `engine/recovery.rs` |
+| Task manifest | 1 MiB pages, any number of them, 256 objects per authorization | `af_wire` durable-task checkpoint and `afd_fleet` `checkpoint/commit.rs` |
+| Task conversation history | Any length, counted in the new upload per save | `afr_agent` `engine/recovery.rs` |
 | Turn checkpoint message | One 32 MiB runner frame | `af_wire` `MESSAGE_BYTES_MAX` |
 | New upload per save | 16 GiB per turn or task base, 1 GiB per task increment. The daemon rejects larger saves and sends `save_refused_for_size` once until `save_resumed`. | `[checkpoint]` in the [configuration reference](config_reference.md) and `afd_fleet` `run/save_ceilings.rs` |
 | Runner concurrency | Two file operations at once by default. Each save uploads up to four chunks at once and each restore downloads up to eight. | `afr_supervisor` `recovery/admission.rs` and `recovery/uploads.rs`, `af_chunk_store` `READ_WINDOW` |

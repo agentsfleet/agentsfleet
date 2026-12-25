@@ -89,16 +89,15 @@ async fn assert_retained_case(fault: &str) -> crate::Result<()> {
 async fn aggregate_manifest_bounds_refuse_before_allocating_files_or_downloading_objects()
 -> crate::Result<()> {
     for (fault, expected) in [
-        ("history", "checkpoint history object bound exceeded"),
         ("base history", "retained base contains private history"),
         ("expanded size", "checkpoint expanded size overflow"),
     ] {
-        assert_bounded(bounded_archive(fault)?, expected).await?;
+        assert_bounded(bounded_archive(fault), expected).await?;
     }
     Ok(())
 }
 
-fn bounded_archive(fault: &str) -> crate::Result<Archive> {
+fn bounded_archive(fault: &str) -> Archive {
     let mut archive = Archive::saved(vec![]);
     if fault == "base history" {
         // A retained base holds no private history: only the plan's own pages do.
@@ -123,24 +122,7 @@ fn bounded_archive(fault: &str) -> crate::Result<Archive> {
         archive.plan.manifest_root = Some(root(PAGE, &entries));
         archive.pages.insert(PAGE.to_owned(), entries);
     }
-    if fault == "history" {
-        let first = archive.pages.get_mut(PAGE).unwrap();
-        first.history_objects = vec![ID.to_owned(); 129];
-        let mut second = page(vec![]);
-        second.page_number = 1;
-        second.history_objects = vec![ID.to_owned(); 128];
-        let first_digest =
-            af_core::etag::sha256_hex(&serde_json::to_vec(first).map_err(crate::error::encode)?);
-        let second_digest =
-            af_core::etag::sha256_hex(&serde_json::to_vec(&second).map_err(crate::error::encode)?);
-        archive.plan.page_ids.push(BASE_PAGE.to_owned());
-        archive.plan.manifest_root = Some(af_crypto::checkpoint_digest::manifest_root([
-            (PAGE, first_digest.as_str()),
-            (BASE_PAGE, second_digest.as_str()),
-        ]));
-        archive.pages.insert(BASE_PAGE.to_owned(), second);
-    }
-    Ok(archive)
+    archive
 }
 
 async fn assert_bounded(archive: Archive, expected: &str) -> crate::Result<()> {
