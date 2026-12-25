@@ -10,7 +10,10 @@ import { usePathname } from "next/navigation";
 // itself. This owns the waiting: it counts down, calls `reset()`, and — when a
 // retry fails, remounting the boundary — resumes at the NEXT delay rather than
 // restarting the ladder, so a persistently broken route backs off instead of
-// hammering the server every few seconds.
+// hammering the server every few seconds. Past the ladder it goes on every half
+// minute, for as long as the page is open: an outage that outlasts the first
+// attempts is usually minutes long, and nobody should have to press a button to
+// come back from it.
 //
 // Attempt state survives the remount because the boundary is re-created on each
 // failure: a plain `useState` would reset to zero every time and the backoff
@@ -21,7 +24,7 @@ import { usePathname } from "next/navigation";
 // that unmounts because the retry WORKED looks exactly like one that unmounts
 // because it is about to remount on a new failure. Left alone, the counter
 // would stay elevated after every successful recovery, and later failures would
-// start mid-ladder and eventually never auto-retry at all.
+// start at the slow pace.
 //
 // Two signals decide it, and BOTH are needed:
 //
@@ -36,18 +39,18 @@ import { usePathname } from "next/navigation";
 // deliberately read as one incident. A route that flaps twice in half a minute
 // is one problem, and backing off is the right response to it.
 
-/** Delay before each automatic attempt. Its length IS the attempt budget. */
+/** Delay before each of the first automatic attempts. */
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
+
+/** Delay before every attempt after those. There is no last one. */
+export const STEADY_RETRY_MS = 30_000;
 
 /** How often the countdown label re-renders. One second, so it reads as seconds. */
 const TICK_MS = 1_000;
 
 const MS_PER_SECOND = 1_000;
 
-/**
- * Silence that ends an incident. Comfortably longer than the last rung, so a
- * retry that fails after its full wait is still counted as the same incident.
- */
+/** How long after a retry starts a failure still belongs to it. A page that breaks later is a new incident. */
 export const INCIDENT_WINDOW_MS = 30_000;
 
 // Survive the boundary remount that a failed retry causes.
@@ -63,18 +66,16 @@ export function __resetErrorRetryForTests(): void {
 }
 
 export type ErrorRetry = {
-  /** 1-based attempt about to be made, or `null` once the budget is spent. */
-  attempt: number | null;
-  /** Total automatic attempts this boundary will make. */
-  maxAttempts: number;
-  /** Whole seconds until the next automatic attempt; 0 when none is pending. */
+  /** 1-based attempt about to be made. */
+  attempt: number;
+  /** Whole seconds until the next automatic attempt. */
   secondsRemaining: number;
   /** Fraction of the current wait already elapsed, for the progress ring. */
   progress: number;
   /** Retry now, cancelling any pending countdown. */
   retryNow: () => void;
-  /** True once the automatic attempts are spent and only manual retry remains. */
-  exhausted: boolean;
+  /** True once the first attempts did not help and the pace has slowed. */
+  slow: boolean;
 };
 
 export function useErrorRetry(reset: () => void): ErrorRetry {
@@ -95,10 +96,10 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     lastFailurePath = pathname;
     return attemptsUsed;
   });
-  const delay = RETRY_DELAYS_MS[attemptIndex];
-  const exhausted = delay === undefined;
+  const fast = RETRY_DELAYS_MS[attemptIndex];
+  const delay = fast ?? STEADY_RETRY_MS;
 
-  const [remainingMs, setRemainingMs] = useState(delay ?? 0);
+  const [remainingMs, setRemainingMs] = useState(delay);
   const resetRef = useRef(reset);
   resetRef.current = reset;
 
@@ -113,8 +114,6 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
   }, []);
 
   useEffect(() => {
-    if (delay === undefined) return;
-
     const startedAt = performance.now();
     const tick = setInterval(() => {
       setRemainingMs(Math.max(0, delay - (performance.now() - startedAt)));
@@ -124,6 +123,7 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
       // into this boundary, the remount must see the incremented count or the
       // ladder never advances.
       attemptsUsed = attemptIndex + 1;
+      lastFailureAt = Date.now();
       resetRef.current();
     }, delay);
 
@@ -134,11 +134,10 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
   }, [attemptIndex, delay]);
 
   return {
-    attempt: exhausted ? null : attemptIndex + 1,
-    maxAttempts: RETRY_DELAYS_MS.length,
+    attempt: attemptIndex + 1,
     secondsRemaining: Math.ceil(remainingMs / MS_PER_SECOND),
-    progress: delay === undefined ? 1 : 1 - remainingMs / delay,
+    progress: 1 - remainingMs / delay,
     retryNow,
-    exhausted,
+    slow: fast === undefined,
   };
 }

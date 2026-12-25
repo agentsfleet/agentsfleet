@@ -21,6 +21,7 @@ import DashboardError from "../app/(dashboard)/error";
 import {
   INCIDENT_WINDOW_MS,
   RETRY_DELAYS_MS,
+  STEADY_RETRY_MS,
   __resetErrorRetryForTests,
 } from "../app/(dashboard)/use-error-retry";
 
@@ -86,7 +87,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     second.unmount();
   });
 
-  it("stops after the budget and leaves only a manual retry", () => {
+  it("goes on every thirty seconds past the first attempts, with nobody pressing anything", () => {
     const reset = vi.fn();
     for (const delay of RETRY_DELAYS_MS) {
       const mounted = renderBoundary(reset, new Error("still broken"));
@@ -97,15 +98,25 @@ describe("dashboard error boundary — automatic recovery", () => {
     }
     expect(reset).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length);
 
-    // Budget spent: this mount schedules nothing, however long we wait.
+    // Twenty more failures, ten minutes: each waits the same half minute, and
+    // none restarts the ladder or stops it.
+    for (let failure = 1; failure <= 20; failure += 1) {
+      const mounted = renderBoundary(reset, new Error("still broken"));
+      expect(screen.getByRole("heading", {name: "Still couldn’t open this page"})).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toBe(`Retrying in 30s · attempt ${RETRY_DELAYS_MS.length + failure}`);
+      act(() => {
+        vi.advanceTimersByTime(STEADY_RETRY_MS - 1);
+      });
+      expect(reset).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length + failure - 1);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(reset).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length + failure);
+      mounted.unmount();
+    }
     renderBoundary(reset, new Error("still broken"));
-    act(() => {
-      vi.advanceTimersByTime(SECOND_DELAY_MS * RETRY_DELAYS_MS.length);
-    });
-    expect(reset).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length);
-    expect(screen.getByRole("heading", {name: "Still couldn’t open this page"})).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toMatch(/stopped after/i);
-    expect(screen.getByRole("button", {name: "Try again"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
+    expect(screen.getByText("If this continues, contact support.")).toBeTruthy();
   });
 
   it("restarts the ladder when the user takes over", () => {
@@ -138,7 +149,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     // boundary that unmounts because the retry WORKED looks identical to one
     // about to remount on a new failure. Without the incident window the count
     // would stay elevated for the rest of the session, so an unrelated failure
-    // later would start mid-ladder and eventually never auto-retry at all.
+    // later would start at the slow pace.
     const reset = vi.fn();
     const first = renderBoundary(reset);
     act(() => {
@@ -152,7 +163,7 @@ describe("dashboard error boundary — automatic recovery", () => {
       vi.advanceTimersByTime(INCIDENT_WINDOW_MS + ONE_TICK_MS);
     });
     const later = renderBoundary(reset, new Error("unrelated, much later"));
-    expect(screen.getByText(/attempt 1 of/i)).toBeTruthy();
+    expect(screen.getByText(/attempt 1$/i)).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
     });
@@ -177,7 +188,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     // …that retry worked. A DIFFERENT route now fails, promptly.
     pathnameRef.current = ROUTE_B;
     const unrelated = renderBoundary(reset, new Error("different route"));
-    expect(screen.getByText(/attempt 1 of/i)).toBeTruthy();
+    expect(screen.getByText(/attempt 1$/i)).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
     });
@@ -196,7 +207,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     first.unmount();
 
     const second = renderBoundary(reset, new Error("same route again"));
-    expect(screen.getByText(/attempt 2 of/i)).toBeTruthy();
+    expect(screen.getByText(/attempt 2$/i)).toBeTruthy();
     second.unmount();
   });
 
@@ -255,7 +266,7 @@ describe("dashboard error boundary — reporting", () => {
     expect(captureProductEventMock).toHaveBeenCalledOnce();
   });
 
-  it("reports the spent budget when the automatic attempts did not recover", () => {
+  it("reports the first failure at the slow pace, and none of the repeats after it", () => {
     const reset = vi.fn();
     for (const delay of RETRY_DELAYS_MS) {
       const mounted = renderBoundary(reset, new Error("still broken"));
@@ -266,8 +277,14 @@ describe("dashboard error boundary — reporting", () => {
     }
     captureProductEventMock.mockClear();
 
-    renderBoundary(reset, new Error("still broken"));
-    expect(captureProductEventMock).toHaveBeenCalledWith(
+    for (let failure = 0; failure < 3; failure += 1) {
+      const mounted = renderBoundary(reset, new Error("still broken"));
+      act(() => {
+        vi.advanceTimersByTime(STEADY_RETRY_MS);
+      });
+      mounted.unmount();
+    }
+    expect(captureProductEventMock).toHaveBeenCalledExactlyOnceWith(
       EVENTS.dashboard_error_shown,
       expect.objectContaining({ attempt: RETRY_DELAYS_MS.length }),
     );

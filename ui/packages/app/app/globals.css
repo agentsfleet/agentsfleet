@@ -152,11 +152,11 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dashboard-recovery-art[data-retrying="true"] .dashboard-recovery-signal::after {
+  .dashboard-recovery-art .dashboard-recovery-signal::after {
     animation: dashboard-recovery-sweep 1.15s ease-out;
   }
 
-  .dashboard-recovery-art[data-retrying="true"]:hover .dashboard-recovery-signal::after {
+  .dashboard-recovery-art:hover .dashboard-recovery-signal::after {
     animation: dashboard-recovery-hover .85s ease-out;
   }
 
