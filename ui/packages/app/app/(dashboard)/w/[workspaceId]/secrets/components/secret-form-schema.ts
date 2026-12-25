@@ -40,7 +40,7 @@ export function canonicalizeHost(raw: string): string | null {
 export function buildFormSchema(mode: SecretFormMode | undefined) {
   const nameSchema = mode === SECRET_FORM_MODE.REPLACE
     ? z.string()
-    : z.string().trim().min(1, "Secret name is required").max(64, "At most 64 characters")
+    : z.string().trim().min(1, "Secret name is required")
         .regex(NAME_PATTERN, "Lowercase letters, numbers, and dashes only");
   return z
     .object({

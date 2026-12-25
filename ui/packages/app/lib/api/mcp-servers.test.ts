@@ -36,6 +36,10 @@ it("creates and lists workspace servers with credential references", async () =>
   const sent = vi.mocked(request).mock.calls.at(-1)?.[1]?.body;
   if (typeof sent !== "string") throw new Error("Expected a JSON request body");
   expect(JSON.parse(sent)).toEqual(data);
+  const long = {...data, slug: "s".repeat(33), display_name: "n".repeat(129), endpoint_url: `https://example.test/${"p".repeat(3_000)}`};
+  await createMcpServer(workspace, long, "session");
+  expect(vi.mocked(request).mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({display_name: long.display_name, endpoint_url: long.endpoint_url,
+    auth_kind: "header_secret", secret_name: "docs-key", auth_header: "X-API-Key", enabled: true, slug: long.slug}));
   expect(() => createMcpServer(workspace,{...data,endpoint_url:"https://me:pw@example.test/"}, "session")).toThrow();
   expect(() => createMcpServer(workspace,{...data,endpoint_url:"https://:pw@example.test/"}, "session")).toThrow();
 });

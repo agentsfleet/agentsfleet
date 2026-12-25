@@ -11,7 +11,7 @@ import {
 type Params = { params: Promise<{ provider: string }> };
 type FailureReason = keyof typeof CONNECTOR_FAILURE_COPY;
 
-const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const COMPLETE_PATH_PREFIX = "/v1/connectors/";
 const COMPLETE_PATH_SUFFIX = "/callback";
 const AUTHORIZATION_HEADER = "Authorization";

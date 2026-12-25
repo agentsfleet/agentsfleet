@@ -97,7 +97,7 @@ export function turnToolStates(content: MessageState["content"], status: string,
     const state = recordedToolState(part.toolName, result, !result);
     if (state === CELL_STATE.SUCCEEDED) later.add(part.toolName);
     if (state !== CELL_STATE.FAILED) continue;
-    const memoryDenied = result?.outputHead?.slice(0, 256).includes("shared_memory_not_granted");
+    const memoryDenied = result?.outputHead?.includes("shared_memory_not_granted");
     if (!memoryDenied && (status === TURN.PROCESSED || later.has(part.toolName))) {
       states.set(part.toolCallId, CELL_STATE.RECOVERED);
     } else if (!running && (memoryDenied || status !== TURN.AGENT_ERROR)) {

@@ -10,7 +10,7 @@ import { withServerSpan } from "@/lib/telemetry/otlp";
 
 type Params = { params: Promise<{ provider: string }> };
 
-const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const REDIRECT_STATUS = 302;
 const INVALID_REQUEST_STATUS = 400;
 const FORBIDDEN_STATUS = 403;

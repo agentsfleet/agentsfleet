@@ -21,9 +21,14 @@ export type Refusal = z.infer<typeof ProblemSchema>;
 /** `INVALID_REQUEST` and `PAYLOAD_TOO_LARGE` in `rustd/crates/foundation/af_core/src/error_code/request.rs`. */
 const CORRECTABLE: ReadonlySet<string | undefined> = new Set(["UZ-REQ-001", "UZ-REQ-002"]);
 
+/** Whether the daemon refused what the person typed, so its message names the field and its rule. */
+export function isCorrectable(code: string | undefined): boolean {
+  return CORRECTABLE.has(code);
+}
+
 /** The daemon's sentence for the person, or undefined when it wrote none for them. */
 export function refusalSentence({ user_message: curated, detail, error_code: code }: Refusal): string | undefined {
-  return CORRECTABLE.has(code) ? detail ?? curated : curated;
+  return isCorrectable(code) ? detail ?? curated : curated;
 }
 
 /** The same, falling back to the diagnostic text where a surface has nothing better to say. */

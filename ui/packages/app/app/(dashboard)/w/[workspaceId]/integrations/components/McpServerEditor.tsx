@@ -9,18 +9,23 @@ import { presetSettings, type Preset } from "../mcp-presets";
 import { addMcpServer, editMcpServer, mcpSecretNames } from "../mcp-actions";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
+import { isCorrectable } from "@/lib/api/refusal";
 
 type Props = {presets?: Preset[]; canReconnect?: boolean; initialPreset?: Preset; managed?: boolean; workspace: string; servers: McpServer[]; server: McpServer | null;
   saved: (server: McpServer) => void; close: () => void; restoreFocus: (event: Event) => void};
 const selectStyle = "min-h-11 w-full rounded-control border border-border bg-background px-lg py-sm text-label text-foreground max-summary:text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
+// Keeps a suggested slug short enough to be taken. The person can type any
+// slug, and the server decides.
+const SUGGESTED_SLUG_CHARS = 32;
+
 function suggestedSlug(name: string, servers: McpServer[]) {
   const stem = name.normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu, "").replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "").slice(0, 32).replace(/-$/, "") || "mcp-server";
+    .replace(/^-+|-+$/g, "").slice(0, SUGGESTED_SLUG_CHARS).replace(/-$/, "") || "mcp-server";
   let value = stem;
   for (let n = 2; servers.some(server => server.slug === value); n++) {
     const suffix = `-${n}`;
-    value = stem.slice(0, 32 - suffix.length).replace(/-$/, "") + suffix;
+    value = stem.slice(0, SUGGESTED_SLUG_CHARS - suffix.length).replace(/-$/, "") + suffix;
   }
   return value;
 }
@@ -116,13 +121,17 @@ export function McpServerEditor({workspace, servers, server, saved, close, resto
         } else if (result.errorCode === "UZ-MCP-002") fieldError(failure(result), "slug");
         else if (result.errorCode === "UZ-MCP-003") fieldError(failure(result), "url");
         else if (result.errorCode === "UZ-MCP-004") {fieldError(failure(result), "secret"); reloadSecrets();}
-        else setError(failure(result));
+        else {
+          setError(failure(result));
+          // A refused slug sits in the closed section the message points to.
+          if (slug !== null && !base && isCorrectable(result.errorCode) && advanced.current) advanced.current.open = true;
+        }
       } catch {setError("Couldn’t save the server. Try again.");}
     });
   }
 
   const nameField = <div className="grid gap-sm"><Label htmlFor={id + "name"}>Display name</Label>
-    <Input id={id + "name"} required maxLength={128} value={draft.display_name} onChange={e => setDraft({...draft, display_name: e.target.value})} /></div>;
+    <Input id={id + "name"} required value={draft.display_name} onChange={e => setDraft({...draft, display_name: e.target.value})} /></div>;
   return <Dialog open onOpenChange={open => {
     if (open || pending || savingSecret) return;
     if (addingSecret) returnToServer(); else close();
@@ -155,7 +164,7 @@ export function McpServerEditor({workspace, servers, server, saved, close, resto
           <p className="text-muted-foreground">{preset.hint}</p>
         </div> : nameField}
         {!preset && <div className="grid gap-sm"><Label htmlFor={id + "url"}>Endpoint URL</Label>
-          <Input id={id + "url"} type="url" readOnly={managed} required maxLength={2048} className="font-mono" placeholder="https://"
+          <Input id={id + "url"} type="url" readOnly={managed} required className="font-mono" placeholder="https://"
             value={draft.endpoint_url} onChange={e => setDraft({...draft, endpoint_url: e.target.value, secret_name: null})} /></div>}
         {managed && base && <div className="flex flex-wrap items-center justify-between gap-md">
           <span className="text-label text-muted-foreground">Authentication · Browser sign-in</span>
@@ -184,8 +193,7 @@ export function McpServerEditor({workspace, servers, server, saved, close, resto
         <details ref={advanced} className="border-y border-border-subtle">
           <summary className="cursor-pointer py-md text-label font-medium leading-6 pointer-coarse:min-h-11">Advanced</summary>
           <div className="grid gap-sm pb-lg">{preset && nameField}<Label htmlFor={id + "slug"}>Slug</Label>
-            <Input id={id + "slug"} className="font-mono" required pattern="[a-z0-9\-]{1,32}" maxLength={32}
-              readOnly={!!base} value={value} onChange={e => setSlug(e.target.value)} /></div></details>
+            <Input id={id + "slug"} className="font-mono" required readOnly={!!base} value={value} onChange={e => setSlug(e.target.value)} /></div></details>
         <Label htmlFor={id + "enabled"} className="flex min-h-11 cursor-pointer items-center gap-md">
           <Checkbox id={id + "enabled"} className="data-[state=unchecked]:border-muted-foreground" checked={draft.enabled} onCheckedChange={checked => setDraft({...draft, enabled: checked === true})} />
           Enable for all fleets</Label>

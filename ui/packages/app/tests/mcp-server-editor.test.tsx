@@ -81,6 +81,27 @@ it("retains invalid input and focuses the field that needs correction", async ()
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t complete");
 });
 
+it("leaves every length to the server and shows the server's own sentence", async () => {
+  render(<McpServerEditor {...editor()} />);
+  const name = "n".repeat(129), url = `https://mcp.example.test/${"p".repeat(3_000)}`, slug = "s".repeat(33);
+  change("Display name", name);
+  change("Endpoint URL", url);
+  for (const label of ["Display name", "Endpoint URL", "Slug"]) {
+    expect(screen.getByLabelText(label, {exact: true}).hasAttribute("maxlength")).toBe(false);
+  }
+  actions.add.mockResolvedValueOnce({ok: false, status: 400, errorCode: "UZ-REQ-001", error: "MCP display name must be 1-128 characters"});
+  await submit();
+  expect(screen.getByRole("alert").textContent).toBe("MCP display name must be 1-128 characters");
+  expect(screen.getByRole("dialog").querySelector("details")?.open).toBe(false);
+  // The refused slug is in the section that was closed.
+  change("Slug", slug);
+  actions.add.mockResolvedValueOnce({ok: false, status: 400, errorCode: "UZ-REQ-001", error: "MCP slug must be 1-32 lowercase letters, digits, or hyphens"});
+  await submit();
+  expect(screen.getByRole("alert").textContent).toContain("MCP slug must be 1-32");
+  expect(screen.getByRole("dialog").querySelector("details")?.open).toBe(true);
+  expect(actions.add).toHaveBeenLastCalledWith(workspace, expect.objectContaining({display_name: name, endpoint_url: url, slug}));
+});
+
 it("distinguishes an unavailable vault from an empty vault and never enables an unusable reference", async () => {
   actions.names.mockRejectedValueOnce(new Error("private")).mockResolvedValueOnce([]);
   render(<McpServerEditor {...editor()} />);
