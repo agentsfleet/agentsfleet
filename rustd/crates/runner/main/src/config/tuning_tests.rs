@@ -57,7 +57,6 @@ fn an_empty_profile_selects_todays_values() -> Checked {
     );
     assert_eq!(selected.run_limits, afr_agent::RunLimits::DEFAULT);
     assert_eq!(selected.egress, af_egress::Limits::DEFAULT);
-    assert_eq!(selected.max_run_spans, afr_telemetry::MAX_RUN_SPANS);
     assert_eq!(
         selected.inference,
         af_providers::settings::Timeouts::DEFAULT
@@ -204,15 +203,6 @@ fn daemon_values_reach_the_supervisor() -> Checked {
     Ok(())
 }
 
-#[test]
-fn telemetry_values_reach_the_span_budget() -> Checked {
-    assert_eq!(
-        settings("[telemetry]\nmax_spans_per_run = 64\n")?.max_run_spans,
-        64
-    );
-    Ok(())
-}
-
 /// Every count, size and timeout refuses zero.
 const ZEROES: &[(&str, &str)] = &[
     ("sandbox", "memory_mib"),
@@ -244,7 +234,6 @@ const ZEROES: &[(&str, &str)] = &[
     ("daemon", "call_timeout_seconds"),
     ("daemon", "max_activity_batches_held"),
     ("daemon", "max_activity_batch_kib"),
-    ("telemetry", "max_spans_per_run"),
 ];
 
 #[test]

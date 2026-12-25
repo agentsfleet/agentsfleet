@@ -10,8 +10,8 @@ mod firecracker;
 mod tuning;
 
 use self::tuning::{
-    DaemonTuning, EgressTuning, GuestTuning, ProviderTuning, SandboxTuning, TelemetryTuning,
-    ToolsTuning, carries_a_read,
+    DaemonTuning, EgressTuning, GuestTuning, ProviderTuning, SandboxTuning, ToolsTuning,
+    carries_a_read,
 };
 
 /// Optional numeric deployment profile; tokens and bootstrap addresses stay in the environment.
@@ -53,8 +53,6 @@ struct Profile {
     #[garde(dive)]
     daemon: DaemonTuning,
     #[garde(dive)]
-    telemetry: TelemetryTuning,
-    #[garde(dive)]
     firecracker: firecracker::FirecrackerSection,
     #[garde(dive)]
     durable_tasks: DurableTasksSection,
@@ -74,8 +72,6 @@ pub(super) struct Settings {
     pub(super) run_limits: afr_agent::RunLimits,
     /// The bounds every egress request is held to.
     pub(super) egress: af_egress::Limits,
-    /// Spans one run may export.
-    pub(super) max_run_spans: u32,
     /// Best-effort build-cache tier settings for durable-task captures.
     pub(super) build_cache: af_wire::durable_task::BuildCacheSettings,
 }
@@ -95,7 +91,6 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
         warm_pool: profile.firecracker.warm_pool(),
         run_limits: profile.tools.run_limits(sizes),
         egress: profile.egress.limits(),
-        max_run_spans: profile.telemetry.max_spans_per_run,
         build_cache: profile.durable_tasks.checkpoints.build_cache.clone(),
     })
 }

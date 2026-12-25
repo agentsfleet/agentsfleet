@@ -64,7 +64,7 @@ The daemon sends telemetry to one endpoint set by `OTEL_EXPORTER_OTLP_*`. The co
 | Daemon traces | HTTP requests and settled deliveries | OTLP to Tempo | the 2,048-span batch queue; drops past it are not counted |
 | Per-runner facts | `agentsfleetd`, from accepted runner verbs | the daemon's OTLP push | 4,096 runner slots |
 | Runner families | `afr_telemetry`, for facts no verb carries | OTLP to the runner collector | closed label sets |
-| Runner traces | the runner's four span kinds | OTLP to the runner collector | 256 spans per run, 128 per second |
+| Runner traces | the runner's four span kinds | OTLP to the runner collector | 128 spans a second for the whole runner |
 | Runner logs | logfmt on stderr | the host's log store only | host disk policy |
 | Product events | the daemon and the dashboard | PostHog | see [product analytics](./product_analytics.md) |
 
@@ -132,11 +132,11 @@ The runner starts a separate trace for each run. Its root span, `runner.run`, re
 
 Tool spans use published tool names. If a model invents a name, the runner exports `_other` to keep that name on the host.
 
-A run's trace leaves out the runner stream's own operations. Each frame a run sends waits for message memory, and those waits would use up the run's spans.
+A run's trace leaves out the runner stream's own operations. Each frame a run sends waits for message memory, and those waits would use up the spans of that second.
 
 The runner logs its stream operations at debug level only. `agentsfleet_runner_stream_operation_seconds` holds the daemon's side of the stream.
 
-The runner keeps at most 256 spans per run and 128 per second. It always keeps the root span (`afr_telemetry`'s `budget` module). Dropping a span drops its children too, and `agentsfleet_runner_spans_suppressed_total` counts each missing span.
+The runner keeps at most 128 spans a second across its runs, however long a run is. It always keeps the root span (`afr_telemetry`'s `budget` module). Dropping a span drops its children too, and `agentsfleet_runner_spans_suppressed_total` counts each missing span.
 
 ### The chat path's signals
 

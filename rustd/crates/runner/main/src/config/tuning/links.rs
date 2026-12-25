@@ -109,20 +109,3 @@ impl Default for DaemonTuning {
         }
     }
 }
-
-/// Traces.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(in crate::config) struct TelemetryTuning {
-    /// Traces kept per run.
-    #[garde(range(min = 1))]
-    pub max_spans_per_run: u32,
-}
-
-impl Default for TelemetryTuning {
-    fn default() -> Self {
-        Self {
-            max_spans_per_run: afr_telemetry::MAX_RUN_SPANS,
-        }
-    }
-}

@@ -41,8 +41,8 @@ async fn actual_frame_operations_reach_the_runner_exporter()
 
 // Value: protects=a long run's trace keeps its later model and tool calls;
 // fails_when=the transport's memory waits are exported under a run, where each
-// spends one of its spans, or are dropped from a connection's trace too;
-// why_new=a six-minute run spent 168 of its 256 spans on them; seam=the real
+// spends one of the second's spans, or are dropped from a connection's trace
+// too; why_new=a six-minute run exported 168 spans of them; seam=the real
 // frame encoder under the production layer.
 #[tokio::test]
 async fn a_run_spends_no_span_on_the_transports_memory_waits()

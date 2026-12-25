@@ -30,7 +30,7 @@ use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::registry::Registry;
 use opentelemetry::metrics::MeterProvider as _;
 use opentelemetry_sdk::metrics::Temporality;
-use opentelemetry_sdk::trace::{ShouldSample, SpanData};
+use opentelemetry_sdk::trace::ShouldSample;
 
 use crate::config::OtlpConfig;
 use crate::error::Result;
@@ -73,33 +73,18 @@ pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 /// setting keeps at four samples or more.
 pub const COLLECT_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Sees each recorded span the moment it ends, before the batch exporter
-/// takes it.
-///
-/// An observer rather than a second
-/// [`SpanProcessor`](opentelemetry_sdk::trace::SpanProcessor): with one processor the
-/// SDK MOVES each ended span into it, and with two it deep-clones the span for
-/// each — every attribute string a fresh allocation, on every exported span.
-/// An observer reads the span by reference inside the one processor, so the
-/// span is moved once whatever is watching.
-pub trait SpanEnd: Send + Sync + core::fmt::Debug {
-    /// `span` ended and was recorded; it goes to the exporter next.
-    fn ended(&self, span: &SpanData);
-}
-
 /// Builds every pipeline for one process, installs the process-wide handles,
 /// and claims the instrument set.
 ///
 /// Struct-driven so the two binaries say what differs between them and
-/// nothing else: the daemon adds a log pipeline, the runner a span sampler
-/// and an observer of its own. What they share — the exporters, the counting
+/// nothing else: the daemon adds a log pipeline, the runner a span sampler of
+/// its own. What they share — the exporters, the counting
 /// wrappers, the two meter providers, the globals — is built once, here.
 pub struct Builder<'a> {
     config: &'a OtlpConfig,
     service: Service,
     registry: Registry,
     sampler: Option<Box<dyn ShouldSample>>,
-    observers: Vec<Box<dyn SpanEnd>>,
     logs: bool,
     globals: bool,
 }
@@ -111,7 +96,6 @@ impl core::fmt::Debug for Builder<'_> {
             .field("service", &self.service)
             .field("families", &self.registry.len())
             .field("sampled", &self.sampler.is_some())
-            .field("observers", &self.observers.len())
             .field("log_pipeline", &self.logs)
             .field("globals", &self.globals)
             .finish()
@@ -128,7 +112,6 @@ impl<'a> Builder<'a> {
             service,
             registry,
             sampler: None,
-            observers: Vec::new(),
             logs: false,
             globals: false,
         }
@@ -138,13 +121,6 @@ impl<'a> Builder<'a> {
     #[must_use]
     pub fn with_sampler(mut self, sampler: impl ShouldSample + 'static) -> Self {
         self.sampler = Some(Box::new(sampler));
-        self
-    }
-
-    /// Sees every recorded span as it ends, ahead of the batch exporter.
-    #[must_use]
-    pub fn with_span_end(mut self, observer: impl SpanEnd + 'static) -> Self {
-        self.observers.push(Box::new(observer));
         self
     }
 
@@ -183,14 +159,13 @@ impl<'a> Builder<'a> {
             service,
             registry,
             sampler,
-            observers,
             logs,
             globals,
         } = self;
         let resource = service.describe();
         let headers: HashMap<String, String> = config.headers().iter().cloned().collect();
 
-        let (tracer, spans_lost) = tracer(config, &resource, &headers, sampler, observers)?;
+        let (tracer, spans_lost) = tracer(config, &resource, &headers, sampler)?;
         let (logger, records_lost) = logger(config, &resource, &headers, logs)?;
         let (cumulative, cycles_lost) = meter_provider(
             config,

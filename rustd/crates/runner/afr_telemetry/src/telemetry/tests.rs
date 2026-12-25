@@ -16,8 +16,8 @@ use af_otlp::{OTEL_ENDPOINT_KNOB, OTEL_TIMEOUT_KNOB};
 use tracing_subscriber::layer::SubscriberExt as _;
 
 use super::{EVENT_CLOSE_TIMED_OUT, EVENT_DISABLED, EVENT_STARTED, Telemetry, announce_disabled};
+use crate::budget::RUNNER_SPANS_PER_SECOND;
 use crate::budget::tests::Hand;
-use crate::budget::{Limits, MAX_RUN_SPANS, RUNNER_SPANS_PER_SECOND};
 use crate::endpoint::Endpoint;
 
 /// The runner's root span, as the supervisor names it.
@@ -95,101 +95,36 @@ fn the_export_lines_name_the_knob_and_never_the_endpoint() {
     );
 }
 
-/// The production pipeline carries the span budget: a run far past it
-/// hands the exporter no more than one run's worth.
+/// The production pipeline carries the span budget: a burst far past it is
+/// shed, and the next second keeps the run's later calls.
 ///
 /// Read through the loss count against a collector that refuses everything,
-/// so the count is exactly what the sampler let through. One second admits
-/// at least its own budget; no run, however many seconds it spans, passes
-/// its per-run cap.
+/// so the count is exactly what the sampler let through.
 #[test]
-fn the_pipeline_sheds_a_run_past_its_budget() {
-    let endpoint = Endpoint::from_env(&MapEnv::from_pairs([(OTEL_ENDPOINT_KNOB, REFUSING)]))
-        .expect("every knob reads")
-        .expect("an endpoint is configured");
-    let telemetry = Telemetry::install(&endpoint).expect("the pipeline builds");
-    let subscriber = tracing_subscriber::registry().with(telemetry.layer());
-    let calls = MAX_RUN_SPANS * 2;
-
-    tracing::subscriber::with_default(subscriber, || {
-        let run = tracing::info_span!(target: RUNNER_SCOPE_NAME, "runner.run");
-        let _entered = run.enter();
-        for _call in 0..calls {
-            tracing::info_span!(target: RUNNER_SCOPE_NAME, "execute_tool").in_scope(|| {});
-        }
-    });
-    telemetry.flush();
-
-    let sent = telemetry.exports().spans_lost().count();
-    // The root is inside the second's budget, so one second admits the root
-    // and its budget's remainder.
-    let floor = RUNNER_SPANS_PER_SECOND as usize;
-    let cap = MAX_RUN_SPANS as usize;
-    assert!(
-        (floor..=cap).contains(&sent),
-        "{sent} of {} spans reached the exporter; the budget admits {floor} to {cap}",
-        calls + 1
-    );
-}
-
-/// A chosen per-run cap reaches the pipeline's sampler: a run under a cap
-/// below one second's budget exports no more than that cap.
-#[test]
-fn a_chosen_run_cap_sheds_a_run_past_it() {
-    let endpoint = Endpoint::from_env(&MapEnv::from_pairs([(OTEL_ENDPOINT_KNOB, REFUSING)]))
-        .expect("every knob reads")
-        .expect("an endpoint is configured");
-    let cap = 8;
-    let telemetry = Telemetry::install_capped(&endpoint, cap).expect("the pipeline builds");
-    let subscriber = tracing_subscriber::registry().with(telemetry.layer());
-
-    tracing::subscriber::with_default(subscriber, || {
-        let run = tracing::info_span!(target: RUNNER_SCOPE_NAME, "runner.run");
-        let _entered = run.enter();
-        for _call in 0..cap * 4 {
-            tracing::info_span!(target: RUNNER_SCOPE_NAME, "execute_tool").in_scope(|| {});
-        }
-    });
-    telemetry.flush();
-
-    assert_eq!(telemetry.exports().spans_lost().count(), cap as usize);
-}
-
-/// A finished run gives its slot back through the production pipeline: a
-/// runner that has run more runs than its table holds still exports a new
-/// run's children.
-///
-/// The reaper reads the root's end through the pipeline's one processor, so a
-/// bridge or pipeline change that stopped it seeing roots would leak a slot
-/// per run, and once the table filled every later child would be shed.
-/// Moving the hand clock on puts the run in a second its roots never charged,
-/// so only a leaked slot could shed the last child.
-#[test]
-fn a_finished_run_frees_its_slot_through_the_production_pipeline() {
+fn the_pipeline_sheds_a_burst_and_keeps_what_follows_it() {
     let clock = Hand::default();
     let endpoint = Endpoint::from_env(&MapEnv::from_pairs([(OTEL_ENDPOINT_KNOB, REFUSING)]))
         .expect("every knob reads")
         .expect("an endpoint is configured");
-    let telemetry = Telemetry::install_on(&endpoint, clock.clone(), Limits::default())
-        .expect("the pipeline builds");
+    let telemetry = Telemetry::install_on(&endpoint, clock.clone()).expect("the pipeline builds");
     let subscriber = tracing_subscriber::registry().with(telemetry.layer());
-    let runs = usize::try_from(af_core::limits::MAX_WORKERS).unwrap_or(usize::MAX) * 4;
 
     tracing::subscriber::with_default(subscriber, || {
-        for _run in 0..runs {
-            tracing::info_span!(target: RUNNER_SCOPE_NAME, RUN).in_scope(|| {});
+        let run = tracing::info_span!(target: RUNNER_SCOPE_NAME, RUN);
+        let _entered = run.enter();
+        for _second in 0..3 {
+            for _call in 0..RUNNER_SPANS_PER_SECOND * 2 {
+                tracing::info_span!(target: RUNNER_SCOPE_NAME, TOOL).in_scope(|| {});
+            }
+            clock.0.fetch_add(1, Ordering::SeqCst);
         }
-        clock.0.fetch_add(1, Ordering::SeqCst);
-        tracing::info_span!(target: RUNNER_SCOPE_NAME, RUN).in_scope(|| {
-            tracing::info_span!(target: RUNNER_SCOPE_NAME, TOOL).in_scope(|| {});
-        });
     });
     telemetry.flush();
 
     assert_eq!(
         telemetry.exports().spans_lost().count(),
-        runs + 2,
-        "every root, and the last run's child: the earlier runs gave their slots back"
+        384,
+        "three seconds at 128 a second, the root's own share included"
     );
 }
 
@@ -202,7 +137,7 @@ async fn every_span_the_budget_sheds_is_counted() {
 
     let telemetry = installed(&[(OTEL_ENDPOINT_KNOB, REFUSING)]);
     let subscriber = tracing_subscriber::registry().with(telemetry.layer());
-    let calls = MAX_RUN_SPANS * 2;
+    let calls = RUNNER_SPANS_PER_SECOND * 4;
     let (tally, recorded) = Tally::new();
 
     scoped(tally, async {

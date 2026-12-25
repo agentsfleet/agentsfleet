@@ -14,7 +14,7 @@ use tracing_subscriber::filter::dynamic_filter_fn;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::{Layer as _, Registry};
 
-use crate::budget::{Limits, MAX_RUN_SPANS, Monotonic, RunSampler, Seconds};
+use crate::budget::{Monotonic, RUNNER_SPANS_PER_SECOND, Seconds, SpanSampler};
 use crate::endpoint::Endpoint;
 use crate::error::Result;
 use crate::families::{self, Families};
@@ -71,38 +71,20 @@ impl Telemetry {
     /// A census the instrument layer refuses, or a transport that will not
     /// build from the accepted endpoint.
     pub fn install(endpoint: &Endpoint) -> Result<Self> {
-        Self::install_capped(endpoint, MAX_RUN_SPANS)
-    }
-
-    /// [`Self::install`], one run exporting at most `max_run_spans` spans,
-    /// its root included.
-    ///
-    /// # Errors
-    /// As [`Self::install`].
-    pub fn install_capped(endpoint: &Endpoint, max_run_spans: u32) -> Result<Self> {
-        let limits = Limits {
-            per_run: max_run_spans,
-            ..Limits::default()
-        };
-        Self::install_on(endpoint, Monotonic::start(), limits)
+        Self::install_on(endpoint, Monotonic::start())
     }
 
     /// [`Self::install`], charging the span budget against `clock`'s seconds.
     ///
     /// The seam a suite moves time through: the budget's per-second window is
     /// the behaviour under test, and a real clock makes that test wait it out.
-    pub(crate) fn install_on(
-        endpoint: &Endpoint,
-        clock: impl Seconds + 'static,
-        limits: Limits,
-    ) -> Result<Self> {
-        let sampler = RunSampler::new(limits, clock, || {
+    pub(crate) fn install_on(endpoint: &Endpoint, clock: impl Seconds + 'static) -> Result<Self> {
+        let sampler = SpanSampler::new(RUNNER_SPANS_PER_SECOND, clock, || {
             record::spans_suppressed(1);
         });
         let config = endpoint.config();
         let (exports, instruments) = Builder::new(config, SERVICE, families::registry()?)
-            .with_sampler(sampler.clone())
-            .with_span_end(sampler.reaper())
+            .with_sampler(sampler)
             .install()?;
         let recording = record::install(Arc::new(Families::claim(&instruments)?));
         let _routed = record::route_export_losses();
@@ -129,8 +111,8 @@ impl Telemetry {
     /// Filtered to the runner target and the shared transport's value-free
     /// operation span, which only a connection's trace carries: a run reserves
     /// message memory for every frame it sends, and those waits would spend the
-    /// run's span budget before its later model calls start. They stay in the
-    /// runner's own debug log.
+    /// second's budget its model and tool calls need. They stay in the runner's
+    /// own debug log.
     ///
     /// Other library spans stay local; no log record rides a span as an event:
     /// the constructors in `afr_agent`, `af_providers` and `afr_supervisor` are

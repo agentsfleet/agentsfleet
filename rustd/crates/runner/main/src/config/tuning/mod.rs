@@ -11,7 +11,7 @@ mod tools;
 
 use std::time::Duration;
 
-pub(super) use links::{DaemonTuning, EgressTuning, ProviderTuning, TelemetryTuning};
+pub(super) use links::{DaemonTuning, EgressTuning, ProviderTuning};
 pub(super) use sandbox::SandboxTuning;
 pub(super) use tools::{GuestTuning, ToolsTuning, carries_a_read, sizes};
 
