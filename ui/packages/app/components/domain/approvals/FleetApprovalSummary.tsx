@@ -9,7 +9,7 @@ import { useFleetApproval } from "./use-fleet-approval";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { useDisplayedGate } from "./FleetQuestionPresentation";
 import { WorkSection } from "../shared/summary/WorkSection";
-import { APPROVAL_GATE_TYPE, APPROVAL_STATUS } from "@/lib/api/approvals-types";
+import { APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { FleetQuestion, type BindFleetQuestion } from "./FleetQuestion";
 
 type Props = {inline?: boolean; workspaceId: string; fleetId: string; revision: number; count: number; onResolved?: (fleetId: string) => void;
@@ -41,7 +41,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
     </output>}
   </> : null;
   if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
-    <h2 className={gate?.status === APPROVAL_STATUS.TIMED_OUT ? "sr-only" : "my-sm flex items-center gap-md text-conversation font-semibold"}>
+    <h2 className="my-sm flex items-center gap-md text-conversation font-semibold">
       <ChatCircleTextIcon aria-hidden="true" size={16} />Question for you
     </h2>
     {prompt}

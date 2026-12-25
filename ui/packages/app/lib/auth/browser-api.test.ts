@@ -190,7 +190,7 @@ describe("browser-api", () => {
       new Response(JSON.stringify({ ...IDENTITY, status: "pending", resolved_at: null, resolved_by: "" }), { status: 200 }),
     );
     expect(await checkApprovalDirectOrAction(IDENTITY, fallback)).toEqual({
-      ok: true, data: { kind: "open", status: "pending" },
+      ok: true, data: { kind: "open" },
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ gate_id: "wrong" }), { status: 200 }));

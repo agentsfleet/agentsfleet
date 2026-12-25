@@ -2,21 +2,18 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
-// A passed deadline closes nothing: the daemon reports the unanswered gate as
-// `timed_out`, and the conversation's card still offers Approve. The
-// route stands in for the daemon's approval list.
+// A request waits until a person decides, so one raised long ago still offers
+// Approve. The route stands in for the daemon's approval list.
 const APPROVALS_PATH = `/backend/v1/workspaces/${WORKSPACE}/approvals`;
-const HOUR_MS = 3_600_000;
 
-test("a deadline-passed gate remains actionable and recovers its recorded decision", async ({page, chatProbe, isMobile}) => {
+test("a request raised years ago still takes a decision and recovers the recorded one", async ({page, chatProbe, isMobile}) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.setViewportSize({width: isMobile ? 390 : 1480, height: 1000});
-  const raised = Date.now() - 3 * HOUR_MS;
-  const gate = {gate_id: "late-release-approval", fleet_id: FLEET_ID, fleet_name: "Release watch", workspace_id: WORKSPACE,
+  const gate = {gate_id: "old-release-approval", fleet_id: FLEET_ID, fleet_name: "Release watch", workspace_id: WORKSPACE,
     action_id: "publish-runner-image", tool_name: "registry", action_name: "publish", gate_type: "destructive_action",
-    proposed_action: "Publish runner image", evidence: {}, blast_radius: "Production registry · Release tag", status: "timed_out",
-    detail: "", created_at: new Date(raised).toISOString(), expires_at: new Date(raised + HOUR_MS).toISOString(),
+    proposed_action: "Publish runner image", evidence: {}, blast_radius: "Production registry · Release tag", status: "pending",
+    detail: "", created_at: "2023-01-01T00:00:00Z",
     resolved_at: null, resolved_by: "", resolved_by_name: ""};
   let listReads = 0;
   await page.route(url => url.pathname === APPROVALS_PATH, route => {
@@ -36,9 +33,9 @@ test("a deadline-passed gate remains actionable and recovers its recorded decisi
   const card = page.getByRole("region", {name: "Current work"}).locator(gateSelector);
   await expect(card.getByText(gate.proposed_action, {exact: true})).toBeVisible();
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
-  await expect(card.locator("summary")).toContainText("Deadline passed");
+  await expect(card.locator("summary")).toContainText("Pending");
   await card.locator("summary").press("Enter");
-  await expect(card.getByText("Deadline passed", {exact: true})).toBeVisible();
+  for (const view of [inline, card]) await expect(view).not.toContainText(/expire|deadline/i);
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeEnabled();
   await expect(card.getByRole("button", {name: "Deny", exact: true})).toHaveCount(0);
   await expect(card.getByText(gate.blast_radius)).toBeVisible();

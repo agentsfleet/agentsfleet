@@ -16,7 +16,7 @@ import type { ApprovalIdentity, CheckedApproval } from "./approval-resolution";
 // (`GateRow` in rustd/crates/daemon/afd_approval/src/inbox/row.rs)
 // verbatim — no shim, no rename. Renders the same shape the dashboard queries.
 
-export type ApprovalStatus = "pending" | "approved" | "denied" | "answered" | "timed_out" | "archived";
+export type ApprovalStatus = "pending" | "approved" | "denied" | "answered" | "archived";
 
 export type ApprovalStatusValue = ApprovalStatus | (string & {});
 
@@ -36,12 +36,6 @@ export type ApprovalGate = {
   detail: string;
   /** RFC 3339 instant */
   created_at: string;
-  /**
-   * RFC 3339 instant — the answer's deadline, for display only. Nothing
-   * closes the gate when it passes: the read reports `timed_out`, and the gate
-   * still takes an approval, a denial or an answer.
-   */
-  expires_at: string;
   /** RFC 3339 instant; null when still pending */
   resolved_at: string | null;
   resolved_by: string;

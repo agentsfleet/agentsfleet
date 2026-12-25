@@ -12,7 +12,7 @@ import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
 
 type Operation = "deciding" | "checking";
-type Feedback = {kind: "idle"} | {kind: "open"; status: "pending" | "timed_out"}
+type Feedback = {kind: "idle"} | {kind: "open"}
   | {kind: "refused" | "uncertain" | "inaccessible"; message: string};
 const UNKNOWN_DECISION = "The decision could not be confirmed. Review the request's current status before trying again.";
 const UNKNOWN_STATUS = "Couldn’t confirm this request’s status. Check again before submitting a decision.";
@@ -34,7 +34,7 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
         setFeedback(result.status === 401 || result.status === 403 || result.status === 404 ? {kind: "inaccessible", message: INACCESSIBLE} : unconfirmedRead);
         return;
       }
-      if (result.data.kind === "open") setFeedback({kind: "open", status: result.data.status});
+      if (result.data.kind === "open") setFeedback({kind: "open"});
       else {setFeedback({kind: "idle"}); onResolved(result.data.receipt);}
     });
   }

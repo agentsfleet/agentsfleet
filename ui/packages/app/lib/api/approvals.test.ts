@@ -49,7 +49,6 @@ function gateFixture(over: Partial<ApprovalGate> = {}): ApprovalGate {
     status: "pending",
     detail: "",
     created_at: "2023-11-14T22:13:20Z",
-    expires_at: "2023-11-15T22:13:20Z",
     resolved_at: null,
     resolved_by: "",
     resolved_by_name: "",
@@ -62,7 +61,7 @@ function gateFixture(over: Partial<ApprovalGate> = {}): ApprovalGate {
 it("reads only the selected gate with the active credential and no cached response", async () => {
   const scope = {workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID};
   fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture()));
-  await expect(getApprovalStatus(scope, TOKEN)).resolves.toEqual({kind: "open", status: "pending"});
+  await expect(getApprovalStatus(scope, TOKEN)).resolves.toEqual({kind: "open"});
   expect(fetchMock).toHaveBeenCalledWith(`${BACKEND_BASE}${PATH_PREFIX}/${GATE_ID}`,
     expect.objectContaining({method: "GET", cache: "no-store", headers: expect.objectContaining({Authorization: `Bearer ${TOKEN}`})}));
   fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture({fleet_id: "other"})));

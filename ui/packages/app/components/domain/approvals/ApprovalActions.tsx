@@ -20,22 +20,18 @@ import { PersonLabel } from "../shared/identity/PersonLabel";
 type Props = {inline: boolean; gate: SummaryApproval; onStart: () => void; onNext: () => void; onResolved: (fleetId: string) => void};
 
 const REQUEST_STATUS: Record<ApprovalStatus, string> = {
-  pending: "Pending", timed_out: "Deadline passed", approved: "Approved",
-  denied: "Denied", answered: "Answered", archived: "Archived",
+  pending: "Pending", approved: "Approved", denied: "Denied", answered: "Answered", archived: "Archived",
 };
 
 const DECISION_BUTTON = "approval-choice px-0 py-0 max-summary:min-h-11";
 
 function DecisionReceipt({receipt, onNext}: {receipt: RecordedApproval; onNext: () => void}) {
-  return <><output className="block text-label">Request {receipt.outcome.replaceAll("_", " ")}.</output>
+  return <><output className="block text-label">Request {receipt.outcome}.</output>
     <p className="text-eyebrow text-muted-foreground">Decided <Time value={receipt.resolved_at} /> by <PersonLabel actor={receipt.resolved_by} name={receipt.resolved_by_name ?? ""} /></p>
     <Button variant="ghost" size="sm" onClick={onNext}>Check remaining requests</Button></>;
 }
 
-/**
- * Approval is the decision itself; the action remains in this fleet's conversation.
- * An expired deadline leaves the recorded request actionable.
- */
+/** Approval is the decision itself; the action remains in this fleet's conversation. */
 export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Props) {
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState<RecordedApproval | null>(null);
@@ -45,7 +41,6 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
     <span data-chat-loading={checking}>{checking ? "Checking status…" : "Check status"}</span></Button>;
   if (feedback.kind === "inaccessible") return <><Alert variant="destructive">{feedback.message}</Alert>{check}</>;
   const disabled = pending || locked;
-  const status = feedback.kind === "open" ? feedback.status : gate.status;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
   const title = (access && accessTitle) || gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const decide = (decision: ApprovalDecision) => {onStart(); void resolve(decision, "");};
@@ -58,7 +53,6 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
         {gate.blast_radius && <p className="wrap-anywhere text-muted-foreground">{gate.blast_radius}</p>}
       </>}
       {gate.detail && <p className="wrap-anywhere">{gate.detail}</p>}
-      {!receipt && gate.expires_at && <p className="text-eyebrow leading-eyebrow text-muted-foreground">Deadline <Time value={gate.expires_at} /></p>}
       {!access && evidence && <FleetPayloadDisclosure json={evidence} inline />}
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
       {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> :
@@ -72,7 +66,7 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
       {access && evidence && <FleetPayloadDisclosure label="Request details" json={evidence} />}
     </div>;
   return <ApprovalDisclosure inline={inline} gateId={gate.gate_id} title={title} decided={receipt !== null}
-    status={receipt?.outcome ?? status} locked={locked} open={open} onToggle={setOpen} body={body} />;
+    status={receipt?.outcome ?? gate.status} locked={locked} open={open} onToggle={setOpen} body={body} />;
 }
 
 function ApprovalDisclosure({inline, gateId, title, decided, status, locked, open, onToggle, body}: {

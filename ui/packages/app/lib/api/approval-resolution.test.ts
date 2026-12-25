@@ -5,11 +5,11 @@ const receipt = {gate_id: "gate", action_id: "action", outcome: "approved", reso
 const identity = {gate_id: "gate", workspace_id: "workspace", fleet_id: "fleet", action_id: "action"};
 const recorded = {...identity, status: "approved", resolved_at: receipt.resolved_at, resolved_by: "reviewer", resolved_by_name: "Release reviewer"};
 
-it.each(["pending", "timed_out"])("keeps an unanswered %s gate actionable", status => {
-  expect(checkedApproval({...recorded, status, resolved_at: null, resolved_by: ""}, identity)).toEqual({kind: "open", status});
+it("keeps an unanswered gate actionable", () => {
+  expect(checkedApproval({...recorded, status: "pending", resolved_at: null, resolved_by: ""}, identity)).toEqual({kind: "open"});
 });
 
-it.each(["approved", "denied", "answered", "archived", "timed_out"])("reads the recorded %s outcome and its actual decider", status => {
+it.each(["approved", "denied", "answered", "archived"])("reads the recorded %s outcome and its actual decider", status => {
   expect(checkedApproval({...recorded, status, evidence: {private: true}}, identity)).toEqual({
     kind: "decided", receipt: {...receipt, outcome: status, resolved_by_name: "Release reviewer"},
   });
@@ -17,7 +17,7 @@ it.each(["approved", "denied", "answered", "archived", "timed_out"])("reads the 
 
 it.each([null, {...recorded, workspace_id: "other"}, {...recorded, fleet_id: "other"}, {...recorded, gate_id: "other"},
   {...recorded, action_id: "other"}, {...recorded, status: "unknown"}, {...recorded, status: "pending"},
-  {...recorded, resolved_at: null}, {...recorded, status: "pending", resolved_at: null}, {...recorded, resolved_by: ""},
+  {...recorded, resolved_at: null}, {...recorded, resolved_at: null, resolved_by: ""}, {...recorded, status: "pending", resolved_at: null}, {...recorded, resolved_by: ""},
   {...recorded, resolved_at: "invalid"}])("rejects another gate or an inconsistent recorded state %#", value => {
   expect(checkedApproval(value, identity)).toBeNull();
 });
@@ -37,7 +37,7 @@ it("confirms an answer only from an answered receipt", () => {
   expect(confirmedApprovalResolution({kind: "resolved", data: receipt}, "gate", "answer")).toBeNull();
 });
 
-it.each(["approved", "denied", "answered", "timed_out", "archived"])("accepts a recorded competing terminal outcome: %s", outcome => {
+it.each(["approved", "denied", "answered", "archived"])("accepts a recorded competing terminal outcome: %s", outcome => {
   const value = {kind: "already_resolved", data: {...receipt, outcome, error_code: "UZ-APPROVAL-006", detail: "Already decided"}};
   expect(confirmedApprovalResolution(value, "gate", "deny")).toEqual(value);
 });
