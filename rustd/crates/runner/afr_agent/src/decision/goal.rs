@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{PreparedDurableTask, identity, unavailable, version};
+use super::{PreparedDurableTask, identity, unavailable, unreadable, version};
 use crate::Result;
 use af_wire::{
     decision::{
@@ -63,7 +63,7 @@ pub(crate) async fn assess(
             assignment.goal.statement_min_bps,
         );
     }
-    let next = next.ok_or_else(unavailable)?;
+    let next = next.ok_or_else(unreadable)?;
     Ok(Judged {
         report: DurableTaskReport {
             durable_task: version(task),
@@ -130,17 +130,19 @@ fn log_unmet(
     );
 }
 
-/// The current, known answers of `evaluation`; a call still unknown, a
-/// superseded record, a refusal or an invalid reply answers nothing.
+/// The current, known answers of `evaluation`. A call still unknown was not
+/// answered in time; a superseded record, a refusal or an invalid reply is an
+/// answer that cannot be used.
 fn answers(evaluation: &DecisionEvaluation) -> Result<&BTreeMap<String, DecisionAnswer>> {
-    let recorded = evaluation.recorded.as_ref().ok_or_else(unavailable)?;
-    if evaluation.state != DecisionCallState::Known
-        || recorded.disposition != DecisionRecordDisposition::Current
-    {
+    if evaluation.state != DecisionCallState::Known {
         return Err(unavailable());
+    }
+    let recorded = evaluation.recorded.as_ref().ok_or_else(unreadable)?;
+    if recorded.disposition != DecisionRecordDisposition::Current {
+        return Err(unreadable());
     }
     match &recorded.result.result {
         DecisionOutcome::Answered { answers } => Ok(answers),
-        DecisionOutcome::Refused | DecisionOutcome::Invalid { .. } => Err(unavailable()),
+        DecisionOutcome::Refused | DecisionOutcome::Invalid { .. } => Err(unreadable()),
     }
 }

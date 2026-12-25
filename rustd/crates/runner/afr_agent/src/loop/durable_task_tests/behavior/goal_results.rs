@@ -6,13 +6,23 @@ use super::goal_fixture::*;
 use super::*;
 use af_core::test_util::trace::Capture;
 
-/// Results that authorize no report: an answer the goal rule cannot read, and
-/// a record nobody may trust, even with every statement held.
-fn refused_goals() -> Vec<DecisionEvaluation> {
+/// What a person reads when the goal check answered nothing they can use.
+const UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
+/// What a person reads when the goal check never answered.
+const LATE: &str =
+    "we could not check whether the goal is met, because the check did not answer in time";
+
+/// Results that authorize no report, each with the reason a person reads: an
+/// answer the goal rule cannot read, a record nobody may trust, even with every
+/// statement held, and no answer at all.
+fn refused_goals() -> Vec<(DecisionEvaluation, &'static str)> {
     let mut stale = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut stale).disposition = DecisionRecordDisposition::Stale;
-    let mut unknown = evaluation("DONE", Some(1.0), 1.0);
-    unknown.recorded = None;
+    let mut erased = evaluation("DONE", Some(1.0), 1.0);
+    erased.recorded = None;
+    let mut unanswered = evaluation("DONE", Some(1.0), 1.0);
+    unanswered.state = DecisionCallState::Unknown;
+    unanswered.recorded = None;
     let mut refused = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut refused).result.result = DecisionOutcome::Refused;
     let mut unchosen = evaluation("WAIT", Some(1.0), 0.0);
@@ -23,18 +33,19 @@ fn refused_goals() -> Vec<DecisionEvaluation> {
         ]),
     };
     vec![
-        evaluation("WAIT", None, 0.0),
-        picked("ESCALATE", 1.0, 1.0, 0.0),
-        unchosen,
-        stale,
-        unknown,
-        refused,
+        (evaluation("WAIT", None, 0.0), UNREADABLE),
+        (picked("ESCALATE", 1.0, 1.0, 0.0), UNREADABLE),
+        (unchosen, UNREADABLE),
+        (stale, UNREADABLE),
+        (erased, UNREADABLE),
+        (refused, UNREADABLE),
+        (unanswered, LATE),
     ]
 }
 
 #[tokio::test]
 async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
-    for result in refused_goals() {
+    for (result, reason) in refused_goals() {
         let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
         let engine = super::super::super::tests::engine(vec![], &script);
         let this_run = assigned_run(&[], 16_384);
@@ -50,7 +61,7 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
             output.result.outcome,
             crate::ResultOutcome::Failed(crate::Failure {
                 class: None,
-                detail: "the task's goal check gave no usable answer".into(),
+                detail: reason.into(),
             })
         );
         assert!(output.result.content.is_empty());

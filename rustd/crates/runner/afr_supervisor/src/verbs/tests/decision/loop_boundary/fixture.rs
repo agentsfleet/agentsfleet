@@ -14,7 +14,7 @@ pub(super) fn assignment() -> DecisionAssignment {
 }
 
 pub(super) fn inputs() -> DurableTaskInputsResponse<'static> {
-    let deadline = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(5));
+    let deadline = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(17));
     DurableTaskInputsResponse {
         source_turn_id: CALL.into(),
         current_message: None,

@@ -148,7 +148,7 @@ impl Runs {
             &mut transaction,
             acquired,
             (runner_id, &run_id),
-            self.limits().tasks.slice_seconds(),
+            self.limits().tasks.run_seconds(),
         )
         .await?
         else {

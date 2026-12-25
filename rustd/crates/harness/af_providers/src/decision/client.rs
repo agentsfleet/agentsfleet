@@ -17,8 +17,9 @@ use guffbolt_ai::wire::retry_after;
 
 /// Initial connect bound for a physical decision call.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-/// A native reservation covers one physical request, including its full reply.
-const PHYSICAL_TIMEOUT: Duration = Duration::from_secs(12);
+/// One physical request, its full reply included, may use the whole time its
+/// goal check has.
+const PHYSICAL_TIMEOUT: Duration = af_wire::durable_task::DECISION_TIME;
 
 /// How long a decision call may take to connect, and to finish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -3,7 +3,9 @@
 use af_core::id::Uuid7;
 use af_wire::{
     decision::DecisionRequest,
-    durable_task::{DecisionCallState, DecisionRetryDelay, DecisionUnavailableCause},
+    durable_task::{
+        DECISION_SENDS, DecisionCallState, DecisionRetryDelay, DecisionUnavailableCause,
+    },
 };
 use sqlx::PgConnection;
 
@@ -41,7 +43,7 @@ impl Attempt {
         let parent = row::read_on(connection, parent)
             .await?
             .ok_or(DurableTaskRefusal::NotFound)?;
-        if parent.attempt_number != 0
+        if parent.attempt_number.saturating_add(1) >= DECISION_SENDS
             || !parent.issued
             || !parent.matches_key(key)
             || parent.request_digest != digest
@@ -79,11 +81,12 @@ impl Attempt {
         })
     }
 
-    /// The attempt as the dispatch names it: 0 for the original call, 1 for its retry.
-    pub(super) const fn ordinal(&self) -> u8 {
+    /// The attempt as the dispatch names it: 0 for the original call, and one
+    /// more than the call it retries for a retry.
+    pub(super) fn ordinal(&self) -> u8 {
         match self {
             Self::Original { .. } => 0,
-            Self::Retry { .. } => 1,
+            Self::Retry { parent, .. } => parent.attempt_number.saturating_add(1),
         }
     }
 

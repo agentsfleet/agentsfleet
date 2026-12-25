@@ -16,7 +16,7 @@ use garde::Validate as _;
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
 pub(super) fn deadline() -> jiff::Timestamp {
-    af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(5))
+    af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(17))
 }
 pub(super) fn assignment() -> Result<DecisionAssignment, Failed> {
     let threshold = json!({"probability_bps":9000,"confidence_bps":9000});

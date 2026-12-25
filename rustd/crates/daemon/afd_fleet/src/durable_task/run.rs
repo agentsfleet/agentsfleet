@@ -37,7 +37,7 @@ pub(crate) async fn attach(
     connection: &mut PgConnection,
     acquired: &Acquired,
     (runner, run): (&Uuid7, &Uuid7),
-    slice_seconds: i32,
+    run_seconds: i32,
 ) -> Result<Option<(Option<DurableTaskContext<'static>>, jiff::Timestamp)>> {
     // A plain turn has no task to attach and nothing left to read.
     if acquired.opened.head == HeadKind::Plain {
@@ -71,7 +71,7 @@ pub(crate) async fn attach(
         acquired,
         run,
         (&durable_task_id, generation),
-        slice_seconds,
+        run_seconds,
     )
     .await
 }
@@ -81,7 +81,7 @@ async fn attach_durable_task(
     acquired: &Acquired,
     run: &Uuid7,
     (durable_task_id, generation): (&Uuid7, i64),
-    slice_seconds: i32,
+    run_seconds: i32,
 ) -> Result<Option<(Option<DurableTaskContext<'static>>, jiff::Timestamp)>> {
     let task = durable_task_id.clone();
     let deadline: Option<jiff_sqlx::Timestamp> =
@@ -91,7 +91,7 @@ async fn attach_durable_task(
             .bind(DurableTaskState::Ready.as_str())
             .bind(DurableTaskState::Running.as_str())
             .bind(generation)
-            .bind(slice_seconds)
+            .bind(run_seconds)
             .bind(&acquired.fleet_id)
             .bind(&acquired.workspace_id)
             .fetch_optional(&mut *connection)
@@ -115,5 +115,5 @@ async fn attach_durable_task(
     Ok(Some((Some(context), deadline.to_jiff())))
 }
 
-/// A task's slice length, by default.
+/// How long a task works in one run before its goal is checked, by default.
 pub(crate) const SLICE: std::time::Duration = std::time::Duration::from_mins(10);

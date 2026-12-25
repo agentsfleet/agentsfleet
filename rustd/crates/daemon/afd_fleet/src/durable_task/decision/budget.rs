@@ -5,7 +5,8 @@ use crate::{
     durable_task::{DurableTaskRefusal, DurableTaskSnapshot},
 };
 
-pub(super) const LOGICAL_SECONDS: f64 = 30.0;
+/// One goal check's time, its retries included, as `sql/issue.sql` binds it.
+pub(super) const LOGICAL_SECONDS: f64 = af_wire::durable_task::DECISION_TIME.as_secs_f64();
 
 pub(super) fn check(task: Option<&DurableTaskSnapshot>) -> Result<()> {
     task.ok_or(DurableTaskRefusal::InvalidTarget)?;

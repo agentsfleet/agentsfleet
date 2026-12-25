@@ -3,11 +3,14 @@
 use super::*;
 use crate::recovery::TestHttpsServer;
 use af_wire::decision::{DecisionApi, DecisionCapabilities, DecisionProfile, DecisionRequest};
+use af_wire::durable_task::DecisionRetryDelay;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use std::time::Duration;
 
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: &str = "019f0000-0000-7000-8000-000000000001";
+/// What a throttled call waits when its provider names no wait.
+const WAIT: Duration = Duration::from_millis(250);
 
 pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
     let mut endpoint = url::Url::parse(server.endpoint())?;
@@ -52,12 +55,7 @@ type StatusCase = (
 
 fn statuses() -> [StatusCase; 6] {
     [
-        (
-            429,
-            None,
-            DecisionRetryDelay::Unspecified,
-            Some(Duration::from_millis(250)),
-        ),
+        (429, None, DecisionRetryDelay::Unspecified, Some(WAIT)),
         (
             429,
             Some("2"),
@@ -124,7 +122,10 @@ async fn assert_status((status, header, expected, retry): StatusCase) -> TestRes
             retry_delay: expected
         }
     );
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), retry);
+    assert_eq!(
+        retry_delay(&DecisionReceipt::Unknown { cause }, WAIT),
+        retry
+    );
     server.finish().await?;
     Ok(())
 }
@@ -146,7 +147,7 @@ async fn an_unusable_success_reply_is_unknown_and_never_qualifies_for_a_status_r
     assert!(!failure.decision_not_sent());
     let cause = unavailable(&failure);
     assert_eq!(cause, DecisionUnavailableCause::Transport);
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
     server.finish().await?;
     Ok(())
 }
@@ -157,7 +158,7 @@ fn a_provider_delay_past_the_budget_buys_no_retry() {
         status: 429,
         retry_delay: DecisionRetryDelay::TooLong,
     };
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
 }
 
 #[tokio::test]

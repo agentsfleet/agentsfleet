@@ -28,7 +28,7 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
-| Slice per run | At most 10 minutes | `durable_task/run.rs` |
+| Time per run | At most 10 minutes of work, then up to 5 minutes for the goal check and 2 for the hand-off | `durable_task/run.rs`, `af_wire::durable_task` |
 | Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
 ```text
@@ -125,10 +125,10 @@ A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-
 ### How a task runs
 
 The runner receives a `TurnKind::Continuation` turn from `DurableTaskContinuation` with actor `durable_task:<id>`.
-Each attempt gets up to ten minutes regardless of how long earlier attempts took.
-With three minutes left, the runner stops starting new work.
+Each attempt gets up to ten minutes of work, and seven more for its goal check and hand-off, regardless of how long earlier attempts took.
+After the ten minutes, the runner stops starting new work.
 
-It reserves one minute to check the goal and two minutes to save progress and report the result.
+It then has five minutes to check the goal and two minutes to save progress and report the result.
 The decision model evaluates the statements and picks a next action.
 The daemon uses those answers to update the task.
 
@@ -275,8 +275,9 @@ Before a goal call, `Accounts::estimate_on` prices the headroom and `LedgerBille
 Each provider call creates one `decision` usage line under the issuing run's work ID at the decision model's rates.
 A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
-The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and 12 seconds for each request.
-A decision has 30 seconds in total and allows one retry after HTTP 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`).
+The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and five minutes for each request.
+A goal check has five minutes in total (`DECISION_TIME`).
+It is sent up to five times (`DECISION_SENDS`), again only after HTTP 429 or 529, and the runner and the daemon read both numbers from `af_wire::durable_task`.
 The reply can be up to 32 MiB.
 
 The daemon skips retries if it cannot tell whether the provider received the request.

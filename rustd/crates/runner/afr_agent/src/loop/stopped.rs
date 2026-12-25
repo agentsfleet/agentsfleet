@@ -9,7 +9,9 @@ pub(super) const SUMMARY_CUT: &str = "the task's goal check could not run, becau
 pub(super) const EVIDENCE_UNAVAILABLE: &str =
     "the task's goal check could not run, because this run's work could not be summarised for it";
 pub(super) const OUT_OF_CREDIT: &str = "the task's goal check could not run, because the workspace is out of credit (add credit first)";
-pub(super) const GOAL_UNAVAILABLE: &str = "the task's goal check gave no usable answer";
+pub(super) const GOAL_LATE: &str =
+    "we could not check whether the goal is met, because the check did not answer in time";
+pub(super) const GOAL_UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
 pub(super) const TASK_UNREADABLE: &str = "the task's new input or saved changes could not be read";
 pub(super) const HEAD_MOVED: &str = "the pull request changed while the run was working on it";
 pub(super) const REPLIES_UNSETTLED: &str =

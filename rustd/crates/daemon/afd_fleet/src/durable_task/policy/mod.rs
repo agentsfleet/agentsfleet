@@ -2,7 +2,7 @@
 
 mod new_work;
 
-use af_wire::durable_task::BuildCacheCaps;
+use af_wire::durable_task::{BuildCacheCaps, DECISION_TIME, HANDOFF_TIME};
 use garde::Validate;
 use serde::Deserialize;
 use std::time::Duration;
@@ -58,7 +58,9 @@ impl DurableTaskPolicy {
 /// Each default is the number the task plane ran with before it was a setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DurableTaskTimes {
-    /// A task runs in slices of this length; its funds are checked before each.
+    /// How long a task works in one run before its goal is checked; its funds
+    /// are checked before each. The run is given more time for that check and
+    /// for its hand-off ([`Self::run_seconds`]).
     pub slice: Duration,
     /// How long one task operation may take.
     pub operation_timeout: Duration,
@@ -101,8 +103,11 @@ impl Default for DurableTaskTimes {
 }
 
 impl DurableTaskTimes {
-    pub(crate) fn slice_seconds(&self) -> i32 {
-        crate::run::limits::seconds(self.slice)
+    /// How long one task run may take: its slice of work, then the time kept
+    /// for the goal check it ends on and for its hand-off.
+    pub(crate) fn run_seconds(&self) -> i32 {
+        let kept = DECISION_TIME.saturating_add(HANDOFF_TIME);
+        crate::run::limits::seconds(self.slice.saturating_add(kept))
     }
 
     pub(crate) fn terminal_seconds(&self) -> i32 {
@@ -138,7 +143,8 @@ mod times_tests {
     #[test]
     fn defaults_are_the_numbers_the_durable_task_plane_ran_with() {
         let times = DurableTaskTimes::default();
-        assert_eq!(times.slice_seconds(), 600);
+        assert_eq!(times.slice, Duration::from_mins(10));
+        assert_eq!(times.run_seconds(), 1_020, "five for the check, two after");
         assert_eq!(times.operation_timeout, Duration::from_secs(30));
         assert_eq!(times.terminal_seconds(), 7 * 24 * 60 * 60);
         assert_eq!(times.live_generations(), 3);
@@ -159,7 +165,7 @@ mod times_tests {
             orphan_after: Duration::from_mins(2),
             ..DurableTaskTimes::default()
         };
-        assert_eq!(times.slice_seconds(), 90);
+        assert_eq!(times.run_seconds(), 510);
         assert_eq!(times.live_generations(), 5);
         assert_eq!(times.gc_batch(), 32);
         assert_eq!(times.orphan_seconds(), 120);

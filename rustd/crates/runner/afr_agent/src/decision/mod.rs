@@ -30,6 +30,10 @@ pub(crate) fn unavailable() -> crate::Error {
     crate::error::ErrorKind::DurableTaskDecision.into()
 }
 
+pub(crate) fn unreadable() -> crate::Error {
+    crate::error::ErrorKind::GoalUnreadable.into()
+}
+
 pub(crate) fn boundary(
     context: &'static str,
     source: impl std::error::Error + Send + Sync + 'static,
@@ -61,6 +65,12 @@ pub(crate) fn out_of_credit(failure: &crate::Error) -> bool {
     matches!(failure.kind(), crate::error::ErrorKind::DurableTaskNative {
         reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
     } if *code == af_core::error_code::RUN_RENEWAL_NO_CREDITS)
+}
+
+/// Whether the goal check answered and its answer could not be used, as
+/// against no answer in time.
+pub(crate) fn is_unreadable(failure: &crate::Error) -> bool {
+    matches!(failure.kind(), crate::error::ErrorKind::GoalUnreadable)
 }
 
 /// Whether `failure` is a model step that ended before its answer was whole.

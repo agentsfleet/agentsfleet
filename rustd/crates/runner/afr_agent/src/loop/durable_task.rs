@@ -13,10 +13,11 @@ use super::durable_task_evidence::Unassessed;
 use super::durable_task_inputs::last_assistant_answer;
 pub(super) use super::durable_task_inputs::{changed_head, reply};
 use super::stopped::{
-    EVIDENCE_UNAVAILABLE, GOAL_UNAVAILABLE, NO_GOAL_CHECK, OUT_OF_CREDIT, SUMMARY_CUT, TIME_SPENT,
+    EVIDENCE_UNAVAILABLE, GOAL_LATE, GOAL_UNREADABLE, NO_GOAL_CHECK, OUT_OF_CREDIT, SUMMARY_CUT,
+    TIME_SPENT,
 };
 use super::{Ending, Harness};
-use crate::decision::{goal::Judged, is_cut, out_of_credit};
+use crate::decision::{goal::Judged, is_cut, is_unreadable, out_of_credit};
 
 /// What becomes of a task's answer, a failure being the provider's.
 type Answer = guffbolt::Answer<af_providers::Error>;
@@ -223,8 +224,10 @@ impl Harness<'_, '_> {
                 self.durable_task_report = None;
                 let reason = if out_of_credit(&failure) {
                     OUT_OF_CREDIT
+                } else if is_unreadable(&failure) {
+                    GOAL_UNREADABLE
                 } else {
-                    GOAL_UNAVAILABLE
+                    GOAL_LATE
                 };
                 let error_code = failure.code().as_str();
                 tracing::warn!(event = "task_goal_unavailable", error_code, reason);

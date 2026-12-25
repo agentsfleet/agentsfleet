@@ -73,7 +73,7 @@ For example, raising the request limit can help with `429` errors only if the ho
 | Runs fail with a full disk | Runner `[sandbox] disk_mib` (4,096) | Raise | Fewer runs fit on the host's disk |
 | Builds and installs inside runs are slow on disk | Runner `[sandbox] io_mib_per_second` (200) | Raise | One busy run can slow the other runs on the host |
 | Long model replies fail mid-stream after a silence | Runner `[inference] stream_idle_timeout_seconds` (300) | Raise | A stuck provider holds the run longer |
-| Decision calls time out on a slow model | Runner `[provider] decision_call_timeout_seconds` (12) | Raise | A stuck call holds the run longer |
+| Decision calls time out on a slow model | Runner `[provider] decision_call_timeout_seconds` (300) | Raise | A stuck call holds the run longer |
 
 The daemon sends each runner its worker count when they connect (`afr_supervisor/src/worker_pool/mod.rs`).
 The runner has no file setting for this count.
@@ -217,7 +217,7 @@ See [billing](./billing.md) for how the daemon settles charges.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `slice_seconds` | 600 | Tasks should check their funds more or less often |
+| `slice_seconds` | 600 | Tasks should check their funds more or less often. It is the work in one run; the run gets 7 minutes more for its goal check and hand-off |
 | `operation_timeout_seconds` | 30 | GitHub reads or storage calls inside a task time out |
 | `terminal_retention_days` | 7 | Finished tasks' checkpoints should be kept longer or shorter |
 | `checkpoints.keep_generations` | 3 | A task should keep more or fewer past saves |
@@ -394,7 +394,7 @@ If a resumed build recompiles dependencies, check `enabled`, `directories`, `max
 | `inference.connect_timeout_seconds` | 10 | Model calls fail to connect over a slow network |
 | `inference.stream_idle_timeout_seconds` | 300 | Long replies fail after a silence mid-stream |
 | `provider.decision_connect_timeout_seconds` | 3 | Decision calls fail to connect |
-| `provider.decision_call_timeout_seconds` | 12 | Decision calls time out on a slow model |
+| `provider.decision_call_timeout_seconds` | 300 | Decision calls time out on a slow model |
 | `provider_retries.max_attempts` | 5 | Model calls fail on short provider errors |
 | `provider_retries.max_stream_open_attempts` | 6 | Streams fail to open on short provider errors |
 | `provider_retries.initial_backoff_ms` | 1,000 | The first retry comes too soon or too late |

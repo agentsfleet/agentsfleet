@@ -21,9 +21,10 @@ mod usage;
 pub use assessment::{DecisionAssessment, DecisionRetryDelay, DecisionUnavailableCause};
 pub use context::DurableTaskContext;
 pub use decision::{
-    DecisionCallState, DecisionDispatch, DecisionDurableTaskVersion, DecisionNotSentCause,
-    DecisionReceipt, DecisionReceiptInput, DecisionReceiptResult, DecisionRecordDisposition,
-    DecisionRecorded, DecisionReservationInput, DecisionReservationResult,
+    DECISION_SENDS, DECISION_TIME, DecisionCallState, DecisionDispatch, DecisionDurableTaskVersion,
+    DecisionNotSentCause, DecisionReceipt, DecisionReceiptInput, DecisionReceiptResult,
+    DecisionRecordDisposition, DecisionRecorded, DecisionReservationInput,
+    DecisionReservationResult, HANDOFF_TIME,
 };
 pub use effect::{
     DurableTaskEffect, DurableTaskEffectInput, DurableTaskEffectQuery, DurableTaskEffectState,

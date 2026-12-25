@@ -46,6 +46,10 @@ pub(crate) enum ErrorKind {
     /// No authoritative, bounded task decision is available at this boundary.
     #[error("durable task preparation could not establish current authority")]
     DurableTaskDecision,
+    /// The goal check answered, and its answer is refused, invalid, about
+    /// other work, or picks no next step.
+    #[error("the goal check's answer could not be used")]
+    GoalUnreadable,
     /// A tool-free model step ended before its answer was whole.
     #[error("a model step ended before its answer was whole")]
     AnswerCut,
@@ -148,6 +152,7 @@ impl Error {
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => error_code::RUN_CHECKPOINT_INCOMPATIBLE,
             ErrorKind::DurableTaskDecision
+            | ErrorKind::GoalUnreadable
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::DurableTaskNative {
@@ -177,6 +182,7 @@ impl Error {
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => None,
             ErrorKind::DurableTaskDecision
+            | ErrorKind::GoalUnreadable
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => None,
             ErrorKind::DurableTaskNative { .. }

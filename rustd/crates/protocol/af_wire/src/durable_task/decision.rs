@@ -1,6 +1,7 @@
 //! Trusted supervisor decision calls use the existing fenced run resource.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,20 @@ use serde::{Deserialize, Serialize};
 use crate::decision::{DecisionAssignment, DecisionRequest, DecisionResult};
 
 use super::{DecisionAssessment, DecisionUnavailableCause};
+
+/// The most times one goal check is sent: once, and again each time its
+/// provider asks for slower traffic. The runner sends no more, and the daemon
+/// reserves no more.
+pub const DECISION_SENDS: u8 = 5;
+
+/// How long one goal check may take, its retries and waits included: the
+/// silence a chat model is allowed. A task run keeps this much time for the
+/// check its slice ends on.
+pub const DECISION_TIME: Duration = Duration::from_mins(5);
+
+/// What a task run keeps after its last goal check, to save its work and post
+/// its report while it still holds the task.
+pub const HANDOFF_TIME: Duration = Duration::from_mins(2);
 
 /// Task identity and generation supplied from the native run context.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -43,7 +58,7 @@ pub struct DecisionReservationInput {
     /// Only a goal call debits this task; intent retains source attribution.
     #[garde(dive)]
     pub durable_task: Option<DecisionDurableTaskVersion>,
-    /// First physical call when requesting its one permitted throttling retry.
+    /// The throttled physical call this one sends again; none for the first.
     #[garde(inner(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")))]
     pub retry_of: Option<String>,
     /// Caller evidence stays data alongside native source and task identities.
@@ -85,9 +100,9 @@ impl DecisionCallState {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionDispatch<'a> {
-    /// Stable logical assessment shared by its at most two physical calls.
+    /// Stable logical assessment shared by every physical call it takes.
     pub assessment_id: String,
-    /// Zero for the original call, one for its approved throttling retry.
+    /// Zero for the original call, and one more for each throttling retry.
     pub attempt: u8,
     /// Reviewed selection already frozen on the original run.
     pub assignment: DecisionAssignment,
