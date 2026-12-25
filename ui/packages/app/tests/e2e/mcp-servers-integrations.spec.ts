@@ -417,11 +417,23 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   await page.getByRole("button", {name: "MCP servers", exact: true}).click();
   await expect(page.getByRole("region", {name: "MCP servers"})).toBeFocused();
   expect(requests).toEqual([]);
+});
 
-  await page.goto(chatProbe + path + "&hosted=connected#app-notion-mcp");
-  const notion = page.getByRole("listitem", {name: "Notion"}).locator("#app-notion-mcp");
-  await expect(notion).toBeInViewport();
-  await expect(notion).toBeFocused();
+test("a hosted sign-in return focuses its connector only once", async ({page, chatProbe}) => {
+  const destination = chatProbe + "/" + path + "&hosted=connected";
+  await page.goto(destination + "#app-notion-mcp");
+  const notion = page.getByRole("listitem", {name: "Notion"});
+  const target = notion.locator("#app-notion-mcp");
+  await expect(target).toBeInViewport();
+  await expect(target).toBeFocused();
+  await page.getByRole("button", {name: "Sign in to Sentry"}).focus();
+  await expect(notion).toHaveCSS("box-shadow", "none");
+
+  await page.reload();
+  await expect(notion.getByText("Connected", {exact: true})).toBeVisible();
+  await expect(target).not.toBeFocused();
+  await expect(notion).toHaveCSS("box-shadow", "none");
+  await expect(page).toHaveURL(destination);
 });
 
 test("finds Buffer through its channels and reviews the destination before saving", async ({page, chatProbe, isMobile}, info) => {

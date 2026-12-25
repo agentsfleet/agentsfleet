@@ -16,6 +16,12 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
   const plan = panel.getByRole("button", {name: "Waiting for CI 2 of 3 steps · Show plan", exact: true});
   await expect(plan).toContainText("2 of 3 steps");
+  await expect(plan.locator('[data-plan-step="completed"]')).toHaveCount(2);
+  await expect(plan.locator("[data-plan-step]")).toHaveCount(3);
+  const labels = plan.locator(":scope > span").first().locator("span");
+  const [step, count] = await Promise.all([labels.nth(0).boundingBox(), labels.nth(1).boundingBox()]);
+  if (!step || !count) throw new Error("Missing progress labels");
+  expect(step.y).toEqual(count.y);
   await plan.press("Enter");
   await expect(page.locator(".fleet-thread-log [data-run-plan][open] > summary").last()).toBeFocused();
   await Promise.all([page, reference].map(surface => surface.evaluate(() => document.fonts.ready)));
@@ -33,6 +39,72 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   }
   await reference.close();
 });
+
+test("the GitHub access disclosure keeps its label aligned across viewport widths", async ({page}) => {
+  await page.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  const row = page.locator("#restore-access");
+  for (const width of [1440, 820, 420, 320]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(row).toBeVisible();
+    await expect.poll(() => row.evaluate(element => {
+      const icon = element.firstElementChild;
+      const label = element.querySelector(".access-label");
+      if (!icon || !label?.firstChild) throw new Error("Missing access row label");
+      const range = document.createRange();
+      range.selectNodeContents(label.firstChild);
+      return {
+        lines: range.getClientRects().length,
+        inset: Math.round(label.getBoundingClientRect().left - icon.getBoundingClientRect().left),
+      };
+    })).toEqual({lines: 1, inset: 24});
+    const review = row.getByRole("button", {name: "Review access restore request"});
+    const before = await review.boundingBox();
+    await row.locator("summary").press("Enter");
+    await expect(row.getByText("Primary destination api.github.com")).toHaveCSS("font-size", "12px");
+    const after = await review.boundingBox();
+    if (!before || !after) throw new Error("Missing Review button");
+    expect(Math.abs(before.y - after.y)).toBeLessThan(1);
+    await row.locator("summary").press("Enter");
+  }
+});
+
+test("empty Summary rows and section headings use the approved type and spacing in both themes", async ({page, chatProbe, isMobile}) => {
+  const reference = await page.context().newPage();
+  const viewport = {width: isMobile ? 390 : 1440, height: 900};
+  await Promise.all([page, reference].map(surface => surface.setViewportSize(viewport)));
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=wake-up"),
+    reference.goto(new URL("../../../../../docs/human_app.html#scheduled", import.meta.url).href),
+  ]);
+  const live = page.getByRole("complementary", {name: "Summary", exact: true});
+  const approved = reference.getByRole("complementary", {name: "Fleet summary", exact: true});
+  for (const theme of ["dark", "light"]) {
+    await Promise.all([page, reference].map(surface => surface.evaluate(async value => {
+      document.documentElement.dataset.theme = value;
+      await document.fonts.ready;
+    }, theme)));
+    for (const name of ["Can access", "Remembers"]) {
+      const region = (panel: Locator) => panel.getByRole("region", {name, exact: true});
+      expect(await emptyValueAppearance(region(live)), `${theme} ${name}`).toEqual(await emptyValueAppearance(region(approved)));
+    }
+  }
+  await reference.close();
+});
+
+function emptyValueAppearance(section: Locator) {
+  return section.evaluate(node => {
+    const heading = node.querySelector("h2");
+    const value = node.querySelector("p");
+    if (!heading || !value) throw new Error("Missing Summary heading or empty value");
+    const type = (element: Element) => {
+      const css = getComputedStyle(element);
+      return [css.fontFamily.split(",")[0]?.replaceAll('"', "").replace("Manrope Variable", "Manrope"),
+        css.fontSize, css.fontWeight, css.lineHeight, css.color];
+    };
+    return {heading: type(heading), value: type(value),
+      gap: value.getBoundingClientRect().top - heading.getBoundingClientRect().bottom};
+  });
+}
 
 function railAppearance(row: Locator) {
   return row.evaluate(element => {

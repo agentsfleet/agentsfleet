@@ -57,8 +57,8 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const result = !question && !pendingRequest && !stopped && !held && !running && (plan ? completed === plan.steps.length :
     reply?.metadata.custom.status === TURN_STATUS.PROCESSED && reply.content.some(part => part.type === "text" && part.text.trim()));
   return <>
-    {(question || connection === "paused" || failure) && <WorkSection title="Needs attention" attention failed={Boolean(failure)}>
-      {question && <Button type="button" variant="outline" className="mb-lg w-full text-(--provider-amber)" onClick={event => {
+    {(question || connection === "paused" || failure) && <WorkSection title="Needs attention" attention={connection === "paused"} failed={Boolean(failure)}>
+      {question && <Button type="button" variant="outline" className="mb-lg w-full text-muted-foreground" onClick={event => {
         const viewport = event.currentTarget.closest(".fleet-thread-viewport");
         viewport?.querySelector("#fleet-approvals")?.scrollIntoView({block: "center"});
         viewport?.querySelector<HTMLTextAreaElement>("[data-conversation-footer] textarea")?.focus({preventScroll: true});
@@ -71,17 +71,22 @@ export function SummaryProgress({question, children}: {question: boolean; childr
         reconnect?.focus();
       }}>Review connection</Button>}
     </WorkSection>}
-    {(plan || activity || result || stopped) && <WorkSection title={result ? "Result" : "Progress"}>
+    {(plan || activity || result || stopped) && <WorkSection title={result ? "Result" : "Progress"} hideTitle={Boolean(plan && !result)}>
       {held && <p className="text-eyebrow text-text-dim">Last confirmed progress</p>}
       {!plan && <div className="text-label">{stopped ? "Run stopped" : result ? "Reply ready for review" : activity && <RunStartLabel activity={activity} held={held} />}{active?.target && <small className="fleet-live-target">{active.target}</small>}</div>}
       {plan && <Button type="button" variant="ghost" aria-label={current ? `${current.step} ${count} · Show plan` : `Show plan ${count}`}
-        className="summary-plan grid h-auto w-full justify-stretch gap-xs rounded-sm border-0 px-0 text-label text-muted-foreground" onClick={event => {
+        className="summary-plan grid h-auto w-full justify-stretch gap-xs rounded-sm border-0 px-0 text-label leading-label font-semibold text-muted-foreground" onClick={event => {
           const plans = event.currentTarget.closest(".fleet-thread-viewport")?.querySelectorAll<HTMLDetailsElement>(".fleet-thread-log [data-run-plan]");
           const details = plans?.[plans.length - 1];
           if (details) { details.open = true; details.querySelector("summary")?.focus(); }
         }}>
-        <span className="min-w-0 truncate text-left">{stopped ? "Run stopped" : current?.step ?? "Show plan"}</span>
-        <span className="text-left text-eyebrow tabular-nums">{count} complete</span>
+        <span className="flex items-baseline justify-between gap-md">
+          <span className="min-w-0 truncate text-left">{stopped ? "Run stopped" : current?.step ?? "Show plan"}</span>
+          <span className="shrink-0 text-[var(--aurora)] tabular-nums">{count}</span>
+        </span>
+        <span aria-hidden="true" className="flex h-sm gap-1 overflow-hidden">
+          {plan.steps.map((step, index) => <span key={index} data-plan-step={step.status} className={`min-w-0 flex-1 rounded-full ${step.status === "completed" ? "bg-[var(--aurora)]" : "bg-border-strong"}`} />)}
+        </span>
         <progress className="sr-only" aria-label="Plan completion" value={completed} max={plan.steps.length} />
       </Button>}
     </WorkSection>}

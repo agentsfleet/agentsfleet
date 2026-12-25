@@ -9,7 +9,7 @@ import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
 import type { MessageRole } from "@/lib/turns/turn-summary";
 import type { FleetFacts } from "@/lib/turns/run-summary";
 import type { Entry } from "./fleet-stream-entry";
-import type { FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, TERMINAL_STATUSES, type FleetTurn } from "./fleet-stream-row";
 import { waitForRetry } from "./fleet-stream-reconnect";
 import { mergeBackfill } from "./fleet-stream-frames";
 import { applyFinalReply, applyReplyGone } from "./fleet-stream-reply-frames";
@@ -130,6 +130,65 @@ export function readMissingBodies(
 export function isGone(entry: Entry, turnId: string, status: number | undefined): boolean {
   if (status === HTTP_STATUS_GONE) return true;
   return status === HTTP_STATUS_NOT_FOUND && entry.replyExists.has(turnId);
+}
+
+export function endWatch(entry: Entry, turnId: string): void {
+  entry.replyHeard.delete(turnId);
+  entry.replyExists.delete(turnId);
+}
+
+/** Read a stalled reply once for this entry, even when recovery paths overlap. */
+export async function settleFromDetail(
+  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean,
+  read: TurnDetailReader | null, signal = entry.savedReads.signal,
+): Promise<void> {
+  if (read === null || !isCurrent()) return;
+  const pending = entry.runningReads.get(turnId);
+  if (pending !== undefined) return pending;
+  const attempt = entry.replyAttempts.get(turnId);
+  // Revocation can clear the read map while keeping the entry cached.
+  const owns = () => isCurrent() && entry.runningReads.get(turnId) === reading && entry.replyAttempts.get(turnId) === attempt;
+  const reading = readRunningDetail(entry, fleetId, turnId, apply, owns, read, signal);
+  entry.runningReads.set(turnId, reading);
+  try {
+    await reading;
+  } finally {
+    if (entry.runningReads.get(turnId) === reading) entry.runningReads.delete(turnId);
+  }
+}
+
+function awaitingReply(entry: Entry, turnId: string): boolean {
+  const status = entry.snapshot.turns.find((turn) => turn.id === turnId)?.status;
+  return status === AGENTSFLEET_TURN_STATUS.RECEIVED || status === AGENTSFLEET_TURN_STATUS.FOLDED;
+}
+
+async function readRunningDetail(
+  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean,
+  read: TurnDetailReader, signal: AbortSignal,
+): Promise<void> {
+  if (!awaitingReply(entry, turnId)) {
+    endWatch(entry, turnId);
+    return;
+  }
+  const result = await read(entry.workspaceId, fleetId, turnId, signal).catch(() => null);
+  if (!isCurrent() || entry.completedReplies.has(turnId) || !awaitingReply(entry, turnId)) return;
+  if (!result?.ok) {
+    if (isGone(entry, turnId, result?.status)) {
+      endWatch(entry, turnId);
+      closeLivePass(entry, turnId);
+      apply((prev) => applyReplyGone(prev, turnId), {});
+    }
+    return;
+  }
+  const detail = result.data;
+  if (!TERMINAL_STATUSES.has(detail.status)) {
+    entry.replyExists.add(turnId);
+    apply((prev) => mergeBackfill(prev, [detail]), {});
+    return;
+  }
+  endWatch(entry, turnId);
+  closeLivePass(entry, turnId);
+  apply((prev) => applyDetail(prev, detail), {});
 }
 
 /**

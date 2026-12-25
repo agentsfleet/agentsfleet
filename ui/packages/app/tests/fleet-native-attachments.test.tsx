@@ -75,7 +75,7 @@ function delivery() {
   const stream = {appendOptimistic: vi.fn(() => "pending"), reconcileOptimistic: vi.fn(), discardOptimistic: vi.fn()};
   return renderHook(() => {
     const {writers} = useFleetPendingSends(scope);
-    const actions = useMessageDelivery({...scope, ...stream, fleetName: FLEET_NAME, openFleet: vi.fn(), writers});
+    const actions = useMessageDelivery({...scope, ...stream, fleetName: FLEET_NAME, writers});
     return {writers, actions};
   });
 }

@@ -59,22 +59,25 @@ async function send(text: string) {
 }
 
 describe("New fleet", () => {
-  it("sends with the workspace default without reading the model list", async () => {
+  it("shows Workspace default and sends before the catalogue finishes loading", async () => {
+    const held = Promise.withResolvers<Response>();
+    modelAnswers.push(() => held.promise);
     mount();
     expect(screen.getByRole("heading", {name: "New fleet"})).toBeTruthy();
-    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe("Choose model");
-    expect(modelReads).toEqual([]);
+    const picker = screen.getByRole("combobox", {name: "Fleet model"});
+    expect(picker.textContent).toBe("Workspace default");
+    expect(modelReads).toEqual([MODEL_LIST]);
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`));
     expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
-    expect(modelReads).toEqual([]);
+    expect(modelReads).toEqual([MODEL_LIST]);
     expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => held.resolve(response({items: models, next_cursor: null})));
   });
 
   it("a refused create returns its text to the composer", async () => {
     answers.push(REFUSED);
     mount();
-    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe("Choose model");
     await send(MESSAGE);
     const reason = await screen.findByText("No model is available to this workspace. Choose one in Models.");
     expect(reason.closest("[role=alert]")).toBeTruthy();
@@ -129,9 +132,10 @@ describe("New fleet", () => {
     const held = Promise.withResolvers<Response>();
     answers.push(() => held.promise);
     mount();
-    expect(modelReads).toEqual([]);
+    expect(modelReads).toEqual([MODEL_LIST]);
     fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
-    expect(await screen.findByRole("option", {name: DEFAULT_MODEL.label})).toBeTruthy();
+    expect(await screen.findByRole("option", {name: `Workspace default · ${DEFAULT_MODEL.label}`})).toBeTruthy();
+    expect(screen.queryByRole("option", {name: DEFAULT_MODEL.label})).toBeNull();
     expect(modelReads).toEqual([MODEL_LIST]);
     fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
@@ -153,13 +157,17 @@ describe("New fleet", () => {
     }
   });
 
-  it("sends an explicitly chosen default as the selected model", async () => {
+  it("clears the model override when switching back to Workspace default", async () => {
     mount();
-    fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
-    fireEvent.click(await screen.findByRole("option", {name: DEFAULT_MODEL.label}));
+    const picker = screen.getByRole("combobox", {name: "Fleet model"});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: `Workspace default · ${DEFAULT_MODEL.label}`}));
+    expect(picker.textContent).toBe("Workspace default");
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
-    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: DEFAULT_MODEL.ref}]);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
   });
 
   it("puts a starter's words in the composer without sending them", async () => {
@@ -298,8 +306,7 @@ describe("New fleet model catalogue", () => {
   it("cancels the catalogue request when the composer unmounts", async () => {
     const held = Promise.withResolvers<Response>();
     modelAnswers.push(() => held.promise);
-    const {result, unmount} = renderHook(() => useNewFleetModels(WORKSPACE));
-    act(() => result.current.open());
+    const {unmount} = renderHook(() => useNewFleetModels(WORKSPACE));
     const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal;
     expect(signal?.aborted).toBe(false);
     unmount();

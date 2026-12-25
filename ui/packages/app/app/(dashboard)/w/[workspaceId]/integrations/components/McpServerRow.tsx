@@ -8,7 +8,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { directRequestOrAction, directVoidOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
-import { AppDescription, disconnectApp, focusReturningApp } from "./connector-rows";
+import { AppDescription, disconnectApp, useReturningAppFocus } from "./connector-rows";
 import { useDirectory } from "./IntegrationsConnectors";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
@@ -53,6 +53,7 @@ function useProbe(workspace: string, server: McpServer) {
 export function McpServerRow({server, app, workspace, edit, remove, actionId, hidden}: {hidden?: boolean; actionId: string; server: McpServer; workspace: string; edit: () => void;
   app?: ConnectorCatalogEntry; remove: () => void}) {
   const router = useRouter();
+  const focusReturningApp = useReturningAppFocus();
   const {icons} = useDirectory();
   // Signed in to the app itself, rather than reached with a key someone pasted.
   const managed = app?.connected;
@@ -60,7 +61,7 @@ export function McpServerRow({server, app, workspace, edit, remove, actionId, hi
   const [deleting, setDeleting] = useState(false);
   const {pending, probe, probeError, tested} = useProbe(workspace, server);
   const status = probeError ? "Connection failed" : tested || managed ? "Connected" : "Not tested";
-  return <li hidden={hidden} id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="ring-inset target:ring-2 target:ring-pulse has-[:target]:ring-2 has-[:target]:ring-pulse px-xl py-md hover:bg-muted focus-within:bg-muted">
+  return <li hidden={hidden} id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="ring-inset target:ring-2 target:ring-pulse px-xl py-md hover:bg-muted focus-within:bg-muted">
     <div ref={focusReturningApp} id={app && `app-${app.id}`} tabIndex={app && -1} className="flex scroll-mt-lg flex-wrap items-center gap-lg">
       <div className="flex min-w-0 grow basis-48 items-center gap-md">
         <ServiceMark service={server.slug} state={probeError ? "failed" : undefined} />

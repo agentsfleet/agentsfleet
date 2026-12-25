@@ -251,7 +251,7 @@ test("the Apps & tools prototype switches between Connect and Disconnect on the 
   await expect(page.getByRole("button", {name: "Disconnect GitHub", exact: true})).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Enter");
-  await expect(disconnect).toBeFocused();
+  await expect(page.getByRole("group", {name: "Slack"})).toBeFocused();
   await expect(page.getByText("Connected · agentsfleet", {exact: true})).toBeVisible();
 });
 

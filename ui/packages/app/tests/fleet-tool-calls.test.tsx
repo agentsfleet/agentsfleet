@@ -10,6 +10,7 @@ import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-
 import type { FleetTurnStatus, FleetToolCall } from "@/lib/streaming/fleet-stream-row";
 import { HEADERS, NOW, PROCESSED, RECEIVED, call, running, renderThread, savedAndLiveTurns } from "./fleet-tool-calls.fixtures";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
+import { OUTCOME } from "@/lib/turns/turn-summary";
 
 // Each call renders as a cell: a status bullet, a verb and its target,
 // dim figures, and what came back under a rail. Rendered through the thread,
@@ -102,9 +103,9 @@ describe("FleetThread — tool cells", () => {
     const [ok, bad, cut, unsaid, live] = cells();
     if (!ok || !bad || !cut || !unsaid || !live) throw new Error("Missing tool rows");
     expect(bulletOf(ok).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad).getAttribute("class")).toContain("text-(--provider-amber)");
+    expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad)).toContain("Tried making request GET https://x/ Needs attention");
+    expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
     expect(bulletOf(cut).getAttribute("class")).toContain("text-(--provider-amber)");
     expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
@@ -214,14 +215,32 @@ describe("FleetThread — tool cells", () => {
     expect(row.textContent).toContain("HTTP 503");
   });
 
-  it("keeps a failed turn's last nonzero command red when the fleet only read diagnostics afterward", () => {
+  it("shows mixed tool results in neutral even when the task ends blocked", () => {
+    const notice = "Work is blocked because its completion or recovery evidence could not be verified.";
+    renderCalls([
+      call({name: "mcp__x__get_users_by_username", status: FAILED, outputHead: "Account lookup failed"}),
+      call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),
+      call({name: TOOL_NAME.WEB_SEARCH}),
+    ], "fleet_error", {reply: notice, outcome: OUTCOME.FAILED});
+    const group = screen.getByRole("button", {name: "Tool activity: Tool results · 2 tools, 1 command"});
+    expect(group.querySelector(`.${FAILURE}`)).toBeNull();
+    const [failed] = cells();
+    if (!failed) throw new Error("Missing failed tool row");
+    expect(bulletOf(failed).classList.contains(FAILURE)).toBe(true);
+    expect(within(failed).getByText("Account lookup failed")).toBeTruthy();
+    expect(screen.getByText(notice)).toBeTruthy();
+    const runFailure = screen.getByRole("alert", {name: "Couldn’t complete this request"});
+    expect(within(runFailure).getByText("Your fleet couldn’t complete this request.").className).toContain(FAILURE);
+  });
+
+  it("keeps the failed command red inside a neutral disclosure when diagnostics succeeded", () => {
     renderCalls([
       call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),
       call({name: TOOL_NAME.RUN_COMMAND, args: {command_line: "bun test"}, exitCode: 1}),
       call({name: TOOL_NAME.FILE_READ, args: {path: "test.log"}}),
     ], "fleet_error");
-    const group = screen.getByRole("button", {name: /^Tool activity: Command failed/});
-    expect(group.querySelector(`.${FAILURE}`)).toBeTruthy();
+    const group = screen.getByRole("button", {name: "Tool activity: Tool results · 1 tool, 2 commands"});
+    expect(group.querySelector(`.${FAILURE}`)).toBeNull();
     expect(headerOf(cells()[1]!)).toBe("Failed: running command Failed");
     expect(within(cells()[1]!).getByText("exit 1").className).toContain(FAILURE);
   });

@@ -2,8 +2,7 @@
 
 import { fleetMessageText as extractMessageText, RETRIED_REQUEST } from "@/lib/chat-message-text";
 export { fleetMessageText as extractMessageText } from "@/lib/chat-message-text";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
 
 import { PENDING_SEND_STATE, type PendingSendOutcome, type PendingSendWriters } from "./useFleetPendingSends";
@@ -15,7 +14,6 @@ import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
-import { workspacePath } from "@/lib/workspace-routes";
 
 // Placeholder actor on an optimistic row until the stream's matching
 // `TURN_RECEIVED` lands and reconciliation replaces it with the real
@@ -32,13 +30,13 @@ export const SEND_TIMEOUT_MS = 30_000;
 const DELIVERY_TAILS = new Map<string, Promise<void>>();
 
 type StreamApi = ReturnType<typeof useFleetTurnStream>;
+export type AddressedSendReceipt = {fleetId: string; fleetName: string; turnId: string};
 type DeliveryCtx = {
   workspaceId: string;
   fleetId: string;
   /** The open fleet's saved name: a message addressed to it is sent here. */
   fleetName: string;
-  /** Opens a fleet's chat: where a message addressed to that fleet went. */
-  openFleet: (fleetId: string) => void;
+  reportReceipt: (receipt?: AddressedSendReceipt) => void;
   /** The actor the daemon names this viewer's sends under, when known. */
   sentAs?: string;
   retryAccepted?: (original: string, retry: string) => void;
@@ -67,6 +65,7 @@ const NO_FILES: HeldFiles["sends"] = new Map();
 export type MessageDelivery = {
   /** assistant-ui's `onNew`: a message the composer submitted. */
   onNew: (msg: AppendMessage) => Promise<void>;
+  forwarded?: AddressedSendReceipt;
   /** A ledger entry sent again: under its own operation id, or under a new
    * one when the daemon refused that id as another message's. The send
    * reports through the ledger, so a click has nothing to await. */
@@ -79,9 +78,10 @@ export type MessageDelivery = {
   dismiss: (operationId: string) => void;
 };
 
-export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
+export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): MessageDelivery {
   const { writers, workspaceId } = ctx;
-  const {deliver, heldFilesFor, releaseFiles} = useFileDelivery(ctx);
+  const {forwarded, reportReceipt} = useAddressedReceipt(writers);
+  const {deliver, heldFilesFor, releaseFiles} = useFileDelivery({...ctx, reportReceipt});
   const { take, forget, remember, noteDraft, dismissDraft } = useRestoredDraft(writers);
   const dismiss = useCallback((id: string) => {
     dismissDraft(id, releaseRoute(workspaceId, id));
@@ -89,7 +89,6 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     writers.dismiss(id);
   }, [dismissDraft, releaseFiles, workspaceId, writers]);
   const sends = useRef(0);
-
   const onNew = useCallback(async (msg: AppendMessage) => {
     // Transcript retries never submitted the draft. They get a fresh operation
     // and cannot displace even an in-flight composer send's recovery.
@@ -125,9 +124,19 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
   }, [deliver, writers, forget, heldFilesFor, dismiss]);
 
   return useMemo(
-    () => ({ onNew, resend, noteRestored: remember, noteDraft, heldFilesFor, dismiss }),
-    [onNew, resend, remember, noteDraft, heldFilesFor, dismiss],
+    () => ({ onNew, forwarded, resend, noteRestored: remember, noteDraft, heldFilesFor, dismiss }),
+    [onNew, forwarded, resend, remember, noteDraft, heldFilesFor, dismiss],
   );
+}
+
+function useAddressedReceipt(writers: PendingSendWriters) {
+  const [receipt, setReceipt] = useState<{owner: PendingSendWriters; message: AddressedSendReceipt}>();
+  const owner = useRef(writers);
+  owner.current = writers;
+  const reportReceipt = useCallback((message?: AddressedSendReceipt) => {
+    if (owner.current === writers) setReceipt(message ? {owner: writers, message} : undefined);
+  }, [writers]);
+  return {forwarded: receipt?.owner === writers ? receipt.message : undefined, reportReceipt};
 }
 
 // Keep bytes local to the owner. Both composer and notice retries transfer their
@@ -157,24 +166,6 @@ function useFileDelivery(ctx: DeliveryCtx) {
     return accepted;
   }, [writers, send, releaseFiles]);
   return {deliver, heldFilesFor, releaseFiles};
-}
-
-/** Opens a fleet's chat in this workspace: the `openFleet` a thread hands its delivery. */
-export function useOpenFleet(workspaceId: string, originFleetId?: string): (fleetId: string) => void {
-  const router = useRouter();
-  // Read when a send lands: the send callbacks close over this, and keep one
-  // identity for the thread whatever identity the router object has.
-  const latest = useRef(router);
-  useEffect(() => { latest.current = router; }, [router]);
-  const origin = `${workspaceId}/${originFleetId ?? ""}`;
-  const current = useRef<string | null>(origin);
-  useEffect(() => {
-    current.current = origin;
-    return () => {current.current = null;};
-  }, [origin]);
-  return useCallback((fleetId: string) => {
-    if (current.current === origin) latest.current.push(workspacePath(workspaceId, `fleets/${encodeURIComponent(fleetId)}`));
-  }, [origin, workspaceId]);
 }
 
 // The draft a failure put back, and the id it was sent under. Only that draft,
@@ -267,7 +258,7 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
             ? postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal, files)
             : postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal));
           if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-          if (result.ok) return acknowledged(operationId, tempId, result.data, route.fleetId, original);
+          if (result.ok) return acknowledged(operationId, tempId, result.data, route, original);
           return ended(outcomeOf(result), files?.length ? result.error : undefined);
         } finally {
           deadline.clear();
@@ -280,27 +271,27 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
   );
 }
 
-// The daemon's 202. Settled before the cosmetic reconcile: the daemon holds
-// it, whatever the painting does next. Words another fleet took are its
-// thread's to show, so this one drops its copy and the page opens that chat.
-function useAcknowledgement({ retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers }: DeliveryCtx) {
+// The daemon holds the message. An addressed send belongs to the recipient's
+// transcript, while the sending chat shows its receipt.
+function useAcknowledgement({ retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, writers, reportReceipt }: DeliveryCtx) {
   return useCallback(
-    (operationId: string, tempId: string, accepted: SteerAccepted, target: string, original?: string): boolean => {
+    (operationId: string, tempId: string, accepted: SteerAccepted, target: Omit<AddressedSendReceipt, "turnId">, original?: string): boolean => {
       writers.settle(operationId);
       releaseRoute(workspaceId, operationId);
       // Before the reconcile, which lets this send's held frames land.
       sendMarks.mark(SEND_MARK.ACCEPTED, operationId, accepted.turn_id);
-      if (target !== fleetId) {
+      if (target.fleetId !== fleetId) {
         discardOptimistic(tempId);
-        openFleet(target);
+        reportReceipt({fleetId: target.fleetId, fleetName: target.fleetName, turnId: accepted.turn_id});
         return true;
       }
+      reportReceipt();
       const foldedInto = accepted.disposition === STEER_DISPOSITION.FOLDED ? accepted.folded_into_turn_id : null;
       if (original && !foldedInto) retryAccepted?.(original, accepted.turn_id);
       reconcileOptimistic(tempId, accepted.turn_id, accepted.replayed, foldedInto);
       return true;
     },
-    [retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers],
+    [retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, writers, reportReceipt],
   );
 }
 

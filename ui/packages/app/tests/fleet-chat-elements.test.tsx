@@ -1,4 +1,4 @@
-import { ev, mockStream, renderThread, useFleetTurnStreamMock } from "./fleet-thread/harness";
+import { ev, mockStream, renderThread, threadElement, useFleetTurnStreamMock } from "./fleet-thread/harness";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { convertTurn, CONNECTION_STATUS, type FleetTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
@@ -8,6 +8,7 @@ import { GROUP_META } from "@/components/domain/conversation/thread/useFleetThre
 import { ACTOR, OUTCOME } from "@/lib/turns/turn-summary";
 import type { ActivityElementData } from "@/components/domain/activity/messages/fleet-chat-elements";
 import { ACTIVITY_KIND, FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
+import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { SCHEDULE_SNAPSHOT } from "./helpers/schedule-activity";
 
 const APPROVAL: ActivityElementData = {
@@ -17,6 +18,27 @@ const APPROVAL: ActivityElementData = {
 };
 
 describe("registered fleet chat elements", () => {
+  it("shows a send acknowledged by the active run under the operator message", () => {
+    const followUp = ev({id: "follow-up", role: "user", actor: "steer:owner", text: "Include the CI status.", reply: "",
+      status: AGENTSFLEET_TURN_STATUS.FOLDED, outcome: "Sent to the active run"});
+    mockStream([followUp]);
+
+    const {container, rerender} = renderThread();
+
+    const receipt = screen.getByText("Sent to the active run", {exact: true});
+    const row = screen.getByText("Include the CI status.").closest('[data-role="user"]');
+    expect(row).not.toBeNull();
+    expect(receipt.closest('[data-role="user"]')).toBe(row);
+    expect(container.querySelector('[data-role="assistant"]')).toBeNull();
+
+    mockStream([{...followUp, status: AGENTSFLEET_TURN_STATUS.PROCESSED, outcome: OUTCOME.COMPLETED, reply: "All checks passed."}]);
+    rerender(threadElement());
+
+    expect(screen.queryByText("Sent to the active run", {exact: true})).toBeNull();
+    expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(1);
+    expect(screen.getByText("All checks passed.").closest('[data-role="assistant"]')).not.toBeNull();
+  });
+
   it("shows saved names and sizes for a file-only turn", () => {
     const uploads = ["q3.pdf", null].map((name, index) => ({id: String(index), name, media_type: "application/pdf", size_bytes: 1024}));
     mockStream([ev({id: "files", role: "user", actor: "steer:owner", uploads})]);

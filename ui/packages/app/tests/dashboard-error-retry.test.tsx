@@ -52,6 +52,8 @@ describe("dashboard error boundary — automatic recovery", () => {
     const reset = vi.fn();
     renderBoundary(reset);
 
+    expect(screen.getByRole("heading", {name: "Trying again"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
     expect(reset).not.toHaveBeenCalled();
     act(() => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
@@ -101,8 +103,9 @@ describe("dashboard error boundary — automatic recovery", () => {
       vi.advanceTimersByTime(SECOND_DELAY_MS * RETRY_DELAYS_MS.length);
     });
     expect(reset).toHaveBeenCalledTimes(RETRY_DELAYS_MS.length);
-    expect(screen.getByText(/stopped after/i)).toBeTruthy();
-    expect(screen.getByTestId("dashboard-error-retry")).toBeTruthy();
+    expect(screen.getByRole("heading", {name: "Still couldn’t open this page"})).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/stopped after/i);
+    expect(screen.getByRole("button", {name: "Try again"})).toBeTruthy();
   });
 
   it("restarts the ladder when the user takes over", () => {

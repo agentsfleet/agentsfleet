@@ -32,6 +32,7 @@ import { workspacePath } from "@/lib/workspace-routes";
 import { SummaryValue } from "../shared/summary/SummaryValue";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
+import { SUMMARY_PREVIEW_ROWS, SummaryPreview, type SummaryPreviewKind } from "../shared/summary/SummaryPreview";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { AccessReview } from "../approvals/ApprovalActions";
@@ -107,7 +108,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   return <>
     <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
     <ListSection title="Can access" footer={manageAppsLink} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
-      resource={rows(lists.access, entry => [accessRow(entry)])} />
+      resource={rows(lists.access, entry => [accessRow(entry)])} previewKind="access entries" />
     {showRepositories ? <ListSection title="Repositories" empty="" unavailable="Repositories unavailable" retry={lists.reload} onAction={ask}
       resource={rows(lists.repositories, repo => [repositoryRow(repo)])} /> : null}
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
@@ -174,9 +175,13 @@ function dialogFor(action: PendingAction, access: readonly FleetAccessEntry[]): 
   }
 }
 
-function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null}: {
+function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null, previewKind}: {
   title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onAction: (action: PendingAction) => void; footer?: ReactNode;
+  previewKind?: SummaryPreviewKind;
 }) {
+  const renderList = (items: readonly Row[]) => <List variant="plain" aria-label={title} className={cn("text-label leading-label", previewKind === "access entries" && "space-y-0")}>
+    {items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} />)}
+  </List>;
   return <WorkSection title={title}>
     {resource.kind === "loading" ? <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
       : resource.kind === "failed" ? <SummaryDisclosure label={unavailable}>
@@ -184,9 +189,9 @@ function ListSection({title, empty, unavailable, resource, retry, onAction, foot
         <Button variant="outline" size="compact" onClick={retry}>Try again</Button>
       </SummaryDisclosure>
       : resource.items.length === 0 ? empty && <SummaryValue>{empty}</SummaryValue>
-      : <List variant="plain" aria-label={title} className="text-label leading-label">
-        {resource.items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} />)}
-      </List>}
+      : previewKind ? <SummaryPreview kind={previewKind} count={resource.items.length}>
+        {preview => renderList(preview ? resource.items.slice(0, SUMMARY_PREVIEW_ROWS) : resource.items)}
+      </SummaryPreview> : renderList(resource.items)}
     {footer}
   </WorkSection>;
 }
@@ -261,8 +266,8 @@ function accessRow(entry: FleetAccessEntry): Row {
     icon,
     label: entry.label,
     inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
-      <span className={cn("min-w-0 flex-auto basis-24 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
-      {badge ? <small className="w-8 shrink-0 rounded-sm border border-border py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground pointer-coarse:w-11">{badge}</small> : null}
+      <span className={cn("min-w-0 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
+      {badge ? <small className="shrink-0 rounded-sm border border-border px-sm py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground">{badge}</small> : null}
       {status ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{status}</span> : null}
     </span>,
     action,

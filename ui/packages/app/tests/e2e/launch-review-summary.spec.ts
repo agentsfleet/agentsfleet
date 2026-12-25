@@ -70,7 +70,7 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   const summary = page.getByRole("complementary", {name: "Summary"});
   const design = reference.locator("aside.summary");
   const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes(summary).getByRole("listitem")).toHaveCount(5);
+  await expect(changes(summary).getByRole("listitem")).toHaveCount(3);
   if (!isMobile) {
     const insets = (panel: Locator) => panel.evaluate(element => {
       const viewport = element.closest(".fleet-thread-viewport,.workspace")!.getBoundingClientRect();
@@ -119,6 +119,29 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
       if (isMobile) await subject.evaluate(element => element.scrollIntoView({block: "start", behavior: "instant"}));
       await subject.screenshot({path: info.outputPath(`${side}-activity-${theme}.png`), animations: "disabled", scale: "css"});
     }
+  }
+  await reference.close();
+});
+
+test("attached filenames align with the disclosure label without bullets", async ({page, chatProbe, isMobile}) => {
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=activity"),
+    reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href),
+  ]);
+  if (isMobile) {
+    await page.getByRole("button", {name: "Summary", exact: true}).click();
+    await reference.getByRole("button", {name: "Go to summary", exact: true}).click();
+  }
+  for (const panel of [page.getByRole("complementary", {name: "Summary"}), reference.locator("aside.summary")]) {
+    const sources = panel.getByRole("region", {name: "Sources", exact: true});
+    const disclosure = sources.locator("summary").filter({hasText: "2 attached files"});
+    await disclosure.press("Enter");
+    const file = sources.getByRole("listitem").filter({hasText: "launch-brief.md"});
+    await expect(file).toHaveCSS("list-style-type", "none");
+    const label = disclosure.getByText("2 attached files", {exact: true});
+    const labelStart = await label.evaluate(element => Math.round(element.getBoundingClientRect().x));
+    expect(await file.evaluate(element => Math.round(element.getBoundingClientRect().x))).toBe(labelStart);
   }
   await reference.close();
 });
@@ -258,9 +281,9 @@ test("the change count reveals paths and moving a path leaves its counts in plac
   const flap = page.getByRole("button", {name: /6 files changed/});
   await flap.click();
   await expect(files).toBeFocused();
-  const path = files.getByRole("button", {name: "src/components/LaunchPage.tsx"});
+  const path = files.getByRole("button", {name: "src/components/MobileNav.tsx"});
   await expect(path).toHaveAttribute("aria-expanded", "false");
-  const count = files.getByText("+124", {exact: true});
+  const count = files.getByText("+83", {exact: true});
   const before = await count.boundingBox();
   if (!isMobile) {
     await page.emulateMedia({reducedMotion: "no-preference"});
@@ -294,7 +317,7 @@ test("long repository names and file paths are readable without hover or horizon
 test("32 confirmed paths expand in place and keep the conversation available", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
   const changes = page.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes.getByRole("listitem")).toHaveCount(5);
+  await expect(changes.getByRole("listitem")).toHaveCount(3);
   const trigger = changes.getByRole("button", {name: "View all 32 files"});
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -316,7 +339,7 @@ test("32 confirmed paths expand in place and keep the conversation available", a
   await composer.fill("Keep this draft while I review the files.");
   await collapse.press("Enter");
   await expect(composer).toHaveValue("Keep this draft while I review the files.");
-  await expect(changes.getByRole("listitem")).toHaveCount(5);
+  await expect(changes.getByRole("listitem")).toHaveCount(3);
   await expect(body).toHaveAttribute("tabindex", "-1");
   await expect(trigger).toBeFocused();
 });

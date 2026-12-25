@@ -214,7 +214,7 @@ Effects start the streams and close them when the identity changes or the compon
 The browser groups streaming updates into one update per animation frame.
 Removing the component cancels any queued work.
 
-When a person's text joins a live chat run, its row reads `Added to the current run` until the run answers it.
+When a person's text joins a live chat run, `Sent to the active run` appears below their message until the run answers it.
 The label comes from `lib/streaming/fleet-stream-row.ts`.
 A [durable task](./durable_tasks.md) runs separately, so a person can ask for progress while the task continues.
 

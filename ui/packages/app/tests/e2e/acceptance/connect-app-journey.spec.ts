@@ -75,8 +75,8 @@ test.describe("connect an app", () => {
     // A failed callback explains itself, echoes nothing, and leads back to Apps & tools.
     const integrations = `/w/${workspaceId}/integrations`;
     await page.goto(`/connectors/complete?reason=denied&return_to=${encodeURIComponent(integrations)}&code=provider-echo`);
-    await expect(page.getByRole("heading", { name: "Connection could not finish" })).toBeVisible();
-    await expect(page.getByText("Authorization was cancelled.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "App access wasn’t granted" })).toBeVisible();
+    await expect(page.getByText("To connect the app, start again from Apps & tools and approve access when prompted.")).toBeVisible();
     await expect(page.getByText("provider-echo")).toHaveCount(0);
     await page.getByRole("link", { name: "Back to Apps & tools" }).click();
     await expect(page).toHaveURL(new RegExp(`${integrations}$`));

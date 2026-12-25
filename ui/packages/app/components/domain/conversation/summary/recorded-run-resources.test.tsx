@@ -1,4 +1,4 @@
-import {cleanup, render, screen} from "@testing-library/react";
+import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import type {FleetToolCall} from "@/lib/streaming/fleet-stream-row";
 import {ev} from "@/tests/fleet-thread/harness";
@@ -225,6 +225,8 @@ it("the run summary links only web sources", () => {
   const unsafe = screen.getByTitle("javascript:alert(1)");
   expect(unsafe.closest("a")).toBeNull();
   expect(screen.queryByText("sensitive title")).toBeNull();
+  expect(screen.queryByTitle("https://support.example.test")).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "View all 4 sources"}));
   const redacted = screen.getByTitle("https://support.example.test");
   const disclosure = redacted.closest("summary");
   expect(disclosure?.parentElement).toHaveProperty("open", false);

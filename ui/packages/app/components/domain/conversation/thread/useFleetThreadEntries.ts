@@ -6,7 +6,7 @@ import type { ThreadMessageLike } from "@assistant-ui/react";
 import { ENTRY_KIND, groupThreadTurns, type ThreadEntry } from "@/lib/turns/turn-grouping";
 import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
-import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { toReplyMessage } from "../../activity/replies/fleetReplyMessage";
 
 // What the thread actually renders: the stream's turns with each run of
@@ -90,7 +90,7 @@ type Projection = {
   entries: FleetThreadEntry[];
 };
 
-// A user's turn always splits into a trigger and reply. While only that final
+// An operator turn with its own reply splits into two rows. While only the final
 // turn changes, the prefix cannot regroup. Check identity, not just length:
 // an older edit, replay, save notice or prepend must still take the full path.
 function projectTurns(turns: FleetTurn[], prior: Projection | null, convert: (turn: FleetTurn) => ThreadMessageLike): Projection {
@@ -148,6 +148,8 @@ function expandEntry(
   const trigger = previous !== undefined && sameValues(convertTurn(previous.turn), convertTurn(turn))
     ? previous
     : { kind: SPLIT.TRIGGER, key: entry.key, turn };
+  // The active run owns the reply. This send only needs a delivery receipt.
+  if (turn.status === AGENTSFLEET_TURN_STATUS.FOLDED) return [trigger];
   return [
     trigger,
     {
@@ -178,10 +180,9 @@ export function sameValues(a: unknown, b: unknown): boolean {
   return left.length === right.size && left.every(([key, value]) => right.has(key) && sameValues(value, right.get(key)));
 }
 
-// An operator turn always answers in its own row, so the wait state and the
-// reply's parts sit on one assistant message from the first frame — no remount
-// when the first word lands. An integration turn earns a reply row only once
-// the fleet produced something or restarted; its reply then carries the state.
+// Reserve a reply row for operator turns so the wait state and streamed parts
+// share a message. An acknowledged follow-up collapses to its trigger above.
+// Integration turns get a reply row once the fleet produces work or restarts.
 function hasReplyRow(turn: FleetTurn): boolean {
   if (turn.role === "assistant") return false;
   if (turn.role === "user") return true;

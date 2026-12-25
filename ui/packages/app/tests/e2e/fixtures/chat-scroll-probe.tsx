@@ -9,12 +9,25 @@ import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFl
 
 const OWNER = {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`};
 // `?tall=17,18` makes those answers taller than a settled row's layout placeholder.
-const TALL = new Set((new URLSearchParams(location.search).get("tall") ?? "").split(","));
+const query = new URLSearchParams(location.search);
+const TALL = new Set((query.get("tall") ?? "").split(","));
+const LARGE = query.has("large");
+
+function recordedReply(index: number, short: string) {
+  if (!LARGE) return short;
+  const evidence = "The callback regression reproduces with the saved configuration. The latest result and source are linked together so the next reviewer can confirm the observation against the same revision.";
+  return [
+    `## Repair evidence ${index}\n\n${evidence}`,
+    `- [x] Preserve the draft\n- [ ] Verify the ~~older~~ **current** result\n\n${evidence}`,
+    `| Check | Result |\n| :--- | ---: |\n| Callback | 24 passed |\n\n${evidence}`,
+    "```ts\nconst result = readSavedEvidence();\n```\n\n" + evidence,
+  ].join("\n\n");
+}
 const HISTORY: ThreadMessageLike[] = Array.from({length: 20}, (_, index) => [
   {id: `question-${index}`, role: "user" as const, content: `Explain repair step ${index + 1}.`, metadata: {custom: OWNER}},
   {id: `answer-${index}`, role: "assistant" as const, content: TALL.has(String(index))
     ? Array.from({length: 30}, (_, line) => `Step ${index + 1} evidence ${line + 1}: the callback repair holds.`).join("\n\n")
-    : `Recorded progress ${index + 1}. The callback repair is being checked against the saved regression.`},
+    : recordedReply(index + 1, `Recorded progress ${index + 1}. The callback repair is being checked against the saved regression.`)},
 ]).flat();
 const REPLY_LINE = "Streamed evidence: the callback regression is still running.\n\n";
 
@@ -27,7 +40,7 @@ export function ChatScrollFixture() {
   useEffect(() => {
     const receive = () => setMessages(previous => [...previous, {
       id: `progress-${previous.length}`, role: "assistant",
-      content: "New recorded update: the callback regression is still running. Its result has not been confirmed.",
+      content: recordedReply(previous.length, "New recorded update: the callback regression is still running. Its result has not been confirmed."),
     }]);
     // One streamed chunk onto the reply this tab's send opened.
     const chunk = () => setMessages(previous => previous.map((message, index) =>

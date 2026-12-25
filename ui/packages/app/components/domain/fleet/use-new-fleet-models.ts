@@ -8,14 +8,12 @@ const EMPTY: readonly WorkspaceModel[] = [];
 
 export function useNewFleetModels(workspace: string) {
   const [models, setModels] = useState<WorkspaceModel[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<AbortController | null>(null);
 
-  useEffect(() => () => pending.current?.abort(), []);
-
-  const open = useCallback(() => {
-    if (models !== null || pending.current) return;
+  const load = useCallback(() => {
+    if (pending.current) return;
     const owner = new AbortController();
     pending.current = owner;
     setLoading(true);
@@ -27,13 +25,23 @@ export function useNewFleetModels(workspace: string) {
         (failure: unknown) => ({models: null, error: requestErrorMessage(failure)}),
       )
       .then(result => {
-        pending.current = null;
         if (owner.signal.aborted) return;
+        pending.current = null;
         setModels(result.models);
         setError(result.error);
         setLoading(false);
       });
-  }, [models, workspace]);
+  }, [workspace]);
+
+  useEffect(() => {
+    load();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [load]);
+
+  const open = useCallback(() => {if (models === null) load();}, [load, models]);
 
   return {models: models ?? EMPTY, loading, error, open};
 }
