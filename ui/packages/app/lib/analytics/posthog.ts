@@ -158,7 +158,14 @@ export async function initAnalytics(prepare?: AnalyticsIdentityReader): Promise<
   if (onAuthenticationRoute() || typeof window === "undefined") return;
   if (posthogClient) { flushPending(); return; }
   if (initialization) return initialization;
-  const cfg = resolveConfig(process.env);
+  // Static dot-access literals are required so Next.js / Turbopack inlines
+  // NEXT_PUBLIC_* values into the browser bundle; passing bare `process.env`
+  // evaluates to `{}` at runtime in client chunks.
+  const cfg = resolveConfig({
+    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+    NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+    NEXT_PUBLIC_POSTHOG_ENABLED: process.env.NEXT_PUBLIC_POSTHOG_ENABLED,
+  });
   analyticsEnabled = cfg.enabled;
   if (!cfg.enabled || !cfg.key) return;
   analyticsConfigured = true;

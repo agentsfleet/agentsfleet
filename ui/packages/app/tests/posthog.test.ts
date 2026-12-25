@@ -159,6 +159,27 @@ describe("app analytics", () => {
     expect(cfg.host).toBe("https://us.i.posthog.com");
   });
 
+  it("reads every NEXT_PUBLIC_POSTHOG_* key via static dot access so Next.js inlines them in client bundles", async () => {
+    const { mod, client } = await loadModule({
+      env: {
+        NEXT_PUBLIC_POSTHOG_KEY: "phc_static_inline",
+        NEXT_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
+        NEXT_PUBLIC_POSTHOG_ENABLED: "true",
+      },
+    });
+    const fnSource = mod.initAnalytics.toString();
+    expect(fnSource).not.toMatch(/resolveConfig\(\s*process\.env\s*\)/);
+    expect(fnSource).toContain("process.env.NEXT_PUBLIC_POSTHOG_KEY");
+    expect(fnSource).toContain("process.env.NEXT_PUBLIC_POSTHOG_HOST");
+    expect(fnSource).toContain("process.env.NEXT_PUBLIC_POSTHOG_ENABLED");
+
+    await mod.initAnalytics();
+    expect(client.init).toHaveBeenCalledWith(
+      "phc_static_inline",
+      expect.objectContaining({ api_host: "https://eu.i.posthog.com" }),
+    );
+  });
+
   it("sanitizes payload to allowed keys and non-empty values", async () => {
     const { mod } = await loadModule();
     const props = mod.appAnalyticsInternals.sanitizeProps({
