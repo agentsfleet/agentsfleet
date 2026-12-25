@@ -231,22 +231,47 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   .fleet-model-choice option:hover,.fleet-model-choice option:focus-visible{background:var(--raised)}
 }
 .fleet-create-refusal{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s3);padding:var(--s2) var(--s3);border:1px solid var(--error);border-radius:var(--radius);color:var(--error);font-size:var(--fs-control)}
-.composer-footer .repo-control{display:inline-flex;align-items:center;gap:var(--s1);min-height:36px;max-width:min(240px,45vw);padding:0 var(--s2);border:1px solid transparent;border-radius:var(--radius);background:transparent;color:var(--secondary);font:inherit;font-size:var(--fs-control);cursor:pointer;min-width:0;flex:0 1 auto}
-.composer-footer .repo-control:is(:hover,:focus-visible){background:var(--raised);color:var(--text)}
-.composer-footer .repo-control.is-bound{color:var(--text);background:color-mix(in oklab,var(--accent) 10%,transparent);border-color:color-mix(in oklab,var(--accent) 28%,transparent)}
-.composer-footer .repo-control .repo-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.composer-footer .repo-control i{flex:none;width:15px;height:15px}
+.workspace-options > button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--s2); text-align:start; border-radius:var(--radius); }
+.workspace-options > button:is(:hover,:focus-visible) { background:var(--raised); }
+.repo-search { position:relative; margin-block:var(--s2); }
+.repo-search > i { position:absolute; inset-inline-start:var(--s3); inset-block-start:50%; transform:translateY(-50%); width:16px; height:16px; pointer-events:none; color:var(--muted); }
+.repo-search input { padding-inline-start:var(--s8); border-radius:var(--radius); }
+.repo-choices { padding:0; margin:var(--s2) 0; list-style:none; max-height:15rem; overflow:auto; scrollbar-width:thin; }
+.repo-choices li:not([hidden]) ~ li:not([hidden]) { border-top:1px solid var(--soft-line); }
+.repo-choices label { display:flex; align-items:center; gap:var(--s3); min-height:36px; padding:var(--s1) var(--s3); overflow-wrap:anywhere; cursor:pointer; }
+.repo-choices label:is(:focus-within,:hover) { background:var(--raised); }
+.repo-choices label:has(:checked) { background:color-mix(in oklab,var(--accent) 9%,transparent); }
+.repo-choices input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent); }
+.repo-dialog-actions .text-button { padding-inline:var(--s3); }
+.repo-dialog-actions button { min-height:36px; }
+.repo-blocked { margin-block:var(--s2); }
+.composer-repositories { position:relative; margin-block-end:var(--s2); border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+.composer-repositories summary { display:flex; align-items:center; gap:var(--s2); min-height:var(--access-control); padding:0 var(--s3); list-style:none; border-radius:var(--radius); cursor:pointer; font-size:var(--fs-control); font-weight:600; }
+.composer-repositories summary::-webkit-details-marker { display:none; }
+.composer-repositories summary:focus-visible { outline-offset:-2px; }
+.composer-repositories summary > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.composer-repositories summary > i { flex:none; width:16px; height:16px; color:var(--secondary); }
+.composer-repositories summary > small { color:var(--muted); font-size:var(--fs-meta); font-weight:500; }
+.composer-repositories summary > i:last-child { margin-inline-start:auto; }
+.composer-repositories details[open] > summary { margin-inline-end:4.75rem; padding-inline-end:0; }
+.composer-repositories details[open] > summary > i:last-child { transform:rotate(180deg); }
+.composer-repositories details:not([open]) + button { display:none; }
+.composer-repositories > button { position:absolute; inset-inline-end:var(--s1); inset-block-start:0; min-height:var(--access-control); }
+.draft-repo-list { padding-inline:var(--s3); border-top:1px solid var(--soft-line); max-height:min(15rem,40dvh); overflow:auto; scrollbar-width:thin; }
 .summary-label-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-block:0 var(--s1)}
 .summary-label-row .summary-label{margin:0}
 .summary-add-action{display:inline-flex;align-items:center;gap:2px;min-height:28px;padding:0 var(--s1);border:0;border-radius:var(--radius);background:transparent;color:var(--secondary);font-size:var(--fs-meta);font-weight:600;cursor:pointer}
 .summary-add-action:is(:hover,:focus-visible){background:var(--raised);color:var(--text)}
-.summary-add-action i{width:13px;height:13px}
-.summary-resource > a{flex:1;min-width:0}
-.repo-quick-picks{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s1)}
-.repo-quick-picks button{padding:4px 8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--raised);color:var(--text);font-family:var(--mono);font-size:var(--fs-meta);cursor:pointer}
-.repo-quick-picks button:is(:hover,:focus-visible){border-color:var(--accent)}
 .summary-actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
-@media(pointer:coarse){.network-option,.summary-resource .icon-button,.composer-footer .fleet-model-choice,.composer-footer .repo-control,.summary-add-action{min-height:44px}}
+@media(max-width:680px) {
+  .mcp-form .mcp-auth-fields { grid-template-columns:minmax(0,1fr); }
+  .repo-dialog-actions button { min-height:44px; }
+}
+@media(pointer:coarse){
+  .network-option,.summary-resource .icon-button,.composer-footer .fleet-model-choice,
+  .workspace-options > button,.summary-add-action,.repo-choices label,.repo-dialog-actions button,.repo-add { min-height:44px; }
+  .summary-add-action { min-width:44px; }
+}
 :root{--strong-line:#828e9e;--info:#93c5fd}[data-theme=light]{--strong-line:#697586;--info:#2455ac}
 .summary-detail{display:block;padding-inline-start:var(--s6);overflow-wrap:anywhere}
 @media(max-width:1100px){.review-caption{display:none}.review-bar{padding-left:12px;padding-right:12px}}
@@ -2436,6 +2461,35 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   display: grid; grid-template-columns: 16px minmax(0,1fr) var(--access-control);
   gap: 8px; align-items: start; min-height: var(--access-control);
 }
+.repo-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s2); }
+.repo-row + .repo-row { border-top:1px solid var(--soft-line); }
+.repo-row > a { display:flex; align-items:center; gap:var(--s2); min-height:var(--access-control); min-width:0; padding-block:var(--s1); color:var(--text); text-decoration:none; font-size:var(--fs-control); }
+.repo-row .repo-value { flex:1; min-width:0; overflow-wrap:anywhere; }
+.repo-row a:is(:hover,:focus-visible) .repo-name { text-decoration:underline; text-underline-offset:3px; }
+.repo-row a .repo-base { display:block; margin:0; color:var(--muted); font-size:var(--fs-meta); }
+.repo-row i { flex:none; width:16px; height:16px; color:var(--secondary); }
+.repo-row > a.summary-row > i:first-child { align-self:center; margin:0; }
+.repo-row a > i:last-child { color:var(--muted); }
+.repo-row-actions { display:flex; align-items:center; }
+.repo-row-actions .icon-button { width:var(--access-control); height:var(--access-control); }
+.repo-settings, .composer-repositories { --access-control:36px; }
+.repo-settings { padding-inline:var(--s3); }
+.repo-settings .repo-row > a { min-height:48px; }
+.repo-settings .repo-base { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.repositories-page .page-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s1) var(--s3); margin-block-end:var(--s3); }
+.repositories-page .page-heading > div { display:contents; }
+.repositories-page .page-heading h2 { margin:0; }
+.repositories-page .page-heading p { grid-column:1 / -1; grid-row:2; }
+.repo-add { display:inline-flex; align-items:center; justify-content:center; gap:var(--s1); flex:none; min-width:44px; align-self:flex-start; padding-inline:var(--s3); }
+.repo-add i { width:14px; height:14px; }
+.summary [aria-label=Repositories] .summary-label-row { margin-block-end:0; }
+.summary [aria-label=Repositories] > p.repo-scope { margin-block:0 var(--s1); padding:0; color:var(--muted); font-size:var(--fs-meta); line-height:var(--lh-meta); }
+@media(min-width:681px) {
+  .draft-repo-list .repo-value { display:grid; grid-template-columns:minmax(0,1fr) minmax(6rem,34%); align-items:center; gap:var(--s2); }
+  .draft-repo-list .repo-base { text-align:end; }
+}
+@media(max-width:680px) { .repo-settings .repo-row > a > i { display:none; } }
+@media(pointer:coarse) { .repo-settings, .composer-repositories { --access-control:44px; } }
 .summary .summary-resource.access-item {
   display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:start; padding:0;
 }
@@ -4675,20 +4729,28 @@ const appState = {
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true,linear:false,jira:false,zoho:false},
   restricted: {},
-  repositories: {
-    empty: [],
-    conversation: [{id:'repo-1', provider:'github', repository:'agentsfleet/platform-images', base:'main'}],
-    'linkwarden-restore': [{id:'repo-2', provider:'github', repository:'agentsfleet/linkwarden', base:'main'}],
-  },
-  secrets: [
-    {name: 'REGISTRY_TOKEN', host:'registry.example.com', restricted: []},
-    {name: 'SUPPORT_API_KEY', host:'support.example.com', restricted: ['Release watch']},
-  ],
+  workspace: 'release',
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
   files: {}, models: {}, lifecycle: {}, accessDenied: false,
 };
-const orgRepositories = ['acme/app', 'agentsfleet/agentsfleet', 'agentsfleet/linkwarden', 'agentsfleet/platform-images'];
-let repoNewId = 2;
+const previewWorkspaces = {
+  release: {
+    name:'Release',
+    repositories:[{name:'agentsfleet/linkwarden', base:'main'}, {name:'agentsfleet/platform-images', base:'main'}],
+    secrets:[
+      {name:'REGISTRY_TOKEN', host:'registry.example.com', restricted:[]},
+      {name:'SUPPORT_API_KEY', host:'support.example.com', restricted:['Release watch']},
+    ],
+  },
+  eng: {
+    name:'Engineering',
+    repositories:[{name:'agentsfleet/agentsfleet', base:'main'}, {name:'agentsfleet/orly', base:''}],
+    secrets:[],
+  },
+  staging: {name:'Staging', repositories:[], secrets:[]},
+};
+const orgRepositories = ['acme/app', 'agentsfleet/agentsfleet', 'agentsfleet/docs', 'agentsfleet/linkwarden', 'agentsfleet/orly', 'agentsfleet/platform-images'];
+function currentWorkspace() { return previewWorkspaces[appState.workspace]; }
 function scheduleFor(view=appState.view) { return appState.schedules[view] ||= {state:'none',wake:'12:30'}; }
 function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z`).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'}); }
 let lastFocus;
@@ -4729,6 +4791,12 @@ function scenarioFleet(view) {
 }
 function fleetView(view) {
   return scenarioFleet(view)?.view ?? view;
+}
+function workspaceForFleet(view) {
+  return workspaceFleets.find(fleet => fleet.view === fleetView(view))?.workspace || 'release';
+}
+function fleetsInWorkspace() {
+  return workspaceFleets.filter(({workspace = 'release'}) => workspace === appState.workspace);
 }
 function fleetTitle(view) {
   return scenarioFleet(view)?.name ?? fleetNames[view];
@@ -4796,7 +4864,7 @@ let fleetSequence = 0;
 let refuseFirstFleet = new URLSearchParams(location.search).has('refuse-first');
 let titleSavedTimer;
 const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
-  empty: 'New fleet', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
+  empty: 'New fleet', repositories:'Repositories', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
   'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-paused': 'New fleet' };
 const appLoadingViews = new Map([
   ['app-loading', 'Opening your workspace…'],
@@ -5011,15 +5079,15 @@ function openSwitcher() {
   const field = $('#switch-query');
   const render = () => {
     const query = field.value.trim().toLowerCase();
-    const fleets = workspaceFleets.filter(item => appState.lifecycle[item.view] !== 'deleted')
+    const fleets = fleetsInWorkspace().filter(item => appState.lifecycle[item.view] !== 'deleted')
       .map(({view, name, address, activity}) => [view, name, 'chat-circle-text',
         '@' + address + ' ' + fleetNames[view], null,
         appState.lifecycle[view] === 'archived' ? 'Archived · ' + (activity || 'Today') : '']);
-    const scenarios = query ? [...fleetByScenario].flatMap(([view, fleet]) =>
+    const scenarios = query && appState.workspace === 'release' ? [...fleetByScenario].flatMap(([view, fleet]) =>
       view === fleet.view || appState.lifecycle[view] || appState.lifecycle[fleet.view] ? [] :
         [[view, fleetNames[view], 'chat-circle-text', view + ' ' + (receiptFleets.get(view)?.name || ''), null, fleet.name]]) : [];
     const pages = [
-      ['empty','New fleet','new-flight'], ['secrets','Secrets','vault-key'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'],
+      ['empty','New fleet','new-flight'], ['repositories','Repositories','git-branch'], ['secrets','Secrets','vault-key'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'],
       ['team','Team','users'], ['security','Security','shield'], ['usage','Usage','chart-bar'], ['models','Models','cpu'],
     ];
     const services = [
@@ -5184,7 +5252,7 @@ function setFleetListOpen(open) {
   if (open) $('.fleet-row[aria-current="page"]')?.scrollIntoView({block:'nearest'});
 }
 function eligibleFleets() {
-  return workspaceFleets.filter(fleet => !appState.lifecycle[fleet.view]);
+  return fleetsInWorkspace().filter(fleet => !appState.lifecycle[fleet.view]);
 }
 let addressIndex=0;
 let dismissedAddress=null;
@@ -5295,7 +5363,9 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (appState.lifecycle[home] === 'deleted') { view='empty'; route=view; }
   else if (appState.lifecycle[home] === 'archived') { view=home; route=view; }
   if (workspaceFleets.some(fleet => fleet.view === home)) archiveMode = appState.lifecycle[home] === 'archived';
+  if (Object.hasOwn(fleetNames, view)) appState.workspace = workspaceForFleet(view);
   appState.view = view; appState.route = route; closeMenus();
+  syncAccountWorkspace();
   document.title = view === 'workspace-setup' ? 'Workspace animation · agentsfleet' : prototypeTitle;
   const loadingLabel = appLoadingViews.get(view);
   const appLoading = loadingLabel !== undefined;
@@ -5305,7 +5375,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('.app').classList.toggle('app-loading-full', fullScreenLoading || account);
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetTitle(view) || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
-  $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
+  $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',repositories:'git-branch',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
   const secondaryFleetView=recordedRun;
   const hasTaskStatus=view === toolAudit.route || view === 'chat-outcomes' || verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
@@ -6171,51 +6241,110 @@ function finishForgetMemory(confirmation) {
     target.focus({preventScroll:true});
   }
 }
-function fleetRepositories(view) {
-  return appState.repositories[view] ||= [];
+function syncAccountWorkspace() {
+  const heading = $('#account-menu .account-heading');
+  const name = currentWorkspace().name + ' workspace';
+  $('small', heading).textContent = name;
+  heading.setAttribute('aria-label', 'Switch workspace: ' + name);
 }
-function repositoryUrl(repo) {
-  return repo.provider === 'gitlab' ? `https://gitlab.com/${repo.repository}` : `https://github.com/${repo.repository}`;
+function openWorkspacePicker() {
+  const choices = Object.entries(previewWorkspaces).map(([id, workspace]) =>
+    `<button type="button" data-switch-workspace="${id}" aria-pressed="${id === appState.workspace}">${esc(workspace.name)}${id === appState.workspace ? icon('check-circle') : ''}</button>`).join('');
+  dialog('Switch workspace', `<div class="workspace-options">${choices}</div>
+    <div class="modal-actions"><button type="button" class="secondary" data-view="repositories">Manage repositories</button></div>`);
+  lastFocus = $('#account-toggle');
+  $('#modal [aria-pressed="true"]').focus();
+}
+function repositoryRow(repo, editable = false) {
+  const name = esc(repo.name);
+  const base = esc(repo.base || 'Default branch');
+  return `<div class="repo-row">
+    <a class="summary-row" href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" title="${name} · ${base}" aria-label="${name} · ${base}, opens in a new tab">
+      ${icon('git-branch')}<span class="repo-value"><span class="repo-name">${name.replace('/', '/<wbr>')}</span><small class="repo-base">${base}</small></span>${editable ? '' : icon('arrow-up-right')}
+    </a>
+    ${editable ? `<div class="repo-row-actions">
+      <button type="button" class="icon-button" data-edit-repo="${name}" aria-label="Edit base branch for ${name}" title="Edit base branch">${icon('pencil-simple')}</button>
+      <button type="button" class="icon-button" data-remove-repo="${name}" aria-label="Remove ${name}" title="Remove repository">${icon('trash')}</button>
+    </div>` : ''}
+  </div>`;
+}
+function draftRepositories() {
+  const {repositories} = currentWorkspace();
+  if (!repositories.length) return '';
+  return `<div class="composer-repositories"><details>
+    <summary>${icon('git-branch')}<span>Repositories</span><small>${repositories.length}</small>${icon('caret-down')}</summary>
+    <div class="draft-repo-list">${repositories.map(repo => repositoryRow(repo)).join('')}</div>
+  </details><button type="button" class="summary-add-action" data-view="repositories" aria-label="Manage workspace repositories">Manage</button></div>`;
 }
 function repositoriesSection(view) {
-  const repos = fleetRepositories(view);
-  const addButton = `<button type="button" class="summary-add-action" data-action="add-repo" aria-label="Add repository">${icon('plus')}Add</button>`;
-  const body = repos.length
-    ? repos.map(repo => `<div class="summary-resource">${icon('git-branch')}<a class="summary-row" href="${esc(repositoryUrl(repo))}" target="_blank" rel="noopener noreferrer">${overflowLabel(repo.repository + (repo.base ? ' · ' + repo.base : ''))}${icon('arrow-up-right')}</a><button class="icon-button" type="button" data-remove-repo="${esc(repo.id)}" aria-label="Remove repository: ${esc(repo.repository)}" title="Remove repository">${icon('trash')}</button></div>`).join('')
-    : '<p class="summary-empty">No repository attached</p>';
-  return summarySection('Repositories', body, '', '', addButton);
+  const {name, repositories} = currentWorkspace();
+  const manage = '<button type="button" class="summary-add-action" data-view="repositories" aria-label="Manage workspace repositories">Manage</button>';
+  const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
+    : !appState.connections.github && repositories.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
+  const rows = repositories.length ? repositories.map(repo => repositoryRow(repo)).join('') : '<p class="summary-empty">No repositories configured</p>';
+  return summarySection('Repositories', `<p class="repo-scope">${esc(name)} workspace</p>${rows}
+    ${issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : ''}`, '', '', manage);
 }
-function composerRepo(view) {
-  const repos = fleetRepositories(view);
-  const active = repos[0];
-  const label = active ? `${active.repository}${active.base ? ' · ' + active.base : ''}` : 'Add repo';
-  const title = active ? `Repository: ${label}` : 'Attach a Git repository and base branch';
-  return `<button type="button" class="repo-control${active ? ' is-bound' : ''}" data-action="add-repo" aria-label="${esc(title)}" title="${esc(title)}">${icon('git-branch')}<span class="repo-pill-label">${esc(label)}</span>${icon('caret-down')}</button>`;
+function workspaceRepositoryList() {
+  const {repositories} = currentWorkspace();
+  return `<section class="panel repo-settings" id="workspace-repositories" aria-label="Workspace repositories">
+    ${repositories.length ? repositories.map(repo => repositoryRow(repo, true)).join('') : '<p class="subtle">No repositories configured.</p>'}
+  </section>`;
 }
-function openRepoDialog(view) {
-  const current = view === 'empty' ? fleetRepositories(view)[0] : null;
-  const provider = current?.provider || 'github';
-  dialog(current ? 'Repository & branch' : 'Add repository', `<form id="repo-form" data-view="${esc(view)}" autocomplete="off">
-    <p class="subtle">Checked out into <code>/workspace</code> at run start using your organization’s connected Git app.</p>
-    ${appState.connections.github ? '' : '<p class="subtle">Connect GitHub in <a href="#connections">Apps &amp; tools</a> so runs can check out private repositories.</p>'}
-    <label class="field">Provider
-      <select name="provider">
-        <option value="github"${provider === 'github' ? ' selected' : ''}>GitHub${appState.connections.github ? ' · Connected' : ' · Not connected'}</option>
-        <option value="gitlab"${provider === 'gitlab' ? ' selected' : ''}>GitLab</option>
-      </select>
-    </label>
-    <label class="field">Repository
-      <input id="repo-name" class="mono" name="repository" list="org-repo-list" value="${esc(current?.repository || '')}" placeholder="owner/repo" spellcheck="false" required autofocus>
-      <datalist id="org-repo-list">${orgRepositories.map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist>
-      <div class="repo-quick-picks" role="group" aria-label="Organization repositories">${orgRepositories.map(r => `<button type="button" data-pick-repo="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-    </label>
-    <label class="field">Base branch <small>(optional)</small>
-      <input id="repo-base" class="mono" name="base" value="${esc(current?.base || '')}" placeholder="Default branch (e.g. dev or main)" spellcheck="false">
-      <small>The fleet branches off this base and opens pull requests targeting it.</small>
-    </label>
-    ${modalActions(`${current ? '<button type="button" class="secondary" data-action="clear-draft-repo">Clear</button>' : ''}<button class="primary" type="submit">${current ? 'Apply' : 'Add repository'}</button>`)}
+function repositoriesView() {
+  return `<div class="page repositories-page">${pageHeading('Repositories', `Future runs in the ${esc(currentWorkspace().name)} workspace use these repositories.`,
+    `<button type="button" class="secondary repo-add" id="add-workspace-repos" data-action="add-repo" aria-label="Add repositories">${icon('plus')}Add</button>`)}
+    ${workspaceRepositoryList()}</div>`;
+}
+function repositoryDialogActions(label, disabled = false) {
+  return `<div class="modal-actions repo-dialog-actions">
+    <button type="button" class="text-button" data-action="close">Cancel</button>
+    <button type="submit" class="secondary"${disabled ? ' disabled' : ''}>${label}</button>
+  </div>`;
+}
+function openRepositoryDirectory() {
+  if (!appState.connections.github) {
+    dialog('Add repositories', `<p>Connect GitHub in Apps &amp; tools to choose repositories for this workspace.</p>${modalActions(
+      '<button type="button" class="primary" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>')}`);
+    return;
+  }
+  const attached = currentWorkspace().repositories;
+  const options = orgRepositories.filter(name => !attached.some(repo => repo.name === name));
+  if (!options.length) {
+    dialog('Add repositories', '<p>All available repositories are already added.</p>' + modalActions(''));
+    return;
+  }
+  dialog('Add repositories', `<form id="repo-form">
+    <div class="field repo-search"><label for="repo-search" class="sr-only">Search GitHub repositories</label>
+      ${icon('find')}<input type="search" id="repo-search" placeholder="Search repositories" autocomplete="off" autofocus></div>
+    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}">${esc(name)}</label></li>`).join('')}</ul>
+    <p id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</p>
+    ${repositoryDialogActions('Add selected',true)}
   </form>`);
-  $('#repo-name')?.focus();
+  $('#repo-search').focus();
+}
+function openRepositoryBranch(repo) {
+  dialog('Edit base branch', `<form id="repo-branch-form" data-repo="${esc(repo.name)}">
+    <p class="subtle">${esc(repo.name)}</p>
+    <div class="field"><label for="repo-base">Base branch</label>
+      <input class="mono" name="base" id="repo-base" value="${esc(repo.base)}" placeholder="Default branch" spellcheck="false" autocapitalize="none" pattern="\\S*" title="Use a branch name without spaces" aria-describedby="repo-base-hint" autofocus>
+      <small id="repo-base-hint">Leave blank to use the repository’s default branch.</small></div>
+    ${repositoryDialogActions('Save branch')}
+  </form>`);
+  $('#repo-branch-form [name=base]').focus();
+}
+function refreshWorkspaceRepositories(focus) {
+  lastFocus = null;
+  $('#modal').close();
+  $('#workspace-repositories').outerHTML = workspaceRepositoryList();
+  icons($('#workspace-repositories'));
+  ((focus && $(focus, $('#workspace-repositories'))) || $('#add-workspace-repos')).focus();
+}
+function filterWorkspaceRepositories(input) {
+  const query = input.value.trim().toLowerCase();
+  const choices = $$('.repo-choices li', input.form);
+  for (const choice of choices) choice.hidden = !$('input', choice).value.toLowerCase().includes(query);
+  $('#repo-no-matches').hidden = choices.some(choice => !choice.hidden);
 }
 function fleetLists(view) {
   const schedule = scheduleFor(view);
@@ -6224,11 +6353,9 @@ function fleetLists(view) {
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? `Next wake-up at ${wakeupTime(schedule)} UTC` : 'The schedule is paused.', 'Delete schedule: Every 30 minutes','trash',schedule.state === 'paused' ? 'Paused' : '']);
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
-  const access = release ? summarySection('Can access', resourceAccessRow('github', 'GitHub', 'key', 'Organization app · Connected in Apps & tools', !appState.approved && !appState.accessDenied)) : '';
-  const repositories = repositoriesSection(view);
   return fleetList('Wakes on',wake,'Messages only')
-    + (access || fleetList('Can access', [], 'No access configured'))
-    + repositories
+    + repositoriesSection(view)
+    + fleetAccessSection(view)
     + pinnedMemories(view)
     + networkSummary(view);
 }
@@ -6250,6 +6377,7 @@ function summary(view) {
   if (evidenceViews.has(view)) return reviewEvidenceSummary(view);
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
     ${mcpAccessSection()}
+    ${repositoriesSection(view)}
     ${networkSummary(view)}
   </aside>`;
   if (view === 'linkwarden-question') return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
@@ -6306,14 +6434,14 @@ function composerModel(view) {
   const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
   const inheritsDefault = view === 'empty';
   const selected = appState.models[view] || (inheritsDefault || followsRuntime ? '' : previewPlatformModel);
-  const placeholder = inheritsDefault ? 'Workspace default' : 'Runtime model';
+  const placeholder = inheritsDefault ? 'Default model' : 'Runtime model';
   const currentLabel = esc(selected || placeholder);
   const models = new Set([previewPlatformModel,...modelPreview.entries.map(entry=>entry.model)]);
   const defaultModel = previewWorkspaceDefaultModel();
   if (inheritsDefault) models.delete(defaultModel);
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
-    ${inheritsDefault?`<option value="" data-label="Workspace default" ${selected===''?'selected':''}>Workspace default<span class="default-model-name"> · ${esc(defaultModel)}</span></option>`:''}
+    ${inheritsDefault?`<option value="" data-label="${placeholder}" ${selected===''?'selected':''}>Default<span class="default-model-name"> model · ${esc(defaultModel)}</span></option>`:''}
     ${followsRuntime?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
     ${[...models].map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
   </select>${icon('caret-down')}</span>`;
@@ -6341,9 +6469,13 @@ function wakeStrip(view) {
 }
 function composer(empty=false) {
   const view=appState.view;
-  const attachLabel='Attach files';
+  const addressed = empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view));
+  const mention = addressed ? (empty ? 'Mention a fleet' : 'Address a workspace fleet') : 'Mention a source';
+  const inputActions = `<button type="button" class="icon-button" data-action="attach" aria-label="Attach files" title="Attach files (up to 20 MiB each)">${icon('paperclip')}</button>
+    <button type="button" class="icon-button" data-action="mention" aria-label="${mention}" title="${mention}">${icon('at')}</button>`;
+  const controls = empty ? `${composerModel(view)}${inputActions}` : `${inputActions}${composerModel(view)}`;
   const showStop = !empty && turnRuns(view) && !appState.files[view]?.length;
-  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${empty ? composerRepo(view) : ''}${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}${empty ? draftRepositories() : ''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${addressed?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${addressed?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*">${controls}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -7470,8 +7602,17 @@ function restoreAccessRow() {
   return resourceAccessRow('github','GitHub','key','Organization app · Primary destination api.github.com',appState.restoreWriteDecision === null,'restore-access');
 }
 function secretAccessRows() {
-  return appState.secrets.filter(secret => secret.host).map(secret =>
-    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host));
+  return currentWorkspace().secrets.filter(secret => secret.host).map(secret =>
+    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Workspace secret · Sends to ' + secret.host));
+}
+function fleetAccessSection(view) {
+  const github = !appState.connections.github ? [] : [view === 'linkwarden-restore' ? restoreAccessRow()
+    : resourceAccessRow('github', 'GitHub', 'key', 'Organization app · Connected in Apps & tools',
+      view === 'conversation' && !appState.approved && !appState.accessDenied)];
+  const apps = previewConnections.filter(app => app.id !== 'github' && appState.connections[app.id])
+    .map(app => resourceAccessRow(app.id, app.name, 'key', 'Organization app · Connected in Apps & tools'));
+  const access = fleetAccessPreview([...github, ...secretAccessRows(), ...apps]);
+  return summarySection('Can access', access || '<p class="summary-empty">No access configured</p>');
 }
 function linkwardenSummary(view) {
   const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
@@ -7481,7 +7622,7 @@ function linkwardenSummary(view) {
     subagents: [[exampleChildName, 'Done', exampleChildReport]],
     processes: [['Title regression', 'Exit 0', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
   });
-  const access = summarySection('Can access', fleetAccessPreview([restoreAccessRow(), ...secretAccessRows()]));
+  const access = fleetAccessSection(view);
   const repositories = repositoriesSection(view);
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `
@@ -7490,7 +7631,7 @@ function linkwardenSummary(view) {
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${access}${repositories}${output}${sources}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${repositories}${access}${output}${sources}
   </aside></div>`;
 }
 function linkwardenLiveAccess() {
@@ -7601,7 +7742,7 @@ const previewConnections = [
     about:'Follow and answer issues',keywords:['issues','tickets','atlassian'],hint:'Subscribed fleets can reply on Jira issues.'},
   {id:'zoho',name:'Zoho Desk',icon:'support',account:'Support',
     about:'Answer support tickets',keywords:['support','tickets','helpdesk'],hint:'Subscribed fleets can reply on support tickets.'},
-  {id:'github',name:'GitHub',icon:'source',account:'Release workspace',
+  {id:'github',name:'GitHub',icon:'source',account:'agentsfleet',
     about:'Open and review pull requests',keywords:['code','git','repositories','issues'],hint:'Review code and track pull requests.'},
   {id:'pushover',name:'Pushover',icon:'bell',account:'Pushover',
     about:'Send alerts to your phone',keywords:['notifications','alerts','mobile'],hint:pushoverHint},
@@ -7635,8 +7776,8 @@ const mcpPresets = mcpProviders.filter(item => item.token).map(item => ({...item
 const mcpAuthKinds = {none: 'No authentication', bearer_secret: 'Bearer token', header_secret: 'Custom header', oauth: 'Browser sign-in (OAuth)'};
 const mcpAuthHints = {
   none: 'Use for servers that allow access without credentials.',
-  bearer_secret: 'Paste a bearer token or API key. Sealed at organization scope and never shown again.',
-  header_secret: 'Enter the header name from the server’s setup guide and paste its API key.',
+  bearer_secret: 'Use the bearer token or API key from your provider.',
+  header_secret: 'Use the header name and value from your provider.',
   oauth: 'Sign in on the provider’s website to connect for your organization.',
 };
 const connectedMcpSample = new Set(['hubspot', 'notion', 'sentry', 'x']);
@@ -7663,14 +7804,14 @@ function mcpDirectory() {
   return mcpServers.filter(server => !server.needsSignIn || !custom.has(server.endpoint));
 }
 const mcpUsesToken = auth => auth === 'bearer_secret' || auth === 'header_secret';
-const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
+const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable in all workspaces after sign-in' : 'Enable for fleets in all workspaces';
 
 function mcpAccessSection() {
   return summarySection('Can access', fleetAccessPreview([]) || '<p class="summary-empty">No enabled MCP servers</p>');
 }
 function fleetAccessPreview(resources, enabled = mcpServers.filter(server => server.enabled)) {
   const rows = [...resources, ...enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
-    serverGlyphs[server.id] || 'plugs-connected'))];
+    serverGlyphs[server.id] || 'plugs-connected', 'Organization MCP server · Managed in Apps & tools'))];
   if (!rows.length) return '';
   const list = summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-access', 'Access entries', 'access entries', 'summary-access-list');
   const manage = enabled.length ? `<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a>` : '';
@@ -7820,12 +7961,13 @@ function mcpDialogForm(server) {
           Header name<input class="mono" name="header" value="${esc(server?.header || '')}" placeholder="X-API-Key" autocomplete="off" spellcheck="false">
         </label>
         <div class="field"><label for="mcp-token">${auth === 'header_secret' ? 'Header value' : 'Token or API key'}</label>
-          <input id="mcp-token" type="password" class="mono ph-no-capture ph-no-record" name="token" placeholder="${server?.hasToken ? 'Leave blank to keep saved token' : 'Paste token or API key'}" autocomplete="off" spellcheck="false">
-          <small>${server?.hasToken ? 'A token is sealed for this organization. Enter a new value to rotate it.' : 'Sealed at organization scope. Never shown again after saving.'}</small>
+          <input id="mcp-token" type="password" class="mono ph-no-capture ph-no-record" name="token" aria-describedby="mcp-token-hint mcp-token-preview" autocomplete="off" spellcheck="false">
+          <small id="mcp-token-hint"></small>
+          <small id="mcp-token-preview">Use a sample value in this preview.</small>
         </div>
       </div>
     </div>
-    <label class="field mcp-enabled-field"><input type="checkbox" name="enabled" ${(!server || server.enabled) ? 'checked' : ''}><span id="mcp-enable-label">${server && !server.needsSignIn ? 'Enable for all fleets' : mcpEnableLabel(auth)}</span></label>
+    <label class="field mcp-enabled-field"><input type="checkbox" name="enabled" ${(!server || server.enabled) ? 'checked' : ''}><span id="mcp-enable-label">${mcpEnableLabel(server?.connected ? 'none' : auth)}</span></label>
     <details class="mcp-advanced" id="mcp-advanced">
       <summary class="chat-disclosure"><span>Advanced</span>${icon('caret-down')}</summary>
       <div class="field"><label for="mcp-slug">Slug</label>
@@ -7839,18 +7981,43 @@ function mcpDialogForm(server) {
 }
 function openMcpForm(server, preset) {
   dialog(server ? 'Edit MCP server' : 'Add MCP server', mcpDialogForm(server));
-  const fields = $('#mcp-server-form').elements;
+  const form = $('#mcp-server-form');
+  const fields = form.elements;
   if (preset) {
     fields.preset.value = preset;
-    fields.preset.dispatchEvent(new Event('input', {bubbles:true}));
-  }
+    changeMcpPreset(form, preset);
+  } else updateMcpCredentialFields(form);
   (fields.preset || fields.name).focus();
 }
-function updateMcpTokens(form) {
-  const tokenField = form.elements.token;
-  if (!tokenField) return;
-  const label = form.querySelector('label[for="mcp-token"]');
-  if (label) label.textContent = form.elements.auth.value === 'header_secret' ? 'Header value' : 'Token or API key';
+function sameMcpDestination(server, endpoint, auth, header) {
+  return server?.auth === auth && URL.canParse(endpoint) &&
+    new URL(server.endpoint).href === new URL(endpoint).href &&
+    (auth !== 'header_secret' || server.header?.toLowerCase() === header.toLowerCase());
+}
+function updateMcpCredentialFields(form, clearValue = false) {
+  const fields = form.elements;
+  const server = mcpServers.find(item => item.id === form.dataset.server);
+  const auth = fields.auth.value;
+  const usesToken = mcpUsesToken(auth);
+  const header = auth === 'header_secret';
+  const saved = usesToken && server?.hasToken &&
+    sameMcpDestination(server, fields.endpoint.value.trim(), auth, fields.header.value.trim());
+  $('#mcp-secret-fields', form).hidden = !usesToken;
+  $('#mcp-header-field', form).hidden = !header || Boolean(fields.preset?.value);
+  fields.header.disabled = !header;
+  fields.token.disabled = !usesToken;
+  fields.token.required = usesToken && !saved;
+  if (clearValue || !usesToken) fields.token.value = '';
+  $('label[for="mcp-token"]', form).textContent = header ? 'Header value' : 'Token or API key';
+  fields.token.placeholder = saved ? 'Leave blank to keep saved token' : header ? 'Paste header value' : 'Paste token or API key';
+  $('#mcp-token-hint', form).textContent = saved
+    ? 'Leave blank to keep the saved token. Enter a replacement to rotate it.'
+    : server?.hasToken ? 'Enter a token for the new endpoint or authentication settings.'
+    : 'Saved for your organization. The value is hidden after saving.';
+  $('#mcp-auth-hint', form).textContent = auth === 'none' && server?.hasToken
+    ? 'Saving with no authentication removes the saved token.'
+    : mcpAuthHints[auth];
+  $('#mcp-enable-label', form).textContent = mcpEnableLabel(server?.connected ? 'none' : auth);
 }
 function changeMcpPreset(form, name) {
   const fields = form.elements, preset = mcpPresets.find(item => item.name === name);
@@ -7867,8 +8034,7 @@ function changeMcpPreset(form, name) {
     summary.innerHTML = `<span class="mono">${preset.endpoint}</span><strong>${preset.header ? 'Custom header · ' + preset.header : 'Bearer token'}</strong><small>${preset.hint}</small>`;
     $('#mcp-advanced .field', form).before(fields.name.parentElement);
   } else fields.endpoint.parentElement.before(fields.name.parentElement);
-  fields.auth.dispatchEvent(new Event('input',{bubbles:true}));
-  updateMcpTokens(form);
+  updateMcpCredentialFields(form, true);
 }
 function finishMcpDialog(nextControl) {
   lastFocus = null;
@@ -7876,10 +8042,15 @@ function finishMcpDialog(nextControl) {
   nextControl?.focus({preventScroll:true});
 }
 function failMcpForm(form, field, message, code) {
-  $('#mcp-form-feedback').innerHTML = mcpNotice(message, code, 'mcp-form-error');
-  icons($('#mcp-form-feedback'));
+  const feedback = $('#mcp-form-feedback', form);
   const control = form.elements.namedItem(field);
-  if (control && !control.disabled) {
+  const group = control?.closest('.field');
+  const visible = group && !control.disabled && !control.closest('[hidden]');
+  if (visible) group.append(feedback);
+  else $('.modal-actions', form).before(feedback);
+  feedback.innerHTML = mcpNotice(message, code, 'mcp-form-error');
+  icons(feedback);
+  if (visible) {
     if (field === 'slug') $('#mcp-advanced', form).open = true;
     control.setAttribute('aria-invalid', 'true');
     control.setAttribute('aria-errormessage', 'mcp-form-error');
@@ -7900,10 +8071,12 @@ function suggestMcpSlug(name) {
 }
 function saveMcpForm(form) {
   const server = mcpServers.find(item => item.id === form.dataset.server);
-  const data = new FormData(form);
-  const values = Object.fromEntries(['name', 'slug', 'endpoint', 'auth', 'token', 'header'].map(key => [key, String(data.get(key) || '').trim()]));
-  if (server?.hosted) values.auth = server.auth;
-  const {name, slug, endpoint, auth, token, header} = values;
+  const fields = form.elements;
+  const name = fields.name.value.trim();
+  const slug = fields.slug.value.trim();
+  const endpoint = fields.endpoint.value.trim();
+  const auth = server?.hosted ? server.auth : fields.auth.value;
+  const header = auth === 'header_secret' ? fields.header.value.trim() : '';
   const url = URL.canParse(endpoint) ? new URL(endpoint) : null;
   if (!name) return failMcpForm(form, 'name', 'Enter a display name.', '');
   if (!/^[a-z0-9-]{1,32}$/.test(slug)) return failMcpForm(form, 'slug', 'Use 1–32 lowercase letters, digits or hyphens.', '');
@@ -7914,9 +8087,16 @@ function saveMcpForm(form) {
   if (mcpServers.some(item => item !== server && item.slug === slug)) {
     return failMcpForm(form, 'slug', 'This slug is already in use. Choose a different one.', 'UZ-MCP-002');
   }
-  if (auth === 'header_secret' && !header) return failMcpForm(form, 'header', 'Enter the header name.', '');
-  if (mcpUsesToken(auth) && !token && !server?.hasToken) {
-    return failMcpForm(form, 'token', 'Enter a token or API key.', 'UZ-MCP-004');
+  if (auth === 'header_secret' && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(header)) {
+    return failMcpForm(form, 'header', 'Enter an HTTP header name, for example X-API-Key.', '');
+  }
+  const sameDestination = sameMcpDestination(server, endpoint, auth, header);
+  const newToken = mcpUsesToken(auth) && Boolean(fields.token.value.trim());
+  const hasToken = mcpUsesToken(auth) && (newToken || Boolean(server?.hasToken && sameDestination));
+  if (mcpUsesToken(auth) && !hasToken) {
+    const message = server?.hasToken ? 'Enter a token for the changed endpoint or authentication settings.'
+      : auth === 'header_secret' ? 'Enter the header value.' : 'Enter a token or API key.';
+    return failMcpForm(form, 'token', message, 'UZ-MCP-004');
   }
   if (server && mcpStaleUpdate) {
     mcpStaleUpdate = false;
@@ -7926,13 +8106,13 @@ function saveMcpForm(form) {
     $('[data-mcp-action="edit"]', form).focus();
     return;
   }
-  const hasToken = mcpUsesToken(auth) && (!!token || !!server?.hasToken);
-  const saved = {name, slug, endpoint, auth, hasToken, header:auth === 'header_secret' ? header : ''};
+  fields.token.value = '';
+  const saved = {name, slug, endpoint, auth, hasToken, header};
   const needsSignIn = auth === 'oauth';
   const id = server?.id || `sample-${++mcpNewId}`;
-  const enabled = data.has('enabled');
+  const enabled = fields.enabled.checked;
   if (server) {
-    if (token || ['endpoint', 'auth', 'header'].some(key => (server[key] ?? '') !== saved[key])) {
+    if (newToken || !sameDestination) {
       Object.assign(server, {connected:false, probeError:null, needsSignIn});
     }
     Object.assign(server, saved, {changeError:'', enabled});
@@ -8031,14 +8211,7 @@ document.addEventListener('input', event => {
     if (control.name === 'name' && !form.dataset.server && !form.elements.slug.dataset.edited) {
       form.elements.slug.value = suggestMcpSlug(control.value);
     }
-    if (control.name === 'auth') {
-      $('#mcp-auth-hint').textContent = mcpAuthHints[control.value];
-      $('#mcp-secret-fields').hidden = !mcpUsesToken(control.value);
-      $('#mcp-header-field').hidden = !!form.elements.preset?.value || control.value !== 'header_secret';
-      updateMcpTokens(form);
-      const enableLabel = $('#mcp-enable-label', form);
-      if (enableLabel) enableLabel.textContent = mcpEnableLabel(control.value);
-    }
+    if (['endpoint', 'auth', 'header'].includes(control.name)) updateMcpCredentialFields(form, true);
   }
 });
 const exampleNetworks = ['Reddit','Telegram'];
@@ -8093,7 +8266,7 @@ document.addEventListener('click', event=>{
 function connectionsView() {
   const restored = appState.retried;
   const count = previewConnections.filter(item=>appState.connections[item.id]).length + Number(restored);
-  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Connect apps and MCP servers once for your organization. Every workspace (eng, staging, prod) shares them; restrict per fleet in Summary.')}
+  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Organization connections shared by every workspace. To restrict access for a fleet, open Can access in its Summary.')}
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
     <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
@@ -8120,6 +8293,7 @@ function pageView(view) {
   if(view==='usage') return usageView();
   if(view==='security') return securityView();
   if(view==='review') return reviewView();
+  if(view==='repositories') return repositoriesView();
   if(view==='secrets') return secretsView();
   if(view==='connections') return connectionsView();
   return '';
@@ -8153,18 +8327,18 @@ document.addEventListener('change', event => {
   if (event.target.matches('#secret-form [name=shape]')) $('#secret-fields').innerHTML = secretFields(event.target.value);
 });
 document.addEventListener('input', event => {
-  if (event.target.matches('#variable-host, #variable-name, #repo-name')) event.target.setCustomValidity('');
+  if (event.target.matches('#variable-host, #variable-name')) event.target.setCustomValidity('');
 });
 function secretScope(secret) {
   return secret.restricted.length ? 'All except ' + secret.restricted.join(', ') : 'All fleets';
 }
 function secretsView() {
-  return `<div class="page">${pageHeading('Secrets','Workspace secrets for this environment (eng, staging, prod). Saved values stay hidden and attach only to their allowed destination host unless restricted per fleet.',
+  return `<div class="page">${pageHeading('Secrets',`Secrets for the ${esc(currentWorkspace().name)} workspace. Each credential is sent only to its destination host.`,
     `<button class="primary" data-action="add-secret">${icon('plus')}Add secret</button>`)}
     <div class="panel table-scroll secrets-table" role="region" aria-label="Stored secrets" tabindex="0">
       <table class="data-table compact-table"><thead><tr><th scope="col">Name</th><th class="secret-detail" scope="col">Type</th>
         <th class="secret-detail" scope="col">Sends to</th><th class="secret-detail" scope="col">Value</th><th class="secret-detail" scope="col">Available to</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-        <tbody>${appState.secrets.map(secret=>`<tr><td><code>${esc(secret.name)}</code>
+        <tbody>${currentWorkspace().secrets.map(secret=>`<tr><td><code>${esc(secret.name)}</code>
           <small class="secret-compact">Sends to ${esc(secret.host)}<br>${esc(secretScope(secret))}</small></td>
           <td class="secret-detail">Secret</td><td class="secret-detail">${esc(secret.host)}</td>
           <td class="secret-detail muted">${hiddenValue()}</td><td class="secret-detail">${esc(secretScope(secret))}</td>
@@ -8849,6 +9023,14 @@ function sendMessage() {
     $('#composer-status').textContent='Write a message or attach a file.';
     return;
   }
+  if (view === 'empty' && !appState.connections.github && currentWorkspace().repositories.length) {
+    const status = $('#composer-status');
+    status.innerHTML = 'Reconnect GitHub to start a fleet with these workspace repositories. <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>';
+    status.hidden = false;
+    $('#action-announcement').textContent = status.textContent;
+    $('button', status).focus();
+    return;
+  }
   if ($('#review-current')) {
     const files = sentFiles(view);
     input.value = '';
@@ -8911,11 +9093,9 @@ function sendMessage() {
     const destination = 'fleet-'+number;
     const name = 'Fleet '+number;
     fleetNames[destination] = name;
-    workspaceFleets.push({view:destination, name, address:destination});
+    workspaceFleets.push({view:destination, name, address:destination, workspace:appState.workspace});
     appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
     delete appState.models.empty;
-    appState.repositories[destination] = (appState.repositories.empty || []).map(repo => ({...repo}));
-    appState.repositories.empty = [];
     appState.messages[destination] = [entry];
     entry.reply = {id:0,text:'',status:'running'};
     showView(destination);
@@ -9014,7 +9194,7 @@ document.addEventListener('click', e=>{
   }
   if(b.dataset.address){selectAddress(b.dataset.address);return;}
   if(b.dataset.view){
-    if (b.closest('#switch-results')) {
+    if (b.closest('#switch-results') || (b.closest('#modal') && (b.dataset.view === 'repositories' || b.dataset.service === 'app-github'))) {
       lastFocus = null;
       $('#modal').close();
     }
@@ -9103,16 +9283,25 @@ document.addEventListener('click', e=>{
     focus.focus({preventScroll:true});
     return;
   }
-  if(b.dataset.pickRepo){
-    const input = $('#repo-name');
-    if (input) { input.value = b.dataset.pickRepo; input.setCustomValidity(''); $('#repo-base')?.focus(); }
+  if (b.dataset.switchWorkspace) {
+    if (b.dataset.switchWorkspace === appState.workspace) { $('#modal').close(); return; }
+    appState.workspace = b.dataset.switchWorkspace;
+    archiveMode = false;
+    lastFocus = null;
+    $('#modal').close();
+    if (phoneLayout.matches) setSidebarExpanded(false);
+    showView(Object.hasOwn(fleetNames, appState.view) ? 'empty' : appState.view, true);
     return;
   }
-  if(b.dataset.removeRepo){
-    const repo = fleetRepositories(appState.view).find(item => item.id === b.dataset.removeRepo);
-    if (!repo) return;
-    appState.pendingRepo = repo.id;
-    confirmLocal('Remove this repository?', `Future runs will no longer check out ${repo.repository} automatically.`, 'confirm-remove-repo', 'Remove repository');
+  if (b.dataset.editRepo) {
+    const repo = currentWorkspace().repositories.find(item => item.name === b.dataset.editRepo);
+    if (repo) openRepositoryBranch(repo);
+    return;
+  }
+  if (b.dataset.removeRepo) {
+    appState.pendingRepo = b.dataset.removeRepo;
+    confirmLocal('Remove this repository?', `Future runs in the ${esc(currentWorkspace().name)} workspace will skip <strong>${esc(b.dataset.removeRepo)}</strong>. Work in progress keeps its checkout.`, 'confirm-remove-repo', 'Remove repository');
+    $('#modal [data-action="close"]').focus();
     return;
   }
   if(b.dataset.resource){
@@ -9134,7 +9323,7 @@ document.addEventListener('click', e=>{
     return;
   }
   if(b.dataset.variable){
-    const secret=appState.secrets.find(item=>item.name===b.dataset.variable);
+    const secret=currentWorkspace().secrets.find(item=>item.name===b.dataset.variable);
     if(!secret)return;
     dialog('Manage secret',`<p><strong>${esc(secret.name)}</strong></p><p>Sends to ${esc(secret.host)}</p><p>${secret.restricted?.length ? `Restricted on ${esc(secret.restricted.join(', '))}. Available to all other fleets.` : 'Available to all fleets in this workspace.'}</p>
       <p class="subtle">Secret · ${hiddenValue()}</p><div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);
@@ -9241,10 +9430,7 @@ document.addEventListener('click', e=>{
       else setFleetListOpen(!document.body.classList.contains('fleets-open'));break;
     case 'expand-nav':setSidebarExpanded(!document.body.classList.contains('expanded'), true);break;
     case 'account-toggle':toggleMenu('account-menu',b);break;
-    case 'show-workspaces':
-      dialog('Switch workspace', '<button type="button" class="summary-row" data-action="close">Release workspace' + icon('check-circle') + '</button>');
-      lastFocus = $('#account-toggle');
-      break;
+    case 'show-workspaces': openWorkspacePicker(); break;
     case 'fleet-more':toggleMenu('fleet-menu',b);break;
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
@@ -9301,18 +9487,18 @@ document.addEventListener('click', e=>{
       request.focus({preventScroll:true});
       break;
     }
-    case 'add-repo': openRepoDialog(appState.view); break;
-    case 'clear-draft-repo':
-      appState.repositories.empty = [];
-      $('#modal').close();
-      showView('empty');
-      break;
-    case 'confirm-remove-repo':
-      appState.repositories[appState.view] = fleetRepositories(appState.view).filter(item => item.id !== appState.pendingRepo);
+    case 'add-repo': openRepositoryDirectory(); break;
+    case 'confirm-remove-repo': {
+      const repos = currentWorkspace().repositories;
+      const index = repos.findIndex(repo => repo.name === appState.pendingRepo);
+      if (index < 0) break;
+      const [removed] = repos.splice(index, 1);
       appState.pendingRepo = null;
-      $('#modal').close();
-      showView(appState.view);
+      const neighbor = repos[index] || repos.at(-1);
+      refreshWorkspaceRepositories(neighbor && `[data-remove-repo="${CSS.escape(neighbor.name)}"]`);
+      $('#action-announcement').textContent = `${removed.name} removed from ${currentWorkspace().name} workspace.`;
       break;
+    }
     case 'confirm-resource':
       if(appState.pendingResource==='schedule')scheduleFor().state='cancelled';
       else (appState.removed[appState.view] ||= new Set()).add(appState.pendingResource);
@@ -9426,7 +9612,7 @@ document.addEventListener('click', e=>{
           <label><input type="radio" name="shape" value="basic">Username and password</label>
           <label><input type="radio" name="shape" value="headers">Custom headers</label>
         </fieldset>
-        <label class="field">Sends to<input id="variable-host" placeholder="api.example.com" required><small>Attached automatically only on requests to this host.</small></label>
+        <label class="field">Sends to<input id="variable-host" placeholder="api.example.com" required><small>Required host. A pasted HTTP or HTTPS URL is saved as its hostname.</small></label>
         <div id="secret-fields">${secretFields('token')}</div>
         ${previewNote('Use sample values. Only the name and destination appear in this preview.')}
         ${modalActions('<button class="primary" type="submit">Add secret</button>')}</form>`);
@@ -9442,35 +9628,24 @@ document.addEventListener('click', e=>{
 document.addEventListener('submit',e=>{
   if(e.target.method==='dialog')return;
   e.preventDefault();
-  if(e.target.id==='repo-form'){
-    const form = e.target;
-    const targetView = form.dataset.view || appState.view;
-    const provider = form.elements.provider.value;
-    const repoInput = $('#repo-name');
-    const repository = repoInput.value.trim();
-    const base = $('#repo-base').value.trim();
-    if (!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(repository)) {
-      repoInput.setCustomValidity('Enter owner/repo (for example acme/app).');
-      repoInput.reportValidity();
-      return;
-    }
-    const list = fleetRepositories(targetView);
-    const existing = list.find(item => item.provider === provider && item.repository.toLowerCase() === repository.toLowerCase());
-    if (targetView === 'empty') {
-      appState.repositories.empty = [{id:`repo-${++repoNewId}`, provider, repository, base}];
-    } else if (existing) {
-      existing.base = base;
-    } else {
-      list.push({id:`repo-${++repoNewId}`, provider, repository, base});
-    }
-    $('#modal').close();
-    showView(targetView);
-    $('#action-announcement').textContent = `Repository ${repository} configured.`;
+  if (e.target.id === 'repo-form') {
+    const selected = new FormData(e.target).getAll('repositories');
+    if (!selected.length) return;
+    currentWorkspace().repositories.push(...selected.map(name => ({name, base:''})));
+    refreshWorkspaceRepositories();
+    $('#action-announcement').textContent = 'Repositories added to ' + currentWorkspace().name + ' workspace.';
+    return;
+  }
+  if (e.target.id === 'repo-branch-form') {
+    const repo = currentWorkspace().repositories.find(item => item.name === e.target.dataset.repo);
+    repo.base = e.target.elements.base.value.trim();
+    refreshWorkspaceRepositories(`[data-edit-repo="${CSS.escape(repo.name)}"]`);
+    $('#action-announcement').textContent = 'Base branch saved for ' + repo.name + '.';
     return;
   }
   if(e.target.id==='schedule-form'){scheduleFor().wake=$('#wake-time').value;scheduleFor().state='active';$('#modal').close();showView(appState.view);}
   if(e.target.id==='key-form'){const name=$('#key-name').value.trim();if(!name)return;appState.keys.push(name);$('#modal').close();showView('security');dialog('API key created · Preview',`<p>Copy your key now. It won’t be shown again.</p><div class="tool-output"><pre>af_sample_not_a_real_key_7f2a</pre></div>${previewNote('This is a deliberately invalid sample credential.')}<div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);}
-  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}const input = $('#variable-host');
+  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(currentWorkspace().secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}const input = $('#variable-host');
     const raw = input.value.trim();
     if (!raw) { input.setCustomValidity('Enter a destination host.'); input.reportValidity(); return; }
     let host = '';
@@ -9478,11 +9653,18 @@ document.addEventListener('submit',e=>{
       const bare = !raw.includes('://') && !raw.startsWith('[') && raw.split(':').length > 2;
       const url = new URL(raw.includes('://') ? raw : 'https://' + (bare ? '[' + raw + ']' : raw));
       host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-      if (/\s/.test(raw) || !host || host.includes('..')) throw new Error();
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+          || /\s/.test(raw) || !host || host.includes('..')) throw new Error();
     } catch { input.setCustomValidity('Enter a valid hostname.'); input.reportValidity(); return; }
-    appState.secrets.push({name, host, shape:e.target.elements.shape.value, restricted: []});$('#modal').close();showView('secrets');}
+    currentWorkspace().secrets.push({name, host, shape:e.target.elements.shape.value, restricted: []});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
+  if (e.target.matches('#repo-form [name=repositories]')) {
+    const count = $$('#repo-form [name=repositories]:checked').length;
+    const submit = $('#repo-form [type=submit]');
+    submit.disabled = !count;
+    submit.textContent = count ? `Add selected (${count})` : 'Add selected';
+  }
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
     appState.models[appState.view] = picker.value;
@@ -9515,6 +9697,7 @@ document.addEventListener('change',e=>{
   }
 });
 document.addEventListener('input',e=>{
+  if (e.target.id === 'repo-search') filterWorkspaceRepositories(e.target);
   if(e.target.id==='message') {
     appState.inputs[appState.view]=e.target.value;
     syncPreviewControls(appState.view);
@@ -9561,7 +9744,7 @@ function panOverflowLabel(event) {
 document.addEventListener('keydown',e=>{
   if (panOverflowLabel(e)) return;
   if (e.key === 'Escape' && !e.isComposing) {
-    const disclosure = e.target.closest('.run-disclosure[open]');
+    const disclosure = e.target.closest('.run-disclosure[open]') || e.target.closest('.composer-repositories')?.querySelector('details[open]');
     if (disclosure) {
       disclosure.open = false;
       $('summary',disclosure).focus();
@@ -9614,7 +9797,14 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('.popover,#fleet-toggle,#account-toggle,#fleet-more'))closeMenus();
   if(matchMedia('(max-width:680px)').matches && !e.target.closest('.rail'))setSidebarExpanded(false);
 });
-$('#modal').addEventListener('close',()=>{if(!$('#modal').open)$('#secret-form')?.reset();if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});});
+$('#modal').addEventListener('close', event => {
+  if (!event.currentTarget.open) {
+    $('#secret-form')?.reset();
+    const token = $('#mcp-token');
+    if (token) token.value = '';
+  }
+  if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
+});
 $('#forget-memory-dialog').addEventListener('close',event => finishForgetMemory(event.currentTarget));
 window.addEventListener('resize', positionFleetMenu);
 let noticeTimer, noticeFleet;
@@ -9644,7 +9834,7 @@ function syncFleetList(){
   const selected = fleetView(appState.view);
   const row=(view,label,activity)=>`<a class="fleet-row" data-view="${esc(view)}" href="#${esc(view)}" title="${esc(label)}" ${selected === view ? 'aria-current="page"' : ''}><span class="fleet-light" aria-hidden="true"></span>${overflowLabel(label)}${activity ? `<small><span class="sr-only">Archived · Last updated </span>${esc(activity)}</small>` : ''}</a>`;
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleet.name)).join('');
-  const archived=workspaceFleets.filter(fleet=>appState.lifecycle[fleet.view]==='archived');
+  const archived=fleetsInWorkspace().filter(fleet=>appState.lifecycle[fleet.view]==='archived');
   $('#archived-fleets').innerHTML=archived.map(fleet=>row(fleet.view,fleet.name,fleet.activity || 'Today')).join('');
   $('#workspace-fleets').hidden = archiveMode;
   $('#archived-fleets').hidden = !archiveMode;
