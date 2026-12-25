@@ -95,6 +95,24 @@ async fn verify_roles_and_spawn_children(
         .define_subagent_role(&tree.parent_standing, custom_role, guard, tree.now)
         .await
         .expect("define custom writer");
+    // Text no index compression can shorten, at the length one index row holds.
+    let longest: String = (0..64)
+        .map(|part| af_core::etag::sha256_hex(format!("role-{part}").as_bytes()))
+        .collect::<String>()
+        .chars()
+        .take(af_wire::subagent_verb::SUBAGENT_NAME_MAX_BYTES)
+        .collect();
+    let longest_id = mint_id();
+    let longest_role = NewSubagentRole {
+        role_id: &longest_id,
+        name: &longest,
+        ..custom_role
+    };
+    fixtures
+        .runs()
+        .define_subagent_role(&tree.parent_standing, longest_role, guard, tree.now)
+        .await
+        .expect("the longest name the wire admits is one Postgres indexes");
 
     let child_a = invoke_child(
         fixtures,

@@ -3,19 +3,14 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{InvokeSubagentRequest, SubagentBackend, SubagentWorkspaceMode, answered};
+use super::{InvokeSubagentRequest, SubagentBackend, SubagentWorkspaceMode, answered, is_text};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-const MAX_NAME_LEN: usize = 64;
-const MAX_ROLE_LEN: usize = 128;
-const MAX_PROMPT_LEN: usize = 32_768;
-const MAX_MODEL_LEN: usize = 128;
-
-const DETAIL_TYPE_NAME: &str = "type_name must be 1 to 64 non-empty characters with no NUL";
-const DETAIL_ROLE: &str = "role must be 1 to 128 non-empty characters with no NUL";
-const DETAIL_PROMPT: &str = "prompt must be 1 to 32768 non-empty characters with no NUL";
-const DETAIL_MODEL: &str = "model must be 1 to 128 non-empty characters with no NUL";
+const DETAIL_TYPE_NAME: &str = "type_name must be text with no NUL";
+const DETAIL_ROLE: &str = "role must be text with no NUL";
+const DETAIL_PROMPT: &str = "prompt must be text with no NUL";
+const DETAIL_MODEL: &str = "model must be text with no NUL";
 
 /// Arguments accepted by `invoke_subagent`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -63,32 +58,21 @@ impl Handler for InvokeSubagent<'_> {
 
     async fn run(&self, arguments: InvokeSubagentArguments, context: Context<'_>) -> ToolOutput {
         let type_name = arguments.type_name.as_deref().map(str::trim);
-        if type_name.is_some_and(|name| {
-            name.is_empty() || name.chars().count() > MAX_NAME_LEN || name.contains('\0')
-        }) {
+        if type_name.is_some_and(|name| !is_text(name)) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_TYPE_NAME);
         }
         let role = arguments.role.trim();
-        if role.is_empty() || role.chars().count() > MAX_ROLE_LEN || role.contains('\0') {
+        if !is_text(role) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_ROLE);
         }
         let prompt = arguments.prompt.trim();
-        if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_LEN || prompt.contains('\0') {
+        if !is_text(prompt) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_PROMPT);
         }
-        let model = match arguments.model.as_deref() {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                if trimmed.is_empty()
-                    || trimmed.chars().count() > MAX_MODEL_LEN
-                    || trimmed.contains('\0')
-                {
-                    return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_MODEL);
-                }
-                Some(trimmed)
-            }
-            None => None,
-        };
+        let model = arguments.model.as_deref().map(str::trim);
+        if model.is_some_and(|named| !is_text(named)) {
+            return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_MODEL);
+        }
         let request = InvokeSubagentRequest {
             type_name,
             role,

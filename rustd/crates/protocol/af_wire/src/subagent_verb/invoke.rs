@@ -2,14 +2,12 @@
 
 use std::borrow::Cow;
 
-use af_validate::nul_free;
+use af_validate::{TEXT_MAX_CHARS, nul_free};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    SUBAGENT_MESSAGE_MAX_BYTES, SUBAGENT_MODEL_MAX_BYTES, SUBAGENT_NAME_MAX_BYTES,
-    SUBAGENT_OPERATION_ID_MAX_BYTES, SUBAGENT_ROLE_MAX_BYTES, WorkspaceMode,
-};
+use super::{SUBAGENT_NAME_MAX_BYTES, SUBAGENT_OPERATION_ID_MAX_BYTES, WorkspaceMode};
+use crate::inference::MODEL_ID_MAX_BYTES;
 
 /// `POST /v1/runners/me/runs/{run_id}/subagents` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -33,15 +31,15 @@ pub struct SubagentInvokeRequest<'a> {
     pub type_name: Option<Cow<'a, str>>,
     /// Distinct short per-invocation worker label.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = SUBAGENT_ROLE_MAX_BYTES), custom(nul_free))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub role: Cow<'a, str>,
     /// Initial task prompt queued into the child lane's inbox.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = SUBAGENT_MESSAGE_MAX_BYTES), custom(nul_free))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub prompt: Cow<'a, str>,
     /// Optional model override (must be allowed by the parent's policy).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
-    #[garde(inner(length(bytes, min = 1, max = SUBAGENT_MODEL_MAX_BYTES), custom(nul_free)))]
+    #[garde(inner(length(bytes, min = 1, max = MODEL_ID_MAX_BYTES), custom(nul_free)))]
     pub model: Option<Cow<'a, str>>,
     /// Workspace isolation mode (`inherit`, `share`, or `branch`).
     #[serde(default)]

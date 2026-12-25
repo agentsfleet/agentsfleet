@@ -138,6 +138,12 @@ pub trait SubagentBackend: Send + Sync + fmt::Debug {
     fn kill_all<'a>(&'a self, call: &'a CallRef) -> SubagentFuture<'a>;
 }
 
+/// Whether `value`, already trimmed, says something a backend can store. How
+/// long it may be is the backend's to say.
+fn is_text(value: &str) -> bool {
+    !value.is_empty() && !value.contains('\0')
+}
+
 /// Formats a backend reply into a [`ToolOutput`].
 pub(super) fn answered(reply: Result<String, Refusal>) -> ToolOutput {
     match reply {

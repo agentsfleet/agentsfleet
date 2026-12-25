@@ -3,15 +3,13 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{SendMessageRequest, SubagentBackend, answered};
+use super::{SendMessageRequest, SubagentBackend, answered, is_text};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-const MAX_RECIPIENT_LEN: usize = 128;
-const MAX_MESSAGE_LEN: usize = 32_768;
-
-const DETAIL_RECIPIENT: &str = "recipient must be a non-empty conversation_id from a prior tool result or message (max 128 chars, no NUL)";
-const DETAIL_MESSAGE: &str = "message must be 1 to 32768 non-empty characters with no NUL";
+const DETAIL_RECIPIENT: &str =
+    "recipient must be a conversation_id from a prior tool result or message, with no NUL";
+const DETAIL_MESSAGE: &str = "message must be text with no NUL";
 
 /// Arguments accepted by `send_message`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -42,15 +40,11 @@ impl Handler for SendMessage<'_> {
 
     async fn run(&self, arguments: SendMessageArguments, context: Context<'_>) -> ToolOutput {
         let recipient = arguments.recipient.trim();
-        if recipient.is_empty()
-            || recipient.chars().count() > MAX_RECIPIENT_LEN
-            || recipient.contains('\0')
-        {
+        if !is_text(recipient) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_RECIPIENT);
         }
         let message = arguments.message.trim();
-        if message.is_empty() || message.chars().count() > MAX_MESSAGE_LEN || message.contains('\0')
-        {
+        if !is_text(message) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_MESSAGE);
         }
         let request = SendMessageRequest { recipient, message };

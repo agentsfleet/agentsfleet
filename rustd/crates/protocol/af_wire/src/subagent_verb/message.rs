@@ -2,11 +2,11 @@
 
 use std::borrow::Cow;
 
-use af_validate::nul_free;
+use af_validate::{TEXT_MAX_CHARS, nul_free};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-use super::{SUBAGENT_MESSAGE_MAX_BYTES, SUBAGENT_OPERATION_ID_MAX_BYTES};
+use super::SUBAGENT_OPERATION_ID_MAX_BYTES;
 
 /// `POST /v1/runners/me/runs/{run_id}/subagents/messages` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -29,7 +29,7 @@ pub struct SubagentMessageRequest<'a> {
     pub recipient_lane_id: Cow<'a, str>,
     /// Message text delivered to the target lane's inbox.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = SUBAGENT_MESSAGE_MAX_BYTES), custom(nul_free))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: Cow<'a, str>,
 }
 
