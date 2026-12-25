@@ -13,6 +13,10 @@ use crate::run::affinity::Fence;
 use crate::run::settle::Reported;
 
 const DELIVERY_STAGE: &str = "agentsfleet_fleet_delivery_stage_seconds";
+
+/// Held by both tests: the histogram is the process's, so one test's samples
+/// would land inside the other's before-and-after window.
+static STAGES_READ: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const STAGES: [&str; 5] = [
     "event_to_complete",
     "assign_to_report",
@@ -89,6 +93,9 @@ const fn split(tools_ms: u64) -> RunSegments {
 /// records nothing.
 #[test]
 fn test_completion_records_every_stage_once() -> Result<(), &'static str> {
+    let _stages = STAGES_READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let metrics = Metrics::install();
     let run = payload()?;
     let before = read(&metrics, "chat");
@@ -120,6 +127,9 @@ fn test_completion_records_every_stage_once() -> Result<(), &'static str> {
 // why_new=one series held every lane; seam=the settled report's recorder.
 #[test]
 fn a_tasks_completion_stays_out_of_the_chat_lane() -> Result<(), &'static str> {
+    let _stages = STAGES_READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let metrics = Metrics::install();
     let mut run = payload()?;
     run.lane_type = af_core::lane::lane_type::TASK.to_owned();
