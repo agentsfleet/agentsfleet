@@ -44,10 +44,11 @@ it("collapses only the matching warning when saving resumes", () => {
   const recovery = screen.getByRole("button", {name: "Saving again"});
   expect(recovery.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText(TASK_BASE_WARNING)).toBeNull();
-  expect(screen.getByText(TURN_WARNING).classList.contains("text-warning")).toBe(true);
+  expect(screen.getByText(TURN_WARNING).classList.contains("text-muted-foreground")).toBe(true);
+  expect(screen.getByText(TURN_WARNING).closest("output")?.querySelector("svg")?.classList.contains("text-attention")).toBe(true);
   expect(screen.getByText(TASK_INCREMENT_WARNING)).toBeTruthy();
   fireEvent.click(recovery);
-  expect(screen.getByText(TASK_BASE_WARNING).classList.contains("text-warning")).toBe(true);
+  expect(screen.getByText(TASK_BASE_WARNING).classList.contains("text-attention")).toBe(true);
 });
 
 it("keeps a one-byte excess visible when the human-readable sizes would round together", () => {

@@ -189,25 +189,35 @@ export async function verifyReference(body: Locator, c: Placement, theme: keyof 
     equal(await citation.first().getAttribute("target"), "_blank");
   }
   if (c.route === "linkwarden-question" || c.route === "chat-question") {
-    await checkQuestionAmber(body, colors.amber);
+    await checkQuestionNeutral(body);
   }
   if (c.route === "linkwarden-restore") await checkRestoreCommands(body, colors);
 }
 
-export async function checkQuestionAmber(body: Locator, amber: string) {
+export async function checkQuestionNeutral(body: Locator) {
   const card = body.getByRole("region", {name: "Question for you", exact: true});
   const title = card.getByText("Question for you", {exact: true});
-  equal(await title.evaluate((node) => getComputedStyle(node).color), amber, "Question heading must use warm amber");
-  if (await title.locator("svg").count()) {
-    equal(
-      await title
-        .locator("svg")
-        .first()
-        .evaluate((n) => getComputedStyle(n).color),
-      amber,
-      "Question icon must use warm amber",
-    );
-  }
+  await checkNeutralInk(title, "Question heading");
+  const icon = title.locator("svg").first();
+  if (await icon.count()) await checkNeutralInk(icon, "Question icon");
+}
+
+export async function checkNeutralInk(target: Locator, subject: string) {
+  const neutral = await target.evaluate(node => {
+    const color = getComputedStyle(node).color;
+    const swatch = document.createElement("span");
+    node.parentElement!.append(swatch);
+    try {
+      return ["--text", "--secondary", "--text-muted", "--text-dim"].some(token => {
+        if (!getComputedStyle(node).getPropertyValue(token)) return false;
+        swatch.style.color = `var(${token})`;
+        return getComputedStyle(swatch).color === color;
+      });
+    } finally {
+      swatch.remove();
+    }
+  });
+  ok(neutral, `${subject} must use neutral ink`);
 }
 
 async function checkRestoreCommands(body: Locator, colors: (typeof COLORS)[keyof typeof COLORS]) {

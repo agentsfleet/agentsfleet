@@ -41,11 +41,11 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
     {prompt}
   </section>;
   return <WorkSection id="fleet-approvals" className="ph-no-capture ph-no-record" title={question ? "Question for you" : needsApproval ? "Needs your approval" : gate ? "Approval decision" : "Approvals"}
-    count={!question && needsApproval && count > 0 ? count : undefined} attention={!question && needsApproval}>
+    count={!question && needsApproval && count > 0 ? count : undefined} tone={!question && needsApproval ? "attention" : undefined}>
     {prompt ?? (gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
       onResolved={fleet => {setSelected({gate, decided: true}); if (gate.gate_type === APPROVAL_GATE_TYPE.ACCESS) onResolved?.(fleet);}} /> : read.kind === "loading" ?
       <output className="text-eyebrow text-muted-foreground" data-chat-loading="true">Reading request…</output> :
-      <SummaryDisclosure label={retrying ? "Checking approval status…" : failureLabel}>
+      <SummaryDisclosure tone="attention" label={retrying ? "Checking approval status…" : failureLabel}>
         {read.kind === "inaccessible" ? <p>{read.status === 401 ? "Reload this page to sign in again."
           : "Switch accounts or ask your workspace owner for approval access."}</p> :
         <Button variant="ghost" size="sm" onClick={retrying ? undefined : retry} aria-disabled={retrying} aria-busy={retrying}>

@@ -284,8 +284,8 @@ test("the access preview keeps expanded rows actionable", async ({page}) => {
   await toggle.press("Enter");
   await expect(access.getByRole("listitem")).toHaveCount(6);
   await restrict.click();
-  const dialog = page.getByRole("dialog", {name: "Restrict this access?"});
-  await dialog.getByRole("button", {name: "Restrict access"}).click();
+  await expect(restrict).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(access.getByRole("button", {name: "Allow access: Incident tools"})).toBeFocused();
   await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
   await expect(toggle).toBeFocused();

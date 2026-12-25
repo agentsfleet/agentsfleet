@@ -9,12 +9,11 @@
 // Three surfaces read this module — the console thread, the console summary
 // strip, and the turns table — so the vocabulary cannot drift between them.
 
-import { validate as isUuid } from "uuid";
 import type { TurnDetail, TurnRow, TurnStatusValue } from "@/lib/api/turns";
 import { FLEET_ACTIVITY, fleetActivityText } from "./fleet-activity";
 // Re-exported below so every consumer keeps importing this one module.
 import {
-  TASK_REPORT_PREFIX, taskReportHeadline,
+  CONTINUATION_ACTOR_PREFIX, isGateContinuationActor, TASK_REPORT_PREFIX, taskReportHeadline,
   turnHeadlineFrom,
   steerMessageFrom,
 } from "./turn-payload";
@@ -91,7 +90,7 @@ export type MessageRole = "user" | "assistant" | "system";
 export function roleFor(actor: string): MessageRole {
   // A continuation carries the trigger it resumed; a resumed steer is still the
   // operator's turn.
-  const base = actor.startsWith("continuation:") ? actor.slice("continuation:".length) : actor;
+  const base = baseActorOf(actor);
   // Another fleet's steer is a turn put to this fleet, as a person's is.
   if (base.startsWith(ACTOR.STEER_PREFIX) || base.startsWith(ACTOR.FLEET_STEER_PREFIX)) return "user";
   if (base === ACTOR.FLEET) return "assistant";
@@ -111,11 +110,10 @@ export function isSteerBy(actor: string, subject: string | null): boolean {
 // connector actor like `slack:<member-id>`. The whole point of the sender label
 // is that no operator sees an identifier (Invariant 2).
 const OPAQUE_ID = /^(user_|sess_|org_)/i;
-const CONTINUATION_PREFIX = "continuation:";
 
 /** The actor a message speaks for: a continuation carries the one it resumed. */
 export function baseActorOf(actor: string): string {
-  return actor.startsWith(CONTINUATION_PREFIX) ? actor.slice(CONTINUATION_PREFIX.length) : actor;
+  return actor.startsWith(CONTINUATION_ACTOR_PREFIX) ? actor.slice(CONTINUATION_ACTOR_PREFIX.length) : actor;
 }
 
 /**
@@ -133,7 +131,7 @@ export function senderLabelFor(actor: string, fleetName?: string): string {
   if (base.startsWith(ACTOR.WEBHOOK_PREFIX)) return sourceOf(base.slice(ACTOR.WEBHOOK_PREFIX.length));
   if (base.startsWith(TASK_REPORT_PREFIX)) return SENDER.TASK_REPORT;
   if (base === ACTOR.CRON || base.startsWith(`${ACTOR.CRON}:`)) return SENDER.SCHEDULE;
-  if (base === ACTOR.CONTINUATION || (actor !== base && isUuid(base))) return SENDER.CONTINUATION;
+  if (base === ACTOR.CONTINUATION || isGateContinuationActor(actor)) return SENDER.CONTINUATION;
   if (base === ACTOR.CONFIG_RELOAD) return SENDER.CONFIG_RELOAD;
   if (base === ACTOR.GATE_BLOCKED) return SENDER.APPROVAL_GATE;
   // The message's first line names the sending fleet; the label names its kind.

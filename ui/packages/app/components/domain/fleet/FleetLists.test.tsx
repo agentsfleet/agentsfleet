@@ -161,18 +161,27 @@ describe("the fleet page's lists", () => {
     expect(calls.filter(call => call.path === `${BASE}/repositories`)).toHaveLength(2);
   });
 
-  it("removing a pinned memory deletes it", async () => {
+  it("keeps a pinned memory after a refused removal and deletes it on retry", async () => {
     lists();
-    serve("DELETE", `${BASE}/memories/evidence`, () => response(null, 204));
+    let retry = false;
+    const deletion = `${BASE}/memories/evidence`;
+    serve("DELETE", deletion, () => retry ? response(null, 204) : response({user_message: "Memory is unavailable right now."}, 503));
     page();
-    fireEvent.click(await screen.findByRole("button", {name: "Remove pinned memory: evidence"}));
-    const dialog = await screen.findByRole("alertdialog");
+    const remove = await screen.findByRole("button", {name: "Remove pinned memory: evidence"});
+    fireEvent.click(remove);
+    const dialog = within(await screen.findByRole("alertdialog"));
     expect(calls.some(call => call.method === "DELETE")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", {name: "Remove"}));
-    await waitFor(() => expect(screen.queryByText("Always link the evidence.")).toBeNull());
-    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([`${BASE}/memories/evidence`]);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", {name: "Remove"}));
+    expect(await dialog.findByText("Memory is unavailable right now.")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", {name: "Cancel"}));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(PIN.content, rowLabel)).toBeTruthy();
+    retry = true;
+    fireEvent.click(remove);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Remove"}));
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
+    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([deletion, deletion]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("restricts an allowed resource, restores a restricted resource, and removes triggers and repositories", async () => {
@@ -188,11 +197,9 @@ describe("the fleet page's lists", () => {
     await waitFor(() => expect(screen.queryByText("Webhook · sentry")).toBeNull());
 
     fireEvent.click(screen.getByRole("button", {name: "Restrict access: GitHub"}));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Restrict access"}));
     await waitFor(() => expect(screen.getByRole("button", {name: "Allow access: GitHub"})).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", {name: "Allow access: grafana"}));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Allow access"}));
     await waitFor(() => expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", {name: "Remove repository: org/app"}));
@@ -222,40 +229,38 @@ describe("the fleet page's lists", () => {
     else expect(within(wakes).queryByText(SCHEDULE.description)).toBeNull();
   });
 
-  it("keeps a row and its dialog when the restriction is refused, and cancels without a write", async () => {
+  it("keeps an access write inline, blocks duplicate clicks and leaves refused access available to retry", async () => {
     lists();
-    serve("POST", `${BASE}/access-restrictions`, () => response({user_message: "Only a signed-in person can restrict access."}, 403));
+    const result = Promise.withResolvers<Response>();
+    serve("POST", `${BASE}/access-restrictions`, () => result.promise);
     page();
-    fireEvent.click(await screen.findByRole("button", {name: "Restrict access: GitHub"}));
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", {name: "Restrict access"}));
-    expect(await within(dialog).findByText(/doesn’t have access here/)).toBeTruthy();
-    expect(screen.getByRole("button", {name: "Restrict access: GitHub", hidden: true})).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    fireEvent.click(screen.getByRole("button", {name: "Restrict access: GitHub"}));
-    expect(within(await screen.findByRole("alertdialog")).queryByText(/doesn’t have access here/)).toBeNull();
+    const restrict = await screen.findByRole("button", {name: "Restrict access: GitHub"});
+    fireEvent.click(restrict);
+    expect(restrict.getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(restrict);
+    fireEvent.click(screen.getByRole("button", {name: "Allow access: grafana"}));
+    result.resolve(response({user_message: "Only a signed-in person can restrict access."}, 403));
+    expect((await within(section("Can access")).findByRole("alert")).textContent).toMatch(/doesn’t have access here/);
+    expect(restrict.getAttribute("aria-busy")).toBeNull();
+    expect(calls.filter(call => call.method === "POST")).toHaveLength(1);
+    expect(calls.some(call => call.method === "DELETE")).toBe(false);
   });
 
   it("refuses restoring access when the restricted entry carries no restriction id", async () => {
     lists({access: [{...RESTRICTED_GRAFANA, restriction_id: null}]});
     page();
     fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
-    expect(await within(dialog).findByText("This resource is not restricted.")).toBeTruthy();
+    expect((await within(section("Can access")).findByRole("alert")).textContent).toMatch("This resource is not restricted.");
   });
 
-  it("stops a stale Allow confirmation when a pending request arrives", async () => {
+  it("shows Review when a pending request arrives before Allow completes its access check", async () => {
     lists();
     page();
-    fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
-    const dialog = await screen.findByRole("alertdialog");
     const pending = {...RESTRICTED_GRAFANA, pending_gate_id: "0199a801-1000-7000-8000-0000000000e8"};
     serve("GET", `${BASE}/access`, () => response({items: [pending]}));
-    fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
-    expect(await within(dialog).findByText(/review the updated list/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
+    expect((await within(section("Can access")).findByRole("alert")).textContent).toMatch(/review the updated list/i);
     expect(await screen.findByRole("button", {name: "Review access: grafana"})).toBeTruthy();
     expect(calls.some(call => call.method === "DELETE")).toBe(false);
   });
@@ -276,10 +281,8 @@ describe("the fleet page's lists", () => {
     ] : [RESTRICTED_GRAFANA, sharedMcp]}));
     serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, () => {restored = true; return response(null, 204);});
     page();
+    expect(within(section("Can access")).getByText("Restricted · Allow also affects KB Shared")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
-    const confirmation = await screen.findByRole("alertdialog");
-    expect(confirmation.textContent).toContain("grafana, KB Shared");
-    fireEvent.click(within(confirmation).getByRole("button", {name: "Allow access"}));
     await waitFor(() => {
       expect(calls.filter(call => call.path === `${BASE}/access`)).toHaveLength(2);
       expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy();
@@ -322,13 +325,11 @@ it("refuses a stale restore after the access state changes and skips reloads aft
   function Capture() {commands = useFleetLists(); return null;}
   lists({access: [RESTRICTED_GRAFANA]});
   const view = page(<><FleetListSections /><Capture /></>);
-  fireEvent.click(await screen.findByRole("button", {name: "Allow access: grafana"}));
-  const dialog = await screen.findByRole("alertdialog");
   serve("GET", `${BASE}/access`, () => response({items: [WITH_REQUEST]}));
   await act(async () => commands?.reloadAccess());
-  await screen.findByRole("button", {name: "Review access: grafana", hidden: true});
-  fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
-  expect(await within(dialog).findByText(/review the current request/)).toBeTruthy();
+  await screen.findByRole("button", {name: "Review access: grafana"});
+  const tryStaleRestore = () => commands?.toggleAccess({kind: "allow", entry: RESTRICTED_GRAFANA});
+  expect(await tryStaleRestore()).toBe("Access changed. Review the current access or request.");
   expect(calls.some(call => call.method === "DELETE")).toBe(false);
   const before = calls.length;
   view.unmount();
@@ -342,9 +343,6 @@ it("keeps a single MCP restriction in place when its final access read fails", a
   serve("GET", `${BASE}/access`, () => response({user_message: "Temporarily unavailable"}, 503));
   page();
   fireEvent.click(await screen.findByRole("button", {name: "Allow access: Notion"}));
-  const dialog = await screen.findByRole("alertdialog");
-  expect(dialog.textContent).toContain("Remove the restriction affecting Notion.");
-  fireEvent.click(within(dialog).getByRole("button", {name: "Allow access"}));
-  expect(await within(dialog).findByText(/unavailable|try again/i)).toBeTruthy();
+  expect((await within(section("Can access")).findByRole("alert")).textContent).toMatch(/unavailable|try again/i);
   expect(calls.some(call => call.method === "DELETE")).toBe(false);
 });

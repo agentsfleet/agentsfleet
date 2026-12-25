@@ -82,21 +82,24 @@ function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?
     </> : null}
   </>;
   return <><Section asChild className="block gap-0"><section aria-label="Current work" data-has-tasks={tasks.length > 0 || undefined} className="ph-no-capture ph-no-record min-w-0">
-    {view.readOnly ? <WorkSection title="Status"><SummaryDisclosure label="Archived" icon={ArchiveBoxIcon}>
+    {view.readOnly ? <WorkSection title="Status"><SummaryDisclosure tone="neutral" label="Archived" icon={ArchiveBoxIcon}>
       <p>Permanently stopped. This fleet cannot resume.</p>
       {savedWork}
     </SummaryDisclosure></WorkSection> : <>
-    {page && latest?.status === TURN_STATUS.FLEET_ERROR && latest.id !== reportedFailure && !latest.replyRecovering ? <WorkSection title="Needs attention" attention>
-      <SummaryDisclosure label={latest.failureLabel ? failureSentenceFor(latest.failureLabel) : OUTCOME.FAILED}>
+    {page && latest?.status === TURN_STATUS.FLEET_ERROR && latest.id !== reportedFailure && !latest.replyRecovering ? <WorkSection title="Needs attention" tone="failure">
+      <SummaryDisclosure tone="failure" label={latest.failureLabel ? failureSentenceFor(latest.failureLabel) : OUTCOME.FAILED}>
         <p>{turnOutcome(latest) || OUTCOME.FAILED}</p>
         {latest.role !== "system" ? <a className="underline underline-offset-2" href={`#fleet-failure-${latest.id}`}>Review in conversation</a> : null}
       </SummaryDisclosure>
     </WorkSection> : null}
     {(!read || !accessLost(read.resource)) ? approvalsInChat
-      ? pendingRequest ? <WorkSection title="Needs a response" count={pendingCount || undefined} attention>
-        <a href="#fleet-approvals" className="inline-flex items-center gap-sm text-label text-pulse hover:underline">
-          Review in chat<CaretRightIcon size={14} aria-hidden="true" />
-        </a>
+      ? pendingRequest ? <WorkSection title="Needs a response" count={pendingCount || undefined} tone="attention">
+        <div className="flex items-center justify-between gap-md">
+          <a href="#fleet-approvals" className="inline-flex items-center gap-sm text-label leading-label text-pulse hover:underline">
+            Review in chat<CaretRightIcon size={14} aria-hidden="true" />
+          </a>
+          <span className="text-eyebrow leading-eyebrow text-attention">Pending</span>
+        </div>
       </WorkSection> : null
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {savedWork}
@@ -111,7 +114,7 @@ function WorkLoading() {
 function WorkReadStatus({resource, retry}: {resource: DurableTaskResource<DurableTaskPage>; retry: () => void}) {
   if (resource.kind === "loading") return <WorkLoading />;
   if (resource.kind === "ready") return null;
-  return <SummaryDisclosure label={resource.previous ? "Last confirmed work" : "Current work unavailable"}>
+  return <SummaryDisclosure tone="attention" label={resource.previous ? "Last confirmed work" : "Current work unavailable"}>
     {resource.previous ? <p>Couldn’t refresh current work. Last confirmed progress is shown.</p> : null}
     <Button variant="ghost" size="compact" onClick={retry}>Reload current work</Button>
   </SummaryDisclosure>;
@@ -132,12 +135,13 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   return <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
     {ordered.map(task => {
       const status = TASK_STATUS[task.status];
+      const showStatus = status.attention || task.status === "waiting" || task.status === "paused";
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
       const detail = confirmed(resource);
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
       const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="font-[650] leading-normal" trailing={
-        <span data-chat-loading={active} className={status.attention ? "shrink-0 text-eyebrow font-normal leading-eyebrow text-warning" : "sr-only"}>{status.label}</span>
+        <span data-chat-loading={active} className={cn(showStatus ? "shrink-0 text-eyebrow font-normal leading-eyebrow" : "sr-only", status.attention ? "text-attention" : "text-muted-foreground")}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
       if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
         className={cn(SUMMARY_ROW, "w-full rounded-chip py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>

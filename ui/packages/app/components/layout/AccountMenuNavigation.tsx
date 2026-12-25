@@ -45,7 +45,7 @@ function MenuLinks({ items, workspaceId, billing }: { items: NavEntry[]; workspa
       <Link href={href} aria-current={href === activeHref ? "page" : undefined}
         className={cn(href === activeHref && "bg-accent text-primary")}
         >
-        <entry.icon weight={href === activeHref ? "bold" : "regular"} size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="flex-1">{entry.label}</span>
+        <entry.icon weight={href === activeHref ? "bold" : "regular"} size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 flex-1">{entry.label}</span>
         {entry.path === "/settings/billing" && billing ? <Suspense fallback={null}><ShellBalance billing={billing} menu /></Suspense> : null}
       </Link>
     </DropdownMenuItem>;

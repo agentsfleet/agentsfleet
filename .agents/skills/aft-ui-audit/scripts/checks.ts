@@ -7,7 +7,7 @@ import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {savedToolTrace} from "@fixtures/fleet-tool-cases";
 import {capture} from "./evidence";
 import {COLORS, coreResult, FIXED_TIME, message, recordError} from "./model";
-import {DOCUMENT, load, mount} from "./reference";
+import {checkNeutralInk, DOCUMENT, load, mount} from "./reference";
 
 const TURN_AT = "2026-12-08T11:44:00.000Z";
 const STREAM_TURN_ID = "0199a801-1000-7000-8000-0000000000e1";
@@ -188,7 +188,9 @@ export async function runCoreChecks(
         equal(await composer.inputValue(), "Keep my existing draft intact.", "Reply in chat must preserve composer draft");
 
         const approvalLabel = page.locator("#restore-write-request .inline-chat-label");
-        equal(await approvalLabel.evaluate((n) => getComputedStyle(n).color), colors.amber, "Pending approval must be warm amber");
+        await checkNeutralInk(approvalLabel, "Approval prompt");
+        equal(await approvalLabel.getByText("Pending", {exact: true}).evaluate(n => getComputedStyle(n).color),
+          colors.amber, "Pending approval must use warm amber");
 
         // Tier 3: unresolved failure in red -> confirmed retry demotes to muted row
         const retryTurn = page.locator("#chat-retry");

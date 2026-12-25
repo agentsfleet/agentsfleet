@@ -74,8 +74,6 @@
   border-radius: 12px;
   background: var(--surface-1);
 }
-.fleet-summary .wake-strip fieldset > div[title] { min-width: 3rem; }
-.fleet-summary .wake-strip fieldset > div[title] > span { margin-inline-end: calc(-1 * var(--sp-sm)); }
 .fleet-summary .work-section:has(:focus-visible) > h2.text-text-dim { color: var(--aurora); }
 @media (max-width: 42.5rem), (pointer: coarse) {
   .fleet-summary { --summary-row-pad: 12px; }
@@ -87,7 +85,8 @@
 .fleet-summary [data-has-tasks] .summary-leading,
 .fleet-summary .summary-row > svg:first-child:not(:last-child):not(.summary-leading),
 .fleet-summary .summary-row > span:first-child > svg { color: var(--aurora); }
-.fleet-summary [data-warning=true] > .summary-row > :is(.summary-leading, .overflow-label) { color: var(--warn); }
+.fleet-summary [data-tone="attention"] > .summary-row > :is(.summary-leading, .overflow-label) { color: var(--attention); }
+.fleet-summary [data-tone="failure"] > .summary-row > :is(.summary-leading, .overflow-label) { color: var(--fleet-failure); }
 .fleet-summary .work-section a[target="_blank"] > .overflow-label {
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -188,11 +187,8 @@
   .fleet-summary-banner .watch-title { padding-inline: 12px; }
 }
 @media (max-width: 42.5rem) {
-  .fleet-summary:has(> [data-has-tasks]) {
-    --summary-surface: var(--bg);
-    border-color: transparent;
-    box-shadow: 0 0 0 1px var(--border);
-  }
+  .fleet-summary { border-color: var(--horizon-line); }
+  .fleet-summary:has(> [data-has-tasks]) { --summary-surface: var(--surface-deep); }
   .fleet-summary-banner { border-radius: var(--r-lg) var(--r-lg) 0 0; overflow: clip; }
   .fleet-summary-banner .watch-title { font-size: 16px; }
   .fleet-summary-banner button {

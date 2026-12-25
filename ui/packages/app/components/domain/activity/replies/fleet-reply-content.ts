@@ -11,8 +11,9 @@ export type ReplyContext = {
   wallMs?: number | null;
   turnStatus?: unknown;
   overrides?: ToolOverrides;
-  failedCommandId?: string;
+  failedCallId?: string | null;
   held?: boolean;
+  hideTaskStopText?: boolean;
 };
 export type DefaultReplyContent = {text: string | null; label: string; href: string | null};
 

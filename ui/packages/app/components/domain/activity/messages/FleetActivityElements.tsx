@@ -36,13 +36,14 @@ export function DefaultActivityElement({data}: {data: FleetChatElementData["defa
 function ActivityRow({data, annotation, wokeOnSchedule}: {data: ActivityElementData; annotation: ReactNode; wokeOnSchedule?: boolean}) {
   const senderLabel = useSenderLabel();
   const {details} = data;
-  const body = details.kind === "message" ? <FleetMarkdown expandable external>{details.text}</FleetMarkdown> : null;
+  const markdown = details.kind === "message" || details.kind === "report" ? details.text : "";
+  const body = markdown ? <FleetMarkdown expandable external>{markdown}</FleetMarkdown> : null;
   const sender = senderLabelFor(data.actor, senderLabel);
   return <FleetActivityRow sender={sender} createdAt={data.createdAt}
     detailsLabel={sender === SENDER.TASK_REPORT ? "Report details" : undefined}
     title={data.title} wokeOnSchedule={wokeOnSchedule} headline={data.headline} outcome={data.outcome} failed={data.failed} messageRole="system"
     annotation={body ? <>{body}{annotation}</> : annotation}>
-    {details.kind === "payload" ? <FleetPayloadDisclosure json={details.json} inline /> : null}
+    {details.kind === "payload" || details.kind === "report" ? <FleetPayloadDisclosure json={details.json} inline /> : null}
   </FleetActivityRow>;
 }
 

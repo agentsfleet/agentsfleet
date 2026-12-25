@@ -108,9 +108,9 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
   const toggleAccess = useCallback(async (action: AccessToggle) => {
     const current = access.kind === "ready" && access.items.find(row => sameEntry(row, action.entry));
     if (!current || current.status !== action.entry.status || current.restriction_id !== action.entry.restriction_id || current.pending_gate_id)
-      return "Access changed. Close this dialog and review the current request.";
+      return "Access changed. Review the current access or request.";
     const signal = owner.current.signal;
-    // The delete route also approves any pending gate. Recheck at confirmation,
+    // The delete route also approves any pending gate. Recheck before applying,
     // since another turn can open a gate or change shared access meanwhile.
     if (action.kind === "allow" && current.restriction_id) {
       try {
@@ -122,7 +122,7 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
         if (expected.length !== actual.length || actual.some(row => row.pending_gate_id ||
           !expected.some(item => sameEntry(item, row) && item.label === row.label))) {
           setAccess(() => ({kind: "ready", items: fresh}));
-          return "Access changed. Close this dialog and review the updated list.";
+          return "Access changed. Review the updated list.";
         }
       } catch (cause) {
         return requestErrorMessage(cause);
