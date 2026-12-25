@@ -59,8 +59,8 @@ pub use dependencies::DurableTaskDependencies;
 pub use github::Github;
 pub use head::HeadRefresh;
 pub use head_retry::{
-    HEAD_REFRESH_MAX_RETRIES, HEAD_REFRESH_RETRY_INITIAL_SECS, HEAD_REFRESH_RETRY_MAX_SECS,
-    HeadRefreshRetryOutcome, head_refresh_retry_delay,
+    HEAD_REFRESH_RETRY_INITIAL_SECS, HEAD_REFRESH_RETRY_MAX_SECS, HeadRefreshRetryOutcome,
+    head_refresh_retry_delay,
 };
 use prepared::PreparedItem;
 pub use refusal::DurableTaskRefusal;

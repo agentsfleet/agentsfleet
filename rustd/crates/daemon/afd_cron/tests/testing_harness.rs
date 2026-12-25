@@ -10,9 +10,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_cron::testing::{
-    FakeClock, FakeLivenessMonitor, FakeScheduler, LivenessEvent, RetryDecision,
-};
+use afd_cron::testing::{FakeClock, FakeLivenessMonitor, FakeScheduler, LivenessEvent};
 use afd_cron::{CancelCondition, TimerOutcome};
 use jiff::Timestamp;
 
@@ -186,7 +184,7 @@ fn fake_liveness_monitor_skips_reap_when_unarmed_and_ignores_unknown_runner_supe
 }
 
 #[test]
-fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_silence_and_backoff() {
+fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_and_silence() {
     let start = Timestamp::constant(1_773_565_200, 0);
     let clock = FakeClock::new(start);
     let mut monitor = FakeLivenessMonitor::new(clock.clone());
@@ -214,22 +212,4 @@ fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_silence_and_backoff()
     assert!(monitor.events().iter().any(|event| {
         matches!(event, LivenessEvent::ThreadWoken { fleet_id, .. } if fleet_id == &fleet)
     }));
-
-    assert_eq!(
-        monitor.head_refresh_backoff(0),
-        RetryDecision::RetryAt {
-            attempt: 1,
-            delay: Duration::from_secs(2),
-            fire_at: Timestamp::constant(1_773_565_205, 0),
-        }
-    );
-    assert_eq!(
-        monitor.head_refresh_backoff(4),
-        RetryDecision::RetryAt {
-            attempt: 5,
-            delay: Duration::from_secs(32),
-            fire_at: Timestamp::constant(1_773_565_235, 0),
-        }
-    );
-    assert_eq!(monitor.head_refresh_backoff(5), RetryDecision::Blocked);
 }
