@@ -57,7 +57,8 @@ export function applyReplyRecovery(
 export function applyReplyGone(prev: FleetTurn[], turnId: string, nowMs: number = Date.now()): FleetTurn[] {
   return prev.map((turn) => turn.id === turnId ? closeReasoningSpan({
     ...turn,
-    status: turn.status === AGENTSFLEET_TURN_STATUS.RECEIVED ? AGENTSFLEET_TURN_STATUS.AGENT_ERROR : turn.status,
+    status: turn.status === AGENTSFLEET_TURN_STATUS.RECEIVED || turn.status === AGENTSFLEET_TURN_STATUS.FOLDED
+      ? AGENTSFLEET_TURN_STATUS.AGENT_ERROR : turn.status,
     reply: "",
     thinking: false,
     replyRecovering: false,

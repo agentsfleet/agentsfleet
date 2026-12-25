@@ -2007,7 +2007,8 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .summary-stack .compact-summary > .summary-section > .wake-strip { margin-block-end: 0; }
 
 
-.summary :is(.restore-summary-task, .summary-task > summary) .task-title { white-space: normal; line-height: 1.5; font-weight: 650; }
+.summary :is(.restore-summary-task, .summary-task > summary) .task-title { line-height: 1.5; font-weight: 650; }
+.summary .restore-summary-task > .task-title { white-space: normal; }
 .summary :is(.restore-summary-task, .summary-task > summary) .row-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
 @media (hover:hover) { .summary .summary-row:is(a,button,summary):hover { background: var(--glow); border-radius: 6px; } }
@@ -2560,6 +2561,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .conversation .tool-example-row[data-state="Recovered"] .row-state,
 .conversation .stopped-turn { color: var(--amber); }
 .conversation .tool-example-group > summary > i[data-icon="check-circle"] { color: var(--success); }
+.conversation .tool-example-group > summary > i[data-icon="wrench"] { color: var(--activity-caption); }
 .conversation .tool-example-group > summary { color: var(--secondary); font-weight: 550; }
 #restore-write-request:has(.approval-actions) .inline-chat-label,
 #restore-write-request:has(.approval-actions) .inline-chat-label i { color: var(--amber); }
@@ -4722,6 +4724,7 @@ const outcomeTurns = {
   'chat-retry': ['Retry', '11:57', 'arrow-clockwise'],
   'chat-files': ['File delivery', '11:59', 'file-text'],
   'chat-blocked': ['Mixed tool results', '12:01', 'wrench'],
+  'chat-folded': ['Message receipt', '12:02', 'check-circle'],
 };
 function jumpToOutcome(id) {
   const turn = document.getElementById(id);
@@ -5836,10 +5839,10 @@ function outcomeConversation(view) {
     <article class="assistant-turn">${assistantMeta(view,'11:54')}
       <section id="restore-write-request" class="outcome-card" tabindex="-1">${restoreApprovalBody(appState.outcomeDecision)}</section>
     </article>`;
-  const turns = {'chat-outcomes':recovered, 'chat-attention':question, 'chat-expired':expired,
-    'chat-approval':approval, 'chat-retry':modelTimeoutExample(view), 'chat-blocked':mixedToolOutcome(view)};
-  return Object.entries(turns).map(([id, content]) =>
-    `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`).join('');
+  const receipt = userTurn('Include the CI status too.', 'You · 12:02 · Sent to the active run');
+  const section = (id, content) => `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`;
+  return [section('chat-outcomes', recovered), section('chat-attention', question), section('chat-expired', expired), section('chat-approval', approval),
+    section('chat-retry', modelTimeoutExample(view)), deliveryOutcomes(view), section('chat-blocked', mixedToolOutcome(view)), section('chat-folded', receipt)].join('');
 }
 function mixedToolOutcome(view) {
   return `${userTurn('Verify the title check for the latest pull request commit.', 'You · 12:01')}
@@ -5857,7 +5860,7 @@ function previousAttempt() {
   return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
 }
 function conversation(view) {
-  if (view === 'chat-outcomes') return outcomeConversation(view) + deliveryOutcomes(view) + localMessages(view);
+  if (view === 'chat-outcomes') return outcomeConversation(view) + localMessages(view);
   if (view === toolAudit.route) return walkthrough() + localMessages(view);
   if (verificationFleets.has(view)) return verificationConversation(view);
   if (evidenceViews.has(view)) return reviewEvidenceConversation(view);
@@ -8663,6 +8666,7 @@ function reviewView() {
     <a href="#workspace-setup" target="_blank" rel="noopener" aria-label="Workspace animation (opens in a new tab)">${icon('lightning')}Workspace animation ${icon('arrow-up-right')}</a>
     <a href="#compact-summary">${icon('rail-right')}Compact Summary</a>
     <a href="#chat-blocked">${icon('wrench')}Mixed tool results</a>
+    <a href="#chat-folded">${icon('check-circle')}Message receipt</a>
     <a href="#workspace-retry">${icon('clock-clockwise')}Error screen</a>
     <a href="#app-connection" target="_blank" rel="noopener">${icon('plugs-connected')}App connection recovery ${icon('arrow-up-right')}</a>
     <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>

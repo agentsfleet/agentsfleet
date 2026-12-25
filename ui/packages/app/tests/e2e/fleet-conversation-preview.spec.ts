@@ -44,6 +44,16 @@ test("mixed tool results stay neutral when the task ends blocked", async ({page}
   await expect(failure).toBeVisible();
 });
 
+test("an acknowledged follow-up has a receipt under the message in the preview", async ({page}) => {
+  await page.goto(prototype("chat-folded"));
+  const turn = page.getByRole("region", {name: "Message receipt", exact: true});
+  const message = turn.locator(".user-turn");
+  await expect(message.getByText("Include the CI status too.", {exact: true})).toBeVisible();
+  await expect(message.locator(".message-meta")).toContainText("Sent to the active run");
+  await expect(page.locator("#chat-files ~ #chat-folded")).toHaveCount(1);
+  await expect(turn.locator(".assistant-turn")).toHaveCount(0);
+});
+
 test("chat states are visible together within the fleet while its draft stays put", async ({page, context}) => {
   await page.goto(prototype("chat-outcomes"));
   const draft = page.getByRole("textbox", {name: "Message Chat outcomes"});

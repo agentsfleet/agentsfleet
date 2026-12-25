@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEntry } from "./fleet-stream-entry";
 import { recoverGap, type LiveEntry } from "./fleet-stream-dispatch";
-import { disposeReplyStreams, recoverRunningReplies, setTurnDetailReader, watchReply, type TurnDetailReader } from "./fleet-stream-reply-registry";
-import { getSnapshot, subscribe } from "@/tests/helpers/fleet-streams";
+import { disposeReplyStreams, recoverRunningReplies, REPLY_STALL_MS, setTurnDetailReader, watchReply, type TurnDetailReader } from "./fleet-stream-reply-registry";
+import { appendOptimistic, getSnapshot, reconcileOptimistic, subscribe } from "@/tests/helpers/fleet-streams";
 import { flushBackfill, pageWith } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { row, WS, Z_A, setupRegistryTests, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
@@ -22,8 +22,59 @@ function entry(): LiveEntry {
 
 afterEach(() => { setTurnDetailReader(null); vi.unstubAllGlobals(); });
 
-describe("running detail authorization", () => {
+async function keepaliveFor(source: ReturnType<typeof sourceAt>, heartbeats: number) {
+  for (let sent = 0; sent < heartbeats; sent++) {
+    await vi.advanceTimersByTimeAsync(REPLY_STALL_MS / 3);
+    source.heartbeat();
+  }
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+describe("running detail recovery", () => {
   setupRegistryTests();
+  it("recovers a folded send whose completion was missed without polling during normal traffic", async () => {
+    const actor = "steer:owner";
+    const read = vi.fn<TurnDetailReader>()
+      .mockResolvedValueOnce({ok: true, data: row({turn_id: TURN, actor, status: "queued", response_text: null})})
+      .mockResolvedValueOnce({ok: true, data: row({turn_id: TURN, actor, status: "processed", response_text: "Checks passed."})});
+    setTurnDetailReader(read);
+    const release = subscribe(WS, Z_A, [], () => {});
+    const temporary = appendOptimistic(Z_A, "Include the checks.", actor);
+    reconcileOptimistic(Z_A, temporary, TURN, false, "active-run");
+    const source = sourceAt(0);
+    source.open();
+    await keepaliveFor(source, 2);
+    expect(read).not.toHaveBeenCalled();
+
+    await keepaliveFor(source, 1);
+    expect(read).toHaveBeenCalledExactlyOnceWith(WS, Z_A, TURN, expect.any(AbortSignal));
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: TURN, status: "folded"}]);
+
+    await keepaliveFor(source, 6);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: TURN, status: "processed", text: "Include the checks.", reply: "Checks passed."}]);
+    release();
+  });
+
+  it.each([false, true])("settles an unavailable folded send while preserving a completion that arrived first (%s)", async (completed) => {
+    const response = Promise.withResolvers<Awaited<ReturnType<TurnDetailReader>>>();
+    setTurnDetailReader(vi.fn<TurnDetailReader>().mockReturnValue(response.promise));
+    const release = subscribe(WS, Z_A, [], () => {});
+    const temporary = appendOptimistic(Z_A, "Include the checks.", "steer:owner");
+    reconcileOptimistic(Z_A, temporary, TURN, false, "active-run");
+    const source = sourceAt(0);
+    source.open();
+    await keepaliveFor(source, 3);
+    if (completed) source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: TURN, status: "processed", final_reply: "Checks passed."});
+    response.resolve({ok: false, error: "gone", status: 410});
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getSnapshot(Z_A).turns).toMatchObject([completed
+      ? {id: TURN, status: "processed", reply: "Checks passed."}
+      : {id: TURN, status: "fleet_error", reply: ""}]);
+    release();
+  });
+
   it("cancels the first read on revocation, ignores its late reply and never starts the next read", async () => {
     const response = Promise.withResolvers<Awaited<ReturnType<TurnDetailReader>>>();
     const read = vi.fn<TurnDetailReader>().mockReturnValue(response.promise);

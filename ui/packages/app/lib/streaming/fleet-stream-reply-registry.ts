@@ -3,17 +3,17 @@ import { FRAME_KIND } from "@/lib/api/turns-types";
 import { roleFor } from "@/lib/turns/turn-summary";
 import { factsOf } from "./fleet-stream-facts";
 import {
-  applyDetail,
   closeLivePass,
-  isGone,
+  endWatch,
   readMissingBodies,
   recoverFinalReply,
   refreshSavedTrace,
+  settleFromDetail,
   type ApplyTurns,
   type TurnDetailReader,
 } from "./fleet-stream-detail-recovery";
-import { applyLiveFrame, mergeBackfill } from "./fleet-stream-frames";
-import { applyFinalReplyText, applyReplyDelta, applyReplyGone, applyReplyRecovery } from "./fleet-stream-reply-frames";
+import { applyLiveFrame } from "./fleet-stream-frames";
+import { applyFinalReplyText, applyReplyDelta, applyReplyRecovery } from "./fleet-stream-reply-frames";
 import type { Entry } from "./fleet-stream-entry";
 import { AGENTSFLEET_TURN_STATUS, carriesBody, TERMINAL_STATUSES } from "./fleet-stream-row";
 import { closedAnyAtSettle } from "./fleet-stream-tool-trace";
@@ -67,11 +67,6 @@ function markHeard(entry: Entry, frame: LiveFrame): void {
     entry.replyHeard.set(frame.turn_id, Date.now());
     entry.replyExists.add(frame.turn_id);
   }
-}
-
-function endWatch(entry: Entry, turnId: string): void {
-  entry.replyHeard.delete(turnId);
-  entry.replyExists.delete(turnId);
 }
 
 // One piece of a streamed reply, written through its turn's decoder. A piece
@@ -229,7 +224,7 @@ export function watchReply(
   readNow: boolean,
 ): void {
   entry.replyHeard.set(turnId, Date.now());
-  if (readNow) void settleFromDetail(entry, fleetId, turnId, apply, isCurrent);
+  if (readNow) void settleFromDetail(entry, fleetId, turnId, apply, isCurrent, readTurnDetail);
 }
 
 /** Watches every row a server read shows still running that this tab is not
@@ -269,7 +264,7 @@ export function readStalledReplies(
     // Re-armed before the read: a read that fails, or finds the run still
     // going, is tried again one silence window later, never sooner.
     entry.replyHeard.set(turnId, nowMs);
-    void settleFromDetail(entry, fleetId, turnId, apply, isCurrent);
+    void settleFromDetail(entry, fleetId, turnId, apply, isCurrent, readTurnDetail);
   }
 }
 
@@ -285,72 +280,6 @@ export async function recoverRunningReplies(
     // An older silence read may predate this gap. Wait for it, then read the
     // newly persisted progress under the same coalesced recovery owner.
     await entry.runningReads.get(turnId);
-    await settleFromDetail(entry, fleetId, turnId, apply, isCurrent, signal);
+    await settleFromDetail(entry, fleetId, turnId, apply, isCurrent, readTurnDetail, signal);
   }
 }
-
-// One read of a turn this tab still shows running. An ended run settles its
-// row — status and figures from the row, the answer from its text, its live
-// pass closed — and leaves the watch, as does a row something else settled or
-// a turn the read found gone. Any other failed read, or a run still going,
-// changes nothing: the watch reads it again. A 404 for a turn whose row was
-// never known to exist is one still queued — a replayed
-// send read before a runner took it — and is read again like any other miss.
-async function settleFromDetail(
-  entry: Entry,
-  fleetId: string,
-  turnId: string,
-  apply: ApplyTurns,
-  isCurrent: () => boolean,
-  signal?: AbortSignal,
-): Promise<void> {
-  if (!isCurrent()) return;
-  const pending = entry.runningReads.get(turnId);
-  if (pending !== undefined) return pending;
-  const attempt = entry.replyAttempts.get(turnId);
-  // Revocation clears the read map while keeping the fleet entry cached.
-  // A read joined before the gap must also lose ownership when that happens.
-  const owns = (): boolean => isCurrent() && entry.runningReads.get(turnId) === reading && entry.replyAttempts.get(turnId) === attempt;
-  const reading = readRunningDetail(entry, fleetId, turnId, apply, owns, signal);
-  entry.runningReads.set(turnId, reading);
-  try {
-    await reading;
-  } finally {
-    if (entry.runningReads.get(turnId) === reading) entry.runningReads.delete(turnId);
-  }
-}
-
-async function readRunningDetail(
-  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean, signal = entry.savedReads.signal,
-): Promise<void> {
-  const shown = entry.snapshot.turns.find((turn) => turn.id === turnId);
-  if (shown?.status !== AGENTSFLEET_TURN_STATUS.RECEIVED) {
-    endWatch(entry, turnId);
-    return;
-  }
-  const read = readTurnDetail;
-  if (read === null) return;
-  const pending = read(entry.workspaceId, fleetId, turnId, signal);
-  const result = await pending.catch(() => null);
-  if (!isCurrent()) return;
-  if (!result?.ok) {
-    // A failed read keeps the row as it is and reads again; a gone turn ends
-    // the reads and settles the row, since nothing is left to wait for.
-    if (isGone(entry, turnId, result?.status)) {
-      endWatch(entry, turnId);
-      closeLivePass(entry, turnId);
-      apply((prev) => applyReplyGone(prev, turnId), {});
-    }
-    return;
-  }
-  if (result.data.status === AGENTSFLEET_TURN_STATUS.RECEIVED) {
-    entry.replyExists.add(turnId);
-    apply((prev) => mergeBackfill(prev, [result.data]), {});
-    return;
-  }
-  const detail = result.data;
-  endWatch(entry, turnId);
-  closeLivePass(entry, turnId);
-  apply((prev) => applyDetail(prev, detail), {});
-}
-

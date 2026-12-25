@@ -32,7 +32,7 @@ async function replayFailedGroup(page: Page) {
     const body: ThreadPage = await response.json();
     const turn = body.items[0];
     if (!turn) throw new Error("Missing saved turn");
-    // Nothing runs after the last command, so its failure stands.
+    // The run fails on the final command after several successful calls.
     const names = ["task_start", "http_request", ...Array<string>(9).fill("shell")];
     turn.status = "fleet_error";
     turn.tool_calls = {calls: names.map((name, index) => ({
@@ -85,30 +85,29 @@ test("work outcomes and command rows follow the conversation design", async ({pa
   await reference.close();
 });
 
-test("a group whose last command failed keeps the design's row geometry in the failure tone", async ({page, chatProbe}) => {
+test("mixed tool results match the design and keep the failed command visible in the details", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
   for (const surface of [page, reference]) await surface.setViewportSize({width: 1440, height: 920});
-  await reference.goto(design("linkwarden-restore"));
-  // The reference has no failed group, so its geometry is the settled group's.
-  const sample = reference.locator("#fleet-capture + article .work-group")
-    .filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})}).locator(":scope > summary");
+  await reference.goto(design("chat-blocked"));
+  const sample = reference.locator("#chat-blocked .work-group > summary");
   await replayFailedGroup(page);
   await page.goto(chatProbe + "?research=1");
-  const group = page.getByRole("button", {name: "Tool activity: Command failed · 2 tools, 9 commands"});
-  const geometry = async (row: Locator) => {
-    const {glyphColor: _tone, paths: _glyph, ...rest} = await rowMetrics(row);
-    return rest;
-  };
+  const group = page.getByRole("button", {name: "Tool activity: Tool results · 2 tools, 9 commands"});
+  const failedCommand = page.locator('li[data-tool="shell"][data-state="failed"]');
+  const failureLabel = failedCommand.getByText("Failed: running command", {exact: true});
+  await expect(page.getByRole("alert", {name: "Your fleet couldn’t complete this request."})).toBeVisible();
+  await expect(failedCommand).toBeHidden();
+  await group.click();
+  await expect(failureLabel).toBeVisible();
   for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.mouse.move(1, 1);
       await surface.evaluate(async value => {document.documentElement.dataset.theme = value; await document.fonts.ready;}, theme);
     }
-    await expect.poll(() => geometry(group)).toEqual(await geometry(sample));
-    const failed = await rowMetrics(group);
-    expect(failed.glyphColor).toBe(pink);
-    expect(failed.paths).not.toEqual((await rowMetrics(sample)).paths);
-    await expect(group.locator("[data-chat-loading]")).toHaveCSS("color", pink);
+    const expected = await rowMetrics(sample);
+    await expect.poll(() => rowMetrics(group)).toEqual(expected);
+    await expect(group.locator("[data-chat-loading]")).toHaveCSS("color", expected.color);
+    await expect(failureLabel).toHaveCSS("color", pink);
   }
   await reference.close();
 });
