@@ -72,12 +72,14 @@ export type StoredLedger = { entries: PendingSend[]; foreign: ForeignEntry[] };
 
 const MS_PER_HOUR = 3_600_000;
 const HOURS_PER_DAY = 24;
-/** How long an unresolved send stays recoverable. */
-// Kept: it is the only eviction for dismissal tombstones, which would otherwise fill the origin's storage quota.
-export const PENDING_SEND_TTL_MS = HOURS_PER_DAY * MS_PER_HOUR;
+/** How long a dismissal is remembered: long enough for every open tab to hear
+ * of it, and then gone, or the tombstones would fill the browser's storage. */
+export const DISMISSAL_TTL_MS = HOURS_PER_DAY * MS_PER_HOUR;
 
-export function live<T extends { submittedAtMs: number }>(entries: readonly T[], nowMs: number): T[] {
-  return entries.filter((entry) => nowMs - entry.submittedAtMs < PENDING_SEND_TTL_MS);
+/** What a ledger still holds. A person's unsent words stay until they send or
+ * dismiss them, however old they are; only a dismissal expires. */
+export function live<T extends { state: string; submittedAtMs: number }>(entries: readonly T[], nowMs: number): T[] {
+  return entries.filter((entry) => entry.state !== PENDING_SEND_STATE.DISMISSED || nowMs - entry.submittedAtMs < DISMISSAL_TTL_MS);
 }
 
 /** Whose ledger, for which fleet. `subject` is null until the user is known. */
@@ -143,10 +145,10 @@ function parseLedger(raw: string | null): StoredLedger {
   return ledger;
 }
 
-/** The foreign entries a write keeps: live, and not the id it wrote or holds. */
-export function keptForeign(foreign: readonly ForeignEntry[], written: readonly PendingSend[], operationId: string, nowMs: number): ForeignEntry[] {
+/** The foreign entries a write keeps: all but the id it wrote or holds. */
+export function keptForeign(foreign: readonly ForeignEntry[], written: readonly PendingSend[], operationId: string): ForeignEntry[] {
   const ours = new Set(written.map((entry) => entry.operationId)).add(operationId);
-  return live(foreign, nowMs).filter((entry) => !ours.has(entry.operationId));
+  return foreign.filter((entry) => !ours.has(entry.operationId));
 }
 
 // Removes every mirrored ledger `doomed` names.
