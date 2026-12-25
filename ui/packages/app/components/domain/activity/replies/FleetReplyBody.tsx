@@ -4,18 +4,17 @@ import { useContext } from "react";
 import { QuestionEchoMessage } from "../../approvals/FleetQuestionPresentation";
 import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
-import { FleetReplyFailure } from "./FleetReplyFailure";
+import { FleetReplyFailure, lastFailedRunCall } from "./FleetReplyFailure";
 import { FleetMessageRow, ROW_TONE } from "../messages/FleetMessageRow";
 import { replyThinking } from "./fleet-reply-content";
 import { turnToolStates } from "../tools/presentation/tool-call-activity";
-import { isCommand } from "../tools/presentation/tool-recovery";
 import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
 import { ReplyFiles } from "../../shared/chat/ReplyFiles";
 import { FleetReplyActions } from "./FleetReplyActions";
 import { useRestartAnnouncement, useSettleAnnouncement } from "./FleetReplyAnnouncements";
 import { messageOutcome } from "../messages/fleetFailureCopy";
-import { readOmittedCallCount, readQueued, readReasoningSpan, readReplyRecovering, readReplyWallMs, readRestartAttempt, readRunRestarted, readSubmittedAtMs } from "../messages/fleetMessageReaders";
+import { readOmittedCallCount, readOutcome, readQueued, readReasoningSpan, readReplyRecovering, readReplyWallMs, readRestartAttempt, readRunRestarted, readSubmittedAtMs } from "../messages/fleetMessageReaders";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { STATUS_AGENT_ERROR } from "../messages/fleetMessageStatus";
 import { STATUS_RUNNING } from "./fleetReplyMessage";
@@ -28,6 +27,7 @@ import { DurableTaskActivityTimeline } from "../../tasks/TaskActivityTimeline";
 import { TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunHeading";
 import { TaskConversationCard } from "../../tasks/TaskConversationCard";
 import { TaskRunBlock } from "../../tasks/TaskRunBlock";
+import { TaskRunProgress, type TaskRunProgressData } from "../../tasks/TaskRunProgress";
 import { useFleetDurableTaskDetails } from "../../tasks/FleetTaskProvider";
 import { useFleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 import { ContextProgressStatus } from "../../usage/ContextProgressStatus";
@@ -54,7 +54,6 @@ export function FleetReply({
   const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
   const previous = useContext(RetryHistory).get(turnId);
   const errored = status === STATUS_AGENT_ERROR && !previous;
-  const lastCommand = errored ? message.content.findLast(part => part.type === "tool-call" && isCommand(part.toolName)) : undefined;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
   const answer = running ? "" : message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n").trim();
@@ -83,7 +82,12 @@ export function FleetReply({
   const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   const stopped = status === AGENTSFLEET_TURN_STATUS.CANCELLED;
-  const attention = stopped || status === AGENTSFLEET_TURN_STATUS.WAITING || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
+  const taskStopped = stopped || errored || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED || (customState ?? taskState) === "blocked";
+  const failedCallId = errored ? lastFailedRunCall(message.content)?.toolCallId ?? null : taskId ? null : undefined;
+  const taskProgress: TaskRunProgressData | undefined = taskId
+    ? {content: message.content, activity: message.metadata.custom.durableTaskActivity, outcome: readOutcome(message), running: running && !held && !recovering, stopped: !running && taskStopped, state: customState}
+    : undefined;
+  const attention = stopped || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
   const start = observed ?? (status === AGENTSFLEET_TURN_STATUS.OPTIMISTIC ? status : undefined);
   const outcome = previous === "succeeded" ? AGENTSFLEET_TURN_STATUS.PROCESSED : previous ? "retried" : status;
   // Spoken the way the row reads: who replied, then what they said.
@@ -92,23 +96,25 @@ export function FleetReply({
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
     <ReplyFiles turnId={turnId} files={running || recovering ? null : message.metadata.custom.artifacts}>
-    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={start} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} hideTaskStopText={taskProgress?.stopped} turnStatus={start} turnId={turnId}
       overrides={turnToolStates(message.content, outcome, running)}
-      failedCommandId={lastCommand?.type === "tool-call" ? lastCommand.toolCallId : undefined}
+      failedCallId={failedCallId}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} />
     </ReplyFiles>
     {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
-    {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}
-    {message.metadata.custom.sharedMemoryDenied === true && <p className="text-conversation text-(--provider-amber)">Shared memory access wasn’t granted.</p>}
-    {previous ? <output className={FLEET_OUTCOME_CLASS}>{previous === "succeeded"
+    {errored && !running && !recovering && !taskProgress ? <FleetReplyFailure message={message} turnId={turnId} /> : null}
+    {message.metadata.custom.sharedMemoryDenied === true && <p className="text-conversation text-attention">Shared memory access wasn’t granted.</p>}
+    {previous ? <output className="font-sans text-mono leading-mono text-text-subtle">{previous === "succeeded"
       ? "Previous attempt stopped — retried and succeeded below" : "Previous attempt stopped — retried below"}</output> : null}
-    {!previous && (stopped || answer.length === 0) && !running && !errored ? <p className={attention ? "text-conversation text-(--provider-amber)" : FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
+    {!previous && !taskProgress?.stopped && (stopped || answer.length === 0) && !running && !errored ? <p className={attention ? "text-conversation text-attention" : FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output data-chat-loading="true" aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
-    {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
+    {taskId && !taskTitle && taskProgress && <TaskConversationCard taskId={taskId} progress={taskProgress}>
+      <TaskRunProgress data={taskProgress} state={taskState} />
+    </TaskConversationCard>}
     <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
-    <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
+    {!taskProgress && <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} />}
     <FleetReplyActions answer={answer} settled={!running && !errored && !recovering && !previous} />
   </>;
   return (
@@ -120,7 +126,7 @@ export function FleetReply({
       failed={errored}
       motion={sprite}
     >
-      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState} lastConfirmed={lastConfirmed}>{body}</TaskRunBlock> : body}
+      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskProgress?.stopped ? "blocked" : taskState} lastConfirmed={lastConfirmed} progress={taskProgress}>{body}</TaskRunBlock> : body}
     </FleetMessageRow>
   );
 }

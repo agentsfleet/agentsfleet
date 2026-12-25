@@ -14,7 +14,7 @@ type Props = {
   paused?: boolean;
   wallMs?: number | null;
   turnId: string;
-  failedCommandId?: string;
+  failedCallId?: string | null;
   overrides?: ToolOverrides;
   children: ReactNode;
 };
@@ -23,7 +23,7 @@ export const ToolStates = createContext<ToolOverrides | undefined>(undefined);
 
 export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
   const {content, indices, running, children} = props;
-  const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCommandId, props.overrides);
+  const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCallId, props.overrides);
   const states = new Map(props.overrides);
   for (const id of activity.recoveredCalls ?? []) states.set(id, "recovered");
   return <ToolCallList paused={props.paused} step={props.step} activity={activity}>
@@ -37,7 +37,7 @@ export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
 // Compare those fields so text outside this group cannot replace open rows.
 function sameToolGroup(previous: Props, next: Props): boolean {
   return previous.paused === next.paused && previous.step === next.step && previous.turnId === next.turnId &&
-    previous.failedCommandId === next.failedCommandId && previous.running === next.running && groupDuration(previous) === groupDuration(next) && previous.indices.length === next.indices.length &&
+    previous.failedCallId === next.failedCallId && previous.running === next.running && groupDuration(previous) === groupDuration(next) && previous.indices.length === next.indices.length &&
     previous.indices.every((index, position) => {
       const before = previous.content[index], after = next.content[index];
       return index === next.indices[position] && before?.type === "tool-call" && after?.type === "tool-call" &&

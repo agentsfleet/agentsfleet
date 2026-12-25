@@ -12,6 +12,7 @@ import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetRunProgress } from "../tools/FleetRunProgress";
 import { FleetRegisteredTool } from "../tools/FleetToolRegistry";
 import { readDefaultReplyContent, startActivity } from "./fleet-reply-content";
+import { taskStopReason } from "../../tasks/TaskRunProgress";
 import { STATUS_RUNNING } from "./fleetReplyMessage";
 
 const GROUP = {REASONING: "group-reasoning", TOOL: "group-tool"} as const;
@@ -29,12 +30,13 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
     case GROUP.REASONING: return <FleetThought live={!reply.held && part.status.type === STATUS_RUNNING} reasoning={reply.reasoning}
       startedAtMs={reply.span.startedAtMs} endedAtMs={reply.span.endedAtMs}>{children}</FleetThought>;
     case GROUP.TOOL: return <><FleetRunProgress turnId={reply.turnId} progress={progress} indices={part.indices} running={reply.running && !reply.held} />
-      <FleetToolGroup content={reply.content} indices={part.indices} failedCommandId={reply.failedCommandId} overrides={reply.overrides}
+      <FleetToolGroup content={reply.content} indices={part.indices} failedCallId={reply.failedCallId} overrides={reply.overrides}
       running={reply.running} paused={reply.held} step={progress.currentStep?.step} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <div className="text-text-dim"><FleetMarkdown external expandable preserveBreaks>{part.text}</FleetMarkdown></div>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;
     case "text": {
       const streaming = reply.running && !reply.held;
+      if (reply.hideTaskStopText && taskStopReason(part.text)) return null;
       return <>
         <FleetReplyMarkdown text={part.text} turnId={reply.turnId} running={reply.running} streaming={streaming} />
         {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}

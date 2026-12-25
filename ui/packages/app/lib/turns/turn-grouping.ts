@@ -11,6 +11,7 @@
 
 import { sameCalendarDay } from "@agentsfleet/design-system";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { usesSavedReceipt } from "./turn-payload";
 import { turnSaveNotices } from "./turn-save-notices";
 
 /**
@@ -37,9 +38,11 @@ export type ThreadEntry =
  * vanish into a count (Invariant 1). An integration turn that reasoned or
  * called a tool has a reply row of its own, and a group renders members as
  * activity ticks with no parts, so grouping it would hide what the fleet did.
+ * Gate responses and task reports have their own readable bodies.
  */
 function groupable(turn: FleetTurn): boolean {
   return turn.role === "system"
+    && !usesSavedReceipt(turn.actor)
     && turn.runRestarted !== true
     && turn.reply.trim().length === 0
     && (turn.reasoning?.length ?? 0) === 0

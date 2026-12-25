@@ -34,6 +34,6 @@ export function embedVerificationFixtures(source: string): string {
   const section = /(<script type="application\/json" id="fleet-verification-fixtures">)[\s\S]*?(<\/script>)/u;
   if (!section.test(source)) throw new Error("Missing fleet verification data in human_app.html");
   const data = JSON.stringify({primes, tracks, conversations, scenarios, audit, catalog, additional: tools.additional,
-    configured: tools.configured, restore: tools.restore, preferences: tools.preferences}, null, 2).replaceAll("<", "\\u003c");
+    configured: tools.configured, restore: tools.restore, preferences: tools.preferences}).replaceAll("<", "\\u003c");
   return source.replace(section, (_, open, close) => open + "\n" + data + "\n" + close);
 }

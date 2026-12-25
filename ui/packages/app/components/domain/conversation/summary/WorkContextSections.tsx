@@ -98,7 +98,7 @@ export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?
   const reloadLists = useFleetListCommands()?.reloadAccess;
   if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} bindQuestion={bindQuestion} />;
   if (!approvals?.count) return null;
-  return <WorkSection title="Needs your approval" count={approvals.count} attention>
+  return <WorkSection title="Needs your approval" count={approvals.count} tone="attention">
     <Button asChild size="sm" className="min-h-11 summary:min-h-10"><Link href={approvals.href} aria-label={`Open fleet with ${approvals.count} pending ${approvals.count === 1 ? "approval" : "approvals"}`}>Open fleet</Link></Button>
   </WorkSection>;
 }

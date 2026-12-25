@@ -71,8 +71,7 @@ it("keeps malformed activity payloads opaque and renders valid details as text",
   expect(container.querySelector("img")).toBeNull();
 });
 
-it.each(["failed", "interrupted"])("shows the recorded %s activity outcome in amber", outcome => {
-  const color = "text-(--provider-amber)";
+it.each([["failed", "text-fleet-failure"], ["interrupted", "text-attention"]])("colors the recorded %s activity outcome", (outcome, color) => {
   const {container} = render(<Reply content={[{type: "data", name: ACTIVITY_TRACE_PART,
     data: [{kind: "agent", label: "UI reviewer " + outcome, detail: "Worker stopped", outcome}]}]} />);
   expect(container.querySelector("summary svg")?.classList.contains(color)).toBe(true);

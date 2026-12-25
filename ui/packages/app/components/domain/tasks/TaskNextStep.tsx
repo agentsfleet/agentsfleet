@@ -9,16 +9,12 @@ export function trackingChecks(task: Props["task"], resource: Props["resource"])
     && ["waiting", "running", "ready"].includes(task.status) && resource.value.dependency?.active === true;
 }
 
-const GUIDANCE: Partial<Record<DurableTaskSummary["status"], string>> = {
-  blocked: "Check the conversation for what’s needed.",
-};
-
 /** Only a current dependency can explain an outstanding wait. The full recorded goal stays readable. */
 export function DurableTaskNextStep({task, resource, archived, tracking}: Props) {
   const detail = confirmed(resource);
   const dependency = detail?.dependency;
   const canWait = ["ready", "running", "waiting", "blocked"].includes(task.status);
-  let next = archived ? undefined : GUIDANCE[task.status];
+  let next: string | undefined;
   if (!archived && canWait && detail?.resource_version === task.resource_version && dependency?.active) {
     const checks = dependency.checks.filter(check => check.status !== "completed");
     const wait = checks.length ? `Waiting for ${checks.map(check => check.name || "recorded checks").join(", ")} on ${dependency.head.slice(0, 7)}.`

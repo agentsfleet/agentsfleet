@@ -342,12 +342,9 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-chat-heading, [data-resource-header] {
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
-/* Warning ink is local to chat. The dashboard warning token also serves destructive notices. */
-.fleet-thread-viewport, [data-role="assistant"], #fleet-approvals { --provider-amber: #dfb698; }
-[data-theme="light"] :is(.fleet-thread-viewport, [data-role="assistant"], #fleet-approvals) { --provider-amber: #86512e; }
 .fleet-inline-code {
-  color: var(--mention);
-  background: color-mix(in srgb, var(--mention) 12%, transparent);
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
   font-size: .94em;
   line-height: inherit;
   box-decoration-break: clone;
