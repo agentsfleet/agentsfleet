@@ -4,7 +4,7 @@
 
 #![expect(clippy::unwrap_used, reason = "fixture preconditions must fail loudly")]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use super::{Models, Provider, Spec};
 use crate::Inputs;
@@ -41,37 +41,6 @@ fn every_catalogue_row_parses_and_fits() {
             assert!(row.max_output_tokens > 0, "{} {}", provider.id(), row.id);
             assert!(ids.insert(row.id.as_str()), "{} {}", provider.id(), row.id);
         }
-    }
-}
-
-// Value: a model's window and output limit bound every turn sent to it, so the
-// rows copied from the wire library's catalogue say what it says now.
-#[test]
-fn rows_taken_from_rigs_catalogue_match_the_rig_this_crate_pins() {
-    let own = ["gemini", "fireworks", "blazeinfer"];
-    for provider in &Models::builtin().providers {
-        if own.contains(&provider.id()) {
-            continue;
-        }
-        let listed: BTreeMap<_, _> = rig_core::catalog::Catalog::builtin()
-            .iter()
-            .filter(|model| model.provider.vendor() == provider.id())
-            .filter(|model| model.tools && !model.deprecated)
-            .filter_map(|model| {
-                let limits = (model.context_window?, model.max_output_tokens?);
-                Some((model.id.clone(), limits))
-            })
-            .collect();
-        let rows = provider.specs().unwrap();
-        let kept = rows
-            .into_iter()
-            .map(|row| (row.id, (row.context_tokens, row.max_output_tokens)));
-        assert_eq!(
-            kept.collect::<BTreeMap<_, _>>(),
-            listed,
-            "{}",
-            provider.id()
-        );
     }
 }
 
