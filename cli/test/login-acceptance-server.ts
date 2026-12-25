@@ -88,7 +88,7 @@ export const httpLayer = (
           app_url: ACCEPTANCE_APP_URL,
         } as T);
       }
-      if (method === "GET" && path.startsWith("/v1/tenants/me/workspaces?")) {
+      if (method === "GET" && path.split("?")[0] === "/v1/tenants/me/workspaces") {
         return Effect.succeed({
           items: [],
           tenant_id: "tenant_login_fixture",

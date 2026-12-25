@@ -68,7 +68,8 @@ export interface McpAddInput {
   readonly workspace?: string | undefined;
 }
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+// The characters of a slug. How long one may be is the daemon's to say.
+const SLUG_RE = /^[a-z0-9-]+$/;
 const AUTH_KINDS = new Set(["none", "bearer_secret", "header_secret"]);
 
 type McpDeps = CliConfig | Credentials | HttpClient | Output | Workspaces;
@@ -163,7 +164,7 @@ export const mcpAddEffect = (
     if (!SLUG_RE.test(slug)) {
       return yield* Effect.fail(
         new ValidationError({
-          detail: "slug must be 1–32 lowercase letters, digits, or hyphens",
+          detail: "slug must be lowercase letters, digits, or hyphens",
           suggestion: "usage: agentsfleet mcp add <slug> --url https://...",
         }),
       );

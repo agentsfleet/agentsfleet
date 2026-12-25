@@ -196,6 +196,20 @@ describe("connector commands", () => {
     });
   });
 
+  test("a provider of any length is looked up in the server's own list", async () => {
+    const provider = "a".repeat(65);
+    await authedScope(async () => {
+      await withMockApi({ [`GET /v1/workspaces/${WS_ID}/connectors`]: () => jsonResponse(200, []) }, async (apiUrl, calls) => {
+        const err = bufferStream();
+        const code = await runCli(["connections", "show", provider, "--workspace", WS_ID],
+          { stdout: bufferStream().stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) });
+        expect(code).not.toBe(0);
+        expect(calls).toHaveLength(1);
+        expect(err.read()).toContain(`unknown connector provider: ${provider}`);
+      });
+    });
+  });
+
   test("connector list requires a workspace context before any API request", async () => {
     await withFreshStateDir(async () => {
       await saveCredentials(process.env, {

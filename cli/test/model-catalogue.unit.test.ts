@@ -59,12 +59,10 @@ test("catalogueProviders dedupes and sorts, ignoring blank provider fields", () 
   expect(catalogueProviders(rows)).toEqual(["anthropic", "openai"]);
 });
 
-test("fetchCatalogue asks for the server's maximum page size", async () => {
+test("fetchCatalogue leaves the page size to the server", async () => {
   const paths: string[] = [];
   await run(fetchCatalogue(undefined), httpLayer([{ models: [ANTHROPIC] }], (p) => paths.push(p)));
-  // 100 is the endpoint's cap (UZ-LIBRARY-003 above it), so one round-trip
-  // covers today's catalogue instead of silently taking a default-sized slice.
-  expect(paths[0]).toContain("limit=100");
+  expect(paths).toEqual(["/v1/models"]);
 });
 
 test("fetchCatalogue passes the provider filter through as a query parameter", async () => {

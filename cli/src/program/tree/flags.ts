@@ -236,7 +236,7 @@ export const keyNameFlag = textFlag(FLAG.name, "A name to recognise the key by")
 export const secretNameFlag = textFlag("secret", "Name of a secret saved in this workspace", METAVAR.name);
 export const modelOverrideFlag = textFlag(FLAG.model, "Use this model instead of the default", METAVAR.name);
 export const fleetAttachFlag = Flag.String("attach").pipe(
-  Flag.withDescription("Attach a file (repeatable, up to 20 MiB each)"),
+  Flag.withDescription("Attach a file (repeatable)"),
   Flag.withMetavar(METAVAR.path),
   Flag.atLeast(0),
 );

@@ -165,9 +165,8 @@ const warnHydrationFailure = (
   });
 
 const workspacePagePath = (startingAfter?: string): string => {
-  const query = new URLSearchParams({ limit: "100" });
-  if (startingAfter) query.set("starting_after", startingAfter);
-  return `${TENANT_WORKSPACES_PATH}?${query.toString()}`;
+  if (!startingAfter) return TENANT_WORKSPACES_PATH;
+  return `${TENANT_WORKSPACES_PATH}?${new URLSearchParams({ starting_after: startingAfter }).toString()}`;
 };
 
 /**

@@ -16,7 +16,7 @@
 
 import { Effect } from "effect";
 import { HttpClient } from "../services/http-client.ts";
-import { MODEL_LIBRARY_PATH, QUERY_LIMIT, QUERY_PROVIDER, QUERY_STARTING_AFTER } from "./api-paths.ts";
+import { MODEL_LIBRARY_PATH, QUERY_PROVIDER, QUERY_STARTING_AFTER } from "./api-paths.ts";
 import { OPENAI_COMPATIBLE_PROVIDER } from "../constants/custom-endpoint.ts";
 import { ServerError, ValidationError, type CliError } from "../errors/index.ts";
 import type { Redacted } from "effect/Redacted";
@@ -24,14 +24,8 @@ import type { Redacted } from "effect/Redacted";
 import { decodeCatalogue, type LibraryModel } from "./model-catalogue-schema.ts";
 export type { LibraryModel };
 
-// The endpoint caps `limit` at 100 and rejects anything larger with
-// UZ-LIBRARY-003. Ask for the maximum so a catalogue the size of the current
-// allowlist arrives in one round-trip, and follow `next_cursor` for the rest —
-// a single unpaged read would silently truncate the moment the catalogue grows
-// past one page, which is exactly what the 103-provider seeding makes likely.
-const PAGE_LIMIT = 100;
-
-// The walk ends when the server reports no next page. A cursor it already
+// The server says how long a page is. A single unpaged read would silently
+// truncate, so the read follows `next_cursor` for the rest. The walk ends when the server reports no next page. A cursor it already
 // followed would replay the same pages forever, so a repeat fails the read;
 // no page count does.
 const paginationError = (): ServerError => new ServerError({
@@ -64,13 +58,13 @@ export const fetchCatalogue = (
     let cursor: string | undefined;
 
     for (;;) {
-      const params = new URLSearchParams({ [QUERY_LIMIT]: String(PAGE_LIMIT) });
+      const params = new URLSearchParams();
       if (options.provider) params.set(QUERY_PROVIDER, options.provider);
       if (cursor) params.set(QUERY_STARTING_AFTER, cursor);
       if (options.advanced) params.set("advanced", "true");
 
       const body = yield* http.request<unknown>({
-        path: `${MODEL_LIBRARY_PATH}?${params.toString()}`,
+        path: params.size === 0 ? MODEL_LIBRARY_PATH : `${MODEL_LIBRARY_PATH}?${params.toString()}`,
         token,
       });
 

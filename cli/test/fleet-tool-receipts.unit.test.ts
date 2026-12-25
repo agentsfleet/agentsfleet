@@ -40,17 +40,21 @@ it("prints a plain subagent hand-back with the target, newlines and no terminal 
   expect(lines.join("\n")).not.toContain("\x1b");
 });
 
-it("previews scalar inputs with the runner's clipping mark and suppresses duplicate progress", () => {
-  expect(toolInput("file_read", {path: "é".repeat(128), follow_symlinks: false, offset: 10, options: {limit: 20}}))
-    .toEqual([`  path · ${"é".repeat(128)}…`, "  follow symlinks · false", "  offset · 10"]);
+it("previews scalar inputs as the runner sent them, its own mark included, and suppresses duplicate progress", () => {
+  const whole = "é".repeat(300);
+  expect(toolInput("file_read", {path: whole})).toEqual([`  path · ${whole}`]);
+  expect(toolInput("file_read", {path: `${"é".repeat(126)}…`, follow_symlinks: false, offset: 10, options: {limit: 20}}))
+    .toEqual([`  path · ${"é".repeat(126)}…`, "  follow symlinks · false", "  offset · 10"]);
   expect(toolInput("spawn_agent", {message: "Review totals"})).toEqual(["  Review totals"]);
   const lines: string[] = [];
   const printer = new ToolActivityPrinter(text => lines.push(text));
-  for (let index = 0; index < 601; index++) {
-    printer.frame(PROGRESS, {name: "shell", call_id: String(index), elapsed_ms: 18});
+  // Every call is remembered, the first of a long turn as much as the last.
+  for (let round = 0; round < 2; round++) {
+    for (let index = 0; index < 2_000; index++) {
+      printer.frame(PROGRESS, {name: "shell", call_id: String(index), elapsed_ms: 18});
+    }
   }
-  printer.frame(PROGRESS, {name: "shell", call_id: "600", elapsed_ms: 18});
-  expect(lines).toHaveLength(601);
+  expect(lines).toHaveLength(2_000);
 });
 
 it.each([
