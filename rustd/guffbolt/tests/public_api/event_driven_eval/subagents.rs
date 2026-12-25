@@ -29,7 +29,7 @@ async fn subagent_tools_refuse_invalid_fields_without_calling_the_backend() {
             "define_subagent",
             &define,
             "description",
-            json!("reviews\0"),
+            json!("a".repeat(513)),
         ),
         (
             "define_subagent",
@@ -38,7 +38,7 @@ async fn subagent_tools_refuse_invalid_fields_without_calling_the_backend() {
             json!("check\0"),
         ),
         ("invoke_subagent", &invoke, "type_name", json!("   ")),
-        ("invoke_subagent", &invoke, "role", json!("scout\0")),
+        ("invoke_subagent", &invoke, "role", json!("a".repeat(129))),
         ("invoke_subagent", &invoke, "prompt", json!("read\0")),
         ("invoke_subagent", &invoke, "model", json!("   ")),
         ("send_message", &message, "recipient", json!("   ")),

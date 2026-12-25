@@ -3,13 +3,18 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{DefineSubagentRequest, SubagentBackend, answered, is_text};
+use super::{DefineSubagentRequest, SubagentBackend, answered};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-const DETAIL_NAME: &str = "name must be text with no NUL";
-const DETAIL_DESCRIPTION: &str = "description must be text with no NUL";
-const DETAIL_SYSTEM_PROMPT: &str = "system_prompt must be text with no NUL";
+const MAX_NAME_LEN: usize = 64;
+const MAX_DESCRIPTION_LEN: usize = 512;
+const MAX_PROMPT_LEN: usize = 16_384;
+
+const DETAIL_NAME: &str = "name must be 1 to 64 non-empty characters with no NUL";
+const DETAIL_DESCRIPTION: &str = "description must be 1 to 512 non-empty characters with no NUL";
+const DETAIL_SYSTEM_PROMPT: &str =
+    "system_prompt must be 1 to 16384 non-empty characters with no NUL";
 
 /// Arguments accepted by `define_subagent`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -43,15 +48,21 @@ impl Handler for DefineSubagent<'_> {
 
     async fn run(&self, arguments: DefineSubagentArguments, context: Context<'_>) -> ToolOutput {
         let name = arguments.name.trim();
-        if !is_text(name) {
+        if name.is_empty() || name.chars().count() > MAX_NAME_LEN || name.contains('\0') {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_NAME);
         }
         let description = arguments.description.trim();
-        if !is_text(description) {
+        if description.is_empty()
+            || description.chars().count() > MAX_DESCRIPTION_LEN
+            || description.contains('\0')
+        {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_DESCRIPTION);
         }
         let system_prompt = arguments.system_prompt.trim();
-        if !is_text(system_prompt) {
+        if system_prompt.is_empty()
+            || system_prompt.chars().count() > MAX_PROMPT_LEN
+            || system_prompt.contains('\0')
+        {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_SYSTEM_PROMPT);
         }
         let request = DefineSubagentRequest {

@@ -231,16 +231,17 @@ async fn a_sender_timer_trims_the_sender_id_and_sets_its_wire_condition() {
     assert_eq!(TimerCondition::Sender.as_str(), "sender");
 }
 
-// Value: protects=a long instruction or a far-off date is the person's to
-// choose; fails_when=the tool refuses either for its size; seam=the tool's own
-// checks, before the scheduler that knows the text ceiling.
+/// The limit the refusal names is in characters, so a prompt within it in any
+/// script is taken, and the model can act on the refusal of a longer one.
 #[tokio::test]
-async fn a_long_prompt_and_a_distant_time_are_the_schedulers_to_judge() {
+async fn a_prompts_length_is_counted_in_characters() {
     let fake = Fake::answering(Ok(ANSWER.to_owned()));
-    let ten_years = 10 * 366 * 86_400;
-    let asked = json!({"duration_seconds": ten_years, "prompt": "確".repeat(100_000)});
+    let asked =
+        |characters: usize| json!({"duration_seconds": 30, "prompt": "確".repeat(characters)});
 
-    let taken = called(&fake, asked).await;
+    let taken = called(&fake, asked(4_096)).await;
+    let refused = called(&fake, asked(4_097)).await;
 
     assert_eq!(taken.error_code, None, "{}", taken.text);
+    assert_eq!(refused.error_code, Some(code::INVALID_ARGUMENTS));
 }

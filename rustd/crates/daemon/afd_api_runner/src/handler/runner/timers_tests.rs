@@ -37,13 +37,13 @@ fn cron_timer_refuses_non_never_cancel_condition() {
     );
 }
 
-/// The limit the refusal names is in characters, so a prompt in any script may
-/// be as long as any other text the system takes.
+/// The limit the refusal names is in characters, as the runner's tool counts
+/// it, so a prompt the tool let through in any script is let through here too.
 #[test]
 fn a_prompts_length_is_counted_in_characters() {
     let timer_id = id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011");
     let now = jiff::Timestamp::constant(1_773_565_470, 0);
-    for (characters, taken) in [(1_048_576, true), (1_048_577, false)] {
+    for (characters, taken) in [(4_096, true), (4_097, false)] {
         let request = TimerCreateRequest {
             fencing_token: 1,
             item_id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012"),

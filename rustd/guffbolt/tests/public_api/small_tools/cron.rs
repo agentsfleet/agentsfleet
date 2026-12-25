@@ -39,7 +39,7 @@ async fn schedule_arms_one_shot_timer_and_refuses_invalid_inputs() {
     assert_eq!(at(&added, "/cancel_condition"), "any");
     assert_eq!(
         zero.text,
-        "[invalid_arguments] duration_seconds must be at least 1"
+        "[invalid_arguments] duration_seconds must be between 1 and 31536000"
     );
     assert_eq!(
         missing_sender.text,

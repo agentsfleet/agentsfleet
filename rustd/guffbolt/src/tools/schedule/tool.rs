@@ -13,9 +13,14 @@ use super::{DONE, Scheduler, TimerRequest, answered};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-const DETAIL_PROMPT: &str = "prompt must hold text, with no NUL";
+/// Maximum one-shot delay allowed (365 days in seconds).
+const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
+/// Maximum prompt length, in characters.
+const MAX_PROMPT_CHARS: usize = 4_096;
+
+const DETAIL_PROMPT: &str = "prompt must be 1 to 4096 characters with no NUL";
 const DETAIL_MODE: &str = "specify exactly one of duration_seconds or cron_expression";
-const DETAIL_DURATION: &str = "duration_seconds must be at least 1";
+const DETAIL_DURATION: &str = "duration_seconds must be between 1 and 31536000";
 const DETAIL_SENDER_REQUIRED: &str = "cancel_sender_id is required when timer_condition is sender";
 const DETAIL_SENDER_FORBIDDEN: &str =
     "cancel_sender_id is only allowed when timer_condition is sender";
@@ -73,7 +78,7 @@ pub struct ScheduleArguments {
     /// Prompt delivered when the timer or cron fires (required for `create`).
     #[serde(default)]
     pub prompt: Option<String>,
-    /// One-shot delay in seconds, at least 1 (mutually exclusive with `cron_expression`).
+    /// One-shot delay in seconds (`1..=31536000`, mutually exclusive with `cron_expression`).
     #[serde(default)]
     pub duration_seconds: Option<u64>,
     /// Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).
@@ -207,7 +212,7 @@ fn validate_create<'a>(
         return Err(DETAIL_MODE);
     }
     let prompt = args.prompt.as_deref().map_or("", str::trim);
-    if prompt.is_empty() || prompt.contains('\0') {
+    if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS || prompt.contains('\0') {
         return Err(DETAIL_PROMPT);
     }
     match (args.duration_seconds, args.cron_expression.as_deref()) {
@@ -224,7 +229,7 @@ fn one_shot<'a>(
     prompt: &'a str,
     duration: u64,
 ) -> Result<TimerRequest<'a>, &'static str> {
-    if duration == 0 {
+    if duration == 0 || duration > MAX_DURATION_SECONDS {
         return Err(DETAIL_DURATION);
     }
     let condition = args.timer_condition.unwrap_or(TimerCondition::Never);

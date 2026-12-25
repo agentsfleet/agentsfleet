@@ -81,15 +81,6 @@ async fn test_schedule_message_over_cap_names_the_cap() {
     );
 }
 
-/// A message at the ceiling reaches the store even when every character is
-/// escaped, which takes its body past axum's own 2 MiB default.
-#[tokio::test]
-async fn a_message_at_the_ceiling_is_not_refused_for_its_bodys_size() {
-    let quotes = "\"".repeat(MAX_MESSAGE_LEN);
-    let (status, document) = create(&json!({ "cron": NIGHTLY, "message": quotes })).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{document}");
-}
-
 /// Each oversized field is refused by its own rule: the detail is the
 /// validator's own constant, so a cron refusal and a timezone refusal stay
 /// distinguishable without the test re-typing either sentence.

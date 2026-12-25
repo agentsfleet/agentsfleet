@@ -3,12 +3,15 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{SubagentBackend, answered, is_text};
+use super::{SubagentBackend, answered};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
+const MAX_KILL_IDS: usize = 64;
+const MAX_ID_LEN: usize = 128;
+
 const DETAIL_IDS_REQUIRED: &str =
-    "conversation_ids must name at least one subagent when action is kill";
+    "conversation_ids must name 1 to 64 non-empty identifiers when action is kill";
 const DETAIL_IDS_FORBIDDEN: &str = "conversation_ids is only accepted when action is kill";
 
 /// Operation performed by `manage_subagents`.
@@ -68,7 +71,13 @@ impl Handler for ManageSubagents<'_> {
                 let Some(ids) = arguments.conversation_ids else {
                     return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_IDS_REQUIRED);
                 };
-                if ids.is_empty() || ids.iter().any(|id| !is_text(id.trim())) {
+                if ids.is_empty()
+                    || ids.len() > MAX_KILL_IDS
+                    || ids.iter().any(|id| {
+                        let trimmed = id.trim();
+                        trimmed.is_empty() || trimmed.len() > MAX_ID_LEN || trimmed.contains('\0')
+                    })
+                {
                     return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_IDS_REQUIRED);
                 }
                 let trimmed: Vec<String> = ids.into_iter().map(|id| id.trim().to_owned()).collect();

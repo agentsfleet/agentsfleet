@@ -2,11 +2,14 @@
 
 use std::borrow::Cow;
 
-use af_validate::{TEXT_MAX_CHARS, nul_free};
+use af_validate::nul_free;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-use super::{SUBAGENT_NAME_MAX_BYTES, SUBAGENT_OPERATION_ID_MAX_BYTES};
+use super::{
+    SUBAGENT_DESCRIPTION_MAX_BYTES, SUBAGENT_NAME_MAX_BYTES, SUBAGENT_OPERATION_ID_MAX_BYTES,
+    SUBAGENT_SYSTEM_PROMPT_MAX_BYTES,
+};
 
 /// `POST /v1/runners/me/runs/{run_id}/subagent_roles` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -29,11 +32,11 @@ pub struct SubagentDefineRequest<'a> {
     pub name: Cow<'a, str>,
     /// Brief description of what this role does.
     #[serde(borrow)]
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    #[garde(length(bytes, min = 1, max = SUBAGENT_DESCRIPTION_MAX_BYTES), custom(nul_free))]
     pub description: Cow<'a, str>,
     /// System prompt bound to invocations of this role.
     #[serde(borrow)]
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    #[garde(length(bytes, min = 1, max = SUBAGENT_SYSTEM_PROMPT_MAX_BYTES), custom(nul_free))]
     pub system_prompt: Cow<'a, str>,
 }
 

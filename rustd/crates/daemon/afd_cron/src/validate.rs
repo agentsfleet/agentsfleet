@@ -27,9 +27,8 @@ use jiff::tz::TimeZone;
 /// The longest zone name this daemon will read.
 pub const MAX_TIMEZONE_LEN: usize = 64;
 
-/// The longest message a schedule may carry, in characters: what any text a
-/// person or a model hands the system may hold.
-pub const MAX_MESSAGE_LEN: usize = af_validate::TEXT_MAX_CHARS;
+/// The longest message a schedule may carry.
+pub const MAX_MESSAGE_LEN: usize = 8192;
 
 /// Why an input was refused.
 ///
@@ -63,13 +62,10 @@ pub const DETAIL_INVALID_MESSAGE: &str = "The message must not be empty.";
 /// The sentence a message past [`MAX_MESSAGE_LEN`] earns.
 ///
 /// Its own sentence: an oversized message is not an empty one, and telling a
-/// caller who sent too much that they sent nothing sends them to fix the wrong
-/// thing.
-pub const DETAIL_MESSAGE_TOO_LONG: &str = concatcp!(
-    "The message must be at most ",
-    MAX_MESSAGE_LEN,
-    " characters."
-);
+/// caller who sent eight kilobytes that they sent nothing sends them to fix
+/// the wrong thing.
+pub const DETAIL_MESSAGE_TOO_LONG: &str =
+    concatcp!("The message must be at most ", MAX_MESSAGE_LEN, " bytes.");
 
 /// The sentence a non-positive `max_iterations` earns.
 pub const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1.";
@@ -103,7 +99,7 @@ pub struct Fields<'a> {
     pub timezone: Option<&'a str>,
     /// What the fleet is asked to do. Only the cap is a bound: an empty or
     /// blank message is [`message`]'s refusal, a different repair.
-    #[garde(length(chars, max = MAX_MESSAGE_LEN))]
+    #[garde(length(bytes, max = MAX_MESSAGE_LEN))]
     pub message: Option<&'a str>,
 }
 

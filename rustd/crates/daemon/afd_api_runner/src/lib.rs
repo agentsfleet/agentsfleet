@@ -76,17 +76,16 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::Items => post(handler::runner::tool_call::handle::<D>)
             .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
         RunnerRoute::CredentialsMint => post(handler::runner::credential::handle::<D>),
-        RunnerRoute::Schedules => get(handler::runner::schedule::list::<D>)
-            .post(handler::runner::schedule::create::<D>)
-            .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
+        RunnerRoute::Schedules => {
+            get(handler::runner::schedule::list::<D>).post(handler::runner::schedule::create::<D>)
+        }
         RunnerRoute::Schedule => patch(handler::runner::schedule_edit::update::<D>)
-            .delete(handler::runner::schedule_edit::remove::<D>)
-            .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
+            .delete(handler::runner::schedule_edit::remove::<D>),
         RunnerRoute::ScheduleRuns => get(handler::runner::schedule_run::runs::<D>)
             .post(handler::runner::schedule_run::run::<D>),
-        RunnerRoute::Timers => get(handler::runner::timers::list::<D>)
-            .post(handler::runner::timers::create::<D>)
-            .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
+        RunnerRoute::Timers => {
+            get(handler::runner::timers::list::<D>).post(handler::runner::timers::create::<D>)
+        }
         RunnerRoute::Timer => delete(handler::runner::timers::cancel::<D>),
         RunnerRoute::Triggers => {
             get(handler::runner::trigger::list::<D>).post(handler::runner::trigger::add::<D>)
@@ -103,16 +102,11 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
         RunnerRoute::Fleets => get(handler::runner::fleets::list::<D>),
         RunnerRoute::FleetTurns => get(handler::runner::fleets::events::<D>),
-        // A role and an invocation each carry several texts at the one ceiling,
-        // so they are bounded by the runner frame alone.
-        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>),
         RunnerRoute::Subagents => get(handler::runner::subagents::manage::list::<D>)
             .post(handler::runner::subagents::invoke::handle::<D>)
-            .delete(handler::runner::subagents::manage::kill_all::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+            .delete(handler::runner::subagents::manage::kill_all::<D>),
         RunnerRoute::Subagent => delete(handler::runner::subagents::manage::kill_one::<D>),
-        RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>)
-            .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
+        RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>),
     }
 }
