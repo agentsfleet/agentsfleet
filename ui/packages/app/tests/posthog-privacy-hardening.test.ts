@@ -40,12 +40,15 @@ describe("posthog outgoing event scrubbing", () => {
         ph_keyword: "secret search",
         utm_source: "mail",
         gclid: "click_123",
+        gad_source: "ads",
+        li_fat_id: "li_123",
+        _kx: "kx_123",
         fleet_id: "f_1",
         $set: { $initial_referrer: "https://app-dev.agentsfleet.net/sign-in", workspace_plan: "pro" },
-        $set_once: { $initial_current_url: "https://app-dev.agentsfleet.net/sign-in" },
+        $set_once: { $initial_current_url: "https://app-dev.agentsfleet.net/sign-in", gad_source: "1" },
       },
       $set: { $initial_utm_source: "ads", path: "/w/ws_1/rel" },
-      $set_once: { $initial_referrer: "https://app-dev.agentsfleet.net/oauth/consent" },
+      $set_once: { $initial_referrer: "https://app-dev.agentsfleet.net/oauth/consent", _kx: "1" },
     };
 
     const result = sanitizeOutgoingEvent(event);
@@ -56,10 +59,9 @@ describe("posthog outgoing event scrubbing", () => {
       target: "/w/ws_1/fleets/f_1",
       fleet_id: "f_1",
       $set: { workspace_plan: "pro" },
-      $set_once: {},
     });
     expect(result?.$set).toEqual({ path: "/w/ws_1/rel" });
-    expect(result?.$set_once).toEqual({});
+    expect(result?.$set_once).toBeUndefined();
   });
 
   it("drops auth routes across URL fields, nested $set/$set_once, mixed case, and partial percent-encoding", () => {
@@ -71,6 +73,9 @@ describe("posthog outgoing event scrubbing", () => {
     expect(sanitizeOutgoingEvent({ $set: { path: "/sign-in" } })).toBeNull();
     expect(sanitizeOutgoingEvent({ $set_once: { path: "/oauth/device" } })).toBeNull();
     expect(isSensitiveAuthUrl("?q=100%&redirect_url=%2Foauth%2Fconsent")).toBe(true);
+    expect(isSensitiveAuthUrl("/w/1?redirect_url=%2Fsign-in&code=secret")).toBe(true);
+    expect(isSensitiveAuthUrl("?q=%FF&redirect_url=%2Foauth%2Fconsent")).toBe(true);
+    expect(isSensitiveAuthUrl("/workspaces/%FF")).toBe(false);
     expect(sanitizeOutgoingEvent(null)).toBeNull();
     expect(sanitizeOutgoingEvent(["ok"])).toEqual(["ok"]);
     expect(sanitizeProps({ source: "nav", surface: "app", workspace_count: Number.NaN })).toEqual({
@@ -175,5 +180,45 @@ describe("posthog init privacy defaults and identity isolation", () => {
       "group:ws_2",
       "capture:navigation_clicked",
     ]);
+  });
+
+  it("handles missing reset, throwing get_distinct_id, and absent stale marker safely", async () => {
+    const runEdge = async (opts: {
+      withMarker: boolean;
+      withReset: boolean;
+      getDistinctId: () => string;
+    }) => {
+      vi.resetModules();
+      const win = makeWindow("/w/ws_2/fleets");
+      if (opts.withMarker) win.localStorage.setItem("uz_analytics_identified", "1");
+      const reset = vi.fn();
+      const capture = vi.fn();
+      const client = {
+        init: vi.fn(),
+        capture,
+        identify: vi.fn(),
+        ...(opts.withReset ? { reset } : {}),
+        group: vi.fn(),
+        setPersonProperties: vi.fn(),
+        get_distinct_id: opts.getDistinctId,
+      };
+      vi.doMock("posthog-js", () => ({ default: client }));
+      vi.stubGlobal("window", win);
+      vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
+      vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
+      vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
+
+      const mod = await import("../lib/analytics/posthog");
+      await mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));
+      mod.trackAppEvent("navigation_clicked", { source: "nav", surface: "app" });
+      return { resetCalls: reset.mock.calls.length, captureCalls: capture.mock.calls.length };
+    };
+
+    expect(await runEdge({ withMarker: false, withReset: true, getDistinctId: () => "anon_1" }))
+      .toEqual({ resetCalls: 0, captureCalls: 1 });
+    expect(await runEdge({ withMarker: true, withReset: false, getDistinctId: () => "user_A" }))
+      .toEqual({ resetCalls: 0, captureCalls: 1 });
+    expect(await runEdge({ withMarker: true, withReset: true, getDistinctId: () => { throw new Error("storage denied"); } }))
+      .toEqual({ resetCalls: 0, captureCalls: 1 });
   });
 });

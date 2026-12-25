@@ -160,6 +160,14 @@ describe("instrumentation-client", () => {
     expect(trackAppEvent).not.toHaveBeenCalled();
   });
 
+  it("swallows runtime listener and router transition throws without rethrowing", async () => {
+    const mod = await import("../instrumentation-client");
+    trackAppEvent.mockImplementation(() => { throw new Error("analytics down"); });
+    expect(() => win.__listeners.get("error")?.({ error: new TypeError("boom") })).not.toThrow();
+    expect(() => win.__listeners.get("unhandledrejection")?.({ reason: new RangeError("rej") })).not.toThrow();
+    expect(() => mod.onRouterTransitionStart("/workspaces/ws_1", "push")).not.toThrow();
+  });
+
   it("swallows instrumentation startup failures", async () => {
     vi.resetModules();
     initAnalytics.mockImplementation(() => { throw new Error("init failed"); });

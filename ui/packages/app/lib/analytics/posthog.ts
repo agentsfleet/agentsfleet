@@ -1,5 +1,6 @@
 "use client";
 
+import type { CaptureResult } from "posthog-js";
 import type { AnalyticsConfig } from "./config";
 import type { EventName, EventProps } from "./events";
 import type { AnalyticsProps, AnalyticsValue } from "./auth-privacy";
@@ -16,7 +17,6 @@ import {
 import { AnalyticsIdentityGate } from "./identity-gate";
 
 type PostHogLike = {
-  init: (key: string, options?: Record<string, unknown>) => void;
   capture: (event: string, properties?: Record<string, AnalyticsValue>) => void;
   identify?: (distinctId: string, properties?: Record<string, AnalyticsValue>) => void;
   group?: (groupType: string, groupKey: string, properties?: Record<string, AnalyticsValue>) => void;
@@ -224,18 +224,19 @@ function safeCapture(client: PostHogLike, event: string, payload: Record<string,
 function readPersistedDistinctId(): string | null {
   if (typeof posthogClient?.get_distinct_id !== "function") return null;
   try {
-    return posthogClient.get_distinct_id();
+    const id: unknown = posthogClient.get_distinct_id();
+    return typeof id === "string" && id.length > 0 ? id : null;
   } catch {
     return null;
   }
 }
 
-function resetClientOnly(): void {
+function resetClientOnly(client: PostHogLike): void {
   identifiedUserId = null;
   groupedWorkspaceId = null;
-  if (analyticsEnabled && posthogClient?.reset) {
+  if (client.reset) {
     pendingReset = true;
-    posthogClient.reset();
+    client.reset();
   }
   pendingReset = false;
   withMarkerStore((store) => store.removeItem(IDENTIFIED_MARKER_KEY));
@@ -262,7 +263,7 @@ function identityReady(): boolean {
       && persistedId !== identity.id
       && hasStaleAnalyticsIdentity();
     if (pendingReset || (priorId && priorId !== identity?.id)) resetAnalyticsIdentity();
-    else if (staleDifferentUser) resetClientOnly();
+    else if (staleDifferentUser && posthogClient) resetClientOnly(posthogClient);
     pendingIdentify = null;
     if (identity) identifyAnalyticsUser(identity);
     else if (hasStaleAnalyticsIdentity()) resetAnalyticsIdentity();
@@ -274,10 +275,10 @@ async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const loaded = await import("posthog-js");
   if (onAuthenticationRoute() || !identityGate.ready()) return;
-  const posthog = loaded.default as PostHogLike;
+  const posthog = loaded.default;
   posthog.init(cfg.key, {
     ...POSTHOG_PRIVACY_OPTIONS,
-    before_send: (event: unknown) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
+    before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
     // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
     loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },
     api_host: cfg.host,

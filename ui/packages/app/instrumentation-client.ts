@@ -76,8 +76,9 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
 // so mutable `Error.name` strings or serialized rejection payloads never leak.
 function classifyErrorCode(value: unknown): string {
   try {
-    if (value instanceof Error && STANDARD_ERROR_NAMES.has(value.name)) {
-      return value.name;
+    if (value instanceof Error) {
+      const name = value.name;
+      if (STANDARD_ERROR_NAMES.has(name)) return name;
     }
     return typeof value === "string" ? "StringRejection" : "UnknownError";
   } catch {

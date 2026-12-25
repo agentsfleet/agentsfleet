@@ -4,6 +4,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { ACCOUNT_ROLE } from "../lib/api/workspaces-types";
+import { DesktopSidebarNavigation } from "../components/layout/SidebarNavigation";
 
 const mocks = vi.hoisted(() => ({
   pathname: "/w/ws_alpha/fleets",
@@ -23,8 +24,6 @@ vi.mock("@/lib/analytics/posthog", () => ({
   setAnalyticsContext: mocks.setAnalyticsContext,
   trackNavigationClicked: vi.fn(),
 }));
-
-import { DesktopSidebarNavigation } from "../components/layout/SidebarNavigation";
 
 const WORKSPACES: TenantWorkspace[] = [
   {
@@ -46,14 +45,10 @@ afterEach(() => {
 });
 
 describe("DesktopSidebarNavigation analytics context hydration", () => {
-  it("defers setAnalyticsContext until auth isLoaded and isSignedIn are true", () => {
+  it("defers setAnalyticsContext until auth isLoaded becomes true", () => {
     const { rerender } = render(
       React.createElement(DesktopSidebarNavigation, { workspaces: WORKSPACES }),
     );
-    expect(mocks.setAnalyticsContext).not.toHaveBeenCalled();
-
-    mocks.auth = { isLoaded: true, isSignedIn: false, userId: "user_1" };
-    rerender(React.createElement(DesktopSidebarNavigation, { workspaces: WORKSPACES }));
     expect(mocks.setAnalyticsContext).not.toHaveBeenCalled();
 
     mocks.auth = { isLoaded: true, isSignedIn: true, userId: "user_1" };

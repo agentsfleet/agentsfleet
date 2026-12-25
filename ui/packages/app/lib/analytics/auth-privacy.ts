@@ -42,7 +42,7 @@ const ALLOWED_PROP_LIST = [
 
 const ALLOWED_PROP_KEYS: ReadonlySet<string> = new Set(ALLOWED_PROP_LIST);
 
-const AUTH_ROUTE = /(?:^|\/)(?:oauth|sign-in|sign-up)(?:\/|[?#]|$)/i;
+const AUTH_ROUTE = /(?:^|\/)(?:oauth|sign-in|sign-up)(?:\/|[?&#]|$)/i;
 // A URL nested in a redirect parameter arrives encoded once per hop; two
 // passes reach the sign-in and CLI login links, which nest one level deep.
 const MAX_DECODE_PASSES = 2;
@@ -61,6 +61,20 @@ const STRIPPED_EVENT_KEYS: ReadonlySet<string> = new Set([
   "twclid",
   "wbraid",
   "gbraid",
+  "gad_source",
+  "mc_cid",
+  "gclsrc",
+  "li_fat_id",
+  "igshid",
+  "ttclid",
+  "rdt_cid",
+  "epik",
+  "qclid",
+  "sccid",
+  "oppref",
+  "bfcid",
+  "irclid",
+  "_kx",
 ]);
 
 const STRIPPED_EVENT_PREFIXES = ["$session_entry_", "$initial_", "utm_"] as const;
@@ -156,9 +170,13 @@ export function sanitizeOutgoingEvent<T>(event: T): T | null {
     if (isPlainRecord(props)) {
       if (!scrubRecordInPlace(props.$set)) return null;
       if (!scrubRecordInPlace(props.$set_once)) return null;
+      // The dashboard sets no `$set_once` person properties; deleting it after
+      // auth-URL validation prevents SDK campaign params from leaking onto profiles.
+      delete props.$set_once;
     }
     if (!scrubRecordInPlace(event.$set)) return null;
     if (!scrubRecordInPlace(event.$set_once)) return null;
+    delete event.$set_once;
   }
   return filterAuthenticationEvent(event);
 }

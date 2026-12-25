@@ -27,6 +27,9 @@ function parseHost(value: string | undefined): string {
   if (trimmed.length === 0) return POSTHOG_DEFAULT_HOST;
   try {
     const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return POSTHOG_DEFAULT_HOST;
+    }
     if (parsed.protocol === "https:") return trimmed;
     if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
       return trimmed;
