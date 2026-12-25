@@ -9,7 +9,6 @@ import {
   NOT_KEPT_NOTE,
   OUTPUT_CUT_NOTE,
   READ_FAILED_NOTE,
-  keptRows,
 } from "./FleetToolOutput";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
 import { ToolCallContent } from "./FleetToolCallContent";
@@ -301,27 +300,7 @@ describe("FleetToolOutput", () => {
   });
 });
 
-describe("keptRows", () => {
-  const rows = (outcome: ToolResult | undefined) => keptRows(outcome).map(({ number, text }) => `${number ?? "⋯"}:${text}`);
-
-  it("should number the head from 1 and the tail from where it falls", () => {
-    expect(rows(SAVED)).toEqual(["1:line 1", "2:line 2", "⋯:", "223:line 223", "224:line 224"]);
-  });
-
-  it("should show a line both ends hold once, and mark no gap when there is none", () => {
-    // Four lines, head holds 1-3, tail 3-4: line 3 once, no gap.
-    expect(rows({ outputHead: "a\nb\nc", outputTail: "c\nd", outputLineCount: 4 })).toEqual(["1:a", "2:b", "3:c", "4:d"]);
-    // Head and tail meet exactly.
-    expect(rows({ outputHead: "a", outputTail: "b", outputLineCount: 2 })).toEqual(["1:a", "2:b"]);
-  });
-
-  it("should keep the head alone when the tail cannot be placed", () => {
-    expect(rows({ outputHead: "a\nb", outputTail: "z" })).toEqual(["1:a", "2:b"]);
-    expect(rows({ outputHead: "a\nb", outputTail: "b", outputLineCount: 2 })).toEqual(["1:a", "2:b"]);
-    expect(rows({ outputHead: "a", outputLineCount: 9 })).toEqual(["1:a"]);
-    expect(rows(undefined)).toEqual([]);
-  });
-
+describe("an outcome with nothing saved", () => {
   it("should draw the not-kept note and no rows for an outcome with nothing saved", async () => {
     stubRead(HTTP_NOT_FOUND);
     renderOutput({ outcome: {} });

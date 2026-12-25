@@ -13,6 +13,7 @@ import type { FleetScope } from "../../conversation/stream/FleetScope";
 import { ChangedFiles, DiffRows } from "./FleetToolCallBody";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import { fullDiff } from "./copy/tool-call-copy";
+import { keptRows } from "./presentation/kept-output";
 import { outputLines } from "./presentation/tool-call-text";
 import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
@@ -102,18 +103,4 @@ function NumberedOutput({ rows, copyValue, embedded }: { rows: readonly Numbered
     {copy && <div className="flex justify-end px-sm">{copy}</div>}
     {body}
   </div> : <TerminalPanel title={OUTPUT_TITLE} tag={copy} bodyClassName="bg-surface-deep">{body}</TerminalPanel>;
-}
-
-/** What the trace kept: the head from line 1, then the tail where it falls,
- * the gap marked and any line both ends hold shown once. */
-export function keptRows(outcome: ToolResult | undefined): NumberedRow[] {
-  const head = outputLines(outcome?.outputHead ?? "");
-  const tail = outputLines(outcome?.outputTail ?? "");
-  const rows: NumberedRow[] = head.map((text, index) => ({ number: index + 1, text }));
-  const count = outcome?.outputLineCount;
-  if (count === undefined || tail.length === 0) return rows;
-  const firstTail = count - tail.length + 1;
-  const firstShown = Math.max(firstTail, head.length + 1);
-  if (firstShown > head.length + 1) rows.push({ number: null, text: "" });
-  return [...rows, ...tail.slice(firstShown - firstTail).map((text, index) => ({ number: firstShown + index, text }))];
 }

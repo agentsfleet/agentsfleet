@@ -32,8 +32,14 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const question = gate?.gate_type === APPROVAL_GATE_TYPE.QUESTION;
   const retrying = "retrying" in read && read.retrying;
   const failureLabel = needsApproval ? "Request details unavailable." : "Couldn’t check approval status.";
-  const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
-    onStart={() => setSelected({gate, decided: false})} onResolved={next} /> : null;
+  const waiting = question ? count - 1 : 0;
+  const prompt = gate && question ? <>
+    <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
+      onStart={() => setSelected({gate, decided: false})} onResolved={next} />
+    {waiting > 0 && <output className="block text-label text-muted-foreground">
+      {waiting === 1 ? "1 more request is waiting. It opens" : `${waiting} more requests are waiting. The next one opens`} once you answer this one.
+    </output>}
+  </> : null;
   if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
     <h2 className={gate?.status === APPROVAL_STATUS.TIMED_OUT ? "sr-only" : "my-sm flex items-center gap-md text-conversation font-semibold"}>
       <ChatCircleTextIcon aria-hidden="true" size={16} />Question for you

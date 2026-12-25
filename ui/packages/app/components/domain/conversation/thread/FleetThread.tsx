@@ -92,7 +92,7 @@ export function FleetThread(props: FleetThreadProps) {
 }
 
 function OwnedFleetThread(props: FleetThreadProps) {
-  const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, retries} = useThreadRuntime(props);
+  const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, hasEarlier, retries} = useThreadRuntime(props);
   const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
   const openFleet = useOpenFleet(props.workspaceId, props.fleetId);
   const {connectionStatus} = stream;
@@ -106,7 +106,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
         <SenderLabelProvider senderLabel={props.senderLabel}>
           <SenderNamesProvider names={names}>
             <FleetThreadPanel>
-              <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived}>
+              <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived} hasEarlier={hasEarlier}>
               <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed} historyRecovery={stream.historyRecovery}
                 turnsCount={stream.turns.length} connectionStatus={connectionStatus}
@@ -180,5 +180,5 @@ function useThreadRuntime(props: FleetThreadProps) {
     runtimeRef.current = runtime;
     return () => { runtimeRef.current = null; };
   }, [runtime]);
-  return {stream, retries, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed: history.failed};
+  return {stream, retries, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed: history.failed, hasEarlier: history.hasEarlier};
 }

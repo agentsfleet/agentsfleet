@@ -161,6 +161,16 @@ it("shows the question without approval or separate answer controls", async () =
   expect(screen.queryByRole("button", {name: "Dismiss"})).toBeNull();
 });
 
+it.each([
+  [1, null], [2, "1 more request is waiting. It opens once you answer this one."],
+  [3, "2 more requests are waiting. The next one opens once you answer this one."],
+] as const)("says how many requests wait behind a question when %s are pending", async (count, note) => {
+  mocks.list.mockResolvedValue(page([QUESTION]));
+  render(<FleetApprovalSummary {...PROPS} inline count={count} />);
+  await screen.findByText(QUESTION.proposed_action);
+  expect(screen.queryByText(/waiting/)?.textContent ?? null).toBe(note);
+});
+
 it("lets an expired question focus the existing composer without sending or replacing its draft", async () => {
   mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out", proposed_action: "Rollback to *which* `region`?"}]));
   const bind = vi.fn<BindFleetQuestion>();

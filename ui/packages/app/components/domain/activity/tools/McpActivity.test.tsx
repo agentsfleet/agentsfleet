@@ -2,25 +2,55 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { isMcpActivity, McpActivity } from "./McpActivity";
 
-it("shows named discoveries and omits transport metadata and empty searches", () => {
+vi.mock("./use-tool-call-read", () => ({useToolCallRead: vi.fn()}));
+
+it("shows named discoveries, and says which one it hides instead of dropping it", () => {
   const view = render(<McpActivity name="tool_search" args={{query:"issues"}} outcome={{
     outputHead:"mcp__test__find: Find issues\nmcp__test__read · Read issues\nmcp__test__key: Authorization: private\nFooter",
   }} />);
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+    "mcp__test__find: Find issues", "mcp__test__read · Read issues", "[line hidden: it may hold a secret]"]);
+  expect(view.container.textContent).not.toContain("private");
   expect(screen.getByText("issues")).toBeTruthy();
   view.rerender(<McpActivity name="tool_search" args={{query:"Bearer secret"}} />);
-  expect(view.container.textContent).toBe("");
+  expect(view.container.textContent).toBe("[hidden: it may hold a secret]");
   view.rerender(<McpActivity name="tool_search" />);
   expect(view.container.textContent).toBe("");
 });
-it("formats a namespaced call and strips headers from structured and text output", () => {
+it("counts the tools a search found past the ones it kept, and reads them all on demand", async () => {
+  const { FleetScopeProvider } = await import("../../conversation/stream/FleetScope");
+  const { useToolCallRead } = await import("./use-tool-call-read");
+  const tool = (n: number) => `mcp__jira__tool_${n}: Does ${n}`;
+  const lines = [...Array.from({length: 14}, (_, n) => tool(n)), "These tools are loaded."];
+  const search = (outcome: object) => <FleetScopeProvider workspaceId="workspace" fleetId="fleet">
+    <McpActivity name="tool_search" turnId="turn" settled args={{query: "jira"}} outcome={{callId: "call", ...outcome}} /></FleetScopeProvider>;
+  const edges = {outputHead: lines.slice(0, 5).join("\n") + "\n", outputTail: lines.slice(-5).join("\n"), outputLineCount: 15};
+  const view = render(search(edges));
+  expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  expect(screen.getByText("5 more tools")).toBeTruthy();
+  vi.mocked(useToolCallRead).mockReturnValue({kind: "full", call: {args: undefined, argsTruncated: false, changes: [], outputTruncated: false, output: lines.join("\n")}});
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  expect(view.container.textContent).toContain(tool(7));
+  // One tool short, and a description over several lines: no number is claimed.
+  view.rerender(search({...edges, outputTail: lines.slice(-4).join("\n"), outputLineCount: 10}));
+  expect(screen.getByText("1 more tool")).toBeTruthy();
+  view.rerender(search({...edges, outputHead: "mcp__jira__find: Finds\nan issue\nby its key\n"}));
+  expect(screen.getByText("More was found than is shown here.")).toBeTruthy();
+  // Everything was kept: nothing is missing, so nothing is said.
+  view.rerender(search({outputHead: lines.slice(-3).join("\n"), outputLineCount: 3}));
+  expect(view.container.textContent).not.toMatch(/more/i);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("formats a namespaced call and names what it hides in structured and text output", () => {
   const view = render(<McpActivity name="mcp__docs__find_docs" args={{headers: {key:"private"}, query:"public", id:4, value:"Bearer private"}}
     outcome={{outputHead:'{"title":"Result title","access_token":"private"}'}} />);
   expect(view.container.textContent).toContain("docs · find docs");
   expect(view.container.textContent).toContain("Result title");
+  expect(view.container.textContent).toContain('"access_token": "[hidden: it may hold a secret]"');
   expect(view.container.textContent).not.toContain("private");
   view.rerender(<McpActivity name="mcp__docs__find_docs" outcome={{outputHead:"Authorization: private\nOne record found"}} />);
-  expect(view.container.textContent).toContain("One record found");
+  expect(view.container.textContent).toContain("[line hidden: it may hold a secret]\nOne record found");
   expect(view.container.textContent).not.toContain("private");
   view.rerender(<McpActivity name="mcp__docs__find_docs" />);
   expect(screen.queryByText("Result")).toBeNull();
@@ -28,9 +58,6 @@ it("formats a namespaced call and strips headers from structured and text output
   expect(isMcpActivity("mcp__docs__find_docs")).toBe(true);
   expect(isMcpActivity("file_read")).toBe(false);
 });
-
-
-vi.mock("./use-tool-call-read", () => ({useToolCallRead: vi.fn()}));
 
 it("reads the full result on demand and applies the same credential filtering to every view", async () => {
   const { FleetScopeProvider } = await import("../../conversation/stream/FleetScope");
@@ -41,7 +68,7 @@ it("reads the full result on demand and applies the same credential filtering to
   </FleetScopeProvider>;
   const view = render(result("Last line\nAuthorization: private"));
   fireEvent.click(screen.getByText("Result"));
-  expect(screen.getByText("Last line")).toBeTruthy();
+  expect(view.container.textContent).toContain("Last line\n[line hidden: it may hold a secret]");
   expect(read).not.toHaveBeenCalled();
   read.mockReturnValue(null);
   fireEvent.click(screen.getByRole("button", {name:"Show all"}));

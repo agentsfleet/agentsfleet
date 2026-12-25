@@ -5,6 +5,7 @@ import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
+import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
@@ -47,8 +48,9 @@ export function RunResources({rows}: {rows: readonly RunResource[]}) {
 }
 
 function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof UsersIcon; rows: readonly RunResource[]}) {
+  const note = useMessagesShownNote();
   if (!rows.length) return null;
-  return <WorkSection title={title} count={rows.length}>{rows.map(row =>
+  return <WorkSection title={title} count={rows.length} note={note}>{rows.map(row =>
     <details key={row.key} className="min-w-0">
       <SummaryTrigger icon={Icon} title={row.label} trailing={
         <span data-chat-loading={row.state === "Running"} className={cn("shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>

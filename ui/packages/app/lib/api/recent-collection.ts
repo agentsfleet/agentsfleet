@@ -44,6 +44,23 @@ export class RecentCollection<T extends {id: string}> {
     return pending;
   }
 
+  /** Reads the pages after the loaded ones, one at a time, until the list ends, a page fails or `signal` aborts. */
+  async loadRest(signal: AbortSignal): Promise<void> {
+    await this.#loading;
+    const followed = new Set<string>();
+    while (!signal.aborted && !this.#owner.signal.aborted && this.#cursor !== null) {
+      if (followed.has(this.#cursor)) {
+        // A server that loops back has nothing new to give.
+        this.#cursor = null;
+        this.#update({more: false});
+        return;
+      }
+      followed.add(this.#cursor);
+      await this.load(true);
+      if (this.#snapshot.error !== null) return;
+    }
+  }
+
   async #read(after: string | null, append: boolean): Promise<void> {
     this.#update({loading: true, error: null});
     try {

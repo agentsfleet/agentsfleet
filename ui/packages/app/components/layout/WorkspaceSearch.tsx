@@ -8,6 +8,7 @@ import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
+import { useEveryPage } from "@/lib/api/use-every-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { workspacePath } from "@/lib/workspace-routes";
 import { serviceDestinations } from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
@@ -92,6 +93,8 @@ function Matches({collection, workspace, query, close, hasPages}: {
   collection: RecentCollection<NativeFleetSummary>; workspace: string; query: string; close: () => void; hasPages: boolean;
 }) {
   const page = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
+  const searching = query !== "";
+  const goOn = useEveryPage(collection, searching && page.more);
   const pick = useContext(PickFleet);
   const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query) || (item.status === AGENTSFLEET_STATUS.ARCHIVED && query === "archived"));
   return <>
@@ -102,12 +105,14 @@ function Matches({collection, workspace, query, close, hasPages}: {
         {item.status === AGENTSFLEET_STATUS.ARCHIVED && <ArchivedDate fleet={item} search />}
       </span>
     </Link>)}
-    {page.error ? <p role="alert">Couldn’t load fleets. Reopen search to retry.</p> :
+    {page.error ? <p role="alert">{page.more && searching ? "Some fleets could not be searched." : "Couldn’t load fleets. Reopen search to retry."}</p> :
+      searching && page.more ? <output>Searching more fleets…</output> :
       page.loading ? <output>Loading fleets…</output> :
-      !hasPages && !matches.length ? <output>No matches in the loaded results.</output> : null}
-    {page.more && <Button data-load-fleets="" variant="ghost" disabled={page.loading} onClick={event => {
+      !hasPages && !matches.length ? <output>No matches.</output> : null}
+    {page.more && (!searching || page.error) ? <Button data-load-fleets="" variant="ghost" disabled={page.loading} onClick={event => {
       event.currentTarget.closest('[role="dialog"]')?.querySelector("input")?.focus();
-      void collection.load(true);
-    }}>Load more fleets</Button>}
+      if (searching) goOn();
+      else void collection.load(true);
+    }}>{searching ? "Try again" : "Load more fleets"}</Button> : null}
   </>;
 }

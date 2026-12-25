@@ -120,20 +120,23 @@ it("holds the draft when Enter has no recipient to select", async () => {
   expect(document.activeElement).toBe(input);
 });
 
-it("handles dismissal, empty results, paging and retry inside the popup", async () => {
+it("handles dismissal, empty results and retry inside the popup, and searches the pages it has not loaded", async () => {
+  const older = Promise.withResolvers<Response>();
   read.mockImplementationOnce(async () => response({}, 503))
-    .mockImplementationOnce(async () => page([], "older"));
+    .mockImplementationOnce(async () => page([], "older"))
+    .mockImplementationOnce(() => older.promise);
   render(<Harness />);
   const input = enter("@bo");
   const retry = await screen.findByRole("button", {name: "Retry"});
   act(() => retry.focus());
   fireEvent.keyDown(retry, {key: "Enter"});
   fireEvent.click(retry);
-  await screen.findByText("No matches on this page.");
+  await screen.findByText("Searching more fleets…");
+  expect(screen.queryByRole("button", {name: "Load more fleets"})).toBeNull();
   act(() => input.focus());
   fireEvent.keyDown(input, {key: "ArrowDown"});
   expect(input.value).toBe("@bo");
-  fireEvent.click(screen.getByRole("button", {name: "Load more fleets"}));
+  await act(async () => older.resolve(page()));
   await screen.findByRole("option", {name: "@bob"});
   const list = screen.getByRole("listbox");
   fireEvent.click(list);
@@ -147,6 +150,25 @@ it("handles dismissal, empty results, paging and retry inside the popup", async 
   await screen.findByRole("option", {name: "@bob"});
   act(() => input.blur());
   expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+it("lists the first page for a bare @ and leaves the rest to the person", async () => {
+  read.mockImplementationOnce(async () => page([], "older"));
+  render(<Harness />);
+  enter("@");
+  await screen.findByText("No active fleets on this page.");
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", {name: "Load more fleets"}));
+  await screen.findByRole("option", {name: "@bob"});
+});
+
+it("goes on from the page that failed while a name is being searched", async () => {
+  read.mockImplementationOnce(async () => page([], "older")).mockImplementationOnce(async () => response({}, 503));
+  render(<Harness />);
+  enter("@bo");
+  fireEvent.click(await screen.findByRole("button", {name: "Retry"}));
+  await screen.findByRole("option", {name: "@bob"});
+  expect(read.mock.calls.map(([url]) => url.split("?")[1])).toEqual([undefined, "starting_after=older", "starting_after=older"]);
 });
 
 it("never displays a late list from another workspace", async () => {

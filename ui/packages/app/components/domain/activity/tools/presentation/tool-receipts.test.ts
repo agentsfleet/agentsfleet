@@ -18,7 +18,7 @@ it("keeps the process output while moving its recorded session to the receipt", 
 it("drops the part of the line that a clipped head stopped in", () => {
   const printed = "x".repeat(1000);
   const answer = `${printed}\n${leftRunning(67)}`;
-  const clipped = sessionReceipt({status: "succeeded", outputHead: answer.slice(0, 1024), outputTail: answer.slice(-1024)});
+  const clipped = sessionReceipt({status: "succeeded", outputHead: `${answer.slice(0, 1020)}…`, outputTail: `…${answer.slice(-1020)}`});
   expect(clipped?.output.outputHead).toBe(printed);
   expect(clipped?.output.outputTail).not.toContain("Process running");
   expect(sessionReceipt({status: "succeeded", outputTail: `Ready\n${leftRunning(67)}`})?.output).toMatchObject({outputHead: "", outputTail: "Ready"});
