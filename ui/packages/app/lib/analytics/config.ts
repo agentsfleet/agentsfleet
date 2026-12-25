@@ -8,8 +8,7 @@ export type AnalyticsConfig = Readonly<{
 
 export function resolveConfig(env: Record<string, string | undefined>): AnalyticsConfig {
   const key = (env.NEXT_PUBLIC_POSTHOG_KEY ?? "").trim();
-  const rawHost = (env.NEXT_PUBLIC_POSTHOG_HOST ?? "").trim();
-  const host = rawHost.length > 0 ? rawHost : POSTHOG_DEFAULT_HOST;
+  const host = parseHost(env.NEXT_PUBLIC_POSTHOG_HOST);
   const enabled = boolFromEnv(env.NEXT_PUBLIC_POSTHOG_ENABLED, key.length > 0) && key.length > 0;
   return Object.freeze({ key, host, enabled });
 }
@@ -22,6 +21,21 @@ export const PUBLIC_ANALYTICS_CONFIG: AnalyticsConfig = resolveConfig({
   NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
   NEXT_PUBLIC_POSTHOG_ENABLED: process.env.NEXT_PUBLIC_POSTHOG_ENABLED,
 });
+
+function parseHost(value: string | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (trimmed.length === 0) return POSTHOG_DEFAULT_HOST;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return trimmed;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return trimmed;
+    }
+    return POSTHOG_DEFAULT_HOST;
+  } catch {
+    return POSTHOG_DEFAULT_HOST;
+  }
+}
 
 function boolFromEnv(value: string | undefined, fallback: boolean): boolean {
   if (value == null || value === "") return fallback;

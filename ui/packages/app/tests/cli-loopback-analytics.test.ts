@@ -127,7 +127,7 @@ describe("authentication telemetry exclusion", () => {
     const analytics = await import("../lib/analytics/posthog");
     await analytics.initAnalytics();
     expect(client.init).not.toHaveBeenCalled();
-    analytics.trackAppEvent("test-event", { error_message: "sensitive callback" });
+    analytics.trackAppEvent("test-event", { reason: "sensitive callback" });
     expect(client.capture).not.toHaveBeenCalled();
   });
 
@@ -139,7 +139,7 @@ describe("authentication telemetry exclusion", () => {
     expect(client.capture).toHaveBeenCalledTimes(1);
     client.capture.mockClear();
     window.history.replaceState(null, "", "/oauth/consent?client_id=test&state=sensitive");
-    analytics.trackAppEvent("blocked-event", { error_message: "sensitive" });
+    analytics.trackAppEvent("blocked-event", { reason: "sensitive" });
     analytics.identifyAnalyticsUser({ id: "person" });
     analytics.setAnalyticsContext({ workspaceId: "workspace" });
     expect(client.capture).not.toHaveBeenCalled();

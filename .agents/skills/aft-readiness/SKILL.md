@@ -82,7 +82,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 - Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B`.
 - Use **10 distinct user or API-key actors** on a **50-second wave cadence** (default `7 hours`, `~504` waves, `~3,300` turns; confirm or override in `BUDGETS`).
 - Fire `6` concurrent fleets per steady wave and `10` concurrent fleets every 6th burst wave.
-- Tail `50%` of turns live over Server-Sent Events (SSE) under the owner-confirmed budget cap (default `$100` USD) with an automatic stop ceiling.
+- Tail `50%` of turns live over SSE under the owner-confirmed budget cap (default `$100` USD) with an automatic stop ceiling.
 - **Mandatory ≥50% durable-task + mixed-tool workload matrix:**
   - **50% Durable-task fleets (50 fleets):**
     - `20` fleets (`dt-compute-ckpt`): `task_start` + multi-file `4–16` KB file generation + checkpoint save/restore verification.
@@ -90,7 +90,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
     - `15` fleets (`dt-sched-mem`): `task_start` + `@once` `schedule` timer + `memory_store` + fresh-turn `memory_recall`.
   - **50% Mixed-tool chat fleets (50 fleets):**
     - `15` fleets (`mix-shell-daemon`): `run_command` + `daemon=true` local HTTP server + probe + checkpoint save with active daemon.
-    - `15` fleets (`mix-web-secret`): Exa `web_search` + `web_fetch` + `http_request` with host-bound `custom_secret` verifying response masking.
+    - `15` fleets (`mix-web-secret`): Exa `web_search` + `web_fetch` + `http_request` with host-bound `custom_secret` against an operator-controlled echo host verifying response masking.
     - `10` fleets (`mix-subagent`): `invoke_subagent` 2-child parallel fan-out + synthesis verifying child reaping and cost rollup.
     - `10` fleets (`mix-cancel`): long shell/subagent runs cancelled mid-flight at 5–8 seconds via `PATCH {"status":"cancelled"}`.
 - **Monitor live every 60 seconds via Prometheus / Grafana / Loki / Tempo + host metrics:**
@@ -106,12 +106,12 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 
 ### F.1 Fleet-driven live PostHog analytics & privacy audit (dogfooding `agentsfleet` + host-bound `custom_secret`)
 - Never ask the owner to watch PostHog Live Events manually. Dogfood `agentsfleet` directly instead:
-  1. Pipe a `dev`-project-scoped read-only (`query:read`) PostHog key via stdin into host-bound `custom_secret` `posthog-api` (`us.posthog.com`). Read from 1Password under `ALLOW_VAULT_READS=1` or owner stdin, and never print or log the key.
+  1. Pipe a `dev`-project-scoped read-only (`query:read`) PostHog key via stdin into host-bound `custom_secret` `posthog-api` (`us.posthog.com`) in an isolated audit workspace or restrict it to `posthog-analyst`. Read from 1Password under `ALLOW_VAULT_READS=1` or owner stdin, and never print or log the key.
   2. Create fleet `posthog-analyst` and record its `fleet_id` for cleanup. Ask it to query `https://us.posthog.com/api/projects/$POSTHOG_PROJECT/query/` via HogQL (`http_request`, auto-attaching `posthog-api` without `${secrets.…}` placeholders).
   3. Steer if needed and verify three concrete outputs from the live fleet:
      - **Live event coverage (24h + all-time):** Query exercised server/CLI events (`fleet_created`, `fleet_completed`, `workspace_created`, `workspace_used`, `cli_command_executed`, `fleet_access_changed`). Also check exercised browser dashboard events from `ui/packages/app/lib/analytics/events.ts` (`workspace_switched`, `fleet_viewed`, `approval_resolved`, `secret_added`, `api_key_minted`). Flag any exercised event with `0` rows all-time as an instrumentation defect.
      - **Owner spot question:** Ask the fleet a concrete operational question (e.g., *"How many workspaces were created in the last 24 hours?"*). Cross-check its answer against observed counts.
-     - **Privacy proof:** Run count and key-only HogQL scans for raw secrets, prompt bodies, and token prefixes (`phx_`, `ghs_`, `xoxb-`, `sk-`) without returning raw values. Run a silent operator HogQL scan confirming `0` hits for `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Verify `mask_all_text` plus `ph-no-capture` and `ph-no-record` across secret, model-credential, approval, API-key, and chat surfaces via `aft-ui-audit`.
+     - **Privacy proof:** Run operator-side count and key-only HogQL scans confirming `0` hits for raw secrets, token prefixes (`phx_`, `ghs_`, `xoxb-`, `sk-`), `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Verify `POSTHOG_PRIVACY_OPTIONS` (`mask_all_text`, `mask_all_element_attributes`, `disable_session_recording`) in `ui/packages/app/lib/analytics/auth-privacy.ts` plus `ph-no-capture` and `ph-no-record` on secret and API-key reveal dialogs.
   4. Delete `posthog-api` immediately when Track F.1 finishes, before Tracks G–I run, so Track I's prompt-injection fleet never sees it.
 
 ### F.2 Overnight 24-hour scheduler verification

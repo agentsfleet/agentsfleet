@@ -39,7 +39,7 @@ describe("FleetViewedTracker", () => {
     expect(captureProductEventMock).toHaveBeenCalledTimes(1);
   });
 
-  it("waits until auth hydration finishes before emitting fleet_viewed once", () => {
+  it("waits until auth hydration finishes, deduplicates reload bounces, and fires again on a new fleet", () => {
     authState.isLoaded = false;
     const { rerender } = render(
       React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }),
@@ -49,9 +49,20 @@ describe("FleetViewedTracker", () => {
     authState.isLoaded = true;
     rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }));
     expect(captureProductEventMock).toHaveBeenCalledTimes(1);
-    expect(captureProductEventMock).toHaveBeenCalledWith(EVENTS.fleet_viewed, {
-      fleet_id: "zom_2",
-      status: "running",
+
+    // A transient auth reload bounce on the same fleet must not double-fire.
+    authState.isLoaded = false;
+    rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }));
+    authState.isLoaded = true;
+    rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }));
+    expect(captureProductEventMock).toHaveBeenCalledTimes(1);
+
+    // Navigating to a different fleet emits once for the new fleet.
+    rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_3", status: "idle" }));
+    expect(captureProductEventMock).toHaveBeenCalledTimes(2);
+    expect(captureProductEventMock).toHaveBeenLastCalledWith(EVENTS.fleet_viewed, {
+      fleet_id: "zom_3",
+      status: "idle",
     });
   });
 });
