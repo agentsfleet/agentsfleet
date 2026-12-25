@@ -35,6 +35,8 @@ export async function expectSummaryFonts(panel: Locator) {
       const loaded = await document.fonts.load(font, "a");
       if (!loaded.length || loaded.some(face => face.status !== "loaded")) throw new Error(`Missing font: ${font}`);
     }
+    const filePathFont = await document.fonts.load('600 12px "Commit Mono"', "a");
+    if (!filePathFont.some(face => face.weight === "600")) throw new Error("Missing Commit Mono 600 for file paths");
     await document.fonts.ready;
   });
 }

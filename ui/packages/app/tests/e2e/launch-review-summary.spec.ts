@@ -257,7 +257,8 @@ function sourceDisclosureGeometry(row: Locator) {
 function geometry(element: Locator) {
   return element.evaluate(node => {
     const css = getComputedStyle(node);
-    return {font: css.fontSize, lineHeight: css.lineHeight, weight: css.fontWeight, ink: css.color, background: css.backgroundColor,
+    return {font: css.fontSize, lineHeight: css.lineHeight, weight: css.fontWeight, ink: css.color,
+      background: css.backgroundColor, backgroundImage: css.backgroundImage,
       radius: css.borderTopLeftRadius, padding: css.paddingLeft, width: Math.round(node.getBoundingClientRect().width)};
   });
 }
