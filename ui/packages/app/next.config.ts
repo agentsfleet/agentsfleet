@@ -48,6 +48,12 @@ const nextConfig: NextConfig = {
     // because a local import breaks `next start <dir>` under Bun from another
     // directory; tests/body-limits.test.ts pins the two equal.
     proxyClientMaxBodySize: 32 * 1024 * 1024,
+    // An approval note, a secret or an answer goes through a Server Action when
+    // the browser cannot reach the API itself. Next refuses a body past 1 MB in
+    // its own words by default; this is the daemon's own text limit, so the
+    // daemon decides. lib/api/body-limits.ts's TEXT_BODY_LIMIT_BYTES, written
+    // out and pinned for the same reason.
+    serverActions: { bodySizeLimit: 12_599_296 },
     optimizePackageImports: ["@phosphor-icons/react", "@phosphor-icons/react/ssr"],
   },
 

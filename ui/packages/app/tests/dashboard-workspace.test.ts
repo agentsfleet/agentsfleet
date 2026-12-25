@@ -319,7 +319,7 @@ describe("WorkspaceSwitcher component", () => {
     fireEvent.click(items[1]!);
     expect(screen.getByText("Workspace changed to Beta.")).toBeTruthy();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2900);
+      await vi.advanceTimersByTimeAsync(8_100);
     });
     expect(screen.getByText("Workspace changed to Beta.")).toBeTruthy();
     expect(

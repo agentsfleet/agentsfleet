@@ -230,6 +230,12 @@ it("rechecks the saved file after a retry races another tab", async () => {
   } finally {vi.useRealTimers();}
 });
 
+it("asks the hosting platform for its longest response on both download routes", async () => {
+  const uploads = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/uploads/[uploadId]/download/route");
+  const artifacts = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
+  expect([uploads.maxDuration, artifacts.maxDuration]).toEqual([800, 800]);
+});
+
 it("waits for a slow download to start, and drops it when the browser leaves", async () => {
   vi.useFakeTimers();
   try {
