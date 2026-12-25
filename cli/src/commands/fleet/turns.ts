@@ -1,10 +1,12 @@
 // `agentsfleet fleet turns <fleet_id>` — newest-first paginated history print.
 // Filters: --actor (glob), --since (Go-style duration or RFC 3339),
 // --cursor (opaque base64url from a prior `next_cursor`), --limit.
+// The API takes a window or a cursor, never both, and a cursor carries no
+// window. So a page read from a cursor is cut to the window here.
 // Default: one line per turn with ts + actor + status + preview.
 // `--json` (or global jsonMode) emits the raw envelope for piping.
 
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
 import { HttpClient } from "../../services/http-client.ts";
@@ -13,6 +15,8 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isNumber, isString } from "../../lib/guards.ts";
 import { wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { eventTime } from "../../lib/event-time.ts";
+import { instantMs } from "../../lib/instant.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { TURN_STATUS } from "../../constants/turn-status.ts";
 import { ui, type UiTheme, EMPTY_CELL, instantCell } from "../../output/index.ts";
@@ -51,9 +55,17 @@ const buildQuery = (flags: TurnsEffectFlags): string => {
   // No --limit: the server's own default page size applies.
   if (isString(flags.limit) || isNumber(flags.limit)) qs.set("limit", String(flags.limit));
   if (isString(flags.actor) && flags.actor.length > 0) qs.set("actor", flags.actor);
-  if (isString(flags.since) && flags.since.length > 0) qs.set("since", flags.since);
-  if (isString(flags.cursor) && flags.cursor.length > 0) qs.set("cursor", flags.cursor);
+  if (flags.cursor) qs.set("cursor", flags.cursor);
+  else if (flags.since) qs.set("since", flags.since);
   return qs.toString();
+};
+
+/** Turns come newest first, so the first one before the window ends the walk. */
+const cutToWindow = (res: TurnsResponse, since: string): TurnsResponse => {
+  const from = Date.parse(since);
+  const items = res.items ?? [];
+  const within = items.filter((turn) => (instantMs(turn.created_at) ?? from) >= from);
+  return within.length === items.length ? res : { ...res, items: within, next_cursor: null };
 };
 
 const renderStatus = (status: string | null | undefined, theme: UiTheme): string => {
@@ -85,6 +97,11 @@ const formatRow = (turn: TurnRow): string => {
   return `  ${ui.dim(ts)}  ${actor}  ${status}  ${preview}`;
 };
 
+const moreLine = (flags: TurnsEffectFlags, since: string | undefined, cursor: string): string =>
+  ui.dim(`  More: ${nextPageCommand(`agentsfleet fleet turns ${flags.fleetId}`, {
+    "--actor": flags.actor, "--since": since, "--limit": flags.limit, "--cursor": cursor,
+  })}`);
+
 export const turnsEffectFromFlags = (
   flags: TurnsEffectFlags,
 ): Effect.Effect<
@@ -109,7 +126,11 @@ export const turnsEffectFromFlags = (
     const wsId = yield* requireWorkspaceId;
     const token = yield* resolveAuthToken;
     const path = `${wsFleetTurnsPath(wsId, flags.fleetId)}?${buildQuery(flags)}`;
-    const res = yield* http.request<TurnsResponse>({ path, token });
+    // The flag's parser has read it already. A duration becomes its instant, so
+    // the window stays where the first page had it.
+    const since = flags.since ? eventTime(flags.since, yield* Clock.currentTimeMillis, true) : undefined;
+    const page = yield* http.request<TurnsResponse>({ path, token });
+    const res = flags.cursor && since ? cutToWindow(page, since) : page;
 
     // `--json` on this command forces the register regardless of the global
     // flag, so the per-command arm stays beside the service's own.
@@ -120,7 +141,7 @@ export const turnsEffectFromFlags = (
 
     const items = res.items ?? [];
     if (items.length === 0) {
-      yield* output.info("No turns yet.");
+      yield* output.info(flags.cursor ? "No more turns." : "No turns yet.");
       return;
     }
 
@@ -128,11 +149,5 @@ export const turnsEffectFromFlags = (
     for (const turn of items) {
       yield* output.info(formatRow(turn));
     }
-    if (res.next_cursor) {
-      yield* output.info(
-        ui.dim(`  More: ${nextPageCommand(`agentsfleet fleet turns ${flags.fleetId}`, {
-          "--actor": flags.actor, "--since": flags.since, "--limit": flags.limit, "--cursor": res.next_cursor,
-        })}`),
-      );
-    }
+    if (res.next_cursor) yield* output.info(moreLine(flags, since, res.next_cursor));
   });

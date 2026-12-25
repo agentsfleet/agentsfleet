@@ -133,16 +133,16 @@ describe("turns — happy path (human output)", () => {
 });
 
 describe("turns — query parameter forwarding", () => {
-  test("--actor, --since, --cursor, --limit all forwarded as query params", async () => {
-    const { calls } = await run(
-      { [TURNS_ROUTE]: () => jsonResponse(200, { items: [], next_cursor: null }) },
-      ["fleet", "turns", FLEET_ID, "--actor", "user", "--since", "2h", "--cursor", "tok_xyz", "--limit", "10"],
-    );
-    const search = calls[0]?.search ?? "";
-    expect(search).toContain("actor=user");
-    expect(search).toContain("since=2h");
-    expect(search).toContain("cursor=tok_xyz");
-    expect(search).toContain("limit=10");
+  test("--actor and --limit are forwarded with a window or a cursor, never both", async () => {
+    // The API refuses the pair; a page from a cursor is cut to the window here.
+    for (const [where, sent] of [[["--since", "2h"], "since=2h"], [["--cursor", "tok_xyz"], "cursor=tok_xyz"],
+      [["--since", "2h", "--cursor", "tok_xyz"], "cursor=tok_xyz"]] as const) {
+      const { calls } = await run(
+        { [TURNS_ROUTE]: () => jsonResponse(200, { items: [], next_cursor: null }) },
+        ["fleet", "turns", FLEET_ID, "--actor", "user", ...where, "--limit", "10"],
+      );
+      expect(calls[0]?.search).toBe(`?limit=10&actor=user&${sent}`);
+    }
   });
 });
 

@@ -52,7 +52,7 @@ test("follows the printed cursor when the work is mentioned without a row", asyn
   const cursor = "older-page";
   const run = mock(async (args: ReadonlyArray<string>) => success(args.includes(cursor)
     ? formatTable(COLUMNS, ROWS, opts)
-    : `No row yet for ${WORK_ID}\n\n(more costs available — re-run with --cursor ${cursor})\n`));
+    : `No row yet for ${WORK_ID}\n\nMore costs available. Next: agentsfleet usage show --limit=100 --cursor=${cursor}\n`));
   await expect(readUsageTextTotal(run, WORK_ID)).resolves.toBe(TOTAL);
   expect(run.mock.calls).toEqual([
     [["usage", "show", "--limit", "100"]],

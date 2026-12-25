@@ -54,8 +54,9 @@ test("the next-page command keeps the filters and quotes what a shell would read
     }),
     cap,
   });
-  expect(cap.infos.join("\n")).toContain(
-    `More: agentsfleet fleet turns ${FLEET_ID} --actor='github:*' --since=2h --limit=5 --cursor=next`,
+  // The duration is printed as the instant it named, so the window stays put.
+  expect(cap.infos.join("\n")).toMatch(
+    new RegExp(`More: agentsfleet fleet turns ${FLEET_ID} --actor='github:\\*' --since=\\d{4}-\\S+Z --limit=5 --cursor=next$`, "m"),
   );
 });
 

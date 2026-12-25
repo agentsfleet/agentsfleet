@@ -209,7 +209,7 @@ describe("billingShowEffectFromArgs — grouped events and pagination", () => {
     );
     await runWith(program);
     expect(rec.stdout.join("\n")).toMatch(
-      /more costs available — re-run with --cursor next_token_xyz/,
+      /More costs available\. Next: agentsfleet usage show .*--cursor=next_token_xyz/,
     );
   });
 });
