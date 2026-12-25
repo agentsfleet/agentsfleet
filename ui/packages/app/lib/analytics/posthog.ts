@@ -1,70 +1,45 @@
 "use client";
 
-import { resolveConfig } from "./config";
-import { EVENT_PROP_KEYS, type EventName, type EventProps } from "./events";
-import { filterAuthenticationEvent, onAuthenticationRoute } from "./auth-privacy";
-import { AnalyticsIdentityGate, type AnalyticsIdentityReader } from "./identity-gate";
+import type { CaptureResult } from "posthog-js";
+import type { AnalyticsConfig } from "./config";
+import type { EventName, EventProps } from "./events";
+import type { AnalyticsProps, AnalyticsValue } from "./auth-privacy";
+import type { AnalyticsIdentityReader } from "./identity-gate";
+import { PUBLIC_ANALYTICS_CONFIG, resolveConfig } from "./config";
+import { EVENT_PROP_KEYS } from "./events";
+import {
+  filterAuthenticationEvent,
+  onAuthenticationRoute,
+  POSTHOG_PRIVACY_OPTIONS,
+  sanitizeOutgoingEvent,
+  sanitizeProps,
+} from "./auth-privacy";
+import { AnalyticsIdentityGate } from "./identity-gate";
+
+type PostHogLike = {
+  capture: (event: string, properties?: Record<string, AnalyticsValue>) => void;
+  identify?: (distinctId: string, properties?: Record<string, AnalyticsValue>) => void;
+  group?: (groupType: string, groupKey: string, properties?: Record<string, AnalyticsValue>) => void;
+  setPersonProperties?: (props: Record<string, AnalyticsValue>) => void;
+  get_distinct_id?: () => string;
+  reset?: () => void;
+};
+
+export type AnalyticsContext = {
+  workspaceId?: string | null;
+  workspaceCount?: number;
+  plan?: string;
+};
 
 const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
 const ANALYTICS_IDLE_TIMEOUT_MS = 1_500;
 // Lets a signed-out mount detect a prior session without PostHog internals.
 const IDENTIFIED_MARKER_KEY = "uz_analytics_identified";
-
-type AnalyticsValue = string | number | boolean;
-
-type AnalyticsProps = {
-  source: string;
-  surface: string;
-  target?: string;
-  path?: string;
-  user_id?: string;
-  email?: string;
-  workspace_id?: string;
-  workspace_count?: number;
-  workspace_plan?: string;
-  paused?: boolean;
-  has_error?: boolean;
-  has_pr_url?: boolean;
-  error_code?: string;
-  error_message?: string;
-  reason?: string;
-  visibility?: string;
-  source_kind?: string;
-  outcome?: string;
-};
-
-type PostHogLike = {
-  init: (key: string, options?: Record<string, unknown>) => void;
-  capture: (event: string, properties?: Record<string, AnalyticsValue>) => void;
-  identify?: (distinctId: string, properties?: Record<string, AnalyticsValue>) => void;
-  group?: (groupType: string, groupKey: string, properties?: Record<string, AnalyticsValue>) => void;
-  setPersonProperties?: (props: Record<string, AnalyticsValue>) => void;
-  reset?: () => void;
-};
-
 // Subsequent PostHog events carry the active workspace group.
 const GROUP_TYPE_WORKSPACE = "workspace";
-
-const ALLOWED_PROP_KEYS = new Set<keyof AnalyticsProps>([
-  "source",
-  "surface",
-  "target",
-  "path",
-  "user_id",
-  "email",
-  "workspace_id",
-  "workspace_count",
-  "workspace_plan",
-  "paused",
-  "has_error",
-  "has_pr_url",
-  "error_code",
-  "error_message",
-  "reason",
-  "visibility",
-  "source_kind",
-  "outcome",
-]);
+// Distinct events queue in arrival order while the analytics client loads;
+// the bound is this tab's memory, not a server rule, if loading stalls.
+const MAX_PENDING_EVENTS = 20;
 
 let analyticsEnabled = false;
 // Distinguishes disabled config from a client that has not loaded yet.
@@ -80,85 +55,14 @@ let pendingReset = false;
 let groupedWorkspaceId: string | null = null;
 // Group/person context that raced the PostHog client load.
 let pendingContext: AnalyticsContext | null = null;
-// Distinct events queue in arrival order while the analytics client loads;
-// the bound is this tab's memory, not a server rule, if loading stalls.
-const MAX_PENDING_EVENTS = 20;
 let pendingTurns: Array<{ event: string; payload: Record<string, AnalyticsValue> }> = [];
-
-function sanitizeProps(properties: Partial<AnalyticsProps>): Record<string, AnalyticsValue> {
-  const out: Record<string, AnalyticsValue> = {};
-  // `Object.entries` widens optional props to a non-null value type, but at
-  // runtime a caller can pass `{ key: undefined }`; keep the null check so an
-  // explicit-undefined prop is dropped rather than stringified to "undefined".
-  const entries = Object.entries(properties) as Array<[string, AnalyticsValue | undefined]>;
-  for (const [key, value] of entries) {
-    const typedKey = key as keyof AnalyticsProps;
-    if (!ALLOWED_PROP_KEYS.has(typedKey)) continue;
-    if (value == null) continue;
-    if (typeof value === "boolean" || typeof value === "number") {
-      out[key] = value;
-      continue;
-    }
-    const safeValue = String(value).trim();
-    if (safeValue.length === 0) continue;
-    out[key] = safeValue;
-  }
-  return out;
-}
-
-// localStorage can be absent or throw in locked-down privacy modes, so every
-// marker operation is best-effort despite the non-null lib.dom type.
-function withMarkerStore<T>(fn: (store: Storage) => T): T | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const store = (window as { localStorage?: Storage }).localStorage;
-    return store ? fn(store) : null;
-  } catch {
-    return null;
-  }
-}
-
-function waitForAnalyticsIdle(): Promise<void> {
-  return new Promise((resolveIdle) => {
-    const requestIdle = (
-      globalThis as {
-        requestIdleCallback?: (callback: () => void, options: { timeout: number }) => number;
-      }
-    ).requestIdleCallback;
-    if (typeof requestIdle === "function") {
-      requestIdle(resolveIdle, { timeout: ANALYTICS_IDLE_TIMEOUT_MS });
-      return;
-    }
-    setTimeout(resolveIdle, ANALYTICS_IDLE_TIMEOUT_MS);
-  });
-}
-
-function captureOrQueue(event: string, payload: Record<string, AnalyticsValue>): void {
-  if (filterAuthenticationEvent(payload) === null || !identityGate.queueIsCurrent()) return;
-  if (posthogClient !== null && identityReady()) {
-    posthogClient.capture(event, payload);
-    return;
-  }
-  if (pendingTurns.length < MAX_PENDING_EVENTS) pendingTurns.push({ event, payload });
-}
-
-// The committed bootstrap owns identity; unresolved or cancelled effects hold telemetry.
-function identityReady(): boolean {
-  return identityGate.prepare((identity) => {
-    const priorId = identifiedUserId ?? pendingIdentify?.id;
-    if (pendingReset || (priorId && priorId !== identity?.id)) resetAnalyticsIdentity();
-    pendingIdentify = null;
-    if (identity) identifyAnalyticsUser(identity);
-    else if (hasStaleAnalyticsIdentity()) resetAnalyticsIdentity();
-  });
-}
 
 export async function initAnalytics(prepare?: AnalyticsIdentityReader): Promise<void> {
   identityGate.bind(prepare);
   if (onAuthenticationRoute() || typeof window === "undefined") return;
   if (posthogClient) { flushPending(); return; }
   if (initialization) return initialization;
-  const cfg = resolveConfig(process.env);
+  const cfg = PUBLIC_ANALYTICS_CONFIG;
   analyticsEnabled = cfg.enabled;
   if (!cfg.enabled || !cfg.key) return;
   analyticsConfigured = true;
@@ -167,43 +71,6 @@ export async function initAnalytics(prepare?: AnalyticsIdentityReader): Promise<
     if (!posthogClient) analyticsEnabled = false;
   }).finally(() => { initialization = null; });
   return initialization;
-}
-
-async function initializeClient(cfg: ReturnType<typeof resolveConfig>): Promise<void> {
-  await waitForAnalyticsIdle();
-  if (onAuthenticationRoute() || !identityGate.ready()) return;
-  const loaded = await import("posthog-js");
-  if (onAuthenticationRoute() || !identityGate.ready()) return;
-  const posthog = loaded.default as PostHogLike;
-  posthog.init(cfg.key, {
-    before_send: (event: unknown) => identityGate.allowsEvents() ? filterAuthenticationEvent(event) : null,
-    // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
-    loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },
-    api_host: cfg.host,
-    person_profiles: "identified_only",
-    autocapture: true,
-    capture_pageview: true,
-    capture_pageleave: true,
-  });
-  posthogClient = posthog;
-  flushPending();
-}
-
-function flushPending(): void {
-  if (!posthogClient || !identityGate.queueIsCurrent() || !identityReady()) return;
-  // Newer queued identity survives an older sign-out reset.
-  const queuedIdentify = pendingIdentify;
-  pendingIdentify = null;
-  if (pendingReset) resetAnalyticsIdentity();
-  if (queuedIdentify !== null) identifyAnalyticsUser(queuedIdentify);
-  // Person context must follow identity.
-  const queuedContext = pendingContext;
-  pendingContext = null;
-  if (queuedContext !== null) setAnalyticsContext(queuedContext);
-  // Reset discards events from the prior session; remaining events follow context.
-  const queuedTurns = pendingTurns;
-  pendingTurns = [];
-  for (const queued of queuedTurns) posthogClient.capture(queued.event, queued.payload);
 }
 
 export function identifyAnalyticsUser(user: { id: string; email?: string | null }): void {
@@ -228,12 +95,6 @@ export function identifyAnalyticsUser(user: { id: string; email?: string | null 
   withMarkerStore((store) => store.setItem(IDENTIFIED_MARKER_KEY, "1"));
 }
 
-export type AnalyticsContext = {
-  workspaceId?: string | null;
-  workspaceCount?: number;
-  plan?: string;
-};
-
 // Bind the workspace group and person context after the SDK and current identity
 // are ready. Disabled analytics is a no-op.
 export function setAnalyticsContext(ctx: AnalyticsContext): void {
@@ -243,17 +104,6 @@ export function setAnalyticsContext(ctx: AnalyticsContext): void {
     return;
   }
   applyAnalyticsContext(ctx);
-}
-
-function applyAnalyticsContext(ctx: AnalyticsContext): void {
-  if (ctx.workspaceId && groupedWorkspaceId !== ctx.workspaceId && posthogClient?.group) {
-    posthogClient.group(GROUP_TYPE_WORKSPACE, ctx.workspaceId);
-    groupedWorkspaceId = ctx.workspaceId;
-  }
-  const personProps = sanitizeProps({ workspace_count: ctx.workspaceCount, workspace_plan: ctx.plan });
-  if (Object.keys(personProps).length > 0 && posthogClient?.setPersonProperties) {
-    posthogClient.setPersonProperties(personProps);
-  }
 }
 
 // Detect identity from this page load or its persisted marker.
@@ -335,3 +185,136 @@ export const appAnalyticsInternals = {
   sanitizeProps,
   resolveConfig,
 };
+
+// localStorage can be absent or throw in locked-down privacy modes, so every
+// marker operation is best-effort despite the non-null lib.dom type.
+function withMarkerStore<T>(fn: (store: Storage) => T): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const store = (window as { localStorage?: Storage }).localStorage;
+    return store ? fn(store) : null;
+  } catch {
+    return null;
+  }
+}
+
+function waitForAnalyticsIdle(): Promise<void> {
+  return new Promise((resolveIdle) => {
+    const requestIdle = (
+      globalThis as {
+        requestIdleCallback?: (callback: () => void, options: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof requestIdle === "function") {
+      requestIdle(resolveIdle, { timeout: ANALYTICS_IDLE_TIMEOUT_MS });
+      return;
+    }
+    setTimeout(resolveIdle, ANALYTICS_IDLE_TIMEOUT_MS);
+  });
+}
+
+function safeCapture(client: PostHogLike, event: string, payload: Record<string, AnalyticsValue>): void {
+  try {
+    client.capture(event, payload);
+  } catch {
+    // A failing analytics transport must never interrupt product navigation or mutations.
+  }
+}
+
+function readPersistedDistinctId(): string | null {
+  if (typeof posthogClient?.get_distinct_id !== "function") return null;
+  try {
+    const id: unknown = posthogClient.get_distinct_id();
+    return typeof id === "string" && id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function resetClientOnly(client: PostHogLike): void {
+  identifiedUserId = null;
+  groupedWorkspaceId = null;
+  if (client.reset) {
+    pendingReset = true;
+    client.reset();
+  }
+  pendingReset = false;
+  withMarkerStore((store) => store.removeItem(IDENTIFIED_MARKER_KEY));
+}
+
+function captureOrQueue(event: string, payload: Record<string, AnalyticsValue>): void {
+  if (filterAuthenticationEvent(payload) === null || !identityGate.queueIsCurrent()) return;
+  if (posthogClient !== null && identityReady()) {
+    safeCapture(posthogClient, event, payload);
+    return;
+  }
+  if (pendingTurns.length < MAX_PENDING_EVENTS) pendingTurns.push({ event, payload });
+}
+
+// The committed bootstrap owns identity; unresolved or cancelled effects hold telemetry.
+function identityReady(): boolean {
+  return identityGate.prepare((identity) => {
+    const priorId = identifiedUserId ?? pendingIdentify?.id;
+    const persistedId = readPersistedDistinctId();
+    const staleDifferentUser =
+      identity !== null
+      && identifiedUserId === null
+      && persistedId !== null
+      && persistedId !== identity.id
+      && hasStaleAnalyticsIdentity();
+    if (pendingReset || (priorId && priorId !== identity?.id)) resetAnalyticsIdentity();
+    else if (staleDifferentUser && posthogClient) resetClientOnly(posthogClient);
+    pendingIdentify = null;
+    if (identity) identifyAnalyticsUser(identity);
+    else if (hasStaleAnalyticsIdentity()) resetAnalyticsIdentity();
+  });
+}
+
+async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
+  await waitForAnalyticsIdle();
+  if (onAuthenticationRoute() || !identityGate.ready()) return;
+  const loaded = await import("posthog-js");
+  if (onAuthenticationRoute() || !identityGate.ready()) return;
+  const posthog = loaded.default;
+  posthog.init(cfg.key, {
+    ...POSTHOG_PRIVACY_OPTIONS,
+    before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
+    // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
+    loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },
+    api_host: cfg.host,
+    person_profiles: "identified_only",
+    autocapture: true,
+    capture_pageview: true,
+    capture_pageleave: true,
+  });
+  posthogClient = posthog;
+  flushPending();
+}
+
+function flushPending(): void {
+  if (!posthogClient || !identityGate.queueIsCurrent() || !identityReady()) return;
+  // Newer queued identity survives an older sign-out reset.
+  const queuedIdentify = pendingIdentify;
+  pendingIdentify = null;
+  if (pendingReset) resetAnalyticsIdentity();
+  if (queuedIdentify !== null) identifyAnalyticsUser(queuedIdentify);
+  // Person context must follow identity.
+  const queuedContext = pendingContext;
+  pendingContext = null;
+  if (queuedContext !== null) setAnalyticsContext(queuedContext);
+  // Reset discards events from the prior session; remaining events follow context.
+  const queuedTurns = pendingTurns;
+  pendingTurns = [];
+  for (const queued of queuedTurns) safeCapture(posthogClient, queued.event, queued.payload);
+}
+
+function applyAnalyticsContext(ctx: AnalyticsContext): void {
+  if (ctx.workspaceId && groupedWorkspaceId !== ctx.workspaceId && posthogClient?.group) {
+    posthogClient.group(GROUP_TYPE_WORKSPACE, ctx.workspaceId);
+    groupedWorkspaceId = ctx.workspaceId;
+  }
+  const personProps = sanitizeProps({ workspace_count: ctx.workspaceCount, workspace_plan: ctx.plan });
+  if (Object.keys(personProps).length > 0 && posthogClient?.setPersonProperties) {
+    posthogClient.setPersonProperties(personProps);
+  }
+}

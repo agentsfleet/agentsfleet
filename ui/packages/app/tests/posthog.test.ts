@@ -169,7 +169,7 @@ describe("app analytics", () => {
       workspace_id: " ws_123 ",
       has_error: false,
       workspace_count: 3,
-      error_message: null as never,
+      reason: null as never,
       ignored: "value",
     } as unknown as Parameters<typeof mod.appAnalyticsInternals.sanitizeProps>[0]);
     expect(props).toEqual({
