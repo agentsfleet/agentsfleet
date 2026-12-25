@@ -93,6 +93,17 @@ describe("a task's completion statements", () => {
     ]);
   });
 
+  it("keeps the wording of a refused edit when its field loses focus, and sends nothing", async () => {
+    patch = () => Response.json({user_message: "The task changed."}, {status: 412});
+    const {onChanged} = statements();
+    edit(MINE);
+    fireEvent.keyDown(screen.getByRole("textbox"), {key: "Enter"});
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    fireEvent.blur(screen.getByRole("textbox"));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(MINE);
+    expect(calls.filter(row => row.method === "PATCH")).toHaveLength(1);
+  });
+
   it("reads each statement with what yes and no mean", () => {
     statements();
     const [statement] = detail().context.questions;
