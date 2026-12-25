@@ -208,3 +208,47 @@ async fn a_summary_refused_for_its_length_covers_fewer_exchanges_the_second_time
         states(&frames)
     );
 }
+
+// Value: protects=a subagent whose text is denser than it looks is shortened in
+// time, and its parent's chat is not; fails_when=a loop measures by another's
+// reports, or a subagent by none; seam=one engine driving a subagent's run,
+// then its parent's.
+#[tokio::test]
+async fn a_subagent_is_shortened_by_its_own_reports_and_its_parent_is_not() {
+    let (_scratch, client, _text) = workspace().await;
+    let replies = vec![
+        tool_reply(WIRE),
+        read_reporting(24_000),
+        notes(),
+        WIRE.answer("Child answer"),
+        tool_reply(WIRE),
+        tool_reply(WIRE),
+        WIRE.answer(ANSWER),
+    ];
+    let mut fake = Fake::serve(replies).await;
+    let mut parent = configured_run(&fake, &[FILE_READ.name()], "Read context.txt, then answer.");
+    parent.policy.context.context_cap_tokens = PHYSICAL;
+    let mut child = parent.clone();
+    child.subagent = Some(af_wire::subagent_verb::SubagentContext {
+        lane_id: "019f0000-0000-7000-8000-000000000010".into(),
+        parent_lane_id: "019f0000-0000-7000-8000-000000000001".into(),
+        role: "Researcher".into(),
+        workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
+        system_prompt: Some("Read the file.".into()),
+        parent_checkpoint_id: None,
+        share_branch: None,
+    });
+    let (transport, _sent) = RecordingTransport::replying(200, "");
+    let engine = engine_hosting(&fake, Catalog::hosted(Arc::new(transport)));
+
+    let (answered, _frames) = run_with(&engine, &child, Some(&client)).await;
+    assert_eq!(answered.result.content, "Child answer");
+    let (answered, _frames) = run_with(&engine, &parent, Some(&client)).await;
+    assert_eq!(answered.result.content, ANSWER);
+
+    let seen = fake.seen();
+    let summaries: Vec<usize> = (0..seen.len())
+        .filter(|&number| is_summary(&seen[number]))
+        .collect();
+    assert_eq!(summaries, [2], "the subagent's third request, and no other");
+}

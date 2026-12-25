@@ -47,6 +47,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             off_head: false,
             durable_task_report: None,
             assessed_mark,
+            out_of_time: super::stopped::TIME_SPENT,
             stopped_by: None,
             shared,
             depth: 0,

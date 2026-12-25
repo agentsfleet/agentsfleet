@@ -44,6 +44,8 @@ struct Goals {
     input_max_bytes: usize,
     /// What the daemon refuses a check with once `replies` run out.
     refusal: Option<af_core::error_code::ErrorCode>,
+    /// Whether every check goes unanswered.
+    silent: bool,
 }
 
 #[async_trait::async_trait]
@@ -88,6 +90,9 @@ impl RunVerbs for Goals {
             .lock()
             .expect("fixture mutex is unpoisoned")
             .push(input);
+        if self.silent {
+            return std::future::pending().await;
+        }
         if !fits {
             return Err(Unanswered::Refused(Some(
                 af_core::error_code::PAYLOAD_TOO_LARGE,
@@ -183,6 +188,7 @@ fn goals(replies: impl IntoIterator<Item = DecisionEvaluation>) -> Goals {
         input_max_bytes: usize::try_from(assignment().profile.input_max_bytes)
             .unwrap_or(usize::MAX),
         refusal: None,
+        silent: false,
     }
 }
 

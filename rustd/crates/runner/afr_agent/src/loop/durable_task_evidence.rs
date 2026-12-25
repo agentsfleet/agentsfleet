@@ -3,6 +3,7 @@
 //! and a semantic summary only after it refuses the whole as too large.
 
 use super::Harness;
+use super::stopped::{GOAL_LATE, TIME_SPENT};
 use crate::{
     Result,
     decision::{
@@ -57,7 +58,7 @@ impl Harness<'_, '_> {
     }
 
     async fn assess_goal(
-        &self,
+        &mut self,
         assignment: &DecisionAssignment,
         evidence: serde_json::Value,
     ) -> Result<Judged, Unassessed> {
@@ -65,12 +66,17 @@ impl Harness<'_, '_> {
             .task
             .as_ref()
             .ok_or_else(|| Unassessed::Goal(unavailable()))?;
-        tokio::select! {
+        // The check may take all the time kept for it, so the run's own time can
+        // end first.
+        self.out_of_time = GOAL_LATE;
+        let judged = tokio::select! {
             biased;
             () = self.stop.cancelled() => Err(Unassessed::Stopped),
             assessed = goal::assess(prepared, assignment, self.shared.run.verbs,
                 self.shared.fencing_token, evidence) => assessed.map_err(Unassessed::Goal),
-        }
+        };
+        self.out_of_time = TIME_SPENT;
+        judged
     }
 
     fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {

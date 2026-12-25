@@ -66,7 +66,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget_spent(&mut self, root: &mut Harness<'s, 'run>) {
         // An interrupted group never carries a prior group's completion authority.
         root.durable_task_report = None;
-        root.stops_for(TIME_SPENT);
+        root.stops_for(root.out_of_time);
     }
 
     async fn before_model(

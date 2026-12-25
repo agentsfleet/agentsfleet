@@ -87,6 +87,14 @@ impl Script {
         }])
     }
 
+    /// The same model, its turn at `index` refused instead of answered.
+    pub(crate) fn refusing(mut self, index: usize, failure: fn() -> af_providers::Error) -> Self {
+        let turns = Arc::get_mut(&mut self.replay.turns).expect("no provider holds the turns yet");
+        let turn = turns.turns.get_mut(index).expect("a scripted turn");
+        turn.failure = Some(failure);
+        self
+    }
+
     /// The same model, reading text alone.
     pub(crate) fn text_only(mut self) -> Self {
         self.replay.inputs = Inputs::TEXT;

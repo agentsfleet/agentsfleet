@@ -93,3 +93,71 @@ async fn a_cut_summary_is_asked_for_once_more() -> crate::Result<()> {
     );
     Ok(())
 }
+
+// Value: protects=a goal check's summary is asked for within what the model
+// really reads, once the model has said a request was longer than it looked;
+// fails_when=the summary asks for its whole output over an input the plain
+// estimate counts short, and is refused in turn; seam=a refused turn, the notes
+// that shorten it, and the summary request that follows.
+#[tokio::test]
+async fn a_summary_after_a_refused_length_asks_for_no_more_than_fits() -> crate::Result<()> {
+    use afr_tools::catalog::{MEMORY_RECALL, UPDATE_PLAN};
+
+    let notes = serde_json::json!({"goal": "Repair", "constraints": [], "decisions": [],
+        "completed": ["Planned"], "remaining": ["Check"], "references": []})
+    .to_string();
+    let used = |id: &str, tool: &afr_tools::Entry| {
+        vec![call(id, tool.name(), serde_json::json!({})), ended(false)]
+    };
+    let turns = |refused: bool| {
+        let shortened = refused.then(|| {
+            [
+                vec![],
+                vec![say(&notes), crate::fixture::spent(100, 0, 5), ended(false)],
+            ]
+        });
+        [used("plan", &UPDATE_PLAN), used("recall", &MEMORY_RECALL)]
+            .into_iter()
+            .chain(shortened.into_iter().flatten())
+            .chain([vec![ended(false)], vec![say(SUMMARY), ended(false)]])
+    };
+    let mut asked = Vec::new();
+    for refused in [false, true] {
+        let mut script = Script::new(turns(refused));
+        if refused {
+            script = script.refusing(2, af_providers::testing::too_long);
+        }
+        let engine = super::super::super::tests::engine(
+            vec![
+                Canned::boxed(&UPDATE_PLAN, &"planned ".repeat(2_000)),
+                Canned::boxed(&MEMORY_RECALL, &"evidence ".repeat(4_000)),
+            ],
+            &script,
+        );
+        let mut this_run = assigned_run(&[UPDATE_PLAN.name(), MEMORY_RECALL.name()], 65_536);
+        this_run.policy.inference = Some(af_wire::inference::ModelInference {
+            api: af_wire::inference::InferenceApi::Responses,
+            base_url: "https://model.fixture.test/v1".to_owned(),
+            dialect: None,
+            max_output_tokens: MODEL_OUTPUT,
+            inputs: vec![af_wire::inference::InputKind::Text],
+        });
+        let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
+        reading(8192, &mut native, &mut this_run);
+        let prepared = PreparedDurableTask {
+            execution_deadline: native.inputs.execution_deadline,
+            inputs: native.inputs.clone(),
+        };
+        let output = run(&engine, &this_run, &native, &prepared).await?;
+        let sent = script.sent();
+        assert!(output.task.is_some(), "{refused}");
+        asked.push(sent.last().and_then(|request| request.max_output_tokens));
+    }
+
+    let [plain, corrected] = asked.as_slice() else {
+        unreachable!("two runs were driven");
+    };
+    assert_eq!(*plain, Some(MODEL_OUTPUT), "nothing was refused");
+    assert!(corrected < plain, "{asked:?}");
+    Ok(())
+}

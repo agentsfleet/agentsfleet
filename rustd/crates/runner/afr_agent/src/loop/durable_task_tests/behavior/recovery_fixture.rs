@@ -23,6 +23,10 @@ pub(super) struct Receipts {
     pub(super) input_reads: AtomicUsize,
     /// The first read of the task's inputs that never answers, counted from 0.
     pub(super) hangs_from: Option<usize>,
+    /// The first read of the task's inputs that is refused, counted from 0.
+    pub(super) refused_from: Option<usize>,
+    /// The human message the run was assigned with, as the daemon sends it.
+    pub(super) task_source: Option<af_wire::run::TaskSource>,
 }
 
 #[async_trait::async_trait]
@@ -57,6 +61,12 @@ impl RunVerbs for Receipts {
         let earlier_reads = self.input_reads.fetch_add(1, Ordering::SeqCst);
         if self.hangs_from.is_some_and(|first| earlier_reads >= first) {
             return std::future::pending().await;
+        }
+        if self
+            .refused_from
+            .is_some_and(|first| earlier_reads >= first)
+        {
+            return Err(Unanswered::Unreachable);
         }
         let reread = earlier_reads > 0;
         if let Some(task) = input.current_durable_task.as_mut() {
@@ -160,6 +170,8 @@ pub(super) fn receipts() -> Receipts {
         moved_after_first_read: None,
         input_reads: AtomicUsize::new(0),
         hangs_from: None,
+        refused_from: None,
+        task_source: None,
     }
 }
 
@@ -209,6 +221,7 @@ pub(super) async fn execute_until(
 ) -> crate::Result<crate::RunOutput> {
     let engine = super::super::super::tests::engine(canned, script);
     let mut this_run = assigned_run(tools, 16_384);
+    this_run.task_source.clone_from(&native.task_source);
     if let Some(answer) = answer {
         this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
         this_run.event.request_json = serde_json::json!({

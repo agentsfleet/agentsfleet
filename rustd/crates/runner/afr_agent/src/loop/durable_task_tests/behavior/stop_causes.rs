@@ -85,15 +85,75 @@ async fn a_read_cut_by_a_stop_names_no_cause_of_its_own() -> crate::Result<()> {
     Ok(())
 }
 
-// Value: protects=a task whose history is past what a save may hold says so;
-// fails_when=the run answers as finished while its task has no save and no
-// report; seam=the root's last save over a 64 MiB history.
+// Value: protects=a task the runner lost sight of says so, wherever in the run
+// that happened; fails_when=a failed read lets the run go on, or stops it
+// without a reason; seam=the read before a step, after its calls and after the
+// answer, each of which reads twice.
 #[tokio::test]
-async fn a_history_too_large_to_save_is_the_reason_the_run_gives() -> crate::Result<()> {
-    let answer = "x".repeat(64 * 1024 * 1024);
-    let script = Script::new([vec![say(&answer), ended(false)]]);
+async fn a_task_that_cannot_be_read_is_the_reason_the_run_gives() -> crate::Result<()> {
+    let tool = &afr_tools::catalog::UPDATE_PLAN;
+    for (read, steps) in [(0, 0), (2, 1), (4, 1), (6, 2)] {
+        let mut native = receipts();
+        native.refused_from = Some(read);
+        let script = Script::new([
+            vec![
+                call("plan", tool.name(), serde_json::json!({})),
+                ended(false),
+            ],
+            vec![say("done"), ended(false)],
+        ]);
+        let never = CancellationToken::new();
+        let canned = vec![Canned::boxed(tool, "planned")];
+        let run = (None, &[tool.name()][..], None);
+
+        let output = execute_until(&never, canned, &script, &native, run).await?;
+
+        assert_eq!(
+            output.result.outcome,
+            failed("the task's new input or saved changes could not be read"),
+            "read {read}"
+        );
+        assert_eq!(script.sent().len(), steps, "read {read}");
+        assert!(output.task.is_none());
+    }
+    Ok(())
+}
+
+// Value: protects=a person whose task stopped on a silent goal check reads that
+// the check did not answer; fails_when=the run's own clock, which ends with the
+// time kept for the check, names the run's work instead; seam=a check that
+// never answers, at the end of a slice and after an answer.
+#[tokio::test(start_paused = true)]
+async fn a_goal_check_that_outlasts_the_run_is_the_reason_it_gives() -> crate::Result<()> {
+    const LATE: &str =
+        "we could not check whether the goal is met, because the check did not answer in time";
+    let kept = DECISION_TIME + HANDOFF_TIME;
+    for (left, answers) in [(kept, 0), (kept + Duration::from_mins(10), 1)] {
+        let mut native = with_time(left);
+        native.goals.silent = true;
+        let script = Script::new([vec![say("I think it is done."), ended(false)]]);
+
+        let output = execute(&script, &native, None).await?;
+
+        assert_eq!(output.result.outcome, failed(LATE), "{left:?}");
+        assert_eq!(script.sent().len(), answers);
+        assert!(output.task.is_none());
+    }
+    Ok(())
+}
+
+// Value: protects=a task whose conversation could not be saved says so;
+// fails_when=the run answers as finished while its task has no save and no
+// report; seam=the root's last save, refused by its own check of the message
+// the daemon said the run began with.
+#[tokio::test]
+async fn a_history_that_cannot_be_saved_is_the_reason_the_run_gives() -> crate::Result<()> {
+    let script = Script::new([vec![say("done"), ended(false)]]);
     let mut native = receipts();
-    native.goals.input_max_bytes = usize::MAX;
+    native.task_source = Some(af_wire::run::TaskSource {
+        turn_id: SOURCE.to_owned(),
+        bytes: af_wire::protocol::MESSAGE_BYTES_MAX + 1,
+    });
 
     let output = execute(&script, &native, None).await?;
 

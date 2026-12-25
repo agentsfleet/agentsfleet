@@ -326,3 +326,19 @@ async fn execute_call_covers_success_preflight_timeout_and_cancellation() -> Tes
     drop(silent);
     Ok(())
 }
+
+// Value: protects=a provider asking for slower traffic is given longer each
+// time, and a check still ends inside its own time; fails_when=the waits stay
+// flat, or a sixth send is waited for; seam=the waits one check is given.
+#[test]
+fn the_waits_between_sends_double_and_end_with_the_last_send() {
+    let given: Vec<Duration> = waits().collect();
+
+    assert_eq!(given.len(), 4, "five sends, a wait between each two");
+    for (wait, least) in given.iter().zip([1, 2, 4, 8]) {
+        let bounds = Duration::from_secs(least)..=Duration::from_secs(2 * least);
+        assert!(bounds.contains(wait), "{given:?}");
+    }
+    let whole: Duration = given.iter().sum();
+    assert!(whole < af_wire::durable_task::DECISION_TIME);
+}
