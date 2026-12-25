@@ -22,8 +22,6 @@ import { FIXTURE_KEY } from "./fixtures/constants";
 import { activateSession, createClerkAccount } from "./fixtures/signup";
 
 const PASSWORD = "SignupFixture!2026-stable";
-/** `(dashboard)/error.tsx`'s title. */
-const ERROR_PAGE = "Something went wrong";
 /** `(entry)/AccountSetup.tsx`'s title. */
 const SETUP_PAGE = "Setting up your workspace";
 const WORKSPACE_PATH = /^\/w\/[0-9a-f-]{36}\//;
@@ -68,7 +66,8 @@ test.describe("signup first visit", () => {
 
     // The person's first request, before this test has delivered `user.created`.
     await page.goto("/");
-    let sawErrorPage = (await page.getByText(ERROR_PAGE).count()) > 0;
+    const errorPage = page.getByTestId("dashboard-error");
+    let sawErrorPage = (await errorPage.count()) > 0;
     const firstPage = (await page.getByText(SETUP_PAGE).count()) > 0 ? "setup" : new URL(page.url()).pathname;
 
     // The delivery the daemon may still be waiting for; a replay when Clerk's came first.
@@ -76,7 +75,7 @@ test.describe("signup first visit", () => {
 
     await expect
       .poll(async () => {
-        if ((await page.getByText(ERROR_PAGE).count()) > 0) sawErrorPage = true;
+        if ((await errorPage.count()) > 0) sawErrorPage = true;
         return new URL(page.url()).pathname;
       }, { timeout: OPENED_TIMEOUT_MS, intervals: [250] })
       .toMatch(WORKSPACE_PATH);

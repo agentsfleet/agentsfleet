@@ -21,7 +21,7 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   page.on("request", request => {if (/\/(?:drafts|setup-context|revisions)\b/.test(request.url())) forbidden.push(request.url());});
   await page.goto(`${chatProbe}?newFleet=1`);
   const composer = page.getByRole("form", {name: "New fleet composer"});
-  await expect(composer.getByRole("combobox", {name: "Fleet model"})).toHaveText("Choose model");
+  await expect(composer.getByRole("combobox", {name: "Fleet model"})).toHaveText("Workspace default");
   const input = composer.getByRole("textbox", {name: "What would you like your fleet to do?"});
   await input.fill(MESSAGE);
   await expect(composer).toHaveCSS("box-shadow", /0px 0px 0px 4px/);
@@ -84,20 +84,34 @@ test("the first send shows a loader until the fleet conversation opens", async (
   await expect(composer).toBeHidden();
 });
 
-test("the new fleet model picker reads its choices on first open", async ({page, chatProbe}) => {
+test("New fleet loads the default and picker options before the picker opens", async ({page, chatProbe}) => {
   const modelReads: string[] = [];
+  const reply = Promise.withResolvers<void>();
+  const other = {...MODEL, ref: "model:alternate", label: "Alternate runtime model"};
+  await page.route(`**${MODELS_PATH}`, async route => {
+    await reply.promise;
+    await route.fulfill({json: {items: [{...MODEL, is_default: true}, other], next_cursor: null}});
+  });
   page.on("request", request => {
     if (new URL(request.url()).pathname === MODELS_PATH) modelReads.push(request.method());
   });
   await page.goto(`${chatProbe}?newFleet=1`);
   const picker = page.getByRole("form", {name: "New fleet composer"}).getByRole("combobox", {name: "Fleet model"});
-  await expect(picker).toHaveText("Choose model");
-  expect(modelReads).toEqual([]);
+  try {
+    await expect(picker).toHaveText("Workspace default");
+    await expect.poll(() => modelReads).toEqual(["GET"]);
+    await expect(page.getByRole("textbox", {name: "What would you like your fleet to do?"})).toBeEditable();
+  } finally {
+    reply.resolve();
+  }
   await picker.click();
-  await page.getByRole("option", {name: MODEL.label}).click();
-  await expect(picker).toHaveText(MODEL.label);
+  const workspaceDefault = page.getByRole("option", {name: `Workspace default · ${MODEL.label}`, exact: true});
+  await expect(workspaceDefault).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("option", {name: other.label}).click();
+  await expect(picker).toHaveText(other.label);
   await picker.click();
-  await expect(page.getByRole("option", {name: MODEL.label})).toBeVisible();
+  await workspaceDefault.click();
+  await expect(picker).toHaveText("Workspace default");
   expect(modelReads).toEqual(["GET"]);
 });
 

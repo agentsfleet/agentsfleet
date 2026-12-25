@@ -90,7 +90,7 @@ describe("fleet-stream-registry — optimistic mutations", () => {
     expect(folded[0]?.status).toBe(AGENTSFLEET_TURN_STATUS.FOLDED);
     expect(folded[1]).toBe(other);
     const queued = {...temp, id: "real", status: AGENTSFLEET_TURN_STATUS.QUEUED};
-    expect(foldRow([temp, queued], "temp", "real")).toMatchObject([{status: "folded", outcome: "Added to the current run"}]);
+    expect(foldRow([temp, queued], "temp", "real")).toMatchObject([{status: "folded", outcome: "Sent to the active run"}]);
   });
 
   // The thread reports a run only for a row this tab sent (`reportsOwnRun`),

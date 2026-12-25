@@ -85,13 +85,13 @@ test("task replies stack mobile status labels and expose the question card", asy
   const reference = await page.context().newPage();
   await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-question", import.meta.url).href);
   const sample = reference.getByRole("region", {name: "Question for you"});
-  for (const [theme, amber] of [["dark", "rgb(223, 182, 152)"], ["light", "rgb(134, 81, 46)"]] as const) {
+  for (const [theme, neutral] of [["dark", "rgb(209, 214, 223)"], ["light", "rgb(65, 77, 92)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     }
     for (const heading of [question.getByRole("heading"), sample.locator(".inline-chat-label")]) {
-      await expect(heading).toHaveCSS("color", amber);
-      await expect(heading.locator("svg")).toHaveCSS("color", amber);
+      await expect(heading).toHaveCSS("color", neutral);
+      await expect(heading.locator("svg")).toHaveCSS("color", neutral);
     }
     await expect(question).toHaveCSS("border-top-color", await sample.evaluate(node => getComputedStyle(node).borderTopColor));
     await expect(question).toHaveCSS("background-color", await sample.evaluate(node => getComputedStyle(node).backgroundColor));

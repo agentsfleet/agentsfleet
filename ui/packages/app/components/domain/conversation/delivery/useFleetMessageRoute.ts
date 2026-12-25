@@ -1,14 +1,17 @@
+import { useCallback, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { PENDING_SEND_STATE, type PendingSendOutcome } from "./useFleetPendingSends";
 import { parseChatAddress } from "@/lib/chat-address";
 import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_UNAUTHORIZED, isDefiniteRefusal } from "@/lib/api/errors";
 import { findFleetByName } from "@/lib/api/fleet-by-name";
 import type { SteerResult } from "@/lib/api/fleet-steer";
 import { ERROR_CODE } from "@/lib/errors";
+import { workspacePath } from "@/lib/workspace-routes";
 
 /** The open fleet: where a message with no address, or one addressed by its own name, goes. */
 type Here = { workspaceId: string; fleetId: string; fleetName: string };
 /** Where a send's words go, or how it ends without posting them. */
-export type Route = { ok: true; fleetId: string; words: string } | { ok: false; outcome: PendingSendOutcome };
+export type Route = { ok: true; fleetId: string; fleetName: string; words: string } | { ok: false; outcome: PendingSendOutcome };
 
 // The fleet an addressed operation resolved to, in module state like the
 // delivery queues. A send that may have committed is sent again under the same
@@ -40,20 +43,36 @@ export async function routeOf(
   hasFiles: boolean,
 ): Promise<Route> {
   const address = parseChatAddress(text);
-  if (address === null) return { ok: true, fleetId: here.fleetId, words: text };
+  if (address === null) return { ok: true, fleetId: here.fleetId, fleetName: here.fleetName, words: text };
   if (address.rest.length === 0 && !hasFiles) return { ok: false, outcome: PENDING_SEND_STATE.REFUSED };
   const key = pinKey(here.workspaceId, operationId);
   const pinned = RESOLVED.get(key);
-  if (pinned !== undefined) return { ok: true, fleetId: pinned, words: address.rest };
+  if (pinned !== undefined) return { ok: true, fleetId: pinned, fleetName: address.name, words: address.rest };
   if (address.name === here.fleetName) {
     RESOLVED.set(key, here.fleetId);
-    return { ok: true, fleetId: here.fleetId, words: address.rest };
+    return { ok: true, fleetId: here.fleetId, fleetName: address.name, words: address.rest };
   }
   const lookup = await findFleetByName(here.workspaceId, address.name, signal);
   if (!lookup.ok) return { ok: false, outcome: outcomeOf(lookup) };
   if (lookup.fleetId === null) return { ok: false, outcome: PENDING_SEND_STATE.TARGET_MISSING };
   RESOLVED.set(key, lookup.fleetId);
-  return { ok: true, fleetId: lookup.fleetId, words: address.rest };
+  return { ok: true, fleetId: lookup.fleetId, fleetName: address.name, words: address.rest };
+}
+
+/** Opens a recipient chat when the operator chooses the receipt action. */
+export function useOpenFleet(workspaceId: string, originFleetId?: string): (fleetId: string) => void {
+  const router = useRouter();
+  const latest = useRef(router);
+  useEffect(() => { latest.current = router; }, [router]);
+  const origin = `${workspaceId}/${originFleetId ?? ""}`;
+  const current = useRef<string | null>(origin);
+  useEffect(() => {
+    current.current = origin;
+    return () => {current.current = null;};
+  }, [origin]);
+  return useCallback((fleetId: string) => {
+    if (current.current === origin) latest.current.push(workspacePath(workspaceId, `fleets/${encodeURIComponent(fleetId)}`));
+  }, [origin, workspaceId]);
 }
 
 // A 401 asks for a sign-in. A reused id is refused for good. Any other client

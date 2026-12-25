@@ -4,7 +4,7 @@ import { ACTOR, baseActorOf, turnLinkFrom, turnReferenceFrom, parsePayload, send
 import { ACTIVITY_KIND, FLEET_ACTIVITY, readFleetActivity } from "@/lib/turns/fleet-activity";
 import { SAVE_ACTIVITY } from "@/lib/turns/save-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
-import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME } from "@/lib/streaming/fleet-stream-row";
 import { turnOutcome, messageOutcome } from "@/components/domain/activity/messages/fleetFailureCopy";
 import { hasOwnContent, readUploads, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "@/components/domain/activity/messages/fleetMessageReaders";
 import { STATUS_AGENT_ERROR, STATUS_IN_FLIGHT, STATUS_OPTIMISTIC } from "@/components/domain/activity/messages/fleetMessageStatus";
@@ -60,6 +60,7 @@ function operatorElements(message: MessageState, status: string): FleetChatEleme
     elements.push({kind: CHAT_ELEMENT.OPERATOR, data: {
       turnId: message.id, actor, uploads: readUploads(message), text: handoff?.words ?? text, fleetSender: handoff?.name,
       createdAt: message.createdAt, optimistic: status === STATUS_OPTIMISTIC,
+      receipt: status === AGENTSFLEET_TURN_STATUS.FOLDED ? FOLDED_OUTCOME : undefined,
     }});
   }
   if (readRenderKind(message) !== RENDER_KIND.TRIGGER) elements.push({kind: CHAT_ELEMENT.REPLY, data: {message, status}});

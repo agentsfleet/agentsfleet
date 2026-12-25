@@ -55,7 +55,6 @@ const COMPONENTS = {
   img: ({src, alt, title}) => typeof src === "string" && /^https?:\/\//i.test(src)
     ? <RemoteImage key={src} src={src} alt={alt || "Image"} title={title} />
     : <span>{alt || "Image"}</span>,
-  p: ({ children }) => <p className="leading-conversation">{children}</p>,
   ul: ({ children, className }) => {
     const isTaskList = className?.split(/\s+/).includes("contains-task-list") ?? false;
     return (
@@ -81,8 +80,6 @@ const COMPONENTS = {
       className="fleet-markdown-checkbox"
     />
   ),
-  strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
-  em: ({ children }) => <em className="italic">{children}</em>,
   h2: function Heading({children, id, className}) {
     const scope = useContext(DocumentId);
     return <h2 id={id && scope + id} className={className}>{children}</h2>;
@@ -92,7 +89,6 @@ const COMPONENTS = {
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="border-border" />,
   a: function Link(this: void, {children, href, id, title, "aria-label": label, "aria-describedby": description}) {
     const scope = useContext(DocumentId);
     if (!href || workspaceRef(href)) return <span>{children}</span>;
@@ -190,14 +186,17 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   children: string; expandable?: boolean; preserveBreaks?: boolean; external?: boolean;
 }) {
   const scope = useId();
-  return (
-    <DocumentId value={scope}><MessageExpansion length={expandable ? children.length : 0}>{display =>
+  const body = (text: string) => (
     <div className={BODY_CLASS}>
       <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
-        {display(children)}
+        {text}
       </Markdown>
     </div>
-    }</MessageExpansion></DocumentId>
+  );
+  return (
+    <DocumentId value={scope}>
+      {expandable ? <MessageExpansion length={children.length}>{display => body(display(children))}</MessageExpansion> : body(children)}
+    </DocumentId>
   );
 });
 

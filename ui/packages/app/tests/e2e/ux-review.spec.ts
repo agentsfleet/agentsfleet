@@ -160,11 +160,11 @@ test("the Goal and checks header is centered between its dividers", async ({ pag
   })).toBeLessThanOrEqual(1);
 });
 
-test("five files preview an inline list with a stable toggle", async ({page}) => {
+test("three files preview an inline list with a stable toggle", async ({page}) => {
   await page.goto(review("linkwarden-tools"));
   await page.getByRole("group", {name: "Files and patches", exact: true}).locator(":scope > summary").click();
   const example = page.getByRole("region", {name: "Changed files", exact: true});
-  await expect(example.locator(".file-path:visible")).toHaveCount(5);
+  await expect(example.locator(".file-path:visible")).toHaveCount(3);
   const all = example.getByRole("button", {name: "View all 32 files"});
   await all.press("Enter");
   const list = example.getByRole("region", {name: "Changed file paths"});
@@ -181,7 +181,7 @@ test("five files preview an inline list with a stable toggle", async ({page}) =>
   await page.keyboard.press("Enter");
   await expect(list).not.toHaveAttribute("tabindex");
   await expect(all).toBeFocused();
-  await expect(example.locator(".file-path:visible")).toHaveCount(5);
+  await expect(example.locator(".file-path:visible")).toHaveCount(3);
 });
 
 test("the task disclosure keeps keyboard focus when the fleet needs a decision", async ({page}) => {

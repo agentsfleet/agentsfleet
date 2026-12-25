@@ -93,7 +93,7 @@ export function FleetReply({
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
     <ReplyFiles turnId={turnId} files={running || recovering ? null : message.metadata.custom.artifacts}>
     <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={start} turnId={turnId}
-      overrides={turnToolStates(message.content, outcome)}
+      overrides={turnToolStates(message.content, outcome, running)}
       failedCommandId={lastCommand?.type === "tool-call" ? lastCommand.toolCallId : undefined}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} />

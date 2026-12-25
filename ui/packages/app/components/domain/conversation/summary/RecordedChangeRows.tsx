@@ -32,7 +32,7 @@ export function RecordedChangeCounts({lines}: {lines: ChangeTotals}) {
   </span>;
 }
 
-/** Only the five-row preview gets interactive paths. The full list wraps
+/** The preview uses interactive paths. The full list wraps
  * normally so a large change set stays one keyboard stop. */
 function PreviewPath({path}: {path: string}) {
   const [expanded, setExpanded] = useState(false);

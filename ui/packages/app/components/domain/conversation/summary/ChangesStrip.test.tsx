@@ -39,21 +39,21 @@ it("counts confirmed writes in the read-only flap and opens repository files inl
   expect(flap.queryByRole("button")).toBeNull();
   const summary = within(screen.getByRole("region", {name: "Changes"}));
   expect(summary.getByText("web").parentElement?.textContent).toBe("web · 4 files changed+248 −3");
-  expect(summary.getAllByRole("listitem")).toHaveLength(5);
-  expect(summary.getByText("docs")).toBeTruthy();
+  expect(summary.getAllByRole("listitem")).toHaveLength(3);
+  expect(summary.queryByText("docs")).toBeNull();
   fireEvent.click(summary.getByRole("button", {name: "View all 6 files"}));
   expect(summary.getByText("reference/docs").parentElement?.textContent).toBe("reference/docs · 2 files changed+23");
   for (const {path} of repositories) expect(summary.getByText(path)).toBeTruthy();
   expect(summary.getByText("+124").className).toContain("text-success");
 });
 
-it("previews five paths across repositories and opens all 32", () => {
+it("previews three paths across repositories and opens all 32", () => {
   const changes = Array.from({length: 32}, (_, i) => ({path: `src/${i}/index.ts`, running: false,
     repository: {id: i < 16 ? "a" : "b", label: i < 16 ? "one" : "two", fullName: i < 16 ? "org/one" : "org/two"},
     lines: {kind: "unknown" as const}}));
   render(<ChangesSummary changes={changes} />);
   const preview = screen.getAllByRole("listitem");
-  expect(preview).toHaveLength(5);
+  expect(preview).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", {name: "View all 32 files"}));
   const list = within(screen.getByRole("region", {name: "Changed file paths"}));
   expect(list.getAllByRole("listitem")).toHaveLength(32);
@@ -62,7 +62,7 @@ it("previews five paths across repositories and opens all 32", () => {
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  expect(list.getAllByRole("listitem")).toHaveLength(5);
+  expect(list.getAllByRole("listitem")).toHaveLength(3);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

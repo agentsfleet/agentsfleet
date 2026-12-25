@@ -18,12 +18,14 @@ import { FileAttachmentAdapter } from "@/lib/api/message-files";
 const STARTERS: readonly {title: string; prompt: string}[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
 const NAVIGATION_RECOVERY_MS = 5_000;
+const WORKSPACE_DEFAULT = {ref: "@workspace-default", label: "Workspace default"};
 const ignore = (): void => undefined;
 
 /** New fleet: the first message creates the fleet and its first turn, then the page becomes that fleet's chat. */
 export function NewFleetChat({workspace}: {workspace: string}) {
   const {models, loading, error, open} = useNewFleetModels(workspace);
   const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const defaultModel = models.find(model => model.is_default && model.eligibility.runtime);
   const creation = useFleetCreation(workspace, modelOverride);
   const [recoveryHref, setRecoveryHref] = useState<string | null>(null);
   const {destination} = creation;
@@ -33,9 +35,13 @@ export function NewFleetChat({workspace}: {workspace: string}) {
     return () => window.clearTimeout(timer);
   }, [destination]);
   const choice = useMemo<FleetModelChoice>(() => ({
-    models, selected: modelOverride, label: modelOverride === null ? "Choose model" : runtimeModelLabel(models, modelOverride),
-    changing: false, loading, error, open, select: setModelOverride,
-  }), [models, modelOverride, loading, error, open]);
+    models, selected: modelOverride ?? WORKSPACE_DEFAULT.ref,
+    label: modelOverride === null ? WORKSPACE_DEFAULT.label : runtimeModelLabel(models, modelOverride),
+    defaultOption: {...WORKSPACE_DEFAULT, modelRef: defaultModel?.ref,
+      label: defaultModel ? `${WORKSPACE_DEFAULT.label} · ${defaultModel.label}` : WORKSPACE_DEFAULT.label},
+    changing: false, loading, error, open,
+    select: ref => setModelOverride(ref === WORKSPACE_DEFAULT.ref ? null : ref),
+  }), [models, modelOverride, defaultModel, loading, error, open]);
   const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
   const adapter = useMemo(() => ({messages: NO_MESSAGES, isRunning: creation.creating, onNew: creation.onNew, adapters: {attachments}}),
     [creation.creating, creation.onNew, attachments]);
@@ -58,14 +64,16 @@ export function NewFleetChat({workspace}: {workspace: string}) {
           </Button>
         </ThreadPrimitive.Suggestion>)}
       </div>
-    </>}>
-      <div role="log" aria-live="off" className="mx-auto flex w-full flex-1 flex-col">
-        <div className="content-entrance flex w-full flex-col items-center text-center">
-          <WatchSky variant="fleet" />
-          <PageTitle className="mb-lg text-new-fleet-title leading-new-fleet-title tracking-new-fleet-title">New fleet</PageTitle>
-          <p className="text-new-fleet-description leading-label text-muted-foreground">What should your agents work on?</p>
-        </div>
-      </div>
-    </ChatThread>
+    </>}><NewFleetIntro /></ChatThread>
   </div></FleetModelContext></AssistantRuntimeProvider>;
+}
+
+function NewFleetIntro() {
+  return <div role="log" aria-live="off" className="mx-auto flex w-full flex-1 flex-col">
+    <div className="content-entrance flex w-full flex-col items-center text-center">
+      <WatchSky variant="fleet" />
+      <PageTitle className="mb-lg text-new-fleet-title leading-new-fleet-title tracking-new-fleet-title">New fleet</PageTitle>
+      <p className="text-new-fleet-description leading-label text-muted-foreground">What should your agents work on?</p>
+    </div>
+  </div>;
 }

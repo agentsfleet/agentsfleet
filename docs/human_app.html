@@ -225,6 +225,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   .fleet-model-choice button,.fleet-model-choice selectedcontent{display:block;min-width:0;max-width:100%;overflow:hidden}
   .composer-footer .fleet-model-choice button{display:contents}
   .fleet-model-choice selectedcontent{text-overflow:ellipsis;white-space:nowrap}
+  .fleet-model-choice selectedcontent .default-model-name{display:none}
   .fleet-model-choice::picker(select){padding:var(--s1);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--text)}
   .fleet-model-choice option{padding:var(--s2) var(--s3)}
   .fleet-model-choice option:hover,.fleet-model-choice option:focus-visible{background:var(--raised)}
@@ -345,7 +346,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
   .overflow-label:hover > span { transform: translateX(min(0px, calc(100cqw - 100%))); }
 }
 .brand .nav-label,.address-options button{font-weight:600;color:var(--text)}
-.web-sources,.web-steps{margin:0;padding:0;list-style:none}
+.web-sources,.web-steps,.summary-access-list{margin:0;padding:0;list-style:none}
 .web-step>summary>span,.web-step .trace-detail{min-width:0;overflow-wrap:anywhere}
 .web-step>summary>i{flex:none}
 .web-step>summary>i:last-child{margin-left:auto;opacity:1}
@@ -425,6 +426,94 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
   }
   .app-loading-stroke { animation: app-loading-form 2.4s cubic-bezier(.45, 0, .22, 1) var(--delay) infinite backwards; }
 }
+
+/* The setup illustration and retry signal share the same card and typography. */
+.workspace-opening { display: grid; min-height: 100%; place-items: center; padding: var(--s6); }
+.workspace-opening-card { width: min(100%, 32rem); overflow: clip; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.workspace-opening-card .auth-loading-brand { padding: var(--s2) var(--s5); border-bottom: 1px solid var(--soft-line); }
+.workspace-opening-art { position: relative; height: clamp(8rem, 27vw, 12rem); overflow: clip; isolation: isolate; background: radial-gradient(ellipse at 60% 100%, var(--lake), transparent 72%), var(--canvas); }
+.workspace-opening-ridge { position: absolute; inset: 18% 0 0; background: color-mix(in srgb, var(--info) 33%, var(--surface)); clip-path: polygon(0 73%,15% 48%,26% 62%,43% 26%,54% 49%,69% 14%,82% 57%,93% 40%,100% 57%,100% 100%,0 100%); }
+.workspace-opening-ridge.is-near { inset-block-start: 43%; background: color-mix(in srgb, var(--info) 17%, var(--surface)); clip-path: polygon(0 58%,10% 47%,20% 62%,36% 25%,54% 63%,69% 44%,82% 72%,100% 41%,100% 100%,0 100%); }
+.workspace-opening-art .guffy-portrait { position: absolute; inset: auto calc(50% - 3.75rem) 0; width: 7.5rem; height: 7.5rem; }
+.workspace-opening-star { position: absolute; top: 26%; left: 23%; width: 10px; aspect-ratio: 1; color: var(--info); background: currentColor; opacity: .65; clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
+.workspace-opening-star + .workspace-opening-star { top: 19%; left: 73%; width: 13px; }
+.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]), .app-connection-art {
+  background: radial-gradient(ellipse at center, var(--lake), transparent 73%),
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--soft-line) 24px),
+    repeating-linear-gradient(90deg, transparent 0 23px, var(--soft-line) 24px), var(--surface);
+}
+.connection-review { max-width: 55rem; margin-inline: auto; padding: var(--s5) var(--s4) var(--s6); }
+.connection-review-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); margin-block-end: var(--s4); }
+.connection-review-header h2 { font-size: var(--fs-page-title); line-height: 1.3; font-weight: 650; }
+.connection-review-grid { display: grid; gap: var(--s4); }
+@media (min-width: 50rem) { .connection-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.connection-preview-card { display: flex; flex-direction: column; width: 100%; border-radius: var(--radius); }
+.app-connection-art { display: grid; min-block-size: clamp(4.5rem, 20dvh, 6rem); place-items: center; border-block-end: 1px solid var(--line); }
+.app-connection-diagram { display: flex; align-items: center; gap: var(--s2); color: var(--info); }
+.app-connection-node { display: grid; inline-size: 2.75rem; block-size: 2.75rem; place-items: center; border: 1px solid var(--strong-line); border-radius: var(--radius-sm); background: var(--panel); }
+.app-connection-node i { width: 26px; height: 26px; }
+.app-connection-trace { position: relative; inline-size: 3.5rem; border-block-start: 1px dashed currentColor; }
+.app-connection-trace::after { content: ''; position: absolute; inset-block-start: -.25rem; inset-inline-start: calc(50% - .25rem); inline-size: .5rem; aspect-ratio: 1; border: 1px solid currentColor; border-radius: 50%; background: var(--surface); }
+.connection-preview-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s4); }
+@media (min-width: 40rem) { .connection-preview-body { padding: var(--s6); } }
+.connection-preview-body h3 { font-size: var(--fs-page-title); line-height: 1.3; font-weight: 650; }
+.connection-preview-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }
+.connection-preview-body .connection-preview-label { font-weight: 600; }
+.connection-preview-action { display: inline-flex; align-items: center; gap: var(--s2); margin-block-start: auto; padding-block-start: var(--s2); }
+@media (min-width: 40rem) { .connection-preview-action { padding-block-start: var(--s4); } }
+.connection-preview-action > a { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; text-decoration: none; }
+.workspace-preview-jump { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; color: var(--secondary); font-size: var(--fs-control); }
+@media (prefers-reduced-motion: no-preference) {
+  .connection-review:has(#app-connection:target) .app-connection-diagram { animation: app-connection-reveal .6s ease-out both; }
+  @keyframes app-connection-reveal { from { opacity: 0; transform: translateY(.25rem); } }
+}
+.workspace-opening-signal { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 6rem; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; }
+.workspace-opening-signal::before, .workspace-opening-signal::after { content: ''; position: absolute; inset: 14%; border: 1px solid var(--line); border-radius: 50%; }
+.workspace-opening-signal::after { inset: 28%; background: radial-gradient(circle, var(--info) 0 5px, transparent 6px); }
+.workspace-opening-sweep { position: absolute; inset: -1px; rotate: 110deg; border: 2px solid transparent; border-top-color: var(--info); border-radius: 50%; }
+.workspace-opening-signal:has(.workspace-opening-readout)::after { background: none; }
+.workspace-opening-readout { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: var(--info); font-weight: 750; font-variant-numeric: tabular-nums; }
+.workspace-opening-readout i { width: 22px; height: 22px; }
+.workspace-opening-body { display: grid; justify-items: start; gap: var(--s2); padding: var(--s5); }
+.workspace-opening-body h1 { font-size: var(--fs-page-title); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
+.workspace-opening-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }
+.workspace-opening-body output { color: var(--info); font-size: var(--fs-meta); font-weight: 750; font-variant-numeric: tabular-nums; }
+.workspace-opening-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s2); }
+.workspace-opening-actions button { min-height: 44px; }
+.workspace-opening-actions .primary:disabled { color: var(--muted); background: var(--panel); border-color: var(--line); cursor: default; }
+.workspace-opening-actions [data-action="replay-workspace-setup"] { display: none; }
+@media (max-height: 540px) {
+  .workspace-opening { align-items: start; padding: var(--s2) var(--s4); }
+  .workspace-opening-art { display: none; }
+  .workspace-opening-art[data-variant="setup-preview"] { display: block; height: clamp(3.75rem, 18dvh, 5rem); }
+  .workspace-opening-art[data-variant="setup-preview"] .guffy-portrait { inset-inline: calc(50% - 2.25rem); width: 4.5rem; height: 4.5rem; }
+  .workspace-opening-body { gap: var(--s1); padding: var(--s2) var(--s4); }
+  .workspace-opening-actions { margin-block-start: var(--s1); }
+}
+@media (max-height: 360px) {
+  .workspace-opening-card .auth-loading-brand { padding-block: var(--s1); }
+  .workspace-opening-art[data-variant="setup-preview"] { height: 3.5rem; }
+  .workspace-opening-art[data-variant="setup-preview"] .guffy-portrait { inset-inline: calc(50% - 1.625rem); width: 3.25rem; height: 3.25rem; }
+  .workspace-opening-body h1 { font-size: clamp(1.1rem, 4vw, 1.375rem); }
+  .workspace-opening-body p { margin-block: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-opening-actions [data-action="replay-workspace-setup"] { display: inline-flex; }
+  .workspace-opening-art .guffy-portrait { animation: workspace-guffy-arrive .85s ease-out both; }
+  .workspace-opening-star { animation: workspace-star-arrive .95s ease-out both; }
+  .workspace-opening-art:hover .workspace-opening-star { animation: workspace-star-glint .85s ease-out; }
+  .workspace-opening-art:hover .workspace-opening-star + .workspace-opening-star { animation-delay: .13s; }
+  .workspace-opening-signal { animation: workspace-signal-arrive .75s ease-out both; }
+  .workspace-opening-art[data-variant="retry"] .workspace-opening-sweep { animation: workspace-signal-sweep 1.15s ease-out; }
+  .workspace-opening-art[data-variant="retry"]:hover .workspace-opening-sweep { animation: workspace-signal-hover .85s ease-out; }
+  @keyframes workspace-guffy-arrive { from { opacity: 0; transform: translateY(12px) scale(.94); } }
+  @keyframes workspace-star-arrive { 0% { opacity: 0; } 45% { opacity: 1; scale: 1.35; } }
+  @keyframes workspace-star-glint { 45% { opacity: 1; scale: 1.55; } }
+  @keyframes workspace-signal-arrive { from { opacity: .25; scale: .83; } }
+  @keyframes workspace-signal-sweep { from { rotate: -250deg; } }
+  @keyframes workspace-signal-hover { to { rotate: 470deg; } }
+}
+
 @media (forced-colors: active) { .app-loading-mark { color: CanvasText; } }
 .auth-loading-brand { display: flex; align-items: center; gap: 4px; padding: 12px 32px; font-weight: 500; }
 .auth-loading-brand, .rail .brand .nav-label { color: var(--brand-wordmark); }
@@ -657,6 +746,8 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .summary .summary-detail p { margin: 0; }
 .summary .summary-detail > :not(:first-child) { margin-block-start: var(--s2); }
 .summary .summary-detail :is(ul, dl) { margin-block: var(--s2); }
+.summary .summary-detail .summary-attachments { list-style: none; padding-inline-start: 0; margin: 0; }
+.summary .summary-attachments li + li { margin-block-start: var(--s1); }
 .summary-task { min-width: 0; }
 .summary-task > summary > .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary-task[open] > summary > .task-title { white-space: normal; overflow-wrap: anywhere; }
@@ -937,8 +1028,8 @@ button.completion-question:hover { text-decoration: underline; }
   .task-journey:hover .restore-task-actions .restore-task-action,
   .task-journey .restore-task-actions .restore-task-action:focus { opacity: 1; }
 }
-.journey-question { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--orchid); }
-.journey-question .inline-chat-label { color: var(--orchid); font-weight: 600; }
+.journey-question { padding-inline-start: var(--s3); border: 1px solid var(--line); background: var(--panel); }
+.journey-question .inline-chat-label { color: var(--secondary); font-weight: 600; }
 .journey-receipt { color: var(--secondary); font-size: var(--fs-control); }
 .recorded-run .assistant-turn p, .recorded-run .user-bubble p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .recorded-run .tool-example-group { margin-block-start: var(--s2); }
@@ -1174,7 +1265,6 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .mcp-form .mcp-enabled-field input { width: 18px; padding: 0; margin: 0; }
 .mcp-form .field p { margin: var(--s2) 0 0; color: var(--secondary); }
 .mcp-form a, .mcp-access-link { color: var(--accent); }
-.mcp-access .summary-row { min-height: 32px; }
 .mcp-access-link { display: inline-flex; align-items: center; min-height: 36px; }
 .mcp-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 1px var(--s2); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--secondary); overflow-wrap: anywhere; }
 .mcp-chat-badge { flex: 0 1 auto; margin-inline-start: var(--s2); }
@@ -1871,16 +1961,20 @@ i svg[fill="none"] { fill: none; }
 #summary-toggle { color: var(--secondary); border: 1px solid var(--mist); }
 #summary-toggle[aria-expanded=true], #summary-toggle:hover { color: var(--aurora); background: var(--glow); }
 #summary-toggle.needs-reply::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
-body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--orchid); }
+body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--secondary); }
 .surface:has(.workspace) .star-map, .surface:has(.workspace) #heading-new-fleet { display: none; }
 .workspace:has(> [hidden]#fleet-summary) { grid-template-columns: minmax(0,1fr); padding-right: 0; }
-.workspace > .summary { border-color: var(--horizon-line); scrollbar-color: var(--mist) transparent; }
+.workspace > .summary { --summary-surface: var(--panel); border-color: var(--horizon-line); scrollbar-color: var(--mist) transparent; }
 .summary-banner {
   position: relative; display: flex; justify-content: space-between; align-items: start; isolation: isolate;
-  margin: -20px -20px 12px; padding: 14px 20px; min-height: 104px; overflow: hidden;
+  margin: -20px -20px 12px; padding: 11px 20px; min-height: 76px; overflow: hidden;
 }
 .summary-banner .watch-sky { position: absolute; inset: 0; height: 100%; z-index: -1; --surface: var(--lake); }
-.summary-banner .moon { left: 65%; top: 15%; width: 14px; box-shadow: 0 0 14px 5px #fff7cb40; }
+.summary-banner .watch-sky::after {
+  content: ""; position: absolute; inset: auto 0 0; height: var(--s4);
+  background: linear-gradient(transparent, var(--summary-surface)); pointer-events: none;
+}
+.summary-banner .moon { left: 65%; top: 15%; width: 12px; box-shadow: 0 0 14px 5px #fff7cb40; }
 .summary-banner .horizon svg { width: 100%; margin: 0; }
 .summary-banner .clouds { animation: none; }
 .summary-banner strong { font-size: 18px; font-weight: 750; line-height: 1.3; letter-spacing: -.035em; }
@@ -1888,20 +1982,20 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .plan-snapshot { margin-block: 0 18px; }
 .plan-snapshot button { width: 100%; padding-inline: 0; justify-content: space-between; color: var(--secondary); min-height: 30px; }
 .plan-snapshot button:hover { color: var(--text); }
-.plan-snapshot b { color: var(--aurora); font-variant-numeric: tabular-nums; }
+.plan-snapshot b { color: var(--aurora); font-weight: 600; font-variant-numeric: tabular-nums; }
 .progress-track { display: flex; gap: 4px; margin-top: 3px; }
-.progress-track span { height: 5px; flex: 1; border-radius: 4px; background: var(--aurora); transform-origin: left; }
+.progress-track span { height: var(--s1); flex: 1; border-radius: 4px; background: var(--aurora); transform-origin: left; }
 .plan-snapshot:not([data-state=done]) .progress-track span:last-child { background: var(--mist); }
-.plan-snapshot[data-state=blocked] .progress-track span:last-child { background: var(--amber); }
 .plan-snapshot .question-jump {
   justify-content: start; min-height: 40px; padding-inline: 12px; margin-top: 16px;
-  color: var(--orchid); background: color-mix(in srgb,var(--orchid) 10%,transparent);
+  color: var(--secondary); background: var(--panel); border: 1px solid var(--line);
 }
 .question-jump i:last-child { margin-left: auto; }
 .workspace .summary .summary-section { border-color: var(--horizon-line); }
 .workspace .summary .summary-section:has(.restore-summary-task) { padding-top: 0; border: none; }
 .workspace .summary:has(.restore-summary-task) { background: var(--lake); }
-.workspace .compact-summary > .summary-section { padding-block: var(--s2) var(--s1); }
+.workspace .summary > .summary-section { padding-block: var(--s2) var(--s1); }
+.workspace .summary > .summary-section > .summary-label { margin-block: 0 var(--s1); }
 /* Match plain values and single file paths to the 36px Summary rows. */
 .summary { --summary-row-pad: 8px; }
 @media (max-width: 680px), (pointer: coarse) { .summary { --summary-row-pad: 12px; } }
@@ -1909,11 +2003,13 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   padding-block: var(--summary-row-pad);
   line-height: 20px;
 }
+.summary .summary-section > p:only-of-type { color: var(--secondary); }
 .summary-stack .compact-summary > .summary-section > .wake-strip { margin-block-end: 0; }
 
 
-.summary .restore-summary-task > .task-title { white-space: normal; line-height: 1.5; font-weight: 650; }
-.summary .restore-summary-task .row-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.summary :is(.restore-summary-task, .summary-task > summary) .task-title { line-height: 1.5; font-weight: 650; }
+.summary .restore-summary-task > .task-title { white-space: normal; }
+.summary :is(.restore-summary-task, .summary-task > summary) .row-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
 @media (hover:hover) { .summary .summary-row:is(a,button,summary):hover { background: var(--glow); border-radius: 6px; } }
 .summary:has(.restore-summary-task) .summary-row > i:first-child { color: var(--aurora); }
@@ -1943,12 +2039,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   }
 }
 .summary .web-sources .summary-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.summary-stack:has(.review-evidence-summary) .summary-banner { --lake: var(--cloud); }
+.summary-stack:has(.review-evidence-summary) .summary-banner { --lake: var(--cloud); --summary-surface: var(--cloud); }
 .workspace .summary-stack .review-evidence-summary { background: var(--cloud); }
 .review-evidence-summary > .summary-section[aria-label="Sources"] { display: block; }
-@media (max-width:360px), (min-width:681px) and (max-width:800px) {
-  #restore-access { gap: var(--s1); }
-}
 @media (min-width:681px) and (max-width:800px) {
   .summary-banner { margin: -12px -12px 10px; padding-inline: 12px; }
 }
@@ -1958,9 +2051,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 @media (max-width:680px) {
   .expanded .app:not(.app-loading-full) .surface { grid-column: 2; }
   .workspace > .summary { margin-top: 0; }
-  .summary-banner { margin: -16px -16px 10px; padding-inline: 16px; min-height: 128px; }
+  .workspace > .summary:has(.summary-task) { --summary-surface: var(--canvas); background: var(--summary-surface); }
+  .summary-banner { margin: -16px -16px 10px; padding-inline: 16px; min-height: 100px; }
   .summary-banner button { display: inline-flex; font-size: 12px; padding: 6px 10px; margin-top: -5px; background: var(--lake); }
-  .summary-banner .moon { left: 43%; top: 34%; width: 13px; }
+  .summary-banner .moon { left: 43%; top: 34%; }
   .workspace .summary-row { min-height: 44px; }
   .surface:has(.workspace) .title-group { flex-wrap: nowrap; flex: 1; gap: var(--s2); }
   .surface:has(.workspace) .title-group h1 { max-width: none; }
@@ -2051,7 +2145,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 @media (max-width: 680px), (pointer: coarse) {
   .conversation .helper-row .chat-disclosure { min-height: 44px; }
 }
-#restore-journey .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 16px; border-radius: 16px; }
+#restore-journey .journey-question { padding: 16px; border-radius: 16px; }
 #restore-journey .journey-question p { margin: 4px 0; }
 #restore-journey .journey-question i { width: 16px; height: 16px; }
 #restore-journey .journey-question p:not(.inline-chat-label) { font-size: 14px; line-height: 1.6; }
@@ -2061,7 +2155,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .reply-choices button { background: var(--cloud); color: var(--text); border: 1px solid var(--mist); }
 .reply-choices button:hover { border-color: var(--aurora); color: var(--aurora); }
 #restore-jump { transform: none; inset: 12px 32px auto auto; height: auto; width: auto; border-radius: 24px; padding: 6px 10px; border-color: var(--mist); background: var(--cloud); color: var(--text); box-shadow: var(--surface-shadow); }
-#restore-jump.needs-reply { color: var(--orchid); gap: 6px; padding-inline: 14px; }
+#restore-jump.needs-reply { color: var(--secondary); gap: 6px; padding-inline: 14px; }
 #restore-jump.needs-reply::after { content: 'Question for you'; font-size: 12px; font-weight: 650; }
 @media (max-width:680px) {
   #restore-journey .task-journey { padding: 0 10px; }
@@ -2092,15 +2186,15 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 }
 
 .summary-stack {
+  --summary-surface: var(--lake);
   width: 100%; min-width: 0; align-self: start; max-height: calc(100% - 32px); overflow: auto;
-  margin-block: 24px 8px; border-radius: var(--radius-lg); background: var(--lake);
+  margin-block: 24px 8px; border-radius: var(--radius-lg); background: var(--summary-surface);
   box-shadow: var(--surface-shadow), 0 0 0 1px var(--mist); scrollbar-width: thin; scrollbar-color: var(--mist) transparent;
 }
 .summary-stack .summary-banner { margin: 0; }
 .summary-stack .plan-snapshot { margin: 0 20px; }
 .workspace .summary-stack .summary { margin: 0; width: 100%; max-height: none; padding: 20px; border-color: transparent; border-radius: 0; box-shadow: none; overflow: visible; }
 .workspace .summary-stack .summary:has(.restore-summary-task) { padding-block-start: calc(var(--s2) - 1px); }
-.summary-stack .plan-snapshot[data-state="blocked"] button:first-child { color: var(--amber); }
 .summary-stack [data-action=open-plan]:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .return-to-chat { display: none; }
 #restore-journey .journey-start { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--horizon-line); padding-block: 12px; }
@@ -2164,6 +2258,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .cli-auth-preview { display: grid; justify-items: center; min-height: 100%; padding: 16px 12px; }
 .cli-auth-views { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; text-align: center; color: var(--secondary); font-size: 12px; }
 .cli-auth-card { width: min(100%, 28rem); padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.cli-auth-card .cli-pair { margin-block-end: var(--s2); }
 @media (min-width:640px) { .cli-auth-card { padding: 24px; } }
 .cli-auth-card h2 { margin: 0 0 8px; font-size: 20px; line-height: 26px; font-weight: 650; }
 .cli-auth-card p { margin: 0; overflow-wrap: anywhere; }
@@ -2188,9 +2283,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .cli-auth-actions .cli-allow { background: var(--accent); color: var(--accent-text); }
 .cli-auth-actions .cli-allow:hover { background: var(--accent); filter: brightness(.95); }
 @media (prefers-reduced-motion: no-preference) {
-  .cli-pair > span:not(.guffy-portrait)::after { animation: pair-signal 1.2s ease-in-out 3; }
+  .cli-pair > span:not(.guffy-portrait)::after { animation: cli-pair-signal 1.2s ease-in-out 3; }
   .cli-pair span:last-of-type::after { animation-delay: .6s; }
-  @keyframes pair-signal { from { left: 0; opacity: 0; } 50% { opacity: 1; } to { left: 100%; opacity: 0; } }
+  @keyframes cli-pair-signal { from { left: 0; opacity: 0; } 50% { opacity: 1; } to { left: 100%; opacity: 0; } }
 }
 @media (max-width:800px) {
   .sign-in-preview { padding-inline: 10px; }
@@ -2278,8 +2373,9 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   }
   .workspace > .chat { background: var(--lake); border-inline: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > #fleet-summary {
+    --summary-surface: var(--cloud);
     width: 100%; align-self: stretch; max-height: none;
-    background: var(--cloud); overscroll-behavior: contain;
+    background: var(--summary-surface); overscroll-behavior: contain;
   }
   .workspace > #fleet-summary.summary-stack { border: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > .summary-stack > .summary { background: transparent; }
@@ -2323,18 +2419,20 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
     mask-image: none; transform: none; transition: transform 2.6s linear .25s;
   }
 }
-.summary .mcp-access .summary-row, .summary .summary-resource {
+.summary .summary-resource {
   display: grid; grid-template-columns: 16px minmax(0,1fr) var(--access-control);
   gap: 8px; align-items: start; min-height: var(--access-control);
 }
-.summary .mcp-access .summary-row, .summary .summary-resource.access-item {
-  display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:center; padding:0;
+.summary .summary-resource.access-item {
+  display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:start; padding:0;
 }
 .summary .summary-resource.access-item > i { align-self:start; color:var(--aurora); }
 .access-item .text-button { min-height:var(--access-control); padding-inline:0; }
 .access-item .access-label { white-space:normal; overflow-wrap:anywhere; min-width:0; }
-.summary .access-item .mcp-chip { width:auto; padding-inline:6px; margin-left:4px; }
-.access-item small { display:block; color:var(--secondary); font-size:var(--fs-meta); }
+.access-item > .access-label { align-self:center; }
+.summary .access-item .mcp-chip { width:auto; padding-inline:6px; margin-left:4px; font-size:var(--fs-meta); }
+.access-item small { display:block; margin-inline-start:0; color:var(--secondary); font-size:var(--fs-meta); }
+.summary .access-item .summary-detail { padding-inline-start:0; font-family:"Commit Mono",monospace; font-size:12px; line-height:16px; }
 .summary .mcp-chip {
   display: inline-flex; justify-content: center; width: 100%; margin: 0; padding: 1px 0;
   font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: .025em;
@@ -2387,8 +2485,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .review-live-cue { color: var(--secondary); overflow-wrap: anywhere; }
 .review-live-cue small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .review-live-cue[data-tone="active"] { color: var(--info); }
-.review-live-cue[data-tone="question"], .summary .summary-label.question,
-.summary .summary-label.question + button > i:first-child { color: var(--amber); }
+.review-live-cue[data-tone="failure"] { display: flex; align-items: center; gap: var(--s2); color: var(--error); }
+.review-live-cue[data-tone="question"],
+.summary .summary-label.question + button > i:first-child { color: var(--secondary); }
+.summary .summary-label.question { color: var(--muted); }
 /* Start at the visible part of the shared sweep for this short transition. */
 .review-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; color: var(--info); }
 .review-thought > summary { display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--muted); }
@@ -2416,7 +2516,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .review-history-tools button { color: var(--accent); }
 .review-history-turn { content-visibility: auto; contain-intrinsic-block-size: auto 160px; }
 .review-scroll [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#review-sample .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 12px; border-radius: 12px; }
+#review-sample .journey-question { padding: 12px; border-radius: 12px; }
 .review-connection .work-flap { margin-bottom: 8px; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .review-mini-guffy[data-motion="queue"] .eyes { animation: guffy-blink 3.6s steps(1) 2; }
@@ -2461,10 +2561,10 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .conversation .tool-example-row[data-state="Recovered"] .row-state,
 .conversation .stopped-turn { color: var(--amber); }
 .conversation .tool-example-group > summary > i[data-icon="check-circle"] { color: var(--success); }
+.conversation .tool-example-group > summary > i[data-icon="wrench"] { color: var(--activity-caption); }
 .conversation .tool-example-group > summary { color: var(--secondary); font-weight: 550; }
 #restore-write-request:has(.approval-actions) .inline-chat-label,
 #restore-write-request:has(.approval-actions) .inline-chat-label i { color: var(--amber); }
-.conversation .journey-question { --orchid: var(--amber); }
 .outcome-card h3 + p { margin-block: var(--s2); }
 /* Warm, low-saturation amber is local to chat. Failure and brand colors stay independent. */
 .workspace { --amber: #dfb698; }
@@ -4489,6 +4589,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
 Object.assign(window.FLEET_ICONS, {
+  'wrench': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0,88,96,72.34,72.34,0,0,0,94,124.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0,226.76,69ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"></path></svg>',
   'moon': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg>',
   'clock-counter-clockwise': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"></path></svg>',
   'play-fill': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z"></path></svg>',
@@ -4622,6 +4723,8 @@ const outcomeTurns = {
   'chat-approval': ['Write access', '11:54', 'key'],
   'chat-retry': ['Retry', '11:57', 'arrow-clockwise'],
   'chat-files': ['File delivery', '11:59', 'file-text'],
+  'chat-blocked': ['Mixed tool results', '12:01', 'wrench'],
+  'chat-folded': ['Message receipt', '12:02', 'check-circle'],
 };
 function jumpToOutcome(id) {
   const turn = document.getElementById(id);
@@ -4675,7 +4778,7 @@ let refuseFirstFleet = new URLSearchParams(location.search).has('refuse-first');
 let titleSavedTimer;
 const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
   empty: 'New fleet', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
-  'fleet-chat-loading': 'Release watch' };
+  'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-paused': 'New fleet' };
 const appLoadingViews = new Map([
   ['app-loading', 'Opening your workspace…'],
   ['sign-in', 'Sign in'],
@@ -4684,6 +4787,38 @@ const appLoadingViews = new Map([
   ['sign-in-loading', 'Loading sign-in…'],
   ['sign-up-loading', 'Loading sign-up…'],
 ]);
+
+const workspaceOpeningViews = new Set(['sign-up-loading', 'workspace-setup', 'workspace-retry', 'workspace-retry-paused']);
+const prototypeTitle = document.title;
+const SIGNUP_PREVIEW_MS = 2400;
+const RETRY_PREVIEW_SECONDS = 2;
+let workspaceOpeningTimers = [];
+
+const connectorRecoveryExamples = [
+  ['Couldn’t confirm the connection', 'Check the app’s status in Apps & tools. If it’s disconnected, start a new connection.'],
+  ['App access wasn’t granted', 'To connect the app, start again from Apps & tools and approve access when prompted.'],
+  ['Connection link is no longer valid', 'Start a new connection from Apps & tools to get a fresh link.'],
+  ['Sign in to connect the app', 'Your session ended. Sign in again, then start a new connection in Apps & tools.'],
+];
+
+function connectorRecoveryPreview() {
+  return `<section class="connection-review" aria-labelledby="app-connection">
+    <header class="connection-review-header"><h2 id="app-connection" tabindex="-1">App connection recovery</h2>
+      <a class="workspace-preview-jump" href="#workspace-setup">${icon('caret-up')}Workspace setup</a></header>
+    <div class="connection-review-grid">${connectorRecoveryExamples.map(([title, description], index) => `
+      <article class="workspace-opening-card connection-preview-card" aria-labelledby="connection-preview-title-${index}">
+        <div class="app-connection-art" aria-hidden="true"><div class="app-connection-diagram">
+          <span class="app-connection-node">${icon('app-grid')}</span><span class="app-connection-trace"></span>
+          <span class="app-connection-node">${icon('plugs-connected')}</span>
+        </div></div>
+        <div class="connection-preview-body">
+          <p class="connection-preview-label">Apps &amp; tools</p><h3 id="connection-preview-title-${index}">${esc(title)}</h3>
+          <p>${esc(description)}</p>
+          <div class="connection-preview-action"><a class="primary" href="#connections">Back to Apps &amp; tools ${icon('caret-right')}</a></div>
+        </div>
+      </article>`).join('')}</div>
+  </section>`;
+}
 
 function brandSignal() {
   const rays = ['M12 2v6', 'M19.07 4.93l-4.24 4.24', 'M22 12h-6', 'M19.07 19.07l-4.24-4.24',
@@ -4721,6 +4856,75 @@ function appLoadingView(label) {
     </div>
   </div>`;
 }
+
+function workspaceOpeningView(view) {
+  const setupPreview = view === 'workspace-setup';
+  const setup = view === 'sign-up-loading' || setupPreview;
+  const paused = view === 'workspace-retry-paused';
+  const title = setup ? 'Setting up your workspace' : paused ? 'Still couldn’t open this page' : 'Trying again';
+  const status = setup ? 'Creating your account' : paused ? 'Stopped after 3 automatic attempts.' : workspaceRetryStatus(RETRY_PREVIEW_SECONDS);
+  const description = setup ? 'We’ll open your workspace when it’s ready.' : paused ? 'Try again now or come back in a few minutes.' : 'We couldn’t load this page. We’ll retry automatically.';
+  const art = setup
+    ? `<span class="workspace-opening-star"></span><span class="workspace-opening-star"></span>
+      <span class="workspace-opening-ridge"></span><span class="workspace-opening-ridge is-near"></span>${guffyPortrait}`
+    : `<span class="workspace-opening-signal"><span class="workspace-opening-sweep"></span>
+      <span class="workspace-opening-readout">${paused ? icon('clock-clockwise') : `${RETRY_PREVIEW_SECONDS}s`}</span></span>`;
+  const action = view === 'sign-up-loading' ? '' : `<div class="workspace-opening-actions">
+    ${setupPreview ? '<button type="button" class="secondary" data-action="replay-workspace-setup">Replay animation</button>' : ''}
+    <button type="button" class="primary" ${paused ? 'data-view="workspace-retry"' : 'data-action="finish-workspace-opening"'}${setupPreview ? ' disabled' : ''}>
+    ${setup ? 'Continue to New fleet' : paused ? 'Try again' : 'Retry now'}</button>
+    ${setupPreview ? `<a class="workspace-preview-jump" href="#app-connection">Connection screens ${icon('caret-down')}</a>` : ''}</div>`;
+  const variant = setupPreview ? 'setup-preview' : setup ? 'setup' : paused ? 'paused' : 'retry';
+  const brand = setup ? `<div class="auth-loading-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg>agentsfleet</div>` : '';
+  return `<div class="workspace-opening"><section class="workspace-opening-card" aria-labelledby="workspace-opening-title">${brand}
+    <div class="workspace-opening-art" data-variant="${variant}" aria-hidden="true">${art}</div>
+    <div class="workspace-opening-body">
+      <h1 id="workspace-opening-title"${setupPreview ? ' tabindex="-1"' : ''}>${title}</h1><p id="workspace-opening-description">${description}</p>
+      <output id="workspace-opening-status">${status}</output>${action}
+      ${paused ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>
+    ${setupPreview ? connectorRecoveryPreview() : ''}`;
+}
+
+function workspaceRetryStatus(seconds) {
+  return `Retrying in ${seconds}s · attempt 2 of 3`;
+}
+
+function finishWorkspaceOpeningPreview() {
+  showView('empty');
+  const composer = $('#message');
+  composer.scrollIntoView({block:'nearest',behavior:'instant'});
+  composer.focus({preventScroll:true});
+}
+
+function startWorkspaceOpeningPreview(view) {
+  const preview = workspaceOpeningTimers;
+  function openWhenReady() {
+    if (workspaceOpeningTimers !== preview) return;
+    if (view === 'workspace-setup') {
+      $('#workspace-opening-status').textContent = 'Workspace ready';
+      $('#workspace-opening-description').textContent = 'You can now start your first fleet.';
+      $('[data-action="finish-workspace-opening"]').disabled = false;
+      return;
+    }
+    const modal = $('#modal');
+    if (modal.open) {
+      $('#workspace-opening-status').textContent = view === 'sign-up-loading' ? 'Workspace ready' : 'Page ready';
+      modal.addEventListener('close',openWhenReady,{once:true});
+      return;
+    }
+    finishWorkspaceOpeningPreview();
+  }
+  if (view === 'sign-up-loading' || view === 'workspace-setup') preview.push(setTimeout(openWhenReady, SIGNUP_PREVIEW_MS));
+  if (view === 'workspace-retry') {
+    preview.push(setTimeout(() => {
+      const seconds = RETRY_PREVIEW_SECONDS - 1;
+      $('#workspace-opening-status').textContent = workspaceRetryStatus(seconds);
+      $('.workspace-opening-readout').textContent = `${seconds}s`;
+    }, 1000));
+    preview.push(setTimeout(openWhenReady, RETRY_PREVIEW_SECONDS * 1000));
+  }
+}
+
 function pixelGuffy(motion) {
   const attributes = motion ? `class="guffy-loader review-mini-guffy" data-motion="${motion}" aria-hidden="true"` : 'class="guffy-loader"';
   return `<span ${attributes}>
@@ -5064,6 +5268,8 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
   closeChatName(false);
   clearTimeout(titleSavedTimer);
+  workspaceOpeningTimers.forEach(timer => clearTimeout(timer));
+  workspaceOpeningTimers = [];
   $('#page-title').removeAttribute('data-name-saved');
   dismissedAddress=null;addressIndex=0;rememberComposer();
   const home = fleetView(view);
@@ -5071,10 +5277,12 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   else if (appState.lifecycle[home] === 'archived') { view=home; route=view; }
   if (workspaceFleets.some(fleet => fleet.view === home)) archiveMode = appState.lifecycle[home] === 'archived';
   appState.view = view; appState.route = route; closeMenus();
+  document.title = view === 'workspace-setup' ? 'Workspace animation · agentsfleet' : prototypeTitle;
   const loadingLabel = appLoadingViews.get(view);
   const appLoading = loadingLabel !== undefined;
   const account = ['sign-in', 'sign-up', 'sign-in-loading', 'sign-up-loading'].includes(view);
-  const fullScreenLoading = view === 'app-loading';
+  const workspaceOpening = workspaceOpeningViews.has(view);
+  const fullScreenLoading = view === 'app-loading' || view === 'workspace-setup';
   $('.app').classList.toggle('app-loading-full', fullScreenLoading || account);
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetTitle(view) || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
@@ -5093,7 +5301,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
   toolCalls.clear();
-  $('#main').innerHTML = account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
+  $('#main').innerHTML = workspaceOpening ? workspaceOpeningView(view) : account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   const examples = $('.conversation > .fleet-examples');
   const firstReply = $('.conversation > [data-preview-reply]');
   if (examples && firstReply?.previousElementSibling) firstReply.previousElementSibling.before(examples);
@@ -5110,6 +5318,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     }
   }
   if($('#message')) $('#message').value=appState.inputs[view] || '';
+  if (workspaceOpening) startWorkspaceOpeningPreview(view);
   syncPreviewControls(view);
   const archived=appState.lifecycle[view]==='archived';
   if(archived){$('#header-state').textContent='Archived';$('#header-state').classList.add('neutral');$$('#transcript button').forEach(b=>b.disabled=true);}
@@ -5293,7 +5502,7 @@ function changeTotals(groups) {
     partial: counted.length < records.length,
   };
 }
-const summaryPreviewRows = 5;
+const summaryPreviewRows = 3;
 function fileGroupList(groups, preview, interactive) {
   let offset = 0;
   return groups.map(group => {
@@ -5347,7 +5556,7 @@ function activitySummary() {
     ${summarySection('Changes', changes)}
     ${summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`)}
     ${work}
-    ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
+    ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
   </aside>`;
 }
 function handoffWork(seconds,steps) {
@@ -5469,12 +5678,17 @@ function summaryWebSources(pages) {
   for (const page of pages) {
     if (page.title?.trim() || !unique.has(page.url)) unique.set(page.url, page);
   }
-  const items = [...unique.values()];
-  const rows = webSourceRows(items.slice(0, summaryPreviewRows));
-  if (items.length <= summaryPreviewRows) return `<ul class="web-sources">${rows}</ul>`;
-  return `<section id="summary-web-links" aria-label="Web sources" tabindex="-1"><ul class="web-sources">${rows}</ul>
-    <template>${webSourceRows(items.slice(summaryPreviewRows))}</template></section>
-    <button type="button" class="text-button file-list-action" data-more-sources="${items.length}" aria-controls="summary-web-links" aria-expanded="false">${icon('caret-down')}<span>View all ${items.length} sources</span></button>`;
+  const rows = [...unique.values()].map(page => webSourceRows([page]));
+  return summaryListPreview(rows, 'summary-web-links', 'Web sources', 'sources', 'web-sources');
+}
+
+function summaryListPreview(rows, id, label, kind, listClass) {
+  const list = `<ul class="${listClass}">${rows.slice(0, summaryPreviewRows).join('')}</ul>`;
+  if (rows.length <= summaryPreviewRows) return list;
+  return `<section id="${id}" aria-label="${label}" tabindex="-1">${list}
+    <template>${rows.slice(summaryPreviewRows).join('')}</template></section>
+    <button type="button" class="text-button file-list-action" data-summary-preview="${kind}" data-count="${rows.length}"
+      aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${rows.length} ${kind}</span></button>`;
 }
 
 function reviewEvidenceSummary(view) {
@@ -5482,16 +5696,16 @@ function reviewEvidenceSummary(view) {
   const content = sources
     ? summarySection('Sources', summaryWebSources(posthogSources))
     : summarySection('Changes', inlineChangedFiles(view, 'summary')) + (view === 'many-changed-files'
-      ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul>' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
+      ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul class="summary-attachments" role="list">' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
       : '');
   const tasks = view === 'recorded-changes' ? summarySection('Durable tasks', `
     ${summaryFact('stack', 'PR #49 cause: write CAUSE.md', '<p>The task could not verify its completion or recovery evidence.</p>', 'Blocked')}
     ${summaryFact('stack', 'PR #49 fix: title-regression check', '<p>The check result was not confirmed for the current pull request head.</p>', 'Blocked')}`) : '';
   const repo = '<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">'
     + icon('git-branch') + overflowLabel('agentsfleet/linkwarden') + icon('arrow-up-right') + '</a>';
-  const access = view === 'many-changed-files' ? '' : summarySection('Can access', (sources
+  const access = view === 'many-changed-files' ? '' : summarySection('Can access', fleetAccessPreview([sources
     ? summaryFact('key', 'posthog-analytics', '<p>Workspace secret</p>')
-    : summaryFact('key', 'GitHub', '<p>Workspace app</p>')) + mcpFleetAccess([{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
+    : summaryFact('key', 'GitHub', '<p>Workspace app</p>')], [{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
   const repositories = !sources && view !== 'many-changed-files' ? summarySection('Repositories', repo) : '';
   return `<div class="summary-stack"><aside class="summary compact-summary review-evidence-summary" aria-label="Fleet summary">
     ${tasks}${content}${fleetList('Wakes on', [], 'Messages only')}${access}${repositories}${pinnedMemories(view)}
@@ -5625,16 +5839,28 @@ function outcomeConversation(view) {
     <article class="assistant-turn">${assistantMeta(view,'11:54')}
       <section id="restore-write-request" class="outcome-card" tabindex="-1">${restoreApprovalBody(appState.outcomeDecision)}</section>
     </article>`;
-  const turns = {'chat-outcomes':recovered, 'chat-attention':question, 'chat-expired':expired,
-    'chat-approval':approval, 'chat-retry':modelTimeoutExample(view)};
-  return Object.entries(turns).map(([id, content]) =>
-    `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`).join('');
+  const receipt = userTurn('Include the CI status too.', 'You · 12:02 · Sent to the active run');
+  const section = (id, content) => `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`;
+  return [section('chat-outcomes', recovered), section('chat-attention', question), section('chat-expired', expired), section('chat-approval', approval),
+    section('chat-retry', modelTimeoutExample(view)), deliveryOutcomes(view), section('chat-blocked', mixedToolOutcome(view)), section('chat-folded', receipt)].join('');
+}
+function mixedToolOutcome(view) {
+  return `${userTurn('Verify the title check for the latest pull request commit.', 'You · 12:01')}
+    <article class="assistant-turn">${assistantMeta(view, '12:01')}
+      ${toolExampleGroup('Tool results · 2 tools, 1 command', 'wrench', [
+        chatToolCall('blocked-check-log', 'file_read', {input:{path:'title-check.log'}, state:'Failed', output:['File not found: title-check.log']}),
+        chatToolCall('blocked-local-test', 'shell', {input:{command:'pnpm test -- title-regression'}, output:['1 test passed'], result:'Exit 0'}),
+        chatToolCall('blocked-checks', 'http_request', {input:{url:'https://api.example.test/checks'}, output:['The recorded check belongs to an earlier commit.'], result:'HTTP 200'}),
+      ])}
+      <p>Work is blocked because its completion or recovery evidence could not be verified.</p>
+      <p class="review-live-cue" data-tone="failure">${icon('warning-circle')}Your fleet couldn’t complete this request.</p>
+    </article>`;
 }
 function previousAttempt() {
   return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
 }
 function conversation(view) {
-  if (view === 'chat-outcomes') return outcomeConversation(view) + deliveryOutcomes(view) + localMessages(view);
+  if (view === 'chat-outcomes') return outcomeConversation(view) + localMessages(view);
   if (view === toolAudit.route) return walkthrough() + localMessages(view);
   if (verificationFleets.has(view)) return verificationConversation(view);
   if (evidenceViews.has(view)) return reviewEvidenceConversation(view);
@@ -6005,17 +6231,24 @@ function summary(view) {
 // Stop occupies the Send slot while a turn runs and the draft is empty.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
 function turnRuns(view) {return !!pendingPreviewReply(view);}
+const previewPlatformModel = 'MiniMax M3.1 Flash';
+function previewWorkspaceDefaultModel() {
+  return modelPreview.entries.find(entry => entry.id === modelPreview.active)?.model || previewPlatformModel;
+}
 function composerModel(view) {
-  const platform = 'MiniMax M3.1 Flash';
-  const workspaceDefault = view === 'empty' || view === 'curious-otter' || view === 'nosy-magpie';
-  const selected = appState.models[view] || (workspaceDefault ? '' : platform);
-  const placeholder = view==='empty'?'Workspace model':'Runtime model';
+  const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
+  const inheritsDefault = view === 'empty';
+  const selected = appState.models[view] || (inheritsDefault || followsRuntime ? '' : previewPlatformModel);
+  const placeholder = inheritsDefault ? 'Workspace default' : 'Runtime model';
   const currentLabel = esc(selected || placeholder);
-  const options = [...new Set([platform,...modelPreview.entries.map(entry=>entry.model)])];
+  const models = new Set([previewPlatformModel,...modelPreview.entries.map(entry=>entry.model)]);
+  const defaultModel = previewWorkspaceDefaultModel();
+  if (inheritsDefault) models.delete(defaultModel);
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
-    ${workspaceDefault?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
-    ${options.map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
+    ${inheritsDefault?`<option value="" data-label="Workspace default" ${selected===''?'selected':''}>Workspace default<span class="default-model-name"> · ${esc(defaultModel)}</span></option>`:''}
+    ${followsRuntime?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
+    ${[...models].map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
   </select>${icon('caret-down')}</span>`;
 }
 function connectionFlap(view) {
@@ -6197,7 +6430,7 @@ function reviewTurnBody() {
   const body = {
     queued: () => reviewLiveCue('Queued'),
     running: () => reviewLiveCue('Working', {motion:'start'}),
-    thinking: () => reviewThoughtCue(0),
+    thinking: () => reviewThoughtCue(0) + (reviewParams.has('tool-retry') ? reviewToolResults() : ''),
     resumed: () => reviewLiveCue('Live updates restored', {target:'Waiting for the next update'}),
     context: () => reviewLiveCue('Compacting conversation context', {motion:'working', target:'Summarizing earlier messages.'}),
     active: () => reviewLiveCue('Re-running the title regression', {target:'Linkwarden PR #11'}),
@@ -6220,6 +6453,12 @@ function reviewTurnBody() {
 function reviewGuffyMotion(state) {
   const motion = {queued:'queue', running:'still', context:'context', active:'active', writing:'writing', question:'still'}[state];
   return motion || 'still';
+}
+function reviewToolResults() {
+  return toolExampleGroup('Tool results', 'wrench', [
+    chatToolCall('review-title-check', 'shell', {label:'Failed: running command', state:'Failed',
+      input:{command:'pnpm test -- title-regression'}, output:['1 test failed'], result:'Exit 1'}),
+  ]);
 }
 function reviewTurnMeta(state) {
   return assistantMeta(appState.view,'11:44', pixelGuffy(reviewGuffyMotion(state)));
@@ -6301,7 +6540,7 @@ function reviewSnapshot(view) {
   Object.assign(conversationReview, initialReviewState(state));
   try {
     const history = state === 'history' ? '<details class="example-history"><summary class="chat-disclosure">Show 400 earlier messages</summary><div></div></details>' : '';
-    const followUp = state === 'running' ? `<section class="review-related-state" aria-label="When reasoning arrives">${reviewThoughtCue()}</section>`
+    const followUp = state === 'running' ? `<section class="review-related-state" aria-label="When reasoning arrives">${reviewThoughtCue()}${reviewToolResults()}</section>`
       : state === 'failure' ? `<section class="review-related-state"><h4>Provider connection interrupted mid-turn</h4>
         ${userTurn(esc(providerReviewRequest),'You · 11:43')}<article class="assistant-turn">${reviewTurnMeta('failure')}${reviewProviderFailure(true)}</article></section>` : '';
     return history + userTurn(esc(conversationReview.request), 'You · 11:43')
@@ -6470,7 +6709,11 @@ function rememberStatusFleet() {
 }
 function openStatusFleet(view) {
   const saved = savedReviewTurns.get(view);
-  if (!saved) { selectConversationReview(statusFleets.get(view)); return; }
+  if (!saved) {
+    const state = statusFleets.get(view);
+    selectConversationReview(state === 'running' && reviewParams.has('tool-retry') ? 'thinking' : state);
+    return;
+  }
   Object.assign(conversationReview, saved.turn);
   mountConversationReview();
   $('#review-request').replaceChildren(saved.prompt);
@@ -7161,7 +7404,7 @@ function restoreAccessRow() {
 }
 function secretAccessRows() {
   return appState.secrets.filter(secret => secret.host).map(secret =>
-    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host)).join('');
+    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host));
 }
 function linkwardenSummary(view) {
   const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
@@ -7171,8 +7414,7 @@ function linkwardenSummary(view) {
     subagents: [[exampleChildName, 'Done', exampleChildReport]],
     processes: [['Title regression', 'Exit 0', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
   });
-  const accessRows = restoreAccessRow() + secretAccessRows() + mcpFleetAccess();
-  const access = accessRows ? summarySection('Can access', accessRows) : '';
+  const access = summarySection('Can access', fleetAccessPreview([restoreAccessRow(), ...secretAccessRows()]));
   const repositories = summarySection('Repositories', `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">${icon('git-branch')}${overflowLabel('agentsfleet/linkwarden · main')}${icon('arrow-up-right')}</a>`);
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `
@@ -7330,9 +7572,12 @@ const mcpAuthHints = {
   header_secret: 'Enter the header name from the server’s setup guide and select its secret.',
   oauth: 'Sign in on the provider’s website to give this workspace access.',
 };
+const connectedMcpSample = new Set(['hubspot', 'notion', 'sentry', 'x']);
 const mcpServers = mcpScenario === 'empty' ? [] : [
-  ...mcpProviders.map(provider => ({...provider, hosted:true, slug:provider.id + '-mcp', auth:'oauth',
-    enabled:false, needsSignIn:true})),
+  ...mcpProviders.map(provider => {
+    const connected = mcpScenario === 'connected' && connectedMcpSample.has(provider.id);
+    return {...provider, hosted:true, slug:provider.id + '-mcp', auth:'oauth', enabled:connected, connected, needsSignIn:!connected};
+  }),
   {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'incident-key',
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
@@ -7360,12 +7605,15 @@ const mcpUsesVaultSecret = auth => auth === 'bearer_secret' || auth === 'header_
 const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
 
 function mcpAccessSection() {
-  return summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>');
+  return summarySection('Can access', fleetAccessPreview([]) || '<p class="summary-empty">No enabled MCP servers</p>');
 }
-function mcpFleetAccess(enabled = mcpServers.filter(server => server.enabled)) {
-  if (!enabled.length) return '';
-  return `<div class="mcp-access">${enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
-    serverGlyphs[server.id] || 'plugs-connected')).join('')}<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a></div>`;
+function fleetAccessPreview(resources, enabled = mcpServers.filter(server => server.enabled)) {
+  const rows = [...resources, ...enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
+    serverGlyphs[server.id] || 'plugs-connected'))];
+  if (!rows.length) return '';
+  const list = summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-access', 'Access entries', 'access entries', 'summary-access-list');
+  const manage = enabled.length ? `<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a>` : '';
+  return `<div>${list}${manage}</div>`;
 }
 function mcpCallDisclosure(label, text) {
   return `<details class="mcp-call-section"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary>
@@ -7457,7 +7705,7 @@ function mcpRow(server) {
 function mcpRows() {
   if (!mcpServers.length) return '<div class="mcp-empty"><strong>No MCP servers yet</strong><p>Add a remote HTTPS server to make its tools available to your fleets.</p></div>';
   return `<ul class="mcp-server-list">${mcpDirectory().map(server =>
-    `<li class="mcp-server" id="mcp-server-${server.id}" aria-label="${esc(server.name)}">${mcpRow(server)}</li>`).join('')}</ul>`;
+    `<li class="mcp-server" id="mcp-server-${server.id}" tabindex="-1" aria-label="${esc(server.name)}">${mcpRow(server)}</li>`).join('')}</ul>`;
 }
 function mcpServersSection() {
   return `<section class="mcp-servers" aria-labelledby="mcp-servers-title">
@@ -7711,7 +7959,7 @@ document.addEventListener('click', event => {
       server.enabled = true;
       server.probeError = '';
       refreshMcpRow(server);
-      finishMcpDialog($(`#mcp-server-${server.id} [data-mcp-action="manage"]`));
+      finishMcpDialog(document.getElementById('mcp-server-' + server.id));
       $('#action-announcement').textContent = `${server.name} connected in the preview.`;
       break;
     case 'delete':
@@ -7775,7 +8023,7 @@ const exampleNetworks = ['Reddit','Telegram'];
 function connectionRow(app) {
   const connected = appState.connections[app.id], action = connected ? 'Disconnect' : 'Connect';
   const hint = connected || app.id === 'pushover' ? app.hint : '';
-  return `<div class="resource-row" id="app-${app.id}" role="group" aria-label="${app.name}">
+  return `<div class="resource-row" id="app-${app.id}" role="group" tabindex="-1" aria-label="${app.name}">
     <span class="resource-icon">${icon(app.icon)}</span>
     <div class="resource-copy"><div>${hint ? `<details><summary>${app.name}</summary></details>` : `<strong>${app.name}</strong>`}<p class="app-about">${app.about}</p></div>
       <p class="service-state ${connected ? 'ready' : ''}">${connected ? 'Connected' + (app.account !== app.name ? ' · ' + app.account : '') : 'Not connected'}</p>
@@ -8382,7 +8630,7 @@ function chatComponentReview() {
     ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
     ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
     ['FleetCommandResult, TerminalBlock, DurableTaskActivityTimeline, OutputPanel', 'Reuse the same panel for commands and task logs. Each body formats its own data. An exit code, HTTP status or process handle appears only when the record supports it. A missing exit code alone cannot establish a running process.'],
-    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview up to five paths on every screen. View all appears below the fifth file when more are available and expands the list in place. When Changes comes first, its heading starts without a divider.'],
+    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. The preview shows up to three paths. View all appears when more are available and expands the list in place. When Changes comes first, its heading starts without a divider.'],
     ['Current work', 'Durable tasks preserve work and recovery state across attempts. Subagents show delegated work and its latest recorded status. Background processes show command sessions and their recorded outcomes. Each section appears when it has records.'],
     ['WorkOutputs', 'Keep deliverable links and their empty, loading and unavailable states in Summary. The transcript continues to own individual tool results.'],
     ['fleetChatElements, IntegrationActivityElement', 'Show the source and its recorded message or outcome directly in the conversation. Link the source record when available. Expand raw event details only on request.'],
@@ -8412,7 +8660,24 @@ function chatComponentReview() {
 }
 
 function reviewView() {
-  return `<div class="page">${pageHeading('Night Watch','Open Conversation and use Summary to find the fleet’s question. Use Search to find Slack, then open Terminal to play Orbit.')}
+  return `<div class="page">${pageHeading('Night Watch','Choose a preview to try with sample data.')}
+  <nav class="review-tour" aria-label="Night Watch walkthrough">
+    <a href="#terminal">${icon('shell')}Terminal</a>
+    <a href="#workspace-setup" target="_blank" rel="noopener" aria-label="Workspace animation (opens in a new tab)">${icon('lightning')}Workspace animation ${icon('arrow-up-right')}</a>
+    <a href="#compact-summary">${icon('rail-right')}Compact Summary</a>
+    <a href="#chat-blocked">${icon('wrench')}Mixed tool results</a>
+    <a href="#chat-folded">${icon('check-circle')}Message receipt</a>
+    <a href="#workspace-retry">${icon('clock-clockwise')}Error screen</a>
+    <a href="#app-connection" target="_blank" rel="noopener">${icon('plugs-connected')}App connection recovery ${icon('arrow-up-right')}</a>
+    <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
+    <a href="#cli-sign-in">${icon('key')}CLI sign-in</a>
+    <a href="#cli-browser-approval">${icon('terminal-window')}CLI authorization</a>
+    <a href="#sign-up">${icon('users')}Sign up</a>
+    <a href="#sign-in">${icon('key')}Sign in</a>
+    <a href="#empty">${icon('new-flight')}New fleet</a>
+    <a href="#connections">${icon('app-grid')}Apps &amp; tools</a>
+    <a href="#usage">${icon('chart-bar')}Usage</a>
+  </nav>
   <section class="prior-review" aria-labelledby="delivery-review-title">
     <h3 id="delivery-review-title">File delivery · Approved by Indy</h3>
     <p>Select a filename to save it. You can also attach a file, send it and save it from your message.</p>
@@ -8422,16 +8687,6 @@ function reviewView() {
       <a href="#files-restored">${icon('clock')}Restored files</a>
     </nav>
   </section>
-  <nav class="review-tour" aria-label="Night Watch walkthrough">
-    <button class="secondary" data-action="review-conversation" aria-label="Review conversation">${icon('chat-circle-text')}Conversation</button>
-    <a href="#terminal">${icon('shell')}Terminal</a>
-    <a href="#cli-sign-in">${icon('key')}CLI sign-in</a>
-    <a href="#sign-up">${icon('users')}Sign up</a>
-    <a href="#sign-in">${icon('key')}Sign in</a>
-    <a href="#empty">${icon('new-flight')}New fleet</a>
-    <a href="#connections">${icon('app-grid')}Apps &amp; tools</a>
-    <a href="#usage">${icon('chart-bar')}Usage</a>
-  </nav>
   <details class="mcp-design-review">
     <summary>Apps &amp; tools design notes</summary>
     <p><a href="#connections">Configure servers in Apps &amp; tools</a></p>
@@ -8444,6 +8699,10 @@ function reviewView() {
   <section class="prior-review" aria-labelledby="conversation-review-title">
     <h3 id="conversation-review-title">Fleet conversation update</h3>
     <p>In Conversation, use Chat status to inspect an example or Play sample run to follow a turn.</p>
+  </section>
+  <section class="prior-review" aria-labelledby="onboarding-review-title">
+    <h3 id="onboarding-review-title">Workspace setup and recovery</h3>
+    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-paused">Retry paused</a> · <a href="#app-connection" target="_blank" rel="noopener">App connection recovery (opens in a new tab)</a></p>
   </section>
   <section class="prior-review" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Previously approved by Indy</h3>
@@ -8461,26 +8720,36 @@ function scheduleDialog() { dialog('Scheduled wake-up',`<p>${esc(fleetNames[appS
 const PREVIEW_REPLIES={first:'I’ve started on your message. I’ll ask here if I need access.',greeting:'Hello! What would you like me to check on the release?',checklist:'I can help with the release checklist. Which step would you like to review?',restore:'The title regression reproduces on PR #11. I’ll check the title parser before changing the test.'};
 const PREVIEW_REPLY_DELAY_MS=500;
 const PREVIEW_WORD_INTERVAL_MS=48;
+function visibleAddressedReceipt() {
+  if (!phoneLayout.matches) return null;
+  const receipt = $('#composer-status:not([hidden]):has([data-open-preview-turn])');
+  if (!receipt) return null;
+  const bounds = receipt.getBoundingClientRect();
+  const main = $('#main').getBoundingClientRect();
+  return bounds.top >= main.top && bounds.bottom <= main.bottom + 1 ? receipt : null;
+}
 function syncPreviewReply(view, reply) {
   if(appState.view!==view)return;
   const body=$(`[data-preview-reply="${reply.id}"] .preview-reply-body`);
   if(!body)return;
+  const receipt = visibleAddressedReceipt();
   const text=$('.preview-reply-text',body);
   if(text && reply.status==='running') {
     text.textContent = reply.text;
-    return;
-  }
-  if (reply.retry && reply.status === 'settled') {
-    const previous = $('#restore-model-error .model-failure');
-    if (previous) {
-      $('#restore-model-error .model-failure-details').remove();
-      previous.outerHTML = previousAttempt();
-      icons($('#restore-model-error'));
+  } else {
+    if (reply.retry && reply.status === 'settled') {
+      const previous = $('#restore-model-error .model-failure');
+      if (previous) {
+        $('#restore-model-error .model-failure-details').remove();
+        previous.outerHTML = previousAttempt();
+        icons($('#restore-model-error'));
+      }
     }
+    body.innerHTML=previewReplyBody(reply);
+    icons(body);
+    syncPreviewControls(view);
   }
-  body.innerHTML=previewReplyBody(reply);
-  icons(body);
-  syncPreviewControls(view);
+  receipt?.scrollIntoView({block:'nearest',behavior:'instant'});
 }
 function syncPreviewControls(view) {
   if ($('#review-current')) {
@@ -8622,7 +8891,8 @@ function sendMessage() {
     const name = 'Fleet '+number;
     fleetNames[destination] = name;
     workspaceFleets.push({view:destination, name, address:destination});
-    appState.models[destination] = appState.models.empty || 'MiniMax M3.1 Flash';
+    appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
+    delete appState.models.empty;
     appState.messages[destination] = [entry];
     entry.reply = {id:0,text:'',status:'running'};
     showView(destination);
@@ -8635,40 +8905,47 @@ function sendMessage() {
   const messages = appState.messages[destination] ||= [];
   entry.reply = {id:messages.length,text:'',status:'running'};
   messages.push(entry);
+  $('.attached-files').replaceChildren();
+  closeAddresses();
+  const status = $('#composer-status');
   if(view===destination){
     appendPreviewTurn(destination,entry);
-    $('.attached-files').replaceChildren();
-    closeAddresses();
-    $('#composer-status').hidden=true;
-  } else showView(destination);
+    status.hidden=true;
+  } else {
+    status.hidden=false;
+    status.innerHTML=`<output>Sent to @${esc(target.address)}</output> <button type="button" class="text-button" data-view="${esc(destination)}" data-open-preview-turn>Open chat</button>`;
+    syncPreviewControls(view);
+    status.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   $('#message').focus({preventScroll:true});
-  anchorPreviewPrompt();
+  if(view===destination) anchorPreviewPrompt();
   runPreviewReply(destination,entry);
 }
 function insertText(text) {const input=$('#message');if(!input)return;input.value += (input.value?' ':'')+text;input.focus();appState.inputs[appState.view]=input.value;}
 function confirmLocal(title,copy,action,label='Confirm') {dialog(title,`<p>${copy}</p>${previewNote()}${modalActions(`<button class="danger-button" data-action="${action}">${label}</button>`)}`);}
+function toggleSummaryPreview(button) {
+  const expand = button.getAttribute('aria-expanded') === 'false';
+  const region = document.getElementById(button.getAttribute('aria-controls'));
+  const list = $('ul', region);
+  if (expand) {
+    list.append($('template', region).content.cloneNode(true));
+    icons(list);
+  } else {
+    while (list.childElementCount > summaryPreviewRows) list.lastElementChild.remove();
+  }
+  region.classList.toggle('all-changed-files', expand);
+  region.tabIndex = expand ? 0 : -1;
+  button.setAttribute('aria-expanded', String(expand));
+  const kind = button.dataset.summaryPreview;
+  $('span', button).textContent = expand ? `Show fewer ${kind}` : `View all ${button.dataset.count} ${kind}`;
+}
 document.addEventListener('click', e=>{
   const b=e.target.closest('button, a.fleet-row');if(!b)return;
   if (b.matches('a.fleet-row')) {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
   }
-  if (b.dataset.moreSources) {
-    const expand = b.getAttribute('aria-expanded') === 'false';
-    const region = document.getElementById(b.getAttribute('aria-controls'));
-    const list = $('ul', region);
-    if (expand) {
-      list.append($('template', region).content.cloneNode(true));
-      icons(list);
-    } else {
-      while (list.childElementCount > summaryPreviewRows) list.lastElementChild.remove();
-    }
-    region.classList.toggle('all-changed-files', expand);
-    region.tabIndex = expand ? 0 : -1;
-    b.setAttribute('aria-expanded', String(expand));
-    $('span', b).textContent = expand ? 'Show fewer sources' : `View all ${b.dataset.moreSources} sources`;
-    return;
-  }
+  if (b.dataset.summaryPreview) return toggleSummaryPreview(b);
   if (b.dataset.allChanges) {
     const groups = conversationChanges[b.dataset.allChanges];
     const count = groups.reduce((total, group) => total + group.files.length, 0);
@@ -8723,6 +9000,7 @@ document.addEventListener('click', e=>{
     if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
     if (landingTargets.has(view)) openLinkedView();
     else showView(view,true,view);
+    if (b.hasAttribute('data-open-preview-turn')) anchorPreviewPrompt();
     if (b.matches('.fleet-row')) {
       const marker = $(`.fleet-row[data-view="${CSS.escape(b.dataset.view)}"] .fleet-light`);
       if (marker && pickMotion.matches) marker.dataset.picked = '';
@@ -8798,7 +9076,8 @@ document.addEventListener('click', e=>{
     const action = $(`[data-toggle-connection="${app.id}"]`);
     icons(action.closest('.resource-row'));
     filterDirectory();
-    action.focus({preventScroll:true});
+    const focus = appState.connections[app.id] ? action.closest('.resource-row') : action;
+    focus.focus({preventScroll:true});
     return;
   }
   if(b.dataset.resource){
@@ -8883,6 +9162,7 @@ document.addEventListener('click', e=>{
     }
     case 'find-fleet':openSwitcher();break;
     case 'summary-toggle':toggleSummary();break;
+    case 'finish-workspace-opening':finishWorkspaceOpeningPreview();break;
     case 'show-path':
       b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded') !== 'true'));
       break;
@@ -8933,8 +9213,9 @@ document.addEventListener('click', e=>{
     case 'fleet-more':toggleMenu('fleet-menu',b);break;
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
+    case 'replay-workspace-setup':
     case 'replay-flight':
-      for (const animation of b.closest('.watch-sky').getAnimations({subtree: true})) {
+      for (const animation of (b.closest('.watch-sky') || $('.workspace-opening-art')).getAnimations({subtree: true})) {
         animation.currentTime = 0;
         animation.play();
       }
@@ -8967,9 +9248,13 @@ document.addEventListener('click', e=>{
     case 'toggle-access': {
       const key = appState.pendingResource;
       const blocked = appState.restricted[appState.view] ||= new Set();
+      const selector = '[aria-controls="summary-access"]';
+      const expanded = $(selector)?.getAttribute('aria-expanded') === 'true';
       if (blocked.has(key)) blocked.delete(key); else blocked.add(key);
       $('#modal').close();
       showView(appState.view);
+      const preview = $(selector);
+      if (expanded && preview) toggleSummaryPreview(preview);
       $$('[data-toggle-access]').find(button => button.dataset.toggleAccess === key)?.focus();
       break;
     }
@@ -9129,7 +9414,8 @@ document.addEventListener('change',e=>{
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
     appState.models[appState.view] = picker.value;
-    picker.title = picker.selectedOptions[0].text;
+    const selected = picker.selectedOptions[0];
+    picker.title = selected.dataset.label || selected.text;
     picker.setAttribute('aria-description', picker.title);
   }
   if(e.target.dataset.network){
@@ -9376,6 +9662,10 @@ const cliAuthNavigation = `<nav class="cli-auth-views" aria-label="CLI sign-in e
   <a href="#cli-device-approval">Device approval</a><a href="#cli-browser-approval">Browser approval</a><a href="#cli-sign-in">Terminal confirmation</a>
 </nav>`;
 
+function cliConnectionArt() {
+  return `<div class="cli-pair" data-testid="cli-connection-art" aria-hidden="true">${icon('terminal-window')}<span></span>${guffyPortrait}<span></span>${icon('browser')}</div>`;
+}
+
 function signInView() {
   const route = appState.route;
   if (cliAuthorizationViews.has(route)) {
@@ -9393,12 +9683,13 @@ function signInView() {
         <div class="cli-auth-actions"><button type="button" class="cli-deny" data-action="cli-auth-result" data-destination="cli-authorization-denied">Deny</button>
           <button type="button" class="cli-allow" data-action="cli-auth-result" data-destination="${device ? 'cli-device-approved' : 'cli-sign-in'}">Allow</button></div>`;
     return `<div class="cli-auth-preview"><article class="cli-auth-card">
+      ${denied ? '' : cliConnectionArt()}
       <div class="cli-auth-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg><span>agentsfleet</span></div>
       <h2 id="cli-authorization-title" tabindex="-1">${title}</h2>${body}</article>${cliAuthNavigation}</div>`;
   }
   return `<div class="sign-in-preview"><section class="sign-in-card" id="sign-in-card" aria-labelledby="sign-in-title">
-    <div class="cli-pair" aria-hidden="true">${icon('terminal-window')}<span></span>${guffyPortrait}<span></span>${icon('browser')}</div>
-    <h2 id="sign-in-title">Authorization granted</h2>
+    ${cliConnectionArt()}
+    <h2 id="sign-in-title" tabindex="-1">Authorization granted</h2>
     <p>Return to your terminal to continue.</p>
     <p class="cli-note">You can close this tab.</p>
   </section>${cliAuthNavigation}</div>`;
@@ -9484,7 +9775,27 @@ function openLinkedView() {
     return;
   }
   if (['app-loading-tiles', 'app-loading-full', 'guffy-loading'].includes(view)) { showView('app-loading'); return; }
-  if (cliAuthorizationViews.has(view)) { showView('cli-sign-in', false, view); $('#cli-authorization-title').focus({preventScroll:true}); return; }
+  if (view === 'cli-sign-in' || cliAuthorizationViews.has(view)) {
+    showView('cli-sign-in', false, view);
+    $(view === 'cli-sign-in' ? '#sign-in-title' : '#cli-authorization-title').focus({preventScroll:true});
+    return;
+  }
+  if (view === 'workspace-setup' || view === 'app-connection') {
+    if (appState.view !== 'workspace-setup') showView('workspace-setup', false, view);
+    else appState.route = view;
+    const connections = view === 'app-connection';
+    document.title = connections ? 'App connection recovery · agentsfleet' : 'Workspace animation · agentsfleet';
+    $(connections ? '#app-connection' : '#workspace-opening-title').focus({preventScroll:true});
+    if (connections) $('.connection-review').scrollIntoView({block:'start', behavior:'instant'});
+    else $('#main').scrollTop = 0;
+    return;
+  }
+  if (view === 'compact-summary') {
+    summaryCollapsed = false;
+    showView('linkwarden-restore', false, view);
+    if (phoneLayout.matches && $('#fleet-summary')) toggleSummary();
+    return;
+  }
   if (view === 'orbit') { showView('terminal', true, 'orbit'); return; }
   if (view === teamInviteView) {
     showView('team');

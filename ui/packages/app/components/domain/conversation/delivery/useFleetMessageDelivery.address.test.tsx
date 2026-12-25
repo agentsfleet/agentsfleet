@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
 
 import { PENDING_SEND_STATE, useFleetPendingSends } from "./useFleetPendingSends";
-import { SEND_TIMEOUT_MS, useMessageDelivery, useOpenFleet } from "./useFleetMessageDelivery";
+import { SEND_TIMEOUT_MS, useMessageDelivery } from "./useFleetMessageDelivery";
 import {releaseRoute, routeOf} from "./useFleetMessageRoute";
 import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { SteerComposer } from "../composer/SteerComposer";
@@ -27,6 +27,7 @@ const BOB = "0199a801-1000-7000-8000-0000000000b0";
 const BOB_NAME = "agentbob";
 const SUBJECT = "user_address";
 const TURN_ID = "0199a801-1000-7000-8000-0000000000e0";
+const RECEIPT = {fleetId: BOB, fleetName: BOB_NAME, turnId: TURN_ID};
 const OPTIMISTIC_ROW = "optim-1";
 const LIST_ROUTE = `/live/v1/workspaces/${WORKSPACE}/fleets?`;
 const BOB_LOOKUP = `${LIST_ROUTE}name=agentbob`;
@@ -56,9 +57,9 @@ function message(text: string): AppendMessage {
 }
 
 // One chat's delivery over the real ledger, with the thread's paint recorded.
-function useChat(fleetId: string, fleetName: string, openFleet: (fleetId: string) => void, stream: ReturnType<typeof paint>) {
+function useChat(fleetId: string, fleetName: string, stream: ReturnType<typeof paint>) {
   const ledger = useFleetPendingSends({ subject: SUBJECT, workspaceId: WORKSPACE, fleetId });
-  const delivery = useMessageDelivery({ workspaceId: WORKSPACE, fleetId, fleetName, openFleet, ...stream, writers: ledger.writers });
+  const delivery = useMessageDelivery({ workspaceId: WORKSPACE, fleetId, fleetName, ...stream, writers: ledger.writers });
   return { ledger, delivery };
 }
 
@@ -67,16 +68,15 @@ function paint() {
 }
 
 function chat(fleetId = HERE, fleetName = HERE_NAME) {
-  const openFleet = vi.fn();
   const stream = paint();
-  const hook = renderHook(() => useChat(fleetId, fleetName, openFleet, stream));
-  return { hook, stream, openFleet };
+  const hook = renderHook(({id, name}) => useChat(id, name, stream), {initialProps: {id: fleetId, name: fleetName}});
+  return { hook, stream };
 }
 
 // The thread's own composer over that delivery and the file adapter, wired as FleetThread wires them.
 function composer(): AssistantRuntime["thread"]["composer"] {
   const { result } = renderHook(() => {
-    const { delivery } = useChat(HERE, HERE_NAME, vi.fn(), paint());
+    const { delivery } = useChat(HERE, HERE_NAME, paint());
     const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
     const thread = useExternalStoreRuntime({ messages: NO_MESSAGES, convertMessage: (entry: ThreadMessageLike) => entry,
       onNew: delivery.onNew, adapters: { attachments } });
@@ -93,8 +93,7 @@ async function refused(hook: ReturnType<typeof chat>["hook"], text: string): Pro
 
 function RefusalComposer() {
   const stream = useMemo(() => paint(), []);
-  const open = useOpenFleet(WORKSPACE, HERE);
-  const {ledger, delivery} = useChat(HERE, HERE_NAME, open, stream);
+  const {ledger, delivery} = useChat(HERE, HERE_NAME, stream);
   const runtime = useExternalStoreRuntime({messages: NO_MESSAGES, convertMessage: (row: ThreadMessageLike) => row, onNew: delivery.onNew});
   return <AssistantRuntimeProvider runtime={runtime}><TooltipProvider>
     <SteerComposer pending={ledger.pending} onResend={delivery.resend} onDismiss={delivery.dismiss}
@@ -121,7 +120,7 @@ afterEach(() => {
 describe("an addressed chat message", () => {
   it("delivery_sends_an_addressed_message_to_the_named_fleet", async () => {
     daemon(() => listOf(summary(BOB, BOB_NAME)));
-    const { hook, stream, openFleet } = chat();
+    const { hook, stream } = chat();
     const begin = vi.spyOn(hook.result.current.ledger.writers, "begin");
     await act(() => hook.result.current.delivery.onNew(message("@agentbob retry")));
     const sent = begin.mock.calls[0]?.[0];
@@ -131,16 +130,18 @@ describe("an addressed chat message", () => {
     expect(lookups()).toEqual([BOB_LOOKUP]);
     expect(sent?.operationId).toMatch(UUID_V7);
     expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: sent?.operationId } }]);
-    // Settled, and shown in B's chat rather than this one.
+    // The sending chat keeps a receipt after dropping its optimistic message.
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
     expect(stream.discardOptimistic).toHaveBeenCalledExactlyOnceWith(OPTIMISTIC_ROW);
     expect(stream.reconcileOptimistic).not.toHaveBeenCalled();
-    expect(openFleet).toHaveBeenCalledExactlyOnceWith(BOB);
+    expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
+    hook.rerender({id: BOB, name: BOB_NAME});
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 
   it("delivery_refuses_an_unknown_or_empty_address", async () => {
     daemon(() => listOf());
-    const { hook, stream, openFleet } = chat();
+    const { hook, stream } = chat();
     await refused(hook, "@nobody retry");
     expect(lookups()).toEqual([`${LIST_ROUTE}name=nobody`]);
     // An address with no words after it makes no lookup.
@@ -163,18 +164,18 @@ describe("an addressed chat message", () => {
     expect(lookups()).toHaveLength(2);
     expect(network.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toEqual([]);
     expect(posts()).toEqual([]);
-    expect(openFleet).not.toHaveBeenCalled();
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 
   it("delivery_sends_a_self_address_here", async () => {
     daemon(() => listOf(summary(BOB, BOB_NAME)));
-    const { hook, stream, openFleet } = chat(BOB, BOB_NAME);
+    const { hook, stream } = chat(BOB, BOB_NAME);
     await act(() => hook.result.current.delivery.onNew(message("@agentbob retry")));
     expect(lookups()).toEqual([]);
     expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: expect.stringMatching(UUID_V7) } }]);
     expect(stream.reconcileOptimistic).toHaveBeenCalledExactlyOnceWith(OPTIMISTIC_ROW, TURN_ID, false, null);
     expect(stream.discardOptimistic).not.toHaveBeenCalled();
-    expect(openFleet).not.toHaveBeenCalled();
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 
   it("delivery_maps_a_failed_lookup_like_a_failed_send", async () => {
@@ -205,17 +206,37 @@ describe("an addressed chat message", () => {
   it("delivery_resends_an_addressed_message_to_the_named_fleet", async () => {
     const saved: unknown[] = [];
     daemon(() => listOf(...saved));
-    const { hook, openFleet } = chat();
+    const { hook } = chat();
     await refused(hook, "@agentbob retry");
     const [entry] = hook.result.current.ledger.writers.list();
     if (entry === undefined) throw new Error("the refused send left no ledger entry");
     expect(entry).toMatchObject({ text: "@agentbob retry", state: PENDING_SEND_STATE.TARGET_MISSING });
     saved.push(summary(BOB, BOB_NAME));
     act(() => hook.result.current.delivery.resend(entry.operationId));
-    await waitFor(() => expect(openFleet).toHaveBeenCalledExactlyOnceWith(BOB));
+    await waitFor(() => expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT));
     expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP]);
     expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: entry.operationId } }]);
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
+    await act(() => Promise.all([hook.result.current.delivery.onNew(message("@agentbob again")),
+      hook.result.current.delivery.onNew(message("Next task here"))]));
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
+  });
+
+  it("keeps an acknowledged forwarding receipt when the following local send is refused", async () => {
+    network.mockImplementation(async url => {
+      if (url === BOB_LOOKUP) return listOf(summary(BOB, BOB_NAME));
+      if (url === messagesOf(HERE)) return Response.json({detail: "Send refused"}, {status: 400});
+      return Response.json({status: "accepted", turn_id: TURN_ID, replayed: false}, {status: 202});
+    });
+    const {hook} = chat();
+    await act(async () => {
+      const first = hook.result.current.delivery.onNew(message("@agentbob Please send your status"));
+      const second = hook.result.current.delivery.onNew(message("Next task here")).catch((error: unknown) => error);
+      await first;
+      expect(await second).toBeInstanceOf(MessageNotSentError);
+    });
+    expect(posts().map(post => post.url)).toEqual([messagesOf(BOB), messagesOf(HERE)]);
+    expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
   });
 
   it("delivery_resends_to_the_fleet_the_first_attempt_resolved_even_if_the_name_moved", async () => {
@@ -226,7 +247,7 @@ describe("an addressed chat message", () => {
       if (url.endsWith("/messages") && init?.method === "POST") return Response.json({ detail: "Unavailable" }, { status: 503 });
       throw new Error(`Unexpected request: ${url}`);
     });
-    const { hook, openFleet } = chat();
+    const { hook } = chat();
     await refused(hook, "@agentbob retry");
     const [entry] = hook.result.current.ledger.writers.list();
     if (entry === undefined) throw new Error("the unconfirmed send left no ledger entry");
@@ -235,19 +256,10 @@ describe("an addressed chat message", () => {
     saved = summary(OTHER, BOB_NAME);
     daemon(() => listOf(saved));
     act(() => hook.result.current.delivery.resend(entry.operationId));
-    await waitFor(() => expect(openFleet).toHaveBeenCalledExactlyOnceWith(BOB));
+    await waitFor(() => expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT));
     expect(lookups()).toEqual([BOB_LOOKUP]);
     expect(posts().map(({ url }) => url)).toEqual([messagesOf(BOB), messagesOf(BOB)]);
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
-  });
-
-  it("opens a fleet's chat at that fleet's page in the workspace", () => {
-    const { result, unmount } = renderHook(() => useOpenFleet(WORKSPACE));
-    const received = result.current;
-    result.current(BOB);
-    unmount();
-    received(BOB);
-    expect(router.push).toHaveBeenCalledExactlyOnceWith(`/w/${WORKSPACE}/fleets/${BOB}`);
   });
 
   it("drops a resolved address when the operator dismisses its unconfirmed send", async () => {
@@ -280,11 +292,11 @@ describe("an addressed chat message", () => {
   ] as const)("classifies a target refusal only from its matching status and code: %s %s", async (status, code, state) => {
     network.mockImplementation(async (url) => url.startsWith(LIST_ROUTE) ? listOf(summary(BOB, BOB_NAME))
       : Response.json({error_code: code}, {status}));
-    const {hook, openFleet} = chat();
+    const {hook} = chat();
     await refused(hook, "@agentbob Check status");
     expect(ended(hook)).toEqual([{text: "@agentbob Check status", state}]);
     expect(posts()).toHaveLength(1);
-    expect(openFleet).not.toHaveBeenCalled();
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 
   it.each(["missing", "inactive"] as const)("names a confirmed %s target, restores the draft and retries under the same operation", async (reason) => {
@@ -308,35 +320,31 @@ describe("an addressed chat message", () => {
     expect(router.push).not.toHaveBeenCalled();
     daemon(() => listOf(summary(BOB, BOB_NAME)));
     fireEvent.click(screen.getByRole("button", {name: RESEND_LABEL}));
-    await waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith(`/w/${WORKSPACE}/fleets/${BOB}`));
+    await waitFor(() => expect(getPendingSends(scope)).toEqual([]));
+    expect(router.push).not.toHaveBeenCalled();
     expect(posts().at(-1)).toEqual({url: messagesOf(BOB), body: {message: "Check status", operation_id: operation}});
     expect(lookups()).toHaveLength(reason === "missing" ? 2 : 1);
     expect(input.value).toBe("");
     expect(screen.queryByText(notice)).toBeNull();
-    expect(getPendingSends(scope)).toEqual([]);
   });
 
   it("routes a file-only addressed message to the named fleet", async () => {
     const api = await import("@/lib/auth/browser-api");
-    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(
+    using direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(
       Response.json({ status: "accepted", turn_id: TURN_ID, replayed: false }, { status: 202 }),
     );
     daemon(() => listOf(summary(BOB, BOB_NAME)));
-    try {
-      const { hook, openFleet } = chat();
-      const file = new File(["pdf"], "q3.pdf", { type: "application/pdf" });
-      await act(async () => {
-        await hook.result.current.delivery.onNew({
-          ...message("@agentbob"),
-          attachments: [{ id: "att-1", type: "file", name: file.name, contentType: file.type, file, status: { type: "complete" }, content: [] }],
-        });
+    const { hook } = chat();
+    const file = new File(["pdf"], "q3.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await hook.result.current.delivery.onNew({
+        ...message("@agentbob"),
+        attachments: [{ id: "att-1", type: "file", name: file.name, contentType: file.type, file, status: { type: "complete" }, content: [] }],
       });
-      expect(lookups()).toEqual([BOB_LOOKUP]);
-      expect(direct).toHaveBeenCalledTimes(1);
-      expect(direct.mock.calls[0]?.[0]).toBe(`/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`);
-      expect(openFleet).toHaveBeenCalledExactlyOnceWith(BOB);
-    } finally {
-      direct.mockRestore();
-    }
+    });
+    expect(lookups()).toEqual([BOB_LOOKUP]);
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(direct.mock.calls[0]?.[0]).toBe(`/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`);
+    expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
   });
 });

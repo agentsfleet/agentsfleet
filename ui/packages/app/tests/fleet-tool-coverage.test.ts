@@ -44,8 +44,8 @@ it.each(visible)("renders five distinct outcomes for $name in the Fleet transcri
   fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
   const rows = [...container.querySelectorAll<HTMLElement>("li[data-tool]")];
   expect(rows.map(row => row.dataset.tool)).toEqual(Array(5).fill(tool.name));
-  expect(rows.map(row => row.dataset.state)).toEqual(["succeeded", "attention", "interrupted", "settled", "running"]);
-  for (const [index, status] of ["Success", "Needs attention", "Interrupted", "Outcome unavailable", "Running"].entries()) {
+  expect(rows.map(row => row.dataset.state)).toEqual(["succeeded", "failed", "interrupted", "settled", "running"]);
+  for (const [index, status] of ["Success", "Failed", "Interrupted", "Outcome unavailable", "Running"].entries()) {
     expect(within(rows[index]!).getByRole("button", {name: new RegExp(status + "$")})).toBeTruthy();
   }
   const extra = additionalToolCases.find(item => item.name === tool.name);

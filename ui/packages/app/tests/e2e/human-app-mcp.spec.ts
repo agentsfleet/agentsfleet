@@ -201,6 +201,7 @@ test("browser sign-in is reserved for hosted providers and custom servers use sa
   await expect(notionSignIn).toContainText("https://mcp.notion.com/mcp");
   await notionSignIn.getByRole("button", { name: "Preview connection" }).click();
   await expect(notion.getByText("Connected")).toBeVisible();
+  await expect(notion).toBeFocused();
   await notion.getByRole("button", {name:"Manage Notion"}).click();
   await notion.getByRole("button", {name:"Edit Notion"}).click();
   const settings = page.getByRole("dialog", {name:"Edit MCP server"});
@@ -271,6 +272,35 @@ test("the MCP prototype retries a failed probe and preserves a stale settings dr
   await expect(dialog.getByRole("alert")).toContainText("412");
   await dialog.getByRole("button", {name:"Load current settings"}).click();
   await expect(dialog.getByLabel("Enable for all fleets")).toBeChecked();
+});
+
+test("the access preview keeps expanded rows actionable", async ({page}) => {
+  await page.goto(review("mcp-scout", "connected"));
+  const access = page.getByRole("region", {name: "Can access"});
+  const toggle = access.getByRole("button", {name: "View all 6 access entries"});
+  const restrict = access.getByRole("button", {name: "Restrict access: Incident tools"});
+  await expect(access.getByRole("listitem")).toHaveCount(3);
+  await expect(restrict).toHaveCount(0);
+  await toggle.press("Enter");
+  await expect(access.getByRole("listitem")).toHaveCount(6);
+  await restrict.click();
+  const dialog = page.getByRole("dialog", {name: "Restrict this access?"});
+  await dialog.getByRole("button", {name: "Restrict access"}).click();
+  await expect(access.getByRole("button", {name: "Allow access: Incident tools"})).toBeFocused();
+  await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(access.getByRole("listitem")).toHaveCount(3);
+});
+
+test("a completed preview connection focuses its row once", async ({page}) => {
+  await page.goto(review("connections"));
+  const hubspot = page.getByRole("listitem", {name: "HubSpot", exact: true});
+  await hubspot.getByRole("button", {name: "Sign in to HubSpot"}).click();
+  await page.getByRole("button", {name: "Preview connection"}).click();
+  await expect(hubspot).toBeFocused();
+  await page.reload();
+  await expect(hubspot.getByRole("button", {name: "Sign in to HubSpot"})).toBeVisible();
+  await expect(hubspot).not.toBeFocused();
 });
 
 test("the MCP prototype explains workspace access and shows recorded tools in chat", async ({ page }) => {
@@ -408,7 +438,7 @@ test("the provider directory previews sign-in, management and disconnection in p
     await signIn.click();
     await consent.getByRole("button", {name:"Preview connection"}).click();
     const manage = row.getByRole("button", {name:"Manage " + name});
-    await expect(manage).toBeFocused();
+    await expect(row).toBeFocused();
     await expect(row).toContainText("Connected · All fleets");
     await expect(row.getByRole("button", {name:"Test connection"})).toBeHidden();
     await manage.click();

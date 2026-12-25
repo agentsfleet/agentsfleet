@@ -21,7 +21,7 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
   await rows.first().getByRole("button").click();
   await expect(page.locator('[data-diff="added"]')).toHaveCount(1);
   const preview = page.getByRole("region", {name: "Changes"}).getByRole("listitem");
-  await expect(preview).toHaveCount(5);
+  await expect(preview).toHaveCount(3);
   const count = page.getByRole("button", {name: "View all 240 files"});
   await count.focus();
   const changesMs = await count.evaluate(async button => {
@@ -43,7 +43,7 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
   const collapse = page.getByRole("button", {name: "Show fewer files"});
   await collapse.press("Enter");
   await expect(count).toBeFocused();
-  await expect(preview).toHaveCount(5);
+  await expect(preview).toHaveCount(3);
   await info.attach("scale-interactions", {body: JSON.stringify({toolGroupMs, changesMs}), contentType: "application/json"});
 });
 

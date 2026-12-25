@@ -87,7 +87,7 @@ function receiptNote(outcome: ToolResult | undefined, recovered: boolean) {
 export type ToolOverrides = ReadonlyMap<string, typeof CELL_STATE.RECOVERED | typeof CELL_STATE.ATTENTION>;
 
 /** Classify once across all groups. Keep the runner's raw result intact for the drawer. */
-export function turnToolStates(content: MessageState["content"], status: string): ToolOverrides {
+export function turnToolStates(content: MessageState["content"], status: string, running: boolean): ToolOverrides {
   const later = new Set<string>();
   const states = new Map<string, "recovered" | "attention">();
   for (let i = content.length - 1; i >= 0; i--) {
@@ -97,11 +97,10 @@ export function turnToolStates(content: MessageState["content"], status: string)
     const state = recordedToolState(part.toolName, result, !result);
     if (state === CELL_STATE.SUCCEEDED) later.add(part.toolName);
     if (state !== CELL_STATE.FAILED) continue;
-    if (result?.outputHead?.slice(0, 256).includes("shared_memory_not_granted")) {
-      states.set(part.toolCallId, CELL_STATE.ATTENTION);
-    } else if (status === TURN.PROCESSED || later.has(part.toolName)) {
+    const memoryDenied = result?.outputHead?.slice(0, 256).includes("shared_memory_not_granted");
+    if (!memoryDenied && (status === TURN.PROCESSED || later.has(part.toolName))) {
       states.set(part.toolCallId, CELL_STATE.RECOVERED);
-    } else if (status !== TURN.AGENT_ERROR) {
+    } else if (!running && (memoryDenied || status !== TURN.AGENT_ERROR)) {
       states.set(part.toolCallId, CELL_STATE.ATTENTION);
     }
   }
@@ -122,9 +121,9 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   const canRecover = receipts.at(-1)?.state !== CELL_STATE.FAILED;
   // A successful non-shell step cannot clear a group in which every command failed.
   const commandWorked = receipts.some(({call, state}) => isCommand(call.toolName) && state === CELL_STATE.SUCCEEDED);
-  const madeGood = (index: number, by: CellState) => {
+  const madeGood = (index: number) => {
     const failed = receipts[index];
-    return failed !== undefined && receipts.slice(index + 1).some(({call, state}) => state === by && makesGood(failed.call, call));
+    return failed !== undefined && receipts.slice(index + 1).some(({call, state}) => state === CELL_STATE.SUCCEEDED && makesGood(failed.call, call));
   };
   const recoveredCalls = new Set<string>();
   let state: CellState = CELL_STATE.SUCCEEDED;
@@ -142,27 +141,27 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
       continue;
     }
     if (current === CELL_STATE.FAILED && canRecover && call.toolCallId !== failedCommandId &&
-        (exited ? commandWorked && index < lastSuccess : madeGood(index, CELL_STATE.SUCCEEDED))) {
+        (exited ? commandWorked && index < lastSuccess : madeGood(index))) {
       recoveredCalls.add(call.toolCallId);
       continue;
     }
     if (current === CELL_STATE.RUNNING) {active ??= toolActivity(call.toolName, call.args, current); activeCount++; continue;}
     if (current === CELL_STATE.FAILED) {
-      // A real tool error explains a failed group better than an earlier probe or one being retried now.
-      if (exited || madeGood(index, CELL_STATE.RUNNING)) firstProbe ??= call;
+      // A tool error explains a settled failure better than an earlier command exit.
+      if (exited) firstProbe ??= call;
       else firstFailure ??= call;
       failures++;
     }
     if (PRIORITY[current] > PRIORITY[state]) state = current;
   }
-  // The call that is running may still recover these, so only a tool error nothing is retrying outranks it.
-  const toolFailure = firstFailure;
   firstFailure ??= firstProbe;
   const recovery = recoveredCalls.size ? {recoveredCalls} : {};
-  if (active && !toolFailure) {
+  if (active) {
     const target = activeCount === 1 ? active.target : [active.target, `${activeCount} active`].filter(Boolean).join(" · ");
     return {...active, target, ...recovery};
   }
+  // The tool failed, but the fleet can still act on that result while the turn is open.
+  if (running && state === CELL_STATE.FAILED) return {label: "Tool results", target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};
   if (state === CELL_STATE.ATTENTION) return {label: "Needs attention", target: "", state, kind: "tool", ...recovery};
   if (recoveredCalls.size && !firstFailure && state !== CELL_STATE.INTERRUPTED) {
     const count = calls.length + (calls.length === 1 ? " step" : " steps");
@@ -183,6 +182,8 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   const tools = calls.length - commands;
   const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
   if (firstFailure) {
+    // Mixed results describe the work recorded here. The turn reports its own outcome separately.
+    if (lastSuccess >= 0) return {label: `Tool results · ${counts}`, target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};
     const label = tools === 0 ? `${failures} of ${commands} commands failed` : `${failureSummary(firstFailure, failures)} · ${counts}`;
     return {label, target: "", state, kind: "tool", ...recovery};
   }

@@ -62,7 +62,7 @@ export const AGENTSFLEET_TURN_STATUS = {
 } as const;
 
 /** What a folded send shows until the run it joined answers it. */
-export const FOLDED_OUTCOME = "Added to the current run";
+export const FOLDED_OUTCOME = "Sent to the active run";
 
 export type FleetTurnStatus =
   (typeof AGENTSFLEET_TURN_STATUS)[keyof typeof AGENTSFLEET_TURN_STATUS];

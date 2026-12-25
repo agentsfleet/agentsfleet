@@ -293,7 +293,7 @@ for (const mode of ["light", "dark"]) test(`reconnection requires fresh tool evi
   await send("tool_call_started", {...action, args_redacted: {command_line: "pnpm test -- title-regression"}});
   await expect(reply.getByRole("button", {name: /Tool activity:/})).toContainText(steps[1]!.step);
   const progress = page.getByRole("region", {name: "Progress", exact: true});
-  await expect(progress).toContainText("1 of 2 steps complete");
+  await expect(progress).toContainText("1 of 2 steps");
   const artwork = await sprite.elementHandle();
   await page.request.delete(chatProbe + "/fixture/conversation/frames");
   await expect(sprite).toHaveAttribute("data-motion", "still");

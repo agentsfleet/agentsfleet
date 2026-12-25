@@ -33,7 +33,7 @@ export type ActivityElementData = {
 
 /** Payloads are selected by adapters; rows never interpret turn metadata. */
 export type FleetChatElementData = {
-  "operator-turn": {turnId: string; actor: string; fleetSender?: string; uploads: readonly TurnUpload[]; text: string; createdAt: Date; optimistic: boolean};
+  "operator-turn": {turnId: string; actor: string; fleetSender?: string; uploads: readonly TurnUpload[]; text: string; createdAt: Date; optimistic: boolean; receipt?: string};
   "reply-turn": {message: MessageState; status: string};
   "integration-event": ActivityElementData;
   "scheduled-wakeup": ActivityElementData;

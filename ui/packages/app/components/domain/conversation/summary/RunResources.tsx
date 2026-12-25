@@ -69,7 +69,7 @@ export function AttachedSources({files}: {files: readonly {id: string; name: str
   return <details className="group min-w-0">
     <SummaryTrigger icon={PaperclipIcon} trailing={<CaretDownIcon className={cn(SUMMARY_ICON, "text-text-dim group-open:rotate-180")} aria-hidden="true" />}>
       {files.length} attached {files.length === 1 ? "file" : "files"}
-    </SummaryTrigger><List className="space-y-0 py-4 pl-16 text-label leading-label text-muted-foreground">
-    {files.map(file => <ListItem key={file.id} className="break-all">{file.name}</ListItem>)}
+    </SummaryTrigger><List variant="plain" className="space-y-sm py-sm pl-2xl text-label leading-label text-muted-foreground">
+    {files.map(file => <ListItem key={file.id} className="wrap-anywhere">{file.name}</ListItem>)}
   </List></details>;
 }

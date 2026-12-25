@@ -1,7 +1,7 @@
 "use client";
 
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, ServiceStatus, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction } from "../connector-actions";
@@ -39,11 +39,21 @@ export function AppDescription({children}: {children: ReactNode}) {
 }
 
 /** The sign-in callback can arrive before the catalogue row is mounted. */
-export function focusReturningApp(row: HTMLElement | null) {
-  if (row && window.location.hash === `#${row.id}`) row.focus();
+export function useReturningAppFocus() {
+  const router = useRouter();
+  return useCallback((row: HTMLElement | null) => {
+    if (!row || window.location.hash !== `#${row.id}`) return;
+    row.focus();
+    if (document.activeElement !== row) return;
+
+    // Clear the router's URL too so a settings refresh cannot restore the hash.
+    const {pathname, search} = window.location;
+    router.replace(pathname + search, {scroll: false});
+  }, [router]);
 }
 
 export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: ConnectorRowProps) {
+  const focusReturningApp = useReturningAppFocus();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const {connecting, connect} = useConnectorRedirect(entry.id, workspaceId);
@@ -56,7 +66,7 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: Conne
     ? disconnecting ? DISCONNECTING_LABEL : CONNECTING_LABEL
     : isConnected ? DISCONNECT_LABEL : CONNECT_LABEL;
   return <div ref={focusReturningApp} id={`app-${entry.id}`} hidden={hidden} tabIndex={-1} data-testid={`integration-${entry.id}`}
-    className="scroll-mt-lg px-md py-[9px] hover:bg-card focus-within:bg-card target:bg-card target:ring-2 target:ring-inset target:ring-pulse @sm:px-xl">
+    className="scroll-mt-lg px-md py-[9px] hover:bg-card focus-within:bg-card @sm:px-xl">
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-md gap-y-xs wrap-anywhere @sm:grid-cols-[auto_minmax(0,1fr)_auto] @lg:grid-cols-[auto_minmax(8rem,1.2fr)_minmax(0,0.8fr)_9rem]">
       <span className="self-start @sm:self-center @max-sm:[&>[data-slot=provider-mark]]:size-8!"><ServiceMark service={entry.id} /></span>
       <div className="min-w-0">

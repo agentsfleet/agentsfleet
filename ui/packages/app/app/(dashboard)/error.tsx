@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
-import { Button, EmptyState, PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
-import { WarningIcon } from "@phosphor-icons/react/ssr";
+import { useEffect, useId } from "react";
+import { Button, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
+import { ClockClockwiseIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { RetryCountdownRing } from "./RetryCountdownRing";
@@ -23,13 +23,14 @@ import { useErrorRetry } from "./use-error-retry";
 //      route was broken for someone. Capturing a failure does not imply that
 //      a support agent has already started investigating it.
 
-const ERROR_TITLE = "Couldn't load this page";
-const ERROR_DESCRIPTION_RETRYING = "This looks transient — retrying automatically.";
+const ERROR_TITLE_RETRYING = "Trying again";
+const ERROR_TITLE_EXHAUSTED = "Still couldn’t open this page";
+const ERROR_DESCRIPTION_RETRYING = "We couldn’t load this page. We’ll retry automatically.";
 const ERROR_DESCRIPTION_EXHAUSTED =
-  "This did not clear on its own. Retry, or come back in a few minutes.";
+  "Try again now or come back in a few minutes.";
 const SUPPORT_NOTE = "If this continues, contact support.";
 const RETRY_NOW_LABEL = "Retry now";
-const RETRY_LABEL = "Retry";
+const RETRY_LABEL = "Try again";
 
 export default function DashboardError({
   error,
@@ -40,6 +41,7 @@ export default function DashboardError({
 }) {
   const retry = useErrorRetry(reset);
   const { attempt, maxAttempts, exhausted, secondsRemaining } = retry;
+  const titleId = useId();
 
   useEffect(() => {
     // One capture per failure, not per countdown tick. `attempt`/`maxAttempts`
@@ -56,34 +58,29 @@ export default function DashboardError({
   }, [error, attempt, maxAttempts]);
 
   return (
-    <PageLayout>
-      <PageHeader className="flex-col sm:flex-col">
-        <PageTitle>Something went wrong</PageTitle>
-      </PageHeader>
-      <EmptyState
-        icon={<WarningIcon size={32} />}
-        title={ERROR_TITLE}
-        description={exhausted ? ERROR_DESCRIPTION_EXHAUSTED : ERROR_DESCRIPTION_RETRYING}
-        action={
-          <div className="flex flex-col items-center gap-md">
-            {exhausted ? null : (
-              <RetryCountdownRing progress={retry.progress} label={`${secondsRemaining}s`} />
-            )}
-            {/* The countdown is announced here, once, rather than from the ring:
-                `polite` so it never interrupts, and the attempt count tells a
-                non-sighted user the page is working through a budget. */}
-            <p aria-live="polite" className="font-sans text-label text-muted-foreground">
-              {exhausted
-                ? `Stopped after ${maxAttempts} automatic attempts.`
-                : `Retrying in ${secondsRemaining}s · attempt ${attempt} of ${maxAttempts}`}
-            </p>
-            <Button type="button" onClick={retry.retryNow} data-testid="dashboard-error-retry">
-              {exhausted ? RETRY_LABEL : RETRY_NOW_LABEL}
-            </Button>
-            <p className="font-sans text-label text-muted-foreground">{SUPPORT_NOTE}</p>
+    <PageLayout className="dashboard-recovery-layout">
+      <Section aria-labelledby={titleId} data-testid="dashboard-error"
+        className="mx-auto block w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card">
+        <div className="dashboard-recovery-art" aria-hidden="true" data-retrying={!exhausted}>
+          <div className="dashboard-recovery-signal">
+            {exhausted ? <ClockClockwiseIcon className="size-7 text-info" /> :
+              <RetryCountdownRing progress={retry.progress} label={`${secondsRemaining}s`} />}
           </div>
-        }
-      />
+        </div>
+        <div className="dashboard-recovery-body grid justify-items-start gap-sm p-xl sm:p-2xl">
+          <PageTitle id={titleId}>{exhausted ? ERROR_TITLE_EXHAUSTED : ERROR_TITLE_RETRYING}</PageTitle>
+          <p className="text-body-sm text-muted-foreground">{exhausted ? ERROR_DESCRIPTION_EXHAUSTED : ERROR_DESCRIPTION_RETRYING}</p>
+          <output className="font-sans text-label text-info tabular-nums">
+            {exhausted
+              ? `Stopped after ${maxAttempts} automatic attempts.`
+              : `Retrying in ${secondsRemaining}s · attempt ${attempt} of ${maxAttempts}`}
+          </output>
+          <Button type="button" className="mt-sm min-h-11" onClick={retry.retryNow} data-testid="dashboard-error-retry">
+            {exhausted ? RETRY_LABEL : RETRY_NOW_LABEL}
+          </Button>
+          {exhausted && <p className="text-label text-muted-foreground">{SUPPORT_NOTE}</p>}
+        </div>
+      </Section>
     </PageLayout>
   );
 }

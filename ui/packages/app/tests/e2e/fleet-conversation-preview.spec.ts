@@ -3,6 +3,57 @@ import {expect, test} from "@playwright/test";
 const prototype = (route = "linkwarden-restore") =>
   new URL("../../../../../docs/human_app.html#" + route, import.meta.url).href;
 
+test("a new fleet uses its override and the next draft starts at workspace default", async ({page}) => {
+  await page.goto(prototype("empty"));
+  const picker = page.getByLabel("Fleet model", {exact: true});
+  await expect(picker).toHaveValue("");
+  await picker.selectOption("GPT-4.1");
+  await page.getByRole("textbox", {name: "Describe your new fleet"}).fill("Check the latest build.");
+  await page.getByRole("button", {name: "Send message", exact: true}).click();
+  await expect(picker).toHaveValue("GPT-4.1");
+  await page.locator(".rail").getByRole("button", {name: "New fleet", exact: true}).click();
+  await expect(picker).toHaveValue("");
+});
+
+test("a tool failure remains in the details while the fleet is thinking", async ({page}) => {
+  const example = new URL(prototype("chat-running"));
+  example.searchParams.set("tool-retry", "1");
+  await page.goto(example.href);
+  const sample = page.getByRole("log", {name: "Sample run"});
+  await expect(sample.getByText("Thinking", {exact: true})).toBeVisible();
+  await expect(page.getByRole("region", {name: "Needs attention"})).toHaveCount(0);
+  const tools = sample.locator('details[aria-label="Tool results"]');
+  await tools.locator(":scope > summary").press("Enter");
+  await tools.locator('[data-tool="shell"] > summary').press("Enter");
+  await expect(tools.getByText("1 test failed", {exact: true})).toBeVisible();
+});
+
+test("mixed tool results stay neutral when the task ends blocked", async ({page}) => {
+  await page.goto(prototype("chat-blocked"));
+  const turn = page.getByRole("region", {name: "Mixed tool results", exact: true});
+  const results = turn.locator('details[aria-label="Tool results · 2 tools, 1 command"]');
+  const heading = results.locator(":scope > summary");
+  const failure = turn.getByText("Your fleet couldn’t complete this request.");
+  const errorColor = await failure.evaluate(element => getComputedStyle(element).color);
+  await expect(heading).toBeVisible();
+  await expect(heading).not.toHaveCSS("color", errorColor);
+  await heading.press("Enter");
+  const failed = results.locator('details[data-state="Failed"]');
+  await failed.locator("summary").press("Enter");
+  await expect(failed.getByText("File not found: title-check.log", {exact: true})).toBeVisible();
+  await expect(failure).toBeVisible();
+});
+
+test("an acknowledged follow-up has a receipt under the message in the preview", async ({page}) => {
+  await page.goto(prototype("chat-folded"));
+  const turn = page.getByRole("region", {name: "Message receipt", exact: true});
+  const message = turn.locator(".user-turn");
+  await expect(message.getByText("Include the CI status too.", {exact: true})).toBeVisible();
+  await expect(message.locator(".message-meta")).toContainText("Sent to the active run");
+  await expect(page.locator("#chat-files ~ #chat-folded")).toHaveCount(1);
+  await expect(turn.locator(".assistant-turn")).toHaveCount(0);
+});
+
 test("chat states are visible together within the fleet while its draft stays put", async ({page, context}) => {
   await page.goto(prototype("chat-outcomes"));
   const draft = page.getByRole("textbox", {name: "Message Chat outcomes"});
@@ -22,6 +73,12 @@ test("chat states are visible together within the fleet while its draft stays pu
     await expect(example).toContainText(text);
     await expect(example).toBeVisible();
   }
+  const thinking = page.getByRole("region", {name: "When reasoning arrives"});
+  await expect(thinking.getByText("Thinking", {exact: true})).toBeVisible();
+  const results = thinking.locator('details[aria-label="Tool results"]');
+  await results.locator(":scope > summary").press("Enter");
+  await results.locator('[data-tool="shell"] > summary').press("Enter");
+  await expect(results.getByText("1 test failed", {exact: true})).toBeVisible();
 
   const history = page.locator('[data-embedded-case="chat-history"]');
   await expect(history.locator(".review-history-turn")).toHaveCount(0);
@@ -33,17 +90,17 @@ test("chat states are visible together within the fleet while its draft stays pu
   expect(context.pages()).toHaveLength(1);
 });
 
-test("the question uses amber in chat and Summary while a failure stays red", async ({page}) => {
-  for (const [theme, amber, red] of [
-    ["dark", "rgb(223, 182, 152)", "rgb(255, 182, 187)"],
-    ["light", "rgb(134, 81, 46)", "rgb(149, 60, 73)"],
+test("the question uses neutral colors in chat and Summary while a failure stays red", async ({page}) => {
+  for (const [theme, questionText, summaryText, red] of [
+    ["dark", "rgb(209, 214, 223)", "rgb(182, 190, 203)", "rgb(255, 182, 187)"],
+    ["light", "rgb(65, 77, 92)", "rgb(82, 95, 112)", "rgb(149, 60, 73)"],
   ] as const) {
     await page.goto(prototype("chat-question"));
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     const prompt = page.getByRole("region", {name: "Question for you", exact: true});
-    await expect(prompt.getByText("Question for you", {exact: true})).toHaveCSS("color", amber);
+    await expect(prompt.getByText("Question for you", {exact: true})).toHaveCSS("color", questionText);
     const attention = page.locator("#review-summary-top .summary-label").first();
-    await expect(attention).toHaveCSS("color", amber);
+    await expect(attention).toHaveCSS("color", summaryText);
     await page.goto(prototype("chat-failure"));
     await expect(attention).toHaveCSS("color", red);
   }
@@ -83,4 +140,31 @@ test("a sample run shows queued, tool activity, arriving text and completion in 
   await expect(sample).toContainText("The result is ready for review.");
   await expect(draft).toHaveValue("Keep this draft while I review.");
   await expect(page.getByRole("complementary", {name: "Fleet summary"}).getByRole("region", {name: "Changes", exact: true})).toBeVisible();
+});
+
+test("addressing another fleet keeps the receipt visible and leaves the active reply stoppable", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width: 320, height: 640});
+  const start = new Date("2026-12-25T00:00:00Z");
+  await page.clock.install({time: start});
+  await page.clock.pauseAt(new Date(start.valueOf() + 1_000));
+  await page.goto(prototype("empty"));
+  const composer = page.locator("#message");
+  await composer.fill("Monitor the release.");
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/#fleet-1$/);
+  await page.locator("#main").evaluate(main => main.scrollTop = main.scrollHeight);
+  await composer.fill("@linkwarden-restore Hello");
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/#fleet-1$/);
+  const openChat = page.getByRole("button", {name: "Open chat", exact: true});
+  await expect(openChat).toBeInViewport({ratio: 1});
+  await expect(page.locator('[data-action="stop-turn"]')).toBeVisible();
+  await expect(page.locator("#send-message")).toBeHidden();
+  await page.clock.runFor(600);
+  await expect(openChat).toBeInViewport({ratio: 1});
+  if (isMobile) {
+    await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+    await page.clock.runFor(200);
+    expect(await page.locator("#main").evaluate(main => main.scrollTop)).toBe(0);
+  }
 });

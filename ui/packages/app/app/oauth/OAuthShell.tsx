@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useId } from "react";
+import { BrowserIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import {
   Alert,
   AlertDescription,
@@ -41,15 +42,17 @@ export function OAuthShell({ children }: { readonly children: ReactNode }) {
 
 const focusNoticeHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 
-export function OAuthCard({ title, description, focusTitle = false, children }: {
+export function OAuthCard({ title, description, focusTitle = false, connection = false, children }: {
   readonly title: string;
   readonly description?: ReactNode;
   readonly focusTitle?: boolean;
+  readonly connection?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
     <Card className="p-lg sm:p-2xl">
       <CardHeader className="gap-md pb-lg">
+        {connection && <OAuthConnectionArt />}
         <div className="mb-xs flex items-center justify-center gap-sm text-body-lg font-medium">
           <BrandMark className="size-7" />
           <span className="text-brand-wordmark">agentsfleet</span>
@@ -62,25 +65,37 @@ export function OAuthCard({ title, description, focusTitle = false, children }: 
   );
 }
 
+function OAuthConnectionArt() {
+  return <div className="cli-connection-art" data-testid="cli-connection-art" aria-hidden="true">
+    <TerminalWindowIcon />
+    <span className="cli-connection-link" />
+    <span className="cli-connection-mascot" />
+    <span className="cli-connection-link" />
+    <BrowserIcon />
+  </div>;
+}
+
 export function OAuthNotice({
   title,
   message,
   focusTitle,
+  connection,
 }: {
   readonly title: string;
   readonly message: string;
   readonly focusTitle?: boolean;
+  readonly connection?: boolean;
 }) {
   return (
     <OAuthShell>
-      <OAuthCard title={title} description={message} focusTitle={focusTitle} />
+      <OAuthCard title={title} description={message} focusTitle={focusTitle} connection={connection} />
     </OAuthShell>
   );
 }
 
 export function OAuthTerminalResult({ status }: {readonly status: "approved" | "denied"}) {
   return status === "approved"
-    ? <OAuthNotice title="Authorization granted" message="Return to your terminal to continue. You can close this tab." focusTitle />
+    ? <OAuthNotice title="Authorization granted" message="Return to your terminal to continue. You can close this tab." focusTitle connection />
     : <OAuthNotice title="Authorization denied" message="You can close this tab and return to your terminal." focusTitle />;
 }
 
@@ -93,7 +108,7 @@ export function OAuthApproval({ applicationName, userEmail, scopes, verification
   readonly children: ReactNode;
 }) {
   return (
-    <OAuthCard title={`Authorize ${applicationName}`} description={userEmail
+    <OAuthCard title={`Authorize ${applicationName}`} connection description={userEmail
       ? <span className="text-description leading-label">Signed in as <strong className="font-medium text-foreground">{userEmail}</strong></span>
       : "Continue only if you started this sign-in."}>
       <CardContent className="space-y-lg">

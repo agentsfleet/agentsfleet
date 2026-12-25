@@ -21,7 +21,7 @@ async function readSources(page: Page) {
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const links = sources.getByRole("link");
   const toggle = sources.getByRole("button", {name: "View all 7 sources"});
-  await expect(links).toHaveCount(5);
+  await expect(links).toHaveCount(3);
   await page.evaluate(() => document.fonts.ready);
   const row = await metrics(links.first());
   const preview = await metrics(sources);
@@ -33,7 +33,7 @@ async function readSources(page: Page) {
   const expanded = await metrics(sources);
   await sources.getByRole("button", {name: "Show fewer sources"}).press("Enter");
   await expect(toggle).toBeFocused();
-  await expect(links).toHaveCount(5);
+  await expect(links).toHaveCount(3);
   return {row, preview, expanded, pages};
 }
 

@@ -2,11 +2,11 @@ import { use, type ReactNode } from "react";
 import { Badge, Section, cn } from "@agentsfleet/design-system";
 import { CurrentWorkSummaryContext } from "./FleetWorkSidebar";
 
-export function WorkSection({title, children, count, attention = false, failed = false, id, className}: {id?: string; title: string; children: ReactNode; count?: number; attention?: boolean; failed?: boolean; className?: string}) {
+export function WorkSection({title, children, count, attention = false, failed = false, hideTitle = false, id, className}: {id?: string; title: string; children: ReactNode; count?: number; attention?: boolean; failed?: boolean; hideTitle?: boolean; className?: string}) {
   const currentWork = use(CurrentWorkSummaryContext);
   return <Section id={id} aria-label={title} variant="divided" className={cn(
     currentWork ? "work-section border-[var(--horizon-line)] pt-md first:border-0 first:pt-0 pb-sm" : "space-y-md pt-md first:border-0 first:pt-0", className)}>
-    <h2 className={cn("flex items-center justify-between gap-md",
+    <h2 className={cn("flex items-center justify-between gap-md", hideTitle && "sr-only",
       currentWork ? "mb-sm text-label leading-label font-semibold" : "text-eyebrow leading-eyebrow font-medium",
       failed ? "text-fleet-failure" : attention ? "text-(--provider-amber)" : "text-text-dim")}>
       {title}
