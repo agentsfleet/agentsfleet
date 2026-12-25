@@ -192,7 +192,7 @@ it("keeps failed actions local and polls once for a resumed reply until ready", 
   vi.stubGlobal("fetch", upstream);
   render(transfer("interrupted"));
   await act(async () => { fireEvent.click(screen.getByRole("button")); });
-  expect(await screen.findByText("Try again")).toBeTruthy();
+  expect((await screen.findByText("Request unconfirmed")).classList.contains("text-attention")).toBe(true);
   await act(async () => { fireEvent.click(screen.getByRole("button")); });
   await screen.findByText("60%");
   expect(await screen.findByRole("link",{name:"Save as… test-logs.zip"},{timeout:3500})).toBeTruthy();
@@ -214,6 +214,13 @@ it("clears inaccessible bindings and stops status reads after access loss", asyn
   } finally {vi.useRealTimers();}
 });
 
+it.each([408, 503])("keeps a timeout or server error unconfirmed after HTTP %s", async (status) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, {status})));
+  render(transfer("interrupted"));
+  fireEvent.click(screen.getByRole("button", {name: "Retry delivery of test-logs.zip"}));
+  expect((await screen.findByText("Request unconfirmed")).classList.contains("text-attention")).toBe(true);
+});
+
 it("rechecks the saved file after a retry races another tab", async () => {
   vi.useFakeTimers();
   try {
@@ -222,6 +229,7 @@ it("rechecks the saved file after a retry races another tab", async () => {
     vi.stubGlobal("fetch", upstream);
     const view = render(transfer("interrupted"));
     await act(async () => { fireEvent.click(screen.getByRole("button")); });
+    expect(screen.getByText("Request failed").classList.contains("text-fleet-failure")).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(screen.getByRole("link", {name:"Save as… test-logs.zip"})).toBeTruthy();
     view.rerender(transfer("expired"));

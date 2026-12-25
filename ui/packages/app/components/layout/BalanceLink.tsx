@@ -26,7 +26,10 @@ export function ShellBalance({billing, menu = false}: {billing: ShellBilling; me
   const value = billing && "then" in billing ? use(billing) : billing;
   if (!value) return null;
   return menu
-    ? <span aria-label="Credit balance" className="text-eyebrow tabular-nums text-muted-foreground">{formatHeaderBalance(value.balance_nanos)}</span>
+    ? <span className="flex shrink-0 flex-col items-end text-eyebrow leading-eyebrow">
+        <span aria-label="Credit balance" className="tabular-nums text-muted-foreground">{formatHeaderBalance(value.balance_nanos)}</span>
+        {value.is_exhausted && <span className="text-destructive">Credits exhausted</span>}
+      </span>
     : <BalanceLink balanceNanos={value.balance_nanos} isExhausted={value.is_exhausted} />;
 }
 

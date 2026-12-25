@@ -3,9 +3,7 @@ import {fileURLToPath} from "node:url";
 import {withHumanAppDownloads} from "../../../../../tests/fixtures/human-app-downloads";
 import {expect, test} from "@playwright/test";
 import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
-
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
-
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
   const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
@@ -54,7 +52,7 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(access.getByText("REGISTRY_TOKEN", {exact: true})).toBeVisible();
   await expect(access.getByText("incident-key")).toHaveCount(0);
   await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
-  await page.getByRole("dialog").getByRole("button", {name: "Restrict access"}).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
   await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
@@ -63,7 +61,6 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(capture.getByRole("img", {name: /Captured browser page/})).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
-
 test("the restore drill and separate tool reference share one receipt presentation", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});

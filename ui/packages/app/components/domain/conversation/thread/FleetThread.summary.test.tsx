@@ -86,38 +86,18 @@ it("leaves the reader in Summary when its focus scrolls the viewport to the star
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("starting_after=earlier"), expect.anything()));
 });
 
-it("uses the same received, reasoning and concurrent tool evidence as chat", async () => {
+it("keeps ordinary run progress in the conversation", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
   const turn = evt({role: "user", actor: `steer:${shell.user}`, observedStart: "received", reply: ""});
-  const show = (next: FleetTurn) => shell.stream.mockReturnValue({...stream, turns: [next], workTurns: [next]});
-  show(turn);
+  shell.stream.mockReturnValue({...stream, turns: [turn], workTurns: [turn]});
   const view = render(thread());
-  const progress = within(await screen.findByRole("region", {name: "Progress"}));
-  expect(progress.getByText("Working").dataset.chatLoading).toBe("true");
-  show({...turn, replyRecovering: true});
+  expect(within(await screen.findByRole("log", {name: "Chat"})).getByText("Working")).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Progress"})).toBeNull();
+  const finished = {...turn, status: "processed" as const, reply: "Found the release."};
+  shell.stream.mockReturnValue({...stream, turns: [finished], workTurns: [finished]});
   view.rerender(thread());
-  expect(screen.queryByText("Working")).toBeNull();
+  expect(within(screen.getByRole("log", {name: "Chat"})).getByText("Found the release.")).toBeTruthy();
   expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
-  show({...turn, awaitingActivity: true});
-  view.rerender(thread());
-  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Working").dataset.chatLoading).toBeUndefined();
-  show({...turn, reasoning: "Checking the title.", thinking: true});
-  view.rerender(thread());
-  const resumed = within(screen.getByRole("region", {name: "Progress"}));
-  expect(resumed.getByText("Thinking")).toBeTruthy();
-  show({...turn, reply: "Found the release."});
-  view.rerender(thread());
-  expect(resumed.getByText("Writing reply")).toBeTruthy();
-  show({...turn, reply: "Found the release.", reasoning: "Checking its version.", thinking: true});
-  view.rerender(thread());
-  expect(resumed.getByText("Thinking")).toBeTruthy();
-  show({...turn, tools: [
-    {name: "run_command", args: {command_line: "bun test"}, startedAtMs: 1, done: false, ms: null},
-    {name: "read_file", args: {path: "index.ts"}, startedAtMs: 2, done: false, ms: null},
-  ]});
-  view.rerender(thread());
-  expect(resumed.getByText("Running command")).toBeTruthy();
-  expect(resumed.getByText(/2 active/)).toBeTruthy();
 });
 
 it("keeps the last confirmed plan during an outage and points to the reconnect action", async () => {
@@ -129,7 +109,7 @@ it("keeps the last confirmed plan during an outage and points to the reconnect a
   const turns = [turn];
   shell.stream.mockReturnValue({...stream, connectionStatus: CONNECTION_STATUS.OFFLINE, turns, workTurns: turns});
   const view = render(thread());
-  const step = within(await screen.findByRole("region", {name: "Progress"}));
+  const step = within(await within(screen.getByRole("complementary", {name: "Summary"})).findByRole("region", {name: "Plan"}));
   expect(step.getByText("Last confirmed progress")).toBeTruthy();
   expect(step.getByText("Verify the restored workspace")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Review connection"}));
@@ -141,7 +121,7 @@ it("keeps the last confirmed plan during an outage and points to the reconnect a
   expect(screen.queryByRole("button", {name: "Review connection"})).toBeNull();
 });
 
-it.each([false, true])("shows a stopped run in Progress with plan=%s", async planned => {
+it.each([false, true])("keeps a recorded plan after stopping when plan=%s", async planned => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
   const turn = evt({role: "user", actor: `steer:${shell.user}`, status: "cancelled",
     tools: planned ? [{name: "update_plan", args: {plan: [{step: "Verify the workspace", status: "in_progress"}]},
@@ -149,12 +129,13 @@ it.each([false, true])("shows a stopped run in Progress with plan=%s", async pla
   const turns = [turn];
   shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
   render(thread());
-  const progress = within(await screen.findByRole("region", {name: "Progress"}));
-  expect(progress.getByText("Run stopped")).toBeTruthy();
+  if (planned) expect(within(await within(screen.getByRole("complementary", {name: "Summary"})).findByRole("region", {name: "Plan"})).getByText("Run stopped")).toBeTruthy();
+  else expect(within(screen.getByRole("complementary", {name: "Summary"})).queryByRole("region", {name: "Plan"})).toBeNull();
+  expect(screen.queryByRole("region", {name: "Progress"})).toBeNull();
   expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
 });
 
-it("holds a saved reply out of Result while its fleet needs approval", async () => {
+it("keeps the approval state visible while a saved reply remains in chat", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
   shell.listApprovals.mockResolvedValue({ok: false, status: 503, error: "Unavailable"});
   const turn = evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "Waiting for approval to use the workspace secret."});
@@ -169,8 +150,8 @@ it("holds a saved reply out of Result while its fleet needs approval", async () 
   shell.listApprovals.mockResolvedValue({ok: true, data: {items: []}});
   fireEvent.click(unavailable);
   fireEvent.click(screen.getByRole("button", {name: "Try again"}));
-  expect(within(await screen.findByRole("region", {name: "Result"})).getByText("Reply ready for review")).toBeTruthy();
-  expect(screen.queryByRole("region", {name: "Needs a response"})).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("region", {name: "Needs a response"})).toBeNull());
+  expect(screen.getByText(turn.reply)).toBeTruthy();
 
   const refresh = Promise.withResolvers();
   shell.listApprovals.mockReturnValue(refresh.promise);
@@ -179,10 +160,10 @@ it("holds a saved reply out of Result while its fleet needs approval", async () 
   expect(await screen.findByRole("region", {name: "Needs a response"})).toBeTruthy();
   expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
   refresh.resolve({ok: true, data: {items: []}});
-  expect(await screen.findByRole("region", {name: "Result"})).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("region", {name: "Needs a response"})).toBeNull());
 });
 
-it("holds Result when the current approval is ahead of the pending count", async () => {
+it("shows the current approval when it is ahead of the pending count", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
   const gate = {gate_id: "release", workspace_id: "ws_flush", fleet_id: "fleet_flush", status: "pending",
     gate_type: "destructive_action", proposed_action: "Publish the release image", tool_name: "registry", action_name: "publish",
@@ -192,7 +173,7 @@ it("holds Result when the current approval is ahead of the pending count", async
   const turns = [turn];
   shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
   const view = render(thread(null, 0));
-  expect(await screen.findByRole("region", {name: "Result"})).toBeTruthy();
+  expect(await screen.findByText(turn.reply)).toBeTruthy();
 
   shell.listApprovals.mockResolvedValue({ok: true, data: {items: [gate], next_cursor: null}});
   shell.stream.mockReturnValue({...stream, turns, workTurns: turns, approvalsSeq: 1});

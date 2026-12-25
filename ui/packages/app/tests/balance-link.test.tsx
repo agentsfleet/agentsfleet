@@ -71,6 +71,14 @@ describe("formatHeaderBalance", () => {
   });
 });
 
+it("shows exhausted credit in the compact Usage menu", () => {
+  const at = "2026-12-25T10:00:00Z";
+  const billing = {balance_nanos: "0", updated_at: at, is_exhausted: true, exhausted_at: at};
+  render(<ShellBalance billing={billing} menu />);
+  expect(screen.getByText("$0.00")).toBeTruthy();
+  expect(screen.getByText("Credits exhausted").classList.contains("text-destructive")).toBe(true);
+});
+
 it("reserves no balance control when billing is unavailable", () => {
   const view = render(<ShellBalance billing={null} />);
   expect(view.container.textContent).toBe("");

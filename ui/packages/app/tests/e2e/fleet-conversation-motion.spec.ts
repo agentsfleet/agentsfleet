@@ -98,7 +98,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
     await checkWidth(reply);
   };
   await checkReply("queued");
-  await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Queued");
+  await expect(page.getByRole("region", {name: "Progress", exact: true})).toHaveCount(0);
   await expect(sprite).toHaveAttribute("data-motion", "queue");
   await expect(sprite).toHaveCSS("height", "24px");
   await expect(sprite).toHaveCSS("width", "24px");
@@ -107,7 +107,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await send("tool_call_started", {name: "run_command", call_id: "1", args_redacted: {command_line: "pnpm test -- title-regression"}});
   await expect(sprite).toHaveAttribute("data-motion", "active");
   await expect(reply.getByText("pnpm test -- title-regression", {exact: true})).toBeVisible();
-  await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Running command");
+  await expect(page.getByRole("region", {name: "Progress", exact: true})).toHaveCount(0);
   await checkReply("active");
   for (const surface of [page, ref]) await surface.emulateMedia({reducedMotion: "no-preference"});
   const timing = (target: Locator) => target.evaluate(node => {
@@ -144,11 +144,11 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   expect(await spritePixels(sprite)).toEqual(referencePixels);
   await checkReply("settled");
   await expect(reply.getByText(answer, {exact: true})).toBeVisible();
-  await expect(page.getByRole("region", {name: "Result", exact: true})).toBeVisible();
+  await expect(page.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await expect(draft).toHaveValue("A draft kept through the entire run.");
   await page.reload();
   await expect(reply).toContainText(answer);
-  await expect(page.getByRole("region", {name: "Result", exact: true})).toContainText("Reply ready for review");
+  await expect(page.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await ref.close();
 });
 
@@ -179,16 +179,15 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
   const draft = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
   await draft.fill("Save this draft.");
   await send("turn_received", {actor: row.actor, event_type: "chat", message: request, created_at: at});
-  const progress = page.getByRole("region", {name: "Progress", exact: true});
-  await checkStartAndThinking(reply, sample, progress, send, at, isMobile);
-  const compaction = await checkCompaction(reply, progress, send);
+  await checkStartAndThinking(reply, sample, send, at, isMobile);
+  const compaction = await checkCompaction(reply, send);
   complete = true;
   await send("turn_complete", {...failed, final_reply: "", pending_approvals: 0, fleet_status: "active"});
   const failure = reply.locator(".fleet-failure-context");
   await expect(failure).toBeVisible();
   await send("context_progress", {generation: 3, state: "summarizing"});
   await expect(compaction).toHaveCount(0);
-  await expect(progress).toHaveCount(0);
+  await expect(page.getByRole("region", {name: "Progress", exact: true})).toHaveCount(0);
   await expect(page.getByRole("region", {name: "Needs attention"})).toContainText("Review the interrupted run");
   await checkProviderFailure(failure, ref, isMobile);
   await failure.getByText("Technical details").press("Enter");
@@ -268,7 +267,7 @@ test("the operator’s accepted message shows confirmed work, keeps a partial an
   await expect(sprite).toHaveAttribute("data-motion", "still");
   await expect(reply).toContainText(stopped.response_text);
   await expect(reply).toContainText("Stopped.");
-  await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Run stopped");
+  await expect(page.getByRole("region", {name: "Progress", exact: true})).toHaveCount(0);
 });
 
 for (const mode of ["light", "dark"]) test(`reconnection requires fresh tool evidence and a failure stays actionable in ${mode}`, async ({page, chatProbe, isMobile}) => {
@@ -292,7 +291,7 @@ for (const mode of ["light", "dark"]) test(`reconnection requires fresh tool evi
   const action = {name: "run_command", call_id: "title"};
   await send("tool_call_started", {...action, args_redacted: {command_line: "pnpm test -- title-regression"}});
   await expect(reply.getByRole("button", {name: /Tool activity:/})).toContainText(steps[1]!.step);
-  const progress = page.getByRole("region", {name: "Progress", exact: true});
+  const progress = page.getByRole("complementary", {name: "Summary"}).getByRole("region", {name: "Plan", exact: true});
   await expect(progress).toContainText("1 of 2 steps");
   const artwork = await sprite.elementHandle();
   await page.request.delete(chatProbe + "/fixture/conversation/frames");

@@ -6,7 +6,7 @@ test("Release watch aligns the webhook with its source rows", async ({page}) => 
   await page.goto(review("conversation"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
   await expect(summary.getByRole("heading", {level: 2})).toHaveText([
-    /^Needs your approval\s*1$/u, "Durable tasks", "Changes", "Sources", "Wakes on", "Can access", "Repositories", "Remembers", "Network",
+    /^Needs a response\s*1$/u, "Durable tasks", "Changes", "Sources", "Wakes on", "Can access", "Repositories", "Remembers", "Network",
   ]);
   const source = summary.getByRole("region", {name: "Sources"}).locator("summary .overflow-label");
   const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
@@ -94,15 +94,16 @@ test("handoff receipts stay in their conversations and failed connections keep t
 
 test("the reference shows access restore details and lets the user restrict access", async ({page}) => {
   await page.goto(review("conversation"));
-  const request = page.getByRole("region", {name: "Needs your approval"});
+  const request = page.getByRole("region", {name: "Needs a response"});
+  const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   await expect(request.getByText("Pending", {exact: true})).toBeVisible();
-  await expect(request.getByRole("button", {name: "Approve", exact: true})).toBeHidden();
-  await request.locator("summary").click();
-  await expect(request.getByText("Restore GitHub access?", {exact: true})).toBeVisible();
-  await expect(request.getByRole("button", {name: "Deny"})).toBeVisible();
-  await request.getByRole("button", {name: "Approve", exact: true}).click();
+  await expect(request.getByRole("button")).toHaveCount(0);
+  await request.getByRole("link", {name: "Review in chat"}).click();
+  await expect(approval).toBeFocused();
+  await expect(approval.getByText("Restore GitHub access?", {exact: false})).toBeVisible();
+  await expect(approval.getByRole("button", {name: "Deny"})).toBeVisible();
+  await approval.getByRole("button", {name: "Approve", exact: true}).click();
   const outcome = page.getByRole("region", {name: "Approval decision"});
-  await expect(outcome.locator("summary")).toHaveText(/Approved$/);
   await expect(outcome.getByText("Request approved.", {exact: true})).toBeVisible();
   await expect(page.getByRole("region", {name: "Output"}).getByRole("link", {name: "Pull request #58 · Changes published"}))
     .toHaveAttribute("href", "https://github.com/agentsfleet/platform-images/pull/58");
@@ -113,10 +114,8 @@ test("the reference shows access restore details and lets the user restrict acce
   await access.locator("summary").click();
   await expect(access.getByText("Workspace app · Connected in Apps & tools")).toBeVisible();
   await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
-  await page.getByRole("dialog", {name: "Restrict this access?"}).getByRole("button", {name: "Restrict access"}).click();
   await expect(access).toContainText("Restricted");
   await access.getByRole("button", {name: "Allow access: GitHub"}).click();
-  await page.getByRole("dialog", {name: "Allow this access?"}).getByRole("button", {name: "Allow access"}).click();
   await expect(access.getByRole("button", {name: "Restrict access: GitHub"})).toBeVisible();
 });
 
@@ -128,9 +127,9 @@ for (const [action, state] of [["Deny", "Blocked"], ["Approve", "Canceled"]] as 
       await tasks.locator(".summary-task > summary").click();
       await tasks.getByRole("button", {name: "Cancel", exact: true}).click();
     }
-    const request = page.getByRole("region", {name: "Needs your approval"});
-    await request.locator("summary").click();
-    await request.getByRole("button", {name: action, exact: true}).click();
+    const request = page.getByRole("region", {name: "Needs a response"});
+    await request.getByRole("link", {name: "Review in chat"}).click();
+    await page.getByRole("region", {name: "Restore GitHub access", exact: true}).getByRole("button", {name: action, exact: true}).click();
     await expect(tasks.locator("#task-status")).toHaveText(state);
     await expect(page.getByRole("region", {name: "Approval decision"})).toBeVisible();
     await expect(page.getByRole("region", {name: "Output"})).toHaveCount(0);
@@ -187,7 +186,7 @@ test("the reference edits completion checks in place with the fleet title shortc
 test("Merge watch shows compact controls and discloses its goal and full checks on demand", async ({page}) => {
   await page.goto(review("scheduled"));
   const card = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Result", "Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
   const sources = card.getByRole("region", {name: "Sources"});
   await sources.locator("summary").click();
   const repository = sources.getByRole("link", {name: "Open agentsfleet/platform-images on GitHub"});

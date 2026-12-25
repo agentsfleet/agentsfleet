@@ -21,7 +21,7 @@ export function ChatActivityRow({sender, title, wokeOnSchedule, headline, create
       <div className="flex items-start justify-between gap-lg"><p className="min-w-0 break-words">
         <span className={title ? "font-section" : "font-semibold"}>{title ?? sender}</span>{title ? null : <> — <span>{headline}</span></>}
       </p><Timestamp createdAt={createdAt} compact className={title ? "relative top-xs hidden font-medium leading-label summary:inline" : undefined} /></div>
-      {title ? <p className="break-words font-medium text-muted-foreground">{headline}</p> : null}
+      {title && headline ? <p className="break-words font-medium text-muted-foreground">{headline}</p> : null}
       {outcome ? <div className="mt-xs">{failed ? <FleetFailedOutcome>{outcome}</FleetFailedOutcome> : <p className={FLEET_OUTCOME_CLASS}>{outcome}</p>}</div> : null}
       {annotation ? <div className="mt-sm">{annotation}</div> : null}
       {children ? <Accordion type="single" collapsible><AccordionItem value="details" className="border-0">

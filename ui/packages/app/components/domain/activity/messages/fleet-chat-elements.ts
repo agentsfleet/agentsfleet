@@ -16,6 +16,7 @@ export const CHAT_ELEMENT = {
 export type ActivityDetails =
   | {kind: "none"}
   | {kind: "message"; text: string}
+  | {kind: "report"; text: string; json: string}
   | {kind: "payload"; json: string};
 
 export type ActivityElementData = {

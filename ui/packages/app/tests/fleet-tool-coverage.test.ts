@@ -62,6 +62,12 @@ it("settles every visible tool in one processed turn while retaining every attem
   const rows = [...container.querySelectorAll<HTMLElement>('li[data-state="recovered"]')];
   expect(rows.map(row => row.dataset.tool)).toEqual(visible.map(tool => tool.name));
   for (const row of rows) {
+    const heading = row.querySelector<HTMLElement>("[data-command-heading]");
+    const trigger = heading?.closest("button");
+    if (!trigger) throw new Error("Missing tool receipt");
+    expect(heading?.textContent).toContain("Recovered");
+    expect(heading?.textContent).not.toContain("Invalid parameter");
+    fireEvent.click(trigger);
     expect(row.textContent).toContain("Invalid parameter");
     expect(row.textContent).not.toContain("Failed:");
     expect(row.querySelector(".text-fleet-failure")).toBeNull();

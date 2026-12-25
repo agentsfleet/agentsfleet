@@ -6,11 +6,16 @@ import { useCurrentUser } from "@/lib/auth/client";
 import { RETRIED_REQUEST } from "@/lib/chat-message-text";
 import { isSteerBy, parsePayload } from "@/lib/turns/turn-summary";
 import { ChatFailure } from "../../shared/chat/ChatFailure";
-import { toolActivity } from "../tools/presentation/tool-call-activity";
+import { recordedToolState, toolActivity } from "../tools/presentation/tool-call-activity";
 import { CELL_STATE } from "../tools/copy/tool-call-copy";
 import { readToolResult } from "./fleetReplyMessage";
 import { messageOutcome, providerConnectionLost, PROVIDER_LOST_TITLE } from "../messages/fleetFailureCopy";
 import { readFailureDetail, readFailureLabel, readRequestJson, readUploads } from "../messages/fleetMessageReaders";
+
+export function lastFailedRunCall(content: MessageState["content"]) {
+  const call = content.findLast(part => part.type === "tool-call");
+  return call && recordedToolState(call.toolName, readToolResult(call.result), false) === CELL_STATE.FAILED ? call : undefined;
+}
 
 const ATTACH_FILES = "To retry, attach the original files again and send a new message.";
 
@@ -39,8 +44,9 @@ export const FleetReplyFailure = memo(function FleetReplyFailure({message, turnI
   const description = needsFiles ? `${failure} ${ATTACH_FILES}` : failure;
   const lastCall = message.content.findLast(part => part.type === "tool-call");
   const lastStatus = readToolResult(lastCall?.result)?.status;
-  const context = lastCall && (lastStatus === CELL_STATE.FAILED || lastStatus === CELL_STATE.INTERRUPTED)
-    ? toolActivity(lastCall.toolName, lastCall.args, lastStatus) : undefined;
+  const failedCall = lastFailedRunCall(message.content);
+  const context = failedCall ? toolActivity(failedCall.toolName, failedCall.args, CELL_STATE.FAILED)
+    : lastCall && lastStatus === CELL_STATE.INTERRUPTED ? toolActivity(lastCall.toolName, lastCall.args, lastStatus) : undefined;
   const action = disabled ? undefined : retry;
   const providerLost = providerConnectionLost(message);
   const recovery = needsFiles ? ATTACH_FILES : action ? "Your message is saved. Retrying starts a new run."

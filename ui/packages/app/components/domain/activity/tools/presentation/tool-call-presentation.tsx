@@ -13,9 +13,9 @@ export const CELL_COPY: Record<CellState, {label: string; tone: string; icon: Re
   [CELL_STATE.RUNNING]: {label: "Running", tone: "text-info", icon: <ClockIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SUCCEEDED]: {label: "Success", tone: "text-success", icon: <CheckCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.FAILED]: {label: "Failed", tone: "text-fleet-failure", icon: <XIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.ATTENTION]: {label: "Needs attention", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.RECOVERED]: {label: "Recovered", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.ATTENTION]: {label: "Needs attention", tone: "text-attention", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-attention", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.RECOVERED]: {label: "Recovered", tone: "text-muted-foreground", icon: <CheckCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-activity-caption", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
 };
 

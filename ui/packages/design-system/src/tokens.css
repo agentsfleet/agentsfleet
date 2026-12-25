@@ -63,7 +63,8 @@
   --cta-foreground: var(--on-pulse);
 
   --success: #4ade80;
-  --warn: #fbbf24;
+  --warn: #f3cb87;
+  --attention: #dfb698;
   --error: #fca5a5;
   --error-surface: color-mix(in srgb, var(--error) 10%, var(--surface-1));
   --error-border: color-mix(in srgb, var(--error) 45%, var(--border));
@@ -204,7 +205,8 @@
   --pulse-dim: #075f55;
   --pulse-glow: rgba(8, 117, 104, 0.2);
   --success: #07683d;
-  --warn: #754c00;
+  --warn: #765017;
+  --attention: #86512e;
   --error: #a82d36;
   --info: #2455ac;
   --signal-violet: #6748ad;

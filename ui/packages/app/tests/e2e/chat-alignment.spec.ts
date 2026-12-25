@@ -24,9 +24,9 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(toolList.getByRole("listitem")).toHaveCount(2);
   const recovered = toolList.getByRole("listitem").first();
   await expect(recovered).toHaveAttribute("data-state", "recovered");
-  await recovered.getByRole("button", {name: /Ran command .*Exit 1 \(recovered\)/}).click();
+  await recovered.getByRole("button", {name: /Ran command .*Recovered/}).click();
   await expect(recovered.getByText("Expected the saved title to round-trip unchanged.")).toBeVisible();
-  await expect(recovered.getByText("exit 1", {exact: true})).toHaveClass(/provider-amber/);
+  await expect(recovered.getByText("exit 1", {exact: true})).toHaveClass(/text-attention/);
   const call = toolList.getByRole("listitem").last();
   await call.getByRole("button", {name: /Ran command/}).click();
   expect(reads).toBe(0);
@@ -133,7 +133,7 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(input).toHaveValue("Keep my exact unsent instruction");
 });
 
-test("the expanded task keeps its icons inset and its recovery facts close to the divider", async ({page, chatProbe, isMobile}) => {
+test("the expanded task keeps its goal and control icons aligned", async ({page, chatProbe, isMobile}) => {
   await page.setViewportSize({width: isMobile ? 390 : 1440, height: 900});
   await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden");
   const tasks = page.getByRole("region", {name: "Durable tasks"});
@@ -151,9 +151,9 @@ test("the expanded task keeps its icons inset and its recovery facts close to th
     const highlight = bounds(".summary-task-row");
     const glyph = bounds("[data-task-heading] svg");
     return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
-      bounds("summary svg").left - glyph.left, section.getBoundingClientRect().bottom - bounds(".task-facts").bottom,
+      bounds("summary svg").left - glyph.left,
       bounds("fieldset svg").right - bounds("summary svg:last-child").right];
-  })).toEqual([8, 8, 0, 12, 0]);
+  })).toEqual([8, 8, 0, 0]);
   const panel = page.getByRole("complementary", {name: "Summary"});
   for (const name of ["Changes", "Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
     const region = panel.getByRole("region", {name, exact: true});

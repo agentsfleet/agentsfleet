@@ -93,12 +93,13 @@ test("conversation turns and composer edges match the reference", async ({page, 
   await ref.close();
 });
 
-test("task activity uses the reference log frame, headers and footers", async ({page, chatProbe}, info) => {
+test("task activity uses the reference log frame and header inside technical details", async ({page, chatProbe}, info) => {
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
   await pair(page,ref,"?alignment=1&toolCases=linkwarden","linkwarden-restore",chatProbe);
   const task = page.getByRole("region",{name:"Task activity",exact:true});
   const design = ref.locator("#restore-activity-lines").locator("xpath=ancestor::section[1]");
+  await task.getByText("Technical details (4 entries)").press("Enter");
   for (const mode of ["dark", "light"]) {
     await theme([page,ref], mode);
     for (const [a,b,props] of [
@@ -106,12 +107,10 @@ test("task activity uses the reference log frame, headers and footers", async ({
       ["[data-dashboard-panel]>div:first-child", "header", [...padding,...typography,"height","gap"]],
       ["[data-dashboard-panel]>div:first-child>svg", "header>i", ["width","height","color"]],
       ["ol", "pre", [...typography,...padding]],
-      ["[data-dashboard-panel]>div:last-child", "footer", [...typography,...padding,"border-top-color"]],
     ] as const) await compare(task.locator(a),design.locator(b),props);
     await capture(task,`app-task-${mode}`,info);
     await capture(design,`reference-task-${mode}`,info);
   }
-  await task.getByRole("button",{name:"Show all"}).press("Enter");
   await expect(task.getByRole("listitem")).toHaveCount(4);
   await ref.close();
 });

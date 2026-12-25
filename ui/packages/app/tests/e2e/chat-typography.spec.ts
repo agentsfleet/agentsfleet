@@ -283,17 +283,17 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const screenshot = info.outputPath("chat-tool-activity-fixture.png");
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
-  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Tried opening pull request", "rgb(223, 182, 152)"],
+  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Tried opening pull request", "rgb(209, 214, 223)"],
     ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(133, 139, 149)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
     await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", color);
     if (state === "failed") {
       const recovered = pull.getByText("Recovered", {exact: true}).first();
-      await expect(recovered).toHaveCSS("color", color);
+      await expect(recovered).toHaveCSS("color", "rgb(223, 182, 152)");
       await page.evaluate(() => {document.documentElement.dataset.theme = "light";});
       await expect(recovered).toHaveCSS("color", "rgb(134, 81, 46)");
-      await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", "rgb(134, 81, 46)");
+      await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", "rgb(65, 77, 92)");
       await page.evaluate(() => {document.documentElement.dataset.theme = "dark";});
     }
     if (state === "interrupted") await expect(pull.getByText(wording, {exact: true})).toHaveCSS("color", color);

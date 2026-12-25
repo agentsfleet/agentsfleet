@@ -5,13 +5,14 @@ import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
+import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
 
 const STATUS_COLOR: Record<RunResource["state"], string> = {
-  Running: "text-info", Done: "text-success", Failed: "text-(--provider-amber)",
-  Interrupted: "text-(--provider-amber)", Closed: "text-muted-foreground", "Last seen running": "text-muted-foreground",
+  Running: "text-info", Done: "text-success", Failed: "text-fleet-failure",
+  Interrupted: "text-attention", Closed: "text-muted-foreground", "Last seen running": "text-muted-foreground",
 };
 
 export function PreviewOutputs({links}: {links: readonly string[]}) {
@@ -40,18 +41,25 @@ export function WebSources({pages}: {pages: readonly WebSource[]}) {
 }
 
 export function RunResources({rows}: {rows: readonly RunResource[]}) {
+  const agents = rows.filter(row => row.kind === "agent");
+  const processes = rows.filter(row => row.kind === "process");
   return <>
-    <RunResourceSection title="Subagents" Icon={UsersIcon} rows={rows.filter(row => row.kind === "agent")} />
-    <RunResourceSection title="Background processes" Icon={TerminalWindowIcon} rows={rows.filter(row => row.kind === "process")} />
+    {agents.length > 0 && <WorkSection title="Subagents" count={agents.length}>
+      <RunResourceRows Icon={UsersIcon} rows={agents} />
+    </WorkSection>}
+    {processes.length > 0 && <WorkSection title="Background processes" count={processes.length}>
+      <SummaryPreview kind="background processes" count={processes.length}>
+        {preview => <RunResourceRows Icon={TerminalWindowIcon} rows={preview ? processes.slice(0, SUMMARY_PREVIEW_ROWS) : processes} />}
+      </SummaryPreview>
+    </WorkSection>}
   </>;
 }
 
-function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof UsersIcon; rows: readonly RunResource[]}) {
-  if (!rows.length) return null;
-  return <WorkSection title={title} count={rows.length}>{rows.map(row =>
+function RunResourceRows({Icon, rows}: {Icon: typeof UsersIcon; rows: readonly RunResource[]}) {
+  return rows.map(row =>
     <details key={row.key} className="min-w-0">
       <SummaryTrigger icon={Icon} title={row.label} trailing={
-        <span data-chat-loading={row.state === "Running"} className={cn("shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
+        <span data-chat-loading={row.state === "Running"} className={cn("shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow", STATUS_COLOR[row.state])}>{resourceStatus(row)}</span>
       }>{row.label}</SummaryTrigger>
       {row.kind === "agent" ? <div className="space-y-md pt-md pb-lg pl-6 text-label leading-label text-muted-foreground">
         {row.state === "Last seen running" && <p>Last reported running during this run.</p>}
@@ -60,9 +68,18 @@ function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof Us
         {row.subagent?.agent.report && <SubagentText field="report" text={row.subagent.agent.report}
           turnId={row.subagent.turnId} callId={row.subagent.agent.reportCallId} />}
         {(!row.subagent || !row.detail) && <SubagentProse text={row.detail || row.state} />}
-      </div> : <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words pt-md pb-lg pl-6 text-label leading-label text-muted-foreground">{row.state === "Last seen running" ? "Last reported running during this run.\n" : ""}{row.detail || row.state}</pre>}
+      </div> : <div className="space-y-sm pt-md pb-lg pl-6 text-label leading-label text-muted-foreground">
+        {row.state === "Last seen running" && <p>No exit status was recorded.</p>}
+        {row.detail && <pre className="max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere">{row.detail}</pre>}
+      </div>}
     </details>
-  )}</WorkSection>;
+  );
+}
+
+function resourceStatus({kind, state}: RunResource) {
+  if (state === "Last seen running") return kind === "process" ? "Unconfirmed" : "Was running";
+  if (state === "Closed" && kind === "process") return "Stopped";
+  return state;
 }
 
 export function AttachedSources({files}: {files: readonly {id: string; name: string}[]}) {

@@ -1,0 +1,77 @@
+import type { MessageState } from "@assistant-ui/react";
+import { CheckCircleIcon, CloudArrowUpIcon, ListChecksIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
+import type { DurableTaskStatus } from "@/lib/api/tasks";
+import { latestDurableTaskActivity, readDurableTaskActivityHistory } from "@/lib/task-activity";
+import type { ReactNode } from "react";
+import { readToolResult } from "../activity/replies/fleetReplyMessage";
+import { readRunProgress } from "../activity/tools/presentation/run-progress";
+import { recordedToolState } from "../activity/tools/presentation/tool-call-activity";
+import { CELL_STATE } from "../activity/tools/copy/tool-call-copy";
+import { DurableTaskActivityTimeline } from "./TaskActivityTimeline";
+
+const STOP_REASON = /^Work is blocked because its run ended without a result:\s*(.*?)\s*Resume the task to try again from its last saved progress\.$/su;
+const GENERIC_STOP = "The run ended before the goal could be confirmed.";
+
+export function taskStopReason(rawOutcome: string) {
+  const outcome = rawOutcome.trim();
+  const reason = STOP_REASON.exec(outcome)?.[1]?.trim();
+  if (reason) return /[.!?]$/u.test(reason) ? reason : `${reason}.`;
+  if (outcome === "Work is blocked because someone stopped its run.") return "Someone stopped the run.";
+  if (outcome === "Work is blocked because its completion or recovery evidence could not be verified.") return GENERIC_STOP;
+  return undefined;
+}
+
+export type TaskRunProgressData = {
+  content: MessageState["content"];
+  activity: unknown;
+  outcome: string;
+  running: boolean;
+  stopped: boolean;
+  state?: DurableTaskStatus;
+};
+
+export function TaskRunProgress({data, state, saved, children}: {
+  data: TaskRunProgressData;
+  state?: DurableTaskStatus;
+  saved?: boolean;
+  children?: ReactNode;
+}) {
+  const {content, activity: value, running, stopped, outcome} = data;
+  const reason = taskStopReason(outcome) ?? content.flatMap(part => part.type === "text" ? [taskStopReason(part.text)] : []).find(Boolean);
+  const activity = latestDurableTaskActivity(readDurableTaskActivityHistory(value) ?? {items: []});
+  const hasSave = saved || activity.some(({progress}) => progress.phase === "saved" || progress.phase === "restored");
+  const saving = running && activity.some(({progress}) => progress.operation === "capture" &&
+    ["preparing", "scanning", "uploading", "verifying"].includes(progress.phase));
+  const goal = activity.findLast(({progress}) => progress.operation === "goal");
+  const failed = content.filter(part => part.type === "tool-call" &&
+    recordedToolState(part.toolName, readToolResult(part.result), false) === CELL_STATE.FAILED).length;
+  const {plan, toolCount, completedSteps, currentStep} = readRunProgress(content);
+  const stepNumber = plan && currentStep ? plan.steps.indexOf(currentStep) + 1 : 0;
+  const goalLabel = state === "done" ? "Passed" : goal ? running ? "In progress" : "Didn’t finish" : stopped ? "Didn’t finish" : "Not run yet";
+  const rows = [
+    {icon: ListChecksIcon, label: "Plan", value: plan ? `${completedSteps} of ${plan.steps.length} steps done` : "No plan recorded"},
+    {icon: TerminalWindowIcon, label: "Tools", value: `${toolCount} used${failed ? ` · ${failed} didn’t work` : ""}`},
+    {icon: CheckCircleIcon, label: "Goal check", value: goalLabel},
+  ];
+  return <section aria-label="Run progress" className="min-w-0 space-y-md px-md pb-md">
+    {stopped && <p className="wrap-anywhere text-label font-semibold leading-label text-foreground">{reason ?? GENERIC_STOP}</p>}
+    {running && currentStep && plan && <p className="wrap-anywhere text-label font-semibold leading-label text-foreground">
+      <span className="block text-eyebrow font-medium text-muted-foreground">Step {stepNumber} of {plan.steps.length}</span>
+      <span>{currentStep.step}</span>
+    </p>}
+    <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
+      <p className="flex min-w-0 items-center gap-xs text-eyebrow leading-eyebrow text-muted-foreground">
+        <CloudArrowUpIcon size={14} className="shrink-0" aria-hidden="true" />
+        {saving ? "Saving progress" : hasSave ? children ? "Progress saved. You can try again from here." : "Progress saved" : "Progress not saved yet"}
+      </p>
+      {children}
+    </div>
+    <dl className="min-w-0 text-eyebrow leading-eyebrow">
+      {rows.map(({icon: Icon, label, value}) => <div key={label} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-md border-t border-border-subtle py-sm">
+        <dt className="flex items-center gap-xs text-muted-foreground"><Icon size={14} aria-hidden="true" />{label}</dt>
+        <dd className="wrap-anywhere text-right text-foreground">{value}</dd>
+      </div>)}
+    </dl>
+    <DurableTaskActivityTimeline value={value} />
+  </section>;
+}

@@ -11,6 +11,7 @@ export function ToolCallHeader({name, activity, state, expanded}: {
   name: string; activity: ToolActivity; state: CellState; expanded: boolean;
 }) {
   const status = CELL_COPY[state];
+  const recovered = state === CELL_STATE.RECOVERED;
   const liveUpdates = useFleetLiveUpdates(false, state === CELL_STATE.RUNNING);
   const held = liveUpdates !== "live";
   const running = state === CELL_STATE.RUNNING && !held;
@@ -23,12 +24,12 @@ export function ToolCallHeader({name, activity, state, expanded}: {
   return <span data-command-heading="" className="inline-flex min-w-0 flex-1 items-center gap-md text-left">
     <Icon aria-hidden="true" weight={weight} data-tool-bullet="" className={cn("size-4 shrink-0", state === CELL_STATE.SUCCEEDED ? "text-inherit" : status.tone, (held || activity.kind === "approved-access") && "text-muted-foreground")} />
     <span className={cn("min-w-0 flex-1", showTarget && "summary:flex summary:items-center summary:gap-sm", running && "text-foreground")} data-chat-loading={running}>
-      <span className={cn("shrink-0 font-semibold", state === CELL_STATE.RECOVERED && "text-muted-foreground", (state === CELL_STATE.FAILED || state === CELL_STATE.INTERRUPTED || state === CELL_STATE.ATTENTION) && status.tone)}>{toolActivityLabel(activity, true)}</span>
+      <span className={cn("shrink-0 font-semibold", recovered && "text-muted-foreground", (state === CELL_STATE.FAILED || state === CELL_STATE.INTERRUPTED || state === CELL_STATE.ATTENTION) && status.tone)}>{toolActivityLabel(activity, true)}</span>
       {showTarget ? <>{" "}{name === TOOL_NAME.ASK_USER || name === TOOL_NAME.WEB_SEARCH || name === TOOL_NAME.WEB_FETCH
         ? <span className="block wrap-anywhere summary:inline">{target}</span>
         : <OverflowLabel className={cn("flex-1", technical && "font-mono text-mono")} title={target}>{technical ? <code>{target}</code> : target}</OverflowLabel>}</> : null}
     </span>
-    {activity.note && <span className="max-w-[45%] text-end text-label text-(--provider-amber)">{" "}{activity.note}</span>}
-    <span className="sr-only">{held ? " Last confirmed activity" : activity.sessionOpen ? " Process was still running" : activity.note === status.label ? null : ` ${status.label}`}</span>
+    {activity.note && (!recovered || expanded) && <span className="max-w-[45%] text-end text-label text-attention">{" "}{activity.note}</span>}
+    <span className="sr-only">{held ? " Last confirmed activity" : activity.sessionOpen ? " Process was still running" : (!recovered || expanded) && activity.note === status.label ? null : ` ${status.label}`}</span>
   </span>;
 }

@@ -12,9 +12,11 @@ const scope = {workspaceId: "work", fleetId: "fleet", subject: "owner", revision
 const task = summary(undefined, "blocked");
 const turns = [evt({id: "t1", durableTaskId: task.id})];
 
-function Conversation({rows, archived = false, revision = 0}: {rows: string[]; archived?: boolean; revision?: number}) {
+function Conversation({rows, archived = false, revision = 0, showProgress = false}: {rows: string[]; archived?: boolean; revision?: number; showProgress?: boolean}) {
+  const progress = showProgress ? {content: [], activity: null, outcome: "Work is blocked because someone stopped its run.",
+    running: false, stopped: true} : undefined;
   return <FleetDurableTaskProvider {...scope} revision={revision} turns={turns} readOnly={archived}>
-    <section aria-label="Replies">{rows.map(row => <TaskRunBlock key={row} title={task.title} state={task.status} durableTaskId={task.id}>{row}</TaskRunBlock>)}</section>
+    <section aria-label="Replies">{rows.map(row => <TaskRunBlock key={row} title={task.title} state={task.status} durableTaskId={task.id} progress={progress}>{row}</TaskRunBlock>)}</section>
     <DurableTaskPanel {...scope} />
   </FleetDurableTaskProvider>;
 }
@@ -55,7 +57,35 @@ it("opens and focuses the single task editor from Summary while every attempt st
   revealTaskCard({current: null});
 });
 
-it("retains the terminal task's goal and recovery point from a native turn binding", async () => {
+it("tries the same stopped task again from its saved progress and leaves the stopped run readable", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const saved = detail(task, task.id);
+  const headers = {etag: `"${"a".repeat(64)}"`};
+  let current = task;
+  const network = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+    if (init?.method === "PATCH") return pending.promise;
+    const isList = typeof input === "string" && input.includes("?limit=");
+    return Response.json(isList ? {items: [current], next_cursor: null} : detail(current, task.id), {headers});
+  });
+  vi.stubGlobal("fetch", network);
+  render(<Conversation rows={["Stopped attempt"]} showProgress />);
+  const replies = within(screen.getByRole("region", {name: "Replies"}));
+  const tryAgain = await replies.findByRole("button", {name: "Try again"});
+  expect(replies.getByText("Progress saved. You can try again from here.")).toBeTruthy();
+  expect(replies.getByText("Someone stopped the run.")).toBeTruthy();
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+  expect(replies.getByText("Trying again…")).toBeTruthy();
+  const request = network.mock.calls.find(([, init]) => init?.method === "PATCH");
+  expect(request?.[1]?.body).toBe(JSON.stringify({state: "ready", expected_generation: 1}));
+  current = {...task, status: "ready", generation: 2, resource_version: 2};
+  pending.resolve(Response.json({...saved, resource_version: 2, context: {...saved.context, generation: 2, state: "ready"}}, {headers}));
+  await waitFor(() => expect(replies.queryByRole("button", {name: "Try again"})).toBeNull());
+  expect(document.activeElement).toBe(replies.getByRole("button", {name: "PR #123 repair Stopped"}));
+  expect(replies.getByText("Stopped attempt")).toBeTruthy();
+});
+
+it("retains the terminal task's goal and repository progress from a native turn binding", async () => {
   const done = summary(task.id, "done", 4);
   const saved = detail(done, done.id);
   const target = {kind: "existing_pr", repository: "api/console", number: 123, branch: "repair",
@@ -72,13 +102,8 @@ it("retains the terminal task's goal and recovery point from a native turn bindi
   if (!details) throw new Error("Missing goal disclosure");
   const goal = within(details);
   expect(goal.getByRole("link", {name: "api/console #123"}).getAttribute("href")).toBe(target.url);
-  const evidence = replies.getByText("Progress and recovery").closest("details");
-  expect(evidence?.open).toBe(false);
-  fireEvent.click(replies.getByText("Progress and recovery"));
-  expect(evidence?.open).toBe(true);
   expect(replies.getAllByRole("link", {name: "api/console #123"})).toHaveLength(1);
   expect(replies.getByText(target.head)).toBeTruthy();
-  expect(replies.getByText("Saved", {selector: "dd"})).toBeTruthy();
   expect(replies.queryByRole("button", {name: /^Edit completion check/})).toBeNull();
   expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();
   await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
@@ -94,5 +119,5 @@ it("places a newer blocked detail ahead of the list's waiting work and shows the
   const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
   const blocked = await work.findByRole("button", {name: "PR #123 repair Blocked"});
   expect(work.getAllByRole("button", {name: /PR #/})[0]).toBe(blocked);
-  expect(within(screen.getByRole("region", {name: "Replies"})).getByRole("button", {expanded: true, name: "PR #123 repair Blocked"})).toBeTruthy();
+  expect(within(screen.getByRole("region", {name: "Replies"})).getByRole("button", {expanded: true, name: "PR #123 repair Stopped"})).toBeTruthy();
 });

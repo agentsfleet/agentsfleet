@@ -15,14 +15,14 @@ export function SaveNoticeElement({refusal, resumed}: SaveNotice) {
   return <div data-role="system" data-compact="true" className="min-w-0 py-md text-conversation leading-conversation">
     {resumed ? <Accordion type="single" collapsible>
       <AccordionItem value="save-notice" className="border-0">
-        <AccordionTrigger className="min-h-11 w-fit gap-md px-0 py-xs font-normal text-muted-foreground hover:no-underline summary:min-h-9">
+        <AccordionTrigger className="min-h-11 w-fit gap-md px-0 py-xs font-normal text-text-subtle hover:no-underline summary:min-h-9">
           {SAVING_AGAIN}
         </AccordionTrigger>
-        <AccordionContent><p className="wrap-anywhere text-warning">{warning}</p></AccordionContent>
+        <AccordionContent><p className="wrap-anywhere text-attention">{warning}</p></AccordionContent>
       </AccordionItem>
     </Accordion> : <output className="flex items-start gap-md">
-      <WarningCircleIcon size={16} className="mt-xs shrink-0 text-warning" aria-hidden="true" />
-      <span className="min-w-0 wrap-anywhere text-warning">{warning}</span>
+      <WarningCircleIcon size={16} className="mt-xs shrink-0 text-attention" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere text-muted-foreground">{warning}</span>
     </output>}
   </div>;
 }

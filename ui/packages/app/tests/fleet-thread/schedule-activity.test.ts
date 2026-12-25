@@ -63,24 +63,30 @@ it("keeps excluded payload fields hidden when repeated schedule receipts are exp
 
 it("names a durable task stop and discloses the recorded report separately", () => {
   const id = "019f0000-0000-7000-8000-000000000001";
+  const markdown = "## Checks\n\n**No release found.**\n\n| Check | Result |\n| --- | --- |\n| Tag | Missing |\n\n```sh\ngit tag --list\n```";
   const payload = {kind: "durable_task_report", durable_task_id: id, title: "Check the release",
-    state: "blocked", summary: "No release found.", reason: "Missing tag", generation: 2};
+    state: "blocked", summary: markdown, reason: "Missing tag", generation: 2};
   const row = {...SCHEDULE_TURN, event_type: "chat", actor: "durable_task_report:" + id, request_json: JSON.stringify(payload)};
   mockStream([rowToTurn(row)]);
   const {container} = renderThread();
   expect(screen.getByText("Task report")).toBeTruthy();
-  expect(screen.getByText("Check the release · Blocked. No release found.")).toBeTruthy();
-  expect(container.querySelector("pre")).toBeNull();
+  expect(screen.getByText("Check the release · Blocked")).toBeTruthy();
+  expect(screen.getByRole("heading", {name: "Checks"})).toBeTruthy();
+  expect(container.querySelector(".fleet-markdown strong")?.textContent).toBe("No release found.");
+  expect(screen.getByRole("cell", {name: "Missing"})).toBeTruthy();
+  expect(container.querySelector("[data-code-block] pre code")?.textContent).toBe("git tag --list\n");
+  expect(screen.getByRole("button", {name: "Copy code"})).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Report details"}));
-  expect(container.querySelector("pre")?.textContent).toContain("Missing tag");
+  expect(screen.getByRole("button", {name: "Copy JSON"})).toBeTruthy();
+  expect([...container.querySelectorAll("pre")].at(-1)?.textContent).toContain("Missing tag");
   expect(rowToTurn({...row, actor: "slack:member"}).text).toBe("Message received");
   expect(rowToTurn({...row, actor: "durable_task_report:other"}).text).toBe("Message received");
   const headline = (state: string, summary: string | null, reason: string | null) =>
     rowToTurn({...row, request_json: JSON.stringify({...payload, state, summary, reason})}).text;
-  expect(headline("blocked", null, "Missing tag")).toBe("Check the release · Blocked. Missing tag");
+  expect(headline("blocked", null, "Missing tag")).toBe("Check the release · Blocked");
   expect(headline("paused", null, "human_control")).toBe("Check the release · Paused");
   expect(headline("cancelled", null, "fleet_control")).toBe("Check the release · Canceled");
   const longSummary = "Review the result. ".repeat(24) + "✅";
-  expect(headline("done", longSummary, null)).toContain(longSummary);
-  expect(headline("question", "Which tag?", null)).toBe("Check the release · Needs a reply. Which tag?");
+  expect(headline("done", longSummary, null)).toBe("Check the release · Done");
+  expect(headline("question", "Which tag?", null)).toBe("Check the release · Needs a reply");
 });

@@ -41,7 +41,7 @@ describe("TaskRunBlock", () => {
 
     const [first, second] = Array.from(blocks) as [HTMLElement, HTMLElement];
     expect(within(first).getByTestId("task-run-title").textContent).toBe("lint-fixer");
-    expect(within(first).getByTestId("task-run-state").textContent).toBe("In progress");
+    expect(within(first).getByTestId("task-run-state").textContent).toBe("Working");
     expect(within(first).getByText("Fixed 9 of 14 lint errors; next src/api.")).toBeTruthy();
 
     expect(within(second).getByTestId("task-run-title").textContent).toBe("test-fixer");
