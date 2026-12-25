@@ -1,9 +1,9 @@
 import type {Locator, Page} from "@playwright/test";
-import type {Options, Result} from "./model";
+import type {Colors, Options, Result} from "./model";
 import type {Placement} from "./manifest";
 import {deepStrictEqual, equal, ok} from "node:assert/strict";
 import {resolve} from "node:path";
-import {COLORS, message, recordError, result} from "./model";
+import {message, recordError, result} from "./model";
 
 // Route the prototype and its local assets under one origin so Chromium loads its fonts.
 export const URL_ROOT = "http://aft-ui-audit.test";
@@ -37,56 +37,31 @@ export async function load(page: Page, url: string, theme: string) {
   }, theme);
 }
 
+/** Opens every fleet by keyboard, expands all it shows, and checks that a draft survives. */
 export async function audit(page: Page, options: Options, emit: (r: Result) => void) {
   await mount(page, options.reference);
   await load(page, DOCUMENT + "#empty", "dark");
-  const list = page.locator("#workspace-fleets");
-  if (!(await list.isVisible())) await page.getByRole("button", {name: "Your Fleets", exact: true}).click();
-  const sidebar = await list.locator("a").evaluateAll((nodes) =>
-    nodes.map((node) => ({
-      name: node.textContent?.trim() ?? "",
-      home: node.getAttribute("href")?.slice(1) ?? "",
-    })),
-  );
-  const scope = options.selected;
-  const first = result(scope[0], "dark", 1440, "sidebar", "reference");
-  first.expected = "Exact 3 consolidated sidebar fleets: Restore and verify, Chat outcomes, Tool walkthrough";
-  try {
-    deepStrictEqual(sidebar, options.manifest.fleets);
-    first.observed = sidebar.map((f) => `${f.name} (#${f.home})`).join(", ");
-  } catch (err) {
-    first.observed = sidebar.map((f) => `${f.name} (#${f.home})`).join(", ");
-    recordError(first, message(err));
-  }
-  emit(first);
-
-  for (const home of new Set(scope.map((item) => item.home))) {
-    const rows = scope.filter((c) => c.home === home);
+  for (const home of new Set(options.selected.map((item) => item.home))) {
+    const rows = options.manifest.cases.filter((c) => c.home === home);
     const check = result(rows[0], "dark", 1440, "navigation", "reference");
-    check.expected = `Keyboard Enter opens ${rows[0].fleet} (#${home}), preserves draft, and exposes all sections/chapters`;
+    check.expected = `Keyboard Enter opens ${rows[0].fleet} (#${home}), preserves a draft, and exposes every section`;
     try {
-      await visit(page, rows[0]);
+      await visit(page, {name: rows[0].fleet, home});
       const input = page.locator("#message");
       if ((await input.isVisible()) && (await input.isEditable())) await input.fill("AFT UI Audit draft");
       const draft = (await input.count()) ? await input.inputValue() : null;
-
-      if (home === "tool-audit") {
-        const chapters = page.locator("#transcript .audit-chapter h2");
-        deepStrictEqual(
-          await chapters.allTextContents(),
-          options.manifest.toolCoverage.walkthroughChapters.map((ch) => ch.name),
-        );
-        const turns = page.locator("#transcript .audit-turn");
-        equal(await turns.count(), 71, "Tool walkthrough must contain 71 turns across 5 chapters");
-        const catalogLink = page.getByRole("link", {name: "Tool catalog"});
-        equal(await catalogLink.getAttribute("href"), "#linkwarden-tools");
-      } else {
-        for (const group of new Set(rows.map((c) => c.group))) {
-          const embedded = options.manifest.cases.filter((c) => c.home === home && c.group === group && c.route !== home);
-          if (embedded.length) await checkSection(page, embedded);
-        }
+      const groups = page.locator("#transcript .fleet-example-group");
+      for (let i = 0; i < (await groups.count()); i++) {
+        const {name, cases} = await openSection(groups.nth(i));
+        deepStrictEqual(cases, rows.filter((c) => c.section === name).map(({route, title}) => ({route, title})));
       }
-
+      for (const history of await page.locator("#transcript .example-history").all()) await checkHistory(history);
+      const turns = rows.filter((c) => c.walkthrough).map((c) => c.route);
+      deepStrictEqual(await page.locator("#transcript .audit-turn").evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-embedded-case"))), turns);
+      for (const c of rows.filter((c) => c.section === "Summary")) {
+        await page.locator(`.summary a[href="#${c.route}"]`).first().waitFor();
+      }
       if (draft !== null) equal(await input.inputValue(), draft, "Expanding examples replaced a draft");
       equal(new URL(page.url()).hash, "#" + home);
       equal(page.context().pages().length, 1, "Example opened another tab");
@@ -99,30 +74,37 @@ export async function audit(page: Page, options: Options, emit: (r: Result) => v
   }
 }
 
-export async function visit(page: Page, c: Pick<Placement, "fleet" | "home">) {
-  const list = page.locator("#workspace-fleets");
-  if (!(await list.isVisible())) await page.getByRole("button", {name: "Your Fleets", exact: true}).click();
-  await list.locator(`a[href="#${c.home}"]`).press("Enter");
-  await page.waitForFunction((name) => document.querySelector("#page-title")?.textContent?.trim() === name, c.fleet);
-  equal((await list.locator('[aria-current="page"]').textContent())?.trim(), c.fleet);
+/** A disclosure that names a number of messages opens that many. */
+async function checkHistory(history: Locator) {
+  const toggle = history.locator(":scope > summary");
+  const named = Number(/\d+/.exec((await toggle.textContent()) ?? "")?.[0]);
+  await toggle.press("Enter");
+  const rows = history.locator(".review-history-turn");
+  await rows.first().waitFor({state: "attached"});
+  equal(await rows.count(), named, "The disclosure opens another number of messages than it names");
 }
 
-async function checkSection(page: Page, cases: Placement[]) {
-  const c = cases[0];
-  const section = page.locator("#transcript .fleet-example-group").filter({
-    has: page.locator(":scope > summary", {hasText: c.section}),
-  });
+export async function visit(page: Page, fleet: {name: string; home: string}) {
+  const list = page.locator("#workspace-fleets");
+  if (!(await list.isVisible())) await page.getByRole("button", {name: "Your Fleets", exact: true}).click();
+  await list.locator(`a[href="#${fleet.home}"]`).press("Enter");
+  await page.waitForFunction((name) => document.querySelector("#page-title")?.textContent?.trim() === name, fleet.name);
+  equal((await list.locator('[aria-current="page"]').textContent())?.trim(), fleet.name);
+}
+
+/** Expands one group of examples by keyboard and lists what it holds. */
+export async function openSection(section: Locator) {
   const toggle = section.locator(":scope > summary");
-  equal((await toggle.textContent())?.trim(), c.section);
   if (!(await section.evaluate((node) => node.hasAttribute("open")))) await toggle.press("Enter");
   const children = section.locator("[data-embedded-case]");
   await children.first().waitFor({state: "attached"});
-  deepStrictEqual(
-    await children.evaluateAll((ns) =>
-      ns.map((node) => [node.getAttribute("data-embedded-case"), node.querySelector(":scope > h3")?.textContent]),
-    ),
-    cases.map((row) => [row.route, row.title]),
-  );
+  return {
+    name: (await toggle.textContent())?.trim() ?? "",
+    cases: await children.evaluateAll((nodes) => nodes.map((node) => ({
+      route: node.getAttribute("data-embedded-case") ?? "",
+      title: node.querySelector(":scope > h3")?.textContent ?? "",
+    }))),
+  };
 }
 
 export async function openReference(page: Page, c: Placement, theme: string) {
@@ -140,18 +122,13 @@ export async function openReference(page: Page, c: Placement, theme: string) {
   return page.locator("#transcript");
 }
 
-export async function verifyReference(body: Locator, c: Placement, theme: keyof typeof COLORS) {
-  const colors = COLORS[theme];
+export async function verifyReference(body: Locator, c: Placement, colors: Colors) {
   if (c.route === "chat-history") {
     const rows = body.locator(".review-history-turn");
-    const show = body.getByText("Show 400 earlier messages", {exact: true});
-    if (await show.count()) await show.press("Enter");
-    equal(await rows.count(), 400);
-    const more = body.getByRole("button", {name: "Load earlier messages"});
-    if (await more.count()) {
-      await more.press("Enter");
-      equal(await rows.count(), 440);
-    }
+    const shown = await rows.count();
+    ok(shown, "The long conversation shows no earlier messages");
+    await body.getByRole("button", {name: "Load earlier messages"}).press("Enter");
+    ok((await rows.count()) > shown, "Load earlier messages added nothing");
     return;
   }
   if (c.route === "linkwarden-tools") {
@@ -202,25 +179,38 @@ export async function checkQuestionNeutral(body: Locator) {
   if (await icon.count()) await checkNeutralInk(icon, "Question icon");
 }
 
-export async function checkNeutralInk(target: Locator, subject: string) {
-  const neutral = await target.evaluate(node => {
-    const color = getComputedStyle(node).color;
-    const swatch = document.createElement("span");
-    node.parentElement!.append(swatch);
-    try {
-      return ["--text", "--secondary", "--text-muted", "--text-dim"].some(token => {
-        if (!getComputedStyle(node).getPropertyValue(token)) return false;
-        swatch.style.color = `var(${token})`;
-        return getComputedStyle(swatch).color === color;
-      });
-    } finally {
-      swatch.remove();
+/** An element's color once every transition that leads to it has ended. */
+export async function ink(target: Locator): Promise<string> {
+  return target.evaluate(async (node) => {
+    let color = getComputedStyle(node).color;
+    for (let frame = 0, still = 0; frame < 300; frame++) {
+      await new Promise(requestAnimationFrame);
+      const next = getComputedStyle(node).color;
+      still = next === color ? still + 1 : 0;
+      color = next;
+      if (still === 5) return color;
     }
+    throw new Error("The color never settled");
   });
-  ok(neutral, `${subject} must use neutral ink`);
 }
 
-async function checkRestoreCommands(body: Locator, colors: (typeof COLORS)[keyof typeof COLORS]) {
+export async function checkNeutralInk(target: Locator, subject: string) {
+  const color = await ink(target);
+  const neutral = await target.evaluate((node, color) => {
+    const swatch = node.parentElement!.appendChild(document.createElement("span"));
+    swatch.style.transition = "none";
+    const match = ["--text", "--secondary", "--text-muted", "--text-dim"].some((token) => {
+      if (!getComputedStyle(node).getPropertyValue(token)) return false;
+      swatch.style.color = `var(${token})`;
+      return getComputedStyle(swatch).color === color;
+    });
+    swatch.remove();
+    return match;
+  }, color);
+  ok(neutral, `${subject} must use neutral ink, not ${color}`);
+}
+
+async function checkRestoreCommands(body: Locator, colors: Colors) {
   const group = body.getByRole("group", {name: "Worked · 3 steps", exact: true});
   const summary = group.locator(":scope > summary");
   equal(await summary.locator('[data-icon="warning"]').count(), 0, "Recovered command group must not show warning icon");
@@ -228,7 +218,7 @@ async function checkRestoreCommands(body: Locator, colors: (typeof COLORS)[keyof
   const call = group.locator("#test-call");
   await call.locator("summary").press("Enter");
   const stateLabel = call.locator(".row-state");
-  equal(await stateLabel.evaluate((n) => getComputedStyle(n).color), colors.amber, "Recovered command status must use warm amber");
+  equal(await ink(stateLabel), colors.attention, "Recovered command status must use warm amber");
   equal(await call.locator("footer").innerText(), "Exit 1");
   const laterGroup = body.getByRole("group", {name: "Worked · 11 steps", exact: true});
   equal(

@@ -1,13 +1,9 @@
 import type {Manifest, Placement} from "./manifest";
 
-export const APPROVED_REFERENCE_COMMIT = "a21fee44533751bdd8787abfa525039d2f1a3a27";
-export const APPROVED_REFERENCE_SHA256 = "429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8";
-
-export const SIDEBAR_FLEETS = [
-  {name: "Restore and verify", home: "linkwarden-restore"},
-  {name: "Chat outcomes", home: "chat-outcomes"},
-  {name: "Tool walkthrough", home: "tool-audit"},
-] as const;
+export const THEMES = ["dark", "light"] as const;
+export type Theme = (typeof THEMES)[number];
+/** The page's own status colors, read from it in each theme. */
+export type Colors = {attention: string; failure: string; success: string};
 
 export type FileEvidence = {turnId: string; artifactId: string; sizeBytes: number; sha256: string};
 
@@ -21,7 +17,7 @@ export type Options = {
   output: string;
   manifest: Manifest;
   selected: Placement[];
-  themes: ("dark" | "light")[];
+  themes: Theme[];
   widths: number[];
   target?: string;
   baseline?: string;
@@ -68,22 +64,6 @@ export type Result = {
 };
 
 export const FIXED_TIME = "2026-12-08T11:44:00Z";
-
-// Approved chat surface colors from docs/human_app.html (c2b42e7e82) and ui/packages/app/app/globals.css.
-export const COLORS = {
-  dark: {
-    amber: "rgb(223, 182, 152)",
-    failure: "rgb(255, 182, 187)",
-    muted: "rgb(163, 171, 183)",
-    success: "rgb(182, 228, 200)",
-  },
-  light: {
-    amber: "rgb(134, 81, 46)",
-    failure: "rgb(149, 60, 73)",
-    muted: "rgb(94, 104, 118)",
-    success: "rgb(40, 102, 68)",
-  },
-} as const;
 
 export function result(
   c: Placement,

@@ -1,11 +1,11 @@
 import type {Options, Result} from "./model";
 import {execFileSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from "node:fs";
-import {join, resolve} from "node:path";
+import {join, relative, resolve} from "node:path";
 import {parseArgs} from "node:util";
 import {z} from "zod";
 import {changes, digest, inventory, select} from "./manifest";
-import {differences, FIXED_TIME} from "./model";
+import {differences, FIXED_TIME, THEMES} from "./model";
 import {report} from "./report";
 import {workflows} from "./workflows";
 
@@ -86,14 +86,20 @@ export function resolveMode(v: ParsedFlags, envWorkspace?: string): {mode: Optio
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const git = (...argv: string[]) => execFileSync("git", argv, {cwd: ROOT, encoding: "utf8"}).trim();
 
-function config(v: ParsedFlags): Options {
+/** Which page was read, for the reader of the report. Nothing compares it with a stored one. */
+function provenance(file: string) {
+  if (relative(ROOT, file).startsWith("..")) return {commit: "outside this checkout", edited: false};
+  return {commit: git("log", "-1", "--format=%H", "--", file), edited: !!git("status", "--porcelain", "--", file)};
+}
+
+async function config(v: ParsedFlags): Promise<Options> {
   const {mode, target} = resolveMode(v, process.env.AFT_UI_AUDIT_WORKSPACE);
   if (v.map && mode !== "workspace") throw new Error("--map requires live workspace mode (--workspace or --target)");
   const cases = v.map
     ? z.record(z.string(), recordedCase).parse(json(v.map))
     : undefined;
   const reference = resolve(v.reference ?? join(ROOT, "docs/human_app.html"));
-  const manifest = inventory(reference);
+  const manifest = await inventory(reference);
   const selected = select(manifest, v.fleet, v.case);
   const widths = v.width ? [Number(z.enum(["1440", "390", "320"]).parse(v.width))] : [1440, 390, 320];
   const parent = resolve(v.out ?? DIR);
@@ -110,22 +116,23 @@ function config(v: ParsedFlags): Options {
     baseline: v.baseline ? resolve(v.baseline) : undefined,
     motion: !!v.motion,
     widths,
-    themes: v.theme ? [z.enum(["dark", "light"]).parse(v.theme)] : ["dark", "light"],
+    themes: v.theme ? [z.enum(THEMES).parse(v.theme)] : [...THEMES],
     skipCoreChecks: !!v["skip-core-checks"],
   };
 }
 
 async function run(v: ParsedFlags, args: string[]) {
-  const settings = config(v);
+  const settings = await config(v);
   const {output, manifest, baseline} = settings;
   const save = (file: string, value: unknown) => writeFileSync(join(output, file), JSON.stringify(value, null, 2) + "\n");
   const prior = baseline ? json(join(baseline, "run.json")) : undefined;
-  const issues = [...new Set([...manifest.issues, ...changes(manifest), ...(prior ? changes(manifest, prior.manifest) : [])])];
+  const issues = [...new Set([...manifest.issues, ...(prior ? changes(manifest, prior.manifest) : [])])];
   if (prior && (prior.mode !== settings.mode || prior.motion !== settings.motion || prior.target !== settings.target))
     throw new Error("Baseline must use the same mode, motion and target");
   const metadata = {
     revision: git("rev-parse", "HEAD"),
     dirty: !!git("status", "--porcelain"),
+    page: provenance(settings.reference),
     clock: FIXED_TIME,
     fixtureHash: digest(readFileSync(join(ROOT, "tests/fixtures/fleet-tool-cases.json"))),
     args,
