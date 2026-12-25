@@ -27,7 +27,7 @@ it("coalesces simultaneous reads, validates pages, and deduplicates a continued 
   expect(current.getSnapshot()).toMatchObject({loading: false, more: true, items: [row("first")]});
   await current.load(true);
   expect(current.getSnapshot()).toMatchObject({loading: false, more: false, items: [row("first"), row("next")]});
-  expect(fetcher.mock.calls.map(call => call[0])).toEqual([`${path}?limit=50`, `${path}?limit=50&starting_after=opaque`]);
+  expect(fetcher.mock.calls.map(call => call[0])).toEqual([`${path}`, `${path}?starting_after=opaque`]);
   await current.load(true);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });

@@ -3,9 +3,6 @@ import { cache } from "react";
 import { getModelLibrary } from "@/lib/api/model_library";
 import { modelLabelsOf, type ModelLabels } from "@/lib/model-labels";
 
-/** The server's page ceiling (`MAX_LIMIT` in af_core::paging), so the walk takes the fewest round trips. */
-const CATALOGUE_PAGE_LIMIT = 100;
-
 /** The complete catalogue, advanced models included, reduced to unambiguous labels. */
 async function readModelLabels(token: string): Promise<ModelLabels> {
   const models: LibraryModel[] = [];
@@ -14,7 +11,7 @@ async function readModelLabels(token: string): Promise<ModelLabels> {
   // walk reads to the end; only a repeated cursor, which would replay forever, fails it.
   const followed = new Set<string>();
   for (;;) {
-    const library = await getModelLibrary(token, true, cursor, CATALOGUE_PAGE_LIMIT);
+    const library = await getModelLibrary(token, true, cursor);
     models.push(...library.models);
     cursor = library.next_cursor;
     if (cursor === null) return modelLabelsOf(models);

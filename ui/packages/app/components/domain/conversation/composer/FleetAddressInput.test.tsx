@@ -162,7 +162,7 @@ it("never displays a late list from another workspace", async () => {
   await act(async () => late.resolve(page()));
   expect(screen.queryByText("@bob")).toBeNull();
   expect(read.mock.calls.map(([url]) => url)).toEqual([
-    `/live/v1/workspaces/${WORKSPACE}/fleets?limit=50`, `/live/v1/workspaces/${OTHER}/fleets?limit=50`,
+    `/live/v1/workspaces/${WORKSPACE}/fleets`, `/live/v1/workspaces/${OTHER}/fleets`,
   ]);
   view.rerender(<Harness disabled />);
   expect(screen.queryByRole("listbox")).toBeNull();

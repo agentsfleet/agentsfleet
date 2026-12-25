@@ -34,9 +34,9 @@ describe("listMemories", () => {
       json: async () => ({ items: [entry], total: 1, next_cursor: null }),
     });
     const { listMemories } = await import("./memory");
-    const res = await listMemories("ws_1", "z_1", "tok", { limit: 50 });
+    const res = await listMemories("ws_1", "z_1", "tok");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/workspaces/ws_1/fleets/z_1/memories?limit=50"),
+      expect.stringMatching(/\/v1\/workspaces\/ws_1\/fleets\/z_1\/memories$/),
       expect.objectContaining({ method: "GET" }),
     );
     expect(res.items[0]?.content).toBe("reviewers use spaces");
@@ -51,7 +51,7 @@ describe("listMemories", () => {
       json: async () => ({ items: [], total: 0, next_cursor: null }),
     });
     const { listMemories } = await import("./memory");
-    await listMemories("ws_1", "z_1", "tok", { starting_after: "1700:alpha" });
+    await listMemories("ws_1", "z_1", "tok", "1700:alpha");
     const url = fetchMock.mock.calls[0]![0] as string;
     expect(url).toContain("starting_after=1700%3Aalpha");
   });
