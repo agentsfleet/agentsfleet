@@ -8,7 +8,9 @@ use opentelemetry::metrics::{Counter, Histogram};
 use crate::error::Result;
 use crate::metrics::declared::memory as declared;
 use crate::metrics::instrument::{Instruments, Reading};
-use crate::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
+use crate::metrics::label::memory::{
+    HttpStatusClass, MemoryBackendKind, MemoryOpOutcome, MemoryOperation, MemoryProviderCode,
+};
 use crate::metrics::observed::Observed;
 use crate::producers::installed;
 use crate::semconv;
@@ -39,6 +41,7 @@ pub struct Handles {
     dropped_bytes: Counter<u64>,
     skipped: Counter<u64>,
     search_zero_hits: Counter<u64>,
+    degraded: Counter<u64>,
     search_ms: Histogram<f64>,
     ingest_ms: Histogram<f64>,
 }
@@ -58,6 +61,7 @@ impl Handles {
             dropped_bytes: instruments.counter_u64(&declared::MEMORY_LOAD_DROPPED_BYTES_TOTAL)?,
             skipped: instruments.counter_u64(&declared::MEMORY_CAPTURE_SKIPPED_TOTAL)?,
             search_zero_hits: instruments.counter_u64(&declared::MEMORY_SEARCH_ZERO_HITS_TOTAL)?,
+            degraded: instruments.counter_u64(&declared::MEMORY_BACKEND_DEGRADED_TOTAL)?,
             search_ms: instruments.histogram_f64(&declared::MEMORY_SEARCH_MS)?,
             ingest_ms: instruments.histogram_f64(&declared::MEMORY_INGEST_MS)?,
         };
@@ -143,6 +147,20 @@ pub fn capture_skipped(entries: u64) {
 pub fn search_found_nothing() {
     if let Some(producers) = installed() {
         producers.memory.search_zero_hits.add(1, &[]);
+    }
+}
+
+/// Records an operation that fell back or failed on its backend, and why.
+pub fn degraded(operation: MemoryOperation, status: HttpStatusClass, code: MemoryProviderCode) {
+    if let Some(producers) = installed() {
+        producers.memory.degraded.add(
+            1,
+            &[
+                KeyValue::new(semconv::LABEL_OPERATION, operation.as_str()),
+                KeyValue::new(semconv::LABEL_HTTP_STATUS_CLASS, status.as_str()),
+                KeyValue::new(semconv::LABEL_PROVIDER_CODE, code.as_str()),
+            ],
+        );
     }
 }
 

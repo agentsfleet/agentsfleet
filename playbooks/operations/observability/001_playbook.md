@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Installs one environment folder, six dashboards and four Grafana-managed alerts from `assets/`.
+Installs one environment folder, six dashboards and seven Grafana-managed alerts from `assets/`.
 The six `dashboard*.json` files and `alerts.json` are the source for apply, review and drift checks.
 Reconcile any change made in the Grafana editor back into them.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
@@ -80,7 +80,8 @@ Run each command for `dev`, then repeat with `prod`.
 - The folder holds Overview, Chat latency, API & Database, Scheduler, Models and Sandbox, and their links work.
 - Queries use the pinned Prometheus datasource.
   Chat latency also takes a Tempo datasource and fleet identifier, which do not filter the other pages.
-- The four alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
+- The seven alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
+- The Overview page starts with the panels that show trouble: run success, chat response, where a chat's time goes, memory saves, tasks stopped without a result and runner check-ins.
 - `agentsfleet_worker_running` returns at least one series.
 - No token appears in process arguments or logs.
 
@@ -150,11 +151,11 @@ One daemon stage per fleet (`agentsfleet.<verb>.<stage>_ms`):
 { name = "fleet.report" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(span."agentsfleet.report.commit_ms", .95, .99)
 ```
 
-Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_assign`, `assign_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `assign_to_report`, `report_to_complete`, or `event_to_complete`):
+Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_assign`, `assign_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `assign_to_report`, `report_to_complete`, `event_to_complete`, `model`, or `tools`). `lane` is `chat`, `task` or `subagent`; keep it in the query, because one durable task's minutes can set the p99 for every chat:
 
 ```promql
-histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
-histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane="chat"}[5m])))
+histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane="chat"}[5m])))
 ```
 
 `duration` is in nanoseconds and each `agentsfleet.delivery.*_ms` attribute is in milliseconds. Each Tempo panel reads at most 1,000 matching spans in the selected range; narrow the time window when a search reaches that limit. To verify, send ten chats to one fleet and run the first query in Grafana Explore against Tempo. If empty, check the daemon's OpenTelemetry Protocol (OTLP) export settings in [Before you begin](#before-you-begin) and confirm a report settled.

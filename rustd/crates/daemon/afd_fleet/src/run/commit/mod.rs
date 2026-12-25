@@ -81,7 +81,7 @@ pub enum Committed {
         /// wake the outbound workers about.
         owed: Option<Owing>,
         /// The task's notice, when its settlement replaced the answer.
-        notice: Option<&'static str>,
+        notice: Option<std::borrow::Cow<'static, str>>,
         /// The folds this answer settled.
         folds: Folds,
         /// Whether this turn owns a row in `runner.checkpoint_heads`.
@@ -266,7 +266,7 @@ impl Runs {
             .await?;
         let succeeded = report.outcome.verdict.succeeded();
         let read_through = report.folded_through_sequence.filter(|_| succeeded);
-        let answer = notice.unwrap_or(report.outcome.response_text);
+        let answer = notice.as_deref().unwrap_or(report.outcome.response_text);
         let folds = self
             .settle_folds(
                 &mut transaction,

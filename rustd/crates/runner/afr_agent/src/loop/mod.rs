@@ -39,6 +39,9 @@ pub(crate) struct Harness<'s, 'run> {
     off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
     assessed_mark: durable_task::AssessedMark,
+    /// What ended this run before it finished, in the words its report
+    /// carries; none when it was stopped from outside.
+    stopped_by: Option<&'static str>,
     pub(crate) shared: &'s Shared<'run>,
     /// Loop nesting depth (always 0 now that subagents run on independent lanes).
     pub(crate) depth: u8,
@@ -77,12 +80,24 @@ impl Harness<'_, '_> {
     /// Runs the root's turns to their end, with a durable task's additions
     /// when it is one; `guffbolt` drives every child's.
     pub(crate) async fn drive(&mut self) -> Ending {
-        if !self.take_waiting_task_input().await {
-            return Ending::Stopped;
+        if let Some(ending) = self.take_waiting_task_input().await {
+            return ending;
         }
         let mut state = std::mem::take(&mut self.driver);
         let ending = if self.task.is_some() {
-            guffbolt::drive(self, &mut durable_task::DurableTask, &mut state).await
+            let mut additions = durable_task::DurableTask::default();
+            let ending = guffbolt::drive(self, &mut additions, &mut state).await;
+            if additions.reply_cut {
+                self.stopped(stopped::REPLY_CUT)
+            } else if matches!(ending, Ending::Stopped)
+                && self.stopped_by.is_none()
+                && self.durable_task_execution_budget().is_none()
+            {
+                // No time was left when the loop began, so no step ran.
+                self.stopped(stopped::TIME_SPENT)
+            } else {
+                ending
+            }
         } else {
             guffbolt::drive(self, &mut recovery_boundary::Root, &mut state).await
         };
@@ -108,6 +123,7 @@ mod recovery_boundary;
 mod recovery_notes;
 mod recovery_receipt;
 pub(crate) mod shared;
+mod stopped;
 mod summary;
 mod task_source;
 mod uploads;

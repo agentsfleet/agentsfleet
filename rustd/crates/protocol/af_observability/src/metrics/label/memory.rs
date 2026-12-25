@@ -41,3 +41,65 @@ closed_set! {
         BadResponse => "bad_response",
     }
 }
+
+closed_set! {
+    /// Which memory operation fell back or failed on its backend.
+    MemoryOperation {
+        /// A model's recall during a run.
+        Recall => "recall",
+        /// The embedding a search ranks by.
+        EmbedSearch => "embed_search",
+        /// The embedding that finds the facts a turn may change.
+        EmbedReconcile => "embed_reconcile",
+        /// The provider key's read from the vault.
+        KeyLookup => "key_lookup",
+        /// A settled turn's extraction into facts.
+        Ingest => "ingest",
+        /// A queued turn's read back from its row.
+        IngestDecode => "ingest_decode",
+        /// A deleted fleet's erasure.
+        PurgeFleet => "purge_fleet",
+        /// A deleted workspace's erasure.
+        PurgeWorkspace => "purge_workspace",
+    }
+}
+
+closed_set! {
+    /// Class of the HTTP status the memory model's provider refused with.
+    HttpStatusClass {
+        /// The provider refused the request.
+        Client => "4xx",
+        /// The provider failed.
+        Server => "5xx",
+        /// No status arrived, or the failure was not the provider's.
+        None => "none",
+    }
+}
+
+impl HttpStatusClass {
+    /// The class of a refusal's `status`, when one arrived.
+    #[must_use]
+    pub const fn of(status: Option<u16>) -> Self {
+        match status {
+            Some(400..=499) => Self::Client,
+            Some(500..=599) => Self::Server,
+            _ => Self::None,
+        }
+    }
+}
+
+closed_set! {
+    /// Why the memory model's provider refused, as an operator acts on it.
+    MemoryProviderCode {
+        /// The account has no credit left.
+        InsufficientQuota => "insufficient_quota",
+        /// Too many requests for now.
+        RateLimited => "rate_limited",
+        /// The key was refused.
+        Auth => "auth",
+        /// No answer arrived in time.
+        Timeout => "timeout",
+        /// Any other failure.
+        Other => "other",
+    }
+}

@@ -14,8 +14,8 @@ use afr_tools::CatalogTool;
 use afr_tools::catalog::{MESSAGE, UPDATE_PLAN};
 use tokio_util::sync::CancellationToken;
 
-use super::finish::DETAIL_STOPPED;
 use super::quiet_tests::Asks;
+use super::stopped::SAVE_UNCONFIRMED;
 use super::tests::engine;
 use crate::engine::{AgentEngine as _, AgentRun, Meter, RunOutput};
 use crate::fixture::{Canned, Frames, Script, call, payload, say, unbounded};
@@ -201,7 +201,7 @@ async fn a_receipt_for_another_attempt_or_a_failed_cleanup_stops_the_run() {
         let ResultOutcome::Failed(failure) = output.result.outcome else {
             panic!("{answer:?} ended {:?}", output.result.outcome);
         };
-        assert_eq!(failure.detail, DETAIL_STOPPED, "{answer:?}");
+        assert_eq!(failure.detail, SAVE_UNCONFIRMED, "{answer:?}");
         assert_eq!(sink.saves.load(Ordering::SeqCst), 1, "{answer:?}");
         assert!(output.result.content.is_empty(), "{answer:?}");
     }
@@ -218,7 +218,7 @@ async fn a_publication_lost_at_the_runs_end_stops_the_run() {
     let ResultOutcome::Failed(failure) = output.result.outcome else {
         panic!("a lost publication ended {:?}", output.result.outcome);
     };
-    assert_eq!(failure.detail, DETAIL_STOPPED);
+    assert_eq!(failure.detail, SAVE_UNCONFIRMED);
     assert_eq!(sink.saves.load(Ordering::SeqCst), 1);
     assert!(output.result.content.is_empty());
 }
@@ -245,7 +245,7 @@ async fn a_publication_lost_before_the_next_boundary_stops_the_run_there() {
     let ResultOutcome::Failed(failure) = output.result.outcome else {
         panic!("a lost publication ended {:?}", output.result.outcome);
     };
-    assert_eq!(failure.detail, DETAIL_STOPPED);
+    assert_eq!(failure.detail, SAVE_UNCONFIRMED);
     assert_eq!(sink.saves.load(Ordering::SeqCst), 1, "no second save");
     assert_eq!(script.sent().len(), 2, "the third request was never sent");
 }

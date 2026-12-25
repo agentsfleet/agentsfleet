@@ -34,15 +34,17 @@ use core::time::Duration;
 use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::label::cost::ErrorType;
 use af_observability::metrics::label::fleet::{
-    DeliveryStage, FoldOutcome, IncomingTurnOutcome, ReadyWake, RunnerRun, SignupFailure,
-    SteerPlaced,
+    DeliveryLane, DeliveryStage, FoldOutcome, IncomingTurnOutcome, ReadyWake, RunnerRun,
+    SignupFailure, SteerPlaced,
 };
 use af_observability::metrics::label::http::{
     DiscardReason, OmissionReason, OmittedAttribute, Signal,
 };
 use af_observability::metrics::label::library::{ReadOutcome, Stage, Surface};
 use af_observability::metrics::label::mcp::McpOutcome;
-use af_observability::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
+use af_observability::metrics::label::memory::{
+    HttpStatusClass, MemoryBackendKind, MemoryOpOutcome, MemoryOperation, MemoryProviderCode,
+};
 use af_observability::metrics::registry::Registry;
 use af_observability::producers::cost::Spend;
 use af_observability::producers::{self, GaugeSources};
@@ -94,7 +96,9 @@ fn test_every_fleet_producer_runs_its_body() {
         producers::fleet::fold::folds(*outcome, 3);
     }
     for stage in DeliveryStage::ALL {
-        producers::fleet::delivery_stage(*stage, Duration::from_millis(40));
+        for lane in DeliveryLane::ALL {
+            producers::fleet::delivery_stage(*stage, *lane, Duration::from_millis(40));
+        }
     }
 
     // Both turn counters, over every arm of their closed sets. The label
@@ -210,6 +214,11 @@ fn test_every_memory_producer_runs_its_body() {
         for &outcome in MemoryOpOutcome::ALL {
             producers::memory::search_observed(backend, outcome, Duration::from_millis(15));
             producers::memory::ingest_observed(backend, outcome, Duration::from_millis(45));
+        }
+    }
+    for &operation in MemoryOperation::ALL {
+        for &code in MemoryProviderCode::ALL {
+            producers::memory::degraded(operation, HttpStatusClass::of(Some(429)), code);
         }
     }
     for &outcome in McpOutcome::ALL {

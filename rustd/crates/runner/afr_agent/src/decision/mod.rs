@@ -55,6 +55,19 @@ pub(crate) fn exceeds_input(failure: &crate::Error) -> bool {
     } if *code == af_core::error_code::PAYLOAD_TOO_LARGE)
 }
 
+/// Whether `agentsfleetd` refused a decision because the workspace's wallet
+/// cannot cover it.
+pub(crate) fn out_of_credit(failure: &crate::Error) -> bool {
+    matches!(failure.kind(), crate::error::ErrorKind::DurableTaskNative {
+        reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
+    } if *code == af_core::error_code::RUN_RENEWAL_NO_CREDITS)
+}
+
+/// Whether `failure` is a model step that ended before its answer was whole.
+pub(crate) fn is_cut(failure: &crate::Error) -> bool {
+    matches!(failure.kind(), crate::error::ErrorKind::AnswerCut)
+}
+
 pub(crate) fn identity() -> Result<String> {
     Ok(af_crypto::entropy::Entropy::new()
         .uuid7(af_core::clock::now())?
@@ -97,7 +110,10 @@ pub(crate) async fn collect(
     meter: &crate::Meter,
 ) -> Result<String> {
     let step = Step::read(provider.stream(request), meter).await?;
-    if !step.finished || step.cut || !step.calls.is_empty() {
+    if !step.finished || step.cut {
+        return Err(crate::error::ErrorKind::AnswerCut.into());
+    }
+    if !step.calls.is_empty() {
         return Err(unavailable());
     }
     Ok(step.text)

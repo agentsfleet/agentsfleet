@@ -2,6 +2,7 @@
 
 use super::fixture::{Case, exercise, id};
 use af_core::id::Uuid7;
+use af_observability::test_util::Capture as Metrics;
 use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
@@ -145,6 +146,74 @@ async fn missing_semantic_report_preserves_charges_and_blocks_unverified_complet
         settle(case, &report, &task.durable_task.durable_task_id).await;
     })
     .await;
+}
+
+// Value: protects=the person and the fleet read why a task is blocked, in its
+// runner's words; fails_when=the turn's answer or the stop report drops the
+// run's failure for the evidence sentence, an unexplained failure loses that
+// sentence, or a run a person stopped reads as unverified and raises the alert;
+// why_new=every cause read alike; seam=the report verb over Postgres.
+#[tokio::test]
+async fn a_task_blocked_by_its_runs_end_says_how_the_run_ended() {
+    const UNVERIFIED: &str =
+        "Work is blocked because its completion or recovery evidence could not be verified.";
+    const STOPPED: &str = "Work is blocked because someone stopped its run. Resume the task to go \
+         on from its last saved progress.";
+    for (outcome, detail, expected, unverified) in [
+        (
+            Outcome::FleetError,
+            "the goal check could not run.",
+            "Work is blocked because its run ended without a result: the goal check could not \
+             run. Resume the task to try again from its last saved progress.",
+            1,
+        ),
+        (Outcome::FleetError, "", UNVERIFIED, 1),
+        (Outcome::FleetError, " ", UNVERIFIED, 1),
+        (Outcome::Stopped, "", STOPPED, 0),
+    ] {
+        exercise(async |case| {
+            let task = task(case, DurableTaskDisposition::Complete).await;
+            let report = ReportRequest {
+                outcome,
+                failure_detail: Cow::Borrowed(detail),
+                response_text: Cow::Borrowed(""),
+                ..request(case, None)
+            };
+            let metrics = Metrics::install();
+            let labels = [("operation", "report_commit"), ("outcome", "unverified")];
+            let before = metrics.sum("agentsfleet_task_operations_total", &labels);
+            settle(case, &report, &task.durable_task.durable_task_id).await;
+            assert_eq!(told(case).await, (expected.to_owned(), expected.to_owned()));
+            assert_eq!(
+                metrics.sum("agentsfleet_task_operations_total", &labels),
+                before + unverified,
+                "the alert's own series counts an unverified end once, and no replay"
+            );
+        })
+        .await;
+    }
+}
+
+/// What the settled turn answers, and the summary its stop report carries.
+async fn told(case: &Case) -> (String, String) {
+    sqlx::query_as(
+        "SELECT e.answer_text, \
+                (SELECT r.request_json->>'summary' FROM loops.active_turns r \
+                 WHERE r.fleet_id = e.fleet_id AND r.request_json->>'kind' = 'durable_task_report') \
+         FROM loops.done_turns e WHERE e.id = $1",
+    )
+    .bind(&case.held.turn_id)
+    .fetch_one(
+        &mut *case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("observer"),
+    )
+    .await
+    .expect("the settled turn and its stop report read")
 }
 
 #[tokio::test]

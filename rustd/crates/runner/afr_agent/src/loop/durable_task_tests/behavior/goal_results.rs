@@ -50,7 +50,7 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
             output.result.outcome,
             crate::ResultOutcome::Failed(crate::Failure {
                 class: None,
-                detail: "the run was stopped before it finished".into(),
+                detail: "the task's goal check gave no usable answer".into(),
             })
         );
         assert!(output.result.content.is_empty());
@@ -63,6 +63,59 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
             1
         );
     }
+    Ok(())
+}
+
+// Value: protects=a task run assigned no decision model says so instead of
+// claiming it was stopped; fails_when=the missing assignment ends the run
+// unnamed; seam=the assigned run and the loop's own goal assessment.
+#[tokio::test]
+async fn a_run_with_no_decision_model_says_its_goal_check_could_not_run() -> crate::Result<()> {
+    let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let mut this_run = assigned_run(&[], 16_384);
+    this_run.decision = None;
+    let native = goals([]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the task's goal check could not run, because no decision model is assigned to this run"
+                .into(),
+        })
+    );
+    Ok(())
+}
+
+// Value: protects=a task stopped by an empty wallet says the workspace is out
+// of credit; fails_when=the refusal reads as a check that gave no answer;
+// seam=the daemon's no-credit code on the goal check's own reservation.
+#[tokio::test]
+async fn a_goal_check_the_wallet_cannot_fund_says_so() -> crate::Result<()> {
+    let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let mut native = goals([]);
+    native.refusal = Some(af_core::error_code::RUN_RENEWAL_NO_CREDITS);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &assigned_run(&[], 16_384), &native, &prepared).await?;
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the task's goal check could not run, because the workspace is out of credit (add credit first)"
+                .into(),
+        })
+    );
     Ok(())
 }
 

@@ -13,7 +13,7 @@ SELECT l.id AS run_id,
              COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
          )
        END AS expires_at,
-       l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,
+       l.fleet_id, l.turn_id, l.created_at, l.turn_created_at, s.thread_type,
        l.fencing_token, l.cancel_requested_at IS NOT NULL AS cancelled,
        l.durable_task_id IS NOT NULL AS durable_task
 FROM loops.runs l

@@ -2,6 +2,7 @@
 
 use crate::{Result, error::ErrorKind};
 use af_core::id::Uuid7;
+use af_observability::metrics::label::fleet::DeliveryLane;
 use af_wire::protocol::RUNS_MAX;
 use afd_db::Db;
 use afd_fleet::run::{AssignedRun, Reported, Target};
@@ -45,6 +46,7 @@ struct LiveRunRow {
     turn_id: Option<Uuid7>,
     created_at: jiff_sqlx::Timestamp,
     turn_created_at: Option<jiff_sqlx::Timestamp>,
+    thread_type: String,
     fencing_token: i64,
     cancelled: bool,
     durable_task: bool,
@@ -60,6 +62,7 @@ impl TryFrom<&LiveRunRow> for RunRecord {
                 turn_id: event.clone(),
                 run_created_at: row.created_at.to_jiff(),
                 turn_created_at: turn_created_at.to_jiff(),
+                lane: DeliveryLane::of(&row.thread_type),
                 timing_eligible: !row.cancelled,
                 fence: row.fencing_token,
             }),
@@ -144,7 +147,7 @@ impl RunSnapshot {
 mod tests {
     //! A rebuild's rows are fleet work, or refused whole.
 
-    use super::{LiveRunRow, RunSnapshot};
+    use super::{DeliveryLane, LiveRunRow, RunSnapshot};
     use crate::error::ErrorKind;
     use af_core::id::Uuid7;
     use jiff::Timestamp;
@@ -164,6 +167,7 @@ mod tests {
             turn_id: None,
             created_at: Timestamp::UNIX_EPOCH.into(),
             turn_created_at: None,
+            thread_type: af_core::lane::lane_type::TASK.to_owned(),
             fencing_token: 7,
             cancelled: false,
             durable_task: false,
@@ -187,6 +191,11 @@ mod tests {
             .as_ref()
             .ok_or("a fleet run carries its target")?;
         assert_eq!(target.fence, 7);
+        assert_eq!(
+            target.lane,
+            DeliveryLane::Task,
+            "the thread's own type names the lane"
+        );
         assert!(!target.timing_eligible, "a cancelled run is not timed");
         assert_eq!(record.expires_at, Timestamp::MAX);
         Ok(())

@@ -188,6 +188,13 @@ async fn mid_run_head_move_without_new_effect_stops_before_calling_the_model() -
 {
     let (output, sent, skipped) = moved_under_a_run().await?;
     assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the pull request changed while the run was working on it".into(),
+        })
+    );
     assert_eq!(sent, 0);
     // The run's files sit on the head it started from. A save would stamp
     // them with the moved head, and the next run would restore them over it.

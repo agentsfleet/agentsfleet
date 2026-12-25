@@ -35,6 +35,10 @@ pub const MEMORY_CAPTURE_SKIPPED_TOTAL: Declared<CounterKind> =
 pub const MEMORY_SEARCH_ZERO_HITS_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_memory_search_zero_hits_total");
 
+/// Memory operations that fell back or failed on their backend.
+pub const MEMORY_BACKEND_DEGRADED_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_memory_backend_degraded_total");
+
 /// Semantic memory backend search latency in milliseconds.
 pub const MEMORY_SEARCH_MS: Declared<HistogramKind> = Declared::new("agentsfleet.memory.search_ms");
 

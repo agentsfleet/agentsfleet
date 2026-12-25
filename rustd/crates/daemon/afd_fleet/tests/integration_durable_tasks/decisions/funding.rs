@@ -66,10 +66,7 @@ async fn refuse_twice(fixture: &Decisions<'_>) {
             .reserve_decision(case.run(), &input)
             .await
             .expect_err("native funding refusal cannot issue provider material");
-        assert_eq!(
-            failure.code(),
-            error_code::DURABLE_TASK_DECISION_UNAVAILABLE
-        );
+        assert_eq!(failure.code(), error_code::RUN_RENEWAL_NO_CREDITS);
         assert_eq!(fixture.counts().await, (0, 0, 0), "a refusal saves nothing");
         assert_eq!(wallet_snapshot(fixture).await, financial);
     }

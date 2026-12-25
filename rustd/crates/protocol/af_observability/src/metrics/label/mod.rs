@@ -19,6 +19,7 @@
 pub mod bus;
 pub mod cost;
 pub mod database;
+mod delivery;
 pub mod durable_task;
 pub mod fleet;
 pub mod http;

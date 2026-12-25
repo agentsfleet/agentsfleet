@@ -61,7 +61,7 @@ fn assert_stopped(output: &afr_agent::RunOutput, model: &model::Model) {
         output.result.outcome,
         afr_agent::ResultOutcome::Failed(afr_agent::Failure {
             class: None,
-            detail: "the run was stopped before it finished".into(),
+            detail: "the task's goal check gave no usable answer".into(),
         })
     );
 }

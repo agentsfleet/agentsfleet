@@ -155,6 +155,13 @@ Each stop creates one `durable_task_report` turn with key `<task_id>:<generation
 If the daemon needs a next action, an unknown choice or a missing or non-finite number leaves it without a usable goal report.
 It blocks the task as `completion_unverified`.
 
+A run that fails before it reports also blocks the task as `completion_unverified`.
+The task's message then repeats the runner's own reason, such as a goal check that could not run, and says the task can be resumed.
+That reason is the report's `failure_detail`.
+The task loop writes most of them, as the constants in `afr_agent`'s `loop/stopped.rs`; the supervisor and the model provider write their own.
+
+A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
+
 History turns carry `durable_task_id` and `durable_task_title`.
 The conversation groups them by task in `TaskRunBlock`.
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
@@ -197,6 +204,13 @@ It also includes the part of the person's message that describes the objective.
 The runner first sends the entire group of completed actions.
 If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before checking funds.
 The runner then sends one summary of that group.
+The summary may use the model's whole output limit and the run's remaining time.
+If the summary is cut off, the runner asks for it once more.
+If it is cut off again, empty or still too large, no goal check runs.
+The task blocks, and its message says the summary was cut off or that the work could not be summarised.
+
+If the workspace's wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
+The task blocks, and its message says the workspace is out of credit.
 
 The summary cannot prove that GitHub accepted a change or that the branch still points to the expected commit.
 The daemon verifies each goal report against the recorded call and the thresholds from that call's profile (`decision/authorize.rs`).

@@ -4,10 +4,10 @@
     "title": "Runtime metrics absent from the store",
     "severity": "critical",
     "for": "0s",
-    "noDataState": "Alerting",
+    "noDataState": "Ok",
     "execErrState": "Alerting",
     "expr": "absent_over_time(agentsfleet_worker_running[3m])",
-    "summary": "The daemon's OTLP metrics exporter has stopped delivering runtime series; this store-side absence check is deliberately independent of the exporter it watches.",
+    "summary": "The daemon's OTLP metrics exporter has stopped delivering runtime series; this store-side absence check is deliberately independent of the exporter it watches. The query answers only when the series is missing, so no data means metrics are arriving.",
     "panelId": 1,
     "dashboardSuffix": "-api-db"
   },
@@ -42,9 +42,45 @@
     "for": "0s",
     "noDataState": "Ok",
     "execErrState": "Error",
-    "expr": "sum by (reason) (increase(agentsfleet_runner_failures_total[10m])) > 0",
-    "summary": "A runner reported an execution failure.",
+    "expr": "sum by (reason) (increase(agentsfleet_runner_failures_total[10m])) > 0 or sum by (reason) ((agentsfleet_runner_failures_total unless agentsfleet_runner_failures_total offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
+    "summary": "A runner reported an execution failure. The second half catches a reason's first failure since the daemon started: its series begins at one, which an increase never sees. It holds back when no metric arrived ten minutes ago, because every counter then returns as if it were new.",
     "panelId": 7,
+    "dashboardSuffix": ""
+  },
+  {
+    "name": "memory-saves-failing",
+    "title": "Fleet memory is not being saved",
+    "severity": "critical",
+    "for": "2m",
+    "noDataState": "Ok",
+    "execErrState": "Error",
+    "expr": "(sum(increase(agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"}[30m])) > 0 or sum(agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"} unless agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"} offset 30m) > 0 or (sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m])) > 0 and sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m] offset 30m)) > 0)) unless (sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"ok\"}[30m])) > 0 or sum(agentsfleet_memory_ingest_ms_count{outcome=\"ok\"} unless agentsfleet_memory_ingest_ms_count{outcome=\"ok\"} offset 30m) > 0 or sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[30m])) > 0 or sum(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 30m) > 0)",
+    "summary": "No memory save has worked in the last 30 minutes and at least one failed, so the fleets are not remembering their latest turns. Search the daemon logs for memory_backend_degraded. One unreadable reply does not fire this, and an account with no credit has its own alert.",
+    "panelId": 107,
+    "dashboardSuffix": ""
+  },
+  {
+    "name": "memory-backend-quota-exhausted",
+    "title": "Memory model account is out of credit",
+    "severity": "warning",
+    "for": "0s",
+    "noDataState": "Ok",
+    "execErrState": "Error",
+    "expr": "sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[10m])) > 0 or sum((agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
+    "summary": "The memory model's provider refuses calls because the account has no credit. Recall answers from Postgres text search, and settled turns wait in the queue. Add credit, or change the key in the memory-openai secret; the daemon asks again every five minutes, and at once when the key changes.",
+    "panelId": 107,
+    "dashboardSuffix": ""
+  },
+  {
+    "name": "task-stopped-without-result",
+    "title": "Durable task stopped without a result",
+    "severity": "warning",
+    "for": "0s",
+    "noDataState": "Ok",
+    "execErrState": "Error",
+    "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[10m])) > 0 or sum((agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
+    "summary": "A durable task is blocked because its run ended with no verified result. The task's message gives the reason; search the daemon logs for dt_transition with state blocked to find it.",
+    "panelId": 108,
     "dashboardSuffix": ""
   }
 ]

@@ -132,6 +132,8 @@ The runner starts a separate trace for each run. Its root span, `runner.run`, re
 
 Tool spans use published tool names. If a model invents a name, the runner exports `_other` to keep that name on the host.
 
+A run's trace leaves out the runner stream's own operations. Each frame a run sends waits for message memory, and those waits would use up the run's spans. The runner logs them at debug level only. `agentsfleet_runner_stream_operation_seconds` holds the daemon's side of the stream.
+
 The runner keeps at most 256 spans per run and 128 per second. It always keeps the root span (`afr_telemetry`'s `budget` module). Dropping a span drops its children too, and `agentsfleet_runner_spans_suppressed_total` counts each missing span.
 
 ### The chat path's signals
@@ -146,9 +148,13 @@ If you find no assignment, check the daemon logs for `fleet_steer_failed` and `t
 
 If the runner finished but chat shows no result, look for `report_settled`, `completion_published` and `memory_capture_failed`. For a runner that stopped taking work, check `runner_cordoned` and `runner_cordon_lifted`.
 
-See `census.tsv` for metrics and [Traces](#traces) for timing. The `delivery_stage` family exports `agentsfleet_fleet_delivery_stage_seconds`. Find its stage labels in `af_observability`'s `metrics::label::fleet`.
+See `census.tsv` for metrics and [Traces](#traces) for timing. The `delivery_stage` family exports `agentsfleet_fleet_delivery_stage_seconds`. Find its `stage` and `lane` labels in `af_observability`'s `metrics::label::fleet`.
+
+For a chat's 95th and 99th percentiles (p95 and p99), read `event_to_complete` on `lane="chat"`. That lane holds every turn on the fleet's own thread: messages, webhooks and schedules. Durable tasks run for minutes, so they report on `lane="task"`. The `model` and `tools` stages show how much of the run each took.
 
 Semantic memory and remote Model Context Protocol (`MCP`) latency export in milliseconds under closed labels. The daemon exports `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms` and `agentsfleet.mcp.probe_ms`.
+
+`agentsfleet_memory_backend_degraded_total` counts each memory operation that fell back or failed, by operation, status class and provider reason. When the provider refuses for `insufficient_quota`, the daemon holds back every call under that key for five minutes, then sends one to ask again. A changed key is tried at once. Meanwhile, recall answers from Postgres text search and settled turns wait in `memory.ingest_jobs` without spending an attempt.
 
 Adding or removing a trigger logs `trigger_changed` with `fleet_id`, `kind` and `by`. Only the request span covers that change, and it has no dedicated metric.
 

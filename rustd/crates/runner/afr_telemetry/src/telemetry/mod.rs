@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use af_observability::semconv::RUNNER_SCOPE_NAME;
+use af_observability::semconv::{RUNNER_SCOPE_NAME, SPAN_RUNNER_RUN};
 use af_otlp::{Builder, Exports, OTEL_ENDPOINT_KNOB, Service};
 use opentelemetry::trace::TracerProvider as _;
 use tracing::Metadata;
-use tracing_subscriber::filter::filter_fn;
+use tracing::subscriber::Interest;
+use tracing_subscriber::filter::dynamic_filter_fn;
+use tracing_subscriber::layer::Context;
 use tracing_subscriber::{Layer as _, Registry};
 
 use crate::budget::{Limits, MAX_RUN_SPANS, Monotonic, RunSampler, Seconds};
@@ -125,8 +127,13 @@ impl Telemetry {
     /// `invoke_agent`, `chat`, `decision` and `execute_tool`.
     ///
     /// Filtered to the runner target and the shared transport's value-free
-    /// operation span. Other library spans stay local; no log record rides a span as
-    /// an event: the constructors in `afr_agent`, `af_providers` and `afr_supervisor` are
+    /// operation span, which only a connection's trace carries: a run reserves
+    /// message memory for every frame it sends, and those waits would spend the
+    /// run's span budget before its later model calls start. They stay in the
+    /// runner's own debug log.
+    ///
+    /// Other library spans stay local; no log record rides a span as an event:
+    /// the constructors in `afr_agent`, `af_providers` and `afr_supervisor` are
     /// the only things that decide what a runner span carries, and none takes
     /// a prompt, a reply or a tool's output. The tool span names its tool by
     /// the catalog's closed set, never the model's own spelling.
@@ -148,7 +155,21 @@ impl Telemetry {
                 .with_target(false)
                 .with_context_activation(false)
                 .with_tracked_inactivity(false)
-                .with_filter(filter_fn(is_runner_span)),
+                .with_filter(
+                    dynamic_filter_fn(|metadata, context| {
+                        is_runner_span(metadata)
+                            || (is_stream_operation(metadata) && !within_run(context))
+                    })
+                    .with_callsite_filter(|metadata| {
+                        if is_runner_span(metadata) {
+                            Interest::always()
+                        } else if is_stream_operation(metadata) {
+                            Interest::sometimes()
+                        } else {
+                            Interest::never()
+                        }
+                    }),
+                ),
         )
     }
 
@@ -239,10 +260,22 @@ pub fn announce_disabled() {
 
 /// Whether `metadata` is one of the runner's own spans.
 fn is_runner_span(metadata: &Metadata<'_>) -> bool {
+    metadata.is_span() && metadata.target() == RUNNER_SCOPE_NAME
+}
+
+/// Whether `metadata` is the shared transport's operation span.
+fn is_stream_operation(metadata: &Metadata<'_>) -> bool {
     metadata.is_span()
-        && (metadata.target() == RUNNER_SCOPE_NAME
-            || (metadata.target() == "af_stream::telemetry"
-                && metadata.name() == "runner_stream_operation"))
+        && metadata.target() == "af_stream::telemetry"
+        && metadata.name() == "runner_stream_operation"
+}
+
+/// Whether the span now open belongs to a run's trace.
+fn within_run(context: &Context<'_, Registry>) -> bool {
+    context
+        .lookup_current()
+        .and_then(|span| span.scope().last())
+        .is_some_and(|root| root.name() == SPAN_RUNNER_RUN)
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use std::sync::Mutex;
 mod assessment;
 mod effects;
 mod evidence;
+mod evidence_summary;
 mod finish_boundary;
 mod goal_fixture;
 mod goal_results;
@@ -27,6 +28,7 @@ mod recovery_fixture;
 mod recovery_steer;
 mod replies;
 mod replies_fixture;
+mod stop_causes;
 mod stopped_servers;
 mod task_boundary;
 mod tool_evidence;
@@ -40,6 +42,8 @@ struct Goals {
     /// What the decision model reads whole; past it the daemon refuses the
     /// request as too large before reserving a call.
     input_max_bytes: usize,
+    /// What the daemon refuses a check with once `replies` run out.
+    refusal: Option<af_core::error_code::ErrorCode>,
 }
 
 #[async_trait::async_trait]
@@ -94,7 +98,11 @@ impl RunVerbs for Goals {
             .lock()
             .expect("fixture mutex is unpoisoned")
             .pop_front()
-            .ok_or(Unanswered::Unreachable)?;
+            .ok_or_else(|| {
+                self.refusal.map_or(Unanswered::Unreachable, |code| {
+                    Unanswered::Refused(Some(code))
+                })
+            })?;
         evaluation.call_id.clone_from(&call_id);
         if let Some(recorded) = evaluation.recorded.as_mut() {
             recorded.request.call_id = call_id;
@@ -174,6 +182,7 @@ fn goals(replies: impl IntoIterator<Item = DecisionEvaluation>) -> Goals {
         requests: Mutex::new(vec![]),
         input_max_bytes: usize::try_from(assignment().profile.input_max_bytes)
             .unwrap_or(usize::MAX),
+        refusal: None,
     }
 }
 

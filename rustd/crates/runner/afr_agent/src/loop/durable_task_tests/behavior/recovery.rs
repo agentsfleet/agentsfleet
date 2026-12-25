@@ -65,10 +65,10 @@ async fn a_restored_question_stops_when_the_runner_cannot_verify_the_steer() -> 
     native.wrong_receipt = true;
     let resumed = Script::new([]);
     let result = execute_with_tools(&resumed, &native, Some(&saved), &tools, None).await?;
-    assert!(matches!(
+    assert_eq!(
         result.result.outcome,
-        crate::ResultOutcome::Failed(_)
-    ));
+        stop_causes::failed("the task's new input or saved changes could not be read")
+    );
     assert!(result.task.is_none());
     assert!(resumed.sent().is_empty());
     let recorded = native.recorded.lock().expect("fixture mutex is unpoisoned");

@@ -3,10 +3,11 @@
 
 use crate::{Completed, ExecutionResult, Failure, ResultOutcome};
 
+use super::stopped::{HISTORY_UNSAVED, REPLIES_UNSETTLED};
 use super::{Ending, Harness};
 use crate::engine::RunOutput;
 
-/// What a run stopped by its run reports as its detail.
+/// What a stopped run reports as its detail when nothing named the cause.
 pub(super) const DETAIL_STOPPED: &str = "the run was stopped before it finished";
 /// The event a run's end logs when it killed sessions still open.
 pub(super) const EVENT_SESSIONS_INTERRUPTED: &str = "sessions_interrupted";
@@ -76,7 +77,15 @@ impl Harness<'_, '_> {
             );
             tracing::warn!(event, run_id, error_code);
             self.durable_task_report = None;
-            if let Ending::Answered(text) = &mut ending {
+            let bound = self
+                .task
+                .as_ref()
+                .is_some_and(|task| task.inputs.current_durable_task.is_some());
+            if bound {
+                // The daemon blocks a task whose run left no report, and says
+                // why only when the run ends stopped for a reason.
+                ending = self.stopped(REPLIES_UNSETTLED);
+            } else if let Ending::Answered(text) = &mut ending {
                 text.push_str("\n\nThe task paused because its input replies could not be acknowledged. Its final status has not been confirmed.");
             }
         }
@@ -105,7 +114,7 @@ impl Harness<'_, '_> {
             Ending::Stopped => {
                 let stopped = Failure {
                     class: None,
-                    detail: DETAIL_STOPPED.into(),
+                    detail: self.stopped_by.unwrap_or(DETAIL_STOPPED).into(),
                 };
                 (ResultOutcome::Failed(stopped), String::new())
             }
@@ -188,7 +197,7 @@ impl Harness<'_, '_> {
                     tracing::warn!(event = "task_history_capture_failed", error_code = %failure.code());
                     self.durable_task_report = None;
                     if matches!(*ending, Ending::Answered(_)) {
-                        *ending = Ending::Answered("The task is blocked because its private history could not be saved. No continuation or completion was authorized.".to_owned());
+                        *ending = self.stopped(HISTORY_UNSAVED);
                     }
                     None
                 }

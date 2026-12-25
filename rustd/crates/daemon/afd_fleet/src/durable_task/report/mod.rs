@@ -214,4 +214,4 @@ impl PreparedReport {
     }
 }
 
-pub(crate) use settle::{SettledTask, apply};
+pub(crate) use settle::{RunEnd, SettledTask, apply};

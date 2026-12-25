@@ -131,7 +131,9 @@ describe("task goal check", () => {
     expect(await configureDecisions(first, FIXTURE_WORKSPACE)).toBe(DECISION_ID);
     expect(created).toMatchObject({ provider: "typesafe", model_id: "jev-latest", prices: [],
       decision: { enabled: true, profile: { api: "typesafe", endpoint: "https://api.typesafe.ai/v1/systemone",
-        accepted_models: ["jev-1.14.0"], capabilities: { noul: true } } } });
+        accepted_models: ["jev-1.14.0"], capabilities: { noul: true },
+        // TypeSafe's documented 32k tokens, at two bytes a token.
+        input_max_bytes: 64_000 } }, metadata: { context_cap_tokens: 32_000 } });
     const decision = z.object({ decision: z.object({
       profile: z.object({ evaluation_digest: z.string().regex(/^[0-9a-f]{64}$/), goal: z.unknown() }),
       prices: z.array(z.object({ prompt_tokens_above: z.literal(0), output_nanos_per_mtok: z.literal("0") })).length(1),

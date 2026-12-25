@@ -1,0 +1,51 @@
+//! Why a run ended before it finished: its report's detail, and the only words
+//! a person gets about a task run that left no goal report.
+
+use super::{Ending, Harness};
+
+pub(super) const NO_GOAL_CHECK: &str =
+    "the task's goal check could not run, because no decision model is assigned to this run";
+pub(super) const SUMMARY_CUT: &str = "the task's goal check could not run, because the summary of this run's work was cut off before it finished";
+pub(super) const EVIDENCE_UNAVAILABLE: &str =
+    "the task's goal check could not run, because this run's work could not be summarised for it";
+pub(super) const OUT_OF_CREDIT: &str = "the task's goal check could not run, because the workspace is out of credit (add credit first)";
+pub(super) const GOAL_UNAVAILABLE: &str = "the task's goal check gave no usable answer";
+pub(super) const TASK_UNREADABLE: &str = "the task's new input or saved changes could not be read";
+pub(super) const HEAD_MOVED: &str = "the pull request changed while the run was working on it";
+pub(super) const REPLIES_UNSETTLED: &str =
+    "the task's replies to its new input could not be confirmed";
+pub(super) const HISTORY_UNSAVED: &str = "the task's private history could not be saved";
+pub(super) const SAVE_UNCONFIRMED: &str = "the run's saved progress could not be confirmed";
+pub(super) const REPLY_CUT: &str = "the model's reply was cut off before it finished";
+pub(super) const TIME_SPENT: &str = "the run used all of its time before it finished";
+
+impl Harness<'_, '_> {
+    /// Ends the run stopped, keeping `why` for its report. A stop from outside
+    /// interrupts the same work, so it names no cause of its own here.
+    pub(super) fn stopped(&mut self, why: &'static str) -> Ending {
+        self.stops_for(why);
+        Ending::Stopped
+    }
+
+    /// Keeps `why` as this run's reason, unless a stop from outside ended it.
+    pub(super) fn stops_for(&mut self, why: &'static str) {
+        self.stopped_by = (!self.stop.is_cancelled()).then_some(why);
+    }
+
+    /// Ends a run whose task could not be read past `failure`, naming what
+    /// stood in the way: another writer, the clock, or the read itself.
+    pub(super) fn unread(&mut self, failure: &crate::Error) -> Ending {
+        let reason = if self.off_head {
+            HEAD_MOVED
+        } else if self.durable_task_execution_budget().is_none() {
+            TIME_SPENT
+        } else {
+            TASK_UNREADABLE
+        };
+        if !self.stop.is_cancelled() {
+            let (event, error_code) = ("task_state_unreadable", failure.code().as_str());
+            tracing::warn!(event, error_code, reason);
+        }
+        self.stopped(reason)
+    }
+}

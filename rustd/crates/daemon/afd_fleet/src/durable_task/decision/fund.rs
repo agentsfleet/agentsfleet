@@ -42,7 +42,11 @@ pub(super) async fn proposed(
     )
     .await?;
     let Estimate::Priced(headroom) = estimate else {
-        return Err(refused(durable_task_run, "coding_price_unavailable"));
+        return Err(refused(
+            durable_task_run,
+            "coding_price_unavailable",
+            DurableTaskRefusal::DecisionUnavailable,
+        ));
     };
     Ok(Coverage { required: headroom })
 }
@@ -64,18 +68,32 @@ pub(super) async fn cover(
     };
     match tasks.dependencies.biller.check(&ask).await? {
         Funds::Covered => Ok(()),
-        Funds::Short { .. } => Err(refused(durable_task_run, "insufficient_credit")),
-        Funds::Unconfirmed => Err(refused(durable_task_run, "credit_unconfirmed")),
+        // The code a renewal the wallet cannot fund answers, so the runner can
+        // tell a person to add credit rather than that no check is available.
+        Funds::Short { .. } => Err(refused(
+            durable_task_run,
+            "insufficient_credit",
+            crate::error::renewal_no_credits(),
+        )),
+        Funds::Unconfirmed => Err(refused(
+            durable_task_run,
+            "credit_unconfirmed",
+            DurableTaskRefusal::DecisionUnavailable,
+        )),
     }
 }
 
-fn refused(durable_task_run: DurableTaskRun<'_>, reason: &'static str) -> crate::Error {
+fn refused(
+    durable_task_run: DurableTaskRun<'_>,
+    reason: &'static str,
+    refusal: impl Into<crate::Error>,
+) -> crate::Error {
     let run_id = durable_task_run.run_id.as_str();
     {
         let event = &"dt_decision_funding_refused";
         tracing::warn!(event, run_id, reason);
     };
-    DurableTaskRefusal::DecisionUnavailable.into()
+    refusal.into()
 }
 
 /// The platform's provider key for `api`, from the vault.

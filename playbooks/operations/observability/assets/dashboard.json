@@ -57,63 +57,6 @@
   ],
   "panels": [
     {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "__PROMETHEUS_UID__"
-      },
-      "description": "Share of valid attempts accepted or replayed; excludes over-budget refusals. The 99% target is not yet proven.",
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "decimals": 4,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 0.99
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
-      "id": 20,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "expr": "sum(increase(agentsfleet_turns_total{outcome=~\"accepted|replayed\"}[$__range])) / sum(increase(agentsfleet_turns_total{outcome!=\"over_budget\"}[$__range]))",
-          "legendFormat": "availability",
-          "refId": "A"
-        }
-      ],
-      "title": "Request acceptance",
-      "type": "stat"
-    },
-    {
       "id": 37,
       "type": "stat",
       "title": "Run success rate",
@@ -123,7 +66,7 @@
         "uid": "__PROMETHEUS_UID__"
       },
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 0,
         "w": 12,
         "h": 8
@@ -169,6 +112,259 @@
       }
     },
     {
+      "id": 101,
+      "title": "Chat response p95 / p99",
+      "type": "timeseries",
+      "description": "Time from a message to its published reply, on the fleet's own thread; durable tasks and subagents are left out, and so is browser rendering.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__PROMETHEUS_UID__"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(.95, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"event_to_complete\",lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "p95",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(.99, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"event_to_complete\",lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "p99",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No samples"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 109,
+      "title": "Where a chat's time goes p95",
+      "type": "timeseries",
+      "description": "The wait for a runner, the model's turns and the tools they called, each at its own p95. Percentiles do not add up to the whole chat.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__PROMETHEUS_UID__"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(.95, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"event_to_assign\",lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "wait for runner",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(.95, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"model\",lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "model",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(.95, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"tools\",lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "tools",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No samples"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 107,
+      "title": "Memory saves",
+      "type": "timeseries",
+      "description": "Memory save attempts, by outcome; a timeout, a rate limit or an unavailable service is retried until it works, each wait twice the last. With no ok line, the fleets are not remembering their latest turns.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__PROMETHEUS_UID__"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(agentsfleet_memory_ingest_ms_count[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No saves"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 108,
+      "title": "Tasks stopped without a result",
+      "type": "timeseries",
+      "description": "Durable task runs that ended with no verified result, so their task is blocked until a person resumes it. The task's own message gives the reason.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__PROMETHEUS_UID__"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[$__rate_interval])) > 0 or sum(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset $__rate_interval) > 0",
+          "legendFormat": "stopped",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "None"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__PROMETHEUS_UID__"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "min by (runner_id) (time() - agentsfleet_runner_last_seen_seconds)",
+          "legendFormat": "{{runner_id}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Runner check-in age",
+      "type": "timeseries",
+      "description": "Time since each runner was last heard from."
+    },
+    {
       "datasource": {
         "type": "prometheus",
         "uid": "__PROMETHEUS_UID__"
@@ -180,8 +376,8 @@
         "overrides": []
       },
       "gridPos": {
-        "x": 12,
-        "y": 8,
+        "x": 0,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -217,59 +413,61 @@
       "description": "Execution outcomes and recorded failure reasons per second."
     },
     {
-      "id": 101,
-      "title": "Chat response p95 / p99",
-      "type": "timeseries",
-      "description": "Fleet-wide event-to-completion time at p95 and p99; excludes browser rendering.",
       "datasource": {
         "type": "prometheus",
         "uid": "__PROMETHEUS_UID__"
       },
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "histogram_quantile(.95, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"event_to_complete\"}[$__rate_interval])))",
-          "legendFormat": "p95",
-          "range": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "__PROMETHEUS_UID__"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "histogram_quantile(.99, sum by (le) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{stage=\"event_to_complete\"}[$__rate_interval])))",
-          "legendFormat": "p99",
-          "range": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "__PROMETHEUS_UID__"
-          }
-        }
-      ],
+      "description": "Share of valid attempts accepted or replayed; excludes over-budget refusals. The 99% target is not yet proven.",
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
-          "noValue": "No samples"
+          "unit": "percentunit",
+          "decimals": 4,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          }
         },
         "overrides": []
       },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "id": 20,
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(agentsfleet_turns_total{outcome=~\"accepted|replayed\"}[$__range])) / sum(increase(agentsfleet_turns_total{outcome!=\"over_budget\"}[$__range]))",
+          "legendFormat": "availability",
+          "refId": "A"
         }
-      }
+      ],
+      "title": "Request acceptance",
+      "type": "stat"
     },
     {
       "datasource": {
@@ -296,8 +494,8 @@
         ]
       },
       "gridPos": {
-        "x": 12,
-        "y": 24,
+        "x": 0,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -339,7 +537,7 @@
         "overrides": []
       },
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 32,
         "w": 12,
         "h": 8
@@ -369,49 +567,6 @@
       "title": "Dropped daemon telemetry",
       "type": "timeseries",
       "description": "Entries discarded by the daemon exporter before its collector accepts them; excludes downstream collector loss."
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "__PROMETHEUS_UID__"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 32,
-        "w": 12,
-        "h": 8
-      },
-      "id": 6,
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "expr": "min by (runner_id) (time() - agentsfleet_runner_last_seen_seconds)",
-          "legendFormat": "{{runner_id}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Runner check-in age",
-      "type": "timeseries",
-      "description": "Time since each runner was last heard from."
     }
   ],
   "refresh": "30s",
@@ -452,7 +607,7 @@
     "to": "now"
   },
   "timezone": "browser",
-  "title": "Overview \u00b7 __ENVIRONMENT__",
+  "title": "Overview · __ENVIRONMENT__",
   "uid": "__DASHBOARD_UID__",
   "version": 2
 }

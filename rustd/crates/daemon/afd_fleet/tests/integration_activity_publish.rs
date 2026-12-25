@@ -72,7 +72,7 @@ async fn test_first_chunk_records_active_run_stages() {
     ];
     let before: Vec<_> = stages
         .iter()
-        .map(|stage| capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]))
+        .map(|stage| capture.histogram_count(DELIVERY_STAGE, &[("stage", stage), ("lane", "chat")]))
         .collect();
     run.fixtures
         .plane()
@@ -86,7 +86,7 @@ async fn test_first_chunk_records_active_run_stages() {
         .expect("active holder's frame is accepted");
     for (stage, baseline) in stages.into_iter().zip(before.iter()) {
         assert_eq!(
-            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]),
+            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage), ("lane", "chat")]),
             *baseline + 1,
             "the active run records exactly one {stage} sample"
         );
@@ -266,7 +266,7 @@ async fn assert_expired_not_timed(
         .expect("an expired holder can still publish a cosmetic frame");
     for (stage, baseline) in stages.into_iter().zip(before) {
         assert_eq!(
-            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]),
+            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage), ("lane", "chat")]),
             baseline + 1,
             "an expired holder adds no {stage} sample"
         );

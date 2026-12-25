@@ -202,6 +202,7 @@ impl Held {
             turn_id: self.turn_id.clone(),
             run_created_at: created_at.to_jiff(),
             turn_created_at: turn_created_at.to_jiff(),
+            lane: af_observability::metrics::label::fleet::DeliveryLane::Chat,
             timing_eligible: live,
             fence: self.fence.as_i64(),
         }

@@ -53,7 +53,9 @@ impl RunService {
                 } else if has_checkpoint_head {
                     crate::durable_task::checkpoint::wake_maintenance(&self.runs.streams()).await;
                 }
-                let answer = notice.unwrap_or_else(|| request.response_text.as_ref());
+                let answer = notice
+                    .as_deref()
+                    .unwrap_or_else(|| request.response_text.as_ref());
                 let completed_at = self
                     .announce(
                         runner_id,
@@ -63,7 +65,7 @@ impl RunService {
                         charged,
                     )
                     .await;
-                timing::completed(&run, now, completed_at);
+                timing::completed(&run, now, completed_at, request.telemetry.segments);
                 if let Some(owing) = owed {
                     self.wake_owed_answer(&owing).await;
                 }

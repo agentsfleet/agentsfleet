@@ -46,6 +46,9 @@ pub(crate) enum ErrorKind {
     /// No authoritative, bounded task decision is available at this boundary.
     #[error("durable task preparation could not establish current authority")]
     DurableTaskDecision,
+    /// A tool-free model step ended before its answer was whole.
+    #[error("a model step ended before its answer was whole")]
+    AnswerCut,
     /// A bounded task operation failed with its original cause retained.
     #[error("durable task boundary failed: {context}")]
     DurableTaskBoundary {
@@ -144,9 +147,9 @@ impl Error {
             | ErrorKind::RecoveryInvalid { .. }
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => error_code::RUN_CHECKPOINT_INCOMPATIBLE,
-            ErrorKind::DurableTaskDecision | ErrorKind::DurableTaskBoundary { .. } => {
-                error_code::INTERNAL_OPERATION_FAILED
-            }
+            ErrorKind::DurableTaskDecision
+            | ErrorKind::AnswerCut
+            | ErrorKind::DurableTaskBoundary { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::DurableTaskNative {
                 reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
             } => *code,
@@ -173,7 +176,9 @@ impl Error {
             | ErrorKind::RecoveryInvalid { .. }
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => None,
-            ErrorKind::DurableTaskDecision | ErrorKind::DurableTaskBoundary { .. } => None,
+            ErrorKind::DurableTaskDecision
+            | ErrorKind::AnswerCut
+            | ErrorKind::DurableTaskBoundary { .. } => None,
             ErrorKind::DurableTaskNative { .. }
             | ErrorKind::DurableTaskJson { .. }
             | ErrorKind::DurableTaskCrypto { .. }

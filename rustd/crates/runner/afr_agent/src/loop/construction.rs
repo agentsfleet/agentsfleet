@@ -47,6 +47,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             off_head: false,
             durable_task_report: None,
             assessed_mark,
+            stopped_by: None,
             shared,
             depth: 0,
             stop: shared.stop.clone(),

@@ -86,16 +86,14 @@ async fn late_unacknowledged_reply_revokes_goal_report_and_retains_recovery() ->
 fn assert_late_reply_outcome(native: &LateReply, script: &Script, output: &crate::RunOutput) {
     assert_eq!(
         output.result.outcome,
-        crate::ResultOutcome::Completed(crate::Completed)
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the task's replies to its new input could not be confirmed".into(),
+        })
     );
     assert!(output.task.is_none());
     assert!(output.recovery.is_some());
-    assert!(
-        output
-            .result
-            .content
-            .contains("input replies could not be acknowledged")
-    );
+    assert!(output.result.content.is_empty());
     assert_eq!(
         native
             .replies
@@ -167,10 +165,11 @@ async fn input_read_failure_at_answer_or_group_boundary_stops_the_run() -> crate
         execution_deadline: native_answer.replies.goals.inputs.execution_deadline,
     };
     let out_answer = run(&engine_answer, &this_run, &native_answer, &prepared).await?;
-    assert!(matches!(
-        out_answer.result.outcome,
-        crate::ResultOutcome::Failed(_)
-    ));
+    let unread = crate::ResultOutcome::Failed(crate::Failure {
+        class: None,
+        detail: "the task's new input or saved changes could not be read".into(),
+    });
+    assert_eq!(out_answer.result.outcome, unread);
 
     // 2) Fail on after_group (read 0 is before_model, read 1 is after_group after tool call).
     let tool = &afr_tools::catalog::RUN_COMMAND;
@@ -191,9 +190,6 @@ async fn input_read_failure_at_answer_or_group_boundary_stops_the_run() -> crate
         super::super::super::tests::engine(vec![Canned::boxed(tool, "ok")], &script_group);
     let tool_run = assigned_run(&[tool.name()], 16_384);
     let out_group = run(&engine_group, &tool_run, &native_group, &prepared).await?;
-    assert!(matches!(
-        out_group.result.outcome,
-        crate::ResultOutcome::Failed(_)
-    ));
+    assert_eq!(out_group.result.outcome, unread);
     Ok(())
 }

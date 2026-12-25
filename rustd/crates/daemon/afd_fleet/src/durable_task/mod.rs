@@ -73,33 +73,27 @@ pub use types::{
 pub use waits::{DeliveredCheck, DurableTaskCheck, wait_recheck_delay};
 
 pub use lifecycle::{DurableTaskFuture, DurableTaskLifecycle};
-pub(crate) use report::SettledTask;
 pub use report::{CheckpointGuard, DurableTaskReportOwner, DurableTaskSettlement, PreparedReport};
+pub(crate) use report::{RunEnd, SettledTask};
 pub(crate) async fn settle_report(
     connection: &mut sqlx::PgConnection,
     run: &Uuid7,
     runner: &Uuid7,
     settlement: Option<DurableTaskSettlement<'_>>,
-    waiting_question: bool,
-    answer_text: &str,
+    end: RunEnd<'_>,
 ) -> Result<SettledTask> {
     let judged = settlement
         .as_ref()
         .is_some_and(|settlement| settlement.stop().is_some());
     observe::measure(
         DurableTaskOperation::ReportCommit,
-        report::apply(
-            connection,
-            run,
-            runner,
-            settlement,
-            waiting_question,
-            answer_text,
-        ),
-        |settled| match (settled.notice, judged) {
-            (Some(_), _) => DurableTaskOutcome::Unavailable,
-            (None, true) => DurableTaskOutcome::Blocked,
-            (None, false) => DurableTaskOutcome::Accepted,
+        report::apply(connection, run, runner, settlement, end),
+        |settled| {
+            settled.outcome.unwrap_or(if judged {
+                DurableTaskOutcome::Blocked
+            } else {
+                DurableTaskOutcome::Accepted
+            })
         },
     )
     .await
