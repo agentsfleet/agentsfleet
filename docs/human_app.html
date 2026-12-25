@@ -233,31 +233,67 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .fleet-create-refusal{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s3);padding:var(--s2) var(--s3);border:1px solid var(--error);border-radius:var(--radius);color:var(--error);font-size:var(--fs-control)}
 .workspace-options > button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--s2); text-align:start; border-radius:var(--radius); }
 .workspace-options > button:is(:hover,:focus-visible) { background:var(--raised); }
-.repo-search { position:relative; margin-block:var(--s2); }
-.repo-search > i { position:absolute; inset-inline-start:var(--s3); inset-block-start:50%; transform:translateY(-50%); width:16px; height:16px; pointer-events:none; color:var(--muted); }
-.repo-search input { padding-inline-start:var(--s8); border-radius:var(--radius); }
-.repo-choices { padding:0; margin:var(--s2) 0; list-style:none; max-height:15rem; overflow:auto; scrollbar-width:thin; }
+#repo-form .search { width:100%; margin:0 0 var(--s2); }
+.repo-choices { padding:0; margin:0; list-style:none; max-height:min(50dvh,18rem); overflow:auto; scrollbar-width:thin; }
 .repo-choices li:not([hidden]) ~ li:not([hidden]) { border-top:1px solid var(--soft-line); }
 .repo-choices label { display:flex; align-items:center; gap:var(--s3); min-height:36px; padding:var(--s1) var(--s3); overflow-wrap:anywhere; cursor:pointer; }
 .repo-choices label:is(:focus-within,:hover) { background:var(--raised); }
-.repo-choices label:has(:checked) { background:color-mix(in oklab,var(--accent) 9%,transparent); }
-.repo-choices input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent); }
-.repo-dialog-actions .text-button { padding-inline:var(--s3); }
-.repo-dialog-actions button { min-height:36px; }
+.repo-choices input { flex:none; width:16px; min-height:0; height:16px; margin:0; accent-color:var(--accent); }
 .repo-blocked { margin-block:var(--s2); }
-.composer-repositories { position:relative; margin-block-end:var(--s2); border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
-.composer-repositories summary { display:flex; align-items:center; gap:var(--s2); min-height:var(--access-control); padding:0 var(--s3); list-style:none; border-radius:var(--radius); cursor:pointer; font-size:var(--fs-control); font-weight:600; }
-.composer-repositories summary::-webkit-details-marker { display:none; }
-.composer-repositories summary:focus-visible { outline-offset:-2px; }
-.composer-repositories summary > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.composer-repositories summary > i { flex:none; width:16px; height:16px; color:var(--secondary); }
-.composer-repositories summary > small { color:var(--muted); font-size:var(--fs-meta); font-weight:500; }
-.composer-repositories summary > i:last-child { margin-inline-start:auto; }
-.composer-repositories details[open] > summary { margin-inline-end:4.75rem; padding-inline-end:0; }
-.composer-repositories details[open] > summary > i:last-child { transform:rotate(180deg); }
-.composer-repositories details:not([open]) + button { display:none; }
-.composer-repositories > button { position:absolute; inset-inline-end:var(--s1); inset-block-start:0; min-height:var(--access-control); }
-.draft-repo-list { padding-inline:var(--s3); border-top:1px solid var(--soft-line); max-height:min(15rem,40dvh); overflow:auto; scrollbar-width:thin; }
+.composer-repositories {
+  display:flex; align-items:center; gap:var(--s1); min-width:0; padding:3px var(--s2) var(--radius-lg);
+  margin-bottom:calc(-1 * var(--radius-lg)); color:var(--secondary); background:color-mix(in oklab,var(--panel) 55%,var(--surface));
+  border:1px solid var(--line); border-bottom:0; border-radius:var(--radius-lg) var(--radius-lg) 0 0;
+}
+.composer-repositories + .composer { position:relative; }
+.composer-repositories button {
+  display:flex; gap:6px; align-items:center; min-height:34px; min-width:0; padding:0 var(--s2);
+  border-radius:var(--radius-sm); font-size:var(--fs-control); font-weight:500; white-space:nowrap;
+}
+.composer-repositories button:first-child { max-width:58%; }
+.composer-repositories button:last-child { flex:none; }
+.composer-repositories button:is(:hover,:focus-visible) { background:var(--raised); color:var(--text); }
+.composer-repositories button span { overflow:hidden; text-overflow:ellipsis; }
+.composer-repositories button small { color:var(--muted); font-size:var(--fs-meta); }
+.composer-repositories i, .branch-options i { width:15px; height:15px; flex:none; }
+.composer-repositories .short-label { display:none; }
+#modal:has(#branch-options,#repo-form) { width:min(464px,calc(100% - 32px)); padding:var(--s4) var(--s5); }
+#modal:has(#branch-options,#repo-form) .modal-heading { margin-bottom:var(--s3); }
+.branch-options { border:1px solid var(--line); border-radius:var(--radius); }
+.branch-option {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,40%); align-items:center;
+  gap:var(--s2); padding:2px var(--s2) 2px var(--s3); font-size:var(--fs-control);
+}
+.branch-option + .branch-option { border-top:1px solid var(--soft-line); }
+.branch-repo, .branch-picker { display:flex; align-items:center; gap:var(--s2); min-width:0; }
+.branch-repo { overflow-wrap:anywhere; }
+.branch-picker {
+  position:relative; justify-self:end; max-width:100%; gap:var(--s1); min-height:34px;
+  color:var(--secondary); padding:0 var(--s1); border-radius:var(--radius-sm);
+}
+.branch-picker:hover { background:var(--raised); color:var(--text); }
+.branch-picker select {
+  position:absolute; inset:0; opacity:0; width:100%; height:100%; min-height:0; cursor:pointer;
+}
+.branch-picker:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
+.branch-picker span { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.branch-picker i:last-child { width:12px; }
+.branch-option input { grid-column:1/-1; width:100%; margin-bottom:var(--s2); }
+#modal :is(#repo-form,#branch-options) .modal-actions { margin-top:var(--s3); }
+@media (max-width:680px) {
+  .composer-repositories { padding-inline:var(--s1); }
+  .composer-repositories button { gap:4px; padding:0 6px; }
+  .composer-repositories button:first-child { max-width:none; flex:1; }
+  .composer-repositories .long-label { display:none; }
+  .composer-repositories .short-label { display:inline; }
+  #modal:has(#branch-options,#repo-form) { padding:var(--s3); }
+  .branch-option { padding-inline:var(--s2); grid-template-columns:minmax(0,1fr) minmax(0,42%); }
+  .branch-repo i { display:none; }
+}
+@media (pointer:coarse), (max-width:680px) {
+  .composer-repositories button, .branch-picker, #modal:has(#branch-options,#repo-form) #close-modal { min-height:44px; min-width:44px; }
+  .branch-option input { font-size:16px; }
+}
 .summary-label-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-block:0 var(--s1)}
 .summary-label-row .summary-label{margin:0}
 .summary-add-action{display:inline-flex;align-items:center;gap:2px;min-height:28px;padding:0 var(--s1);border:0;border-radius:var(--radius);background:transparent;color:var(--secondary);font-size:var(--fs-meta);font-weight:600;cursor:pointer}
@@ -265,11 +301,10 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary-actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
 @media(max-width:680px) {
   .mcp-form .mcp-auth-fields { grid-template-columns:minmax(0,1fr); }
-  .repo-dialog-actions button { min-height:44px; }
 }
 @media(pointer:coarse){
   .network-option,.summary-resource .icon-button,.composer-footer .fleet-model-choice,
-  .workspace-options > button,.summary-add-action,.repo-choices label,.repo-dialog-actions button,.repo-add { min-height:44px; }
+  .workspace-options > button,.summary-add-action,.repo-choices label { min-height:44px; }
   .summary-add-action { min-width:44px; }
 }
 :root{--strong-line:#828e9e;--info:#93c5fd}[data-theme=light]{--strong-line:#697586;--info:#2455ac}
@@ -2461,7 +2496,6 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   display: grid; grid-template-columns: 16px minmax(0,1fr) var(--access-control);
   gap: 8px; align-items: start; min-height: var(--access-control);
 }
-.repo-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s2); }
 .repo-row + .repo-row { border-top:1px solid var(--soft-line); }
 .repo-row > a { display:flex; align-items:center; gap:var(--s2); min-height:var(--access-control); min-width:0; padding-block:var(--s1); color:var(--text); text-decoration:none; font-size:var(--fs-control); }
 .repo-row .repo-value { flex:1; min-width:0; overflow-wrap:anywhere; }
@@ -2470,26 +2504,8 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .repo-row i { flex:none; width:16px; height:16px; color:var(--secondary); }
 .repo-row > a.summary-row > i:first-child { align-self:center; margin:0; }
 .repo-row a > i:last-child { color:var(--muted); }
-.repo-row-actions { display:flex; align-items:center; }
-.repo-row-actions .icon-button { width:var(--access-control); height:var(--access-control); }
-.repo-settings, .composer-repositories { --access-control:36px; }
-.repo-settings { padding-inline:var(--s3); }
-.repo-settings .repo-row > a { min-height:48px; }
-.repo-settings .repo-base { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.repositories-page .page-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s1) var(--s3); margin-block-end:var(--s3); }
-.repositories-page .page-heading > div { display:contents; }
-.repositories-page .page-heading h2 { margin:0; }
-.repositories-page .page-heading p { grid-column:1 / -1; grid-row:2; }
-.repo-add { display:inline-flex; align-items:center; justify-content:center; gap:var(--s1); flex:none; min-width:44px; align-self:flex-start; padding-inline:var(--s3); }
-.repo-add i { width:14px; height:14px; }
-.summary [aria-label=Repositories] .summary-label-row { margin-block-end:0; }
-.summary [aria-label=Repositories] > p.repo-scope { margin-block:0 var(--s1); padding:0; color:var(--muted); font-size:var(--fs-meta); line-height:var(--lh-meta); }
-@media(min-width:681px) {
-  .draft-repo-list .repo-value { display:grid; grid-template-columns:minmax(0,1fr) minmax(6rem,34%); align-items:center; gap:var(--s2); }
-  .draft-repo-list .repo-base { text-align:end; }
-}
-@media(max-width:680px) { .repo-settings .repo-row > a > i { display:none; } }
-@media(pointer:coarse) { .repo-settings, .composer-repositories { --access-control:44px; } }
+.summary [data-action=configure-branches] { gap:6px; padding-inline:0; }
+.summary [data-action=configure-branches] i { width:16px; height:16px; }
 .summary .summary-resource.access-item {
   display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:start; padding:0;
 }
@@ -4728,7 +4744,7 @@ const appState = {
   statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true,linear:false,jira:false,zoho:false},
-  restricted: {},
+  restricted: {}, fleetRepositories: {},
   workspace: 'release',
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
   files: {}, models: {}, lifecycle: {}, accessDenied: false,
@@ -4864,7 +4880,7 @@ let fleetSequence = 0;
 let refuseFirstFleet = new URLSearchParams(location.search).has('refuse-first');
 let titleSavedTimer;
 const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
-  empty: 'New fleet', repositories:'Repositories', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
+  empty: 'New fleet', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
   'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-paused': 'New fleet' };
 const appLoadingViews = new Map([
   ['app-loading', 'Opening your workspace…'],
@@ -5087,7 +5103,7 @@ function openSwitcher() {
       view === fleet.view || appState.lifecycle[view] || appState.lifecycle[fleet.view] ? [] :
         [[view, fleetNames[view], 'chat-circle-text', view + ' ' + (receiptFleets.get(view)?.name || ''), null, fleet.name]]) : [];
     const pages = [
-      ['empty','New fleet','new-flight'], ['repositories','Repositories','git-branch'], ['secrets','Secrets','vault-key'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'],
+      ['empty','New fleet','new-flight'], ['secrets','Secrets','vault-key'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'],
       ['team','Team','users'], ['security','Security','shield'], ['usage','Usage','chart-bar'], ['models','Models','cpu'],
     ];
     const services = [
@@ -5375,7 +5391,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('.app').classList.toggle('app-loading-full', fullScreenLoading || account);
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetTitle(view) || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
-  $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',repositories:'git-branch',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
+  $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
   const secondaryFleetView=recordedRun;
   const hasTaskStatus=view === toolAudit.route || view === 'chat-outcomes' || verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
@@ -6250,97 +6266,122 @@ function syncAccountWorkspace() {
 function openWorkspacePicker() {
   const choices = Object.entries(previewWorkspaces).map(([id, workspace]) =>
     `<button type="button" data-switch-workspace="${id}" aria-pressed="${id === appState.workspace}">${esc(workspace.name)}${id === appState.workspace ? icon('check-circle') : ''}</button>`).join('');
-  dialog('Switch workspace', `<div class="workspace-options">${choices}</div>
-    <div class="modal-actions"><button type="button" class="secondary" data-view="repositories">Manage repositories</button></div>`);
+  dialog('Switch workspace', `<div class="workspace-options">${choices}</div>`);
   lastFocus = $('#account-toggle');
   $('#modal [aria-pressed="true"]').focus();
 }
-function repositoryRow(repo, editable = false) {
-  const name = esc(repo.name);
-  const base = esc(repo.base || 'Default branch');
-  return `<div class="repo-row">
-    <a class="summary-row" href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" title="${name} · ${base}" aria-label="${name} · ${base}, opens in a new tab">
-      ${icon('git-branch')}<span class="repo-value"><span class="repo-name">${name.replace('/', '/<wbr>')}</span><small class="repo-base">${base}</small></span>${editable ? '' : icon('arrow-up-right')}
-    </a>
-    ${editable ? `<div class="repo-row-actions">
-      <button type="button" class="icon-button" data-edit-repo="${name}" aria-label="Edit base branch for ${name}" title="Edit base branch">${icon('pencil-simple')}</button>
-      <button type="button" class="icon-button" data-remove-repo="${name}" aria-label="Remove ${name}" title="Remove repository">${icon('trash')}</button>
-    </div>` : ''}
-  </div>`;
+function fleetRepositories(view = appState.view) {
+  const workspace = currentWorkspace();
+  const selected = view === 'empty' ? workspace.draftRepositories : appState.fleetRepositories[view];
+  return selected ?? workspace.repositories;
 }
 function draftRepositories() {
-  const {repositories} = currentWorkspace();
-  if (!repositories.length) return '';
-  return `<div class="composer-repositories"><details>
-    <summary>${icon('git-branch')}<span>Repositories</span><small>${repositories.length}</small>${icon('caret-down')}</summary>
-    <div class="draft-repo-list">${repositories.map(repo => repositoryRow(repo)).join('')}</div>
-  </details><button type="button" class="summary-add-action" data-view="repositories" aria-label="Manage workspace repositories">Manage</button></div>`;
-}
-function repositoriesSection(view) {
-  const {name, repositories} = currentWorkspace();
-  const manage = '<button type="button" class="summary-add-action" data-view="repositories" aria-label="Manage workspace repositories">Manage</button>';
-  const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
-    : !appState.connections.github && repositories.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
-  const rows = repositories.length ? repositories.map(repo => repositoryRow(repo)).join('') : '<p class="summary-empty">No repositories configured</p>';
-  return summarySection('Repositories', `<p class="repo-scope">${esc(name)} workspace</p>${rows}
-    ${issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : ''}`, '', '', manage);
-}
-function workspaceRepositoryList() {
-  const {repositories} = currentWorkspace();
-  return `<section class="panel repo-settings" id="workspace-repositories" aria-label="Workspace repositories">
-    ${repositories.length ? repositories.map(repo => repositoryRow(repo, true)).join('') : '<p class="subtle">No repositories configured.</p>'}
-  </section>`;
-}
-function repositoriesView() {
-  return `<div class="page repositories-page">${pageHeading('Repositories', `Future runs in the ${esc(currentWorkspace().name)} workspace use these repositories.`,
-    `<button type="button" class="secondary repo-add" id="add-workspace-repos" data-action="add-repo" aria-label="Add repositories">${icon('plus')}Add</button>`)}
-    ${workspaceRepositoryList()}</div>`;
-}
-function repositoryDialogActions(label, disabled = false) {
-  return `<div class="modal-actions repo-dialog-actions">
-    <button type="button" class="text-button" data-action="close">Cancel</button>
-    <button type="submit" class="secondary"${disabled ? ' disabled' : ''}>${label}</button>
+  const repos = fleetRepositories();
+  const label = repos[0]?.name || 'Choose repositories';
+  const names = repos.map(repo => repo.name).join(', ');
+  const extra = repos.length > 1 ? `<small>+${repos.length - 1}</small>` : '';
+  return `<div class="composer-repositories">
+    <button type="button" data-action="choose-repos" aria-haspopup="dialog" title="${esc(names || label)}"
+      aria-label="Choose repositories${names ? ', selected ' + esc(names) : ''}">
+      ${icon('cloud')}<span>${esc(label)}</span>${extra}${icon('caret-down')}
+    </button>
+    ${repos.length ? `<button type="button" data-action="configure-branches" aria-label="Configure branches" aria-haspopup="dialog">
+      ${icon('git-branch')}<span class="long-label">Configure branches</span><span class="short-label">Branches</span>
+    </button>` : ''}
   </div>`;
 }
+function repositoryRow(repo) {
+  const name = esc(repo.name);
+  const base = esc(repo.base || 'Repo default');
+  return `<div class="repo-row">
+    <a class="summary-row" href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" title="${name} · ${base}" aria-label="${name} · ${base}, opens in a new tab">
+      ${icon('folder-simple')}<span class="repo-value"><span class="repo-name">${name.replace('/', '/<wbr>')}</span><small class="repo-base">${base}</small></span>${icon('arrow-up-right')}
+    </a>
+  </div>`;
+}
+function repositoriesSection(view) {
+  const repos = fleetRepositories(view);
+  const manage = `<button type="button" class="summary-add-action" data-action="choose-repos" aria-haspopup="dialog" aria-label="${repos.length ? 'Manage' : 'Add'} repositories">${repos.length ? 'Manage' : 'Add'}</button>`;
+  const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
+    : !appState.connections.github && repos.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
+  const rows = repos.length ? repos.map(repositoryRow).join('') +
+    `<button type="button" class="summary-add-action" data-action="configure-branches" aria-haspopup="dialog">${icon('git-branch')}Configure branches</button>`
+    : '<p class="summary-empty">No repositories selected</p>';
+  return summarySection('Repositories', rows + (issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : ''), '', '', manage);
+}
+const repoDone = '<div class="modal-actions"><button class="primary" type="submit">Done</button></div>';
 function openRepositoryDirectory() {
-  if (!appState.connections.github) {
-    dialog('Add repositories', `<p>Connect GitHub in Apps &amp; tools to choose repositories for this workspace.</p>${modalActions(
-      '<button type="button" class="primary" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>')}`);
-    return;
-  }
-  const attached = currentWorkspace().repositories;
-  const options = orgRepositories.filter(name => !attached.some(repo => repo.name === name));
-  if (!options.length) {
-    dialog('Add repositories', '<p>All available repositories are already added.</p>' + modalActions(''));
-    return;
-  }
-  dialog('Add repositories', `<form id="repo-form">
-    <div class="field repo-search"><label for="repo-search" class="sr-only">Search GitHub repositories</label>
-      ${icon('find')}<input type="search" id="repo-search" placeholder="Search repositories" autocomplete="off" autofocus></div>
-    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}">${esc(name)}</label></li>`).join('')}</ul>
+  const repos = fleetRepositories();
+  const selected = repos.map(repo => repo.name);
+  const connected = appState.connections.github;
+  const options = connected ? [...new Set([...selected, ...orgRepositories])] : selected;
+  const connect = connected ? '' : `<p>Connect GitHub to choose repositories.</p>
+    <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>`;
+  dialog('Choose repositories', `<form id="repo-form">
+    ${connect}
+    ${connected ? `<div class="search"><label for="repo-search" class="sr-only">Search GitHub repositories</label>
+      ${icon('find')}<input type="search" id="repo-search" placeholder="Search GitHub repositories" autocomplete="off"></div>` : ''}
+    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}</ul>
     <p id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</p>
-    ${repositoryDialogActions('Add selected',true)}
+    ${options.length ? repoDone : ''}
   </form>`);
-  $('#repo-search').focus();
+  if (matchMedia('(pointer:fine)').matches) $('#repo-search')?.focus();
 }
-function openRepositoryBranch(repo) {
-  dialog('Edit base branch', `<form id="repo-branch-form" data-repo="${esc(repo.name)}">
-    <p class="subtle">${esc(repo.name)}</p>
-    <div class="field"><label for="repo-base">Base branch</label>
-      <input class="mono" name="base" id="repo-base" value="${esc(repo.base)}" placeholder="Default branch" spellcheck="false" autocapitalize="none" pattern="\\S*" title="Use a branch name without spaces" aria-describedby="repo-base-hint" autofocus>
-      <small id="repo-base-hint">Leave blank to use the repository’s default branch.</small></div>
-    ${repositoryDialogActions('Save branch')}
+function branchOption({name, base}) {
+  const branches = new Set(['', 'main', 'dev', 'staging', base]);
+  const options = [...branches].map(branch =>
+    `<option value="${esc(branch)}"${branch === base ? ' selected' : ''}>${esc(branch || 'Repo default')}</option>`);
+  return `<div class="branch-option">
+    <span class="branch-repo">${icon('folder-simple')}<span>${esc(name).replace('/', '/<wbr>')}</span></span>
+    <div class="branch-picker">${icon('git-branch')}<span>${esc(base || 'Repo default')}</span>${icon('caret-down')}
+      <select aria-label="Base branch for ${esc(name)}" title="${esc(base || 'Repo default')}">
+        ${options.join('')}<option data-custom>Other branch…</option>
+      </select>
+    </div>
+    <input type="text" aria-label="Custom branch for ${esc(name)}" placeholder="Branch name" required
+      pattern="\\S+" title="Use a branch name without spaces" spellcheck="false" autocapitalize="none" disabled hidden>
+  </div>`;
+}
+function openBranchOptions() {
+  dialog('Configure branches', `<form id="branch-options">
+    <div class="branch-options">${fleetRepositories().map(branchOption).join('')}</div>
+    ${repoDone}
   </form>`);
-  $('#repo-branch-form [name=base]').focus();
 }
-function refreshWorkspaceRepositories(focus) {
-  lastFocus = null;
+function saveFleetRepositories(repos, action) {
+  const view = appState.view;
+  const draft = view === 'empty';
+  if (draft) {
+    currentWorkspace().draftRepositories = repos;
+    $('#composer-status').hidden = true;
+  } else appState.fleetRepositories[view] = repos;
+  const selector = draft ? '.composer-repositories' : '#fleet-summary [aria-label="Repositories"]';
+  $(selector).outerHTML = draft ? draftRepositories() : repositoriesSection(view);
+  const updated = $(selector);
+  icons(updated);
+  lastFocus = $(`[data-action="${action}"]`, updated);
   $('#modal').close();
-  $('#workspace-repositories').outerHTML = workspaceRepositoryList();
-  icons($('#workspace-repositories'));
-  ((focus && $(focus, $('#workspace-repositories'))) || $('#add-workspace-repos')).focus();
+  lastFocus.focus();
+  $('#action-announcement').textContent = action === 'choose-repos' ? 'Repository selection updated.' : 'Base branches updated.';
 }
-function filterWorkspaceRepositories(input) {
+function saveRepositorySelection(form) {
+  const previous = fleetRepositories();
+  const names = new FormData(form).getAll('repositories');
+  const removed = previous.filter(repo => !names.includes(repo.name));
+  if (appState.view !== 'empty' && removed.length && !form.dataset.confirmed) {
+    const message = removed.map(repo => esc(repo.name)).join(', ');
+    $('.modal-actions', form).insertAdjacentHTML('beforebegin',
+      `<p role="alert">Future runs of this fleet will skip ${message}. Work in progress keeps its checkout.</p>`);
+    form.dataset.confirmed = 'true';
+    $('button[type=submit]', form).textContent = 'Confirm removal';
+    return;
+  }
+  const repos = names.map(name => previous.find(repo => repo.name === name)
+    ?? currentWorkspace().repositories.find(repo => repo.name === name) ?? {name, base:''});
+  saveFleetRepositories(repos, 'choose-repos');
+}
+
+function filterRepositories(input) {
   const query = input.value.trim().toLowerCase();
   const choices = $$('.repo-choices li', input.form);
   for (const choice of choices) choice.hidden = !$('input', choice).value.toLowerCase().includes(query);
@@ -8293,7 +8334,6 @@ function pageView(view) {
   if(view==='usage') return usageView();
   if(view==='security') return securityView();
   if(view==='review') return reviewView();
-  if(view==='repositories') return repositoriesView();
   if(view==='secrets') return secretsView();
   if(view==='connections') return connectionsView();
   return '';
@@ -9023,9 +9063,9 @@ function sendMessage() {
     $('#composer-status').textContent='Write a message or attach a file.';
     return;
   }
-  if (view === 'empty' && !appState.connections.github && currentWorkspace().repositories.length) {
+  if (view === 'empty' && !appState.connections.github && fleetRepositories().length) {
     const status = $('#composer-status');
-    status.innerHTML = 'Reconnect GitHub to start a fleet with these workspace repositories. <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>';
+    status.innerHTML = 'Reconnect GitHub to start a fleet with these repositories. <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>';
     status.hidden = false;
     $('#action-announcement').textContent = status.textContent;
     $('button', status).focus();
@@ -9093,6 +9133,8 @@ function sendMessage() {
     const destination = 'fleet-'+number;
     const name = 'Fleet '+number;
     fleetNames[destination] = name;
+    appState.fleetRepositories[destination] = fleetRepositories();
+    delete currentWorkspace().draftRepositories;
     workspaceFleets.push({view:destination, name, address:destination, workspace:appState.workspace});
     appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
     delete appState.models.empty;
@@ -9194,7 +9236,7 @@ document.addEventListener('click', e=>{
   }
   if(b.dataset.address){selectAddress(b.dataset.address);return;}
   if(b.dataset.view){
-    if (b.closest('#switch-results') || (b.closest('#modal') && (b.dataset.view === 'repositories' || b.dataset.service === 'app-github'))) {
+    if (b.closest('#switch-results') || (b.closest('#modal') && b.dataset.service === 'app-github')) {
       lastFocus = null;
       $('#modal').close();
     }
@@ -9291,17 +9333,6 @@ document.addEventListener('click', e=>{
     $('#modal').close();
     if (phoneLayout.matches) setSidebarExpanded(false);
     showView(Object.hasOwn(fleetNames, appState.view) ? 'empty' : appState.view, true);
-    return;
-  }
-  if (b.dataset.editRepo) {
-    const repo = currentWorkspace().repositories.find(item => item.name === b.dataset.editRepo);
-    if (repo) openRepositoryBranch(repo);
-    return;
-  }
-  if (b.dataset.removeRepo) {
-    appState.pendingRepo = b.dataset.removeRepo;
-    confirmLocal('Remove this repository?', `Future runs in the ${esc(currentWorkspace().name)} workspace will skip <strong>${esc(b.dataset.removeRepo)}</strong>. Work in progress keeps its checkout.`, 'confirm-remove-repo', 'Remove repository');
-    $('#modal [data-action="close"]').focus();
     return;
   }
   if(b.dataset.resource){
@@ -9487,18 +9518,8 @@ document.addEventListener('click', e=>{
       request.focus({preventScroll:true});
       break;
     }
-    case 'add-repo': openRepositoryDirectory(); break;
-    case 'confirm-remove-repo': {
-      const repos = currentWorkspace().repositories;
-      const index = repos.findIndex(repo => repo.name === appState.pendingRepo);
-      if (index < 0) break;
-      const [removed] = repos.splice(index, 1);
-      appState.pendingRepo = null;
-      const neighbor = repos[index] || repos.at(-1);
-      refreshWorkspaceRepositories(neighbor && `[data-remove-repo="${CSS.escape(neighbor.name)}"]`);
-      $('#action-announcement').textContent = `${removed.name} removed from ${currentWorkspace().name} workspace.`;
-      break;
-    }
+    case 'choose-repos': openRepositoryDirectory(); break;
+    case 'configure-branches': openBranchOptions(); break;
     case 'confirm-resource':
       if(appState.pendingResource==='schedule')scheduleFor().state='cancelled';
       else (appState.removed[appState.view] ||= new Set()).add(appState.pendingResource);
@@ -9628,20 +9649,14 @@ document.addEventListener('click', e=>{
 document.addEventListener('submit',e=>{
   if(e.target.method==='dialog')return;
   e.preventDefault();
-  if (e.target.id === 'repo-form') {
-    const selected = new FormData(e.target).getAll('repositories');
-    if (!selected.length) return;
-    currentWorkspace().repositories.push(...selected.map(name => ({name, base:''})));
-    refreshWorkspaceRepositories();
-    $('#action-announcement').textContent = 'Repositories added to ' + currentWorkspace().name + ' workspace.';
-    return;
-  }
-  if (e.target.id === 'repo-branch-form') {
-    const repo = currentWorkspace().repositories.find(item => item.name === e.target.dataset.repo);
-    repo.base = e.target.elements.base.value.trim();
-    refreshWorkspaceRepositories(`[data-edit-repo="${CSS.escape(repo.name)}"]`);
-    $('#action-announcement').textContent = 'Base branch saved for ' + repo.name + '.';
-    return;
+  if (e.target.id === 'repo-form') return saveRepositorySelection(e.target);
+  if (e.target.id === 'branch-options') {
+    const rows = $$('.branch-option', e.target);
+    const repos = fleetRepositories().map(({name}, index) => {
+      const input = $('input', rows[index]);
+      return {name, base:input.disabled ? $('select', rows[index]).value : input.value};
+    });
+    return saveFleetRepositories(repos, 'configure-branches');
   }
   if(e.target.id==='schedule-form'){scheduleFor().wake=$('#wake-time').value;scheduleFor().state='active';$('#modal').close();showView(appState.view);}
   if(e.target.id==='key-form'){const name=$('#key-name').value.trim();if(!name)return;appState.keys.push(name);$('#modal').close();showView('security');dialog('API key created · Preview',`<p>Copy your key now. It won’t be shown again.</p><div class="tool-output"><pre>af_sample_not_a_real_key_7f2a</pre></div>${previewNote('This is a deliberately invalid sample credential.')}<div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);}
@@ -9659,11 +9674,19 @@ document.addEventListener('submit',e=>{
     currentWorkspace().secrets.push({name, host, shape:e.target.elements.shape.value, restricted: []});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
-  if (e.target.matches('#repo-form [name=repositories]')) {
-    const count = $$('#repo-form [name=repositories]:checked').length;
-    const submit = $('#repo-form [type=submit]');
-    submit.disabled = !count;
-    submit.textContent = count ? `Add selected (${count})` : 'Add selected';
+  if (e.target.matches('#repo-form [name=repositories]') && e.target.form.dataset.confirmed) {
+    const form = e.target.form;
+    delete form.dataset.confirmed;
+    $('[role=alert]', form).remove();
+    $('button[type=submit]', form).textContent = 'Done';
+  }
+  if (e.target.matches('#branch-options select')) {
+    const select = e.target;
+    const option = select.selectedOptions[0];
+    const input = $('input', select.closest('.branch-option'));
+    $('span', select.parentElement).textContent = select.title = option.text;
+    input.hidden = input.disabled = !option.hasAttribute('data-custom');
+    if (!input.disabled) input.focus();
   }
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
@@ -9697,7 +9720,7 @@ document.addEventListener('change',e=>{
   }
 });
 document.addEventListener('input',e=>{
-  if (e.target.id === 'repo-search') filterWorkspaceRepositories(e.target);
+  if (e.target.id === 'repo-search') filterRepositories(e.target);
   if(e.target.id==='message') {
     appState.inputs[appState.view]=e.target.value;
     syncPreviewControls(appState.view);
@@ -9744,7 +9767,7 @@ function panOverflowLabel(event) {
 document.addEventListener('keydown',e=>{
   if (panOverflowLabel(e)) return;
   if (e.key === 'Escape' && !e.isComposing) {
-    const disclosure = e.target.closest('.run-disclosure[open]') || e.target.closest('.composer-repositories')?.querySelector('details[open]');
+    const disclosure = e.target.closest('.run-disclosure[open]');
     if (disclosure) {
       disclosure.open = false;
       $('summary',disclosure).focus();
