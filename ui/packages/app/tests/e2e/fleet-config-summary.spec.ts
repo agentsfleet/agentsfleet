@@ -1,4 +1,5 @@
 import {expect} from "@playwright/test";
+import type {FleetAccessEntry} from "@/lib/api/fleet-detail";
 import {test} from "./fixtures/chat-probe";
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {newFleetTurn} from "./fixtures/new-fleet-data";
@@ -131,10 +132,18 @@ test("package help opens inline and leaves both network settings alone", async (
 
 test("a long access list opens on demand with its row actions", async ({page, chatProbe, isMobile}) => {
   const connected = ["github", "jira", "linear", "pushover", "slack", "zoho", "hubspot-mcp", "notion-mcp", "sentry-mcp", "x-mcp"];
-  const items = appCatalogue.filter(({id}) => connected.includes(id))
+  let items: FleetAccessEntry[] = appCatalogue.filter(({id}) => connected.includes(id))
     .map(({id, display_name, mcp}) => ({name: id, label: display_name, namespace: mcp ? "mcp" : "vault",
       resource_type: mcp ? "mcp" : "app", status: "allowed", host: null, restriction_id: null, pending_gate_id: null, restricted_at: null}));
   await page.route(`**/fleets/${FLEET_ID}/access`, route => route.fulfill({json: {items}}));
+  await page.route(`**/fleets/${FLEET_ID}/access-restrictions`, route => {
+    const sentry = items.find(item => item.label === "Sentry");
+    if (!sentry) throw new Error("Missing Sentry access fixture");
+    const id = "0199a801-1000-7000-8000-0000000000d8";
+    const created_at = "2026-12-24T20:17:24Z";
+    items = items.map(item => item === sentry ? {...item, status: "restricted", restriction_id: id, restricted_at: created_at} : item);
+    return route.fulfill({status: 201, json: {id, name: sentry.name, namespace: sentry.namespace, created_at}});
+  });
   await page.goto(chatProbe + "?visual=1&state=completed");
   const access = page.getByRole("region", {name: "Can access", exact: true});
   const rows = access.getByRole("listitem");
@@ -148,9 +157,8 @@ test("a long access list opens on demand with its row actions", async ({page, ch
   await expect(rows).toHaveCount(10);
   expect(await access.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(previewHeight);
   await sentry.click();
-  const dialog = page.getByRole("alertdialog", {name: "Restrict this access?"});
-  await expect(dialog).toContainText("Sentry");
-  await dialog.getByRole("button", {name: "Cancel"}).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(access.getByRole("button", {name: "Allow access: Sentry"})).toBeVisible();
   await access.getByRole("button", {name: "Show fewer access entries"}).press("Enter");
   await expect(toggle).toBeFocused();
   await expect(rows).toHaveCount(3);

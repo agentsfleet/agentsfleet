@@ -7,15 +7,13 @@ export async function checkWidth(target: Locator) {
   expect(content, `Horizontal overflow in ${target.toString()}`).toBeLessThanOrEqual(available);
 }
 
-export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string, isMobile: boolean) {
+export async function checkStartAndThinking(reply: Locator, sample: Locator, send: Send, at: string, isMobile: boolean) {
   const page = reply.page();
   const expected = await sweepTiming(sample.locator(".review-run-start"));
   expect(expected.initial).not.toBe(expected.advanced);
   const started = reply.getByText("Working", {exact: true});
-  for (const label of [started, progress.getByText("Working")]) {
-    await expect(label).toBeVisible();
-    expect(await sweepTiming(label)).toEqual(expected);
-  }
+  await expect(started).toBeVisible();
+  expect(await sweepTiming(started)).toEqual(expected);
   await page.emulateMedia({forcedColors: "active"});
   await expect(started).toHaveCSS("animation-name", "none");
   await page.emulateMedia({forcedColors: "none", reducedMotion: "reduce"});
@@ -25,7 +23,6 @@ export async function checkStartAndThinking(reply: Locator, sample: Locator, pro
   await send("chunk", {text_kind: "reasoning", text: "Let me explore the restored entries.", stream_start: true, stream_contiguous: true, stream_seq: 0});
   const thinking = reply.getByRole("button", {name: "Thinking", exact: true});
   await expect(thinking).toBeVisible();
-  await expect(progress).toContainText("Thinking");
   await page.clock.setFixedTime(new Date(Date.parse(at) + 2000));
   await expect(thinking.locator("[data-waiting-elapsed]")).toHaveText("2s");
   const layout = await thinkingLayout(sample.locator(".review-thought summary"));
@@ -38,7 +35,7 @@ export async function checkStartAndThinking(reply: Locator, sample: Locator, pro
   await checkWidth(thinking);
 }
 
-export async function checkCompaction(reply: Locator, progress: Locator, send: Send) {
+export async function checkCompaction(reply: Locator, send: Send) {
   await send("context_progress", {generation: 1, state: "summarizing"});
   const compaction = reply.getByText("Compacting conversation context", {exact: true});
   await expect(compaction).toBeVisible();
@@ -48,7 +45,6 @@ export async function checkCompaction(reply: Locator, progress: Locator, send: S
   await expect(reply.getByRole("status")).toHaveCount(1);
   await expect(reply.getByRole("button", {name: "Thinking", exact: true})).toHaveCount(0);
   expect(await cue.evaluate(node => node.isConnected)).toBe(true);
-  await expect(progress).toContainText("Compacting conversation context");
   return compaction;
 }
 

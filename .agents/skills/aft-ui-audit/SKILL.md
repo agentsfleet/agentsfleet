@@ -11,8 +11,8 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `a84dd9014b74f326263716ce55bff6d1fa39069d`
-- **Pinned SHA-256:** `29a02b63ca4f9a2bdd3ab6004c7120837adf623a657094199a2a9df3d9c6387d`
+- **Reference file:** `docs/human_app.html` at commit `a21fee44533751bdd8787abfa525039d2f1a3a27`
+- **Pinned SHA-256:** `429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 
@@ -21,7 +21,7 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 | Fleet | Home route | Preserved routes | Purpose |
 | --- | --- | ---: | --- |
 | Restore and verify | `#linkwarden-restore` | 36 | Long conversations, restored history, interrupted work, recovered commands, captured output, Summary, and readiness exercises |
-| Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, progress cues, Markdown typography, approvals, questions, cancellations, expired questions, and retries |
+| Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, progress cues, Markdown typography, approvals, questions, cancellations, and retries |
 | Tool walkthrough | `#tool-audit` | 72 | One continuous 71-case walkthrough across 5 chapters (57 distinct visible tools, 10 restore examples, 4 private memory cases) plus Tool catalog (`#linkwarden-tools`) |
 
 Every run cross-checks all **39 Guffbolt built-in tools** (`rustd/guffbolt/src/tools/builder/catalog.rs`) and runner-offered tools (`rustd/crates/runner/afr_agent/tests/golden/offered_tools.json`). Any newly added tool missing from `tests/fixtures/fleet-tool-cases.json` or `tool-audit.json` fails `--inventory` immediately.
@@ -62,12 +62,13 @@ Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×84
    - Private memory names (`memory_store`, `memory_recall`, `memory_list`, `memory_forget`), inputs, and outputs must never appear visibly.
 2. **Three-tier error model:**
    - **Tier 1 (Self-corrected):** Processed turns and recovered calls never show red failure styling across tool groups. Collapsed headings stay neutral or successful with clear checkmarks. Expanded drawers show warm amber details (`#dfb698` dark / `#86512e` light).
-   - **Tier 2 (Needs attention):** Pending approvals, pending questions, user cancellations, nonfatal policy refusals, and `"Question expired — reply to continue"` use warm amber. Clicking `Reply in chat` on an expired question returns focus to the composer and preserves any existing draft.
-   - **Tier 3 (Unresolved failure):** Red (`#ffb6bb` dark / `#953c49` light) is reserved for the latest unresolved `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
+   - **Tier 2 (Needs attention):** Use warm amber on pending and cancelled cues. Keep question and approval prompts neutral.
+   - Give an all-failed tool group an amber marker and a failure count. A question waits however old it is, and no text calls one expired.
+   - **Tier 3 (Unresolved failure):** Use red (`#ffb6bb` dark / `#953c49` light) for unresolved tool failures and the current `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
 3. **Typography, Markdown & progress cues:** Verify shared `FleetMarkdown.tsx` rendering across streaming, settled, and reloaded history. Check nested lists, paragraph spacing, bold, italics, inline code, blockquotes, tables, fenced code, checklists, and literal commands/logs/JSON. Progress follows `Sending… → Queued → Working`, showing `Thinking` only when a reasoning event exists before concrete tool activity.
 4. **Chrome, shortcuts & responsive themes:**
    - Test light and dark themes at `1440×900`, `390×844`, and `320×844` for wrapping, contrast, keyboard navigation, and zero overflow. Verify `⌘K` on macOS and `Ctrl K` elsewhere.
-   - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit warning state.
+   - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit failure cue.
 
 ## Separate visual replay from live runs
 

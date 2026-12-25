@@ -2,7 +2,7 @@ import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
-test("blocked tasks keep both controls and the confirmed pull request in reach", async ({page, chatProbe, isMobile}) => {
+test("stopped tasks explain what happened and can resume", async ({page, chatProbe, isMobile}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   const blocked = {...summary(DURABLE_TASK_IDS[0], "blocked"), title: "Fix the title check on PR #11"};
   const tasks = [blocked, summary(DURABLE_TASK_IDS[1])];
@@ -11,19 +11,30 @@ test("blocked tasks keep both controls and the confirmed pull request in reach",
   await page.route("**/durable_tasks**", route => {
     const pathname = new URL(route.request().url()).pathname;
     const task = tasks.find(item => pathname.endsWith(item.id));
+    if (task === blocked && route.request().method() === "PATCH") {
+      expect(route.request().postDataJSON()).toEqual({state: "ready", expected_generation: 1});
+      blocked.status = "ready";
+      blocked.generation++;
+      blocked.resource_version++;
+    }
     const saved = task && detail(task);
-    if (saved && task === blocked) saved.context.target = target;
+    if (saved && task === blocked) {saved.context.target = target; saved.context.checkpoint_id = task.id;}
     return route.fulfill({json: saved ?? {items: tasks, next_cursor: null}, headers: {etag: `"${"a".repeat(64)}"`}});
   });
-  await page.goto(chatProbe + "?taskProgress=1");
+  await page.goto(chatProbe + "?taskProgress=1&stoppedRun=1");
   const card = page.getByTestId("task-run-block").first();
-  await expect(card.getByTestId("task-run-state")).toHaveText("Blocked");
+  await expect(card.getByTestId("task-run-state")).toHaveText("Stopped");
+  await expect(card.getByText("The goal check couldn’t finish because the run summary was cut off.")).toBeVisible();
+  await expect(card.getByText("Progress saved. You can try again from here.", {exact: true})).toBeVisible();
+  await expect(card.getByText("2 of 2 steps done", {exact: true})).toBeVisible();
+  await expect(card.getByText("2 used · 1 didn’t work", {exact: true})).toBeVisible();
+  await expect(card.getByText("24 bytes acknowledged", {exact: false})).toBeHidden();
   await card.locator("summary").filter({hasText: "Goal and checks"}).press("Enter");
   const link = card.getByRole("link", {name: "agentsfleet/linkwarden #11"});
   await expect(link).toHaveAttribute("href", target.url);
   for (const width of isMobile ? [393, 320] : [1440]) {
     await page.setViewportSize({width, height: 844});
-    for (const item of [link, card.getByRole("button", {name: "Resume"}), card.getByRole("button", {name: "Cancel"})]) {
+    for (const item of [link, card.getByRole("button", {name: "Try again"}), card.getByRole("button", {name: "Cancel"})]) {
       await expect(item).toBeVisible();
       expect(await item.evaluate(node => {
         const rect = node.getBoundingClientRect();
@@ -31,21 +42,27 @@ test("blocked tasks keep both controls and the confirmed pull request in reach",
       })).toBe(true);
     }
   }
+  const resume = card.getByRole("button", {name: "Try again"});
+  const resumed = page.waitForResponse(response => response.url().endsWith(blocked.id) && response.request().method() === "PATCH");
+  await resume.press("Enter");
+  expect((await resumed).ok()).toBe(true);
+  await expect(card.getByTestId("task-run-state")).toHaveText("Stopped");
+  await expect(card.getByRole("button", {name: "Try again"})).toHaveCount(0);
+  await expect(card.getByRole("button", {name: /Fix the title check on PR #11 Stopped/})).toBeFocused();
 });
 
-test("task activity leaves the remaining count on one line beside Show all", async ({page, chatProbe, isMobile}) => {
+test("technical details keeps every entry and its Copy button reachable by keyboard", async ({page, chatProbe, isMobile}) => {
   await page.setViewportSize({width: isMobile ? 393 : 1440, height: 844});
   await page.goto(chatProbe + "?alignment=1&toolCases=linkwarden");
   const activity = page.getByRole("region", {name: "Task activity", exact: true});
-  const count = activity.getByText("1 more entry", {exact: true});
-  await expect(count).toBeVisible();
-  expect(await count.evaluate(node => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return new Set([...range.getClientRects()].map(rect => rect.top)).size;
-  })).toBe(1);
-  await activity.getByRole("button", {name: "Show all"}).press("Enter");
-  await expect(count).toBeHidden();
+  const disclosure = activity.getByText("Technical details (4 entries)");
+  await expect(disclosure).toBeVisible();
+  await expect(activity.getByRole("listitem")).toHaveCount(0);
+  await disclosure.press("Enter");
+  await expect(activity.getByRole("listitem")).toHaveCount(4);
+  await expect(activity.getByRole("button", {name: "Copy output"})).toBeVisible();
+  await disclosure.press("Enter");
+  await expect(activity.getByRole("listitem")).toHaveCount(0);
 });
 
 test("task replies stack mobile status labels and expose the question card", async ({ page, chatProbe, isMobile }) => {
@@ -70,6 +87,10 @@ test("task replies stack mobile status labels and expose the question card", asy
   await expect(blocks).toHaveCount(2);
 
   const first = blocks.nth(0);
+  const progress = first.getByRole("region", {name: "Run progress"});
+  await expect(progress.getByText("Step 2 of 2", {exact: true})).toBeVisible();
+  await expect(progress.getByText("Fix the remaining errors", {exact: true})).toBeVisible();
+  await expect(progress.getByText("Saving progress", {exact: true})).toBeVisible();
   await verifyTaskControls(page, first, isMobile);
 
   const second = blocks.nth(1);
@@ -104,7 +125,7 @@ async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean)
   await expect(first).toHaveCSS("border-left-width", "0px");
   await expect(first).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(first.getByTestId("task-run-title")).toHaveText("lint-fixer");
-  await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
+  await expect(first.getByTestId("task-run-state")).toHaveText("Working");
   // Both boxes are read in one frame: the thread may still be scrolling to its end.
   const {title, state} = await first.evaluate(node => {
     const box = (id: string) => {
@@ -123,7 +144,7 @@ async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean)
   }
   await expect(first.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
 
-  const heading = first.getByRole("button", {name: "lint-fixer In progress"});
+  const heading = first.getByRole("button", {name: "lint-fixer Working"});
   await expect(heading).toHaveAttribute("aria-expanded", "true");
   await heading.click();
   await expect(first.getByText(/Fixed 9 of 14/)).toBeVisible();

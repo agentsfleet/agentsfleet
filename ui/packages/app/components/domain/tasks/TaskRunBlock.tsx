@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
 import { TaskRunHeading, TASK_RUN_STATE_LABEL } from "./TaskRunHeading";
+import { TaskRunProgress, type TaskRunProgressData } from "./TaskRunProgress";
 import { TaskConversationCard } from "./TaskConversationCard";
 
 export type TaskRunRow = {
@@ -73,12 +74,14 @@ export function TaskRunBlock({
   state,
   durableTaskId,
   lastConfirmed = false,
+  progress,
   children,
 }: {
   title: string;
   state?: DurableTaskStatus;
   durableTaskId: string;
   lastConfirmed?: boolean;
+  progress?: TaskRunProgressData;
   children: ReactNode;
 }) {
   const label = state && (lastConfirmed ? `Last confirmed · ${TASK_RUN_STATE_LABEL[state]}` : TASK_RUN_STATE_LABEL[state]);
@@ -90,7 +93,7 @@ export function TaskRunBlock({
       aria-label={label ? `${title} · ${label}` : title}
       className="my-sm min-w-0"
     >
-      <div className="mb-sm"><TaskConversationCard taskId={durableTaskId}>{heading}</TaskConversationCard></div>
+      <div className="mb-sm"><TaskConversationCard taskId={durableTaskId} progress={progress}>{heading}{progress && <TaskRunProgress data={progress} state={state} />}</TaskConversationCard></div>
       <div className="space-y-sm">{children}</div>
     </section>
   );

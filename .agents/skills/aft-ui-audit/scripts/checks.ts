@@ -7,7 +7,7 @@ import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {savedToolTrace} from "@fixtures/fleet-tool-cases";
 import {capture} from "./evidence";
 import {COLORS, coreResult, FIXED_TIME, message, recordError} from "./model";
-import {DOCUMENT, load, mount} from "./reference";
+import {checkNeutralInk, checkQuestionNeutral, DOCUMENT, load, mount} from "./reference";
 
 const TURN_AT = "2026-12-08T11:44:00.000Z";
 const STREAM_TURN_ID = "0199a801-1000-7000-8000-0000000000e1";
@@ -133,17 +133,17 @@ export async function runCoreChecks(
       emit(r);
     }
 
-    // 2. Three-tier error model + expired question focus/draft preservation + retry demotion
+    // 2. Three-tier error model + a waiting question + retry demotion
     {
       const r = coreResult(
         "chat-outcomes",
         "Chat outcomes",
         "three-tier-error-model",
-        "Three-tier error model (recovered, amber attention, expired focus/draft, red failure & retry demotion)",
+        "Three-tier error model (recovered, amber attention, waiting question, red failure & retry demotion)",
         theme,
         1440,
         probe ? "react-render" : "reference",
-        "Tier 1 recovered calls neutral/green header + amber details (zero red); Tier 2 attention/approval/question/cancel/policy/expired in amber with focus+draft preservation; Tier 3 red only on latest unresolved failure, muted row after confirmed retry (not repeated text).",
+        "Tier 1 recovered calls neutral/green header + amber details (zero red); Tier 2 attention/approval/cancel/policy in amber, and an old question that waits with no expiry; Tier 3 red only on latest unresolved failure, muted row after confirmed retry (not repeated text).",
       );
       const colors = COLORS[theme];
       const page = await browser.newPage({...ctxOpts, viewport: {width: 1440, height: 900}});
@@ -167,7 +167,7 @@ export async function runCoreChecks(
         equal(recoveredColor, colors.amber, "Recovered row status must be warm amber");
         equal(await recoveredTurn.locator('[data-status="fleet_error"], .model-failure').count(), 0, "Recovered turn must contain zero red failure elements");
 
-        // Tier 2: policy refusal, cancellation, pending question, expired question, pending approval in amber
+        // Tier 2: policy refusal, cancellation, pending question, pending approval in amber
         const attentionTurn = page.locator("#chat-attention");
         for (const text of [
           "Shared memory access wasn’t granted. I used the local notes.",
@@ -178,17 +178,10 @@ export async function runCoreChecks(
           equal(await el.evaluate((n) => getComputedStyle(n).color), colors.amber, `Tier 2 '${text}' must be warm amber`);
         }
 
-        const expiredTurn = page.locator("#chat-expired");
-        const expiredHeading = expiredTurn.getByText("Question expired — reply to continue", {exact: true});
-        equal(await expiredHeading.evaluate((n) => getComputedStyle(n).color), colors.amber, "Expired question heading must be warm amber");
-        const composer = page.locator("#message");
-        await composer.fill("Keep my existing draft intact.");
-        await expiredTurn.getByRole("button", {name: "Reply in chat"}).click();
-        ok(await composer.evaluate((el) => el === document.activeElement), "Reply in chat must return focus to composer");
-        equal(await composer.inputValue(), "Keep my existing draft intact.", "Reply in chat must preserve composer draft");
-
         const approvalLabel = page.locator("#restore-write-request .inline-chat-label");
-        equal(await approvalLabel.evaluate((n) => getComputedStyle(n).color), colors.amber, "Pending approval must be warm amber");
+        await checkNeutralInk(approvalLabel, "Approval prompt");
+        equal(await approvalLabel.getByText("Pending", {exact: true}).evaluate(n => getComputedStyle(n).color),
+          colors.amber, "Pending approval must use warm amber");
 
         // Tier 3: unresolved failure in red -> confirmed retry demotes to muted row
         const retryTurn = page.locator("#chat-retry");
@@ -228,8 +221,8 @@ export async function runCoreChecks(
                 {name: "run_command", label: "Ran command", arguments: {command_line: "pnpm test --runInBand"}, output: ["pass"], status: "succeeded", exitCode: 0},
               ]),
             };
-            const expiredGate = {
-              gate_id: "expired-title-question",
+            const oldQuestion = {
+              gate_id: "old-title-question",
               fleet_id: fleetId,
               fleet_name: "Chat outcomes",
               workspace_id: WORKSPACE,
@@ -237,25 +230,24 @@ export async function runCoreChecks(
               tool_name: "ask_user",
               action_name: "ask",
               gate_type: "question",
-              status: "timed_out",
+              status: "pending",
               proposed_action: "Should saved titles keep punctuation?",
               evidence: {},
               blast_radius: "",
               detail: "",
-              created_at: "2026-12-08T11:43:00Z",
-              expires_at: "2026-12-08T11:44:00Z",
+              created_at: "2023-01-01T00:00:00Z",
               resolved_at: null,
               resolved_by: "",
               resolved_by_name: "",
             };
-            await app.route("**/fleets?*", (route) =>
+            await app.route("**/fleets*", (route) =>
               route.fulfill({json: {items: [{...FLEET_DETAIL, id: fleetId, name: "Chat outcomes"}], total: 1, next_cursor: null}}),
             );
             await app.route(`**/fleets/${fleetId}/messages?*`, (route) =>
               route.fulfill({json: {items: [failedTurn, repeatedTextNotRetry], total: 2, next_cursor: null}}),
             );
             await app.route(`**/workspaces/${WORKSPACE}/approvals*`, (route) =>
-              route.fulfill({json: {items: [expiredGate], next_cursor: null}}),
+              route.fulfill({json: {items: [oldQuestion], next_cursor: null}}),
             );
             await load(app, `${probe}/w/${WORKSPACE}/fleets/${fleetId}?restoreChat=1&approvalRoute=1&acceptanceFleet=Chat%20outcomes`, theme);
             const chat = app.getByRole("log", {name: "Chat"});
@@ -269,22 +261,20 @@ export async function runCoreChecks(
             await recoveredRow.waitFor();
             const amberNote = recoveredRow.getByText(/Exit 1 \(recovered\)/);
             equal(await amberNote.evaluate((n) => getComputedStyle(n).color), colors.amber, "React recovered tool note must be warm amber");
-            // Expired question in React: warm amber + focus return + draft preserved
-            const expiredOut = app.getByText("Question expired — reply to continue", {exact: true});
-            await expiredOut.waitFor();
-            equal(await expiredOut.evaluate((n) => getComputedStyle(n).color), colors.amber, "React expired question must be warm amber");
+            // An old question waits like a new one: neutral prompt, no expiry, starters that focus the composer
+            await checkQuestionNeutral(chat);
+            equal(await chat.getByText(/expired|deadline/i).count(), 0, "React question must name no expiry");
+            await chat.getByRole("button", {name: "My preference…", exact: true}).click();
             const appComposer = app.locator('[data-aui-composer-type="thread"] textarea');
-            await appComposer.fill("React draft stays intact.");
-            await app.getByRole("button", {name: "Reply in chat", exact: true}).click();
-            ok(await appComposer.evaluate((el) => el === document.activeElement), "React Reply in chat must focus composer");
-            equal(await appComposer.inputValue(), "React draft stays intact.", "React Reply in chat must preserve draft");
+            ok(await appComposer.evaluate((el) => el === document.activeElement), "React question starter must focus composer");
+            equal(await appComposer.inputValue(), "My preference is ", "React question starter must begin the reply");
             r.actual = await capture(chat.locator('[data-role="assistant"]').last(), dir, r.key, "target");
-            reactSummary = " + React recovered amber, non-retry preservation, and expired question focus/draft verified";
+            reactSummary = " + React recovered amber, non-retry preservation, and waiting question verified";
           } finally {
             await app.close();
           }
         }
-        r.observed = `Tier 1 amber/green, Tier 2 amber + focus/draft, Tier 3 red verified${reactSummary}`;
+        r.observed = `Tier 1 amber/green, Tier 2 amber, Tier 3 red verified${reactSummary}`;
       } catch (err) {
         r.observed = message(err);
         recordError(r, message(err));

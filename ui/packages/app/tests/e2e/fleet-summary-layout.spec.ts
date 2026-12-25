@@ -1,3 +1,4 @@
+import { expectApprovalAppearance } from "./fixtures/summary-appearance";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator } from "@playwright/test";
@@ -78,7 +79,9 @@ test("a pending approval links back to chat without duplicating its controls", a
     expect(await sky.evaluate(node => getComputedStyle(node, "::after").backgroundImage)).toContain(
       await panel.evaluate(node => getComputedStyle(node).backgroundColor));
   }
-  await expect(design.getByRole("region", {name: "Needs your approval"})).toBeInViewport();
+  const sample = design.getByRole("region", {name: "Needs a response"});
+  await expect(sample).toBeInViewport();
+  await expectApprovalAppearance(pending, sample);
   await expect(design.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await reference.close();
   await pending.scrollIntoViewIfNeeded();
@@ -100,7 +103,7 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
   const app = page.getByRole("complementary", {name: "Summary", exact: true});
   const design = reference.getByRole("complementary", {name: "Fleet summary"});
   for (const panel of [app, design]) {
-    await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveText(/Reply ready for review/);
+    await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
     await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
     await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
@@ -178,7 +181,7 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   const title = repair.locator(".overflow-label > span");
   await expect(title).toHaveCSS("white-space", "nowrap");
   await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
-  expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
+  expect(await title.evaluate(node => node.scrollWidth > node.parentElement!.clientWidth)).toBe(true);
   if (testPointerAndMotion) {
     const status = repair.getByText("Waiting", {exact: true});
     const before = await status.boundingBox();
@@ -207,10 +210,6 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-  const progress = selectedDetail.getByText("Progress and recovery", {exact: true});
-  await progress.click();
-  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
-  await progress.click();
   await goalToggle.press("Enter");
   await card.click();
 }

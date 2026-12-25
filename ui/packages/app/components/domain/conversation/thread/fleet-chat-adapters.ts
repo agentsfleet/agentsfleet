@@ -1,6 +1,7 @@
 import { readFleetHandoff } from "@/lib/chat-address";
 import type { AssistantState } from "@assistant-ui/react";
 import { ACTOR, baseActorOf, turnLinkFrom, turnReferenceFrom, parsePayload, senderLabelFor, SENDER, steerMessageFrom } from "@/lib/turns/turn-summary";
+import { CONTINUATION_ACTOR_PREFIX, CONTINUATION_HEADLINE, isGateContinuationActor, readTaskReport } from "@/lib/turns/turn-payload";
 import { ACTIVITY_KIND, FLEET_ACTIVITY, readFleetActivity } from "@/lib/turns/fleet-activity";
 import { SAVE_ACTIVITY } from "@/lib/turns/save-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
@@ -87,13 +88,17 @@ function activityElement(input: ActivityInput): ActivityElement {
   const approval = baseActorOf(input.actor) === ACTOR.GATE_BLOCKED || input.status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
   const link = recorded || schedule ? null : turnLinkFrom(input.payload);
   const reference = link ? turnReferenceFrom(input.payload) : null;
+  const details = activityDetails(input.actor, recorded || schedule ? undefined : input.payload);
+  const continuation = isGateContinuationActor(input.actor);
   const data = {
     turnId: input.turnId, actor: input.actor, status: input.status, createdAt: input.createdAt,
-    title: schedule ? "Woke up on schedule" : activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created" ? "Scheduled wake-up" : undefined,
-    headline: activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created" ? `${activity.message} · ${activity.description}` : activityHeadline(input.text, reference),
+    title: continuation ? (details.kind === "message" ? "Response recorded" : CONTINUATION_HEADLINE) :
+      schedule ? "Woke up on schedule" : activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created" ? "Scheduled wake-up" : undefined,
+    headline: continuation ? "" : activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created"
+      ? `${activity.message} · ${activity.description}` : activityHeadline(input.text, reference),
     outcome: input.status === STATUS_IN_FLIGHT || input.split || activity ? undefined : input.outcome,
     failed: input.status === STATUS_AGENT_ERROR,
-    details: activityDetails(input.actor, recorded || schedule ? undefined : input.payload),
+    details,
     source: link ? {href: link, label: reference ?? "View source", repositoryReference: reference !== null} : null,
   };
   if (schedule) return {kind: CHAT_ELEMENT.WAKEUP, data};
@@ -102,8 +107,12 @@ function activityElement(input: ActivityInput): ActivityElement {
 }
 
 function activityDetails(actor: string, payload: string | null | undefined): ActivityDetails {
+  if (payload) {
+    const report = readTaskReport(actor, payload);
+    if (report) return {kind: "report", text: report.markdown, json: payload};
+  }
   const record = parsePayload(payload);
-  const gateResponse = typeof record?.asked_turn_id === "string" && actor === `continuation:${record.asked_turn_id}`;
+  const gateResponse = typeof record?.asked_turn_id === "string" && actor === CONTINUATION_ACTOR_PREFIX + record.asked_turn_id;
   const message = actor.startsWith("slack:") || gateResponse ? steerMessageFrom(payload) : "";
   if (message) return {kind: "message", text: message};
   return payload && (!record || Object.keys(record).length > 0) ? {kind: "payload", json: payload} : {kind: "none"};

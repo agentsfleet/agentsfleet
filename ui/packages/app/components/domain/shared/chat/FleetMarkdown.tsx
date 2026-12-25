@@ -11,7 +11,7 @@ import { useFleetScope } from "../../conversation/stream/FleetScope";
 import { useOptionalFleetStreams } from "../../conversation/stream/FleetStreamProvider";
 import { MessageExpansion } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
-import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
+import { CodeBlock, CodeBlockFrame } from "@/components/assistant-ui/CodeBlock";
 
 /**
  * A fleet's reply, as markdown.
@@ -26,6 +26,7 @@ import { CodeBlock } from "@/components/assistant-ui/CodeBlock";
 
 /** Set by `pre`, so a fenced block's `code` does not also render as a chip. */
 const Fenced = createContext(false);
+const StandaloneFence = createContext(false);
 const DocumentId = createContext("");
 const Linked = createContext(false);
 
@@ -121,8 +122,19 @@ const COMPONENTS = {
   ),
   td: ({ children, style }) => <td style={style} className="border border-border px-sm py-xs">{children}</td>,
 } satisfies Components;
-const EXTERNAL_COMPONENTS = {
+const STANDALONE_COMPONENTS = {
   ...COMPONENTS,
+  pre: ({children}) => <StandaloneFence value>{children}</StandaloneFence>,
+  code: function StandaloneCode({children, className}) {
+    if (!useContext(StandaloneFence)) return <Code>{children}</Code>;
+    // Markdown fences contain literal text and an optional language class.
+    return <CodeBlockFrame language={className?.slice("language-".length)} code={typeof children === "string" ? children : ""}>
+      <COMPONENTS.pre><Code>{children}</Code></COMPONENTS.pre>
+    </CodeBlockFrame>;
+  },
+} satisfies Components;
+const EXTERNAL_COMPONENTS = {
+  ...STANDALONE_COMPONENTS,
   // Incoming integrations can render as soon as a conversation opens.
   img: ({alt}) => <span>{alt || "Image"}</span>,
 } satisfies Components;
@@ -188,7 +200,7 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   const scope = useId();
   const body = (text: string) => (
     <div className={BODY_CLASS}>
-      <Markdown components={external ? EXTERNAL_COMPONENTS : COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
+      <Markdown components={external ? EXTERNAL_COMPONENTS : STANDALONE_COMPONENTS} remarkPlugins={preserveBreaks ? PRESERVE_BREAKS_PLUGINS : REMARK_PLUGINS}>
         {text}
       </Markdown>
     </div>

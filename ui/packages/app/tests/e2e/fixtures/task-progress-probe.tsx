@@ -23,7 +23,10 @@ const router = {
   async prefetch() {},
 };
 
-const MESSAGES: ThreadMessageLike[] = [
+const reason = "Work is blocked because its run ended without a result: The goal check couldn’t finish because the run summary was cut off. Resume the task to try again from its last saved progress.";
+
+function taskMessages(stopped: boolean): ThreadMessageLike[] {
+  return [
   {
     id: "steer-1",
     role: "user",
@@ -40,12 +43,28 @@ const MESSAGES: ThreadMessageLike[] = [
     id: "task-lint:reply",
     role: "assistant",
     createdAt: new Date("2026-12-06T12:01:00Z"),
-    content: "Fixed 9 of 14 lint errors; next src/api.\n\ncontinuing",
+    status: stopped ? {type: "incomplete", reason: "error"} : {type: "running"},
+    content: [
+      {type: "text", text: "Fixed 9 of 14 lint errors; next src/api.\n\ncontinuing"},
+      {type: "tool-call", toolCallId: "lookup", toolName: "file_read", args: {path: "/workspace/old-report.md"},
+        result: {status: "failed"}},
+      {type: "tool-call", toolCallId: "plan", toolName: "update_plan", args: {plan: [
+        {step: "Collect lint output", status: "completed"},
+        {step: "Fix the remaining errors", status: stopped ? "completed" : "in_progress"},
+      ]}, result: {status: "succeeded"}},
+    ],
     metadata: {
       custom: {
         durableTaskId: DURABLE_TASK_IDS[0],
         durableTaskTitle: "lint-fixer",
-        durableTaskState: "running",
+        durableTaskState: stopped ? "blocked" : "running",
+        outcome: stopped ? reason : "",
+        durableTaskActivity: {items: [{
+          kind: "durable_task_transfer_progress",
+          progress: {activity_id: DURABLE_TASK_IDS[0], durable_task_id: DURABLE_TASK_IDS[0], source_turn_id: null,
+            operation: "capture", phase: stopped ? "saved" : "uploading", provider: null, model: null,
+            completed: 1, total: 1, bytes: {acknowledged: 24, missing: 0, reused: 0}},
+        }]},
       },
     },
   },
@@ -72,11 +91,13 @@ const MESSAGES: ThreadMessageLike[] = [
     ],
   },
 ];
+}
 
 /** Fixture conversation with two task runs and an inline question card. */
 export function TaskProgressFixture() {
+  const messages = taskMessages(new URLSearchParams(window.location.search).has("stoppedRun"));
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-    messages: MESSAGES,
+    messages,
     convertMessage: (message) => message,
     onNew: async () => {},
   });
@@ -98,7 +119,7 @@ export function TaskProgressFixture() {
               >
                 <FleetConversationLayout work={<DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} approvalsInChat />}>
                 <FleetThreadViewport
-                  turnsCount={MESSAGES.length}
+                  turnsCount={messages.length}
                   connectionStatus={CONNECTION_STATUS.LIVE}
                   pending={[]}
                   onRetry={() => {}}

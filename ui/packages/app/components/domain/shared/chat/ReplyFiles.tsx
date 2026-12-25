@@ -75,7 +75,7 @@ function TurnFiles({turnId, files, children}: Props) {
 function Pending({file, name, path, change}: {file: Artifact; name: string; path: string; change: Change}) {
   const scope = useFleetScope();
   const [busy, start] = useTransition();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<"rejected" | "uncertain" | null>(null);
   const state = file.progress?.state;
   const interrupted = state === "interrupted";
   const action = interrupted ? "retry" : "cancel";
@@ -88,13 +88,15 @@ function Pending({file, name, path, change}: {file: Artifact; name: string; path
       try {
         const res = await fetch("/live" + path, {method: "PATCH", headers: {"Content-Type": "application/json"},
           body: JSON.stringify(action), redirect: "error"});
-        setFailed(!res.ok);
+        setFailure(res.ok ? null : res.status < 500 && res.status !== 408 ? "rejected" : "uncertain");
         change(file, res.ok ? action : "check");
-      } catch { setFailed(true); change(file, "check"); }
+      } catch { setFailure("uncertain"); change(file, "check"); }
     });
   }
   return <span className="upload-chip"><FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
-    <span className="text-label text-muted-foreground">{failed ? "Try again" : status}</span>
+    <span className={`text-label ${failure === "rejected" ? "text-fleet-failure" : failure || interrupted ? "text-attention" : "text-muted-foreground"}`}>
+      {failure === "rejected" ? "Request failed" : failure === "uncertain" ? "Request unconfirmed" : status}
+    </span>
     {!scope?.archived && state !== "cancelled" && state !== "expired" &&
       <button type="button" className="min-h-8 pointer-coarse:min-h-11 text-(--aurora)" disabled={busy}
         aria-label={label + " delivery of " + name} onClick={submit}>{label}</button>}

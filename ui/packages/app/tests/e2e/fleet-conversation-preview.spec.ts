@@ -31,7 +31,7 @@ test("a tool failure remains in the details while the fleet is thinking", async 
 test("mixed tool results stay neutral when the task ends blocked", async ({page}) => {
   await page.goto(prototype("chat-blocked"));
   const turn = page.getByRole("region", {name: "Mixed tool results", exact: true});
-  const results = turn.locator('details[aria-label="Tool results · 2 tools, 1 command"]');
+  const results = turn.locator('details[aria-label="2 tools, 1 command · 1 didn’t work"]');
   const heading = results.locator(":scope > summary");
   const failure = turn.getByText("Your fleet couldn’t complete this request.");
   const errorColor = await failure.evaluate(element => getComputedStyle(element).color);

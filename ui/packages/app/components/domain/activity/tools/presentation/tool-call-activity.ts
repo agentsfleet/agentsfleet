@@ -109,7 +109,7 @@ export function turnToolStates(content: MessageState["content"], status: string,
 
 /** Whole-turn evidence takes precedence over local probes and equivalent jobs. */
 export function toolGroupActivity(content: MessageState["content"], indices: readonly number[], running: boolean,
-  wallMs?: number | null, failedCommandId?: string, overrides?: ToolOverrides): GroupActivity {
+  wallMs?: number | null, failedCallId?: string | null, overrides?: ToolOverrides): GroupActivity {
   const calls = indices.flatMap(index => {const part = content[index]; return part?.type === "tool-call" ? [part] : [];});
   const receipts = calls.map(call => {
     const result = readToolResult(call.result);
@@ -120,7 +120,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   // A group that ends on a failure recovered nothing.
   const canRecover = receipts.at(-1)?.state !== CELL_STATE.FAILED;
   // A successful non-shell step cannot clear a group in which every command failed.
-  const commandWorked = receipts.some(({call, state}) => isCommand(call.toolName) && state === CELL_STATE.SUCCEEDED);
+  const lastSuccessfulCommand = receipts.findLastIndex(({call, state}) => isCommand(call.toolName) && state === CELL_STATE.SUCCEEDED);
   const madeGood = (index: number) => {
     const failed = receipts[index];
     return failed !== undefined && receipts.slice(index + 1).some(({call, state}) => state === CELL_STATE.SUCCEEDED && makesGood(failed.call, call));
@@ -140,8 +140,8 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
       recoveredCalls.add(call.toolCallId);
       continue;
     }
-    if (current === CELL_STATE.FAILED && canRecover && call.toolCallId !== failedCommandId &&
-        (exited ? commandWorked && index < lastSuccess : madeGood(index))) {
+    if (current === CELL_STATE.FAILED && canRecover && call.toolCallId !== failedCallId &&
+        (exited ? index < lastSuccessfulCommand : madeGood(index))) {
       recoveredCalls.add(call.toolCallId);
       continue;
     }
@@ -162,6 +162,17 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   }
   // The tool failed, but the fleet can still act on that result while the turn is open.
   if (running && state === CELL_STATE.FAILED) return {label: "Tool results", target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};
+  const tools = calls.length - commands;
+  const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
+  if (!running && failedCallId !== undefined) {
+    const failed = receipts.filter(({call, result}) => recordedToolState(call.toolName, result, false) === CELL_STATE.FAILED);
+    const cause = failed.find(({call}) => call.toolCallId === failedCallId);
+    if (cause) {
+      const activity = toolActivity(cause.call.toolName, cause.call.args, CELL_STATE.FAILED);
+      return {...activity, label: `${toolActivityLabel(activity)} · ${counts}`, target: ""};
+    }
+    if (failed.length) return {label: `${counts} · ${failed.length} didn’t work`, target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};
+  }
   if (state === CELL_STATE.ATTENTION) return {label: "Needs attention", target: "", state, kind: "tool", ...recovery};
   if (recoveredCalls.size && !firstFailure && state !== CELL_STATE.INTERRUPTED) {
     const count = calls.length + (calls.length === 1 ? " step" : " steps");
@@ -179,8 +190,6 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
     && calls[0]?.toolName === TOOL_NAME.WEB_SEARCH && calls[1]?.toolName === TOOL_NAME.WEB_FETCH) {
     return {label: "Searched the web and read a page", target: "", kind: "request", state};
   }
-  const tools = calls.length - commands;
-  const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
   if (firstFailure) {
     // Mixed results describe the work recorded here. The turn reports its own outcome separately.
     if (lastSuccess >= 0) return {label: `Tool results · ${counts}`, target: "", state: CELL_STATE.SETTLED, kind: "tool", ...recovery};

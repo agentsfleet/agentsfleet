@@ -83,7 +83,7 @@ function ApprovalDisclosure({inline, gateId, title, decided, status, locked, ope
     <summary onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 list-none cursor-pointer rounded-chip py-sm text-label leading-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
       <ShieldCheckIcon className={SUMMARY_ICON} aria-hidden="true" />
       <OverflowLabel className="min-w-0 flex-1 font-medium" title={title}>{title}</OverflowLabel>
-      <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", decided ? "text-muted-foreground" : "text-(--provider-amber)")}>{locked ? "Unconfirmed" : REQUEST_STATUS[status]}</span>
+      <span className={cn("shrink-0 whitespace-nowrap text-eyebrow", decided ? "text-muted-foreground" : "text-attention")}>{locked ? "Unconfirmed" : REQUEST_STATUS[status]}</span>
       <CaretDownIcon size={14} aria-hidden="true" className="shrink-0 text-muted-foreground group-open/approval:rotate-180" />
     </summary>
     {open ? body : null}

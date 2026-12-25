@@ -25,9 +25,19 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     renderThread();
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText("Checking punctuation.")).toBeTruthy();
-    expect(screen.getByText("Continuation")).toBeTruthy();
+    expect(screen.getByText("Response recorded")).toBeTruthy();
+    expect(screen.queryByText(/continuation received/i)).toBeNull();
     expect(screen.queryByText(parent)).toBeNull();
     expect(screen.queryByText("You")).toBeNull();
+  });
+
+  it("shows a neutral receipt while waiting for the saved answer", () => {
+    const parent = "0199a801-1000-7000-8000-000000000008";
+    mockStream([ev({role: "system", actor: `continuation:${parent}`, text: "Run resumed", status: "received", reply: ""})]);
+    renderThread();
+    expect(screen.getByText("Run resumed")).toBeTruthy();
+    expect(screen.queryByText("Response recorded")).toBeNull();
+    expect(screen.queryByText("Continuation")).toBeNull();
   });
 
   it("keeps an unrelated parent’s payload in details", () => {
@@ -37,6 +47,23 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     renderThread();
     expect(screen.queryByText(text)).toBeNull();
     expect(screen.getByRole("button", {name: "Recorded event data"})).toBeTruthy();
+  });
+
+  it("keeps distinct task reports and gate responses out of repeated receipt groups", () => {
+    const parent = "0199a801-1000-7000-8000-000000000008";
+    const replies = ["Use ISO dates.", "Keep the title punctuation."];
+    const reports = ["**Build passed.**", "**Scan passed.**"];
+    mockStream([
+      ...replies.map((message, index) => ev({id: `response-${index}`, role: "system", actor: `continuation:${parent}`,
+        text: "Run resumed", status: "processed", reply: "", custom: {requestJson: JSON.stringify({message, asked_turn_id: parent})}})),
+      ...reports.map((summary, index) => ev({id: `report-${index}`, role: "system", actor: `durable_task_report:${parent}`,
+        text: "Verify the release · Done", status: "processed", reply: "", custom: {requestJson: JSON.stringify({
+          kind: "durable_task_report", durable_task_id: parent, title: "Verify the release", state: "done", summary,
+        })}})),
+    ]);
+    renderThread();
+    expect(screen.queryByTestId("group-count")).toBeNull();
+    for (const message of [...replies, "Build passed.", "Scan passed."]) expect(screen.getByText(message)).toBeTruthy();
   });
 
   it("keeps grouped Slack messages readable without exposing their envelopes", async () => {

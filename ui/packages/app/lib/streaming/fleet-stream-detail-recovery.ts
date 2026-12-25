@@ -6,10 +6,11 @@
 import type { ActionResult } from "@/lib/actions/with-token";
 import type { TurnDetail } from "@/lib/api/turns";
 import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
+import { usesSavedReceipt } from "@/lib/turns/turn-payload";
 import type { MessageRole } from "@/lib/turns/turn-summary";
 import type { FleetFacts } from "@/lib/turns/run-summary";
 import type { Entry } from "./fleet-stream-entry";
-import { AGENTSFLEET_TURN_STATUS, TERMINAL_STATUSES, type FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, carriesBody, TERMINAL_STATUSES, type FleetTurn } from "./fleet-stream-row";
 import { waitForRetry } from "./fleet-stream-reconnect";
 import { mergeBackfill } from "./fleet-stream-frames";
 import { applyFinalReply, applyReplyGone } from "./fleet-stream-reply-frames";
@@ -118,8 +119,8 @@ export function readMissingBodies(
 ): void {
   const shown = entry.snapshot.turns.find((turn) => turn.id === turnId);
   if (shown === undefined) return;
-  // Only an operator's steer carries a message; every turn can carry an answer.
-  const missingMessage = shown.textTrimmed === true || (shown.role === OPERATOR_ROLE && shown.text.length === 0);
+  const missingMessage = shown.textTrimmed === true || (shown.role === OPERATOR_ROLE && shown.text.length === 0) ||
+    (usesSavedReceipt(shown.actor) && !carriesBody(shown.custom?.requestJson));
   if (!missingMessage && shown.reply.length > 0) return;
   if (read === null || entry.bodyReads.has(turnId)) return;
   entry.bodyReads.add(turnId);

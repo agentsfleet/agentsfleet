@@ -1,5 +1,6 @@
 import type { TurnDetail, TurnRow, LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
+import { usesSavedReceipt } from "@/lib/turns/turn-payload";
 import { roleFor } from "@/lib/turns/turn-summary";
 import { factsOf } from "./fleet-stream-facts";
 import {
@@ -126,8 +127,10 @@ function completeReply(
     // offer a safe retry. The stream carries only the visible message.
     const turn = entry.snapshot.turns.findLast(row => row.id === frame.turn_id);
     // The first chunk can precede subscription to the operator's opening frame.
-    const role = typeof frame.actor === "string" ? roleFor(frame.actor) : turn?.role;
-    const missingRequest = turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && role === "user" && !carriesBody(turn.custom?.requestJson);
+    const actor = typeof frame.actor === "string" ? frame.actor : turn?.actor ?? "";
+    const missingRequest = !carriesBody(turn?.custom?.requestJson) &&
+      (usesSavedReceipt(actor) ||
+        (turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && roleFor(actor) === "user"));
     if (finalReply.includes("/workspace/") || seen.closedCalls || turn?.runRestarted || turn?.textTrimmed || missingRequest) {
       refreshSavedTrace(entry, fleetId, frame.turn_id, apply, isCurrent, readTurnDetail);
     }

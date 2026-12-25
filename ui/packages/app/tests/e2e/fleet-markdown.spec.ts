@@ -97,6 +97,40 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   await info.attach("markdown", {body: await page.screenshot({scale:"css", animations:"disabled"}), contentType:"image/png"});
 });
 
+test("a live task report renders inline and fenced code from the saved request", async ({page, chatProbe}) => {
+  const task = "0199a801-1000-7000-8000-000000000008";
+  const turn = "0199a801-1000-7000-8000-0000000000e1";
+  const actor = `durable_task_report:${task}`;
+  const at = "2026-12-08T11:44:00.000Z";
+  const markdown = ["The **title check** passed after waiting with `sleep 60`.", "", "```sh", "pnpm test -- title-regression", "```"].join("\n");
+  const detail = {...SCHEDULE_TURN, turn_id: turn, fleet_id: FLEET_ID, actor, event_type: "chat",
+    created_at: at, updated_at: at, response_text: "", request_json: JSON.stringify({
+      kind: "durable_task_report", durable_task_id: task, title: "Verify the release", state: "done", summary: markdown,
+    })};
+  await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: [], next_cursor: null}}));
+  await page.route(`**/fleets/*/turns/${turn}`, route => route.fulfill({json: detail}));
+  await page.goto(chatProbe + "?restoreChat=1");
+  const transport = chatProbe + "/fixture/conversation/frames";
+  await expect.poll(async () => (await (await page.request.get(transport)).json()).readers).toBeGreaterThan(0);
+  expect((await page.request.post(transport, {data: {kind: "turn_complete", turn_id: turn, actor, event_type: "chat",
+    created_at: at, status: "processed", final_reply: "", fencing_token: "1", pending_approvals: 0, fleet_status: "active"}})).ok()).toBe(true);
+  const report = page.getByRole("log", {name: "Chat"}).locator('[data-role="system"]').filter({hasText: "Task report"});
+  await expect(report.getByText("Verify the release · Done", {exact: true})).toBeVisible();
+  await expect(report.locator("strong")).toHaveText("title check");
+  const inline = report.locator(".fleet-inline-code");
+  await expect(inline).toHaveText("sleep 60");
+  await expect(report.locator("pre code")).toHaveText("pnpm test -- title-regression");
+  await expect(report.getByRole("button", {name: "Copy code"})).toBeVisible();
+  for (const [theme, ink, fill] of [
+    ["dark", "rgb(245, 246, 248)", "rgb(32, 55, 80)"],
+    ["light", "rgb(32, 36, 43)", "rgb(228, 240, 244)"],
+  ] as const) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await expect(inline).toHaveCSS("color", ink);
+    await expect(report.locator("[data-code-block]")).toHaveCSS("background-color", fill);
+  }
+});
+
 test("tight, loose, nested and mixed GitHub tasks keep markers and text aligned", async ({page, chatProbe, isMobile}) => {
   await page.goto(chatProbe + "?alignment=1&tasks=1");
   const body = page.getByRole("log").locator(".fleet-markdown");

@@ -1,7 +1,7 @@
 # `aft-ui-audit` Coverage Map
 
-- **Approved reference:** `docs/human_app.html` at commit `a84dd9014b74f326263716ce55bff6d1fa39069d`
-- **Verified SHA-256:** `29a02b63ca4f9a2bdd3ab6004c7120837adf623a657094199a2a9df3d9c6387d`
+- **Approved reference:** `docs/human_app.html` at commit `a21fee44533751bdd8787abfa525039d2f1a3a27`
+- **Verified SHA-256:** `429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8`
 - **Sidebar fleets:** 3 (`Restore and verify` (`#linkwarden-restore`), `Chat outcomes` (`#chat-outcomes`), `Tool walkthrough` (`#tool-audit`))
 - **Original routes preserved:** 120 (zero added sidebar entries; zero repeated audit cases counted as new routes)
 - **Tool walkthrough cases:** 71 across 5 chapters (57 distinct visible tools + 10 restore examples + 4 private memory cases)
@@ -12,7 +12,7 @@
 | Fleet | Home | Routes | Purpose |
 | --- | --- | ---: | --- |
 | Restore and verify | `#linkwarden-restore` | 36 | Long conversations, restored history, interrupted work, recovered commands, captured output, and Summary |
-| Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, Markdown typography, approvals, questions, cancellations, expired questions, and retries |
+| Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, Markdown typography, approvals, questions, cancellations, and retries |
 | Tool walkthrough | `#tool-audit` | 72 | Continuous 71-case walkthrough across 5 chapters (57 visible tools, 10 restore examples, 4 private memory cases) + Tool catalog (`#linkwarden-tools`) |
 
 ## Tool walkthrough chapters (71 cases)

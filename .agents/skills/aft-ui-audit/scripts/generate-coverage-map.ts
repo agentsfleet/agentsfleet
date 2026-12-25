@@ -41,7 +41,7 @@ const lines: string[] = [
   "| Fleet | Home | Routes | Purpose |",
   "| --- | --- | ---: | --- |",
   `| Restore and verify | \`#linkwarden-restore\` | ${m.cases.filter((c) => c.home === "linkwarden-restore").length} | Long conversations, restored history, interrupted work, recovered commands, captured output, and Summary |`,
-  `| Chat outcomes | \`#chat-outcomes\` | ${m.cases.filter((c) => c.home === "chat-outcomes").length} | Three-tier error model, Markdown typography, approvals, questions, cancellations, expired questions, and retries |`,
+  `| Chat outcomes | \`#chat-outcomes\` | ${m.cases.filter((c) => c.home === "chat-outcomes").length} | Three-tier error model, Markdown typography, approvals, questions, cancellations, and retries |`,
   `| Tool walkthrough | \`#tool-audit\` | ${m.cases.filter((c) => c.home === "tool-audit").length} | Continuous 71-case walkthrough across 5 chapters (57 visible tools, 10 restore examples, 4 private memory cases) + Tool catalog (\`#linkwarden-tools\`) |`,
   "",
   "## Tool walkthrough chapters (71 cases)",

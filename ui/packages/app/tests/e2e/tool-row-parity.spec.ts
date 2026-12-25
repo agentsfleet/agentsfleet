@@ -32,16 +32,29 @@ async function replayFailedGroup(page: Page) {
     const body: ThreadPage = await response.json();
     const turn = body.items[0];
     if (!turn) throw new Error("Missing saved turn");
-    // The run fails on the final command after several successful calls.
-    const names = ["task_start", "http_request", ...Array<string>(9).fill("shell")];
+    // A diagnostic lookup succeeds after the failed command before the run stops.
+    const names = ["task_start", ...Array<string>(9).fill("shell"), "http_request"];
     turn.status = "fleet_error";
     turn.tool_calls = {calls: names.map((name, index) => ({
       name, call_id: `1:${index}`, arguments: {}, duration_ms: 264,
-      status: index === names.length - 1 ? "failed" : "succeeded",
+      status: index === names.length - 2 ? "failed" : "succeeded",
     }))};
     await route.fulfill({response, json: body});
   });
 }
+
+test("a collapsed tool group heading paints on reload before interaction", async ({page, chatProbe}) => {
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.goto(chatProbe + "?alignment=1&geometry=1");
+  await page.reload({waitUntil: "domcontentloaded"});
+  const group = page.getByRole("button", {name: "Tool activity: Worked · 2 steps"});
+  const label = group.locator(".overflow-label > span");
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(label).toHaveText("Worked · 2 steps");
+  await expect(label).toBeVisible();
+  await expect(label).toHaveCSS("mask-image", "none");
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+});
 
 test("work outcomes and command rows follow the conversation design", async ({page, chatProbe, isMobile}, info) => {
   const reference = await page.context().newPage();
@@ -92,10 +105,10 @@ test("mixed tool results match the design and keep the failed command visible in
   const sample = reference.locator("#chat-blocked .work-group > summary");
   await replayFailedGroup(page);
   await page.goto(chatProbe + "?research=1");
-  const group = page.getByRole("button", {name: "Tool activity: Tool results · 2 tools, 9 commands"});
+  const group = page.getByRole("button", {name: "Tool activity: 2 tools, 9 commands · 1 didn’t work"});
   const failedCommand = page.locator('li[data-tool="shell"][data-state="failed"]');
   const failureLabel = failedCommand.getByText("Failed: running command", {exact: true});
-  await expect(page.getByRole("alert", {name: "Your fleet couldn’t complete this request."})).toBeVisible();
+  await expect(page.getByRole("alert", {name: "Couldn’t complete this request"})).toBeVisible();
   await expect(failedCommand).toBeHidden();
   await group.click();
   await expect(failureLabel).toBeVisible();
@@ -138,19 +151,22 @@ test("commands stack until there is room for a side-by-side Summary", async ({pa
   }
 });
 
-test("a blocked task and the failed request share the theme's warning tone", async ({page, chatProbe}) => {
+test("a blocked task uses attention ink and a failed request uses failure ink", async ({page, chatProbe}) => {
   await page.goto(chatProbe + "?visual=1&state=error");
   const summary = page.getByRole("complementary", {name: "Summary", includeHidden: true});
   const attention = summary.locator('section[aria-label="Needs attention"]');
   const failure = page.getByRole("alert", {name: DEPLOY_FAILURE_CAUSE});
   await expect(failure.getByRole("heading", {name: DEPLOY_FAILURE_CAUSE})).toBeVisible();
-  for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
+  for (const [theme, pink, amber] of [
+    ["dark", "rgb(255, 182, 187)", "rgb(223, 182, 152)"],
+    ["light", "rgb(149, 60, 73)", "rgb(134, 81, 46)"],
+  ] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await expect(failure.locator("..")).toHaveCSS("border-inline-start-color", pink);
     await expect(attention.locator("h2")).toHaveCSS("color", pink);
     await expect(attention.locator(".overflow-label")).toHaveCSS("color", pink);
     await expect(attention.locator(".summary-leading")).toHaveCSS("color", pink);
-    await expect(summary.getByText("Blocked", {exact: true})).toHaveCSS("color", pink);
+    await expect(summary.getByText("Blocked", {exact: true})).toHaveCSS("color", amber);
   }
 });
 
@@ -167,9 +183,16 @@ test("a recovered command keeps a neutral label and an amber exit in both themes
       await surface.mouse.move(0, 0);
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     }
-    for (const row of [recovered, example]) {
+    for (const [row, trigger] of [
+      [recovered, recovered.getByRole("button", {name: /Ran command/})],
+      [example, example.locator(":scope > summary")],
+    ] as const) {
       await expect(row.getByText("Ran command", {exact: true})).toHaveCSS("color", neutral);
-      await expect(row.getByText("Exit 1 (recovered)", {exact: true})).toHaveCSS("color", amber);
+      const exit = row.getByText("Exit 1 (recovered)", {exact: true});
+      await expect(exit).toBeHidden();
+      await trigger.click();
+      await expect(exit).toHaveCSS("color", amber);
+      await trigger.click();
     }
   }
   await reference.close();

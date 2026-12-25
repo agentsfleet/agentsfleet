@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
-
 import { detail, summary } from "@/tests/helpers/task-reads";
 import type { DurableTaskDetail } from "@/lib/api/tasks";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
@@ -27,7 +26,6 @@ const COMPLETE = "complete";
 
 type PartInfo = Parameters<typeof renderReplyPart>[0];
 const REPLY_TEXT = "Opened the PR.";
-
 type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "durableTaskState" | "awaitingActivity" | "observedStart" | "tools">;
 
 // One fleet reply through the real renderer, with no transcript around it.
@@ -53,7 +51,6 @@ function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce
 }
 
 afterEach(cleanup);
-
 it("settles partial Markdown without losing leading code indentation or remounting a finished paragraph", async () => {
   const prefix = "    echo first\n\nReady\n\n";
   const view = render(<Transcriptless status="received" text={prefix + "**steady"} />);
@@ -204,7 +201,7 @@ describe("a reply's settling", () => {
       render(<FleetTaskProvider.FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>
         <Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} fields={fields} />
       </FleetTaskProvider.FleetDurableTaskProvider>);
-      expect(await screen.findByRole("button", {expanded: true, name: "PR #123 repair Blocked"})).toBeTruthy();
+      expect(await screen.findByRole("button", {expanded: true, name: "PR #123 repair Stopped"})).toBeTruthy();
       expect(screen.getByText(REPLY_TEXT)).toBeTruthy();
       expect(screen.queryByTestId("task-run-block")).toBeNull();
     } finally {vi.unstubAllGlobals();}
@@ -267,6 +264,21 @@ describe("a reply's settling", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("only shows the runner’s stop notice once and keeps the actual report readable", () => {
+    const task = summary(undefined, "blocked");
+    const fields = {durableTaskId: task.id, durableTaskTitle: task.title, durableTaskState: task.status};
+    const view = render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
+      text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={fields} />);
+    expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
+    expect(screen.queryByText("Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.")).toBeNull();
+    view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
+      text="The draft is ready for review." fields={fields} />);
+    expect(screen.getByText("The draft is ready for review.")).toBeTruthy();
+    view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
+      text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={{durableTaskId: task.id}} />);
+    expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
   });
 });
 

@@ -106,6 +106,7 @@
   /* Status utilities use the shared component vocabulary. */
   --color-success: var(--success);
   --color-warning: var(--warn);
+  --color-attention: var(--attention);
   --color-error: var(--error);
   --color-info: var(--info);
   --color-evidence: var(--evidence);

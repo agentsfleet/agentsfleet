@@ -27,9 +27,9 @@ export function ToolCallList({children, activity, step, paused}: {children: Reac
   return <Accordion type="single" collapsible className="my-5 border-y border-border-subtle">
     <AccordionItem data-activity-group="" value={COMMANDS} className="border-0">
       <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, "min-h-11 gap-md px-0 py-lg font-activity-group text-muted-foreground summary:min-h-11 [&>svg:last-child]:size-4")} aria-label={`${TOOL_CALLS_LABEL}: ${label}`}>
-        <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0 items-center justify-center", CELL_COPY[activity.state].tone)}><Icon weight={weight} className="size-full" /></span>
+        <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0 items-center justify-center", adverse ? "text-attention" : CELL_COPY[activity.state].tone)}><Icon weight={weight} className="size-full" /></span>
         <OverflowLabel className="flex-1 text-left" role={running ? "status" : undefined}>
-          <span className={adverse ? CELL_COPY[activity.state].tone : undefined} data-chat-loading={running}>{heading}</span>
+          <span data-chat-loading={running}>{heading}</span>
         </OverflowLabel>
       </AccordionTrigger>
       {(running || held) && activity.target && <small className="fleet-live-target">{activity.target}</small>}

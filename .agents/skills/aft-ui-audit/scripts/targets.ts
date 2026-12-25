@@ -13,7 +13,7 @@ import {FLEET_DETAIL, FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures"
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {COLORS, recordError} from "./model";
 import {verifyRecordedFiles} from "./files";
-import {checkQuestionAmber, load} from "./reference";
+import {checkQuestionNeutral, load} from "./reference";
 
 const RECEIPTS = new Map(
   [...catalogToolCases, ...additionalToolCases, ...configuredToolCases].map((tool) => ["tool-" + tool.name, tool]),
@@ -85,7 +85,7 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
     await load(page, probe + path, theme);
     const chat = page.getByRole("log", {name: "Chat"});
     const question = chat.getByRole("region", {name: "Question for you"});
-    await checkQuestionAmber(chat, COLORS[theme].amber);
+    await checkQuestionNeutral(chat);
     await question.getByText(gate.proposed_action, {exact: true}).waitFor();
     await question.getByText("Reply in chat.", {exact: true}).waitFor();
     const composer = page.locator('[data-aui-composer-type="thread"] textarea');
@@ -155,7 +155,7 @@ async function replay(page: Page, probe: string, c: Placement, r: Result, theme:
     tool_calls: savedToolTrace([receipt]),
   };
   await page.unrouteAll({behavior: "wait"});
-  await page.route("**/fleets?*", (route) =>
+  await page.route("**/fleets*", (route) =>
     route.fulfill({json: {items: [{...FLEET_DETAIL, id: fleetId, name: c.fleet}], total: 1, next_cursor: null}}),
   );
   await page.route(`**/fleets/${fleetId}/messages?*`, (route) =>

@@ -2,13 +2,14 @@ import { ev, mockStream, renderThread, threadElement } from "./harness";
 import { expect, it } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { CONTEXT_STATE } from "@/lib/context-progress";
+import { replyThinking } from "@/components/domain/activity/replies/fleet-reply-content";
 
 const start = {generation: 1, state: CONTEXT_STATE.summarizing};
 const end = {generation: 1, state: CONTEXT_STATE.resuming};
 const TOOL_STARTED_AT_MS = 1_000;
 function turn() { return ev({id: "summarizing-run", actor: "operator", role: "user", text: "Continue the investigation", status: "received"}); }
 
-it("announces summary progress once beside tools and a partial answer, then removes it on settlement", () => {
+it("announces context compaction once beside tools and a partial answer, then removes it on settlement", () => {
   const running = {...turn(), reply: "Original partial answer", contextProgress: start,
     tools: [{name: "read_file", startedAtMs: TOOL_STARTED_AT_MS, ms: 10, done: true}]};
   mockStream([running]);
@@ -16,7 +17,7 @@ it("announces summary progress once beside tools and a partial answer, then remo
   const chat = within(screen.getByRole("log", {name: "Chat"}));
   const cue = chat.getByText("Compacting conversation context");
   expect(cue.closest("output")?.getAttribute("aria-live")).toBe("polite");
-  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Compacting conversation context")).toBeTruthy();
+  expect(screen.getAllByText("Compacting conversation context")).toEqual([cue]);
   mockStream([{...running, contextProgress: {...start, generation: 2}}]);
   view.rerender(threadElement());
   expect(chat.getByText("Compacting conversation context")).toBe(cue);
@@ -47,6 +48,10 @@ it("replaces the empty working indicator with one summary announcement", () => {
   expect(within(reply).getAllByRole("status")).toHaveLength(1);
   expect(within(reply).getByRole("status").textContent).toContain("Compacting conversation context");
   expect(within(reply).queryByRole("status", {name: "Working"})).toBeNull();
+});
+
+it("does not treat a recorded reasoning span with no stream status as live", () => {
+  expect(replyThinking([{type: "reasoning", text: "Earlier observation"}])).toBe(false);
 });
 
 it("hides a recovered status hint and keeps the ordinary working indicator", () => {

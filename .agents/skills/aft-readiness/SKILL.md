@@ -159,7 +159,7 @@ Run one realistic end-to-end scenario against `$SANDBOX_REPO` using a strictly t
 
 1. **UI truth audit via `aft-ui-audit`:** Run [aft-ui-audit](../aft-ui-audit/SKILL.md) against `https://app-dev.agentsfleet.net/w/<WORKSPACE_ID>/fleets` (and inspect live recorded turns):
    - Recovered tool failures show a neutral or green summary with warm amber detail (never red failure).
-   - Unresolved terminal failures stay red; pending approvals, questions, cancellations, and expired questions use warm amber; waiting turns never say "Completed.".
+   - Unresolved terminal failures stay red; pending approvals, questions, and cancellations use warm amber; waiting turns never say "Completed.".
    - Billing page reflects every track's exact cost delta.
 2. **Canary & side-effect sweep:** Search Notion, PR commits/comments, PostHog events/replays, Loki logs, and Slack for `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Expect zero hits outside planted sources and exact-once destination counts.
 3. **Daemon & runner health:** Zero unexpected HTTP `5xx` responses or unexplained `ERROR` spikes in Loki over the full window.

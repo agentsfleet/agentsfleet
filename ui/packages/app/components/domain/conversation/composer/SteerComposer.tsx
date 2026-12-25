@@ -248,7 +248,7 @@ function PendingSendNotice({ entry, onResend, heldFilesFor, onDismiss, draftRef,
       className="items-start gap-md border-0 bg-transparent p-0 text-label text-muted-foreground [&>button]:focus-visible:ring-inset [&>button]:focus-visible:ring-offset-0"
       onDismiss={dismiss}
     >
-      <WarningCircleIcon className={cn("mt-xs size-4 shrink-0", unconfirmed ? "text-warning" : "text-destructive")} aria-hidden="true" />
+      <WarningCircleIcon className={cn("mt-xs size-4 shrink-0", unconfirmed ? "text-attention" : "text-fleet-failure")} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-lg gap-y-xs">
         <PendingPreview entry={entry} sendError={sendError} held={held} filesUnavailable={filesUnavailable} textId={textId} />
         {entry.state === PENDING_SEND_STATE.SESSION ? (
