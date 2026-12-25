@@ -94,11 +94,9 @@ Check collector logs for downstream and metrics-ingest refusals, plus SDK export
 
 ## Collector metric conversion
 
-- The daemon accumulates cumulative totals in process; the Fly collector forwards them unchanged.
-- The Fly collector keeps `memory_limiter`, `delta_to_cumulative`, then `batch` for older producers.
-- The runner's host collector (`deploy/baremetal/otelcol-runner.yml`) still converts the runner's delta histograms.
-- `delta_to_cumulative` keeps at most 10,000 streams in memory and drops a stream idle for five minutes.
-  A restart or expired stream starts a new cumulative window.
+- The daemon accumulates cumulative totals in process; the Fly collector forwards them unchanged and converts nothing.
+- The runner's host collector (`deploy/baremetal/otelcol-runner.yml`) converts the runner's delta histograms with `delta_to_cumulative`.
+  It tracks every stream and drops one idle for five minutes. A restart or expired stream starts a new cumulative window.
 - The exporter queue is also in memory.
 
 ## Round-trip percentiles (p95 and p99, per fleet)
