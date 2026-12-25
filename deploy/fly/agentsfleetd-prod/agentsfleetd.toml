@@ -32,7 +32,7 @@ resource_url = "https://mcp.agentsfleet.net/mcp"
 [database.api]
 # Raise it when requests wait for a database connection and Postgres has free slots;
 # keep the sum across every replica under Postgres max_connections.
-max_connections = 128
+max_connections = 100
 # Raise it when the first requests after a quiet spell are slow;
 # lower it when idle connections crowd Postgres.
 min_connections = 1
@@ -59,18 +59,12 @@ lock_retry_interval_ms = 1000
 [nats]
 # Raise it when agentsfleet_fleet_ready_wake_queue_events_total shows evicted wake-ups;
 # lower it to hold less in memory. Evicted work is not lost: it stays in Postgres.
-wake_queue_capacity_fleets = 1024
+wake_queue_capacity_fleets = 1_024
 
 [fleet.turns]
 # Raise it when new messages are refused during a burst runners can absorb;
 # lower it to refuse sooner when runners cannot keep up.
 max_queued_turns = 100_000
-
-[fleet.durable_tasks]
-max_objective_bytes = 16_384
-max_title_bytes = 160
-max_question_text_bytes = 512
-max_authored_question_bytes = 1_024
 
 # Inline vendor sends per answer, the first included; once exhausted, the
 # delivery is abandoned.

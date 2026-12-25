@@ -20,7 +20,7 @@ primary_region = "iad"
 # DATABASE_URL_MIGRATOR connects directly to Postgres on port 5432 so
 # release_command holds its session advisory lock. Because API traffic runs
 # through the transaction pooler, agentsfleetd.toml sizes database.api at
-# max_connections = 128 without crowding Postgres's direct connection ceiling.
+# max_connections = 100 without crowding Postgres's direct connection ceiling.
 [env]
   AGENTSFLEET_CONFIG_FILE = "/etc/agentsfleet/config/dev.toml"
 
