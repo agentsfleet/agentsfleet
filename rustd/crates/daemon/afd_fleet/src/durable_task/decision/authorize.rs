@@ -41,7 +41,7 @@ pub(super) async fn load(
     else {
         return Err(DurableTaskRefusal::DecisionUnavailable.into());
     };
-    let Some(answers) = semantic::answered(&call, &request.0, &result).cloned() else {
+    let Some(answers) = semantic::answered(&request.0, &result).cloned() else {
         return Err(DurableTaskRefusal::StaleState.into());
     };
     if !semantic::current_on(connection, &call).await? {

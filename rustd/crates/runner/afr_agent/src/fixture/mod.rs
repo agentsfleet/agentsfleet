@@ -77,7 +77,6 @@ pub(crate) fn decision_assignment() -> DecisionAssignment {
             api: DecisionApi::Typesafe,
             endpoint: "https://decision.example.test/v1".to_owned(),
             model: "decision-model".to_owned(),
-            accepted_models: vec!["decision-model".to_owned()],
             capabilities: DecisionCapabilities {
                 noul: true,
                 choice: true,

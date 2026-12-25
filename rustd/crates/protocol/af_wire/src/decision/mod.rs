@@ -104,16 +104,10 @@ pub struct DecisionProfile {
     /// Exact reviewed HTTPS endpoint, including the native API path.
     #[garde(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS))]
     pub endpoint: String,
-    /// Requested model; an alias is not evidence of a resolved serving version.
+    /// The model asked for: the catalogue entry's own identifier.
     #[cfg_attr(feature = "openapi", schema(min_length = 1, max_length = 2595))]
     #[garde(length(bytes, min = 1, max = crate::inference::MODEL_ID_MAX_BYTES))]
     pub model: String,
-    /// Reviewed reported model names; activation owns alias/version evidence.
-    #[garde(
-        length(min = 1),
-        inner(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS))
-    )]
-    pub accepted_models: Vec<String>,
     /// Capabilities verified for this exact profile revision.
     #[garde(skip)]
     pub capabilities: DecisionCapabilities,

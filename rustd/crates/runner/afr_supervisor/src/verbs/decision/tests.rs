@@ -19,7 +19,6 @@ pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
         api: DecisionApi::Typesafe,
         endpoint: endpoint.to_string(),
         model: "fixture-model".to_owned(),
-        accepted_models: vec!["fixture-model".to_owned()],
         capabilities: DecisionCapabilities {
             noul: true,
             choice: true,
@@ -179,7 +178,6 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
                         api,
                         endpoint: "https://127.0.0.1:1/v1/systemone".to_owned(),
                         model: "fixture-model".to_owned(),
-                        accepted_models: vec!["fixture-model".to_owned()],
                         capabilities: DecisionCapabilities {
                             noul: true,
                             choice: true,

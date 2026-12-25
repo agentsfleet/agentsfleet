@@ -102,8 +102,6 @@ af_observability::closed_set! {
         Completed => "completed",
         /// Provider refused a required question.
         Refused => "refused",
-        /// Reported model was not accepted by the frozen profile.
-        InvalidModel => "invalid_model",
         /// Required accounting was missing or inconsistent.
         InvalidUsage => "invalid_usage",
         /// Required answers were incomplete or inconsistent.

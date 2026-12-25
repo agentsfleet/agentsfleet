@@ -270,17 +270,13 @@ fn reviewed_decision() -> serde_json::Value {
         "profile":{
             "revision":"reviewed-1", "api":"typesafe",
             "endpoint":"https://api.typesafe.ai/v1/systemone",
-            "accepted_models":["evaluated-fixture-model"],
             "capabilities":{"noul":true,"choice":true,"score":true},
             "input_max_bytes":24576,
             "goal":{
                 "questions_revision":"dt-goal-v1", "statement_min_bps":9500,
                 "continue_action":{"probability_bps":8000,"confidence_bps":7000},
                 "wait":{"probability_bps":8500,"confidence_bps":7500}
-            },
-            "evaluation_digest":"ab".repeat(32),
-            "evaluation_source_url":"https://example.test/decision-evaluation",
-            "evaluated_at":VERIFIED
+            }
         }
     });
     body.as_object_mut()
@@ -300,14 +296,6 @@ fn decision_configuration_bounds_name_the_decision_without_echoing_inputs() {
     for (pointer, invalid) in [
         (
             "/decision/profile/endpoint",
-            serde_json::json!("private\u{0}value"),
-        ),
-        (
-            "/decision/profile/evaluation_source_url",
-            serde_json::json!("private\u{0}value"),
-        ),
-        (
-            "/decision/profile/accepted_models/0",
             serde_json::json!("private\u{0}value"),
         ),
         (

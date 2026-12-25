@@ -72,19 +72,6 @@ pub struct DecisionModelSettings {
         custom(af_validate::nul_free)
     )]
     pub endpoint: String,
-    /// Provider-reported names supported by this revision's evaluation evidence.
-    #[cfg_attr(
-        feature = "openapi",
-        schema(min_items = 1, min_length = 1, max_length = 1_048_576)
-    )]
-    #[garde(
-        length(min = 1),
-        inner(
-            length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS),
-            custom(af_validate::nul_free)
-        )
-    )]
-    pub accepted_models: Vec<String>,
     /// Question types verified against the provider API for this definition.
     #[garde(skip)]
     pub capabilities: DecisionCapabilities,
@@ -95,21 +82,6 @@ pub struct DecisionModelSettings {
     /// Goal question and threshold policy.
     #[garde(dive)]
     pub goal: GoalDecisionPolicy,
-    /// Digest of the frozen evaluation inputs and graded outcomes.
-    #[cfg_attr(feature = "openapi", schema(pattern = "^[0-9a-f]{64}$"))]
-    #[garde(pattern(r"^[0-9a-f]{64}$"))]
-    pub evaluation_digest: String,
-    /// Evidence location reviewed before activation; it carries no credentials.
-    #[cfg_attr(feature = "openapi", schema(min_length = 1, max_length = 1_048_576))]
-    #[garde(
-        length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS),
-        custom(af_validate::nul_free)
-    )]
-    pub evaluation_source_url: String,
-    /// Recorded evaluation instant; actual activation proof remains an operator duty.
-    #[serde(with = "crate::instant")]
-    #[garde(skip)]
-    pub evaluated_at: jiff::Timestamp,
 }
 
 /// Activation can change without mutating an immutable reviewed definition.

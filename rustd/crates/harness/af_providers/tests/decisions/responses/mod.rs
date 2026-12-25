@@ -92,9 +92,6 @@ const fn measured_outcome(outcome: &DecisionOutcome) -> MeasuredOutcome {
     match outcome {
         DecisionOutcome::Refused => MeasuredOutcome::Refused,
         DecisionOutcome::Invalid {
-            reason: DecisionInvalid::Model,
-        } => MeasuredOutcome::InvalidModel,
-        DecisionOutcome::Invalid {
             reason: DecisionInvalid::Usage,
         } => MeasuredOutcome::InvalidUsage,
         DecisionOutcome::Invalid {

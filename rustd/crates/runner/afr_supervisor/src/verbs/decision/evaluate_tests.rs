@@ -59,7 +59,6 @@ pub(super) fn sample_profile(endpoint: String) -> DecisionProfile {
         api: DecisionApi::Typesafe,
         endpoint,
         model: "fixture-model".to_owned(),
-        accepted_models: vec!["fixture-model".to_owned()],
         capabilities: DecisionCapabilities {
             noul: true,
             choice: true,

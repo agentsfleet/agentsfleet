@@ -37,7 +37,7 @@ fn dispatch(api: &str, purpose: &str) -> serde_json::Value {
         "assignment":{"revision_id":CALL,"profile":{
             "model_id":CALL,"revision":"reviewed-1","api":api,
             "endpoint":"https://decision.invalid/v1","model":"fixture-model",
-            "accepted_models":["fixture-model"],"capabilities":{"noul":true,"choice":true,"score":true},
+            "capabilities":{"noul":true,"choice":true,"score":true},
             "input_max_bytes":24576
         },
         "goal":{"questions_revision":"dt-goal-v1","statement_min_bps":9000,

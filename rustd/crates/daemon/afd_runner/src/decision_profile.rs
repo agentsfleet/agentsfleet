@@ -34,7 +34,6 @@ impl Selected {
                     api: settings.api,
                     endpoint: settings.endpoint,
                     model: self.model_name,
-                    accepted_models: settings.accepted_models,
                     capabilities: settings.capabilities,
                     input_max_bytes: settings.input_max_bytes,
                 },

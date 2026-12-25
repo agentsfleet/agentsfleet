@@ -25012,7 +25012,6 @@
         "type": "string",
         "description": "Why a readable provider response cannot drive a native transition.",
         "enum": [
-          "model",
           "usage",
           "answers"
         ]
@@ -25024,25 +25023,11 @@
           "revision",
           "api",
           "endpoint",
-          "accepted_models",
           "capabilities",
           "input_max_bytes",
-          "goal",
-          "evaluation_digest",
-          "evaluation_source_url",
-          "evaluated_at"
+          "goal"
         ],
         "properties": {
-          "accepted_models": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 1048576,
-              "minLength": 1
-            },
-            "description": "Provider-reported names supported by this revision's evaluation evidence.",
-            "minItems": 1
-          },
           "api": {
             "$ref": "#/components/schemas/DecisionApi",
             "description": "Native decision API; never inferred from a provider or model name."
@@ -25054,22 +25039,6 @@
           "endpoint": {
             "type": "string",
             "description": "Exact reviewed HTTPS endpoint, including its API path.",
-            "maxLength": 1048576,
-            "minLength": 1
-          },
-          "evaluated_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Recorded evaluation instant; actual activation proof remains an operator duty."
-          },
-          "evaluation_digest": {
-            "type": "string",
-            "description": "Digest of the frozen evaluation inputs and graded outcomes.",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "evaluation_source_url": {
-            "type": "string",
-            "description": "Evidence location reviewed before activation; it carries no credentials.",
             "maxLength": 1048576,
             "minLength": 1
           },
@@ -25176,18 +25145,10 @@
           "api",
           "endpoint",
           "model",
-          "accepted_models",
           "capabilities",
           "input_max_bytes"
         ],
         "properties": {
-          "accepted_models": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Reviewed reported model names; activation owns alias/version evidence."
-          },
           "api": {
             "$ref": "#/components/schemas/DecisionApi",
             "description": "Native API selected by its catalogue entry."
@@ -25208,7 +25169,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Requested model; an alias is not evidence of a resolved serving version.",
+            "description": "The model asked for: the catalogue entry's own identifier.",
             "maxLength": 2595,
             "minLength": 1
           },
@@ -25644,7 +25605,7 @@
               "string",
               "null"
             ],
-            "description": "Provider-reported name, without claiming an observable serving revision."
+            "description": "The model name the provider answered with, kept as information: any\nname, or none, is accepted."
           },
           "result": {
             "$ref": "#/components/schemas/DecisionOutcome",

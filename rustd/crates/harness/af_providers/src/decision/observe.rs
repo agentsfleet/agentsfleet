@@ -126,9 +126,6 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             AnswerOutcome::Answered { .. } => DecisionOutcome::Completed,
             AnswerOutcome::Refused => DecisionOutcome::Refused,
             AnswerOutcome::Invalid {
-                reason: DecisionInvalid::Model,
-            } => DecisionOutcome::InvalidModel,
-            AnswerOutcome::Invalid {
                 reason: DecisionInvalid::Usage,
             } => DecisionOutcome::InvalidUsage,
             AnswerOutcome::Invalid {

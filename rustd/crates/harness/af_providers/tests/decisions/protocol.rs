@@ -1,13 +1,11 @@
 //! Whole protocol exchanges retain input, typed answers and actual cache usage.
 
-use std::collections::BTreeMap;
-
 use af_providers::decision::{DecisionClient, DecisionEvaluator as _};
 use af_providers::{
     observe::labels::{DecisionOutcome as MeasuredOutcome, DecisionProvider, DecisionPurpose},
     testing::{Observed, Tally, scoped},
 };
-use af_wire::decision::{DecisionAnswer, DecisionApi, DecisionOutcome, DecisionUsage};
+use af_wire::decision::{DecisionApi, DecisionUsage};
 use serde_json::json;
 
 use super::fixture::{self, Reply, Server};
@@ -73,7 +71,7 @@ async fn openai_uses_native_named_arrays_and_retains_cache_subsets() {
             cache_write_tokens: 10
         })
     );
-    assert_assessment(&result.result);
+    assert_eq!(result.result, fixture::assessment());
     assert_eq!(server.unconsumed(), 0);
     server.shutdown().await;
     openai_text_uses_direct_input(seen.body, &result).await;
@@ -136,37 +134,7 @@ fn assert_native_exchange(seen: &fixture::Seen, result: &af_wire::decision::Deci
         })
     );
     assert_eq!(result.reported_model.as_deref(), Some("evaluated-model-1"));
-    assert_assessment(&result.result);
-}
-
-fn assert_assessment(result: &DecisionOutcome) {
-    assert_eq!(
-        result,
-        &DecisionOutcome::Answered {
-            answers: BTreeMap::from([
-                ("matches".to_owned(), DecisionAnswer::Noul { noul: 0.99 }),
-                (
-                    "next".to_owned(),
-                    DecisionAnswer::Choice {
-                        choice: "WAIT".to_owned(),
-                        confidence: Some(0.96),
-                        probabilities: BTreeMap::from([
-                            ("WAIT".to_owned(), 0.98),
-                            ("DONE".to_owned(), 0.02)
-                        ]),
-                    }
-                ),
-                (
-                    "risk".to_owned(),
-                    DecisionAnswer::Score {
-                        score: 0.2,
-                        confidence: Some(0.8),
-                        probabilities: BTreeMap::from([(0, 0.8), (1, 0.2)]),
-                    }
-                ),
-            ]),
-        }
-    );
+    assert_eq!(result.result, fixture::assessment());
 }
 
 fn assert_measurement(

@@ -241,6 +241,8 @@ It rejects the stop if the call belongs to another run, satisfies every statemen
 A decision profile specifies the provider, model, endpoint, reference to a vault key, rates, thresholds and input limit.
 The model catalogue stores reviewed versions in `model.decision_revisions`.
 An operator sets `decision_model_id` in each runner's assigned policy.
+Each call asks for the model identifier of that catalogue entry, and the answer counts whatever model name it came under.
+The call's receipt keeps the name the provider reported.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
