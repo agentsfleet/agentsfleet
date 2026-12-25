@@ -19,8 +19,8 @@ const PROVIDER_SITES: Record<string, string> = {
   openrouter: "openrouter.ai", groq: "console.groq.com", mistral: "docs.mistral.ai", gemini: "ai.google.dev",
   meta: "dev.meta.ai", blazeinfer: "blazeinfer.ai",
 };
-// OpenRouter publishes the context window each provider serves. Most providers show their own only to a key.
-const CONTEXT_LISTING = "openrouter.ai";
+// OpenRouter publishes the context window and the output limit each provider serves. Most providers show their own only to a key.
+const LIMITS_LISTING = "openrouter.ai";
 // What a price charges for: a field of the list and, with `_nanos_per_mtok` added, a column.
 const RATES = ["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"] as const;
 
@@ -48,12 +48,18 @@ const modelSchema = z.strictObject({
     inputs: z.array(z.enum(["text", "image", "pdf", "audio", "video"])).optional(),
   }),
   inputs_source_url: link.optional(),
-  context: z.strictObject({ tokens: z.int32().positive(), source_url: link, verified_at: instant }).nullable(),
+  // Where `inference.max_output_tokens` was read. The reason says why the provider's own page does not settle it.
+  max_output_source_url: link, max_output_verified_at: instant, max_output_unverified_reason: z.string().min(1).optional(),
+  // `max_input_tokens` is the longest prompt, when the provider refuses one before the window is full. An apply does not
+  // write it: the daemon has no field for it.
+  context: z.strictObject({ tokens: z.int32().positive(), max_input_tokens: z.int32().positive().optional(),
+    source_url: link, verified_at: instant }).nullable(),
   context_unverified_reason: z.string().min(1).nullable(),
   prices: z.array(priceSchema),
 }).superRefine((model, issues) => {
   const { context, inputs_source_url: inputsLink, inference: { base_url, inputs, max_output_tokens } } = model;
   const onProviderSite = (url: string) => hostOf(url) === PROVIDER_SITES[model.provider];
+  const isExplainedListing = hostOf(model.max_output_source_url) === LIMITS_LISTING && model.max_output_unverified_reason !== undefined;
   const rules: Array<[holds: boolean, otherwise: string]> = [
     [leaveNoHole(model.prices), "prices must start with a base price already in force, run with no gap or overlap, and end open and paid"],
     [model.prices.every((price) => new Decimal(price.cached_input).lte(price.input)), "cached input costs more than input"],
@@ -61,9 +67,12 @@ const modelSchema = z.strictObject({
       "input is a placeholder, not a price"],
     [model.prices.every((price) => onProviderSite(price.source_url)), "a price must link to the provider's own site"],
     [(context === null) !== (model.context_unverified_reason === null), "give the context window, or the reason it is unproved"],
-    [context === null || [hostOf(base_url), CONTEXT_LISTING].includes(hostOf(context.source_url)),
+    [context === null || [hostOf(base_url), LIMITS_LISTING].includes(hostOf(context.source_url)),
       "context must link to the provider's own API or OpenRouter"],
     [context === null || max_output_tokens <= context.tokens, "max_output_tokens is larger than the context window"],
+    [context?.max_input_tokens === undefined || context.max_input_tokens <= context.tokens, "max_input_tokens is larger than the context window"],
+    [onProviderSite(model.max_output_source_url) || isExplainedListing,
+      "max_output_tokens must link to the provider's own site, or to OpenRouter with the reason that site does not settle it"],
     [inputs === undefined || (inputs.includes("text") && new Set(inputs).size === inputs.length), "inputs must include text and repeat nothing"],
     [inputsLink === undefined ? inputs === undefined : inputs !== undefined && onProviderSite(inputsLink),
       "inputs need a link to the provider's own site"],
