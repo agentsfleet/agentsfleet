@@ -82,6 +82,19 @@ it("confirms revocation only after the provider records a terminal result", asyn
   expect(mocks.fetch.mock.calls[1]?.[1]?.method).toBe("POST");
 });
 
+it("takes the provider's own identifiers at any length, and still refuses characters that could leave the path", async () => {
+  const owner = `user_${"a".repeat(300)}`, other = `sess_${"b".repeat(300)}`;
+  mocks.auth.mockResolvedValue({userId: owner, sessionId: "sess_current", has: () => true});
+  mocks.fetch.mockResolvedValueOnce(Response.json({data: [session(other, owner)], total_count: 1}));
+  expect(await listAccountSessionsAction(owner)).toMatchObject({ok: true, data: {sessions: [{id: other}]}});
+  mocks.fetch.mockResolvedValueOnce(Response.json(session(other, owner)))
+    .mockResolvedValueOnce(Response.json({...session(other, owner), status: "revoked"}));
+  expect(await revokeAccountSessionAction(owner, other)).toEqual({ok: true, data: {id: other}});
+  mocks.fetch.mockClear();
+  for (const id of ["", `${other}/../users`]) expect(await revokeAccountSessionAction(owner, id)).toMatchObject({ok: false, status: 400});
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
 it("reconciles an already-ended session without repeating its revocation", async () => {
   mocks.fetch.mockResolvedValue(Response.json({...session("sess_other"), status: "revoked"}));
   expect(await revokeAccountSessionAction("user_owner", "sess_other")).toEqual({ok: true, data: {id: "sess_other"}});

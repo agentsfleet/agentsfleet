@@ -133,6 +133,8 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   let payload: FormData | undefined;
   await page.route(`**${direct}`, async route => {
     const request = route.request();
+    // The sidebar reads the fleet list from the same path.
+    if (request.method() !== "POST") return route.fallback();
     const raw = request.postDataBuffer();
     if (!raw) throw new Error("Expected multipart request body");
     payload = await new Response(Uint8Array.from(raw), {headers: request.headers()}).formData();
