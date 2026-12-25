@@ -25,6 +25,10 @@ pub const ARGS_MAX_BYTES: usize = 2048;
 /// The longest string value anywhere inside a call's arguments.
 pub const ARGS_LEAF_MAX_BYTES: usize = 256;
 
+/// What ends a cut argument and a cut output head, and starts a cut output
+/// tail, inside the bound it was cut to: a reader sees there was more.
+pub const CUT_MARK: &str = "…";
+
 /// The most lines an output edge may hold.
 pub const OUTPUT_EDGE_MAX_LINES: usize = 5;
 
@@ -67,7 +71,8 @@ pub struct ToolTraceCall<'a> {
     pub name: Cow<'a, str>,
     /// The arguments the call was made with, secret values masked. At most
     /// 2048 bytes encoded, no string or key inside longer than 256 bytes, and
-    /// no NUL character anywhere.
+    /// no NUL character anywhere. A longer string or key is cut to those 256
+    /// bytes and ends with `…`.
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     #[garde(custom(arguments_fit), custom(argument_leaves_fit))]
     pub arguments: Map<String, Value>,
@@ -79,13 +84,14 @@ pub struct ToolTraceCall<'a> {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[garde(skip)]
     pub recovered: bool,
-    /// The output's first lines, at most 5 lines and 1024 bytes. Absent when
-    /// the call returned nothing.
+    /// The output's first lines, at most 5 lines and 1024 bytes, ending with
+    /// `…` when the bytes cut them. Absent when the call returned nothing.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(inner(custom(edge)))]
     pub output_head: Option<Cow<'a, str>>,
-    /// The output's last lines, at most 5 lines and 1024 bytes. Absent when
-    /// the head already holds the whole output.
+    /// The output's last lines, at most 5 lines and 1024 bytes, starting with
+    /// `…` when the bytes cut them. Absent when the head already holds the
+    /// whole output.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(inner(custom(edge)))]
     pub output_tail: Option<Cow<'a, str>>,

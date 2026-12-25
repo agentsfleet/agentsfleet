@@ -97,13 +97,15 @@ pub struct ToolCallCompleted<'a> {
     /// How the call ended.
     #[garde(skip)]
     pub status: ToolCallStatus,
-    /// The output's first lines, at most 5 lines and 1024 bytes.
+    /// The output's first lines, at most 5 lines and 1024 bytes, ending with
+    /// `…` when the bytes cut them.
     // Judged by `ActivityFrame::outcome_usable`, through the `edge_fits` the
     // stored trace and the runner share, rather than declared twice.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(skip)]
     pub output_head: Option<Cow<'a, str>>,
-    /// The output's last lines, at most 5 lines and 1024 bytes.
+    /// The output's last lines, at most 5 lines and 1024 bytes, starting with
+    /// `…` when the bytes cut them.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(skip)]
     pub output_tail: Option<Cow<'a, str>>,

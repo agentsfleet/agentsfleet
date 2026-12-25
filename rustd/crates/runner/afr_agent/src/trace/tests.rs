@@ -49,16 +49,31 @@ fn should_split_a_long_output_into_five_lines_each_end() {
     assert_eq!(outcome.line_count, Some(12));
 }
 
+// Value: a reader of a cut line is told there was more of it; fails_when=the
+// cut is silent, splits a character or passes the edge's bound.
 #[test]
-fn should_cut_one_long_line_on_a_character_boundary() {
-    let output = "é".repeat(OUTPUT_EDGE_MAX_BYTES);
-
-    let outcome = ended(&output);
+fn should_mark_one_long_line_cut_on_a_character_boundary() {
+    // 1,021 bytes stay beside the mark, which ends inside the 511th "é".
+    let outcome = ended(&"é".repeat(OUTPUT_EDGE_MAX_BYTES));
 
     let (head, tail) = (outcome.head.unwrap(), outcome.tail.unwrap());
+    assert_eq!(head, format!("{}…", "é".repeat(510)));
+    assert_eq!(tail, format!("…{}", "é".repeat(510)));
     assert!(edge_fits(&head) && edge_fits(&tail));
-    assert!(head.len() > OUTPUT_EDGE_MAX_BYTES - "é".len() && tail.len() == OUTPUT_EDGE_MAX_BYTES);
     assert_eq!(outcome.line_count, Some(1));
+}
+
+#[test]
+fn should_not_mark_an_edge_that_fits_its_bytes_exactly() {
+    let whole = "a".repeat(OUTPUT_EDGE_MAX_BYTES);
+    let outcome = ended(&whole);
+    assert_eq!(outcome.head.as_deref(), Some(whole.as_str()));
+    assert_eq!(outcome.tail, None);
+
+    let over = ended(&format!("{whole}b"));
+    let kept = OUTPUT_EDGE_MAX_BYTES - "…".len();
+    assert_eq!(over.head, Some(format!("{}…", "a".repeat(kept))));
+    assert_eq!(over.tail, Some(format!("…{}b", "a".repeat(kept - 1))));
 }
 
 #[test]
@@ -91,17 +106,24 @@ fn should_cut_each_argument_to_its_leaf_bound() {
 
     let bounded = bounded_arguments(&clean_json(json!({"query": long, "nested": [{long: "y"}]})));
 
-    let query = bounded["query"].as_str().unwrap();
-    assert_eq!(
-        query.len(),
-        ARGS_LEAF_MAX_BYTES - 1,
-        "the split character is dropped whole"
-    );
+    let cut = format!("{}…", "a".repeat(253));
+    assert_eq!(bounded["query"], json!(cut));
     let nested = bounded["nested"][0].as_object().unwrap();
     assert!(
-        nested.keys().all(|key| key.len() < ARGS_LEAF_MAX_BYTES),
+        nested.keys().all(|key| *key == cut),
         "a key is cut like a string"
     );
+}
+
+#[test]
+fn should_mark_an_argument_cut_before_a_character_the_bound_would_split() {
+    let split = format!("{}🌿{}", "a".repeat(251), "a".repeat(9));
+    let whole = "é".repeat(ARGS_LEAF_MAX_BYTES / 2);
+
+    let bounded = bounded_arguments(&clean_json(json!({"split": split, "whole": whole})));
+
+    assert_eq!(bounded["split"], json!(format!("{}…", "a".repeat(251))));
+    assert_eq!(bounded["whole"], json!(whole), "256 bytes are not cut");
 }
 
 #[test]
