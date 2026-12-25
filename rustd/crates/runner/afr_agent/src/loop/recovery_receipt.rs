@@ -2,7 +2,7 @@
 //! generation, a publication still running holds the next boundary off, and
 //! the run's end waits for it.
 
-use super::{Ending, Harness, recovery_boundary::skipped, stopped::SAVE_UNCONFIRMED};
+use super::{Ending, Harness, recovery_boundary::skipped};
 use crate::engine::RecoveryWitness;
 use crate::{CommittedRecovery, RecoverySave, RecoverySkip, Result};
 
@@ -75,12 +75,12 @@ impl Harness<'_, '_> {
             Ok(RecoverySave::Committed(_)) => {
                 self.durable_task_report = None;
                 tracing::warn!(event = "run_checkpoint_receipt_mismatch", error_code = %af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE);
-                return Some(self.stopped(SAVE_UNCONFIRMED));
+                return Some(self.save_failed());
             }
             Err(failure) => {
                 self.durable_task_report = None;
                 tracing::warn!(event = "run_checkpoint_cleanup_failed", error_code = %failure.code());
-                return Some(self.stopped(SAVE_UNCONFIRMED));
+                return Some(self.save_failed());
             }
         }
         None

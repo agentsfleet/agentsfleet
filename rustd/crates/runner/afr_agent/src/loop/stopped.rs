@@ -28,8 +28,17 @@ impl Harness<'_, '_> {
     }
 
     /// Keeps `why` as this run's reason, unless a stop from outside ended it.
+    /// A reason already kept stays: the stop came after it.
     pub(super) fn stops_for(&mut self, why: &'static str) {
-        self.stopped_by = (!self.stop.is_cancelled()).then_some(why);
+        self.stopped_by = kept(self.stopped_by, self.stop.is_cancelled(), why);
+    }
+
+    /// Ends the run because its progress could not be saved. The capture owner
+    /// stops the run's token as it fails, so the token is no sign here of a
+    /// stop from outside.
+    pub(super) fn save_failed(&mut self) -> Ending {
+        self.stopped_by = Some(SAVE_UNCONFIRMED);
+        Ending::Stopped
     }
 
     /// Ends a run whose task could not be read past `failure`, naming what
@@ -49,3 +58,17 @@ impl Harness<'_, '_> {
         self.stopped(reason)
     }
 }
+
+/// The reason a run keeps once `why` arrives. A stop from outside names no
+/// cause, so what was kept before it stays.
+const fn kept(
+    before: Option<&'static str>,
+    stopped_outside: bool,
+    why: &'static str,
+) -> Option<&'static str> {
+    if stopped_outside { before } else { Some(why) }
+}
+
+#[cfg(test)]
+#[path = "stopped_tests.rs"]
+mod tests;

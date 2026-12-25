@@ -97,7 +97,7 @@ where
         .retry(policy)
         .when(|err| {
             err.is_retryable()
-                && err.quota_wait().is_none()
+                && err.hold().is_none()
                 && !matches!(err, BackendError::Timeout)
                 && deadline.saturating_duration_since(tokio::time::Instant::now())
                     > INLINE_RETRY_MAX_DELAY

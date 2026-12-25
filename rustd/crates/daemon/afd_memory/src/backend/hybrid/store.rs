@@ -221,15 +221,17 @@ pub(super) async fn begin_memory_tx(
     reason = "used directly as a `Result::map_err` adapter across every sqlx call"
 )]
 pub(super) fn db_err(err: sqlx::Error) -> BackendError {
-    let transient = afd_db::error::is_connection_lost(&err)
-        || afd_db::error::is_bound_reached(&err)
+    // The turn's own fault only when Postgres refused its data (classes 22 and
+    // 23) or a row it named is gone. A failover, a lost connection or a missing
+    // privilege passes, so the turn is tried again.
+    let refused = matches!(err, sqlx::Error::RowNotFound)
         || err
             .as_database_error()
             .and_then(sqlx::error::DatabaseError::code)
-            .is_some_and(|code| code.starts_with("53") || code.starts_with("40"));
-    if transient {
-        BackendError::Unavailable(err.to_string())
-    } else {
+            .is_some_and(|code| code.starts_with("22") || code.starts_with("23"));
+    if refused {
         BackendError::BadResponse(err.to_string())
+    } else {
+        BackendError::Unavailable(err.to_string())
     }
 }

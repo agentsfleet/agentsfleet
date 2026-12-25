@@ -48,6 +48,43 @@ impl super::HybridKeySource for ChangingKey {
     }
 }
 
+/// A backend asking the provider at `base_url` under `key`, over a database
+/// that does not answer.
+fn asking(base_url: String, key: &std::sync::Arc<ChangingKey>) -> super::PgHybridBackend {
+    #[expect(clippy::disallowed_methods, reason = "loopback test client")]
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("client");
+    super::PgHybridBackend::new(
+        afd_db::test_util::unreachable_db(),
+        af_crypto::entropy::Entropy::new(),
+        client,
+        super::HybridConfig {
+            openai_base_url: base_url,
+            llm_model: super::DEFAULT_LLM_MODEL.into(),
+            embed_model: super::DEFAULT_EMBED_MODEL.into(),
+        },
+        std::sync::Arc::clone(key) as std::sync::Arc<dyn super::HybridKeySource>,
+    )
+}
+
+/// One fleet's scope and a turn it settled.
+fn settled_turn() -> (crate::backend::MemoryScope, ScrubbedTurn) {
+    let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7");
+    let scope = crate::backend::MemoryScope {
+        workspace_id: id.clone(),
+        fleet_id: id.clone(),
+        include_shared: false,
+    };
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let said = "Staging is eu-west.".into();
+    (
+        scope,
+        ScrubbedTurn::scrub(id, &scrub, said, String::new(), false),
+    )
+}
+
 // Value: protects=an account with no credit is asked once, not on every turn
 // and search, and a new key is tried at once; fails_when=a call goes out during
 // the cooldown, the refusal is retried inline, or the cooldown outlives its
@@ -58,40 +95,12 @@ async fn an_account_out_of_quota_is_asked_once_until_its_key_changes() {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
-    use crate::backend::{BackendError, MemoryBackend as _, MemoryScope};
+    use crate::backend::{BackendError, MemoryBackend as _};
 
     let (base_url, calls) = out_of_quota().await;
     let key = std::sync::Arc::new(ChangingKey(std::sync::Mutex::new("sk-first")));
-    #[expect(clippy::disallowed_methods, reason = "loopback test client")]
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("client");
-    let backend = super::PgHybridBackend::new(
-        afd_db::test_util::unreachable_db(),
-        af_crypto::entropy::Entropy::new(),
-        client,
-        super::HybridConfig {
-            openai_base_url: base_url,
-            llm_model: super::DEFAULT_LLM_MODEL.into(),
-            embed_model: super::DEFAULT_EMBED_MODEL.into(),
-        },
-        std::sync::Arc::clone(&key) as std::sync::Arc<dyn super::HybridKeySource>,
-    );
-    let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7");
-    let scope = MemoryScope {
-        workspace_id: id.clone(),
-        fleet_id: id.clone(),
-        include_shared: false,
-    };
-    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
-    let turn = ScrubbedTurn::scrub(
-        id,
-        &scrub,
-        "Staging is eu-west.".into(),
-        String::new(),
-        false,
-    );
+    let backend = asking(base_url, &key);
+    let (scope, turn) = settled_turn();
     let wait = Duration::from_secs(5);
     let metrics = af_observability::test_util::Capture::install();
     let refused = [

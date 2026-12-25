@@ -19,7 +19,7 @@ use sqlx::Acquire as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::backend::{BackendError, MemoryBackend, MemoryScope, ScrubbedTurn, log_degraded};
+use crate::backend::{BackendError, MemoryBackend, MemoryScope, log_degraded};
 use crate::error::{self, Result};
 use crate::ingest::sql;
 
@@ -163,9 +163,17 @@ impl IngestWorker {
         Ok(self.pass(now).await?.processed)
     }
 
-    /// One batch, cut short when the provider's account has no credit: the jobs
+    /// One batch, cut short when the provider turned the key away: the jobs
     /// behind would only be claimed and put back, so they are left as they are.
+    /// Every pass ends by counting the turns that wait, however it ended, so a
+    /// worker that never goes idle still reports them.
     async fn pass(&self, now: Timestamp) -> Result<Pass> {
+        let pass = self.drain(now).await;
+        self.observe_unsaved().await;
+        pass
+    }
+
+    async fn drain(&self, now: Timestamp) -> Result<Pass> {
         let started = std::time::Instant::now();
         let mut pass = Pass::default();
         let max_jobs = usize::try_from(BATCH_LIMIT).unwrap_or(8);
@@ -208,22 +216,16 @@ impl IngestWorker {
     }
 
     /// Runs `job` and records what became of it, answering how long to leave the
-    /// provider alone when its account has no credit.
+    /// provider alone when it turned the key away.
     async fn finish_job(
         &self,
         job: ClaimedJob,
         base_now: Timestamp,
         started: std::time::Instant,
     ) -> Result<Option<Duration>> {
-        let turn = match ScrubbedTurn::from_persisted_json(&job.payload_json) {
-            Ok(turn) => turn.settled(job.created_at.to_jiff()),
-            Err(err) => {
-                log_degraded(MemoryOperation::IngestDecode, &err);
-                let finished_at = af_core::clock::after(base_now, started.elapsed());
-                self.mark_abandoned(&job.id, job.claimed_at, err.code(), finished_at)
-                    .await?;
-                return Ok(None);
-            }
+        let read_at = af_core::clock::after(base_now, started.elapsed());
+        let Some(turn) = self.turn_of(&job, read_at).await? else {
+            return Ok(None);
         };
         let scope = MemoryScope {
             workspace_id: job.workspace_id.clone(),
@@ -250,11 +252,16 @@ impl IngestWorker {
         );
         match outcome {
             Ok(()) => {
+                marks::tried(true, finished_at);
                 self.mark_completed(&job.id, job.claimed_at, finished_at)
                     .await?;
                 Ok(None)
             }
             Err(err) => {
+                // A reply that ends this one turn says nothing of the next save.
+                if !err.is_final() {
+                    marks::tried(false, finished_at);
+                }
                 log_degraded(MemoryOperation::Ingest, &err);
                 self.settle_failed(&job, &err, finished_at).await
             }

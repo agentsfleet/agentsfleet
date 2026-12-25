@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::{IngestWorker, pinged};
+use super::{ClaimedJob, IngestWorker, pinged};
 use crate::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
 
 #[derive(Debug)]
@@ -118,4 +118,51 @@ async fn closed_wake_subscription_is_logged_and_dropped() {
     let idle =
         tokio::time::timeout(Duration::from_millis(50), pinged(&mut wake, &mut wake_lost)).await;
     assert!(idle.is_err(), "dropped wake stays pending");
+}
+
+/// A claimed job carrying one turn, shared with its workspace when `shared`.
+fn claimed(shared: bool) -> ClaimedJob {
+    let scrub = af_secrets::Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let id = afd_db::test_util::mint_id;
+    let turn = ScrubbedTurn::scrub(id(), &scrub, "asked".into(), "answered".into(), shared);
+    let at = jiff_sqlx::ToSqlx::to_sqlx(af_core::clock::now());
+    ClaimedJob {
+        id: id(),
+        fleet_id: id(),
+        workspace_id: id(),
+        payload_json: turn.to_persisted_json().expect("a payload"),
+        attempt_count: 0,
+        claimed_at: at,
+        created_at: at,
+    }
+}
+
+// Value: protects=a shared turn is never saved as private because its grant
+// could not be read; fails_when=an unread grant is taken for a withdrawn one;
+// seam=the worker reading the grant on a database that does not answer.
+#[tokio::test]
+async fn a_grant_that_cannot_be_read_puts_the_turn_back() {
+    let capture = Capture::install();
+    let worker = IngestWorker::new(
+        afd_db::test_util::unreachable_db(),
+        Arc::new(NoopBackend),
+        Arc::new(Notify::new()),
+    );
+    let now = af_core::clock::now();
+
+    let private = worker.turn_of(&claimed(false), now).await;
+    assert!(
+        private.expect("no grant is read").is_some(),
+        "a private turn needs no grant"
+    );
+    // The write that puts the job back meets the same database, so it fails
+    // here; what matters is that the turn was not handed on to be saved.
+    let shared = worker.turn_of(&claimed(true), now).await;
+    assert!(shared.is_err(), "the turn is not saved as private");
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("event") == Some("memory_backend_degraded"))
+    );
 }

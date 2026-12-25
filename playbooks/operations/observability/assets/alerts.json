@@ -42,8 +42,8 @@
     "for": "0s",
     "noDataState": "Ok",
     "execErrState": "Error",
-    "expr": "sum by (reason) (increase(agentsfleet_runner_failures_total[10m])) > 0 or sum by (reason) ((agentsfleet_runner_failures_total unless agentsfleet_runner_failures_total offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
-    "summary": "A runner reported an execution failure. The second half catches a reason's first failure since the daemon started: its series begins at one, which an increase never sees. It holds back when no metric arrived ten minutes ago, because every counter then returns as if it were new.",
+    "expr": "sum by (reason) (increase(agentsfleet_runner_failures_total[10m])) > 0 or sum by (reason) ((agentsfleet_runner_failures_total unless agentsfleet_runner_failures_total offset 10m) and on (service_instance_id) (agentsfleet_worker_running offset 10m)) > 0",
+    "summary": "A runner reported an execution failure. The second half catches a reason's first failure since the daemon started: its series begins at one, which an increase never sees. It holds back for a replica whose metrics were missing ten minutes ago, because every counter of a replica that returns looks new.",
     "panelId": 7,
     "dashboardSuffix": ""
   },
@@ -54,8 +54,8 @@
     "for": "2m",
     "noDataState": "Ok",
     "execErrState": "Error",
-    "expr": "(sum(increase(agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"}[30m])) > 0 or sum(agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"} unless agentsfleet_memory_ingest_ms_count{outcome!~\"ok|bad_response\"} offset 30m) > 0 or (sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m])) > 0 and sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m] offset 30m)) > 0)) unless (sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"ok\"}[30m])) > 0 or sum(agentsfleet_memory_ingest_ms_count{outcome=\"ok\"} unless agentsfleet_memory_ingest_ms_count{outcome=\"ok\"} offset 30m) > 0 or sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[30m])) > 0 or sum(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 30m) > 0)",
-    "summary": "No memory save has worked in the last 30 minutes and at least one failed, so the fleets are not remembering their latest turns. Search the daemon logs for memory_backend_degraded. One unreadable reply does not fire this, and an account with no credit has its own alert.",
+    "expr": "((max(agentsfleet_memory_unsaved_turns) > 0 and (max(max_over_time(agentsfleet_memory_last_failed_save_seconds[2d])) > (max(max_over_time(agentsfleet_memory_last_save_seconds[2d])) or vector(0)))) or ((sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m])) > 0 and sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"bad_response\"}[30m] offset 30m)) > 0) unless sum(increase(agentsfleet_memory_ingest_ms_count{outcome=\"ok\"}[30m])) > 0)) unless (sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[10m])) > 0 or sum((agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 10m) and on (service_instance_id) (agentsfleet_worker_running offset 10m)) > 0)",
+    "summary": "Settled turns are waiting after a failed memory save and the newest save attempt failed, or every reply has been unreadable for an hour, so the fleets are not remembering their latest work. Search the daemon logs for memory_backend_degraded: provider_code invalid_api_key means the key in the memory-openai secret was refused. An account with no credit has its own alert. Both times are read over two days, so a restart or a replica that stops reporting changes nothing. One save that works clears this alert; turns that waited through an outage are then saved as their own retries come due.",
     "panelId": 107,
     "dashboardSuffix": ""
   },
@@ -66,8 +66,8 @@
     "for": "0s",
     "noDataState": "Ok",
     "execErrState": "Error",
-    "expr": "sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[10m])) > 0 or sum((agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
-    "summary": "The memory model's provider refuses calls because the account has no credit. Recall answers from Postgres text search, and settled turns wait in the queue. Add credit, or change the key in the memory-openai secret; the daemon asks again every five minutes, and at once when the key changes.",
+    "expr": "sum(increase(agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"}[10m])) > 0 or sum((agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} unless agentsfleet_memory_backend_degraded_total{provider_code=\"insufficient_quota\"} offset 10m) and on (service_instance_id) (agentsfleet_worker_running offset 10m)) > 0",
+    "summary": "The memory model's provider refuses calls because the account has no credit. Recall answers from Postgres text search, and settled turns wait in the queue. Add credit, or change the key in the memory-openai secret: the daemon asks again every five minutes, and the next call uses a new key at once.",
     "panelId": 107,
     "dashboardSuffix": ""
   },
@@ -78,7 +78,7 @@
     "for": "0s",
     "noDataState": "Ok",
     "execErrState": "Error",
-    "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[10m])) > 0 or sum((agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset 10m) and on() (agentsfleet_worker_running offset 10m)) > 0",
+    "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[10m])) > 0 or sum((agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset 10m) and on (service_instance_id) (agentsfleet_worker_running offset 10m)) > 0",
     "summary": "A durable task is blocked because its run ended with no verified result. The task's message gives the reason; search the daemon logs for dt_transition with state blocked to find it.",
     "panelId": 108,
     "dashboardSuffix": ""

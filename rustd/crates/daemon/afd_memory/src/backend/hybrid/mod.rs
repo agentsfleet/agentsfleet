@@ -28,7 +28,7 @@ use tracing::Instrument as _;
 
 pub use self::keys::{HybridKeySource, KeyLookup, StaticKeySource};
 
-use self::cooldown::QuotaCooldown;
+use self::cooldown::KeyCooldown;
 use self::openai::ExistingFact;
 use self::reconcile::{collect_texts, merge_candidates, prepare_mutations, turn_query_text};
 use super::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn, log_degraded};
@@ -63,7 +63,7 @@ pub struct PgHybridBackend {
     client: reqwest::Client,
     config: HybridConfig,
     key_source: Arc<dyn HybridKeySource>,
-    quota: QuotaCooldown,
+    cooldown: KeyCooldown,
 }
 
 impl fmt::Debug for PgHybridBackend {
@@ -91,8 +91,20 @@ impl PgHybridBackend {
             client,
             config,
             key_source,
-            quota: QuotaCooldown::default(),
+            cooldown: KeyCooldown::default(),
         }
+    }
+
+    /// One provider call under `key`, with what its end says about the key
+    /// taken in.
+    async fn asked<T>(
+        &self,
+        key: &SecretString,
+        call: impl Future<Output = Result<T, BackendError>>,
+    ) -> Result<T, BackendError> {
+        let answered = call.await;
+        self.cooldown.settle(key, Instant::now(), &answered);
+        answered
     }
 
     async fn load_reconcile_candidates(
@@ -106,7 +118,8 @@ impl PgHybridBackend {
         let related = if query.is_empty() {
             Vec::new()
         } else {
-            match openai::embed_one(&self.client, &self.config, api_key, &query, timeout).await {
+            let embedding = openai::embed_one(&self.client, &self.config, api_key, &query, timeout);
+            match self.asked(api_key, embedding).await {
                 Ok(embedding) => {
                     store::search_related_facts(
                         &self.database,
@@ -117,8 +130,8 @@ impl PgHybridBackend {
                     )
                     .await?
                 }
-                // The extraction asks the same account next, so it cannot help.
-                Err(err) if err.quota_wait().is_some() => return Err(err),
+                // The extraction asks under the same key next, so it cannot help.
+                Err(err) if err.hold().is_some() => return Err(err),
                 Err(err) => {
                     log_degraded(MemoryOperation::EmbedReconcile, &err);
                     store::search_related_facts_fts(
@@ -148,7 +161,7 @@ impl PgHybridBackend {
         let existing = self
             .load_reconcile_candidates(scope, api_key, turn, timeout)
             .await?;
-        let actions = openai::reconcile_facts(
+        let reconciled = openai::reconcile_facts(
             &self.client,
             &self.config,
             api_key,
@@ -156,20 +169,20 @@ impl PgHybridBackend {
             turn,
             settled_at,
             timeout,
-        )
-        .await?;
+        );
+        let actions = self.asked(api_key, reconciled).await?;
         if actions.is_empty() {
             return Ok(());
         }
         let texts_to_embed = collect_texts(&actions);
-        let embeddings = openai::embed_batch(
+        let embedded = openai::embed_batch(
             &self.client,
             &self.config,
             api_key,
             &texts_to_embed,
             timeout,
-        )
-        .await?;
+        );
+        let embeddings = self.asked(api_key, embedded).await?;
         let mutations = prepare_mutations(
             &existing,
             actions,
@@ -218,13 +231,12 @@ impl MemoryBackend for PgHybridBackend {
                     return store::search_fts(&self.database, scope, trimmed, limit).await;
                 }
             };
-            if self.quota.wait(&api_key, Instant::now()).is_some() {
+            if self.cooldown.wait(&api_key, Instant::now()).is_some() {
                 return store::search_fts(&self.database, scope, trimmed, limit).await;
             }
-            let embedded =
-                openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout).await;
-            self.quota.settle(&api_key, Instant::now(), &embedded);
-            match embedded {
+            let embedding =
+                openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout);
+            match self.asked(&api_key, embedding).await {
                 Ok(embedding) => {
                     store::search_hybrid(&self.database, scope, trimmed, &embedding, limit).await
                 }
@@ -258,12 +270,10 @@ impl MemoryBackend for PgHybridBackend {
                     )));
                 }
             };
-            if let Some(wait) = self.quota.wait(&api_key, Instant::now()) {
-                return Err(BackendError::CoolingDown { wait });
+            if let Some((wait, held)) = self.cooldown.wait(&api_key, Instant::now()) {
+                return Err(BackendError::CoolingDown { wait, held });
             }
-            let ended = self.extract(scope, &api_key, turn, timeout).await;
-            self.quota.settle(&api_key, Instant::now(), &ended);
-            ended
+            self.extract(scope, &api_key, turn, timeout).await
         }
         .instrument(tracing::info_span!("memory.ingest"))
         .await

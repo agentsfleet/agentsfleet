@@ -106,8 +106,17 @@ async fn verify_roles_and_spawn_children(
         tree.now,
     )
     .await;
+    let metrics = af_observability::test_util::Capture::install();
+    let family = "agentsfleet_fleet_delivery_stage_seconds";
+    let issued = [("stage", "event_to_assign"), ("lane", "subagent")];
+    let before = metrics.histogram_count(family, &issued);
     let (run_a, turn_a, fence_a, standing_a) =
         open_child(fixtures, tree, &child_a.conversation_id).await;
+    assert_eq!(
+        metrics.histogram_count(family, &issued),
+        before + 1,
+        "a run is timed on the lane its thread's stored type names"
+    );
 
     let child_b = invoke_child(
         fixtures,

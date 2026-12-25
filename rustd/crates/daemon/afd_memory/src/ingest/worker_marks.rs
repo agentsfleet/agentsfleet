@@ -3,11 +3,15 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_observability::producers::memory as memory_metrics;
 use jiff::Timestamp;
 use sqlx::Acquire as _;
 
+use af_observability::metrics::label::memory::MemoryOperation;
+
 use super::{ClaimedJob, IngestWorker};
-use crate::backend::BackendError;
+use crate::access::Directory;
+use crate::backend::{BackendError, ScrubbedTurn, log_degraded};
 use crate::error::{self, Result};
 use crate::ingest::sql;
 
@@ -22,11 +26,16 @@ fn backoff(attempts: i32) -> Duration {
     FIRST_BACKOFF.saturating_mul(2_u32.saturating_pow(doublings))
 }
 
+/// Records that a try to save a turn ended at `at`, saved or not.
+pub(super) fn tried(saved: bool, at: Timestamp) {
+    memory_metrics::save_tried(saved, u64::try_from(at.as_second()).unwrap_or_default());
+}
+
 impl IngestWorker {
     /// Puts `job` where `failure` says it belongs: back for when its provider
     /// may be asked again, back after a growing wait, or given up on, which
     /// only a failure no retry can change earns. Answers how long to leave the
-    /// provider alone, when its account has no credit.
+    /// provider alone, when it turned the key away.
     pub(super) async fn settle_failed(
         &self,
         job: &ClaimedJob,
@@ -34,18 +43,89 @@ impl IngestWorker {
         now: Timestamp,
     ) -> Result<Option<Duration>> {
         let (id, claimed_at, code) = (&job.id, job.claimed_at, failure.code());
-        if let Some(wait) = failure.quota_wait() {
+        if let Some(wait) = failure.hold() {
             let next = af_core::clock::after(now, wait);
             self.postpone(id, claimed_at, code, next, now).await?;
             return Ok(Some(wait));
         }
-        if !failure.is_retryable() {
+        if failure.is_final() {
             self.mark_abandoned(id, claimed_at, code, now).await?;
             return Ok(None);
         }
         let next = af_core::clock::after(now, backoff(job.attempt_count));
         self.mark_retry(id, claimed_at, code, next, now).await?;
         Ok(None)
+    }
+
+    /// The turn `job` carries, as it is to be saved now. None when the job was
+    /// settled instead: given up on because its payload cannot be read, or put
+    /// back because its fleet's grant could not be read.
+    pub(super) async fn turn_of(
+        &self,
+        job: &ClaimedJob,
+        now: Timestamp,
+    ) -> Result<Option<ScrubbedTurn>> {
+        let turn = match ScrubbedTurn::from_persisted_json(&job.payload_json) {
+            Ok(turn) => turn,
+            Err(err) => {
+                log_degraded(MemoryOperation::IngestDecode, &err);
+                self.mark_abandoned(&job.id, job.claimed_at, err.code(), now)
+                    .await?;
+                return Ok(None);
+            }
+        };
+        if !turn.is_shared() {
+            return Ok(Some(turn.settled(job.created_at.to_jiff())));
+        }
+        // Read at save time: a queued turn can outlast the grant it was queued
+        // under. A grant that cannot be read is neither a yes nor a no.
+        let turn = match Directory::new(self.database.clone())
+            .of(&job.fleet_id)
+            .await
+        {
+            Ok(Some(access)) if access.grants.publish => turn,
+            Ok(_) => turn.kept_private(),
+            Err(unread) => {
+                let failure = BackendError::Unavailable(unread.to_string());
+                tried(false, now);
+                log_degraded(MemoryOperation::Ingest, &failure);
+                self.settle_failed(job, &failure, now).await?;
+                return Ok(None);
+            }
+        };
+        Ok(Some(turn.settled(job.created_at.to_jiff())))
+    }
+
+    /// Publishes how many queued turns last failed to save, or withdraws the
+    /// reading when they could not be counted.
+    pub(super) async fn observe_unsaved(&self) {
+        let waiting = match self.unsaved().await {
+            Ok(turns) => Some(turns),
+            Err(err) => {
+                let af_core::error_code::Logged { error_code, reason } =
+                    af_core::error_code::Coded::logged(&err);
+                let event = "memory_ingest_unsaved_count_failed";
+                tracing::warn!(error_code, reason, event);
+                None
+            }
+        };
+        memory_metrics::unsaved_turns(waiting);
+    }
+
+    async fn unsaved(&self) -> Result<u64> {
+        const CONTEXT: &str = "count memory turns whose last save failed";
+        let mut connection = self.database.acquire().await?;
+        let mut tx = connection.begin().await.map_err(error::query(CONTEXT))?;
+        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
+            .execute(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT))?;
+        let waiting: i64 = sqlx::query_scalar(sql::UNSAVED)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query(CONTEXT))?;
+        tx.commit().await.map_err(error::query(CONTEXT))?;
+        Ok(u64::try_from(waiting).unwrap_or_default())
     }
 
     pub(super) async fn mark_completed(
@@ -78,7 +158,7 @@ impl IngestWorker {
     }
 
     /// Puts a job back until the provider may be asked again, spending none of
-    /// its attempts: an account with no credit says nothing about the turn.
+    /// its attempts: a key the provider turned away says nothing about the turn.
     async fn postpone(
         &self,
         job_id: &Uuid7,

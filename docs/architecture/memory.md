@@ -183,12 +183,20 @@ Before recording the outcome, the worker checks `claimed_at` to confirm it still
 
 A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
 There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
+The worker gives up only when the provider refuses the turn's own content or sends a reply nothing can read, or when Postgres refuses the turn's own data.
+Any other database error, such as a failover, is tried again.
 Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
-The worker gives up only on a failure that a retry cannot change, such as a refused key or an unreadable reply.
+When a turn is saved, the worker reads the fleet's publish grant again, so a turn queued before sharing was turned off stays private.
+A grant that cannot be read puts the turn back to be tried again.
 
-When the provider answers `insufficient_quota`, its account has no credit left.
-The daemon then holds back every call under that key for five minutes and sends one to ask again; a changed key is tried at once.
+The provider can also turn a key away: its account has no credit (`insufficient_quota`), or it refuses the key (401, or a 403 that names the key).
+The daemon then holds back every call under that key for five minutes and sends one to ask again.
+The next call uses a changed key at once; a turn already put back waits out its five minutes.
 Until a call succeeds, recall uses full-text search and queued turns wait without spending a try.
+`agentsfleet_memory_unsaved_turns` counts the turns still queued after a failed save, read after every pass of the worker.
+Its alert fires only while the newest save attempt failed, read from `agentsfleet_memory_last_failed_save_seconds` and `agentsfleet_memory_last_save_seconds`.
+Both times are read over two days, so a restart does not change the answer.
+One save that works clears it, so a backlog waiting for its retries after an outage raises none.
 
 Deleting a fleet or workspace removes its entries and queued jobs through `ON DELETE CASCADE`.
 If deletion finishes first, Postgres returns `23503` because the owner no longer exists.

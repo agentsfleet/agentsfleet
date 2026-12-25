@@ -22,6 +22,34 @@ use crate::semconv;
 /// selection, under the pipeline lock, against rows it would have to fetch.
 static WINDOW_ENTRIES: Observed = Observed::new();
 
+/// Queued turns whose last save failed, as the ingest worker last counted them.
+static UNSAVED: Observed = Observed::new();
+
+/// When this process last saved a turn's memory, and when a save last failed,
+/// each as Unix seconds. Whichever is later says how the newest try ended,
+/// which a count of waiting turns cannot.
+static LAST_SAVE: Observed = Observed::new();
+static LAST_FAILED_SAVE: Observed = Observed::new();
+
+/// Records that a try to save a turn's memory ended at `unix_seconds`, saved
+/// or not.
+pub fn save_tried(saved: bool, unix_seconds: u64) {
+    if saved {
+        LAST_SAVE.publish(unix_seconds);
+    } else {
+        LAST_FAILED_SAVE.publish(unix_seconds);
+    }
+}
+
+/// Publishes how many settled turns still wait after a failed save, or
+/// withdraws the reading when they could not be counted: a gap, never a zero.
+pub fn unsaved_turns(waiting: Option<u64>) {
+    match waiting {
+        Some(turns) => UNSAVED.publish(turns),
+        None => UNSAVED.withdraw(),
+    }
+}
+
 /// Publishes what a load window carried, and what it left behind.
 ///
 /// One call for the gauge and both counters, because a window that reported
@@ -66,21 +94,21 @@ impl Handles {
             ingest_ms: instruments.histogram_f64(&declared::MEMORY_INGEST_MS)?,
         };
 
-        instruments.gauge_u64(&declared::MEMORY_LOAD_WINDOW_ENTRIES, || {
-            WINDOW_ENTRIES
-                .load()
-                .into_iter()
-                .map(Reading::unlabelled)
-                .collect()
-        })?;
-
-        instruments.gauge_u64(&declared::PROCESS_RESIDENT_MEMORY_BYTES, || {
-            RESIDENT
-                .load()
-                .into_iter()
-                .map(Reading::unlabelled)
-                .collect()
-        })?;
+        // Each reads the value its producer last published, or reports a gap.
+        for (family, last) in [
+            (&declared::MEMORY_LOAD_WINDOW_ENTRIES, &WINDOW_ENTRIES),
+            (&declared::MEMORY_UNSAVED_TURNS, &UNSAVED),
+            (&declared::MEMORY_LAST_SAVE_SECONDS, &LAST_SAVE),
+            (
+                &declared::MEMORY_LAST_FAILED_SAVE_SECONDS,
+                &LAST_FAILED_SAVE,
+            ),
+            (&declared::PROCESS_RESIDENT_MEMORY_BYTES, &RESIDENT),
+        ] {
+            instruments.gauge_u64(family, || {
+                last.load().into_iter().map(Reading::unlabelled).collect()
+            })?;
+        }
 
         Ok(handles)
     }

@@ -235,7 +235,7 @@
       "id": 107,
       "title": "Memory saves",
       "type": "timeseries",
-      "description": "Memory save attempts, by outcome; a timeout, a rate limit or an unavailable service is retried until it works, each wait twice the last. With no ok line, the fleets are not remembering their latest turns.",
+      "description": "Memory save attempts, by outcome, and the turns still waiting after a failed save. A timeout, a rate limit or an unavailable service is retried until it works, each wait twice the last. A waiting line above zero with no ok line means the latest turns are not being saved. With an ok line, saves work again and the waiting turns are being retried; a waiting line that keeps rising beside it means some turns still fail.",
       "datasource": {
         "type": "prometheus",
         "uid": "__PROMETHEUS_UID__"
@@ -251,6 +251,16 @@
           "refId": "A",
           "expr": "sum by (outcome) (increase(agentsfleet_memory_ingest_ms_count[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__PROMETHEUS_UID__"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "max(agentsfleet_memory_unsaved_turns)",
+          "legendFormat": "waiting after a failed save",
           "range": true,
           "datasource": {
             "type": "prometheus",
@@ -294,7 +304,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[$__rate_interval])) > 0 or sum(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset $__rate_interval) > 0",
+          "expr": "sum(increase(agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"}[$__rate_interval])) > 0 or sum((agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} unless agentsfleet_task_operations_total{operation=\"report_commit\",outcome=\"unverified\"} offset $__rate_interval) and on (service_instance_id) (agentsfleet_worker_running offset $__rate_interval)) > 0",
           "legendFormat": "stopped",
           "range": true,
           "datasource": {

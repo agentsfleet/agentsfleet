@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-pub use self::failure::{BackendError, EVENT_BACKEND_DEGRADED, log_degraded};
-pub(crate) use self::failure::{QUOTA_COOLDOWN, known_provider_code};
+pub use self::failure::{BackendError, EVENT_BACKEND_DEGRADED, Held, log_degraded};
+pub(crate) use self::failure::{KEY_COOLDOWN, known_provider_code};
 
 /// Tenant + fleet scope enforced on every backend read or write.
 ///
@@ -124,6 +124,13 @@ impl ScrubbedTurn {
     #[must_use]
     pub(crate) const fn settled(mut self, at: Timestamp) -> Self {
         self.settled_at = Some(at);
+        self
+    }
+
+    /// The same turn, its facts kept to its own fleet.
+    #[must_use]
+    pub(crate) const fn kept_private(mut self) -> Self {
+        self.shared = false;
         self
     }
 

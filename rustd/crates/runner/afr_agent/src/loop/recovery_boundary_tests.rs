@@ -34,8 +34,7 @@ enum Answer {
     Elsewhere,
     /// Cleanup failed after the capture.
     Failed,
-    /// The save resumed the run and its publication's owner went before it
-    /// said how it ended.
+    /// The save resumed the run; its publication's owner went without a word.
     Lost,
     /// Skipped at the first save, cleanup failed at every later one.
     SkippedThenFailed,
@@ -48,14 +47,16 @@ struct Sink {
     refusal: Option<RecoverySkip>,
     answer: Answer,
     saves: AtomicUsize,
+    stop: CancellationToken,
 }
 
 impl Sink {
-    const fn new(refusal: Option<RecoverySkip>, answer: Answer) -> Self {
+    fn new(refusal: Option<RecoverySkip>, answer: Answer) -> Self {
         Self {
             refusal,
             answer,
             saves: AtomicUsize::new(0),
+            stop: CancellationToken::new(),
         }
     }
 }
@@ -87,9 +88,10 @@ impl RecoveryBoundarySink for Sink {
                     history_digest: "0".repeat(64),
                 },
             }))),
-            Answer::Failed | Answer::SkippedThenFailed => Err(crate::error::recovery_invalid(
-                "the capture owner could not thaw the workspace",
-            )),
+            Answer::Failed | Answer::SkippedThenFailed => {
+                self.stop.cancel();
+                Err(crate::error::recovery_invalid("the workspace did not thaw"))
+            }
             Answer::Lost => {
                 let (_owner, publication) = Publication::channel();
                 Ok(RecoverySave::Publishing(publication))
@@ -135,7 +137,7 @@ async fn drive_over(
     let engine = engine(tools, script);
     let frames = Frames::default();
     let events = frames.sink();
-    let stop = CancellationToken::new();
+    let stop = sink.stop.clone();
     let output = engine
         .run(AgentRun {
             uploads: &[],

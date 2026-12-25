@@ -310,4 +310,10 @@ fn db_err_classifies_sqlstate_codes() {
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
         crate::BackendError::BadResponse(_)
     ));
+    // A read-only server during a failover, and a privilege missing after a
+    // deploy: neither is the turn's fault, so neither gives it up.
+    for passing in ["25006", "42501"] {
+        let failure = super::store::db_err(sqlx::Error::Database(Box::new(StubDbError(passing))));
+        assert!(!failure.is_final(), "{passing}: {failure}");
+    }
 }

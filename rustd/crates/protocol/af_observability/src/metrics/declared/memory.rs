@@ -39,6 +39,18 @@ pub const MEMORY_SEARCH_ZERO_HITS_TOTAL: Declared<CounterKind> =
 pub const MEMORY_BACKEND_DEGRADED_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_memory_backend_degraded_total");
 
+/// Settled turns still queued after a failed memory save.
+pub const MEMORY_UNSAVED_TURNS: Declared<GaugeKind> =
+    Declared::new("agentsfleet_memory_unsaved_turns");
+
+/// When a turn's memory was last saved, as Unix seconds.
+pub const MEMORY_LAST_SAVE_SECONDS: Declared<GaugeKind> =
+    Declared::new("agentsfleet_memory_last_save_seconds");
+
+/// When a turn's memory last failed to save, as Unix seconds.
+pub const MEMORY_LAST_FAILED_SAVE_SECONDS: Declared<GaugeKind> =
+    Declared::new("agentsfleet_memory_last_failed_save_seconds");
+
 /// Semantic memory backend search latency in milliseconds.
 pub const MEMORY_SEARCH_MS: Declared<HistogramKind> = Declared::new("agentsfleet.memory.search_ms");
 

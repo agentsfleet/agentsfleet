@@ -37,7 +37,9 @@ use crate::workspace::{Grants, Workspace, delta};
 const START_AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_100_000, 0);
 const DIM: usize = 1536;
 
-/// Serializes tests draining the shared `memory.ingest_jobs` table.
+/// Serializes every test that runs an ingest worker. They drain the shared
+/// `memory.ingest_jobs` table, and a worker publishes its gauges to the whole
+/// process, which a lane running one process per binary shares between tests.
 pub(crate) static INGEST_QUEUE_LOCK: Mutex<()> = Mutex::const_new(());
 
 #[derive(Clone, Default)]

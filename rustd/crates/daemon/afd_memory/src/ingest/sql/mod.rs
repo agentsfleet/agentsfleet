@@ -20,5 +20,8 @@ pub(crate) const POSTPONE: &str = include_str!("postpone.sql");
 /// `$1` id, `$2` now, `$3` `last_error`.
 pub(crate) const ABANDON: &str = include_str!("abandon.sql");
 
+/// How many unfinished jobs last failed.
+pub(crate) const UNSAVED: &str = include_str!("unsaved.sql");
+
 /// `$1` claim hold seconds; returns seconds until earliest due job or `NULL` when idle.
 pub(crate) const NEXT_DUE: &str = include_str!("next_due.sql");

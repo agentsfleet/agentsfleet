@@ -139,13 +139,8 @@ async fn settle_with_evidence(
         .await?
         .filter(|(state, _)| *state != DurableTaskState::Ready || settlement.turn.is_some());
     let Some((state, reason)) = decided else {
-        return stop_blocked(
-            connection,
-            current,
-            "recovery_or_completion_unverified",
-            None,
-        )
-        .await;
+        let unverified = "recovery_or_completion_unverified";
+        return stop_blocked(connection, current, unverified, None).await;
     };
     if state == DurableTaskState::Ready
         && let Some(turn) = settlement.turn

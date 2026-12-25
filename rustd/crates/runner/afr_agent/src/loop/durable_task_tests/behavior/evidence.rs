@@ -199,21 +199,14 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
         let output = run(&engine, &this_run, &native, &prepared).await?;
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
-        assert_eq!(
-            output.result.outcome,
-            crate::ResultOutcome::Failed(crate::Failure {
-                class: None,
-                detail: unusable.into(),
-            })
-        );
-        assert_eq!(
-            native
-                .requests
-                .lock()
-                .expect("fixture mutex is unpoisoned")
-                .len(),
-            requests
-        );
+        let detail = unusable.into();
+        let failed = crate::Failure {
+            class: None,
+            detail,
+        };
+        assert_eq!(output.result.outcome, crate::ResultOutcome::Failed(failed));
+        let asked = native.requests.lock().expect("fixture mutex is unpoisoned");
+        assert_eq!(asked.len(), requests);
         assert_eq!(script.sent().len(), 3);
     }
     Ok(())

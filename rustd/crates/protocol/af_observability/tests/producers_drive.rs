@@ -227,6 +227,10 @@ fn test_every_memory_producer_runs_its_body() {
         producers::mcp::call_observed(outcome, Duration::from_millis(25));
     }
 
+    producers::memory::unsaved_turns(Some(3));
+    producers::memory::unsaved_turns(None);
+    producers::memory::save_tried(true, 1_800_000_000);
+    producers::memory::save_tried(false, 1_800_000_060);
     producers::memory::resident_observed(Some(RESIDENT_BYTES));
     producers::memory::resident_observed(None);
 }

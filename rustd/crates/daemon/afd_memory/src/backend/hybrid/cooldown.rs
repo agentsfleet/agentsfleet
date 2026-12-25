@@ -1,8 +1,9 @@
-//! Leaves a provider whose account is out of quota alone for a while.
+//! Leaves a provider alone for a while after it turns a key away.
 //!
-//! A refused call costs a round trip and cannot succeed until a person adds
-//! credit or changes the key. After one such refusal every call under that key
-//! is held back; once the wait is over a single call goes out to ask again.
+//! A key whose account has no credit, or that the provider refuses, fails
+//! every call until a person adds credit or changes it. After one such refusal
+//! every call under that key is held back; once the wait is over a single call
+//! goes out to ask again.
 
 use std::hash::{BuildHasher as _, RandomState};
 use std::sync::{Mutex, PoisonError};
@@ -11,11 +12,11 @@ use std::time::Duration;
 use af_crypto::secret::SecretString;
 use tokio::time::Instant;
 
-use crate::backend::{BackendError, QUOTA_COOLDOWN};
+use crate::backend::{BackendError, Held, KEY_COOLDOWN};
 
 /// The one refusal in force, if any. Each daemon replica keeps its own.
 #[derive(Debug, Default)]
-pub(super) struct QuotaCooldown {
+pub(super) struct KeyCooldown {
     refused: Mutex<Option<Refused>>,
     /// Seeded per process, so a fingerprint says nothing about its key.
     hasher: RandomState,
@@ -26,27 +27,29 @@ pub(super) struct QuotaCooldown {
 struct Refused {
     key: u64,
     until: Instant,
+    held: Held,
 }
 
-impl QuotaCooldown {
-    /// How much longer `key` waits at `now`, or `None` when its call may go
-    /// out. The first call past the wait is the probe: the next one waits until
+impl KeyCooldown {
+    /// How much longer `key` waits at `now` and why, or `None` when its call may
+    /// go out. The first call past the wait is the probe: the next one waits until
     /// it has settled, or a whole cooldown if it never does. A changed key was
     /// never refused, so it goes out at once.
-    pub(super) fn wait(&self, key: &SecretString, now: Instant) -> Option<Duration> {
+    pub(super) fn wait(&self, key: &SecretString, now: Instant) -> Option<(Duration, Held)> {
         let key = self.fingerprint(key);
         let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         let held = refused.as_mut().filter(|held| held.key == key)?;
         let wait = held.until.saturating_duration_since(now);
         if wait.is_zero() {
-            held.until = now + QUOTA_COOLDOWN;
+            held.until = now + KEY_COOLDOWN;
             return None;
         }
-        Some(wait)
+        Some((wait, held.held))
     }
 
-    /// Takes in how a call under `key` ended: a refusal for quota starts the
-    /// cooldown, any other reply ends it, and no reply says nothing of quota.
+    /// Takes in how one provider call under `key` ended: a key turned away
+    /// starts the cooldown, any other reply ends it, and no reply says nothing
+    /// about the key.
     pub(super) fn settle<T>(
         &self,
         key: &SecretString,
@@ -55,18 +58,28 @@ impl QuotaCooldown {
     ) {
         let key = self.fingerprint(key);
         let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        match ended {
-            Ok(_) => *refused = refused.filter(|held| held.key != key),
-            Err(failure) if failure.quota_wait().is_some() => {
+        let taken =
+            |refused: &mut Option<Refused>| *refused = refused.filter(|held| held.key != key);
+        let Err(failure) = ended else {
+            return taken(&mut refused);
+        };
+        match (failure.held(), failure) {
+            // Nothing was sent, or nothing came back.
+            (
+                _,
+                BackendError::CoolingDown { .. }
+                | BackendError::Timeout
+                | BackendError::Transport(_)
+                | BackendError::Unavailable(_),
+            ) => {}
+            (Some(held), _) => {
                 *refused = Some(Refused {
                     key,
-                    until: now + QUOTA_COOLDOWN,
+                    until: now + KEY_COOLDOWN,
+                    held,
                 });
             }
-            Err(BackendError::Http { .. } | BackendError::Decode(_)) => {
-                *refused = refused.filter(|held| held.key != key);
-            }
-            Err(_) => {}
+            (None, _) => taken(&mut refused),
         }
     }
 
@@ -84,14 +97,23 @@ mod tests {
         provider_code: Some("insufficient_quota"),
     };
 
+    /// How long `key` still waits, whatever the reason.
+    fn waits(cooldown: &KeyCooldown, key: &SecretString, now: Instant) -> Option<Duration> {
+        cooldown.wait(key, now).map(|(wait, _why)| wait)
+    }
+
     fn key(text: &str) -> SecretString {
         SecretString::new(text.to_owned())
     }
 
     /// A cooldown `first` was just refused under, at the returned instant.
-    fn refused(first: &SecretString) -> (QuotaCooldown, Instant) {
-        let (cooldown, now) = (QuotaCooldown::default(), Instant::now());
-        assert_eq!(cooldown.wait(first, now), None, "nothing was refused yet");
+    fn refused(first: &SecretString) -> (KeyCooldown, Instant) {
+        let (cooldown, now) = (KeyCooldown::default(), Instant::now());
+        assert_eq!(
+            waits(&cooldown, first, now),
+            None,
+            "nothing was refused yet"
+        );
         cooldown.settle::<()>(first, now, &Err(OUT_OF_QUOTA));
         (cooldown, now)
     }
@@ -103,17 +125,17 @@ mod tests {
     async fn a_refused_key_waits_then_sends_one_probe() {
         let first = key("sk-first");
         let (cooldown, now) = refused(&first);
-        let half = QUOTA_COOLDOWN / 2;
-        assert_eq!(cooldown.wait(&first, now + half), Some(half));
+        let half = KEY_COOLDOWN / 2;
+        assert_eq!(waits(&cooldown, &first, now + half), Some(half));
 
-        let over = now + QUOTA_COOLDOWN;
-        assert_eq!(cooldown.wait(&first, over), None, "the probe goes out");
-        assert_eq!(cooldown.wait(&first, over), Some(QUOTA_COOLDOWN));
+        let over = now + KEY_COOLDOWN;
+        assert_eq!(waits(&cooldown, &first, over), None, "the probe goes out");
+        assert_eq!(waits(&cooldown, &first, over), Some(KEY_COOLDOWN));
 
         cooldown.settle::<()>(&first, over, &Err(OUT_OF_QUOTA));
-        assert_eq!(cooldown.wait(&first, over), Some(QUOTA_COOLDOWN));
+        assert_eq!(waits(&cooldown, &first, over), Some(KEY_COOLDOWN));
         cooldown.settle(&first, over, &Ok(()));
-        assert_eq!(cooldown.wait(&first, over), None, "an answer ends it");
+        assert_eq!(waits(&cooldown, &first, over), None, "an answer ends it");
     }
 
     // Value: protects=a new key works the moment it is saved; fails_when=the
@@ -123,12 +145,12 @@ mod tests {
         let (first, second) = (key("sk-first"), key("sk-second"));
         let (cooldown, now) = refused(&first);
 
-        assert_eq!(cooldown.wait(&second, now), None);
+        assert_eq!(waits(&cooldown, &second, now), None);
         cooldown.settle(&second, now, &Ok(()));
 
         assert_eq!(
-            cooldown.wait(&first, now),
-            Some(QUOTA_COOLDOWN),
+            waits(&cooldown, &first, now),
+            Some(KEY_COOLDOWN),
             "the new key's answer says nothing of the old account"
         );
     }
@@ -141,27 +163,50 @@ mod tests {
         let first = key("sk-first");
         let (cooldown, now) = refused(&first);
         cooldown.settle::<()>(&first, now, &Err(BackendError::Timeout));
-        assert_eq!(cooldown.wait(&first, now), Some(QUOTA_COOLDOWN));
+        assert_eq!(waits(&cooldown, &first, now), Some(KEY_COOLDOWN));
 
         let busy = BackendError::Http {
             status: 429,
             provider_code: Some("rate_limit_exceeded"),
         };
         cooldown.settle::<()>(&first, now, &Err(busy));
-        assert_eq!(cooldown.wait(&first, now), None);
+        assert_eq!(waits(&cooldown, &first, now), None);
+
+        cooldown.settle::<()>(&first, now, &Err(OUT_OF_QUOTA));
+        let unreadable = BackendError::BadResponse("embedding dimension mismatch".into());
+        cooldown.settle::<()>(&first, now, &Err(unreadable));
+        assert_eq!(waits(&cooldown, &first, now), None, "a reply came");
+    }
+
+    // Value: protects=a mistyped key does not cost every queued turn a refused
+    // call; fails_when=a refused key is asked again at once, or a new key
+    // waits out the old one's refusal; seam=the same gate.
+    #[tokio::test]
+    async fn a_refused_key_is_held_like_an_empty_account() {
+        let (first, second) = (key("sk-first"), key("sk-second"));
+        let (cooldown, now) = (KeyCooldown::default(), Instant::now());
+        let refusal = BackendError::Http {
+            status: 401,
+            provider_code: Some("invalid_api_key"),
+        };
+
+        cooldown.settle::<()>(&first, now, &Err(refusal));
+
+        let held = Some((KEY_COOLDOWN, Held::KeyRefused));
+        assert_eq!(cooldown.wait(&first, now), held);
+        assert_eq!(cooldown.wait(&second, now), None);
     }
 
     // Value: protects=an outage or a busy provider keeps its own retries;
     // fails_when=a failure that is not about quota holds every call back;
     // seam=the same gate.
     #[tokio::test]
-    async fn only_a_refusal_for_quota_starts_a_wait() {
+    async fn only_a_key_turned_away_starts_a_wait() {
         let first = key("sk-first");
-        let cooldown = QuotaCooldown::default();
+        let cooldown = KeyCooldown::default();
         let now = Instant::now();
         for failure in [
             BackendError::Timeout,
-            BackendError::Unauthorized,
             BackendError::Http {
                 status: 429,
                 provider_code: Some("rate_limit_exceeded"),
@@ -172,7 +217,7 @@ mod tests {
             },
         ] {
             cooldown.settle::<()>(&first, now, &Err(failure.clone()));
-            assert_eq!(cooldown.wait(&first, now), None, "{failure}");
+            assert_eq!(waits(&cooldown, &first, now), None, "{failure}");
         }
     }
 }

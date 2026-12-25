@@ -200,11 +200,8 @@ async fn assert_fast_wake(
         "cross-replica wake timed out",
     )
     .await;
-    assert!(
-        started.elapsed() < Duration::from_millis(200),
-        "wake took {:?}",
-        started.elapsed()
-    );
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(200), "wake took {took:?}");
 }
 
 async fn assert_backoff_retry(
@@ -268,6 +265,7 @@ async fn assert_claim_reclaim(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_memory_ingest_nats_wake_backoff_and_claim_reclaim() {
+    let _guard = crate::integration_hybrid::INGEST_QUEUE_LOCK.lock().await;
     let fixture = IsolatedFixture::create().await;
     let namespace = format!("memwake-{}", mint_id().as_str().replace('-', ""));
     let bus = afd_bus::test_util::lane_in(&namespace)
@@ -300,6 +298,7 @@ async fn integration_memory_ingest_nats_wake_backoff_and_claim_reclaim() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_memory_ingest_recovers_on_nats_gap() {
+    let _guard = crate::integration_hybrid::INGEST_QUEUE_LOCK.lock().await;
     let fixture = IsolatedFixture::create().await;
     let (bus, server) = afd_bus::test_util::detached().expect("detached bus");
     let wake_sub = bus

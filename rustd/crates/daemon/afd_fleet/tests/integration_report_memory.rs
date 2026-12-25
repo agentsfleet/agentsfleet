@@ -374,8 +374,10 @@ async fn integration_checkpoint_key_preserves_masked_turn_ingest() {
         .execute(&mut *tx)
         .await
         .expect("memory role");
+    // Taken off the shared queue as it is read, so no later worker meets it.
     let payload: String = sqlx::query_scalar(
-        "SELECT payload_json FROM memory.ingest_jobs WHERE fleet_id = $1 AND turn_id = $2",
+        "DELETE FROM memory.ingest_jobs WHERE fleet_id = $1 AND turn_id = $2 \
+         RETURNING payload_json",
     )
     .bind(&held.fleet)
     .bind(&held.turn_id)

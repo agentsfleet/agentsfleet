@@ -145,7 +145,7 @@ impl MemoryBackend for FailingBackend {
         _: &ScrubbedTurn,
         _: Duration,
     ) -> Result<(), BackendError> {
-        Err(BackendError::Unauthorized)
+        Err(BackendError::BadResponse("an unreadable reply".to_owned()))
     }
     async fn purge_fleet(&self, _: &Uuid7, _: &Uuid7) -> Result<(), BackendError> {
         Err(BackendError::Timeout)
@@ -442,7 +442,12 @@ async fn integration_ingest_worker_abandons_corrupt_and_non_retryable_jobs() {
         Arc::new(FailingBackend),
         Arc::new(Notify::new()),
     );
+    let metrics = af_observability::test_util::Capture::install();
+    let failed_at = || metrics.gauge("agentsfleet_memory_last_failed_save_seconds", &[]);
+    let before = failed_at();
     assert!(worker.process_once(START_AT).await.expect("process_once") >= 2);
+    // A turn given up for its own reply is not the newest failed save.
+    assert_eq!(failed_at(), before);
     let mut read_tx = sqlx::Connection::begin(&mut *conn).await.expect("read tx");
     sqlx::query("SET LOCAL ROLE memory_runtime")
         .execute(&mut *read_tx)

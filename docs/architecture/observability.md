@@ -154,7 +154,7 @@ For a chat's 95th and 99th percentiles (p95 and p99), read `event_to_complete` o
 
 Semantic memory and remote Model Context Protocol (`MCP`) latency export in milliseconds under closed labels. The daemon exports `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms` and `agentsfleet.mcp.probe_ms`.
 
-`agentsfleet_memory_backend_degraded_total` counts each memory operation that fell back or failed, by operation, status class and provider reason. When the provider refuses for `insufficient_quota`, the daemon holds back every call under that key for five minutes, then sends one to ask again. A changed key is tried at once. Meanwhile, recall answers from Postgres text search and settled turns wait in `memory.ingest_jobs` without spending an attempt.
+`agentsfleet_memory_backend_degraded_total` counts each memory operation that fell back or failed, by operation, status class and provider reason. `agentsfleet_memory_unsaved_turns` is the number of settled turns still queued after a failed save. `agentsfleet_memory_last_save_seconds` and `agentsfleet_memory_last_failed_save_seconds` are the Unix times of the newest save that worked and the newest that failed and will be tried again. The memory alert fires while turns wait and the failure is the newer. When the provider turns a key away, for no credit or a refused key, the daemon holds back every call under that key for five minutes, then sends one to ask again. Meanwhile, recall answers from Postgres text search and settled turns wait in `memory.ingest_jobs` without spending an attempt.
 
 Adding or removing a trigger logs `trigger_changed` with `fleet_id`, `kind` and `by`. Only the request span covers that change, and it has no dedicated metric.
 

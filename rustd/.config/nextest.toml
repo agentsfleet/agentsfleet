@@ -86,11 +86,12 @@ filter = '''
 '''
 threads-required = "num-test-threads"
 
-# `integration_hybrid*` and `integration_quota_cooldown` tests drain the shared `memory.ingest_jobs` queue on the
+# `integration_hybrid*`, `integration_quota_cooldown` and `integration_late_turns`
+# tests, and the one fleet test that queues a turn, use the shared `memory.ingest_jobs` queue on the
 # shared test database; serialize them across nextest processes so concurrent
 # workers cannot steal each other's queued turns.
 [[profile.default.overrides]]
-filter = 'test(/^integration_(hybrid(_edges)?|quota_cooldown)::/)'
+filter = 'test(/^integration_(hybrid(_edges)?|quota_cooldown|late_turns)::/) | test(/^integration_report_memory::integration_checkpoint_key_preserves_masked_turn_ingest$/)'
 test-group = 'memory-ingest'
 
 [profile.unit]

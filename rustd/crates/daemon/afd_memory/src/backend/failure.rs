@@ -15,9 +15,22 @@ pub const EVENT_BACKEND_DEGRADED: &str = "memory_backend_degraded";
 /// The code a provider refuses with when its account has no credit left.
 const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
 
-/// How long a provider whose account is out of quota is left alone. Credit
-/// returns when a person adds it, so this only bounds how late that is noticed.
-pub(crate) const QUOTA_COOLDOWN: Duration = Duration::from_mins(5);
+/// The code a provider refuses a key with.
+const INVALID_API_KEY: &str = "invalid_api_key";
+
+/// How long a key the provider turned away is left alone: its account has no
+/// credit, or the key itself was refused. Either ends when a person acts, so
+/// this only bounds how late that is noticed.
+pub(crate) const KEY_COOLDOWN: Duration = Duration::from_mins(5);
+
+/// Why every call under one key is left alone for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The key's account has no credit left.
+    OutOfQuota,
+    /// The provider refused the key itself.
+    KeyRefused,
+}
 
 /// Failure modes returned by a [`MemoryBackend`].
 #[derive(Debug, Clone)]
@@ -41,11 +54,13 @@ pub enum BackendError {
         /// Closed allowlisted upstream provider error code, when recognized.
         provider_code: Option<&'static str>,
     },
-    /// The provider said its account is out of quota, so nothing was sent; the
+    /// The provider turned this key away a moment ago, so nothing was sent; the
     /// next call may go out after `wait`.
     CoolingDown {
         /// How long the provider is still left alone.
         wait: Duration,
+        /// Why it turned the key away.
+        held: Held,
     },
 }
 
@@ -66,7 +81,7 @@ impl BackendError {
         }
     }
 
-    /// Whether an async ingest job should retry after this failure.
+    /// Whether the same send, made again moments later, could succeed.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
         match self {
@@ -117,7 +132,14 @@ impl BackendError {
     pub const fn provider_code(&self) -> Option<&'static str> {
         match self {
             Self::Http { provider_code, .. } => *provider_code,
-            Self::CoolingDown { .. } => Some(INSUFFICIENT_QUOTA),
+            Self::CoolingDown {
+                held: Held::OutOfQuota,
+                ..
+            } => Some(INSUFFICIENT_QUOTA),
+            Self::CoolingDown {
+                held: Held::KeyRefused,
+                ..
+            } => Some(INVALID_API_KEY),
             Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
@@ -127,43 +149,68 @@ impl BackendError {
         }
     }
 
-    /// How long to leave the provider alone, when its account has no credit
-    /// left: asking again before then cannot succeed, and says nothing about
-    /// the turn that asked.
+    /// Why every call under this key should be left alone, when the failure is
+    /// the key's own and says nothing about the turn that asked. A 403 holds
+    /// only when it names the key: a provider also answers 403 for one model
+    /// or one request, which says nothing about the next call.
     #[must_use]
-    pub fn quota_wait(&self) -> Option<Duration> {
+    pub fn held(&self) -> Option<Held> {
         match self {
-            Self::CoolingDown { wait } => Some(*wait),
-            Self::Http { provider_code, .. } => {
-                (*provider_code == Some(INSUFFICIENT_QUOTA)).then_some(QUOTA_COOLDOWN)
-            }
-            Self::Timeout
+            Self::CoolingDown { held, .. } => Some(*held),
+            // Asked first: a provider may refuse an empty account under any status.
+            Self::Http {
+                provider_code: Some(INSUFFICIENT_QUOTA),
+                ..
+            } => Some(Held::OutOfQuota),
+            Self::Unauthorized | Self::Http { status: 401, .. } => Some(Held::KeyRefused),
+            Self::Http {
+                status: 403,
+                provider_code,
+            } => (*provider_code == Some(INVALID_API_KEY)).then_some(Held::KeyRefused),
+            Self::Http { .. }
+            | Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
-            | Self::Unauthorized
             | Self::BadResponse(_)
             | Self::Decode(_) => None,
         }
+    }
+
+    /// How long to leave the provider alone after this failure, if at all.
+    #[must_use]
+    pub fn hold(&self) -> Option<Duration> {
+        match self {
+            Self::CoolingDown { wait, .. } => Some(*wait),
+            other => other.held().map(|_turned_away| KEY_COOLDOWN),
+        }
+    }
+
+    /// Whether no later try could end differently: the provider refused this
+    /// turn's own content or sent a reply nothing can read, or Postgres refused
+    /// the turn's own data.
+    #[must_use]
+    pub const fn is_final(&self) -> bool {
+        matches!(
+            self,
+            Self::BadResponse(_)
+                | Self::Decode(_)
+                | Self::Http {
+                    status: 400 | 413 | 422,
+                    ..
+                }
+        )
     }
 
     /// The closed reason an operator acts on, for the degraded counter.
     fn metric_code(&self) -> MemoryProviderCode {
-        if self.quota_wait().is_some() {
-            return MemoryProviderCode::InsufficientQuota;
-        }
-        match self {
-            Self::Timeout => MemoryProviderCode::Timeout,
-            Self::Unauthorized
-            | Self::Http {
-                status: 401 | 403, ..
-            } => MemoryProviderCode::Auth,
-            Self::Http { status: 429, .. } => MemoryProviderCode::RateLimited,
-            Self::Http { .. }
-            | Self::Unavailable(_)
-            | Self::Transport(_)
-            | Self::BadResponse(_)
-            | Self::Decode(_)
-            | Self::CoolingDown { .. } => MemoryProviderCode::Other,
+        match (self.held(), self) {
+            (Some(Held::OutOfQuota), _) => MemoryProviderCode::InsufficientQuota,
+            (Some(Held::KeyRefused), _) | (None, Self::Http { status: 403, .. }) => {
+                MemoryProviderCode::Auth
+            }
+            (None, Self::Timeout) => MemoryProviderCode::Timeout,
+            (None, Self::Http { status: 429, .. }) => MemoryProviderCode::RateLimited,
+            (None, _) => MemoryProviderCode::Other,
         }
     }
 }
@@ -174,7 +221,7 @@ impl BackendError {
 pub(crate) fn known_provider_code(raw: &str) -> Option<&'static str> {
     match raw {
         "model_not_found" => Some("model_not_found"),
-        "invalid_api_key" => Some("invalid_api_key"),
+        INVALID_API_KEY => Some(INVALID_API_KEY),
         INSUFFICIENT_QUOTA => Some(INSUFFICIENT_QUOTA),
         "rate_limit_exceeded" => Some("rate_limit_exceeded"),
         "context_length_exceeded" => Some("context_length_exceeded"),
@@ -200,11 +247,17 @@ impl fmt::Display for BackendError {
                 status,
                 provider_code: None,
             } => write!(f, "memory backend HTTP {status}"),
-            Self::CoolingDown { wait } => write!(
-                f,
-                "memory provider is out of quota; next try in {} s",
-                wait.as_secs()
-            ),
+            Self::CoolingDown { wait, held } => {
+                let why = match held {
+                    Held::OutOfQuota => "its account is out of quota",
+                    Held::KeyRefused => "it refused the key",
+                };
+                write!(
+                    f,
+                    "memory provider is left alone, because {why}; next try in {} s",
+                    wait.as_secs()
+                )
+            }
         }
     }
 }
