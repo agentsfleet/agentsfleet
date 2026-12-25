@@ -16,6 +16,32 @@ function makeWindow(pathname = "/w/ws_1/fleets") {
   };
 }
 
+function baseReloadClient(getDistinctId: () => unknown) {
+  return {
+    init: vi.fn(),
+    capture: vi.fn(),
+    identify: vi.fn(),
+    group: vi.fn(),
+    setPersonProperties: vi.fn(),
+    get_distinct_id: getDistinctId,
+  };
+}
+
+async function bootReload(
+  win: ReturnType<typeof makeWindow>,
+  client: ReturnType<typeof baseReloadClient> & { reset?: ReturnType<typeof vi.fn> },
+): Promise<void> {
+  vi.resetModules();
+  vi.doMock("posthog-js", () => ({ default: client }));
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
+  const mod = await import("../lib/analytics/posthog");
+  await mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));
+  mod.trackAppEvent("navigation_clicked", { source: "nav", surface: "app" });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -182,51 +208,23 @@ describe("posthog init privacy defaults and identity isolation", () => {
     ]);
   });
 
-  it("skips reset when stale marker is absent, reset is missing, or persisted distinct_id is unusable", async () => {
-    const bootReload = async (
-      win: ReturnType<typeof makeWindow>,
-      client: {
-        init: ReturnType<typeof vi.fn>;
-        capture: ReturnType<typeof vi.fn>;
-        identify: ReturnType<typeof vi.fn>;
-        group: ReturnType<typeof vi.fn>;
-        setPersonProperties: ReturnType<typeof vi.fn>;
-        get_distinct_id: () => unknown;
-        reset?: ReturnType<typeof vi.fn>;
-      },
-    ) => {
-      vi.resetModules();
-      vi.doMock("posthog-js", () => ({ default: client }));
-      vi.stubGlobal("window", win);
-      vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
-      vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-      vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
-      const mod = await import("../lib/analytics/posthog");
-      await mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));
-      mod.trackAppEvent("navigation_clicked", { source: "nav", surface: "app" });
-    };
+  it("skips reset when the stale marker is absent from localStorage", async () => {
+    const win = makeWindow("/w/ws_2/fleets");
+    const client = { ...baseReloadClient(() => "anon_1"), reset: vi.fn() };
+    await bootReload(win, client);
+    expect(client.reset).not.toHaveBeenCalled();
+    expect(client.capture).toHaveBeenCalledTimes(1);
+  });
 
-    const baseClient = (getDistinctId: () => unknown) => ({
-      init: vi.fn(),
-      capture: vi.fn(),
-      identify: vi.fn(),
-      group: vi.fn(),
-      setPersonProperties: vi.fn(),
-      get_distinct_id: getDistinctId,
-    });
+  it("continues safely when client.reset is absent on a different-user reload", async () => {
+    const win = makeWindow("/w/ws_2/fleets");
+    win.localStorage.setItem("uz_analytics_identified", "1");
+    const client = baseReloadClient(() => "user_A");
+    await bootReload(win, client);
+    expect(client.capture).toHaveBeenCalledTimes(1);
+  });
 
-    const unmarked = makeWindow("/w/ws_2/fleets");
-    const unmarkedClient = { ...baseClient(() => "anon_1"), reset: vi.fn() };
-    await bootReload(unmarked, unmarkedClient);
-    expect(unmarkedClient.reset).not.toHaveBeenCalled();
-    expect(unmarkedClient.capture).toHaveBeenCalledTimes(1);
-
-    const noResetWin = makeWindow("/w/ws_2/fleets");
-    noResetWin.localStorage.setItem("uz_analytics_identified", "1");
-    const noResetClient = baseClient(() => "user_A");
-    await bootReload(noResetWin, noResetClient);
-    expect(noResetClient.capture).toHaveBeenCalledTimes(1);
-
+  it("skips reset when get_distinct_id throws, returns empty, or returns a non-string", async () => {
     for (const badReader of [
       () => { throw new Error("storage denied"); },
       () => "",
@@ -234,7 +232,7 @@ describe("posthog init privacy defaults and identity isolation", () => {
     ]) {
       const win = makeWindow("/w/ws_2/fleets");
       win.localStorage.setItem("uz_analytics_identified", "1");
-      const client = { ...baseClient(badReader), reset: vi.fn() };
+      const client = { ...baseReloadClient(badReader), reset: vi.fn() };
       await bootReload(win, client);
       expect(client.reset).not.toHaveBeenCalled();
       expect(client.capture).toHaveBeenCalledTimes(1);
