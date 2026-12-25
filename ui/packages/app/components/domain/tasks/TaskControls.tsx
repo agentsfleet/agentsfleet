@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PauseIcon, PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
+import { ClockClockwiseIcon, PauseIcon, PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
 import { Button, cn } from "@agentsfleet/design-system";
 import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, type DurableTaskDetail } from "@/lib/api/tasks";
 
-type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; onChanged: () => void};
+type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; onChanged: () => void; showResumeLabel?: boolean};
 type Action = {state: DurableTaskControl; label: string};
 type Status = {kind: "idle" | "confirmed"} | {kind: "sending"; label: string} | {kind: "failed"; message: string};
 
-export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onChanged}: Props) {
+export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onChanged, showResumeLabel}: Props) {
   const [status, setStatus] = useState<Status>({kind: "idle"});
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -17,22 +17,23 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   const terminal = ["done", "cancelled"].includes(detail.context.state);
   if (terminal) return null;
   const cancel: Action = {state: "cancelled", label: "Cancel"};
+  const tryAgain = showResumeLabel && detail.context.state === "blocked";
   const canResume = detail.context.state === "paused" || detail.context.state === "blocked";
   const actions: Action[] = canResume
-    ? [{state: "ready", label: "Resume"}, cancel]
+    ? [{state: "ready", label: tryAgain ? "Try again" : "Resume"}, cancel]
     : [{state: "paused", label: "Pause"}];
   const change = async (action: Action, button: HTMLButtonElement): Promise<void> => {
     if (active.current || !enabled || !detail.etag || status.kind !== "idle") return;
     const pending = new AbortController();
     active.current = pending;
-    setStatus({kind: "sending", label: action.label});
+    setStatus({kind: "sending", label: tryAgain && action.state === "ready" ? "Trying again" : action.label});
     const result = await controlDurableTask(workspaceId, fleetId, detail, action.state, pending.signal);
     active.current = null;
     if (pending.signal.aborted) return;
     if (result.kind === "confirmed") {
       // A confirmed transition may remove the activated control. Keep keyboard focus on its task.
       if (document.activeElement === button) {
-        button.closest("fieldset")?.parentElement?.querySelector<HTMLButtonElement>("[data-task-heading]")?.focus({preventScroll: true});
+        (button.closest("[data-task-card]") ?? button.closest("fieldset")?.parentElement)?.querySelector<HTMLButtonElement>("[data-task-heading]")?.focus({preventScroll: true});
       }
       setStatus({kind: "confirmed"});
       onChanged();
@@ -43,12 +44,14 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
     data-pausable={!canResume && !needsRefresh && status.kind === "idle"} aria-label={`Controls for ${detail.title}`}>
     <div className="flex flex-wrap items-center justify-end gap-xs">
       {actions.map(action => {
-        const Glyph = action.state === "ready" ? PlayIcon : action.state === "paused" ? PauseIcon : StopIcon;
-        return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
-          className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${canResume ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
+        const Glyph = action.state === "ready" ? tryAgain ? ClockClockwiseIcon : PlayIcon : action.state === "paused" ? PauseIcon : StopIcon;
+        const labeled = showResumeLabel && action.state === "ready";
+        return <Button key={action.state} type="button" variant={labeled ? "link" : "ghost"} size={labeled ? "sm" : "icon-sm"} aria-label={action.label} title={action.label}
+          className={`${labeled ? "min-h-8 px-sm text-primary pointer-coarse:min-h-11" : "size-9 max-sm:size-11 pointer-coarse:size-11"} ${canResume ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
           disabled={!enabled || !detail.etag || status.kind === "failed" || status.kind === "confirmed"} aria-disabled={status.kind === "sending" || undefined}
           onClick={event => {void change(action, event.currentTarget);}}>
-          <Glyph size={14} weight="fill" aria-hidden="true" />
+          <Glyph size={14} weight={labeled ? "regular" : "fill"} aria-hidden="true" />
+          {labeled && action.label}
         </Button>;
       })}
       {status.kind === "sending" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-eyebrow text-muted-foreground">{status.label}…</output> : null}

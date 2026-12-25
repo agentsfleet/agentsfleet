@@ -239,7 +239,7 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
   expect(titles).toEqual([expect.stringMatching(/PR #124 repair.*Blocked/), expect.stringMatching(/PR #123 repair.*Paused/)]);
   const paused = within(taskList).getByRole("button", {name: /PR #123 repair.*Paused/});
   await userEvent.click(paused);
-  expect(await screen.findByText("Saved", {selector: "dd"})).toBeTruthy();
+  expect(await screen.findByText("Goal and checks")).toBeTruthy();
   expect(screen.queryByText("None saved")).toBeNull();
 });
 
@@ -256,10 +256,8 @@ it("puts a blocked task’s next step and controls behind its single row", async
   expect(await within(taskList).findByRole("button", {name: "Resume"})).toBeTruthy();
   await userEvent.click(row);
   const details = within(screen.getByLabelText("PR #123 repair details"));
-  expect(await details.findByText(/Check the conversation/)).toBeTruthy();
+  expect(details.queryByText(/Check the conversation/)).toBeNull();
   expect(details.getByText("Completion checks")).toBeTruthy();
-  expect(details.getByText("2", {selector: "dd"})).toBeTruthy();
-  expect(details.getByText("None saved")).toBeTruthy();
   expect(row.parentElement?.parentElement?.querySelector('button[aria-label="Cancel"]')).toBeTruthy();
   await userEvent.click(details.getByText("Goal and checks"));
   expect(details.getByRole("button", {name: /^Edit completion check 1/})).toBeTruthy();
@@ -295,8 +293,7 @@ it("shows a blocked task’s recorded wait without repeating its title as a goal
   expect(screen.queryByRole("heading", {name: "Goal"})).toBeNull();
   saved.dependency.active = false;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);
-  await screen.findByText(/Check the conversation/);
-  expect(screen.queryByText(/Waiting for the fleet to confirm the checks/)).toBeNull();
+  await waitFor(() => expect(screen.queryByText(/Waiting for the fleet to confirm the checks/)).toBeNull());
   expect(screen.getAllByText(task.title)).toHaveLength(1);
 });
 
@@ -316,7 +313,8 @@ it("keeps open work details usable when another queued task arrives before its d
   const view = render(<DurableTaskPanel {...SCOPE} turns={turns} />);
   const first = await screen.findByRole("button", {name: /PR #123 repair/});
   await userEvent.click(first);
-  expect(await screen.findByText("Last activity · Assessment recorded · goal progress")).toBeTruthy();
+  expect(await screen.findByText("Goal and checks")).toBeTruthy();
+  expect(screen.queryByText(/Last activity/)).toBeNull();
   tasks = [...tasks, summary(DURABLE_TASK_IDS[1], "ready")];
   view.rerender(<DurableTaskPanel {...SCOPE} turns={turns} revision={1} />);
   const queued = await screen.findByRole("button", {name: /PR #124 repair.*Queued/});

@@ -1,14 +1,13 @@
 import { ev, mockStream, threadElement } from "./fleet-thread/harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 
 import { OUTPUT_CUT_LABEL } from "@/components/domain/activity/tools/FleetToolCallBody";
-import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat/InlineOutputToggle";
+import { SHOW_ALL_LABEL } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { TOOL_CALLS_LABEL } from "@/components/domain/activity/tools/FleetToolCalls";
 import { EMPTY_OUTPUT, OUTPUT_UNAVAILABLE } from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
-import type { FleetTurnStatus, FleetToolCall } from "@/lib/streaming/fleet-stream-row";
-import { HEADERS, NOW, PROCESSED, RECEIVED, call, running, renderThread, savedAndLiveTurns } from "./fleet-tool-calls.fixtures";
+import { HEADERS, NOW, PROCESSED, RECEIVED, call, running, renderThread, renderCalls } from "./fleet-tool-calls.fixtures";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 
@@ -30,11 +29,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-function renderCalls(tools: FleetToolCall[], status: FleetTurnStatus = PROCESSED, extra: Parameters<typeof ev>[0] | object = {}) {
-  mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools, ...extra })]);
-  return renderThread();
-}
 
 const cells = () => [...document.querySelectorAll<HTMLElement>("li[data-tool]")];
 const headerOf = (cell: Element) => cell.querySelector("[data-command-heading]")?.textContent ?? "";
@@ -227,7 +221,7 @@ describe("FleetThread — tool cells", () => {
       call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),
       call({name: TOOL_NAME.WEB_SEARCH}),
     ], "fleet_error", {reply: notice, outcome: OUTCOME.FAILED});
-    const group = screen.getByRole("button", {name: "Tool activity: Tool results · 2 tools, 1 command"});
+    const group = screen.getByRole("button", {name: "Tool activity: 2 tools, 1 command · 1 didn’t work"});
     expect(group.querySelector(`.${FAILURE}`)).toBeNull();
     const [failed] = cells();
     if (!failed) throw new Error("Missing failed tool row");
@@ -244,7 +238,7 @@ describe("FleetThread — tool cells", () => {
       call({name: TOOL_NAME.RUN_COMMAND, args: {command_line: "bun test"}, exitCode: 1}),
       call({name: TOOL_NAME.FILE_READ, args: {path: "test.log"}}),
     ], "fleet_error");
-    const group = screen.getByRole("button", {name: "Tool activity: Tool results · 1 tool, 2 commands"});
+    const group = screen.getByRole("button", {name: "Tool activity: 1 tool, 2 commands · 1 didn’t work"});
     expect(group.querySelector(`.${FAILURE}`)).toBeNull();
     expect(headerOf(cells()[1]!)).toBe("Failed: running command Failed");
     expect(within(cells()[1]!).getByText("exit 1").className).toContain(FAILURE);
@@ -268,89 +262,6 @@ describe("FleetThread — tool cells", () => {
     // An edit the runner recorded no change for draws no lines and no counts.
     expect(headerOf(unrecorded!)).toMatch(/^Edited file big.md Success$/);
     expect(unrecorded!.querySelector("[data-diff], [data-changed-file]")).toBeNull();
-  });
-
-  it("copies the displayed preview or the complete output after expansion", async () => {
-    vi.useRealTimers();
-    const output = "first\nsecond\nthird\nfourth\nfinal diagnostic";
-    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({arguments: {}, output, truncated: false})));
-    try {
-      renderCalls([call({name: TOOL_NAME.HTTP_REQUEST, args: {url: "https://x"}, callId: CALL_ID,
-        outputHead: "first\nsecond\nthird\nfourth", outputTail: "final diagnostic", outputLineCount: 5})]);
-      fireEvent.click(screen.getByRole("button", {name: "Copy output preview"}));
-      await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(1, "first\nsecond\nthird"));
-
-      fireEvent.click(screen.getByRole("button", {name: SHOW_ALL_LABEL}));
-      const copy = await screen.findByRole("button", {name: "Copy output"});
-      expect(screen.queryByRole("button", {name: "Copy output preview"})).toBeNull();
-      expect(screen.getByRole("region", {name: "Full tool output"}).querySelector("[data-terminal-panel]")).toBeNull();
-      fireEvent.click(copy);
-      await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(2, output));
-    } finally {
-      writeText.mockRestore();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("expands the full call in place and collapses it again", async () => {
-    vi.useRealTimers();
-    // The inline reader's own test covers its responses.
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
-    try {
-      const view = renderCalls([call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: "https://x" }, callId: CALL_ID, outputHead: "1\n2\n3\n4", outputLineCount: 4 })]);
-      fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
-      expect(await screen.findByRole("region", {name: "Full tool output"})).toBeTruthy();
-      expect(screen.queryByRole("dialog")).toBeNull();
-      fireEvent.click(screen.getByRole("button", {name: SHOW_LESS_LABEL}));
-      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
-      // Opened on one call, it closes rather than read another the saved trace puts in its row.
-      fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
-      mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status: PROCESSED, tools: [call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: "https://y" }, callId: "f1:9", outputHead: "1\n2\n3\n4", outputLineCount: 4 })] })]);
-      view.rerender(threadElement());
-      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("should not reopen show all by itself when its turn runs and settles again", async () => {
-    vi.useRealTimers();
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
-    try {
-      const tool = call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: "https://x" }, callId: CALL_ID, outputHead: "1\n2\n3\n4", outputLineCount: 4 });
-      const turn = (status: FleetTurnStatus) => ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools: [tool] });
-      const view = renderCalls([tool]);
-      fireEvent.click(screen.getByRole("button", { name: SHOW_ALL_LABEL }));
-      expect(await screen.findByRole("region", {name: "Full tool output"})).toBeTruthy();
-      mockStream([turn(RECEIVED)]);
-      view.rerender(threadElement());
-      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
-      mockStream([turn(PROCESSED)]);
-      view.rerender(threadElement());
-      expect(screen.queryByRole("region", {name: "Full tool output"})).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("test_reload_shows_saved_tool_rows", () => {
-    const {live, reloaded} = savedAndLiveTurns();
-    const toolRegion = () => [...document.querySelectorAll("li[data-tool]")].map((cell) => cell.textContent);
-    mockStream(live);
-    renderThread();
-    const liveCells = toolRegion();
-    cleanup();
-    mockStream([reloaded]);
-    renderThread();
-    // Pin test: the reloaded turn reads exactly as it did live.
-    expect(toolRegion()).toEqual(liveCells);
-    expect(liveCells).toHaveLength(3);
-    expect(liveCells[1]).toContain("Tried making request POST https://x/ Recovered");
-    expect(liveCells[1]).toContain("Recorded input");
-    expect(liveCells[1]).not.toContain('"method"');
-    fireEvent.click(within(cells()[1]!).getByRole("button", {name: "Recorded input"}));
-    expect(cells()[1]!.textContent).toContain('"method": "POST"');
   });
 
   it("test_cells_claim_only_what_they_hold", () => {

@@ -14,6 +14,8 @@ test("the Workspace animation opens from the permanent preview navigation in a n
   await walkthrough.getByRole("link", {name: "Terminal", exact: true}).click();
   await expect(page.getByRole("region", {name: "Orbit game"})).toBeVisible();
   const navigation = page.getByRole("navigation", {name: "Review views"});
+  const views = await navigation.locator("button, a").allTextContents();
+  expect(views[views.indexOf("App loading") + 1]).toBe("Workspace animation");
   const [animation] = await Promise.all([
     context.waitForEvent("page"),
     navigation.getByRole("link", {name: /^Workspace animation/}).click(),
@@ -47,13 +49,31 @@ test("the Workspace animation opens from the permanent preview navigation in a n
   await expect(landscape).toHaveCSS("height", isMobile ? "100px" : "76px");
 });
 
-test("code samples show an inline chip and a themed fence in both themes", async ({page}) => {
-  await page.goto(prototype("empty"));
-  await page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Code samples"}).click();
-  await expect(page).toHaveURL(prototype("code-samples"));
+test("Tool walkthrough presents a task run and themed code samples in both themes", async ({page}) => {
+  await page.goto(prototype("tool-audit"));
+  await expect(page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Code samples"})).toHaveCount(0);
+  await page.getByRole("link", {name: "Task run design proposal", exact: true}).click();
+  await expect(page).toHaveURL(prototype("task-run-preview"));
+  const task = page.getByRole("region", {name: "Task run design proposal"});
+  const stopped = task.getByRole("article", {name: "Example stopped task run"});
+  const working = task.getByRole("article", {name: "Example working task run"});
+  await expect(stopped.getByText("The goal check couldn’t finish because the run summary was cut off.")).toBeVisible();
+  await expect(stopped.getByRole("button", {name: "Try again"})).toBeVisible();
+  await expect(stopped.getByText("72 used · 1 didn’t work")).toBeVisible();
+  await expect(stopped.getByText("Scanning frozen recovery files")).toBeHidden();
+  await stopped.getByText("Technical details (110 entries)").press("Enter");
+  await expect(stopped.getByText("Scanning frozen recovery files")).toBeVisible();
+  await expect(stopped.getByRole("button", {name: "Copy output"})).toBeVisible();
+  await expect(task.getByRole("radio")).toHaveCount(0);
+  await expect(stopped).toBeVisible();
+  await expect(working.getByText("Draft outreach for the first 14 accounts")).toBeVisible();
+  await expect(working.getByText("Saving progress")).toBeVisible();
+  await page.getByRole("link", {name: "Task report formatting", exact: true}).click();
+  await expect(page).toHaveURL(prototype("tool-code-examples"));
   await page.reload();
-  const inline = page.locator("p > code").filter({hasText: "sleep 60"});
-  const fence = page.locator(".report-code");
+  const report = page.getByRole("region", {name: "Task report formatting"});
+  const inline = report.locator("p > code").filter({hasText: "sleep 60"});
+  const fence = report.locator(".report-code");
   await expect(fence.locator("header")).toHaveText("sh");
   await expect(fence.getByRole("button", {name: "Copy code"})).toBeVisible();
   await expect(fence.locator("pre code")).toHaveText("pnpm test -- title-regression");

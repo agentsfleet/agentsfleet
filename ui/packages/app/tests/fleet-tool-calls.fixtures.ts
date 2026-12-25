@@ -1,4 +1,4 @@
-import { renderThread as renderToolThread } from "./fleet-thread/harness";
+import { ev, mockStream, renderThread as renderToolThread } from "./fleet-thread/harness";
 import { fireEvent, screen } from "@testing-library/react";
 import type { LiveFrame, SavedToolCall } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
@@ -64,4 +64,9 @@ export function renderThread() {
     if (button) fireEvent.click(button);
   }
   return view;
+}
+
+export function renderCalls(tools: FleetToolCall[], status: FleetTurnStatus = PROCESSED, extra: Parameters<typeof ev>[0] | object = {}) {
+  mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools, ...extra })]);
+  return renderThread();
 }

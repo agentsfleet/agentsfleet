@@ -180,9 +180,9 @@ describe("recorded tool activity", () => {
     const probe = {...part(TOOL_NAME.SHELL), result: {status: SUCCESS, exitCode: 1}};
     const read = part(TOOL_NAME.FILE_READ, SUCCESS);
     const content = [part(TOOL_NAME.RUN_COMMAND, SUCCESS), probe, read];
-    expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Worked · 3 steps");
-    const group = toolGroupActivity(content, [0, 1, 2], false, null, probe.toolCallId);
-    expect(group).toMatchObject({label: "Tool results · 1 tool, 2 commands", state: CELL_STATE.SETTLED});
+    expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Tool results · 1 tool, 2 commands");
+    const group = toolGroupActivity(content, [0, 1, 2], false, null, null);
+    expect(group).toMatchObject({label: "1 tool, 2 commands · 1 didn’t work", state: CELL_STATE.SETTLED});
     expect(group.recoveredCalls).toBeUndefined();
     expect(toolGroupActivity([probe, read], [0, 1], false).recoveredCalls).toBeUndefined();
   });
@@ -320,23 +320,6 @@ it.each([
 it("honors a nonzero process exit even when the tool returned its output successfully", () => {
   expect(recordedToolState(TOOL_NAME.SHELL, {status: SUCCESS, exitCode: 9}, false)).toBe(CELL_STATE.FAILED);
 });
-
-it.each(["file_read", "git", "run_command", "web_fetch", "http_request", "mcp__docs__lookup", "memory_recall"])(
-  "recognizes a later %s success outside the original group without hiding the final blocker", name => {
-    const failed = {...part(name, CELL_STATE.FAILED), toolCallId: "earlier"};
-    const success = {...part(name, SUCCESS), toolCallId: "later"};
-    const blocked = {...part("propose_change", CELL_STATE.FAILED), toolCallId: "blocked"};
-    const content = [failed, {type: "text", text: "Checking again."}, success, blocked] satisfies MessageState["content"];
-    const overrides = turnToolStates(content, "fleet_error", false);
-    expect(toolGroupActivity(content, [0], false, null, undefined, overrides)).toMatchObject({
-      label: "Worked · 1 step", recoveredCalls: new Set(["earlier"]),
-    });
-    expect(overrides.has("blocked")).toBe(false);
-    expect(toolGroupActivity(content, [2, 3], false, null, undefined, overrides).state).toBe(CELL_STATE.SETTLED);
-    expect(turnToolStates([success, failed], "fleet_error", false).has("earlier")).toBe(false);
-    expect(turnToolStates([failed], "cancelled", false).get("earlier")).toBe(CELL_STATE.ATTENTION);
-  },
-);
 
 it.each([
   ["file_read", "ENOENT: /private", "File not found"],

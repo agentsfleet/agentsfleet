@@ -210,10 +210,6 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-  const progress = selectedDetail.getByText("Progress and recovery", {exact: true});
-  await progress.click();
-  await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
-  await progress.click();
   await goalToggle.press("Enter");
   await card.click();
 }

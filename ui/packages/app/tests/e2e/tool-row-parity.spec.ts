@@ -32,12 +32,12 @@ async function replayFailedGroup(page: Page) {
     const body: ThreadPage = await response.json();
     const turn = body.items[0];
     if (!turn) throw new Error("Missing saved turn");
-    // The run fails on the final command after several successful calls.
-    const names = ["task_start", "http_request", ...Array<string>(9).fill("shell")];
+    // A diagnostic lookup succeeds after the failed command before the run stops.
+    const names = ["task_start", ...Array<string>(9).fill("shell"), "http_request"];
     turn.status = "fleet_error";
     turn.tool_calls = {calls: names.map((name, index) => ({
       name, call_id: `1:${index}`, arguments: {}, duration_ms: 264,
-      status: index === names.length - 1 ? "failed" : "succeeded",
+      status: index === names.length - 2 ? "failed" : "succeeded",
     }))};
     await route.fulfill({response, json: body});
   });
@@ -105,10 +105,10 @@ test("mixed tool results match the design and keep the failed command visible in
   const sample = reference.locator("#chat-blocked .work-group > summary");
   await replayFailedGroup(page);
   await page.goto(chatProbe + "?research=1");
-  const group = page.getByRole("button", {name: "Tool activity: Tool results · 2 tools, 9 commands"});
+  const group = page.getByRole("button", {name: "Tool activity: 2 tools, 9 commands · 1 didn’t work"});
   const failedCommand = page.locator('li[data-tool="shell"][data-state="failed"]');
   const failureLabel = failedCommand.getByText("Failed: running command", {exact: true});
-  await expect(page.getByRole("alert", {name: "Your fleet couldn’t complete this request."})).toBeVisible();
+  await expect(page.getByRole("alert", {name: "Couldn’t complete this request"})).toBeVisible();
   await expect(failedCommand).toBeHidden();
   await group.click();
   await expect(failureLabel).toBeVisible();

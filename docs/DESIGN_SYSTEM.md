@@ -17,11 +17,11 @@ The app approval does not change website display sizing or approve new public AP
 
 Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
 
-**Workspace animation** opens its own replayable tab from the preview navigation. [Workspace animation](human_app.html#workspace-setup)
+**Workspace animation** follows **App loading** and opens its own replayable tab. [Workspace animation](human_app.html#workspace-setup)
 
-**Code samples** shows neutral inline code and a copyable fenced shell command in a task report. [Code samples](human_app.html#code-samples)
+**Tool walkthrough** shows the proposed Working and Stopped task cards after the durable-task example. The task report below them includes inline code and a copyable fenced shell command. [Task run proposal](human_app.html#task-run-preview) · [Task report formatting](human_app.html#tool-code-examples)
 
-Open the file from a checkout of the repository, in a browser with JavaScript enabled. It links the fonts, the mascot and Orbit by relative path, so a copy of the file alone shows none of them.
+Open the HTML file in a browser with JavaScript enabled. A standalone copy includes its fonts, mascot, icons, and playable Orbit preview. The readable stylesheet lives beside the design notes. [Preview stylesheet](designs/human-app.css)
 
 In the app, **Account → Play Orbit** opens the same game in a new tab. Place it below Appearance.
 

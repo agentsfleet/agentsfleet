@@ -38,6 +38,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/fleet-scenario-acceptance\.spec\.ts$/,
   /\/fleet-summary-layout\.spec\.ts$/,
   /\/fleet-summary-parity\.spec\.ts$/,
+  /\/fleet-task-progress\.spec\.ts$/,
   /\/fleet-tool-parity\.spec\.ts$/,
   /\/human-app-mcp\.spec\.ts$/,
   /\/linkwarden-summary-narrow\.spec\.ts$/,

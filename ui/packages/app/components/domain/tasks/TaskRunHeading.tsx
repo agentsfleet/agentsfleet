@@ -4,9 +4,9 @@ import { cn } from "@agentsfleet/design-system";
 
 export const TASK_RUN_STATE_LABEL: Record<DurableTaskStatus, string> = {
   ready: "Queued",
-  running: "In progress",
+  running: "Working",
   waiting: "Waiting",
-  blocked: "Blocked",
+  blocked: "Stopped",
   paused: "Paused",
   done: "Done",
   cancelled: "Canceled",

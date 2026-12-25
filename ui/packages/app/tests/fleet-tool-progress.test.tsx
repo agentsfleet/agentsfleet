@@ -84,7 +84,7 @@ it.each([[FAILED, "Failed"], [INTERRUPTED, "Interrupted"]] as const)(
   "keeps the %s command line out of the collapsed group's accessible name", (status, word) => {
     show([call({status})], status === FAILED ? "fleet_error" : "cancelled");
     renderThread();
-    const title = `${word}: running command`;
+    const title = `${word}: running command${status === FAILED ? " · 1 command" : ""}`;
     const group = screen.getByRole("button", {name: `Tool activity: ${title}`});
     expect(within(group).getByText(title).classList.contains("text-fleet-failure")).toBe(false);
     expect(group.querySelector(".text-attention svg")).toBeTruthy();
