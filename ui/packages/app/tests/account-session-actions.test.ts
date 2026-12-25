@@ -32,7 +32,8 @@ it("reads fresh, bounded, current-person session pages and maps only app-owned f
   expect(mocks.fetch.mock.calls[0]?.[1]?.headers["Clerk-API-Version"]).toBe("2026-05-12");
   expect(JSON.stringify(result)).not.toContain("private_ip");
   mocks.fetch.mockResolvedValue(Response.json({data: [], total_count: 0}));
-  expect(await listAccountSessionsAction("user_owner")).toEqual({ok: true, data: {sessions: [], nextOffset: null}});
+  expect(await listAccountSessionsAction("user_owner", 10_050)).toEqual({ok: true, data: {sessions: [], nextOffset: null}});
+  expect(new URL(String(mocks.fetch.mock.calls[1]?.[0])).searchParams.get("offset")).toBe("10050");
   expect(mocks.fetch).toHaveBeenCalledTimes(2);
 });
 

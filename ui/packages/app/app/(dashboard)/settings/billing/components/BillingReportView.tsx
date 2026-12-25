@@ -9,11 +9,11 @@ import { BillingDailySpend } from "./BillingDailySpend";
 import { BillingFilters } from "./BillingFilters";
 import { BillingFleetTable } from "./BillingFleetTable";
 
-export function BillingReportView({report}: {report: BillingReport}) {
+export function BillingReportView({report, since}: {report: BillingReport; since?: string}) {
   const range = <TimeRange from={report.from_at} through={report.through_at} />;
   return (
     <div className="space-y-2xl">
-      <BillingFilters report={report} />
+      <BillingFilters report={report} since={since} />
       <DashboardPanel asChild padding="none" className="overflow-hidden bg-border">
         <dl className="grid grid-cols-2 gap-px summary:grid-cols-[2fr_1fr_1fr]" aria-label="Period totals">
           <Metric label="Settled charges" value={formatBalance(report.totals.charged_nanos)} note={<>{range} · USD</>} primary />

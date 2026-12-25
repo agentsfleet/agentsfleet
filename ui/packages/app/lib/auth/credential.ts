@@ -9,7 +9,7 @@ import { SIGN_IN_PATH } from "./sign-in-redirect";
 import { readProviderSessions, readProviderSession, revokeProviderSession } from "./account-provider";
 
 const ownerSchema = z.string().min(1).max(256);
-const pageSchema = z.number().int().min(0).max(10_000);
+const pageSchema = z.number().int().min(0);
 const sessionIdSchema = z.string().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/);
 const ENDED = new Set(["revoked", "ended", "removed", "expired", "abandoned"]);
 const CHANGED = "Your signed-in account changed. Reload this page before continuing.";
