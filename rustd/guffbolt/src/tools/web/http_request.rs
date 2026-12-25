@@ -20,6 +20,10 @@ use crate::tools::{Context, Handler, Schema};
 /// The method a request that names none is sent with.
 const DEFAULT_METHOD: &str = "GET";
 const INCOMPLETE_BODY: &str = "[Incomplete response body omitted; the source was truncated]";
+/// The longest body handed over. It goes to the model whole, so the model's
+/// context window bounds it, not what the hook can read.
+const SHOWN_MAX_BYTES: usize = 1024 * 1024;
+const LONG_BODY: &str = "[Response body omitted; it is too long to read whole. Ask for less of it, or read the page with web_fetch]";
 
 /// `http_request`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -122,6 +126,8 @@ fn render(inbound: &Response) -> String {
     };
     let body = if inbound.truncated && !inbound.body.is_empty() {
         INCOMPLETE_BODY
+    } else if inbound.body.len() > SHOWN_MAX_BYTES {
+        LONG_BODY
     } else {
         &inbound.body
     };

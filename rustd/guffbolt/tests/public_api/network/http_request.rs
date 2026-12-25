@@ -124,12 +124,12 @@ async fn http_request_omits_a_truncated_body_and_names_replaced_bytes() {
 
     assert_eq!(
         read.text,
-        "Status: 200\n[Response truncated at 1048576 bytes]\n[Response contains replaced non-UTF-8 bytes]\n\n\
+        "Status: 200\n[Response truncated at 5242880 bytes]\n[Response contains replaced non-UTF-8 bytes]\n\n\
          Response Body:\n[Incomplete response body omitted; the source was truncated]"
     );
     assert_eq!(
         read_empty.text,
-        "Status: 200\n[Response truncated at 1048576 bytes]\n\nResponse Body:\n"
+        "Status: 200\n[Response truncated at 5242880 bytes]\n\nResponse Body:\n"
     );
 }
 

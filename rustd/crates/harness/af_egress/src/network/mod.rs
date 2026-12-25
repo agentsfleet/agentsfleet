@@ -29,8 +29,9 @@ use crate::redirect::{self, Target};
 use crate::resolve::{BlockedAddress, Resolve, SystemResolver, unblocked};
 use crate::transport::{Inbound, Outbound, Transport};
 
-/// The most of one response a tool reads: the published tools page's 1 MiB.
-pub const RESPONSE_MAX_BYTES: usize = 1 << 20;
+/// The most of one response a tool reads, 5 MiB (Indy, Dec 25, 2026): a whole
+/// long page, held in memory while it is masked and turned into text.
+pub const RESPONSE_MAX_BYTES: usize = 5 * 1024 * 1024;
 
 /// How long one request may take, connection to last byte, unless the
 /// runner chooses another ([`Limits::request_timeout`]).

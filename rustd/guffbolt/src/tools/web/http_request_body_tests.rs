@@ -21,3 +21,24 @@ fn should_omit_a_truncated_body_without_hiding_its_incomplete_status() {
     assert!(!output.contains(&body));
     assert!(output.len() < 1024);
 }
+
+// Value: protects=one large reply does not fill the model's window; fails_when=
+// a body the hook read whole is handed over past the longest one shown, or one
+// that fits is withheld; seam=what the model reads back.
+#[test]
+fn should_hand_over_a_complete_body_only_up_to_the_longest_shown() {
+    for (longer, shown) in [(0, true), (1, false)] {
+        let body = "x".repeat(super::SHOWN_MAX_BYTES + longer);
+        let response = Response {
+            status: 200,
+            body: body.clone(),
+            ..Response::default()
+        };
+
+        let output = super::render(&response);
+
+        assert_eq!(output.contains(&body), shown, "{longer}");
+        assert_eq!(output.contains(super::LONG_BODY), !shown, "{longer}");
+        assert!(!output.contains("truncated"), "{longer}");
+    }
+}
