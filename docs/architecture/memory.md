@@ -184,9 +184,9 @@ Before recording the outcome, the worker checks `claimed_at` to confirm it still
 A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
 There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
 
-The worker gives up on a turn in two cases only.
+The worker gives up on a turn in three cases only.
 The provider refused the turn's own content or sent a reply nothing can read, or Postgres refused the turn's own data.
-Any other failure, a database failover included, is tried again.
+It also gives up when the queued turn itself cannot be read; any other failure, a database failover included, is tried again.
 
 Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
 

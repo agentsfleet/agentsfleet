@@ -160,7 +160,7 @@ The task's message then repeats the runner's own reason and says the task can be
 One such reason is a goal check that could not run.
 
 The runner's reason is the report's `failure_detail`.
-The task loop writes most of them, as the constants in `afr_agent`'s `loop/stopped.rs`.
+The task loop writes most of these reasons, as the constants in `afr_agent`'s `loop/stopped.rs`.
 The supervisor and the model provider write their own.
 
 A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
