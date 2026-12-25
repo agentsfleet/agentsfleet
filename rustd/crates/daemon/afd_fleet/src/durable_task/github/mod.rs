@@ -21,7 +21,7 @@ use crate::{Result, policy::access::is_restricted_on, run::RunService};
 
 pub(in crate::durable_task) use http::{Reader, Session};
 pub(in crate::durable_task) use preflight::LiveHead;
-pub(super) use publish::{Published, Reconciled};
+pub(super) use publish::{Published, ReceiptIdentity, Reconciled};
 pub(super) use types::BoundPr;
 pub(in crate::durable_task) use types::StoredTarget;
 

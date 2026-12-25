@@ -28,7 +28,7 @@ pub use decision::{
 };
 pub use effect::{
     DurableTaskEffect, DurableTaskEffectInput, DurableTaskEffectQuery, DurableTaskEffectState,
-    DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskFileChange,
+    DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskFileChange, PUBLICATION_TIME,
 };
 pub use input::{
     DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskCandidatePullRequest,

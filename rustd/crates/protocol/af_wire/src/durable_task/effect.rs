@@ -1,8 +1,14 @@
 //! Immutable native publication requests and recoverable effect receipts.
 
+use std::time::Duration;
+
 use super::DecisionDurableTaskVersion;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
+
+/// How long an authority to publish lasts before it lapses. The daemon rebuilds
+/// the change within it, and gives GitHub as long to write one.
+pub const PUBLICATION_TIME: Duration = Duration::from_secs(90);
 
 /// Complete content for one supported regular-file change.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

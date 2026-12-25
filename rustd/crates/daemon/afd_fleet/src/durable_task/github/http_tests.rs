@@ -1,5 +1,5 @@
 //! One bounded request per call: only `200` and `201` answer, GitHub's rate
-//! limits become a cooldown, and a body past two MiB is refused.
+//! limits become a cooldown, and a body past one runner message is refused.
 
 use std::time::Duration;
 
@@ -174,12 +174,20 @@ async fn a_limit_without_a_future_instant_cools_down_for_five_minutes() {
     );
 }
 
+// Value: protects=a pull request whose folder or check listing is long is read;
+// fails_when=a reply of a few MiB is refused as a wrong target; seam=the bytes
+// one reply may hold, at the bound and past it.
 #[tokio::test]
-async fn a_body_past_two_mebibytes_is_refused() {
-    let origin = Origin::start(vec![Reply::raw(vec![b' '; 2 * 1024 * 1024 + 1])]).await;
+async fn a_body_is_read_up_to_one_runner_message() {
+    let most = af_wire::protocol::MESSAGE_BYTES_MAX;
+    let mut largest = vec![b' '; most - 1];
+    largest.push(b'1');
+    let origin = Origin::start(vec![Reply::raw(largest), Reply::raw(vec![b' '; most + 1])]).await;
+    let session = origin.session(true);
 
+    assert_eq!(session.get::<Value>(REPOSITORY).await.ok(), Some(json!(1)));
     assert_eq!(
-        refusal(origin.session(true).get::<Value>(REPOSITORY).await),
+        refusal(session.get::<Value>(REPOSITORY).await),
         Some(DurableTaskRefusal::InvalidTarget)
     );
 }

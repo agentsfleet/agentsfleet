@@ -71,10 +71,17 @@ impl Reply {
     }
 }
 
-/// The listener, a client pinned to it, and every request line it read.
+/// One request the origin read.
+struct Seen {
+    /// `METHOD target`.
+    line: String,
+    body: Vec<u8>,
+}
+
+/// The listener, a client pinned to it, and every request it read.
 pub(super) struct Origin {
     pub(super) client: reqwest::Client,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<Seen>>>,
     worker: JoinHandle<()>,
 }
 
@@ -82,6 +89,19 @@ impl Origin {
     /// Answers `replies` in order, one per connection; a request past the
     /// last reply finds the listener closed.
     pub(super) async fn start(replies: Vec<Reply>) -> Self {
+        let mut replies = replies.into_iter();
+        Self::answering(replies.len(), move |_line| {
+            replies.next().expect("a reply for each connection")
+        })
+        .await
+    }
+
+    /// Answers `connections` requests, each with what `answer` makes of its
+    /// line, so requests open together may arrive in any order.
+    pub(super) async fn answering(
+        connections: usize,
+        mut answer: impl FnMut(&str) -> Reply + Send + 'static,
+    ) -> Self {
         let socket = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("private GitHub listener");
@@ -103,11 +123,12 @@ impl Origin {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&requests);
         let worker = tokio::spawn(async move {
-            for reply in replies {
+            for _connection in 0..connections {
                 let (connection, _peer) = socket.accept().await.expect("client connects");
                 let mut stream = tls.accept(connection).await.expect("TLS handshake");
-                let line = read(&mut stream).await;
-                seen.lock().expect("request log").push(line);
+                let request = read(&mut stream).await;
+                let reply = answer(&request.line);
+                seen.lock().expect("request log").push(request);
                 respond(&mut stream, reply).await;
             }
         });
@@ -120,7 +141,18 @@ impl Origin {
 
     /// Each request as `METHOD target`, in arrival order.
     pub(super) fn requests(&self) -> Vec<String> {
-        self.requests.lock().expect("request log").clone()
+        let requests = self.requests.lock().expect("request log");
+        requests
+            .iter()
+            .map(|request| request.line.clone())
+            .collect()
+    }
+
+    /// The JSON body of the last request it read.
+    pub(super) fn last_body(&self) -> serde_json::Value {
+        let requests = self.requests.lock().expect("request log");
+        let last = requests.last().expect("a request was read");
+        serde_json::from_slice(&last.body).expect("a JSON body")
     }
 
     /// A session over this origin's client holding a token that lasts an hour.
@@ -144,8 +176,8 @@ pub(super) fn credential() -> Minted {
     }
 }
 
-/// The request line's method and target, after the whole request is read.
-async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> String {
+/// One whole request.
+async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> Seen {
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     let end = loop {
@@ -178,7 +210,10 @@ async fn read(stream: &mut TlsStream<tokio::net::TcpStream>) -> String {
         .split_whitespace();
     let method = first.next().expect("request method");
     let target = first.next().expect("request target");
-    format!("{method} {target}")
+    Seen {
+        line: format!("{method} {target}"),
+        body: bytes.split_off(end),
+    }
 }
 
 /// Writes `reply`; a client that stopped reading early only ends the write.

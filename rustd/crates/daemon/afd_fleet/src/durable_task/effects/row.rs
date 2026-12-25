@@ -23,6 +23,7 @@ pub(super) struct Effect {
     pub target: Option<Json<BoundPr>>,
     pub state: String,
     pub commit_oid: Option<String>,
+    pub created_at: jiff_sqlx::Timestamp,
 }
 
 impl Effect {

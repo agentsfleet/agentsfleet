@@ -44,6 +44,7 @@ async fn refuse_issued_propagates_unreachable_db_error() {
         target: None,
         state: "issued".to_owned(),
         commit_oid: None,
+        created_at: jiff_sqlx::Timestamp::from(jiff::Timestamp::UNIX_EPOCH),
     };
     assert!(refuse_issued(&tasks, &effect).await.is_err());
 }

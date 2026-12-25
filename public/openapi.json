@@ -6001,7 +6001,7 @@
           "Runners"
         ],
         "summary": "Publish one tested exact-head repair",
-        "description": "Records immutable expected-head and tested-tree authority before one native publication. Refuses workflow changes, unsupported file modes, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
+        "description": "Records immutable expected-head and tested-tree authority before one native publication. Refuses submodules, links, executable files, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
         "operationId": "runner_publish_durable_task_effect",
         "parameters": [
           {
@@ -6149,7 +6149,7 @@
           "Runners"
         ],
         "summary": "Read and reconcile one publication",
-        "description": "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes through bounded exact-branch history reads; absence never authorizes another mutation.",
+        "description": "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes by reading the branch back to the commit it was written on; absence never authorizes another mutation.",
         "operationId": "runner_read_durable_task_effect",
         "parameters": [
           {

@@ -58,7 +58,7 @@ fn push_pr_checks(server: &Server, checks: &[(&str, u64, &str, Option<&str>)]) {
     server.push(json!({
         "fixture_request": {
             "method": "GET",
-            "path": format!("/repos/example/linkwarden/commits/{HEAD}/check-runs?filter=latest&per_page=100")
+            "path": format!("/repos/example/linkwarden/commits/{HEAD}/check-runs?filter=latest&per_page=100&page=1")
         },
         "response": {"total_count": runs.len(), "check_runs": runs}
     }));

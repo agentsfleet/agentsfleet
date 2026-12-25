@@ -101,10 +101,6 @@ pub(super) fn preparation(server: &Server) {
 }
 
 fn objects(server: &Server) {
-    server.push(
-        json!({"fixture_request":{"method":"POST","path":"/repos/example/linkwarden/git/blobs",
-        "body":{"encoding":"base64","content":"Zml4"}},"response":{"sha":"5".repeat(40)}}),
-    );
     server.push(json!({"fixture_request":{"method":"POST","path":"/repos/example/linkwarden/git/trees",
-        "body":{"base_tree":"1".repeat(40),"tree":[{"path":"README.md","mode":"100644","type":"blob","sha":"5".repeat(40)}]}},"response":{"sha":"2".repeat(40)}}));
+        "body":{"base_tree":"1".repeat(40),"tree":[{"path":"README.md","mode":"100644","type":"blob","content":"fix"}]}},"response":{"sha":"2".repeat(40)}}));
 }

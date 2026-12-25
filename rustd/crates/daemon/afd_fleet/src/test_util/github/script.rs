@@ -1,6 +1,7 @@
 //! The replies a suite scripts for the pull request `example/linkwarden` 101:
 //! its head check, a moved head, and a publication.
 
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 
 use super::Server;
@@ -51,18 +52,13 @@ pub fn script_head_moved(server: &Server, head: &str, tree: &str) {
     );
 }
 
-/// One publication of `file_path` on top of `parent_head`: the head check,
-/// the parent's tree, the blob, the new tree and the commit `new_commit`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "scripted GitHub publication fixture"
-)]
+/// One publication of `file_path`, holding `text`, on top of `parent_head`:
+/// the head check, the parent's tree, the new tree and the commit `new_commit`.
 pub fn script_publish(
     server: &Server,
     parent_head: &str,
     parent_tree: &str,
-    blob_b64: &str,
-    blob_sha: &str,
+    text: &str,
     file_path: &str,
     new_tree: &str,
     new_commit: &str,
@@ -75,20 +71,15 @@ pub fn script_publish(
         &json!({"tree": [], "truncated": false}),
     );
     server.push(json!({
-        "fixture_request": {"method": "POST", "path": "/repos/example/linkwarden/git/blobs",
-            "body": {"encoding": "base64", "content": blob_b64}},
-        "response": {"sha": blob_sha}
-    }));
-    server.push(json!({
         "fixture_request": {"method": "POST", "path": "/repos/example/linkwarden/git/trees",
-            "body": {"base_tree": parent_tree, "tree": [{"path": file_path, "mode": "100644", "type": "blob", "sha": blob_sha}]}},
+            "body": {"base_tree": parent_tree, "tree": [{"path": file_path, "mode": "100644", "type": "blob", "content": text}]}},
         "response": {"sha": new_tree}
     }));
     server.push(json!({
         "fixture_request": {
             "method": "POST", "path": "/graphql", "publication": true,
             "expected_head": parent_head,
-            "file_changes": {"additions": [{"path": file_path, "contents": blob_b64}], "deletions": []}
+            "file_changes": {"additions": [{"path": file_path, "contents": BASE64_STANDARD.encode(text)}], "deletions": []}
         },
         "response": {"data": {"createCommitOnBranch": {"commit": {
             "oid": new_commit, "tree": {"oid": new_tree},

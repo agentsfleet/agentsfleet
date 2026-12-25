@@ -351,6 +351,11 @@ A task can have only one unresolved publication at a time.
   It marks the effect `refused` and updates the task to the live head, just as if it had detected the change before sending.
 - A lost acknowledgement, timeout, HTTP 5xx response or other GraphQL error leaves the effect `unknown` (`UZ-DT-010`).
   The daemon must read the branch to find out what happened before it can safely retry.
+  It reads back to the commit the change was written on, however many commits followed.
+
+The daemon has 90 seconds to rebuild a change and 90 more to write it (`PUBLICATION_TIME`).
+It reads each folder the change touches once and sends text files in one request.
+GitHub allows 80 requests a minute that create content, and each file that is not text needs one.
 
 When the runner offers `propose_change`, its instructions tell the model to use that tool for publication.
 The runner refuses `git push`.
@@ -361,6 +366,7 @@ If the tool is unavailable, `withheld_by` identifies the reason as `no_shell` or
 Several tasks can work on one pull request.
 When a person or another task advances the branch, the daemon updates the stored head and file tree without changing the checkpoint.
 If GitHub is unreachable during this refresh, the task stays `ready` and keeps the stored head.
+The daemon asks again after two seconds, doubling the wait to a minute, until GitHub answers.
 
 A run that detects a new head stops without saving because it based its edits on the previous commit.
 It logs `task_save_skipped` with `reason` set to `head_moved`.

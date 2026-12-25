@@ -29,7 +29,7 @@ fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
 fn checks_response(head: &str, runs: &Value) -> Value {
     let total = runs.as_array().map_or(0, Vec::len);
     json!({
-        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response": { "total_count": total, "check_runs": runs }
     })
 }

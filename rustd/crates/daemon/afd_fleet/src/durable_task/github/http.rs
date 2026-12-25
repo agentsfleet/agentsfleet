@@ -1,10 +1,17 @@
 //! Fixed-origin requests, bounded streaming bodies, and no physical retries.
 
 use crate::{Result, durable_task::DurableTaskRefusal, error::ErrorKind};
+use af_wire::durable_task::PUBLICATION_TIME;
+use af_wire::protocol::MESSAGE_BYTES_MAX;
 use afd_credential::credential::outcome::Minted;
 use futures_util::StreamExt as _;
 use reqwest::{Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
+use std::time::Duration;
+
+/// How long GitHub may take over a read before it counts as unreachable. A
+/// write carries a change's files, and may take the publication's own time.
+const READ_TIME: Duration = Duration::from_secs(10);
 
 pub(in crate::durable_task) struct Session<'a> {
     client: &'a reqwest::Client,
@@ -66,15 +73,27 @@ impl<'a> Session<'a> {
     }
 
     pub(super) async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        self.json(Method::GET, path, None::<&()>).await
+        self.json(Method::GET, path, None::<&()>, READ_TIME).await
     }
 
+    /// Writes `body`, which may carry a whole change.
     pub(super) async fn post<T: DeserializeOwned>(
         &self,
         path: &str,
         body: &(impl Serialize + Sync),
     ) -> Result<T> {
-        self.json(Method::POST, path, Some(body)).await
+        self.json(Method::POST, path, Some(body), PUBLICATION_TIME)
+            .await
+    }
+
+    /// Asks one GraphQL question, which GitHub takes as a post and which
+    /// changes nothing.
+    pub(super) async fn query<T: DeserializeOwned>(
+        &self,
+        body: &(impl Serialize + Sync),
+    ) -> Result<T> {
+        self.json(Method::POST, "graphql", Some(body), READ_TIME)
+            .await
     }
 
     async fn json<T: DeserializeOwned>(
@@ -82,8 +101,9 @@ impl<'a> Session<'a> {
         method: Method,
         path: &str,
         body: Option<&(impl Serialize + Sync)>,
+        patience: Duration,
     ) -> Result<T> {
-        let bytes = self.bytes(method, path, body).await?;
+        let bytes = self.bytes(method, path, body, patience).await?;
         serde_json::from_slice(&bytes)
             .map_err(af_core::json::Unreadable::from)
             .map_err(Into::into)
@@ -94,6 +114,7 @@ impl<'a> Session<'a> {
         method: Method,
         path: &str,
         body: Option<&(impl Serialize + Sync)>,
+        patience: Duration,
     ) -> Result<Vec<u8>> {
         let mut url = reqwest::Url::parse("https://api.github.com/")
             .map_err(|_invalid| DurableTaskRefusal::InvalidTarget)?;
@@ -115,8 +136,7 @@ impl<'a> Session<'a> {
                 .header("content-type", "application/json")
                 .body(serde_json::to_vec(body).map_err(af_core::json::Unreadable::from)?);
         }
-        let remaining = af_core::clock::elapsed(af_core::clock::now(), self.deadline)
-            .min(std::time::Duration::from_secs(10));
+        let remaining = af_core::clock::elapsed(af_core::clock::now(), self.deadline).min(patience);
         if remaining.is_zero() {
             return Err(DurableTaskRefusal::StaleState.into());
         }
@@ -152,9 +172,7 @@ impl<'a> Session<'a> {
                     .chain(reset)
                     .max()
                     .filter(|until| *until > now)
-                    .unwrap_or_else(|| {
-                        af_core::clock::after(now, std::time::Duration::from_secs(300))
-                    });
+                    .unwrap_or_else(|| af_core::clock::after(now, Duration::from_secs(300)));
                 return Err(ErrorKind::DurableTaskRemoteCooldown {
                     status: status.as_u16(),
                     until,
@@ -170,7 +188,9 @@ impl<'a> Session<'a> {
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
-            if bytes.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
+            // One reply may hold a folder of any size, and no more of this
+            // daemon's memory than one runner message does.
+            if bytes.len().saturating_add(chunk.len()) > MESSAGE_BYTES_MAX {
                 return Err(DurableTaskRefusal::InvalidTarget.into());
             }
             bytes.extend_from_slice(&chunk);

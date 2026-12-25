@@ -151,9 +151,22 @@ fn history_request(request: &Request, token: &str) {
     assert_eq!(request.path, "/graphql");
     assert_eq!(request.authorization, format!("Bearer {token}"));
     let body: Value = serde_json::from_slice(&request.body).expect("native GraphQL request");
+    let mut variables = body
+        .pointer("/variables")
+        .expect("fixture variables")
+        .clone();
+    let since = variables
+        .pointer_mut("/since")
+        .map(Value::take)
+        .expect("the history starts when the publication was recorded");
+    since
+        .as_str()
+        .expect("an instant")
+        .parse::<jiff::Timestamp>()
+        .expect("an RFC 3339 instant");
     assert_eq!(
-        (*body.pointer("/variables").expect("fixture variables")),
-        json!({"owner":"example","name":"linkwarden","branch":"refs/heads/repair"})
+        variables,
+        json!({"owner":"example","name":"linkwarden","branch":"refs/heads/repair","since":null,"after":null})
     );
     let query = body
         .pointer("/query")
@@ -164,7 +177,7 @@ fn history_request(request: &Request, token: &str) {
         query.starts_with("query("),
         "reconciliation must not issue mutation"
     );
-    assert!(query.contains("history(first:50)"));
+    assert!(query.contains("history(first:100,since:$since,after:$after)"));
 }
 
 pub(super) struct Request {

@@ -1,5 +1,8 @@
 //! The real HTTP client keeps bearer scope, status classes and base paths.
+use std::time::Duration;
+
 use super::{Method, RunnerApi, Verb, api, call, daemon};
+use crate::config::Tuning;
 
 #[tokio::test]
 async fn the_http_client_sends_the_token_and_the_right_method() {
@@ -129,4 +132,30 @@ async fn a_route_joins_under_the_daemons_path_prefix() {
         seen.recv().await.unwrap().path,
         "/gateway/v1/runners/me/credentials/mint"
     );
+}
+
+// Value: protects=a publication of many files is waited for while the daemon
+// writes it; fails_when=the runner gives up after an ordinary call's time and
+// reports a publication nobody can confirm; seam=a daemon that never answers,
+// one ordinary call beside a publication.
+#[tokio::test]
+async fn a_publication_is_given_longer_than_any_other_call() {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/", silent.local_addr().unwrap());
+    let api = api(&base, "agt_r_token").unwrap();
+    let waits = async |verb| {
+        let started = tokio::time::Instant::now();
+        let failure = api.send(call(verb, "/x", Some(b"{}"))).await.unwrap_err();
+        assert!(failure.is_retryable());
+        started.elapsed()
+    };
+    tokio::time::pause();
+
+    let ordinary = waits(Verb::Mint).await;
+    let publication = waits(Verb::DurableTaskEffectPublish).await;
+
+    let timeout = Tuning::DEFAULT.call_timeout;
+    let publishing = timeout + Duration::from_secs(180);
+    assert!((timeout..timeout + Duration::from_secs(1)).contains(&ordinary));
+    assert!((publishing..publishing + Duration::from_secs(1)).contains(&publication));
 }

@@ -22,7 +22,7 @@ const MALFORMED: &str = "Publication request exceeds its supported shape or boun
 #[cfg_attr(feature = "openapi", utoipa::path(
     post, path = af_wire::paths::RUN_DURABLE_TASK_EFFECTS, tag = afd_http::openapi::tag::RUNNERS,
     operation_id = "runner_publish_durable_task_effect", summary = "Publish one tested exact-head repair",
-    description = "Records immutable expected-head and tested-tree authority before one native publication. Refuses workflow changes, unsupported file modes, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
+    description = "Records immutable expected-head and tested-tree authority before one native publication. Refuses submodules, links, executable files, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
     params(("run_id" = String, Path, description = "Current run UUIDv7.")), request_body = DurableTaskEffectInput,
     responses((status = 201, body = af_wire::durable_task::DurableTaskEffect, description = "Confirmed new publication"),
         (status = 200, body = af_wire::durable_task::DurableTaskEffect, description = "Saved operation replay"),
@@ -87,7 +87,7 @@ pub(crate) async fn publish<D: RunnerPlane>(
 #[cfg_attr(feature = "openapi", utoipa::path(
     get, path = af_wire::paths::RUN_DURABLE_TASK_EFFECT, tag = afd_http::openapi::tag::RUNNERS,
     operation_id = "runner_read_durable_task_effect", summary = "Read and reconcile one publication",
-    description = "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes through bounded exact-branch history reads; absence never authorizes another mutation.",
+    description = "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes by reading the branch back to the commit it was written on; absence never authorizes another mutation.",
     params(("run_id" = String, Path, description = "Current run UUIDv7."),
         ("effect_id" = String, Path, description = "Native effect UUIDv7."), DurableTaskEffectQuery),
     responses((status = 200, body = af_wire::durable_task::DurableTaskEffect, description = "Native publication state"),

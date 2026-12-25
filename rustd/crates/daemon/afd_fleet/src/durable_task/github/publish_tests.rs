@@ -76,11 +76,10 @@ fn sample_target(head: &str, tree: &str) -> crate::durable_task::github::BoundPr
 }
 
 #[tokio::test]
-async fn prepare_publish_and_reconcile_refuse_mismatched_heads_and_wrong_install()
--> Result<(), garde::Report> {
-    use super::ReceiptIdentity;
+async fn prepare_and_publish_refuse_a_head_that_is_not_the_bound_one() -> Result<(), garde::Report>
+{
     use crate::durable_task::effects::PublicationPermit;
-    use crate::durable_task::github::double::{INSTALLATION, Origin};
+    use crate::durable_task::github::double::Origin;
 
     let head = "1111111111111111111111111111111111111111";
     let other = "2222222222222222222222222222222222222222";
@@ -107,24 +106,6 @@ async fn prepare_publish_and_reconcile_refuse_mismatched_heads_and_wrong_install
         origin
             .session(false)
             .publish(wrong_permit)
-            .await
-            .err()
-            .is_some()
-    );
-    assert!(
-        origin
-            .session(true)
-            .reconcile_locator(
-                "example/repo",
-                "repair",
-                42,
-                INSTALLATION + 1,
-                ReceiptIdentity {
-                    effect: "eff-5",
-                    head,
-                    tree,
-                },
-            )
             .await
             .err()
             .is_some()
@@ -196,4 +177,133 @@ async fn publish_handles_moved_head_mismatched_tree_and_missing_oid() -> Result<
             .is_some()
     );
     Ok(())
+}
+
+/// What looking for the publication `eff-1` answered.
+#[derive(Debug, PartialEq, Eq)]
+enum Found {
+    Commit(String),
+    Unknown,
+    Refused(crate::durable_task::DurableTaskRefusal),
+}
+
+/// Looks for `eff-1`, written on `HEAD` as `TREE`, over the history `replies`
+/// hold, and answers with every request it took.
+async fn reconciled(
+    replies: Vec<crate::durable_task::github::double::Reply>,
+    installation_id: u64,
+) -> (Found, Vec<String>) {
+    use super::{ReceiptIdentity, Reconciled};
+    use crate::durable_task::github::double::Origin;
+
+    let origin = Origin::start(replies).await;
+    let mut target = sample_target(HEAD, TREE);
+    target.installation_id = installation_id;
+    let receipt = ReceiptIdentity {
+        effect: "eff-1",
+        head: HEAD,
+        tree: TREE,
+        recorded_at: jiff::Timestamp::UNIX_EPOCH,
+    };
+    let found = match origin.session(true).reconcile(&target, receipt).await {
+        Ok(Reconciled::Confirmed(commit)) => Found::Commit(commit),
+        Ok(Reconciled::Unknown) => Found::Unknown,
+        Err(error) => match error.kind() {
+            crate::error::ErrorKind::DurableTaskRefused { reason } => Found::Refused(*reason),
+            other => unreachable!("not a refusal: {other}"),
+        },
+    };
+    (found, origin.requests())
+}
+
+const HEAD: &str = "1111111111111111111111111111111111111111";
+const TREE: &str = "3333333333333333333333333333333333333333";
+
+/// One page of history holding `nodes`, naming the `next` page when there is
+/// one.
+fn page(
+    nodes: &[serde_json::Value],
+    next: Option<&str>,
+) -> crate::durable_task::github::double::Reply {
+    crate::durable_task::github::double::Reply::json(&json!({"data": {"repository": {
+        "databaseId": 42, "ref": {"target": {"history": {
+            "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next.unwrap_or("last")},
+            "nodes": nodes
+        }}}
+    }}}))
+}
+
+/// A person's commit.
+fn commit(oid: &str) -> serde_json::Value {
+    json!({"oid": oid, "message": "someone's work", "tree": {"oid": "t"},
+        "parents": {"nodes": [{"oid": "p"}]}})
+}
+
+/// The publication's own commit, on `parent`.
+fn publication(parent: &str) -> serde_json::Value {
+    json!({"oid": "found", "message": "Continue\n\nagentsfleet-effect:eff-1",
+        "tree": {"oid": TREE}, "parents": {"nodes": [{"oid": parent}]}})
+}
+
+// Value: protects=a publication whose answer was lost is found however many
+// commits people pushed on top of it; fails_when=only the newest page is read;
+// seam=the branch's history, two pages deep.
+#[tokio::test]
+async fn a_lost_publication_is_found_behind_a_page_of_later_commits() {
+    let later: Vec<_> = (0..100).map(|number| commit(&number.to_string())).collect();
+
+    let (found, requests) = reconciled(
+        vec![
+            page(&later, Some("cursor")),
+            page(&[publication(HEAD), commit(HEAD)], Some("more")),
+        ],
+        7,
+    )
+    .await;
+
+    assert_eq!(found, Found::Commit("found".to_owned()));
+    assert_eq!(requests, ["POST /graphql", "POST /graphql"]);
+}
+
+// Value: protects=a branch without the publication never reads as published,
+// and its whole past is never walked; seam=the head it was written on, the end
+// of the history, and a commit that names it on another parent.
+#[tokio::test]
+async fn a_history_without_the_publication_stays_unknown() {
+    for (pages, asked) in [
+        (vec![page(&[commit("a"), commit(HEAD)], Some("older"))], 1),
+        (vec![page(&[commit("a")], None)], 1),
+        (vec![page(&[], Some("older")), page(&[], None)], 2),
+        (vec![page(&[publication("elsewhere")], Some("older"))], 1),
+    ] {
+        let (found, requests) = reconciled(pages, 7).await;
+        assert_eq!(found, Found::Unknown);
+        assert_eq!(requests.len(), asked);
+    }
+}
+
+#[tokio::test]
+async fn a_history_that_cannot_be_read_leaves_the_outcome_open() {
+    use crate::durable_task::DurableTaskRefusal::{EffectUncertain, InvalidTarget};
+    use crate::durable_task::github::double::Reply;
+
+    let unnamed = json!({"message": "agentsfleet-effect:eff-1", "tree": {"oid": TREE},
+        "parents": {"nodes": [{"oid": HEAD}]}});
+    for answer in [
+        Reply::json(&json!({"errors": [{"message": "unavailable"}]})),
+        Reply::json(&json!({"data": {"repository": {"databaseId": 43}}})),
+        Reply::json(&json!({"data": {"repository": {"databaseId": 42, "ref": null}}})),
+        Reply::json(&json!({"data": {"repository": {"databaseId": 42,
+            "ref": {"target": {"history": {"nodes": null}}}}}})),
+        page(&[unnamed], None),
+    ] {
+        let (found, _requests) = reconciled(vec![answer], 7).await;
+        assert_eq!(found, Found::Refused(EffectUncertain));
+    }
+    let (found, requests) = reconciled(Vec::new(), 8).await;
+    assert_eq!(found, Found::Refused(InvalidTarget));
+    assert!(
+        requests.is_empty(),
+        "another installation's branch is not read"
+    );
 }
