@@ -130,7 +130,6 @@ impl RunService {
             repository_binding,
             provider: &checked.resolved,
             repair_branch,
-            windows: self.runs.limits().tool_windows,
             judged: checked.acquired.opened.judged,
             durable_task,
             mcp_servers,

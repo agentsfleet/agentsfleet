@@ -84,26 +84,6 @@ const REFUSED: &[(&str, &str)] = &[
         "orphan_after_minutes",
     ),
     (
-        "[context]\nsmall_model_max_tokens=1000000",
-        "small_model_max_tokens",
-    ),
-    (
-        "[context]\nlarge_model_min_tokens=0",
-        "large_model_min_tokens",
-    ),
-    (
-        "[context]\nsmall_tool_window_count=0",
-        "small_tool_window_count",
-    ),
-    (
-        "[context]\ndefault_tool_window_count=0",
-        "default_tool_window_count",
-    ),
-    (
-        "[context]\nlarge_tool_window_count=0",
-        "large_tool_window_count",
-    ),
-    (
         "[billing]\nprice_book_cache_count=0",
         "price_book_cache_count",
     ),

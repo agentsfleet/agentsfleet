@@ -14,8 +14,7 @@ use std::time::Duration;
 pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{CredentialsTuning, GithubTuning, MailTuning, SlackTuning};
 pub(crate) use runtime::{
-    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
-    RunnersTuning, TurnsTuning,
+    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, MESSAGE_MIB_MAX, RunnersTuning, TurnsTuning,
 };
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};
 
@@ -48,7 +47,6 @@ pub(crate) struct Tuning {
     pub api: ApiTuning,
     pub runners: RunnersTuning,
     pub turns: TurnsTuning,
-    pub context: ContextTuning,
     pub billing: BillingTuning,
     pub tasks: DurableTasksTuning,
     pub fleet_create: FleetCreateTuning,
@@ -121,7 +119,6 @@ impl From<&super::settings::ConfigToml> for Tuning {
             api: ApiTuning::from(&settings.server),
             runners: RunnersTuning::from(&settings.runner),
             turns: settings.fleet.turns,
-            context: settings.context,
             billing: settings.billing,
             tasks: settings.durable_tasks.clone(),
             fleet_create: settings.fleet.create,

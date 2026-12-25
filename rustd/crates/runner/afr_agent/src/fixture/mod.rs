@@ -108,15 +108,10 @@ pub(crate) fn clean_json(value: serde_json::Value) -> Clean<serde_json::Value> {
     scrub().clean_json(value)
 }
 
-/// Context knobs that never bound a test: no window, no cap.
+/// Context knobs that never bound a test: no cap.
 pub(crate) fn unbounded() -> serde_json::Value {
-    budget(0, 0)
-}
-
-/// Context knobs keeping `tool_window` results, capped at `cap` tokens.
-pub(crate) fn budget(tool_window: u32, cap: u32) -> serde_json::Value {
-    serde_json::json!({"tool_window": tool_window, "memory_checkpoint_every": 0,
-        "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": cap})
+    serde_json::json!({"memory_checkpoint_every": 0, "stage_chunk_threshold": 0.75,
+        "model": "m", "context_cap_tokens": 0})
 }
 
 /// A tool answering every call with `output`, or never answering when

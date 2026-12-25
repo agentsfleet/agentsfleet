@@ -42,7 +42,7 @@ async fn the_memory_is_checkpointed_every_n_calls() {
     let script = Script::new(stores.into_iter().chain([vec![say("stored")]]));
     let (transport, _sent) = RecordingTransport::replying(200, "");
     let engine = Loop::new(Catalog::hosted(Arc::new(transport)), script.replay());
-    let every_two = json!({"tool_window": 0, "memory_checkpoint_every": 2,
+    let every_two = json!({"memory_checkpoint_every": 2,
         "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": 0});
     let run = payload(&[MEMORY_STORE.name()], every_two);
     let (checkpoint, pushed) = Recording::new();
@@ -84,7 +84,7 @@ async fn the_memory_is_checkpointed_every_n_calls() {
 
 /// Context knobs that checkpoint after every call.
 fn every_call() -> serde_json::Value {
-    json!({"tool_window": 0, "memory_checkpoint_every": 1,
+    json!({"memory_checkpoint_every": 1,
         "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": 0})
 }
 

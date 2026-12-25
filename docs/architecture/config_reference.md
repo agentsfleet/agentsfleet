@@ -194,16 +194,6 @@ Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[r
 | `checkpoints.restore_pin_minutes` | 2 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
 
-#### `[context]`
-
-| Key | Default | Change it when… |
-|---|---|---|
-| `small_model_max_tokens` | 200,000 | You want to change which models use the small tool history limit |
-| `large_model_min_tokens` | 1,000,000 | You want to change which models use the large tool history limit |
-| `small_tool_window_count` | 10 | Small models run out of context, or forget recent tool calls |
-| `default_tool_window_count` | 20 | Mid-size models run out of context, or forget recent tool calls |
-| `large_tool_window_count` | 30 | Large models could keep more tool history |
-
 #### `[billing]`
 
 The daemon checks `billing.wallets.balance_nanos > 0` before admitting a run and settles usage synchronously in Postgres via `billing.usage_events_settle()`.
@@ -466,7 +456,7 @@ The runner and the guest agent inside each sandbox use the same frame size limit
 |---|---|---|
 | `max_frame_mib` | 64 | Raise it if the guest rejects large file writes. Lower it to limit how much data a hostile sandbox can force the runner to buffer. |
 
-#### `[egress]` and `[telemetry]`
+#### `[egress]`
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -474,7 +464,6 @@ The runner and the guest agent inside each sandbox use the same frame size limit
 | `egress.request_timeout_seconds` | 30 | Web fetches time out on slow sites |
 | `egress.max_redirects` | 20 | Lower the redirect ceiling for this runner |
 | `egress.max_secret_mask_mib` | 10 | Redirected downloads carrying many signed URLs are refused because the matcher that masks their secrets ran out of room |
-| `telemetry.max_spans_per_run` | 256 | Long runs lose trace detail, or export too much |
 
 ### Boot checks
 
@@ -483,10 +472,9 @@ For an invalid file, `agentsfleetd` reports `UZ-STARTUP-001` and names `AGENTSFL
 
 | Binary | Refused | Why |
 |---|---|---|
-| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]` and `[setup]` daemon sections | a typo must not pass as a default |
+| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]`, `[setup]` and `[context]` daemon sections, and the runner's `[telemetry]` | a typo must not pass as a default |
 | both | a count, size or timeout of `0` | zero disables the limit it names |
 | both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
-| both | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |
 | both | a URL that is not absolute HTTP or HTTPS, or that embeds a user or password | credentials never ride a URL |
 | daemon | `max_in_flight_requests` or `max_sse_streams` over 65,536; `max_concurrent_recovery_assignments` over 64 | bounds on one process |
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
