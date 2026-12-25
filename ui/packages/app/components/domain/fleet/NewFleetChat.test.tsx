@@ -226,6 +226,26 @@ describe("the creation owner", () => {
     expect(posts).toEqual([]);
   });
 
+  it("says plainly that sending broke off when the connection resets during an upload, and keeps the file", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    using direct = vi.spyOn(api, "directFilesFetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    mount();
+    fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
+    const file = new File(["hello"], "recording.mov", {type: "video/quicktime"});
+    const input = document.querySelector('input[type="file"]');
+    if (!input) throw new Error("Expected file input");
+    await act(async () => {fireEvent.change(input, {target: {files: [file]}});});
+    await send(MESSAGE);
+    expect(await screen.findByText("Sending was interrupted.")).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch|TypeError/)).toBeNull();
+    expect(composer().value).toBe(MESSAGE);
+    expect(screen.getAllByTitle(file.name).length).toBeGreaterThan(0);
+    await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Resend"}));});
+    expect(direct).toHaveBeenCalledTimes(2);
+    const bodies = direct.mock.calls.map(([, init]) => init.body as FormData);
+    expect(bodies.map(body => (body.get("file") as File).name)).toEqual([file.name, file.name]);
+  });
+
   it("sends nothing for an empty message, and ignores a Resend or Dismiss for another operation", async () => {
     answers.push(REFUSED);
     const {result} = renderHook(() => useFleetCreation(WORKSPACE, null));
