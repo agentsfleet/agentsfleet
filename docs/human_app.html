@@ -471,6 +471,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 <style>
 /* Shared search dialogs and fleet repository picker. */
 #modal:has(.switcher) .modal-heading { margin-bottom:var(--s3); }
+#modal:has(.switch-field) .modal-heading { margin-bottom:var(--s5); }
 #switch-results, .repo-choices { margin:var(--s3) 0 0; padding:2px; overflow:auto; scrollbar-width:thin; }
 #modal:has(.switcher) .switch-field { scroll-margin:var(--s2); }
 .workspace-options > button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--s2); text-align:start; border-radius:var(--radius); }
@@ -495,23 +496,35 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 .composer-repositories button:is(:hover,:focus-visible) { background:var(--raised); color:var(--text); }
 .composer-repositories button span { overflow:hidden; text-overflow:ellipsis; }
 .composer-repositories button small { color:var(--muted); font-size:var(--fs-meta); }
-.composer-repositories i, .branch-options i { width:15px; height:15px; flex:none; }
+.composer-repositories i, .branch-option i { width:15px; height:15px; flex:none; }
 .composer-repositories .short-label { display:none; }
-.branch-options { border:1px solid var(--line); border-radius:var(--radius); }
 .branch-option {
   display:grid; grid-template-columns:minmax(0,1fr) minmax(0,40%); align-items:center;
-  gap:var(--s2); padding:2px var(--s2) 2px var(--s3); font-size:var(--fs-control);
+  gap:var(--s2); min-height:44px; font-size:var(--fs-control);
 }
 .branch-option + .branch-option { border-top:1px solid var(--soft-line); }
 .branch-repo, .branch-picker { display:flex; align-items:center; gap:var(--s2); min-width:0; }
 .branch-repo { overflow-wrap:anywhere; }
+.branch-repo i { color:var(--muted); }
 .branch-picker {
   position:relative; justify-self:end; max-width:100%; gap:var(--s1); min-height:34px;
   color:var(--secondary); padding:0 var(--s1); border-radius:var(--radius-sm);
 }
-.branch-picker:hover { background:var(--raised); color:var(--text); }
+.branch-picker:is(:hover,:has(select:open)) { background:var(--raised); color:var(--text); }
 .branch-picker select {
   position:absolute; inset:0; opacity:0; width:100%; height:100%; min-height:0; cursor:pointer;
+}
+.branch-picker option { background:var(--panel); color:var(--text); }
+@supports (appearance:base-select) {
+  .branch-picker select, .branch-picker select::picker(select) { appearance:base-select; }
+  .branch-picker select::picker(select) {
+    min-width:10rem; max-width:min(20rem,calc(100vw - 32px)); padding:var(--s1);
+    border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); box-shadow:var(--raised-shadow);
+    inset-inline:auto anchor(right); margin-block:var(--s1);
+  }
+  .branch-picker option { padding:var(--s2) var(--s3); border-radius:var(--radius-sm); overflow-wrap:anywhere; }
+  .branch-picker option:checked::checkmark { color:var(--accent); }
+  .branch-picker option:is(:hover,:focus-visible) { background:var(--raised); }
 }
 .branch-picker:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
 .branch-picker span { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
@@ -525,12 +538,12 @@ customElements.define('fleet-orbit', class extends HTMLElement {
   .composer-repositories button:first-child { max-width:none; flex:1; }
   .composer-repositories .long-label { display:none; }
   .composer-repositories .short-label { display:inline; }
-  .branch-option { padding-inline:var(--s2); grid-template-columns:minmax(0,1fr) fit-content(48%); }
+  .branch-option { grid-template-columns:minmax(0,1fr) fit-content(48%); }
   .branch-repo i { display:none; }
   .mcp-form .mcp-auth-fields { grid-template-columns:minmax(0,1fr); }
 }
 @media (pointer:coarse), (max-width:680px) {
-  .composer-repositories button, .branch-picker, #modal:has(.switcher) #close-modal { min-height:44px; min-width:44px; }
+  .composer-repositories button, .branch-picker, .branch-picker option, #modal:has(.switcher) #close-modal { min-height:44px; min-width:44px; }
   .branch-option input { font-size:16px; }
 }
 .summary-label-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-block:0 var(--s1)}
@@ -2826,7 +2839,7 @@ function validateBranch(input) {
 }
 function openBranchOptions() {
   dialog('Configure branches', `<form id="branch-options" class="switcher">
-    <div class="branch-options">${fleetRepositories().map(branchOption).join('')}</div>
+    ${fleetRepositories().map(branchOption).join('')}
     ${repoDone}
   </form>`);
 }
