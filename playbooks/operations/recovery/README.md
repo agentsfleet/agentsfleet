@@ -160,7 +160,7 @@ A runner holds no datastore credential, so a lost host loses no stored data. Pos
 
 When a runner stops sending heartbeats, its connection expires after 45 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
 
-An ordinary turn with no saved checkpoint starts again from its first message. A turn that already saved a checkpoint waits at its fleet's head while `[runner.recovery] resume_from_checkpoint` is `false`, the default in both hosted environments. With the setting `true`, the new runner restores the latest checkpoint, and work after that save can repeat.
+An ordinary turn with no saved checkpoint starts again from its first message. With `[runner.recovery] resume_from_checkpoint` set to `true`, as both hosted environments set it, the new runner restores the latest checkpoint, and work after that save can repeat. While the setting is `false`, the code's default, a turn that already saved a checkpoint waits at its fleet's head.
 
 [Checkpoints](../../../docs/architecture/checkpoints.md#restore-on-a-replacement-runner) · [Failure recovery model](../../../docs/architecture/runner_fleet.md#failure-recovery-model)
 

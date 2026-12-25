@@ -117,7 +117,7 @@ healthy_before_uncordon_seconds = 30
 max_idle_park_seconds = 600
 
 [runner.recovery]
-resume_from_checkpoint = false
+resume_from_checkpoint = true
 
 [telemetry]
 log_level = "info"
