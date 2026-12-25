@@ -182,43 +182,62 @@ describe("posthog init privacy defaults and identity isolation", () => {
     ]);
   });
 
-  it("handles missing reset, throwing get_distinct_id, and absent stale marker safely", async () => {
-    const runEdge = async (opts: {
-      withMarker: boolean;
-      withReset: boolean;
-      getDistinctId: () => string;
-    }) => {
+  it("skips reset when stale marker is absent, reset is missing, or persisted distinct_id is unusable", async () => {
+    const bootReload = async (
+      win: ReturnType<typeof makeWindow>,
+      client: {
+        init: ReturnType<typeof vi.fn>;
+        capture: ReturnType<typeof vi.fn>;
+        identify: ReturnType<typeof vi.fn>;
+        group: ReturnType<typeof vi.fn>;
+        setPersonProperties: ReturnType<typeof vi.fn>;
+        get_distinct_id: () => unknown;
+        reset?: ReturnType<typeof vi.fn>;
+      },
+    ) => {
       vi.resetModules();
-      const win = makeWindow("/w/ws_2/fleets");
-      if (opts.withMarker) win.localStorage.setItem("uz_analytics_identified", "1");
-      const reset = vi.fn();
-      const capture = vi.fn();
-      const client = {
-        init: vi.fn(),
-        capture,
-        identify: vi.fn(),
-        ...(opts.withReset ? { reset } : {}),
-        group: vi.fn(),
-        setPersonProperties: vi.fn(),
-        get_distinct_id: opts.getDistinctId,
-      };
       vi.doMock("posthog-js", () => ({ default: client }));
       vi.stubGlobal("window", win);
       vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
       vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
       vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
-
       const mod = await import("../lib/analytics/posthog");
       await mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));
       mod.trackAppEvent("navigation_clicked", { source: "nav", surface: "app" });
-      return { resetCalls: reset.mock.calls.length, captureCalls: capture.mock.calls.length };
     };
 
-    expect(await runEdge({ withMarker: false, withReset: true, getDistinctId: () => "anon_1" }))
-      .toEqual({ resetCalls: 0, captureCalls: 1 });
-    expect(await runEdge({ withMarker: true, withReset: false, getDistinctId: () => "user_A" }))
-      .toEqual({ resetCalls: 0, captureCalls: 1 });
-    expect(await runEdge({ withMarker: true, withReset: true, getDistinctId: () => { throw new Error("storage denied"); } }))
-      .toEqual({ resetCalls: 0, captureCalls: 1 });
+    const baseClient = (getDistinctId: () => unknown) => ({
+      init: vi.fn(),
+      capture: vi.fn(),
+      identify: vi.fn(),
+      group: vi.fn(),
+      setPersonProperties: vi.fn(),
+      get_distinct_id: getDistinctId,
+    });
+
+    const unmarked = makeWindow("/w/ws_2/fleets");
+    const unmarkedClient = { ...baseClient(() => "anon_1"), reset: vi.fn() };
+    await bootReload(unmarked, unmarkedClient);
+    expect(unmarkedClient.reset).not.toHaveBeenCalled();
+    expect(unmarkedClient.capture).toHaveBeenCalledTimes(1);
+
+    const noResetWin = makeWindow("/w/ws_2/fleets");
+    noResetWin.localStorage.setItem("uz_analytics_identified", "1");
+    const noResetClient = baseClient(() => "user_A");
+    await bootReload(noResetWin, noResetClient);
+    expect(noResetClient.capture).toHaveBeenCalledTimes(1);
+
+    for (const badReader of [
+      () => { throw new Error("storage denied"); },
+      () => "",
+      () => ["user_A"],
+    ]) {
+      const win = makeWindow("/w/ws_2/fleets");
+      win.localStorage.setItem("uz_analytics_identified", "1");
+      const client = { ...baseClient(badReader), reset: vi.fn() };
+      await bootReload(win, client);
+      expect(client.reset).not.toHaveBeenCalled();
+      expect(client.capture).toHaveBeenCalledTimes(1);
+    }
   });
 });

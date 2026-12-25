@@ -101,7 +101,10 @@ describe("analytics public config static bundle inlining", () => {
     ["insecure non-localhost http host", "http://evil.example", "https://us.i.posthog.com"],
     ["non-http scheme", "ftp://localhost", "https://us.i.posthog.com"],
     ["javascript scheme", "javascript:alert(1)", "https://us.i.posthog.com"],
-    ["url with credentials and query", "https://user:pass@us.i.posthog.com/?k=v", "https://us.i.posthog.com"],
+    ["url with username", "https://user@us.i.posthog.com", "https://us.i.posthog.com"],
+    ["url with password", "https://:pass@us.i.posthog.com", "https://us.i.posthog.com"],
+    ["url with query", "https://us.i.posthog.com/?k=v", "https://us.i.posthog.com"],
+    ["url with hash", "https://us.i.posthog.com/#frag", "https://us.i.posthog.com"],
     ["local http dev host", "http://localhost:8000", "http://localhost:8000"],
     ["loopback ip http dev host", "http://127.0.0.1:8000", "http://127.0.0.1:8000"],
   ])("normalizes NEXT_PUBLIC_POSTHOG_HOST for %s", (_label, rawHost, expected) => {
