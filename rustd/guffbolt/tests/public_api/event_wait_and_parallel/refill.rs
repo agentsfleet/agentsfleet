@@ -1,12 +1,12 @@
-//! A batch of read-only calls starts a waiting call as soon as any running
-//! one ends, keeps its outputs in the order the model asked, and answers a
-//! stop with the outputs before its first unfinished call.
+//! A batch of read-only calls starts every call at once, keeps its outputs in
+//! the order the model asked, and answers a stop with the outputs before its
+//! first unfinished call.
 
 mod board;
 
 use std::sync::atomic::Ordering;
 
-use guffbolt::{Call, CallOutcome, Ending, MAX_PARALLEL_READ_CALLS};
+use guffbolt::{Call, CallOutcome, Ending};
 
 use self::board::{Board, Gated, answer_of, held, played, read, tag_of, write};
 
@@ -18,15 +18,16 @@ fn reads(count: usize) -> Vec<Call> {
         .collect()
 }
 
+// Value: protects=a step that asks for many reads waits for its slowest one
+// and no longer; fails_when=a read waits for another to end before it starts.
 #[tokio::test]
-async fn a_slow_first_read_holds_one_place_while_every_other_read_runs() {
+async fn every_read_of_a_step_starts_at_once_and_a_slow_one_holds_only_its_place() {
     let board = Board::holding(&["r01"]);
     let calls = reads(24);
     let mut conversation = Gated::asking(calls.clone(), &board);
 
     let ending = played(&mut conversation, async {
-        // The other 23 reads end while the first still holds its place: the
-        // ninth and every one after it started behind a read that never ended.
+        // The other 23 reads end while the first still holds its place.
         board.wrote_all(&["end r09", "end r24"]).await;
         assert_eq!(board.at("end r01"), None, "the first read is still held");
         board.gate.add_permits(1);
@@ -36,8 +37,8 @@ async fn a_slow_first_read_holds_one_place_while_every_other_read_runs() {
     assert!(matches!(ending, Ending::Answered(ref said) if said == "done"));
     assert_eq!(
         board.peak.load(Ordering::SeqCst),
-        MAX_PARALLEL_READ_CALLS,
-        "every place is used, and none beyond them"
+        24,
+        "all of them ran together"
     );
     let asked: Vec<(String, String)> = calls
         .iter()

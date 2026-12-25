@@ -12,7 +12,7 @@ pub use event_wait::RuntimeEvent;
 #[cfg(feature = "tools")]
 pub use event_wait::format_process_event;
 pub use mark::{Input, Mark};
-pub use parallel::{MAX_PARALLEL_READ_CALLS, is_read_only_parallel};
+pub use parallel::is_read_only_parallel;
 pub use state::DriveState;
 
 use crate::agents::Me;
