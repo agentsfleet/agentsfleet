@@ -437,7 +437,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .workspace-opening-art .guffy-portrait { position: absolute; inset: auto calc(50% - 3.75rem) 0; width: 7.5rem; height: 7.5rem; }
 .workspace-opening-star { position: absolute; top: 26%; left: 23%; width: 10px; aspect-ratio: 1; color: var(--info); background: currentColor; opacity: .65; clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
 .workspace-opening-star + .workspace-opening-star { top: 19%; left: 73%; width: 13px; }
-.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]), .app-connection-art {
+.workspace-opening-art[data-variant="retry"], .app-connection-art {
   background: radial-gradient(ellipse at center, var(--lake), transparent 73%),
     repeating-linear-gradient(0deg, transparent 0 23px, var(--soft-line) 24px),
     repeating-linear-gradient(90deg, transparent 0 23px, var(--soft-line) 24px), var(--surface);
@@ -473,7 +473,6 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .workspace-opening-sweep { position: absolute; inset: -1px; rotate: 110deg; border: 2px solid transparent; border-top-color: var(--info); border-radius: 50%; }
 .workspace-opening-signal:has(.workspace-opening-readout)::after { background: none; }
 .workspace-opening-readout { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: var(--info); font-weight: 750; font-variant-numeric: tabular-nums; }
-.workspace-opening-readout i { width: 22px; height: 22px; }
 .workspace-opening-body { display: grid; justify-items: start; gap: var(--s2); padding: var(--s5); }
 .workspace-opening-body h1 { font-size: var(--fs-page-title); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
 .workspace-opening-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }
@@ -4778,7 +4777,7 @@ let refuseFirstFleet = new URLSearchParams(location.search).has('refuse-first');
 let titleSavedTimer;
 const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
   empty: 'New fleet', secrets: 'Secrets', usage: 'Usage', security: 'Security', review: 'Visual sign-off', connections: 'Apps & tools', models: 'Models', team: 'Team',
-  'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-paused': 'New fleet' };
+  'fleet-chat-loading': 'Release watch', 'workspace-setup': 'Workspace setup', 'workspace-retry': 'New fleet', 'workspace-retry-slow': 'New fleet' };
 const appLoadingViews = new Map([
   ['app-loading', 'Opening your workspace…'],
   ['sign-in', 'Sign in'],
@@ -4788,10 +4787,10 @@ const appLoadingViews = new Map([
   ['sign-up-loading', 'Loading sign-up…'],
 ]);
 
-const workspaceOpeningViews = new Set(['sign-up-loading', 'workspace-setup', 'workspace-retry', 'workspace-retry-paused']);
+const workspaceOpeningViews = new Set(['sign-up-loading', 'workspace-setup', 'workspace-retry', 'workspace-retry-slow']);
 const prototypeTitle = document.title;
 const SIGNUP_PREVIEW_MS = 2400;
-const RETRY_PREVIEW_SECONDS = 2;
+const RETRY_PREVIEWS = {'workspace-retry': {seconds: 2, attempt: 2}, 'workspace-retry-slow': {seconds: 30, attempt: 4}};
 let workspaceOpeningTimers = [];
 
 const connectorRecoveryExamples = [
@@ -4860,33 +4859,34 @@ function appLoadingView(label) {
 function workspaceOpeningView(view) {
   const setupPreview = view === 'workspace-setup';
   const setup = view === 'sign-up-loading' || setupPreview;
-  const paused = view === 'workspace-retry-paused';
-  const title = setup ? 'Setting up your workspace' : paused ? 'Still couldn’t open this page' : 'Trying again';
-  const status = setup ? 'Creating your account' : paused ? 'Stopped after 3 automatic attempts.' : workspaceRetryStatus(RETRY_PREVIEW_SECONDS);
-  const description = setup ? 'We’ll open your workspace when it’s ready.' : paused ? 'Try again now or come back in a few minutes.' : 'We couldn’t load this page. We’ll retry automatically.';
+  const retry = RETRY_PREVIEWS[view];
+  const slow = view === 'workspace-retry-slow';
+  const title = setup ? 'Setting up your workspace' : slow ? 'Still couldn’t open this page' : 'Trying again';
+  const status = setup ? 'Creating your account' : workspaceRetryStatus(retry.seconds, retry.attempt);
+  const description = setup ? 'We’ll open your workspace when it’s ready.' : slow ? 'We’ll keep trying while this page is open.' : 'We couldn’t load this page. We’ll retry automatically.';
   const art = setup
     ? `<span class="workspace-opening-star"></span><span class="workspace-opening-star"></span>
       <span class="workspace-opening-ridge"></span><span class="workspace-opening-ridge is-near"></span>${guffyPortrait}`
     : `<span class="workspace-opening-signal"><span class="workspace-opening-sweep"></span>
-      <span class="workspace-opening-readout">${paused ? icon('clock-clockwise') : `${RETRY_PREVIEW_SECONDS}s`}</span></span>`;
+      <span class="workspace-opening-readout">${retry.seconds}s</span></span>`;
   const action = view === 'sign-up-loading' ? '' : `<div class="workspace-opening-actions">
     ${setupPreview ? '<button type="button" class="secondary" data-action="replay-workspace-setup">Replay animation</button>' : ''}
-    <button type="button" class="primary" ${paused ? 'data-view="workspace-retry"' : 'data-action="finish-workspace-opening"'}${setupPreview ? ' disabled' : ''}>
-    ${setup ? 'Continue to New fleet' : paused ? 'Try again' : 'Retry now'}</button>
+    <button type="button" class="primary" data-action="finish-workspace-opening"${setupPreview ? ' disabled' : ''}>
+    ${setup ? 'Continue to New fleet' : 'Retry now'}</button>
     ${setupPreview ? `<a class="workspace-preview-jump" href="#app-connection">Connection screens ${icon('caret-down')}</a>` : ''}</div>`;
-  const variant = setupPreview ? 'setup-preview' : setup ? 'setup' : paused ? 'paused' : 'retry';
+  const variant = setupPreview ? 'setup-preview' : setup ? 'setup' : 'retry';
   const brand = setup ? `<div class="auth-loading-brand"><svg viewBox="0 0 24 24" aria-hidden="true">${brandSignal()}</svg>agentsfleet</div>` : '';
   return `<div class="workspace-opening"><section class="workspace-opening-card" aria-labelledby="workspace-opening-title">${brand}
     <div class="workspace-opening-art" data-variant="${variant}" aria-hidden="true">${art}</div>
     <div class="workspace-opening-body">
       <h1 id="workspace-opening-title"${setupPreview ? ' tabindex="-1"' : ''}>${title}</h1><p id="workspace-opening-description">${description}</p>
       <output id="workspace-opening-status">${status}</output>${action}
-      ${paused ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>
+      ${slow ? '<p>If this continues, contact support.</p>' : ''}</div></section></div>
     ${setupPreview ? connectorRecoveryPreview() : ''}`;
 }
 
-function workspaceRetryStatus(seconds) {
-  return `Retrying in ${seconds}s · attempt 2 of 3`;
+function workspaceRetryStatus(seconds, attempt) {
+  return `Retrying in ${seconds}s · attempt ${attempt}`;
 }
 
 function finishWorkspaceOpeningPreview() {
@@ -4915,13 +4915,14 @@ function startWorkspaceOpeningPreview(view) {
     finishWorkspaceOpeningPreview();
   }
   if (view === 'sign-up-loading' || view === 'workspace-setup') preview.push(setTimeout(openWhenReady, SIGNUP_PREVIEW_MS));
-  if (view === 'workspace-retry') {
-    preview.push(setTimeout(() => {
-      const seconds = RETRY_PREVIEW_SECONDS - 1;
-      $('#workspace-opening-status').textContent = workspaceRetryStatus(seconds);
+  const retry = RETRY_PREVIEWS[view];
+  if (retry) {
+    for (let waited = 1; waited < retry.seconds; waited++) preview.push(setTimeout(() => {
+      const seconds = retry.seconds - waited;
+      $('#workspace-opening-status').textContent = workspaceRetryStatus(seconds, retry.attempt);
       $('.workspace-opening-readout').textContent = `${seconds}s`;
-    }, 1000));
-    preview.push(setTimeout(openWhenReady, RETRY_PREVIEW_SECONDS * 1000));
+    }, waited * 1000));
+    preview.push(setTimeout(openWhenReady, retry.seconds * 1000));
   }
 }
 
@@ -8702,7 +8703,7 @@ function reviewView() {
   </section>
   <section class="prior-review" aria-labelledby="onboarding-review-title">
     <h3 id="onboarding-review-title">Workspace setup and recovery</h3>
-    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-paused">Retry paused</a> · <a href="#app-connection" target="_blank" rel="noopener">App connection recovery (opens in a new tab)</a></p>
+    <p><a href="#workspace-setup" target="_blank" rel="noopener">Workspace setup (opens in a new tab)</a> · <a href="#workspace-retry">Automatic retry</a> · <a href="#workspace-retry-slow">Slower retry</a> · <a href="#app-connection" target="_blank" rel="noopener">App connection recovery (opens in a new tab)</a></p>
   </section>
   <section class="prior-review" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Previously approved by Indy</h3>

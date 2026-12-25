@@ -114,22 +114,23 @@ test("the retry countdown recovers automatically and Retry now skips the wait", 
   await page.getByRole("link", {name: "Error screen", exact: true}).click();
   await expect(page).toHaveURL(prototype("workspace-retry"));
   const countdown = page.getByRole("status").filter({hasText: /^Retrying in /});
-  await expect(countdown).toHaveText("Retrying in 2s · attempt 2 of 3");
+  await expect(countdown).toHaveText("Retrying in 2s · attempt 2");
   if (!isMobile) {
     await page.locator(".workspace-opening-art").hover();
     await expect(page.locator(".workspace-opening-sweep")).toHaveCSS("animation-name", "workspace-signal-hover");
   }
   await page.clock.runFor(1_000);
-  await expect(countdown).toHaveText("Retrying in 1s · attempt 2 of 3");
+  await expect(countdown).toHaveText("Retrying in 1s · attempt 2");
   await page.clock.runFor(1_000);
   await expect(page).toHaveURL(prototype("empty"));
   await expect(page.locator("#message")).toBeFocused();
 
-  await page.goto(prototype("workspace-retry-paused"));
-  const paused = page.getByRole("region", {name: "Still couldn’t open this page"});
-  await expect(paused).toBeVisible();
-  await expect(paused.getByRole("status")).toHaveText("Stopped after 3 automatic attempts.");
-  await page.getByRole("button", {name: "Try again", exact: true}).click();
+  await page.goto(prototype("workspace-retry-slow"));
+  const slow = page.getByRole("region", {name: "Still couldn’t open this page"});
+  await expect(slow.getByText("We’ll keep trying while this page is open.")).toBeVisible();
+  await expect(slow.getByRole("status")).toHaveText("Retrying in 30s · attempt 4");
+  await page.clock.runFor(1_000);
+  await expect(slow.getByRole("status")).toHaveText("Retrying in 29s · attempt 4");
   await page.getByRole("button", {name: "Retry now", exact: true}).click();
   await expect(page).toHaveURL(prototype("empty"));
   await expect(page.locator("#message")).toBeFocused();
