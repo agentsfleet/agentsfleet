@@ -27153,7 +27153,7 @@
           "id": {
             "type": "string",
             "description": "Stable key a person's edit keeps when it rewords the statement.",
-            "maxLength": 64,
+            "maxLength": 1048576,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9_.-]+$"
           },

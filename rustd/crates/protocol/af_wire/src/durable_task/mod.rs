@@ -49,7 +49,7 @@ pub use input_receipt::{
 };
 pub use report::{DurableTaskDisposition, DurableTaskReport};
 pub use state::DurableTaskState;
-pub use statement::{DurableTaskStatement, STATEMENT_ID_MAX_BYTES, unique_statement_ids};
+pub use statement::{DurableTaskStatement, unique_statement_ids};
 pub use usage::DurableTaskUsage;
 
 /// Linux's `PATH_MAX` (`linux/limits.h`): the longest path a system call

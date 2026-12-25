@@ -9,11 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::decision::NoulCriteria;
 
-/// Longest statement id, in bytes: the bound
-/// `af_fleet_runtime::config::decision::MAX_STATEMENT_ID_BYTES` reads a stored
-/// statement list with, so a statement the verb admits is one it reads back.
-pub const STATEMENT_ID_MAX_BYTES: usize = 64;
-
 /// A stable id, the question, and what a yes and a no each mean.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
@@ -22,10 +17,10 @@ pub struct DurableTaskStatement {
     /// Stable key a person's edit keeps when it rewords the statement.
     #[cfg_attr(
         feature = "openapi",
-        schema(min_length = 1, max_length = 64, pattern = "^[A-Za-z0-9_.-]+$")
+        schema(min_length = 1, max_length = 1_048_576, pattern = "^[A-Za-z0-9_.-]+$")
     )]
     #[garde(
-        length(bytes, min = 1, max = STATEMENT_ID_MAX_BYTES),
+        length(chars, min = 1, max = TEXT_MAX_CHARS),
         custom(charset(statement_char))
     )]
     pub id: String,

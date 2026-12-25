@@ -110,7 +110,7 @@ The fleet's model writes them in its `task_start` call, from the outcome the per
 Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
 Keys must be unique within the task.
-Use 1 to 64 ASCII letters, digits, `_`, `.` or `-`.
+Use ASCII letters, digits, `_`, `.` or `-`.
 Question and criterion text must fit the size limit, contain no NUL byte and include more than whitespace.
 
 The daemon rejects empty lists, duplicate keys and missing criteria.
