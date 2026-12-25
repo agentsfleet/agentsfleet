@@ -43,3 +43,22 @@ export const changedFileSelectors = [
   ["h2"],
   ["li"], ["li > :first-child"], ["li > :nth-child(2)"], ["li > :nth-child(3)"],
 ] as const;
+
+export async function expectApprovalAppearance(pending: Locator, sample: Locator) {
+  const cue = (panel: Locator) => panel.getByText("Pending", {exact: true});
+  for (const [theme, amber, mint] of [
+    ["dark", "rgb(223, 182, 152)", "rgb(193, 240, 214)"],
+    ["light", "rgb(134, 81, 46)", "rgb(36, 89, 61)"],
+  ] as const) {
+    for (const surface of [pending.page(), sample.page()]) {
+      await surface.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    }
+    for (const panel of [pending, sample]) {
+      const link = panel.getByRole("link", {name: "Review in chat"});
+      await expect(link).toHaveCSS("color", mint);
+      await expect(link).toHaveCSS("font-size", "13px");
+      await expect(link).toHaveCSS("line-height", "20px");
+      await expect(cue(panel)).toHaveCSS("color", amber);
+    }
+  }
+}

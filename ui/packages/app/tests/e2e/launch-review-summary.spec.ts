@@ -230,7 +230,7 @@ async function expectCompactSourceLabel(row: Locator) {
   const title = viewport.locator("> span");
   await expect(viewport).toHaveCSS("overflow-x", "clip");
   await expect(title).toHaveCSS("white-space", "nowrap");
-  expect(await title.evaluate(el => el.getBoundingClientRect().width > el.parentElement!.clientWidth)).toBe(true);
+  expect(await title.evaluate(el => el.scrollWidth > el.parentElement!.clientWidth)).toBe(true);
   await row.hover();
   await expect.poll(() => title.evaluate(el =>
     Math.round(el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right)

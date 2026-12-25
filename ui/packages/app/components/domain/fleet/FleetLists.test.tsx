@@ -161,31 +161,27 @@ describe("the fleet page's lists", () => {
     expect(calls.filter(call => call.path === `${BASE}/repositories`)).toHaveLength(2);
   });
 
-  it("removing a pinned memory deletes it", async () => {
+  it("keeps a pinned memory after a refused removal and deletes it on retry", async () => {
     lists();
-    serve("DELETE", `${BASE}/memories/evidence`, () => response(null, 204));
+    let retry = false;
+    const deletion = `${BASE}/memories/evidence`;
+    serve("DELETE", deletion, () => retry ? response(null, 204) : response({user_message: "Memory is unavailable right now."}, 503));
     page();
-    fireEvent.click(await screen.findByRole("button", {name: "Remove pinned memory: evidence"}));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(calls.some(call => call.method === "DELETE")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", {name: "Remove"}));
-    await waitFor(() => expect(screen.queryByText("Always link the evidence.")).toBeNull());
-    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([`${BASE}/memories/evidence`]);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(await screen.findByText("No pinned memories")).toBeTruthy();
-  });
-
-  it("keeps a refused removal visible and lets the user close the confirmation", async () => {
-    lists();
-    serve("DELETE", `${BASE}/memories/evidence`, () => response({user_message: "Memory is unavailable right now."}, 503));
-    page();
-    fireEvent.click(await screen.findByRole("button", {name: "Remove pinned memory: evidence"}));
+    const remove = await screen.findByRole("button", {name: "Remove pinned memory: evidence"});
+    fireEvent.click(remove);
     const dialog = within(await screen.findByRole("alertdialog"));
+    expect(calls.some(call => call.method === "DELETE")).toBe(false);
     fireEvent.click(dialog.getByRole("button", {name: "Remove"}));
     expect(await dialog.findByText("Memory is unavailable right now.")).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", {name: "Cancel"}));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByText(PIN.content, rowLabel)).toBeTruthy();
+    retry = true;
+    fireEvent.click(remove);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", {name: "Remove"}));
+    expect(await screen.findByText("No pinned memories")).toBeTruthy();
+    expect(calls.filter(call => call.method === "DELETE").map(call => call.path)).toEqual([deletion, deletion]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("restricts an allowed resource, restores a restricted resource, and removes triggers and repositories", async () => {

@@ -27,6 +27,7 @@ import {
   type FleetTrigger,
 } from "@/lib/api/fleet-detail";
 import { repositoryHref } from "@/lib/fleet-sources";
+import { requestErrorMessage } from "@/lib/api/live-request";
 import { scheduleStateText } from "@/lib/api/schedule-status";
 import { workspacePath } from "@/lib/workspace-routes";
 import { SummaryValue } from "../shared/summary/SummaryValue";
@@ -80,7 +81,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     setAccessError(null);
     setAccessPending(action);
     try {
-      const refusal = await lists.toggleAccess(action);
+      const refusal = await lists.toggleAccess(action).catch(requestErrorMessage);
       if (refusal) setAccessError(`${action.entry.label} · ${refusal}`);
     } finally {
       accessWrite.current = false;

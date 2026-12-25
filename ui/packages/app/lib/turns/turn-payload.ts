@@ -25,6 +25,11 @@ export const TASK_REPORT_PREFIX = "durable_task_report:";
 export function isGateContinuationActor(actor: string): boolean {
   return actor.startsWith(CONTINUATION_ACTOR_PREFIX) && isUuid(actor.slice(CONTINUATION_ACTOR_PREFIX.length));
 }
+
+/** These receipts carry their content in the saved request rather than the stream. */
+export function usesSavedReceipt(actor: string): boolean {
+  return isGateContinuationActor(actor) || actor.startsWith(TASK_REPORT_PREFIX);
+}
 const REPORT_STATES = new Map([
   ["done", "Done"], ["blocked", "Blocked"], ["cancelled", "Canceled"], ["question", "Needs a reply"], ["paused", "Paused"],
 ]);

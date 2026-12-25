@@ -1,6 +1,6 @@
 import type { TurnDetail, TurnRow, LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { isGateContinuationActor } from "@/lib/turns/turn-payload";
+import { usesSavedReceipt } from "@/lib/turns/turn-payload";
 import { roleFor } from "@/lib/turns/turn-summary";
 import { factsOf } from "./fleet-stream-facts";
 import {
@@ -128,10 +128,9 @@ function completeReply(
     const turn = entry.snapshot.turns.findLast(row => row.id === frame.turn_id);
     // The first chunk can precede subscription to the operator's opening frame.
     const actor = typeof frame.actor === "string" ? frame.actor : turn?.actor ?? "";
-    const role = actor ? roleFor(actor) : turn?.role;
-    // Gate continuations carry the waiting turn's ID. Their saved request holds the response.
     const missingRequest = !carriesBody(turn?.custom?.requestJson) &&
-      (isGateContinuationActor(actor) || (turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && role === "user"));
+      (usesSavedReceipt(actor) ||
+        (turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && roleFor(actor) === "user"));
     if (finalReply.includes("/workspace/") || seen.closedCalls || turn?.runRestarted || turn?.textTrimmed || missingRequest) {
       refreshSavedTrace(entry, fleetId, frame.turn_id, apply, isCurrent, readTurnDetail);
     }

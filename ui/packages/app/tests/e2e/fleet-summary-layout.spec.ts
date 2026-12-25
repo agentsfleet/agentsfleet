@@ -1,3 +1,4 @@
+import { expectApprovalAppearance } from "./fixtures/summary-appearance";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator } from "@playwright/test";
@@ -80,22 +81,7 @@ test("a pending approval links back to chat without duplicating its controls", a
   }
   const sample = design.getByRole("region", {name: "Needs a response"});
   await expect(sample).toBeInViewport();
-  const cue = (panel: Locator) => panel.getByText("Pending", {exact: true});
-  for (const [theme, amber, mint] of [
-    ["dark", "rgb(223, 182, 152)", "rgb(193, 240, 214)"],
-    ["light", "rgb(134, 81, 46)", "rgb(36, 89, 61)"],
-  ] as const) {
-    for (const surface of [page, reference]) {
-      await surface.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    }
-    for (const panel of [pending, sample]) {
-      const link = panel.getByRole("link", {name: "Review in chat"});
-      await expect(link).toHaveCSS("color", mint);
-      await expect(link).toHaveCSS("font-size", "13px");
-      await expect(link).toHaveCSS("line-height", "20px");
-      await expect(cue(panel)).toHaveCSS("color", amber);
-    }
-  }
+  await expectApprovalAppearance(pending, sample);
   await expect(design.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await reference.close();
   await pending.scrollIntoViewIfNeeded();
@@ -195,7 +181,7 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   const title = repair.locator(".overflow-label > span");
   await expect(title).toHaveCSS("white-space", "nowrap");
   await expect(repair).toHaveAccessibleName(/PR #123 repair.*Waiting/);
-  expect(await title.evaluate(node => node.getBoundingClientRect().width > node.parentElement!.clientWidth)).toBe(true);
+  expect(await title.evaluate(node => node.scrollWidth > node.parentElement!.clientWidth)).toBe(true);
   if (testPointerAndMotion) {
     const status = repair.getByText("Waiting", {exact: true});
     const before = await status.boundingBox();
