@@ -4,6 +4,8 @@
 use std::sync::Arc;
 
 use af_egress::testing::RecordingTransport;
+use af_wire::activity::ActivityFrame;
+use af_wire::context::{ContextProgress, ContextState};
 use afr_agent::{ResultOutcome, RunOutput};
 use afr_tools::{Catalog, catalog::FILE_READ};
 use serde_json::json;
@@ -47,14 +49,20 @@ fn read_reporting(tokens: u32) -> Reply {
 
 /// Runs a conversation the whole physical window is open to against `replies`.
 async fn converse(replies: Vec<Reply>) -> (RunOutput, Vec<Seen>) {
+    let (output, _frames, seen) = watched(replies).await;
+    (output, seen)
+}
+
+/// [`converse`], with every frame the run sent.
+async fn watched(replies: Vec<Reply>) -> (RunOutput, Vec<ActivityFrame<'static>>, Vec<Seen>) {
     let (_scratch, client, _text) = workspace().await;
     let mut fake = Fake::serve(replies).await;
     let mut held = configured_run(&fake, &[FILE_READ.name()], "Read context.txt, then answer.");
     held.policy.context.context_cap_tokens = PHYSICAL;
     let (transport, _sent) = RecordingTransport::replying(200, "");
     let engine = engine_hosting(&fake, Catalog::hosted(Arc::new(transport)));
-    let (output, _frames) = run_with(&engine, &held, Some(&client)).await;
-    (output, fake.seen())
+    let (output, frames) = run_with(&engine, &held, Some(&client)).await;
+    (output, frames, fake.seen())
 }
 
 /// How many file reads `request` still carries.
@@ -68,6 +76,16 @@ fn reads(request: &Seen) -> usize {
 /// Whether `request` asks for notes: a summary call is offered no tool.
 fn is_summary(request: &Seen) -> bool {
     WIRE.offered(&request.body).is_empty()
+}
+
+fn states(frames: &[ActivityFrame<'_>]) -> Vec<ContextState> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            ActivityFrame::ContextProgress(ContextProgress { state, .. }) => Some(*state),
+            _ => None,
+        })
+        .collect()
 }
 
 // Value: protects=a chat the estimate counted short goes on;
@@ -155,4 +173,38 @@ async fn the_input_a_provider_reports_brings_the_summary_forward() {
     assert_eq!(seen.len(), 4);
     assert!(is_summary(&seen[2]));
     assert_eq!(reads(&seen[3]), 1, "the newest read stays word for word");
+}
+
+// Value: protects=a summary request that is itself too long covers less and is
+// sent again, and the person is never told it was interrupted.
+#[tokio::test]
+async fn a_summary_refused_for_its_length_covers_fewer_exchanges_the_second_time() {
+    let replies = vec![
+        tool_reply(WIRE),
+        tool_reply(WIRE),
+        read_reporting(24_000),
+        too_long(),
+        notes(),
+        notes(),
+        WIRE.answer(ANSWER),
+    ];
+    let (output, frames, seen) = watched(replies).await;
+
+    assert_eq!(output.result.content, ANSWER, "{:?}", output.result.outcome);
+    let summaries: Vec<usize> = seen
+        .iter()
+        .filter(|request| is_summary(request))
+        .map(|request| request.body.to_string().matches(READ).count())
+        .collect();
+    assert!(
+        summaries[1] < summaries[0],
+        "the refused summary covered {} lines, the next {}",
+        summaries[0],
+        summaries[1]
+    );
+    assert!(
+        !states(&frames).contains(&ContextState::Interrupted),
+        "{:?}",
+        states(&frames)
+    );
 }

@@ -337,10 +337,11 @@ async fn a_fleet_summary_for_another_model_is_not_read() {
 async fn a_fleet_compaction_saves_the_turns_it_covers() {
     let cases = [
         // Six turns and the message are thirteen messages, past the trigger;
-        // the planner keeps the newest two turns whole, so four are covered.
-        (6, 0, None, 1, 4),
-        // The summary and turns 3 to 8 are seven groups; the newest two stay.
-        (8, STORED, Some(2), STORED + 1, 6),
+        // the planner keeps the newest turn whole, which is all that half of
+        // this window's room holds, so five are covered.
+        (6, 0, None, 1, 5),
+        // The summary and turns 3 to 8 are seven groups; the newest one stays.
+        (8, STORED, Some(2), STORED + 1, 7),
     ];
 
     for (turns, version, prior_covered, generation, covered_through) in cases {
