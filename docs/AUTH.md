@@ -703,7 +703,7 @@ Remote sign-out refuses the current session, requires `has({reverification: "str
 
 The current device signs out through the existing client sign-out flow.
 
-`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. A single ten-second abort signal covers each operation, including both target read and revocation.
+`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. No clock of ours bounds an operation; it ends when the provider answers or the connection fails.
 
 Responses are limited to one MiB and parsed with runtime schemas. Mutations are not automatically replayed. No additional provider keys or credentials are introduced.
 
