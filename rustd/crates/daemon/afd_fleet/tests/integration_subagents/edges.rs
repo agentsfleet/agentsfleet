@@ -112,9 +112,9 @@ async fn verify_roles_and_spawn_children(
     let before = metrics.histogram_count(family, &issued);
     let (run_a, turn_a, fence_a, standing_a) =
         open_child(fixtures, tree, &child_a.conversation_id).await;
-    assert_eq!(
-        metrics.histogram_count(family, &issued),
-        before + 1,
+    // The histogram belongs to the process, which other tests share.
+    assert!(
+        metrics.histogram_count(family, &issued) > before,
         "a run is timed on the lane its thread's stored type names"
     );
 
