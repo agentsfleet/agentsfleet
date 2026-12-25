@@ -159,7 +159,7 @@ A run that fails before it reports also blocks the task as `completion_unverifie
 The task's message then repeats the runner's own reason and says the task can be resumed.
 One such reason is a goal check that could not run.
 
-That reason is the report's `failure_detail`.
+The runner's reason is the report's `failure_detail`.
 The task loop writes most of them, as the constants in `afr_agent`'s `loop/stopped.rs`.
 The supervisor and the model provider write their own.
 

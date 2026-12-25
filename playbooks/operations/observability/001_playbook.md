@@ -12,7 +12,7 @@ executable: false
 Installs one environment folder, six dashboards and seven Grafana-managed alerts from `assets/`.
 The six `dashboard*.json` files and `alerts.json` are the source for apply, review and drift checks.
 
-Reconcile any change made in the Grafana editor back into them.
+Reconcile any change made in the Grafana editor back into those asset files.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
 
 Both environments share one Grafana stack, namespace, datasource and ingest credential.

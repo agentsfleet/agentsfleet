@@ -184,9 +184,9 @@ Before recording the outcome, the worker checks `claimed_at` to confirm it still
 A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
 There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
 
-The worker gives up when the provider refuses the turn's own content or sends a reply nothing can read.
-It also gives up when Postgres refuses the turn's own data.
-Any other database error, such as a failover, is tried again.
+The worker gives up on a turn in two cases only.
+The provider refused the turn's own content or sent a reply nothing can read, or Postgres refused the turn's own data.
+Any other failure, a database failover included, is tried again.
 
 Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
 
@@ -195,9 +195,10 @@ A turn queued before sharing was turned off therefore stays private.
 A grant that cannot be read puts the turn back to be tried again.
 
 The provider can also turn a key away.
-Its account has no credit (`insufficient_quota`), or it refuses the key with a 401 or a 403 that names the key.
-The daemon then holds back every call under that key for five minutes and sends one to ask again.
+This happens when the key's account has no credit (`insufficient_quota`).
+It also happens when the provider refuses the key, with any 401 or with a 403 that names the key.
 
+The daemon then holds back every call under that key for five minutes and sends one to ask again.
 The next call uses a changed key at once; a turn already put back waits out its five minutes.
 Until a call succeeds, recall uses full-text search and queued turns wait without spending a try.
 
