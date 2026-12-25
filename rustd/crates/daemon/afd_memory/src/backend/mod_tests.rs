@@ -3,6 +3,7 @@
     reason = "unit tests assert invariants by panicking"
 )]
 use super::*;
+use af_observability::metrics::label::memory::{MemoryOpOutcome, MemoryOperation};
 
 #[test]
 fn should_scrub_secrets_before_backend_ingest() {
@@ -68,7 +69,7 @@ fn backend_error_codes_retryability_and_metric_outcomes() {
         assert_eq!(err.is_retryable(), retryable);
         assert_eq!(err.metric_outcome(), metric_outcome);
         assert_ne!(err.to_string(), "");
-        log_degraded("unit_test", &err);
+        log_degraded(MemoryOperation::Ingest, &err);
     }
 }
 
@@ -126,8 +127,8 @@ fn log_degraded_emits_bounded_http_status_and_provider_code_fields() {
         status: 404,
         provider_code: Some("model_not_found"),
     };
-    log_degraded("ingest", &bad);
-    log_degraded("search", &BackendError::Timeout);
+    log_degraded(MemoryOperation::Ingest, &bad);
+    log_degraded(MemoryOperation::EmbedSearch, &BackendError::Timeout);
 
     let events = capture.events();
     let http_event = events
@@ -141,7 +142,7 @@ fn log_degraded_emits_bounded_http_status_and_provider_code_fields() {
 
     let timeout_event = events
         .iter()
-        .find(|ev| ev.field("operation") == Some("search"))
+        .find(|ev| ev.field("operation") == Some("embed_search"))
         .expect("search warning captured");
     assert_eq!(timeout_event.field("error_code"), Some("timeout"));
     assert_eq!(timeout_event.field("http_status"), None);

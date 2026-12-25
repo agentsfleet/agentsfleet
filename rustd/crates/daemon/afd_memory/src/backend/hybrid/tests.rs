@@ -6,11 +6,15 @@
 use af_core::id::Uuid7;
 use af_secrets::Scrub;
 
-use super::{
-    ExistingFact, PreparedMutation, TURN_QUERY_MAX_BYTES, collect_texts, merge_candidates, openai,
-    prepare_mutations, turn_query_text,
+use super::openai::{self, ExistingFact, ReconcileAction};
+use super::reconcile::{
+    TURN_QUERY_MAX_BYTES, collect_texts, merge_candidates, prepare_mutations, turn_query_text,
 };
+use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
+
+/// When every fixture turn settled.
+const SETTLED: jiff::Timestamp = jiff::Timestamp::UNIX_EPOCH;
 
 #[test]
 fn turn_query_text_handles_empty_and_multibyte_truncation() {
@@ -41,14 +45,17 @@ fn merge_candidates_dedupes_and_stops_at_limit() {
     let f1 = ExistingFact {
         id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
         content: "one".into(),
+        updated_at: SETTLED,
     };
     let f2 = ExistingFact {
         id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
         content: "two".into(),
+        updated_at: SETTLED,
     };
     let f3 = ExistingFact {
         id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e03").expect("id3"),
         content: "three".into(),
+        updated_at: SETTLED,
     };
     let merged = merge_candidates(vec![f1.clone(), f2], vec![f1, f3], 2);
     assert_eq!(merged.len(), 2);
@@ -60,10 +67,12 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
         ExistingFact {
             id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
             content: "old".into(),
+            updated_at: SETTLED,
         },
         ExistingFact {
             id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
             content: "remove".into(),
+            updated_at: SETTLED,
         },
     ];
     let actions = openai::parse_actions(
@@ -72,7 +81,12 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
     )
     .expect("actions parse");
     assert_eq!(collect_texts(&actions), vec!["fresh", "newer"]);
-    let mutations = prepare_mutations(&existing, actions, vec!["[1]".into(), "[2]".into()], true);
+    let mutations = prepare_mutations(
+        &existing,
+        actions,
+        vec!["[1]".into(), "[2]".into()],
+        (SETTLED, true),
+    );
     assert!(matches!(
         mutations.as_slice(),
         [
@@ -84,19 +98,63 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
     let skipped = prepare_mutations(
         &existing,
         vec![
-            super::ReconcileAction::Add {
+            ReconcileAction::Add {
                 text: "no-embed".into(),
             },
-            super::ReconcileAction::Update {
+            ReconcileAction::Update {
                 index: 99,
                 text: "oob".into(),
             },
-            super::ReconcileAction::Delete { index: 99 },
+            ReconcileAction::Delete { index: 99 },
         ],
         Vec::new(),
-        false,
+        (SETTLED, false),
     );
     assert_eq!(skipped.len(), 0);
+}
+
+// Value: protects=a turn that waited out an outage does not undo what was
+// learned since; fails_when=its change to a newer fact is written, or the model
+// is not told which facts are newer; seam=the prompt and the prepared writes.
+#[test]
+fn a_late_turn_leaves_newer_facts_alone() {
+    let fact = |content: &str, updated_at| ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7"),
+        content: content.into(),
+        updated_at,
+    };
+    let later = SETTLED + jiff::SignedDuration::from_secs(1);
+    let existing = [
+        fact("Staging is eu-west.", later),
+        fact("CI is slow.", SETTLED),
+    ];
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
+    let turn = ScrubbedTurn::scrub(
+        id,
+        &scrub,
+        "Staging is us-east.".into(),
+        String::new(),
+        false,
+    );
+
+    let prompt = openai::build_reconcile_prompt(&existing, &turn, SETTLED);
+    assert!(prompt.contains("0 (newer than this turn): Staging is eu-west.\n1: CI is slow."));
+
+    let change = |index| ReconcileAction::Update {
+        index,
+        text: "changed".into(),
+    };
+    let mutations = prepare_mutations(
+        &existing,
+        vec![change(0), ReconcileAction::Delete { index: 0 }, change(1)],
+        vec!["[1]".into(), "[2]".into()],
+        (SETTLED, false),
+    );
+    assert!(matches!(
+        mutations.as_slice(),
+        [PreparedMutation::Update { embedding, .. }] if embedding == "[2]"
+    ));
 }
 
 #[tokio::test]

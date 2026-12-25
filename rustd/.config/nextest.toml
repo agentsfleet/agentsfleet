@@ -86,11 +86,11 @@ filter = '''
 '''
 threads-required = "num-test-threads"
 
-# `integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
+# `integration_hybrid*` and `integration_quota_cooldown` tests drain the shared `memory.ingest_jobs` queue on the
 # shared test database; serialize them across nextest processes so concurrent
 # workers cannot steal each other's queued turns.
 [[profile.default.overrides]]
-filter = 'test(/^integration_hybrid(_edges)?::/)'
+filter = 'test(/^integration_(hybrid(_edges)?|quota_cooldown)::/)'
 test-group = 'memory-ingest'
 
 [profile.unit]

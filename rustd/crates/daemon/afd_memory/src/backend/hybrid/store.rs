@@ -30,6 +30,7 @@ struct SearchRow {
 struct FactRow {
     id: Uuid7,
     content: String,
+    updated_at: jiff_sqlx::Timestamp,
 }
 
 /// Prepared mutation ready to commit into `memory.entries`.
@@ -176,6 +177,7 @@ fn fact_rows_to_existing(rows: Vec<FactRow>) -> Vec<ExistingFact> {
         .map(|row| ExistingFact {
             id: row.id,
             content: row.content,
+            updated_at: row.updated_at.to_jiff(),
         })
         .collect()
 }

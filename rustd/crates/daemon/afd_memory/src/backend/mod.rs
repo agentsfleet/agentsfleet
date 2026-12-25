@@ -6,6 +6,7 @@
 //! — implemented by [`hybrid::PgHybridBackend`] directly over Postgres `pgvector`
 //! + `GIN` and [`pg_text::PgTextBackend`] as a zero-dependency fallback.
 
+mod failure;
 pub mod hybrid;
 pub mod pg_text;
 
@@ -14,13 +15,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_observability::metrics::label::memory::MemoryOpOutcome;
 use af_secrets::{Clean, Scrub};
 use async_trait::async_trait;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-/// Event logged whenever an external memory backend times out or degrades.
-pub const EVENT_BACKEND_DEGRADED: &str = "memory_backend_degraded";
+pub use self::failure::{BackendError, EVENT_BACKEND_DEGRADED, log_degraded};
+pub(crate) use self::failure::{QUOTA_COOLDOWN, known_provider_code};
 
 /// Tenant + fleet scope enforced on every backend read or write.
 ///
@@ -62,6 +63,8 @@ pub struct ScrubbedTurn {
     user_message: Clean<String>,
     assistant_message: Clean<String>,
     shared: bool,
+    /// When the turn settled, for one read back from the queue.
+    settled_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -88,6 +91,7 @@ impl ScrubbedTurn {
             user_message: scrub.clean(user_message),
             assistant_message: scrub.clean(assistant_message),
             shared,
+            settled_at: None,
         }
     }
 
@@ -115,6 +119,19 @@ impl ScrubbedTurn {
         self.shared
     }
 
+    /// The same turn, settled at `at` rather than when it is read: a turn that
+    /// waited in the queue must not pass for news.
+    #[must_use]
+    pub(crate) const fn settled(mut self, at: Timestamp) -> Self {
+        self.settled_at = Some(at);
+        self
+    }
+
+    /// When the turn settled: now, unless it waited in the queue.
+    pub(crate) fn settled_at(&self) -> Timestamp {
+        self.settled_at.unwrap_or_else(af_core::clock::now)
+    }
+
     pub(crate) fn to_persisted_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string(&PersistedTurn {
             turn_id: self.turn_id.as_str().to_owned(),
@@ -138,153 +155,8 @@ impl ScrubbedTurn {
             user_message: empty.clean(parsed.user_message),
             assistant_message: empty.clean(parsed.assistant_message),
             shared: parsed.shared,
+            settled_at: None,
         })
-    }
-}
-
-/// Failure modes returned by a [`MemoryBackend`].
-#[derive(Debug, Clone)]
-pub enum BackendError {
-    /// Call exceeded its per-operation deadline.
-    Timeout,
-    /// Backend was unreachable or answered 5xx / 429.
-    Unavailable(String),
-    /// Upstream HTTP transport or body stream failure with causal source preserved.
-    Transport(Arc<reqwest::Error>),
-    /// Backend rejected our API key (401/403).
-    Unauthorized,
-    /// Backend answered with malformed JSON or 4xx client error.
-    BadResponse(String),
-    /// Complete HTTP 2xx body failed JSON decoding with causal source preserved.
-    Decode(Arc<serde_json::Error>),
-    /// Upstream HTTP status failure carrying structured status and allowlisted provider code.
-    Http {
-        /// Upstream HTTP status code (`400..=599`).
-        status: u16,
-        /// Closed allowlisted upstream provider error code, when recognized.
-        provider_code: Option<&'static str>,
-    },
-}
-
-impl BackendError {
-    /// Stable low-cardinality code recorded on `memory_backend_degraded` logs.
-    #[must_use]
-    pub const fn code(&self) -> &'static str {
-        match self {
-            Self::Timeout => "timeout",
-            Self::Unavailable(_) | Self::Transport(_) => "unavailable",
-            Self::Unauthorized => "unauthorized",
-            Self::BadResponse(_) | Self::Decode(_) => "bad_response",
-            Self::Http { status, .. } => match *status {
-                401 | 403 => "unauthorized",
-                429 | 500..=599 => "unavailable",
-                _ => "bad_response",
-            },
-        }
-    }
-
-    /// Whether an async ingest job should retry after this failure.
-    #[must_use]
-    pub const fn is_retryable(&self) -> bool {
-        match self {
-            Self::Timeout | Self::Unavailable(_) | Self::Transport(_) => true,
-            Self::Unauthorized | Self::BadResponse(_) | Self::Decode(_) => false,
-            Self::Http { status, .. } => matches!(*status, 429 | 500..=599),
-        }
-    }
-
-    /// Closed telemetry outcome label matching this failure mode.
-    #[must_use]
-    pub const fn metric_outcome(&self) -> MemoryOpOutcome {
-        match self {
-            Self::Timeout => MemoryOpOutcome::Timeout,
-            Self::Unavailable(_) | Self::Transport(_) => MemoryOpOutcome::Unavailable,
-            Self::Unauthorized => MemoryOpOutcome::Unauthorized,
-            Self::BadResponse(_) | Self::Decode(_) => MemoryOpOutcome::BadResponse,
-            Self::Http { status, .. } => match *status {
-                401 | 403 => MemoryOpOutcome::Unauthorized,
-                429 | 500..=599 => MemoryOpOutcome::Unavailable,
-                _ => MemoryOpOutcome::BadResponse,
-            },
-        }
-    }
-
-    /// Bounded upstream HTTP status code when recorded on this failure.
-    #[must_use]
-    pub const fn http_status(&self) -> Option<u16> {
-        match self {
-            Self::Http { status, .. } => Some(*status),
-            Self::Timeout
-            | Self::Unavailable(_)
-            | Self::Transport(_)
-            | Self::Unauthorized
-            | Self::BadResponse(_)
-            | Self::Decode(_) => None,
-        }
-    }
-
-    /// Bounded allowlisted upstream provider error code (never raw body text).
-    #[must_use]
-    pub const fn provider_code(&self) -> Option<&'static str> {
-        match self {
-            Self::Http { provider_code, .. } => *provider_code,
-            Self::Timeout
-            | Self::Unavailable(_)
-            | Self::Transport(_)
-            | Self::Unauthorized
-            | Self::BadResponse(_)
-            | Self::Decode(_) => None,
-        }
-    }
-}
-
-/// Maps an upstream provider error code to a closed static allowlist so
-/// operator logs never carry arbitrary upstream response strings.
-#[must_use]
-pub(crate) fn known_provider_code(raw: &str) -> Option<&'static str> {
-    match raw {
-        "model_not_found" => Some("model_not_found"),
-        "invalid_api_key" => Some("invalid_api_key"),
-        "insufficient_quota" => Some("insufficient_quota"),
-        "rate_limit_exceeded" => Some("rate_limit_exceeded"),
-        "context_length_exceeded" => Some("context_length_exceeded"),
-        "server_error" => Some("server_error"),
-        _ => None,
-    }
-}
-
-impl fmt::Display for BackendError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Timeout => f.write_str("memory backend timed out"),
-            Self::Unavailable(detail) => write!(f, "memory backend unavailable: {detail}"),
-            Self::Transport(err) => write!(f, "memory backend unavailable: {err}"),
-            Self::Unauthorized => f.write_str("memory backend rejected credentials"),
-            Self::BadResponse(detail) => write!(f, "memory backend bad response: {detail}"),
-            Self::Decode(err) => write!(f, "memory backend bad response: {err}"),
-            Self::Http {
-                status,
-                provider_code: Some(code),
-            } => write!(f, "memory backend HTTP {status} ({code})"),
-            Self::Http {
-                status,
-                provider_code: None,
-            } => write!(f, "memory backend HTTP {status}"),
-        }
-    }
-}
-
-impl std::error::Error for BackendError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Transport(err) => Some(err.as_ref()),
-            Self::Decode(err) => Some(err.as_ref()),
-            Self::Timeout
-            | Self::Unavailable(_)
-            | Self::Unauthorized
-            | Self::BadResponse(_)
-            | Self::Http { .. } => None,
-        }
     }
 }
 
@@ -322,17 +194,6 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
 
     /// Deletes every backend row belonging to `workspace_id`.
     async fn purge_workspace(&self, workspace_id: &Uuid7) -> Result<(), BackendError>;
-}
-
-/// Logs degraded external backend operations without ever emitting credentials or payloads.
-pub fn log_degraded(operation: &'static str, error: &BackendError) {
-    let (error_code, http_status, provider_code, event) = (
-        error.code(),
-        error.http_status(),
-        error.provider_code(),
-        EVENT_BACKEND_DEGRADED,
-    );
-    tracing::warn!(operation, error_code, http_status, provider_code, event);
 }
 
 #[cfg(test)]

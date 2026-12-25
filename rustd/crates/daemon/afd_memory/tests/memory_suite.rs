@@ -29,3 +29,5 @@ mod integration_hybrid_search_guards;
 mod integration_ingest_wake;
 #[path = "integration_memory_metrics.rs"]
 mod integration_memory_metrics;
+#[path = "integration_quota_cooldown.rs"]
+mod integration_quota_cooldown;

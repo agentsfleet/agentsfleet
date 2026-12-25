@@ -17,12 +17,15 @@ const FK_ENTRIES_FLEET_WORKSPACE: &str = "fk_entries_fleet_workspace";
 
 /// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction
 /// using at most three batched statements (one per operation kind).
+///
+/// Each fact is dated `settled_at`, when its turn settled, and none that a later
+/// turn has written since is changed.
 pub(super) async fn apply_mutations(
     database: &Db,
     entropy: &Entropy,
     scope: &MemoryScope,
     mutations: Vec<PreparedMutation>,
-    now: Timestamp,
+    settled_at: Timestamp,
 ) -> Result<(), BackendError> {
     if mutations.is_empty() {
         return Ok(());
@@ -37,7 +40,7 @@ pub(super) async fn apply_mutations(
                 shared,
             } => {
                 let id = entropy
-                    .uuid7(now)
+                    .uuid7(settled_at)
                     .map_err(|err| BackendError::Unavailable(err.to_string()))?;
                 inserts.push(id, true, content, shared, embedding);
             }
@@ -52,7 +55,7 @@ pub(super) async fn apply_mutations(
     }
     let mut connection = acquire(database).await?;
     let mut tx = begin_memory_tx(&mut connection).await?;
-    let ts = jiff_sqlx::ToSqlx::to_sqlx(now);
+    let ts = jiff_sqlx::ToSqlx::to_sqlx(settled_at);
     if !inserts.ids.is_empty()
         && let Err(err) = sqlx::query(INSERT_FACT)
             .bind(&inserts.ids)
@@ -93,6 +96,7 @@ pub(super) async fn apply_mutations(
             .bind(&deletes)
             .bind(&scope.fleet_id)
             .bind(&scope.workspace_id)
+            .bind(ts)
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;

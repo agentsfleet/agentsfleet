@@ -9,7 +9,9 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use af_core::id::Uuid7;
-use af_observability::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
+use af_observability::metrics::label::memory::{
+    MemoryBackendKind, MemoryOpOutcome, MemoryOperation,
+};
 use af_observability::producers::memory as memory_metrics;
 use af_wire::memory::{
     LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryDelta, MemoryLoadResponse, MemoryRecallResponse,
@@ -210,7 +212,7 @@ impl Memories {
                     err.metric_outcome(),
                     search_started.elapsed(),
                 );
-                log_degraded("recall", &err);
+                log_degraded(MemoryOperation::Recall, &err);
             }
         }
     }

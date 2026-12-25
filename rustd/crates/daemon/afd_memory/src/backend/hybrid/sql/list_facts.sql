@@ -1,4 +1,4 @@
-SELECT id, content
+SELECT id, content, updated_at
   FROM memory.entries
  WHERE fleet_id = $1
    AND workspace_id = $2

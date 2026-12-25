@@ -12,6 +12,11 @@ pub(crate) const COMPLETE: &str = include_str!("complete.sql");
 /// `$1` id, `$2` now, `$3` `last_error`, `$4` `next_attempt_at`.
 pub(crate) const RETRY: &str = include_str!("retry.sql");
 
+/// Puts a job back without spending an attempt.
+///
+/// `$1` id, `$2` claim instant, `$3` now, `$4` `last_error`, `$5` `next_attempt_at`.
+pub(crate) const POSTPONE: &str = include_str!("postpone.sql");
+
 /// `$1` id, `$2` now, `$3` `last_error`.
 pub(crate) const ABANDON: &str = include_str!("abandon.sql");
 

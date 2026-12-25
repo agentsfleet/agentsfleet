@@ -29,7 +29,7 @@ ranked AS (
       FROM vec
       FULL OUTER JOIN fts ON fts.id = vec.id
 )
-SELECT e.id, e.content
+SELECT e.id, e.content, e.updated_at
   FROM ranked r
   JOIN memory.entries e ON e.id = r.id
  ORDER BY r.score DESC, e.updated_at DESC, e.id DESC

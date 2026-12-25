@@ -181,6 +181,15 @@ By default, `IngestWorker` asks `gpt-5.4-nano` through `/chat/completions` which
 For new or changed facts, it calls `/embeddings` with `text-embedding-3-small`.
 Before recording the outcome, the worker checks `claimed_at` to confirm it still owns the job.
 
+A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
+There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
+Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
+The worker gives up only on a failure that a retry cannot change, such as a refused key or an unreadable reply.
+
+When the provider answers `insufficient_quota`, its account has no credit left.
+The daemon then holds back every call under that key for five minutes and sends one to ask again; a changed key is tried at once.
+Until a call succeeds, recall uses full-text search and queued turns wait without spending a try.
+
 Deleting a fleet or workspace removes its entries and queued jobs through `ON DELETE CASCADE`.
 If deletion finishes first, Postgres returns `23503` because the owner no longer exists.
 The worker drops the pending insert.
