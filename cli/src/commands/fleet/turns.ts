@@ -13,6 +13,7 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isNumber, isString } from "../../lib/guards.ts";
 import { wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { nextPageCommand } from "../../lib/next-page.ts";
 import { TURN_STATUS } from "../../constants/turn-status.ts";
 import { ui, type UiTheme, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
@@ -69,7 +70,8 @@ const renderStatus = (status: string | null | undefined, theme: UiTheme): string
   return theme.dim(status);
 };
 
-const previewText = (text: string | null | undefined): string => {
+/** A reply on one line, ending in "…" when it goes on. */
+export const previewText = (text: string | null | undefined): string => {
   if (!isString(text) || text.length === 0) return "";
   const oneline = text.replace(/\s+/g, " ").trim();
   return oneline.length > PREVIEW_MAX ? `${oneline.slice(0, PREVIEW_MAX - 3)}…` : oneline;
@@ -128,7 +130,9 @@ export const turnsEffectFromFlags = (
     }
     if (res.next_cursor) {
       yield* output.info(
-        ui.dim(`  More: agentsfleet fleet turns ${flags.fleetId} --cursor=${res.next_cursor}`),
+        ui.dim(`  More: ${nextPageCommand(`agentsfleet fleet turns ${flags.fleetId}`, {
+          "--actor": flags.actor, "--since": flags.since, "--limit": flags.limit, "--cursor": res.next_cursor,
+        })}`),
       );
     }
   });
