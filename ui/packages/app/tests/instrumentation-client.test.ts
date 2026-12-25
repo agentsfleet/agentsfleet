@@ -32,40 +32,53 @@ describe("instrumentation-client", () => {
 
     const listeners = (window as typeof window & { __listeners: Map<string, EventListener> }).__listeners;
     listeners.get("error")?.({
-      message: "boom",
-      error: new Error("boom"),
+      message: "boom https://secret.example?token=raw_secret",
+      error: new TypeError("boom secret"),
     } as unknown as Event);
     listeners.get("error")?.({
       message: "",
       error: undefined,
     } as unknown as Event);
     listeners.get("unhandledrejection")?.({
-      reason: new Error("reject"),
+      reason: new RangeError("reject secret"),
     } as unknown as Event);
     listeners.get("unhandledrejection")?.({
-      reason: "string-reject",
+      reason: "string-reject secret",
     } as unknown as Event);
-    listeners.get("unhandledrejection")?.({
-      reason: { code: "E_FAIL" },
-    } as unknown as Event);
+    const circular: Record<string, unknown> = { token: "sk-live-secret" };
+    circular.self = circular;
+    listeners.get("unhandledrejection")?.({ reason: circular } as unknown as Event);
+    listeners.get("unhandledrejection")?.({ reason: BigInt(42) } as unknown as Event);
 
-    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", expect.objectContaining({
+    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", {
       source: "window_error",
       surface: "browser_runtime",
-    }));
-    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", expect.objectContaining({
+      error_code: "TypeError",
+    });
+    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", {
+      source: "window_error",
+      surface: "browser_runtime",
+      error_code: "UnknownError",
+    });
+    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", {
       source: "window_unhandled_rejection",
       surface: "browser_runtime",
-      error_message: "reject",
-    }));
-    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", expect.objectContaining({
+      error_code: "RangeError",
+    });
+    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", {
       source: "window_unhandled_rejection",
-      error_message: "string-reject",
-    }));
-    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", expect.objectContaining({
+      surface: "browser_runtime",
+      error_code: "StringRejection",
+    });
+    expect(trackAppEvent).toHaveBeenCalledWith("ui_runtime_error", {
       source: "window_unhandled_rejection",
-      error_message: JSON.stringify({ code: "E_FAIL" }),
-    }));
+      surface: "browser_runtime",
+      error_code: "UnknownError",
+    });
+    for (const [, payload] of trackAppEvent.mock.calls) {
+      expect(payload).not.toHaveProperty("error_message");
+      expect(JSON.stringify(payload)).not.toContain("secret");
+    }
   });
 
   it("tracks router transition start", async () => {
@@ -103,9 +116,9 @@ describe("instrumentation-client", () => {
     listeners.get("unhandledrejection")?.({ reason: "private rejection details" } as unknown as Event);
     expect(trackAppEvent).not.toHaveBeenCalled();
     window.location.pathname = "/workspaces";
-    listeners.get("error")?.({ message: "product failure" } as unknown as Event);
+    listeners.get("error")?.({ message: "product failure", error: new Error("product failure") } as unknown as Event);
     expect(trackAppEvent).toHaveBeenCalledExactlyOnceWith("ui_runtime_error", {
-      source: "window_error", surface: "browser_runtime", error_message: "product failure",
+      source: "window_error", surface: "browser_runtime", error_code: "Error",
     });
   });
 

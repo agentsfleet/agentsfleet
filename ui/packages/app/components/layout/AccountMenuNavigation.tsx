@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { SignOutIcon } from "@phosphor-icons/react/ssr";
 import { cn, OrbitMark, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from "@agentsfleet/design-system";
 import { AuthSignOutButton } from "@/lib/auth/client";
-import { trackNavigationClicked } from "@/lib/analytics/posthog";
+import { resetAnalyticsIdentity, trackNavigationClicked } from "@/lib/analytics/posthog";
 import { NAV_SURFACE, NAV_ICON_SIZE, WORKSPACE_NAV, navSource, resolveActiveHref, resolveHref, type NavEntry } from "./sidebar-navigation-data";
 import { ACCOUNT_NAV } from "./account-menu-data";
 import { Suspense } from "react";
@@ -32,7 +32,7 @@ export function AccountMenuNavigation({workspaceId, billing}: Props) {
       </a>
     </DropdownMenuItem>
     <DropdownMenuSeparator />
-    <AuthSignOutButton redirectUrl="/sign-in"><DropdownMenuItem className="gap-lg px-xl"><SignOutIcon size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" />Sign out</DropdownMenuItem></AuthSignOutButton>
+    <AuthSignOutButton redirectUrl="/sign-in"><DropdownMenuItem className="gap-lg px-xl" onSelect={() => resetAnalyticsIdentity()}><SignOutIcon size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" />Sign out</DropdownMenuItem></AuthSignOutButton>
   </>;
 }
 

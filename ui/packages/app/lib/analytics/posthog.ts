@@ -1,37 +1,24 @@
 "use client";
 
-import { resolveConfig } from "./config";
+import { PUBLIC_ANALYTICS_CONFIG, resolveConfig, type AnalyticsConfig } from "./config";
 import { EVENT_PROP_KEYS, type EventName, type EventProps } from "./events";
-import { filterAuthenticationEvent, onAuthenticationRoute } from "./auth-privacy";
+import {
+  filterAuthenticationEvent,
+  onAuthenticationRoute,
+  POSTHOG_PRIVACY_OPTIONS,
+  sanitizeOutgoingEvent,
+  sanitizeProps,
+  type AnalyticsProps,
+  type AnalyticsValue,
+} from "./auth-privacy";
 import { AnalyticsIdentityGate, type AnalyticsIdentityReader } from "./identity-gate";
 
 const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
 const ANALYTICS_IDLE_TIMEOUT_MS = 1_500;
 // Lets a signed-out mount detect a prior session without PostHog internals.
 const IDENTIFIED_MARKER_KEY = "uz_analytics_identified";
-
-type AnalyticsValue = string | number | boolean;
-
-type AnalyticsProps = {
-  source: string;
-  surface: string;
-  target?: string;
-  path?: string;
-  user_id?: string;
-  email?: string;
-  workspace_id?: string;
-  workspace_count?: number;
-  workspace_plan?: string;
-  paused?: boolean;
-  has_error?: boolean;
-  has_pr_url?: boolean;
-  error_code?: string;
-  error_message?: string;
-  reason?: string;
-  visibility?: string;
-  source_kind?: string;
-  outcome?: string;
-};
+// Subsequent PostHog events carry the active workspace group.
+const GROUP_TYPE_WORKSPACE = "workspace";
 
 type PostHogLike = {
   init: (key: string, options?: Record<string, unknown>) => void;
@@ -39,32 +26,9 @@ type PostHogLike = {
   identify?: (distinctId: string, properties?: Record<string, AnalyticsValue>) => void;
   group?: (groupType: string, groupKey: string, properties?: Record<string, AnalyticsValue>) => void;
   setPersonProperties?: (props: Record<string, AnalyticsValue>) => void;
+  get_distinct_id?: () => string;
   reset?: () => void;
 };
-
-// Subsequent PostHog events carry the active workspace group.
-const GROUP_TYPE_WORKSPACE = "workspace";
-
-const ALLOWED_PROP_KEYS = new Set<keyof AnalyticsProps>([
-  "source",
-  "surface",
-  "target",
-  "path",
-  "user_id",
-  "email",
-  "workspace_id",
-  "workspace_count",
-  "workspace_plan",
-  "paused",
-  "has_error",
-  "has_pr_url",
-  "error_code",
-  "error_message",
-  "reason",
-  "visibility",
-  "source_kind",
-  "outcome",
-]);
 
 let analyticsEnabled = false;
 // Distinguishes disabled config from a client that has not loaded yet.
@@ -84,27 +48,6 @@ let pendingContext: AnalyticsContext | null = null;
 // the bound is this tab's memory, not a server rule, if loading stalls.
 const MAX_PENDING_EVENTS = 20;
 let pendingTurns: Array<{ event: string; payload: Record<string, AnalyticsValue> }> = [];
-
-function sanitizeProps(properties: Partial<AnalyticsProps>): Record<string, AnalyticsValue> {
-  const out: Record<string, AnalyticsValue> = {};
-  // `Object.entries` widens optional props to a non-null value type, but at
-  // runtime a caller can pass `{ key: undefined }`; keep the null check so an
-  // explicit-undefined prop is dropped rather than stringified to "undefined".
-  const entries = Object.entries(properties) as Array<[string, AnalyticsValue | undefined]>;
-  for (const [key, value] of entries) {
-    const typedKey = key as keyof AnalyticsProps;
-    if (!ALLOWED_PROP_KEYS.has(typedKey)) continue;
-    if (value == null) continue;
-    if (typeof value === "boolean" || typeof value === "number") {
-      out[key] = value;
-      continue;
-    }
-    const safeValue = String(value).trim();
-    if (safeValue.length === 0) continue;
-    out[key] = safeValue;
-  }
-  return out;
-}
 
 // localStorage can be absent or throw in locked-down privacy modes, so every
 // marker operation is best-effort despite the non-null lib.dom type.
@@ -133,10 +76,29 @@ function waitForAnalyticsIdle(): Promise<void> {
   });
 }
 
+function safeCapture(client: PostHogLike, event: string, payload: Record<string, AnalyticsValue>): void {
+  try {
+    client.capture(event, payload);
+  } catch {
+    // A failing analytics transport must never interrupt product navigation or mutations.
+  }
+}
+
+function resetClientOnly(): void {
+  identifiedUserId = null;
+  groupedWorkspaceId = null;
+  if (analyticsEnabled && posthogClient?.reset) {
+    pendingReset = true;
+    posthogClient.reset();
+  }
+  pendingReset = false;
+  withMarkerStore((store) => store.removeItem(IDENTIFIED_MARKER_KEY));
+}
+
 function captureOrQueue(event: string, payload: Record<string, AnalyticsValue>): void {
   if (filterAuthenticationEvent(payload) === null || !identityGate.queueIsCurrent()) return;
   if (posthogClient !== null && identityReady()) {
-    posthogClient.capture(event, payload);
+    safeCapture(posthogClient, event, payload);
     return;
   }
   if (pendingTurns.length < MAX_PENDING_EVENTS) pendingTurns.push({ event, payload });
@@ -146,7 +108,14 @@ function captureOrQueue(event: string, payload: Record<string, AnalyticsValue>):
 function identityReady(): boolean {
   return identityGate.prepare((identity) => {
     const priorId = identifiedUserId ?? pendingIdentify?.id;
+    const staleDifferentUser =
+      identity !== null
+      && priorId === undefined
+      && hasStaleAnalyticsIdentity()
+      && typeof posthogClient?.get_distinct_id === "function"
+      && posthogClient.get_distinct_id() !== identity.id;
     if (pendingReset || (priorId && priorId !== identity?.id)) resetAnalyticsIdentity();
+    else if (staleDifferentUser) resetClientOnly();
     pendingIdentify = null;
     if (identity) identifyAnalyticsUser(identity);
     else if (hasStaleAnalyticsIdentity()) resetAnalyticsIdentity();
@@ -158,14 +127,7 @@ export async function initAnalytics(prepare?: AnalyticsIdentityReader): Promise<
   if (onAuthenticationRoute() || typeof window === "undefined") return;
   if (posthogClient) { flushPending(); return; }
   if (initialization) return initialization;
-  // Static dot-access literals are required so Next.js / Turbopack inlines
-  // NEXT_PUBLIC_* values into the browser bundle; passing bare `process.env`
-  // evaluates to `{}` at runtime in client chunks.
-  const cfg = resolveConfig({
-    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
-    NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-    NEXT_PUBLIC_POSTHOG_ENABLED: process.env.NEXT_PUBLIC_POSTHOG_ENABLED,
-  });
+  const cfg = PUBLIC_ANALYTICS_CONFIG;
   analyticsEnabled = cfg.enabled;
   if (!cfg.enabled || !cfg.key) return;
   analyticsConfigured = true;
@@ -176,14 +138,15 @@ export async function initAnalytics(prepare?: AnalyticsIdentityReader): Promise<
   return initialization;
 }
 
-async function initializeClient(cfg: ReturnType<typeof resolveConfig>): Promise<void> {
+async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
   await waitForAnalyticsIdle();
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const loaded = await import("posthog-js");
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const posthog = loaded.default as PostHogLike;
   posthog.init(cfg.key, {
-    before_send: (event: unknown) => identityGate.allowsEvents() ? filterAuthenticationEvent(event) : null,
+    ...POSTHOG_PRIVACY_OPTIONS,
+    before_send: (event: unknown) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
     // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
     loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },
     api_host: cfg.host,
@@ -210,7 +173,7 @@ function flushPending(): void {
   // Reset discards events from the prior session; remaining events follow context.
   const queuedTurns = pendingTurns;
   pendingTurns = [];
-  for (const queued of queuedTurns) posthogClient.capture(queued.event, queued.payload);
+  for (const queued of queuedTurns) safeCapture(posthogClient, queued.event, queued.payload);
 }
 
 export function identifyAnalyticsUser(user: { id: string; email?: string | null }): void {

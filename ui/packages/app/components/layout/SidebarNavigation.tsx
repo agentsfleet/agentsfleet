@@ -42,12 +42,14 @@ export function DesktopSidebarNavigation({
 
 }) {
   const pathname = usePathname();
+  const { isLoaded } = useCurrentUser();
   const {collapsed, width} = useShellSidebar();
   const workspaceId =
     workspaceIdFromPath(pathname) ?? workspaces[0]?.id ?? null;
   useEffect(() => {
+    if (isLoaded === false) return;
     setAnalyticsContext({workspaceId, workspaceCount: workspaces.length});
-  }, [workspaceId, workspaces.length]);
+  }, [workspaceId, workspaces.length, isLoaded]);
   return (
     <div
       className={cn(

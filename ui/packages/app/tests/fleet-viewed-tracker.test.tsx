@@ -1,12 +1,20 @@
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
-const { captureProductEventMock } = vi.hoisted(() => ({ captureProductEventMock: vi.fn() }));
+const { captureProductEventMock, authState } = vi.hoisted(() => ({
+  captureProductEventMock: vi.fn(),
+  authState: { isLoaded: true },
+}));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
+vi.mock("@/lib/auth/client", () => ({ useCurrentUser: () => authState }));
 
 import { FleetViewedTracker } from "../app/(dashboard)/w/[workspaceId]/fleets/[id]/components/FleetViewedTracker";
 import { EVENTS } from "../lib/analytics/events";
+
+beforeEach(() => {
+  authState.isLoaded = true;
+});
 
 afterEach(() => {
   cleanup();
@@ -29,5 +37,21 @@ describe("FleetViewedTracker", () => {
     );
     rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_1", status: "archived" }));
     expect(captureProductEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits until auth hydration finishes before emitting fleet_viewed once", () => {
+    authState.isLoaded = false;
+    const { rerender } = render(
+      React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }),
+    );
+    expect(captureProductEventMock).not.toHaveBeenCalled();
+
+    authState.isLoaded = true;
+    rerender(React.createElement(FleetViewedTracker, { fleetId: "zom_2", status: "running" }));
+    expect(captureProductEventMock).toHaveBeenCalledTimes(1);
+    expect(captureProductEventMock).toHaveBeenCalledWith(EVENTS.fleet_viewed, {
+      fleet_id: "zom_2",
+      status: "running",
+    });
   });
 });
