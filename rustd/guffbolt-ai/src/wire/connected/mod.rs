@@ -39,7 +39,7 @@ use crate::{Chunk, Error, Inputs, Model, Request, Result};
 /// Streaming a turn needs a Tokio runtime with its time driver enabled: the
 /// idle deadline and the retry's backoff are Tokio timers.
 ///
-/// [`Model::measure`] estimates here: one token to every two bytes of the
+/// [`Model::measure`] estimates here: one token to every four bytes of the
 /// encoded request, media bytes left out.
 pub struct Connected {
     route: Route,

@@ -22,10 +22,12 @@ af_core::error_lifts!(Error, ErrorKind:
     url::ParseError => Url,
 );
 
-/// The provider ended the turn with its own error, named `reason`.
-pub(crate) fn ended(reason: &str, source: Cause) -> Error {
+/// The provider ended the turn with its own error, named `reason`, for a
+/// request too long for its model when `context_full`.
+pub(crate) fn ended(reason: &str, context_full: bool, source: Cause) -> Error {
     Error::from(ErrorKind::Ended {
         reason: reason.to_owned(),
+        context_full,
         source,
     })
 }
@@ -76,11 +78,13 @@ pub(crate) fn provider(failure: guffbolt_ai::Error) -> Error {
     };
     let named = code(&failure);
     let oversize = failure.is_reply_too_large();
+    let context_full = failure.is_context_full();
     let source = failure.into_cause().unwrap_or_else(Into::into);
     match kind {
         Failure::Refused { status } => Error::from(ErrorKind::Refused {
             status,
             code: named,
+            context_full,
             source: Some(source),
         }),
         _ if oversize => Error::from(ErrorKind::Oversize {
@@ -88,7 +92,11 @@ pub(crate) fn provider(failure: guffbolt_ai::Error) -> Error {
             limit: crate::transport::REPLY_MAX_BYTES,
         }),
         Failure::Lost => Error::lost(source),
-        Failure::Ended => ended(named.as_deref().unwrap_or(UNNAMED_END), source),
+        Failure::Ended => ended(
+            named.as_deref().unwrap_or(UNNAMED_END),
+            context_full,
+            source,
+        ),
         // `Unread`, and any kind a later guffbolt-ai names.
         _ => Error::from(ErrorKind::Wire { source }),
     }

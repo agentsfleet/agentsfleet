@@ -18,22 +18,26 @@ use super::support::{
 
 const OPERATING: u32 = 8192;
 /// Lines in the tool result. Each is 21 bytes on the wire (its newline
-/// escaped), so about 10.5 estimated tokens: one read (7,980) passes the
+/// escaped), so about 5.25 estimated tokens: one read (7,980) passes the
 /// operating cap's 90 percent (7,373) and two reads (15,960) pass the larger
 /// cap's (14,400), while one read and the screenshot's encoded bytes stay
 /// under it.
-const LINES: usize = 760;
+const LINES: usize = 1520;
 /// What the runtime estimates a sent body at.
 fn estimated(raw: &[u8]) -> u64 {
     guffbolt_ai::wire::input_tokens(std::str::from_utf8(raw).unwrap()) as u64
 }
-const PHYSICAL: u32 = 32_768;
+pub(super) const PHYSICAL: u32 = 32_768;
 const FILE: &str = "context.txt";
 const SHOT: &str = "shot.png";
 const FRESH_SIGNATURE: &str = "fresh-prefix-signature";
 const OLD_SIGNATURE: &str = "old-prefix-signature";
 
-fn configured_run(fake: &Fake, tools: &[&str], message: &str) -> af_wire::run::RunPayload<'static> {
+pub(super) fn configured_run(
+    fake: &Fake,
+    tools: &[&str],
+    message: &str,
+) -> af_wire::run::RunPayload<'static> {
     let mut held = payload(&Wire::Messages.provider(), tools, message);
     held.policy.inference = Some(af_wire::inference::ModelInference {
         api: af_wire::inference::InferenceApi::Messages,
@@ -47,7 +51,7 @@ fn configured_run(fake: &Fake, tools: &[&str], message: &str) -> af_wire::run::R
     held
 }
 
-async fn workspace() -> (tempfile::TempDir, afr_guest_client::Client, String) {
+pub(super) async fn workspace() -> (tempfile::TempDir, afr_guest_client::Client, String) {
     let scratch = tempfile::tempdir().unwrap();
     let socket = scratch.path().join("agent.sock");
     let root = scratch.path().join("workspace");
@@ -70,19 +74,8 @@ async fn workspace() -> (tempfile::TempDir, afr_guest_client::Client, String) {
     (scratch, client, text)
 }
 
-fn tool_reply(wire: Wire) -> Reply {
-    let Reply::Stream(mut events) =
-        wire.call("read-context", FILE_READ.name(), &json!({"path": FILE}))
-    else {
-        panic!("the tool reply streams");
-    };
-    let start = events
-        .iter_mut()
-        .find(|event| event.contains("event: message_start"))
-        .unwrap();
-    assert!(start.contains("\"input_tokens\":6"));
-    *start = start.replace("\"input_tokens\":6", "\"input_tokens\":8192");
-    Reply::Stream(events)
+pub(super) fn tool_reply(wire: Wire) -> Reply {
+    wire.call("read-context", FILE_READ.name(), &json!({"path": FILE}))
 }
 
 // Value: protects=compaction preserves tools after crossing the operating threshold;

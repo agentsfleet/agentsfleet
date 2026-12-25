@@ -127,8 +127,25 @@ impl Error {
         Self::from(ErrorKind::Refused {
             status,
             code: None,
+            context_full: false,
             source: None,
         })
+    }
+
+    /// Whether the provider refused the turn because the request is longer
+    /// than its model reads: a shorter one may be answered.
+    #[must_use]
+    pub const fn is_context_full(&self) -> bool {
+        matches!(
+            self.kind(),
+            ErrorKind::Refused {
+                context_full: true,
+                ..
+            } | ErrorKind::Ended {
+                context_full: true,
+                ..
+            }
+        )
     }
 
     /// A connection lost mid-turn, for `source`.

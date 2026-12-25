@@ -8,15 +8,43 @@ use tracing::{Instrument as _, Span};
 
 use crate::conversation::Conversation;
 use crate::observe::{Observe, StepEnd, StepOutcome};
-use crate::step::Step;
-use crate::window::Window;
+use crate::step::{Ending, Step};
+use crate::window::{Fitted, Window};
 use guffbolt_ai::{Model as _, Request};
+
+/// What the model answers call `number`, sent the window fitted for it, or
+/// how the loop ends when it answers no step. A call the conversation asks to
+/// refit is made once more, over a window fitted again.
+pub(super) async fn asked<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    number: u64,
+) -> Result<Step, Ending<C::Failure>> {
+    let mut refitted = false;
+    loop {
+        let window = match conversation.window().await {
+            Fitted::Ready(window) => window,
+            Fitted::Failed(failure) => return Err(Ending::Failed(failure)),
+            Fitted::Stopped => return Err(Ending::Stopped),
+        };
+        conversation.transcript().begin_group();
+        match sample(conversation, number, window).await {
+            None => return Err(Ending::Stopped),
+            Some(Ok(step)) => return Ok(step),
+            Some(Err(failure)) => {
+                if refitted || !conversation.refit(&failure) {
+                    return Err(Ending::Failed(failure));
+                }
+                refitted = true;
+            }
+        }
+    }
+}
 
 /// Makes model call `number`: the embedder's request, sending `window` and
 /// offering its tools, streamed from its model inside the observer's span and
 /// raced against the loop's stop. `None` when the loop was stopped before the
 /// step was read. The window goes with the call, before any tool runs.
-pub(super) async fn sample<C: Conversation + ?Sized>(
+async fn sample<C: Conversation + ?Sized>(
     conversation: &C,
     number: u64,
     window: Window,

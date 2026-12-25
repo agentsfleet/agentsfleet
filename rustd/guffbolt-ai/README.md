@@ -221,8 +221,9 @@ fn main() -> guffbolt_ai::Result<()> {
 ```
 
 `Model::measure` estimates the input tokens of a request before you send it.
-The built-in providers count two bytes of the encoded request as one token, and leave media bytes out of the count.
-That runs high on purpose, so a request that fits the estimate fits the model.
+The built-in providers count four bytes of the encoded request as one token, and leave media bytes out of the count.
+Dense text such as JSON takes fewer bytes a token, so a request near the window can still be refused.
+`Error::is_context_full` tells you when that is why, and a shorter request may then be answered.
 
 ## Offer a tool
 

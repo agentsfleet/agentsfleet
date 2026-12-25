@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 /// What versions the fleet model's context identity, shared between the
 /// daemon's watermark check and the runner's compaction check so both agree
 /// on whether a saved summary applies to this run.
-pub const CHAT_ESTIMATOR: &str = "wire-estimator-v1";
+pub const CHAT_ESTIMATOR: &str = "wire-estimator-v2";
 
 /// Tag labelling harness-authored lines in the fixed system prompt.
 pub const HARNESS_TAG: &str = "[Source: harness]";

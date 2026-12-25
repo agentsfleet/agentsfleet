@@ -12,12 +12,15 @@ use super::route::Route;
 use crate::Request;
 use crate::error::Result;
 
-/// UTF-8 bytes per estimated token. Provider vocabularies average three to
-/// four bytes a token on JSON, prose and code, so two counts high and keeps a
-/// request inside its window without a tokenizer or a count request. Billing
-/// uses the provider's usage; the `model_input_calibration` trace records this
-/// estimate beside it.
-const BYTES_PER_TOKEN: usize = 2;
+/// UTF-8 bytes per estimated token, about what provider vocabularies average
+/// on prose and code.
+///
+/// JSON and most scripts but Latin take fewer, so the estimate can run low. An
+/// embedder corrects it by the usage the provider reports, and
+/// [`Error::is_context_full`](crate::Error::is_context_full) tells a request
+/// that was still too long. Billing uses that usage; the
+/// `model_input_calibration` trace records this estimate beside it.
+const BYTES_PER_TOKEN: usize = 4;
 
 /// The input tokens `text` is estimated at, from its UTF-8 length alone.
 #[must_use]
@@ -55,7 +58,7 @@ fn widen(tokens: usize) -> u64 {
 /// Replaces inline binary base64 payloads with [`PROBE_BASE64`] before counting
 /// wire bytes as UTF-8 text tokens, without cloning large base64 strings.
 /// Providers tokenize images, documents, audio and video by visual patches,
-/// pages or duration — never at 2 base64 bytes per token — so counting
+/// pages or duration — never by the length of their base64 — so counting
 /// megabytes of base64 as text inflates a 2048 px picture past a 128k context
 /// window and loops compaction.
 fn without_media_bytes(request: &CompletionRequest) -> CompletionRequest {

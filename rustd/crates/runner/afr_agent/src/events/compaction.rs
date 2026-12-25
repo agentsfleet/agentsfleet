@@ -45,6 +45,11 @@ impl<'a> Notifications<'a> {
         }
     }
 
+    /// The same notes are planned again, so nothing was interrupted.
+    pub(crate) const fn replanned(&mut self) {
+        self.finished = true;
+    }
+
     fn emit(&self, state: ContextState) {
         if self.visible {
             self.sink

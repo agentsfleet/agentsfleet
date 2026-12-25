@@ -118,8 +118,11 @@ impl Harness<'_, '_> {
         // Like every other call of the run, it may write whatever the model's
         // window leaves after this input, its reasoning included.
         let window = Window::new(self.shared.model_context_tokens, self.shared.output_tokens)?;
-        request.max_output_tokens =
-            Some(window.fit_output(self.shared.provider.measure(request)?)?);
+        let input = self
+            .context
+            .load
+            .measured(self.shared.provider.measure(request)?);
+        request.max_output_tokens = Some(window.fit_output(input)?);
         let summary = match self.summary(request).await {
             Err(failure) if is_cut(&failure) => self.summary(request).await?,
             answered => answered?,

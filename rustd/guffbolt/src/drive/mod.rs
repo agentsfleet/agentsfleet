@@ -20,12 +20,11 @@ use crate::conversation::Conversation;
 use crate::extension::{Answer, Budget, Extension};
 use crate::observe::Observe as _;
 use crate::step::{Ending, Step};
-use crate::window::Fitted;
 use guffbolt_ai::Message;
 
 use self::event_wait::Next;
 use self::mark::{take_final_input, take_input};
-use self::sample::sample;
+use self::sample::asked;
 use self::underway::Underway;
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
@@ -197,22 +196,6 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
             break ending;
         }
     }
-}
-
-/// What the model answers call `number`, sent the window fitted for it, or
-/// how the loop ends when it answers no step.
-async fn asked<C: Conversation + ?Sized>(
-    conversation: &mut C,
-    number: u64,
-) -> Result<Step, Ending<C::Failure>> {
-    let window = match conversation.window().await {
-        Fitted::Ready(window) => window,
-        Fitted::Failed(failure) => return Err(Ending::Failed(failure)),
-        Fitted::Stopped => return Err(Ending::Stopped),
-    };
-    conversation.transcript().begin_group();
-    let read = sample(conversation, number, window).await;
-    read.map_or(Err(Ending::Stopped), |step| step.map_err(Ending::Failed))
 }
 
 /// How a step's calls end the loop, if they do: stopped, waiting on the

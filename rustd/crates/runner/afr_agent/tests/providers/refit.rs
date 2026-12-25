@@ -1,0 +1,158 @@
+//! A request longer than its model reads is shortened and sent once more, and
+//! the input a provider reports decides when the next one is shortened.
+
+use std::sync::Arc;
+
+use af_egress::testing::RecordingTransport;
+use afr_agent::{ResultOutcome, RunOutput};
+use afr_tools::{Catalog, catalog::FILE_READ};
+use serde_json::json;
+
+use super::limits_flow::{PHYSICAL, configured_run, tool_reply, workspace};
+use super::support::{Fake, Reply, Seen, engine_hosting, run_with, wires::Wire};
+
+const WIRE: Wire = Wire::Messages;
+const ANSWER: &str = "Final answer";
+/// What a file read left in the conversation, until a summary replaced it.
+const READ: &str = "bounded tool result";
+
+fn too_long() -> Reply {
+    Reply::Refusal {
+        status: 400,
+        body: json!({"type": "error", "error": {"type": "invalid_request_error",
+            "message": "prompt is too long: 40000 tokens > 32768 maximum"}})
+        .to_string(),
+    }
+}
+
+fn notes() -> Reply {
+    let notes = json!({"goal": "Read context.txt, then answer.", "constraints": [],
+        "decisions": [], "completed": ["Read context.txt"], "remaining": ["answer"],
+        "references": ["context.txt"]});
+    WIRE.answer(&notes.to_string())
+}
+
+/// A file read whose turn the provider says read `tokens` of input.
+fn read_reporting(tokens: u32) -> Reply {
+    let Reply::Stream(mut events) = tool_reply(WIRE) else {
+        panic!("the tool reply streams");
+    };
+    let start = events
+        .iter_mut()
+        .find(|event| event.contains("\"input_tokens\":6"))
+        .unwrap();
+    *start = start.replace("\"input_tokens\":6", &format!("\"input_tokens\":{tokens}"));
+    Reply::Stream(events)
+}
+
+/// Runs a conversation the whole physical window is open to against `replies`.
+async fn converse(replies: Vec<Reply>) -> (RunOutput, Vec<Seen>) {
+    let (_scratch, client, _text) = workspace().await;
+    let mut fake = Fake::serve(replies).await;
+    let mut held = configured_run(&fake, &[FILE_READ.name()], "Read context.txt, then answer.");
+    held.policy.context.context_cap_tokens = PHYSICAL;
+    let (transport, _sent) = RecordingTransport::replying(200, "");
+    let engine = engine_hosting(&fake, Catalog::hosted(Arc::new(transport)));
+    let (output, _frames) = run_with(&engine, &held, Some(&client)).await;
+    (output, fake.seen())
+}
+
+/// How many file reads `request` still carries.
+fn reads(request: &Seen) -> usize {
+    WIRE.results(&request.body)
+        .iter()
+        .filter(|text| text.contains(READ))
+        .count()
+}
+
+/// Whether `request` asks for notes: a summary call is offered no tool.
+fn is_summary(request: &Seen) -> bool {
+    WIRE.offered(&request.body).is_empty()
+}
+
+// Value: protects=a chat the estimate counted short goes on;
+// fails_when=the refusal ends the run, or the same request is sent again;
+// seam=local HTTPS provider and real guest agent socket.
+#[tokio::test]
+async fn a_request_refused_for_its_length_is_summarized_and_sent_once_more() {
+    let replies = vec![
+        tool_reply(WIRE),
+        tool_reply(WIRE),
+        too_long(),
+        notes(),
+        WIRE.answer(ANSWER),
+    ];
+    let (output, seen) = converse(replies).await;
+
+    assert_eq!(output.result.content, ANSWER, "{:?}", output.result.outcome);
+    assert_eq!(seen.len(), 5);
+    assert_eq!(reads(&seen[2]), 2, "the refused request");
+    assert!(is_summary(&seen[3]));
+    assert!(!is_summary(&seen[4]));
+    assert_eq!(reads(&seen[4]), 1, "notes stand for the older read");
+}
+
+#[tokio::test]
+async fn a_request_refused_again_after_its_summary_ends_the_run_as_that_refusal() {
+    let replies = vec![
+        tool_reply(WIRE),
+        tool_reply(WIRE),
+        too_long(),
+        notes(),
+        too_long(),
+        WIRE.answer("unreachable"),
+    ];
+    let (output, seen) = converse(replies).await;
+
+    let ResultOutcome::Failed(failure) = output.result.outcome else {
+        panic!("a request refused twice fails the run");
+    };
+    assert_eq!(
+        failure.detail,
+        "the model provider refused the turn with status 400 (invalid_request_error)"
+    );
+    assert_eq!(seen.len(), 5, "sent once more, never twice");
+}
+
+// Its text already went out live; a second answer would show beside it.
+#[tokio::test]
+async fn a_reply_that_showed_text_before_the_refusal_is_not_asked_for_again() {
+    let Reply::Stream(mut events) = WIRE.answer("Partly") else {
+        panic!("an answer streams");
+    };
+    events.truncate(3);
+    let error = json!({"type": "error", "error": {"type": "invalid_request_error",
+        "message": "prompt is too long: 40000 tokens > 32768 maximum"}});
+    events.push(format!("event: error\ndata: {error}\n\n"));
+    let replies = vec![tool_reply(WIRE), Reply::Stream(events), notes()];
+    let (output, seen) = converse(replies).await;
+
+    assert!(
+        matches!(output.result.outcome, ResultOutcome::Failed(_)),
+        "{:?}",
+        output.result.outcome
+    );
+    assert_eq!(seen.len(), 2);
+}
+
+// Value: protects=a dense conversation is summarized before its provider
+// refuses it; fails_when=the plain estimate, which still fits, decides.
+#[tokio::test]
+async fn the_input_a_provider_reports_brings_the_summary_forward() {
+    let plain = vec![tool_reply(WIRE), tool_reply(WIRE), WIRE.answer(ANSWER)];
+    let (output, seen) = converse(plain).await;
+    assert_eq!(output.result.content, ANSWER);
+    assert!(seen.iter().all(|request| !is_summary(request)));
+
+    let dense = vec![
+        tool_reply(WIRE),
+        read_reporting(24_000),
+        notes(),
+        WIRE.answer(ANSWER),
+    ];
+    let (output, seen) = converse(dense).await;
+    assert_eq!(output.result.content, ANSWER, "{:?}", output.result.outcome);
+    assert_eq!(seen.len(), 4);
+    assert!(is_summary(&seen[2]));
+    assert_eq!(reads(&seen[3]), 1, "the newest read stays word for word");
+}

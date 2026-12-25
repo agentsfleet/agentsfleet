@@ -68,6 +68,8 @@ pub(crate) enum Reply {
         status: u16,
         retry_after: Option<&'static str>,
     },
+    /// A refusal saying why, as a JSON body.
+    Refusal { status: u16, body: String },
     /// A redirect to `location`.
     Redirect(String),
 }
@@ -202,6 +204,10 @@ fn answer(reply: Option<&Reply>) -> Response<Body> {
             };
             builder.body(Body::empty())
         }
+        Some(Reply::Refusal { status, body }) => builder
+            .status(StatusCode::from_u16(*status).unwrap())
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(body.clone())),
         Some(Reply::Redirect(location)) => builder
             .status(StatusCode::TEMPORARY_REDIRECT)
             .header(LOCATION, location.as_str())
