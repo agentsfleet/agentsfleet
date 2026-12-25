@@ -159,10 +159,10 @@ fn should_read_a_future_date_as_the_wait_until_it() {
 }
 
 #[test]
-fn the_default_retry_policy_is_the_existing_provider_behavior() {
+fn the_default_retry_policy_sends_five_times_and_opens_six() {
     assert_eq!(Retry::default(), Retry::DEFAULT);
-    assert_eq!(Retry::DEFAULT.attempts, 3);
-    assert_eq!(Retry::DEFAULT.openings, 3);
+    assert_eq!(Retry::DEFAULT.attempts, 5);
+    assert_eq!(Retry::DEFAULT.openings, 6);
     assert_eq!(Retry::DEFAULT.backoff, Duration::from_secs(1));
     assert_eq!(Retry::DEFAULT.wait_ceiling, Duration::from_secs(60));
 }

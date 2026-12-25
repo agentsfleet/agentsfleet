@@ -395,8 +395,8 @@ If a resumed build recompiles dependencies, check `enabled`, `directories`, `max
 | `inference.stream_idle_timeout_seconds` | 300 | Long replies fail after a silence mid-stream |
 | `provider.decision_connect_timeout_seconds` | 3 | Decision calls fail to connect |
 | `provider.decision_call_timeout_seconds` | 12 | Decision calls time out on a slow model |
-| `provider_retries.max_attempts` | 3 | Model calls fail on short provider errors |
-| `provider_retries.max_stream_open_attempts` | 3 | Streams fail to open on short provider errors |
+| `provider_retries.max_attempts` | 5 | Model calls fail on short provider errors |
+| `provider_retries.max_stream_open_attempts` | 6 | Streams fail to open on short provider errors |
 | `provider_retries.initial_backoff_ms` | 1,000 | The first retry comes too soon or too late |
 | `provider_retries.max_retry_after_seconds` | 60 | Providers ask for longer waits that you want to honor |
 

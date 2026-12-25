@@ -26,8 +26,8 @@ pub struct RetrySettings {
 impl Default for RetrySettings {
     fn default() -> Self {
         Self {
-            max_attempts: 3,
-            max_stream_open_attempts: 3,
+            max_attempts: 5,
+            max_stream_open_attempts: 6,
             initial_backoff_ms: 1000,
             max_retry_after_seconds: 60,
         }
@@ -46,7 +46,7 @@ impl Default for RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// Preserves the existing three sends and three eligible openings.
+    /// The wire's own five sends and six eligible openings.
     pub const DEFAULT: Self = Self(Retry::DEFAULT);
 
     /// Constructs the policy after startup validation.

@@ -30,9 +30,13 @@ use super::observe::Observer;
 use super::stream::READ_TIMEOUT;
 use super::transport::{Body, SendError, Sender, Sent, within};
 
-/// Three sends of one request, and three openings of one turn. A default, as
-/// each number here is: [`Retry`] sets another.
-const ATTEMPTS: usize = 3;
+/// Five sends of one request: a provider's error is often gone within the half
+/// minute their waits add up to. A default, as each number here is: [`Retry`]
+/// sets another.
+const ATTEMPTS: usize = 5;
+/// Six openings of one turn, one more than its sends: a turn is opened again
+/// only while its reply has shown nothing and cost nothing.
+const OPENINGS: usize = 6;
 /// The first backoff, before jitter.
 const BACKOFF: Duration = Duration::from_secs(1);
 /// The longest `Retry-After` waited: 60 s, the window a per-minute rate
@@ -62,11 +66,11 @@ impl Default for Retry {
 }
 
 impl Retry {
-    /// Three sends and three openings, a 1 s first backoff, and no wait past
+    /// Five sends and six openings, a 1 s first backoff, and no wait past
     /// 60 s.
     pub const DEFAULT: Self = Self {
         attempts: ATTEMPTS,
-        openings: ATTEMPTS,
+        openings: OPENINGS,
         backoff: BACKOFF,
         wait_ceiling: WAIT_CEILING,
     };

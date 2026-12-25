@@ -11,8 +11,8 @@ const DEFAULT_PROFILE: &str = r"
 connect_timeout_seconds = 10
 stream_idle_timeout_seconds = 300
 [provider_retries]
-max_attempts = 3
-max_stream_open_attempts = 3
+max_attempts = 5
+max_stream_open_attempts = 6
 initial_backoff_ms = 1000
 max_retry_after_seconds = 60
 [supervisor]

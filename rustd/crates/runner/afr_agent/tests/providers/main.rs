@@ -52,9 +52,10 @@ const ANSWER: &str = "It is 4.";
 const CALL_ID: &str = "call-1";
 /// The wait the fake's 429 asks for, as the header spells it.
 const RETRY_AFTER: &str = "1";
-/// Sends per turn, the first included: the transport's retry and a cut
-/// turn's reopening share the bound.
-const ATTEMPTS: usize = 3;
+/// Sends of one opening, the first included.
+const SENDS: usize = 5;
+/// Openings of one turn, the first included.
+const OPENINGS: usize = 6;
 
 #[tokio::test]
 async fn test_each_provider_drives_a_tool_turn() {
@@ -166,12 +167,12 @@ async fn a_refusal_ends_the_run_on_its_first_answer_naming_the_status() {
 }
 
 #[tokio::test]
-async fn a_fault_is_retried_three_sends_and_then_ends_naming_its_status() {
+async fn a_fault_is_retried_to_its_last_send_and_then_ends_naming_its_status() {
     let fault = Reply::Status {
         status: 503,
         retry_after: Some("0"),
     };
-    let mut fake = Fake::serve(vec![fault.clone(), fault.clone(), fault]).await;
+    let mut fake = Fake::serve(vec![fault; SENDS]).await;
     let held = payload(&Wire::Chat.provider(), &[], "hello");
 
     let (output, _frames) = run(&engine(&fake), &held).await;
@@ -180,7 +181,7 @@ async fn a_fault_is_retried_three_sends_and_then_ends_naming_its_status() {
         panic!("an unanswered turn fails the run");
     };
     assert!(failure.detail.contains("503"), "{}", failure.detail);
-    assert_eq!(fake.seen().len(), 3, "the ceiling is three sends");
+    assert_eq!(fake.seen().len(), SENDS, "no send past the ceiling");
 }
 
 /// Anthropic's Messages API refuses a whole request when one function tool's
@@ -250,7 +251,7 @@ async fn a_stream_cut_before_its_turn_ended_is_opened_again_then_a_lost_connecti
         };
         events.truncate(silent);
         let cut = Reply::Stream(events);
-        let mut fake = Fake::serve(vec![cut; ATTEMPTS]).await;
+        let mut fake = Fake::serve(vec![cut; OPENINGS]).await;
         let provider = wire.provider();
         let held = payload(&provider, &[], "hello");
         let (tally, recorded) = Tally::new();
@@ -263,14 +264,14 @@ async fn a_stream_cut_before_its_turn_ended_is_opened_again_then_a_lost_connecti
         assert_eq!(failure.class, Some(FailureClass::TransportLoss), "{wire:?}");
         assert_eq!(
             fake.seen().len(),
-            ATTEMPTS,
+            OPENINGS,
             "{wire:?}: nothing showed, so it reopened"
         );
         let label = Provider::of(&provider);
         let recorded: Vec<Recorded> = recorded.try_iter().collect();
         assert_eq!(
             retries::retries(&recorded, label, RetryReason::StreamReopened),
-            ATTEMPTS - 1,
+            OPENINGS - 1,
             "{wire:?}: every send after the first is one reopening: {recorded:?}"
         );
         assert!(
@@ -324,8 +325,8 @@ async fn a_cut_turn_that_ends_whole_on_its_second_opening_answers() {
 #[tokio::test]
 async fn a_provider_that_stays_overloaded_mid_stream_ends_the_turn_as_a_transport_loss() {
     let error = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n";
-    let overloaded = || Reply::Stream(vec![error.to_owned()]);
-    let mut fake = Fake::serve(vec![overloaded(), overloaded(), overloaded()]).await;
+    let overloaded = Reply::Stream(vec![error.to_owned()]);
+    let mut fake = Fake::serve(vec![overloaded; OPENINGS]).await;
     let held = payload(&Wire::Messages.provider(), &[], "hello");
 
     let (output, _frames) = run(&engine(&fake), &held).await;
@@ -344,5 +345,9 @@ async fn a_provider_that_stays_overloaded_mid_stream_ends_the_turn_as_a_transpor
         "{}",
         failure.detail
     );
-    assert_eq!(fake.seen().len(), 3, "each opening met the same overload");
+    assert_eq!(
+        fake.seen().len(),
+        OPENINGS,
+        "each opening met the same overload"
+    );
 }
