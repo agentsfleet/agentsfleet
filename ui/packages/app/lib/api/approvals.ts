@@ -6,11 +6,11 @@ import {
 } from "./client";
 
 import { ApiError } from "./errors";
+import { refusalText } from "./refusal";
 import { APPROVAL_DECISION } from "./approvals-types";
 import type { ApprovalDecision } from "./approvals-types";
 import { checkedApproval, confirmedApprovalResolution } from "./approval-resolution";
 import type { ApprovalIdentity, CheckedApproval } from "./approval-resolution";
-import { approvalReadTimeoutMs, proxyWriteTimeoutMs } from "./timeouts";
 
 // Mirrors the server's inbox gate row
 // (`GateRow` in rustd/crates/daemon/afd_approval/src/inbox/row.rs)
@@ -103,13 +103,11 @@ export async function listApprovals(
   const path = qs
     ? `/v1/workspaces/${workspaceId}/approvals?${qs}`
     : `/v1/workspaces/${workspaceId}/approvals`;
-  return request<ApprovalsListResponse>(path, {
-    method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs()),
-  }, token);
+  return request<ApprovalsListResponse>(path, {method: "GET", cache: "no-store"}, token);
 }
 export async function getApproval(workspaceId: string, gateId: string, token: string): Promise<unknown> {
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(gateId)}`;
-  return request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs())}, token);
+  return request<unknown>(path, {method: "GET", cache: "no-store"}, token);
 }
 
 /** Fetch the selected gate. Return only its verified status and decision attribution. */
@@ -149,7 +147,6 @@ async function resolveAction(
         Authorization: `Bearer ${token}`,
       },
       body,
-      signal: AbortSignal.timeout(proxyWriteTimeoutMs()),
     });
   } catch (cause) {
     throw classifyTransportFailure(cause, url);
@@ -168,8 +165,6 @@ async function resolveAction(
   // RFC 7807 problem+json, same shape `request()` throws on — see client.ts.
   // A bare `Error` here would discard `error_code` before `presentErrorString`
   // ever runs (withToken only reads `.code` off an `ApiError` instance).
-  // `user_message` (curated dashboard-safe copy) is preferred over `detail`/
-  // `title`, same precedence as client.ts's request().
   const errBody = json as {
     detail?: string;
     title?: string;
@@ -178,7 +173,7 @@ async function resolveAction(
     user_message?: string;
   };
   throw new ApiError(
-    errBody.user_message ?? errBody.detail ?? errBody.title ?? `Resolve failed: HTTP ${res.status}`,
+    refusalText(errBody) ?? `Resolve failed: HTTP ${res.status}`,
     res.status,
     errBody.error_code ?? "UZ-UNKNOWN",
     errBody.request_id,

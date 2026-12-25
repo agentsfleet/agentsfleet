@@ -11,7 +11,7 @@ import { workspacePath } from "@/lib/workspace-routes";
 /** The open fleet: where a message with no address, or one addressed by its own name, goes. */
 type Here = { workspaceId: string; fleetId: string; fleetName: string };
 /** Where a send's words go, or how it ends without posting them. */
-export type Route = { ok: true; fleetId: string; fleetName: string; words: string } | { ok: false; outcome: PendingSendOutcome };
+export type Route = { ok: true; fleetId: string; fleetName: string; words: string } | { ok: false; outcome: PendingSendOutcome; detail?: string };
 
 // The fleet an addressed operation resolved to, in module state like the
 // delivery queues. A send that may have committed is sent again under the same
@@ -53,7 +53,11 @@ export async function routeOf(
     return { ok: true, fleetId: here.fleetId, fleetName: address.name, words: address.rest };
   }
   const lookup = await findFleetByName(here.workspaceId, address.name, signal);
-  if (!lookup.ok) return { ok: false, outcome: outcomeOf(lookup) };
+  if (!lookup.ok) {
+    const outcome = outcomeOf(lookup);
+    // The daemon refused the name itself, such as one longer than any fleet's.
+    return outcome === PENDING_SEND_STATE.REFUSED ? { ok: false, outcome, detail: lookup.error } : { ok: false, outcome };
+  }
   if (lookup.fleetId === null) return { ok: false, outcome: PENDING_SEND_STATE.TARGET_MISSING };
   RESOLVED.set(key, lookup.fleetId);
   return { ok: true, fleetId: lookup.fleetId, fleetName: address.name, words: address.rest };

@@ -12,12 +12,12 @@ export interface FleetAddress {
   readonly rest: string;
 }
 
-// After any leading whitespace: `@`, a name of 1 to 64 ASCII letters, digits or
-// `-`, then the end of the text, whitespace, `:` or `,`. That closing character
-// and the whitespace after it belong to the address, not the message. The name's
-// characters and the closing ones share none, so a 65th name character fails
-// the match rather than being cut off into a shorter name.
-const ADDRESS = /^\s*@([A-Za-z0-9-]{1,64})(?:$|[\s:,]\s*)/u;
+// After any leading whitespace: `@`, a name of ASCII letters, digits or `-`,
+// then the end of the text, whitespace, `:` or `,`. That closing character and
+// the whitespace after it belong to the address, not the message. How long a
+// name may be is the daemon's to say: a longer one is still an address, so the
+// daemon refuses it and no fleet runs the words.
+const ADDRESS = /^\s*@([A-Za-z0-9-]+)(?:$|[\s:,]\s*)/u;
 
 /** The address `text` opens with, or undefined when the text is ordinary words. */
 export function readFleetAddress(text: string): FleetAddress | undefined {

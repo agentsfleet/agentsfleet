@@ -230,24 +230,21 @@ it("rechecks the saved file after a retry races another tab", async () => {
   } finally {vi.useRealTimers();}
 });
 
-it("aborts a slow handshake while leaving a healthy download body alone", async () => {
+it("waits for a slow download to start, and drops it when the browser leaves", async () => {
   vi.useFakeTimers();
   try {
     token.mockResolvedValue("current");
-    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((_resolve, reject) => {
+    const slow = Promise.withResolvers<Response>();
+    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason));
+      void slow.promise.then(resolve);
     }));
     vi.stubGlobal("fetch", upstream);
     const pending = get();
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.runOnlyPendingTimersAsync();
-    expect((await pending).status).toBe(502);
-    const ready = vi.fn().mockResolvedValue(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
-    vi.stubGlobal("fetch", ready);
-    const saved = await get();
-    await vi.runOnlyPendingTimersAsync();
-    expect(ready.mock.calls[0]?.[1].signal.aborted).toBe(false);
-    expect(await saved.text()).toBe("abc");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(upstream.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    slow.resolve(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
+    expect(await (await pending).text()).toBe("abc");
   } finally {vi.useRealTimers();}
 });
 

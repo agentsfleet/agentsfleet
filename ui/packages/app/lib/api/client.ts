@@ -1,4 +1,5 @@
 import { ApiError, HTTP_STATUS_REQUEST_TIMEOUT, RETRY_CODE_TIMEOUT, RequestCancelledError } from "./errors";
+import { refusalText } from "./refusal";
 import { recordWorkspaceFetchForAcceptance } from "../acceptance/workspace-fetch-audit";
 import { withServerSpan } from "../telemetry/otlp";
 
@@ -124,7 +125,7 @@ function isAbort(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "AbortError";
 }
 
-/** True for the abort `AbortSignal.timeout` raises — `TimeoutError`, never `AbortError`. */
+/** True for the runtime's own network timeout — `TimeoutError`, never `AbortError`. This app sets none. */
 function isTimeout(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "TimeoutError";
 }
@@ -139,7 +140,7 @@ export function isTransportInterrupt(cause: unknown): boolean {
  * navigation abort is not a failure: rethrowing the raw DOMException leaves
  * every caller to recognise it, and the ones that do not turn a page the user
  * already left into an unhandled rejection. A timeout IS a failure: the
- * timeout the caller asked for through its own signal.
+ * runtime gave up on a connection that went quiet.
  * Anything else is returned as it came, for the caller to throw.
  */
 export function classifyTransportFailure(cause: unknown, path: string): unknown {
@@ -161,8 +162,8 @@ type ProblemBody = {
   etag?: string;
 };
 
-// The signal that bounds the fetch bounds the body stream too, so a cancel or
-// a timeout can land here as easily as before the headers arrived — and must
+// The signal that owns the fetch owns the body stream too, so a cancel or a
+// timeout can land here as easily as before the headers arrived — and must
 // mean the same thing, never a success body typed as `T`. A body that is not
 // JSON (an intermediary's HTML 502 page) still needs a status to report, so
 // that case keeps the status text as its detail. A stream that broke before
@@ -291,14 +292,13 @@ async function readResponse<T>(res: Response, path: string): Promise<{ data: T; 
   const body = await readBody(res, path);
 
   if (!res.ok) {
-    // `user_message` (when present) is the curated dashboard-safe sentence for
-    // this code — preferred over `detail`/`title`, which are written for the
-    // CLI/API audience and often carry internal nouns a dashboard user can't
-    // act on.
+    // `refusalText` prefers the curated dashboard-safe sentence for this code
+    // over `detail`/`title`, which are written for the CLI/API audience, except
+    // where only the detail says what to correct.
     const problem = body as ProblemBody;
     const retryAfterMs = retryAfterFrom(res);
     throw new ApiError(
-      problem.user_message ?? problem.detail ?? problem.title ?? res.statusText,
+      refusalText(problem) ?? res.statusText,
       res.status,
       problem.error_code ?? "UZ-UNKNOWN",
       problem.request_id,

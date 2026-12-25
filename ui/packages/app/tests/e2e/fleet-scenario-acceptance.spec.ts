@@ -196,7 +196,7 @@ for (const [index, scenario] of receipts.entries()) {
     const id = "0199a801-1000-7000-8000-" + (index + 1).toString().padStart(12, "0");
     const turn = {...SCHEDULE_TURN, fleet_id: id, actor: "steer:fixture-owner", event_type: "chat",
       request_json: JSON.stringify({message: tool.prompt}), response_text: scenario.reply, tool_calls: savedToolTrace([tool])};
-    await page.route("**/fleets?*", route => route.fulfill({json: {items: [{...FLEET_DETAIL, id, name: fleetName}], next_cursor: null, total: null}}));
+    await page.route(/\/fleets(\?|$)/u, route => route.fulfill({json: {items: [{...FLEET_DETAIL, id, name: fleetName}], next_cursor: null, total: null}}));
     await page.route(`**/fleets/${id}/messages?*`, route => route.fulfill({json: {items: [turn], next_cursor: null, total: null}}));
     await page.goto(`${chatProbe}/w/${WORKSPACE}/fleets/${id}?restoreChat=1&acceptanceFleet=${encodeURIComponent(fleetName)}`);
     const chat = page.getByRole("log", {name: "Chat"});

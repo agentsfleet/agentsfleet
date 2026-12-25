@@ -241,7 +241,7 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   const first = {...FLEET_DETAIL, name: "Pull request review", status: "active"};
   const next = {...first, id: "0199a801-1000-7000-8000-000000000008", name: "Support triage"};
   let fleetReads = 0;
-  await page.route("**/live/v1/workspaces/*/fleets?*", route => {
+  await page.route(/\/live\/v1\/workspaces\/[^/]+\/fleets(\?|$)/u, route => {
     fleetReads++;
     const more = new URL(route.request().url()).searchParams.has("starting_after");
     return route.fulfill({json: {items: more ? [next] : [first], total: null, next_cursor: more ? null : "next-fleet"}});

@@ -20,7 +20,7 @@ function Conversation({rows, archived = false, revision = 0}: {rows: string[]; a
 }
 
 it("opens and focuses the single task editor from Summary while every attempt stays readable", async () => {
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.endsWith("/durable_tasks")
     ? {items: [task], next_cursor: null} : detail(task), {headers: {etag: `"${"a".repeat(64)}"`}}));
   vi.stubGlobal("fetch", network);
   const view = render(<Conversation rows={["Original attempt", "Follow-up attempt"]} />);
@@ -60,7 +60,7 @@ it("retains the terminal task's goal and recovery point from a native turn bindi
   const saved = detail(done, done.id);
   const target = {kind: "existing_pr", repository: "api/console", number: 123, branch: "repair",
     head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/api/console/pull/123"};
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.endsWith("/durable_tasks")
     ? {items: [], next_cursor: null} : {...saved, context: {...saved.context, target}}));
   vi.stubGlobal("fetch", network);
   render(<Conversation rows={["Published the repair"]} />);
@@ -88,7 +88,7 @@ it("places a newer blocked detail ahead of the list's waiting work and shows the
   const first = summary(DURABLE_TASK_IDS[1], "waiting");
   const initial = summary(task.id, "running");
   const latest = summary(task.id, "blocked", 2);
-  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=") ? {items: [first, initial], next_cursor: null}
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks") ? {items: [first, initial], next_cursor: null}
     : detail(path.endsWith(first.id) ? first : latest))));
   render(<Conversation rows={["Checked the result"]} />);
   const work = within(await screen.findByRole("region", {name: "Durable tasks"}));

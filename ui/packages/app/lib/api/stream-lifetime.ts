@@ -1,13 +1,15 @@
 // Rotate before the hosting cutoff; the client reconnects and refreshes durable state.
+// Nothing else here is on a clock: a stream that never opens ends when the
+// browser leaves or gives up on its silence, or at the same renewal.
 
-import { streamHandshakeTimeoutMs, streamRotationMs } from "./timeouts";
+/** Vercel ends a function's response, streamed or not, at 300 seconds. */
+export const STREAM_ROTATION_MS = 240_000;
 
 type Failure = {error: unknown};
 
 export class StreamLifetime {
   readonly #upstream = new AbortController();
   readonly signal: AbortSignal;
-  readonly #handshake: ReturnType<typeof setTimeout>;
   readonly #rotation: ReturnType<typeof setTimeout>;
   #reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   #downstream: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -16,14 +18,12 @@ export class StreamLifetime {
 
   constructor(owner: AbortSignal) {
     this.signal = AbortSignal.any([owner, this.#upstream.signal]);
-    this.#handshake = setTimeout(this.#onAbort, streamHandshakeTimeoutMs());
-    this.#rotation = setTimeout(this.#onAbort, streamRotationMs());
+    this.#rotation = setTimeout(this.#onAbort, STREAM_ROTATION_MS);
     this.signal.addEventListener("abort", this.#onAbort, {once: true});
     if (this.signal.aborted) this.dispose();
   }
 
   wrap(body: ReadableStream<Uint8Array> | null): ReadableStream<Uint8Array> | null {
-    clearTimeout(this.#handshake);
     if (!body) { this.dispose(); return null; }
     const reader = body.getReader();
     this.#reader = reader;
@@ -51,7 +51,6 @@ export class StreamLifetime {
   async #finish(failure: Failure | null = null): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    clearTimeout(this.#handshake);
     clearTimeout(this.#rotation);
     this.signal.removeEventListener("abort", this.#onAbort);
     if (failure) this.#downstream?.error(failure.error);

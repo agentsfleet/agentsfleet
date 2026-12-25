@@ -29,7 +29,7 @@ Each fleet has one conversation, which starts when you send your first message o
 | Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
 | Live chat transport | direct `fetch` SSE over CORS on canonical origins (`FleetRoute::TurnsStream`); `/live/v1/workspaces/{workspaceId}/…` fallback elsewhere | `lib/streaming/chat-connection.ts`, `lib/auth/browser-api.ts`, `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
-| Stream lifetime | Allow 30 seconds to connect. Renew the stream after 240 seconds. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
+| Stream lifetime | Renew the stream after 240 seconds. No other clock ends it. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
 | Chat library | `@assistant-ui/react`, pinned exactly and patched; `@assistant-ui/store`, pinned by an override | `package.json` and the root `package.json` |
 
 ```text

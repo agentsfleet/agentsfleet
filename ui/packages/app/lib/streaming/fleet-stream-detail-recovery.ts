@@ -18,7 +18,7 @@ import { applyFinalReply, applyReplyGone } from "./fleet-stream-reply-frames";
 export type ApplyTurns = (next: (prev: FleetTurn[]) => FleetTurn[], facts: Partial<FleetFacts>, replyTurnId?: string) => void;
 
 /** Reads one turn's saved detail when a streamed reply needs its final text. */
-export type TurnDetailReader = (workspaceId: string, fleetId: string, turnId: string, owner?: AbortSignal) => Promise<ActionResult<TurnDetail>>;
+export type TurnDetailReader = (workspaceId: string, fleetId: string, turnId: string, owner: AbortSignal) => Promise<ActionResult<TurnDetail>>;
 
 const TRANSIENT_MAX_RETRY_MS = 5_000;
 const FINAL_REPLY_RETRY_MS = [100, 300, TRANSIENT_MAX_RETRY_MS] as const;

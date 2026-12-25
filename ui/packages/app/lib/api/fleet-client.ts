@@ -22,14 +22,13 @@ import {
 import { liveRequest, RequestFailed, REQUEST_METHOD } from "./live-request";
 import { walkList } from "./list-walk";
 import { ScheduleSchema, type Schedule } from "./schedule-types";
-import { directRawFetch, readProblemFields } from "@/lib/auth/browser-api";
+import { directFilesFetch, readProblemFields } from "@/lib/auth/browser-api";
+import { refusalSentence } from "./refusal";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
 import { directFleetsPath } from "./fleets-types";
 
 /** The memory category every run's prompt carries: what a fleet pinned. */
 export const PINNED_CATEGORY = "core";
-// The memory list's accepted page ceiling (`GET F/memories`).
-const MEMORY_PAGE_LIMIT = 100;
 
 export type CreateFleet = {message: string; operation_id: string; model_ref?: string; files?: readonly File[]};
 export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
@@ -59,14 +58,14 @@ export async function createFleet(workspace: string, body: CreateFleet, signal: 
 }
 
 async function createWithFiles(path: string, body: FormData, signal: AbortSignal) {
-  const response = await directRawFetch(path, {method: REQUEST_METHOD.post, body, signal, redirect: "error"});
+  const response = await directFilesFetch(path, {method: REQUEST_METHOD.post, body, signal, redirect: "error"});
   if (!response) {
     if (signal.aborted) throw new DOMException("The operation was aborted.", "AbortError");
     throw new RequestFailed(DIRECT_FILES_UNAVAILABLE, 400);
   }
   if (!response.ok) {
     const problem = readProblemFields(await response.json().catch(() => null));
-    throw new RequestFailed(problem.user_message ?? `Could not create the fleet (HTTP ${response.status}).`, response.status, {code: problem.error_code});
+    throw new RequestFailed(refusalSentence(problem) ?? `Could not create the fleet (HTTP ${response.status}).`, response.status, {code: problem.error_code});
   }
   return CreatedSchema.parse(await response.json());
 }
@@ -112,9 +111,8 @@ export async function removeRepository(workspace: string, fleet: string, id: str
 /** The fleet's own `core` entries: other categories and other fleets' shared entries are never pinned for it. */
 export async function readPinnedMemory(workspace: string, fleet: string, signal: AbortSignal): Promise<PinnedMemory[]> {
   const {items} = await walkList("memory list", cursor => {
-    const query = new URLSearchParams({limit: String(MEMORY_PAGE_LIMIT)});
-    if (cursor !== null) query.set("starting_after", cursor);
-    return liveRequest({path: `${livePath(workspace, fleet, "memories")}?${query}`}, MemoryPageSchema, signal);
+    const query = cursor === null ? "" : `?${new URLSearchParams({starting_after: cursor})}`;
+    return liveRequest({path: `${livePath(workspace, fleet, "memories")}${query}`}, MemoryPageSchema, signal);
   });
   return items.filter(entry => entry.category === PINNED_CATEGORY && entry.writer_fleet_id === fleet);
 }

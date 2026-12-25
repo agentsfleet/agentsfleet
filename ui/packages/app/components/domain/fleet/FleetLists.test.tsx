@@ -65,7 +65,7 @@ describe("the fleet page's lists", () => {
     expect(screen.getByRole("button", {name: "Allow access: grafana"})).toBeTruthy();
     expect(screen.getByRole("link", {name: "org/app"}).getAttribute("href")).toBe("https://github.com/org/app");
     await screen.findByText(PIN.content, rowLabel);
-    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories?limit=100`]);
+    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories`]);
   });
 
   it("lists wakes, effective workspace access, repositories and memories with actions", async () => {

@@ -51,7 +51,7 @@ it("a stale statement edit reloads the task", async () => {
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({path: TASK_PATH, headers: expect.objectContaining({"If-Match": TAG})});
   expect(patches[0]?.body).toEqual({questions: [{id: "repair", question: MINE, criteria: detail().context.questions[0]?.question.criteria}], expected_generation: 1});
-  await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.includes("?limit=")).length).toBeGreaterThan(1));
+  await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.endsWith("/durable_tasks")).length).toBeGreaterThan(1));
   await waitFor(() => expect(calls.filter(call => call.method === "GET").length).toBeGreaterThanOrEqual(before + 2));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
   fireEvent.blur(screen.getByRole("textbox"));

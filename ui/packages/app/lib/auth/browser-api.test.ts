@@ -139,7 +139,8 @@ describe("browser-api", () => {
     expect(await directVoidOrAction("/v1/test", { method: "PATCH" }, fallback)).toEqual({ ok: true, data: undefined });
     const firstInit = fetchMock.mock.calls[0]?.[1];
     expect(firstInit?.credentials).toBeUndefined();
-    expect(firstInit?.signal).toBeInstanceOf(AbortSignal);
+    // No clock of ours: the daemon, the connection or the closing page ends it.
+    expect(firstInit?.signal).toBeUndefined();
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });

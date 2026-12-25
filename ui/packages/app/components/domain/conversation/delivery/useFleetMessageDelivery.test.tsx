@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PENDING_SEND_STATE, type PendingSend, type PendingSendWriters } from "./useFleetPendingSends";
 import { ERROR_CODE } from "@/lib/errors";
 import { sendMarks } from "@/lib/streaming/send-marks";
+import { sendsOut } from "@/lib/streaming/sends-out";
 import { IN_ORDER, chunkOf, completionOf, markedSends } from "@/tests/helpers/send-marks-fixtures";
 
 const postSteer = vi.hoisted(() => vi.fn());
@@ -21,7 +22,7 @@ vi.mock("@/lib/streaming/operation-id", async (importActual) => {
   };
 });
 
-const { SEND_TIMEOUT_MS, useMessageDelivery } = await import("./useFleetMessageDelivery");
+const { useMessageDelivery } = await import("./useFleetMessageDelivery");
 
 const WORKSPACE = "ws_delivery";
 const FLEET = "fleet_delivery";
@@ -35,8 +36,8 @@ const REPLAYED = { ok: true, data: { status: "accepted", turn_id: TURN_ID, repla
 const RUN_TURN_ID = "0190d5c2-7e1a-7000-8000-00000000e00f";
 const FOLDED = { ok: true, data: { status: "accepted", turn_id: TURN_ID, replayed: false, disposition: "folded", folded_into_turn_id: RUN_TURN_ID } };
 const OPERATION_CONFLICT = { ok: false, error: "conflict", status: 409, errorCode: ERROR_CODE.AGENTSFLEET_OPERATION_CONFLICT };
-// Ten seconds into the first send's thirty.
-const LATER_MS = 10_000;
+// Twenty times what a send was once given.
+const LONG_MS = 600_000;
 const never = () => new Promise<never>(() => undefined);
 
 function message(text: string): AppendMessage {
@@ -162,84 +163,82 @@ describe("useMessageDelivery", () => {
   });
 });
 
-describe("a send that never answers", () => {
-  it("test_hung_send_times_out_to_unknown", async () => {
+describe("a send that is slow, dropped or cancelled", () => {
+  it("a slow send stays out as long as it takes, and is accepted when the daemon answers", async () => {
     vi.useFakeTimers();
+    const slow = Promise.withResolvers<typeof ACCEPTED>();
+    postSteer.mockReturnValueOnce(slow.promise);
+    const { ctx, hook } = delivery();
+    const sent = hook.result.current.onNew(message(DEPLOY));
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(ctx.writers.fail).not.toHaveBeenCalled();
+    expect(signalOf(1).aborted).toBe(false);
+    slow.resolve(ACCEPTED);
+    await sent;
+    expect(ctx.writers.settle).toHaveBeenCalledExactlyOnceWith(sentId(1));
+    expect(sendsOut.ids().size).toBe(0);
+  });
+
+  it("a cancelled send is aborted on the wire and reads as unconfirmed, for the daemon may hold it", async () => {
     postSteer.mockReturnValueOnce(never());
     const { ctx, hook } = delivery();
     const sent = hook.result.current.onNew(message(DEPLOY)).catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 1);
-    expect(ctx.writers.fail).not.toHaveBeenCalled();
-    expect(signalOf(1).aborted).toBe(false);
-
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(postSteer).toHaveBeenCalledTimes(1));
+    sendsOut.cancel(sentId(1));
     expect(await sent).toBeInstanceOf(MessageNotSentError);
-    // Aborted on the wire, so nothing answers later: the entry stays unknown.
     expect(signalOf(1).aborted).toBe(true);
     expect(ctx.writers.fail).toHaveBeenCalledExactlyOnceWith(sentId(1), PENDING_SEND_STATE.UNKNOWN);
     expect(ctx.discardOptimistic).toHaveBeenCalledWith(OPTIMISTIC_ROW);
     expect(ctx.writers.settle).not.toHaveBeenCalled();
+    expect(sendsOut.ids().size).toBe(0);
   });
 
-  it("leaves the entry unknown when the transport throws instead of answering", async () => {
+  it("leaves the entry unknown when the connection drops instead of answering", async () => {
     postSteer.mockRejectedValueOnce(new Error("socket closed"));
     const { ctx, hook } = delivery();
     await expect(hook.result.current.onNew(message(DEPLOY))).rejects.toBeInstanceOf(MessageNotSentError);
     expect(ctx.writers.fail).toHaveBeenCalledExactlyOnceWith(sentId(1), PENDING_SEND_STATE.UNKNOWN);
   });
 
-  it("test_queue_survives_a_hung_send", async () => {
-    vi.useFakeTimers();
+  it("cancelling a send frees the one waiting behind it", async () => {
     postSteer.mockReturnValueOnce(never()).mockResolvedValueOnce(ACCEPTED);
     const { ctx, hook } = delivery();
     void hook.result.current.onNew(message(DEPLOY)).catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(LATER_MS);
     const second = hook.result.current.onNew(message(STOP));
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - LATER_MS - 1);
-    expect(postSteer).toHaveBeenCalledTimes(1);
-
-    // The hung send's clock frees the queue with ten seconds left on this one.
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(postSteer).toHaveBeenCalledTimes(1));
+    sendsOut.cancel(sentId(1));
     await second;
     expect(postSteer).toHaveBeenLastCalledWith(WORKSPACE, FLEET, STOP, expect.any(String), expect.any(AbortSignal));
     expect(signalOf(2).aborted).toBe(false);
     expect(ctx.writers.settle).toHaveBeenCalledExactlyOnceWith(sentId(2));
   });
 
-  it("ends a queued send when its own clock runs out, not a full clock after its turn", async () => {
-    vi.useFakeTimers();
-    postSteer.mockReturnValueOnce(never()).mockReturnValueOnce(never());
+  it("ends a send cancelled before its turn as not sent, without ever sending it", async () => {
+    const first = Promise.withResolvers<typeof ACCEPTED>();
+    postSteer.mockReturnValueOnce(first.promise);
     const { ctx, hook } = delivery();
-    void hook.result.current.onNew(message(DEPLOY)).catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(LATER_MS);
-    const second = hook.result.current.onNew(message(STOP)).catch((error: unknown) => error);
-    // Dispatched when the first send's time ran out, with ten seconds left.
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - LATER_MS);
-    expect(postSteer).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(LATER_MS);
-    expect(await second).toBeInstanceOf(MessageNotSentError);
-    expect(signalOf(2).aborted).toBe(true);
-    expect(ctx.writers.fail).toHaveBeenLastCalledWith(sentId(2), PENDING_SEND_STATE.UNKNOWN);
-  });
-
-  it("test_send_deadline_runs_from_send: ends a send whose clock ran out before its turn as not sent, without sending it", async () => {
-    vi.useFakeTimers();
-    // Both sent in one instant: their clocks run out together.
-    postSteer.mockReturnValueOnce(never());
-    const { ctx, hook } = delivery();
-    void hook.result.current.onNew(message(DEPLOY)).catch(() => undefined);
+    const ahead = hook.result.current.onNew(message(DEPLOY));
     const queued = hook.result.current.onNew(message(STOP)).catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
-    // Its draft comes back, and its entry reads not sent: it never left.
+    const queuedId = vi.mocked(ctx.writers.begin).mock.calls[1]?.[0].operationId ?? "";
+    sendsOut.cancel(queuedId);
+    // Its draft comes back at once, and its entry reads not sent: it never left.
     expect(await queued).toBeInstanceOf(MessageNotSentError);
-    const queuedId = vi.mocked(ctx.writers.begin).mock.calls[1]?.[0].operationId;
-    expect(queuedId).toEqual(expect.any(String));
-    expect(ctx.writers.fail).toHaveBeenCalledWith(queuedId, PENDING_SEND_STATE.REFUSED);
-    expect(ctx.writers.fail).toHaveBeenCalledWith(sentId(1), PENDING_SEND_STATE.UNKNOWN);
-    expect(ctx.writers.fail).toHaveBeenCalledTimes(2);
+    expect(ctx.writers.fail).toHaveBeenCalledExactlyOnceWith(queuedId, PENDING_SEND_STATE.REFUSED);
     // Its turn, when it comes, sends nothing.
-    await vi.advanceTimersByTimeAsync(0);
+    first.resolve(ACCEPTED);
+    await ahead;
+    await Promise.resolve();
     expect(postSteer).toHaveBeenCalledTimes(1);
+    expect(ctx.writers.fail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a send the daemon refuses", () => {
+  it("keeps the daemon's own sentence for a text it refused", async () => {
+    postSteer.mockResolvedValueOnce({ ok: false, error: "Your message is too long.", status: 400, errorCode: "UZ-REQ-004" });
+    const { ctx, hook } = delivery();
+    await expect(hook.result.current.onNew(message(DEPLOY))).rejects.toBeInstanceOf(MessageNotSentError);
+    expect(ctx.writers.fail).toHaveBeenCalledExactlyOnceWith(sentId(1), PENDING_SEND_STATE.REFUSED, "Your message is too long.");
   });
 });
 

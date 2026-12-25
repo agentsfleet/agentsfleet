@@ -8,7 +8,6 @@ import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
 import * as fleetClient from "@/lib/api/fleet-client";
-import {DEFAULT_PROXY_WRITE_TIMEOUT_MS} from "@/lib/api/timeout-defaults";
 import { NewFleetChat } from "./NewFleetChat";
 import { useFleetCreation } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
@@ -157,6 +156,23 @@ describe("New fleet", () => {
     }
   });
 
+  it("offers to cancel a create that is slow to answer, and gives the words back", async () => {
+    answers.push(() => new Promise<Response>(() => undefined));
+    vi.useFakeTimers();
+    try {
+      mount();
+      await send(MESSAGE);
+      expect(screen.queryByRole("button", {name: "Cancel"})).toBeNull();
+      act(() => {vi.advanceTimersByTime(5_000);});
+      await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Cancel"}));});
+      expect(screen.getByText("Sending was interrupted.")).toBeTruthy();
+      expect(composer().value).toBe(MESSAGE);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clears the model override when switching back to Workspace default", async () => {
     mount();
     const picker = screen.getByRole("combobox", {name: "Fleet model"});
@@ -252,7 +268,7 @@ describe("the creation owner", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("returns a stalled upload and replays its operation once without late navigation", async () => {
+  it("holds a slow upload until the person cancels it, then replays its operation once without late navigation", async () => {
     vi.useFakeTimers();
     const held = Promise.withResolvers<fleetClient.CreatedFleet>();
     const answer = {fleetId: FLEET_ID, turnId: TURN_ID, replayed: true};
@@ -265,8 +281,12 @@ describe("the creation owner", () => {
       }]};
       await act(async () => {
         void result.current.onNew(request).catch(() => undefined);
-        await vi.advanceTimersByTimeAsync(DEFAULT_PROXY_WRITE_TIMEOUT_MS);
+        await vi.advanceTimersByTimeAsync(600_000);
       });
+      expect(result.current.creating).toBe(true);
+      expect(create.mock.calls[0]?.[2].aborted).toBe(false);
+      await act(async () => {result.current.cancel();});
+      expect(result.current.error).toBeNull();
       expect(result.current.creating).toBe(false);
       expect(result.current.pending[0]).toMatchObject({state: "unknown", text: MESSAGE, hasFiles: true});
       expect(create.mock.calls[0]?.[2].aborted).toBe(true);

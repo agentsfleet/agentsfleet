@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { credential } from "@/lib/auth/credential";
 import { startConnect } from "@/lib/api/connectors";
-import { proxyWriteTimeoutMs } from "@/lib/api/timeouts";
 import {
   CONNECTOR_COMPLETION_PATH,
   CONNECTOR_RETURN_COOKIE,
@@ -43,12 +42,11 @@ export async function GET(req: Request, { params }: Params): Promise<Response> {
   if (!token) {
     return failureRedirect(req.url, "session", returnPath);
   }
-  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(proxyWriteTimeoutMs())]);
   try {
     const started = await withServerSpan(
       "connector.oauth.start",
       { "connector.provider": provider },
-      (traceparent) => startConnect(provider, workspaceId, token, { traceparent, signal }),
+      (traceparent) => startConnect(provider, workspaceId, token, { traceparent, signal: req.signal }),
     );
     (await cookies()).set(`${CONNECTOR_RETURN_COOKIE}${provider}`, returnPath, {
       httpOnly: true,

@@ -52,7 +52,7 @@ it("stops after four attempts with increasing backoff and lets the person retry 
 it.each([[0, 500], [0.5, 750], [0.999, 1000]])("spreads retries using random sample %s and a %sms first delay", async (random, delay) => {
   vi.useFakeTimers(); vi.spyOn(Math, "random").mockReturnValue(random);
   const read = vi.fn<(signal: AbortSignal) => Promise<DurableTaskRead<string>>>()
-    .mockResolvedValueOnce({kind: "failed", reason: "timeout"}).mockResolvedValueOnce({kind: "ready", value: "saved"});
+    .mockResolvedValueOnce({kind: "failed", reason: "unreachable"}).mockResolvedValueOnce({kind: "ready", value: "saved"});
   renderHook(() => useDurableTaskRead(read, 0));
   await act(async () => vi.advanceTimersByTimeAsync(delay - 1));
   expect(read).toHaveBeenCalledTimes(1);

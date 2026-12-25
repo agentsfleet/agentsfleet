@@ -379,9 +379,11 @@ Keep unconfirmed external writes distinct from confirmed failures; reconnecting 
 Keep assistant-ui's existing event-backed runtime. Add renderers for recorded message parts before adding another chat framework.
 Attachments, mentions, editing, and branching need their own supported request and storage behavior before their controls become available.
 
-Both **New fleet** and saved fleet composers accept any file up to 20 MiB per file.
-Text and files travel together in one direct multipart request.
-Files can be sent with or without text, and oversize files are refused before sending.
+Both **New fleet** and saved fleet composers accept any file.
+Text and files travel together in one direct multipart request, with or without text.
+The server refuses a file over its limit, and the composer shows the server's sentence beside the returned message.
+
+A send has no time limit in the app. After five seconds, the composer names a send still on its way and offers **Cancel**.
 
 Failed sends keep both text and files in the composer.
 Saved uploads render as chips showing filename and formatted size from `TurnDetail.uploads` across reloads.
@@ -727,7 +729,7 @@ A missing specialized view uses readable text or a safe resource name/link. Keep
 
 Never print arbitrary payload objects or model-provided component definitions. Activity links use the shared Button link variant with 16px glyphs and 36px desktop / 44px phone targets.
 
-Fleet messages use native attachments. The client and server enforce a 20 MiB limit per file. The composer sends each selected file as a separate multipart field.
+Fleet messages use native attachments. The composer sends each selected file as a separate multipart field. The server refuses a file over 20 MiB, and the app shows its sentence.
 
 Draft chips stay compact, and sent messages show full filenames.
 

@@ -3,7 +3,6 @@
 // when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured; pure no-op otherwise.
 
 import { after } from "next/server";
-import { DEFAULT_APPROVAL_READ_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 
 export type SpanAttributes = Record<string, string | number | boolean>;
 
@@ -32,9 +31,9 @@ const HEX = "0123456789abcdef";
 const TRACE_ID_LEN = 32;
 const SPAN_ID_LEN = 16;
 const NS_PER_MS = 1_000_000n;
-// Bounded by the shared short read timeout (`DEFAULT_APPROVAL_READ_TIMEOUT_MS`)
-// so background `after()` telemetry flushes never outlive a serverless grace window.
-const EXPORT_TIMEOUT_MS = DEFAULT_APPROVAL_READ_TIMEOUT_MS;
+// OpenTelemetry's own default for one export (`OTEL_EXPORTER_OTLP_TIMEOUT`).
+// Only a trace is lost past it, never a person's work.
+const EXPORT_TIMEOUT_MS = 10_000;
 const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 const ZERO_TRACE_ID = "00000000000000000000000000000000";
 const ZERO_SPAN_ID = "0000000000000000";

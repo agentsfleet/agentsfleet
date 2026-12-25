@@ -18,6 +18,7 @@ import { ChatStopButton } from "@/components/domain/shared/chat/ChatStopButton";
 import { useFleetModelChoice } from "../../models/FleetModelContext";
 import { FleetMentionButton } from "./FleetMentionButton";
 import { FleetModelSelect } from "../../models/FleetModelSelect";
+import { SendingNotices } from "./SendingNotices";
 import { AddFiles, ComposerUploadAttachments } from "./UploadAttachments";
 
 const PLACEHOLDER = "Message your fleet…";
@@ -34,7 +35,7 @@ const SIGN_IN_LABEL = "Sign in";
 const RETRY_LABEL = "Try again";
 const SEND_AS_NEW_LABEL = "Send as new";
 const NOTICES_LABEL = "Unsent messages";
-// In flight, or dismissed: neither is the operator's to act on here.
+// In flight (`SendingNotices` lists those), or dismissed: neither failed.
 const NOT_NOTICED: ReadonlySet<PendingSend["state"]> = new Set([PENDING_SEND_STATE.SENDING, PENDING_SEND_STATE.DISMISSED]);
 
 // The composer is a persistent part of the transcript: a compact, bordered
@@ -84,6 +85,7 @@ export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRe
         <FleetModelSelect label={modelLabel} />
       </>}
       actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
+        <SendingNotices entries={pending} heldFilesFor={heldFilesFor} draftRef={draftRef} />
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
           retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} heldFilesFor={heldFilesFor} />
         <DraftReporter onDraft={onDraft} />

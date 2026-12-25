@@ -18,6 +18,8 @@ export interface ApiErrorDetails {
 
 export interface ProblemDetails {
   readonly code?: string | undefined;
+  /** What this refusal alone could say, such as the field and its rule. */
+  readonly detail?: string | undefined;
   readonly message?: string | undefined;
   /**
    * The daemon's own operator-facing sentence (`user_message`), written for a
@@ -122,9 +124,11 @@ const readString = (value: unknown): string | undefined =>
 export function readProblemDetails(value: unknown): ProblemDetails {
   if (!isRecord(value)) return {};
   const body = value as Record<string, unknown>;
+  const detail = readString(body.detail);
   return {
     code: readString(body.error_code),
-    message: readString(body.detail) ?? readString(body.title),
+    detail,
+    message: detail ?? readString(body.title),
     userMessage: readString(body.user_message),
     requestId: readString(body.request_id),
   };

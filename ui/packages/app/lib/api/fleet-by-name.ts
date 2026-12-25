@@ -10,6 +10,7 @@
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { FleetListSchema } from "./fleet-detail";
 import { ERROR_CODE } from "@/lib/errors";
+import { ProblemSchema, refusalText } from "./refusal";
 
 /** The fleet saved under the name (null when none is), or why the lookup has no answer. */
 export type FleetLookup =
@@ -39,7 +40,10 @@ export async function findFleetByName(workspaceId: string, name: string, signal:
   if (res.type === "opaqueredirect") {
     return { ok: false, error: SIGNED_OUT, status: HTTP_STATUS_UNAUTHORIZED, errorCode: ERROR_CODE.AUTH_401 };
   }
-  if (!res.ok) return { ok: false, error: res.statusText, status: res.status };
+  if (!res.ok) {
+    const problem = ProblemSchema.safeParse(await jsonOf(res));
+    return { ok: false, error: (problem.success && refusalText(problem.data)) || res.statusText, status: res.status };
+  }
   const list = FleetListSchema.safeParse(await jsonOf(res));
   if (!list.success) return { ok: false, error: NO_LIST };
   // Only a fleet saved under exactly this name answers to it: a daemon that

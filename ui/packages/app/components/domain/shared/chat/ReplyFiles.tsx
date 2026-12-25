@@ -2,7 +2,7 @@
 
 import { createContext, use, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { artifactPath, ArtifactSchema, type Artifact } from "@/lib/api/turn-download";
-import { readTurnDetailRoute, TURN_DETAIL_TIMEOUT_MS } from "@/lib/streaming/fleet-stream-detail-reader";
+import { readTurnDetailRoute } from "@/lib/streaming/fleet-stream-detail-reader";
 import { FileIcon } from "../../conversation/composer/UploadAttachments";
 import { useFleetScope } from "../../conversation/stream/FleetScope";
 
@@ -11,6 +11,8 @@ type Change = (file: Artifact, action: "cancel" | "retry" | "check") => void;
 const Files = createContext<{turnId: string; byPath: Bindings; change: Change} | null>(null);
 
 const EMPTY: Bindings = new Map();
+/** How long after a failed status read the next one starts. It never gives up. */
+const FILE_RECHECK_MS = 10_000;
 
 function bindings(files: unknown) {
   if (!Array.isArray(files) || !files.length) return EMPTY;
@@ -50,7 +52,7 @@ function TurnFiles({turnId, files, children}: Props) {
       } else if (!result.ok && (result.status === 401 || result.status === 403 || result.status === 404)) {
         update({source:original, data:EMPTY});
       } else {
-        timer = setTimeout(() => void refresh(), TURN_DETAIL_TIMEOUT_MS);
+        timer = setTimeout(() => void refresh(), FILE_RECHECK_MS);
       }
     }
     let timer = setTimeout(() => void refresh(), 1000);
@@ -85,7 +87,7 @@ function Pending({file, name, path, change}: {file: Artifact; name: string; path
     start(async () => {
       try {
         const res = await fetch("/live" + path, {method: "PATCH", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(action), redirect: "error", signal: AbortSignal.timeout(TURN_DETAIL_TIMEOUT_MS)});
+          body: JSON.stringify(action), redirect: "error"});
         setFailed(!res.ok);
         change(file, res.ok ? action : "check");
       } catch { setFailed(true); change(file, "check"); }

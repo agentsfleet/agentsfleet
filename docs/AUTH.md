@@ -719,7 +719,9 @@ Each route mints through `credential()` (`ui/packages/app/lib/auth/credential.ts
 
 The two streams share the upstream fetch and response helpers in `lib/api/turn-stream-proxy.ts`. Each stream route still checks the session before opening its upstream connection.
 
-Both stream proxies bound the handshake to 30 seconds and rotate the body at 240 seconds from request start (`lib/api/stream-lifetime.ts`). Rotation ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
+Both stream proxies renew at 240 seconds from request start, before the hosting platform ends a response at 300 seconds (`lib/api/stream-lifetime.ts`). No clock bounds the handshake: it ends with the browser's request or at the renewal.
+
+A renewal ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
 
 The chat's steer and detail read moved here from Server Actions. Next runs a tab's actions one at a time, so a hung steer held every later read and steer behind it. A `fetch` to a route runs concurrently and aborts.
 

@@ -198,7 +198,7 @@ describe("a reply's settling", () => {
     const fields: Partial<ReplyFields> = source === "turn binding" ? {durableTaskId: task.id}
       : {durableTaskActivity: {items: [{kind: "durable_task_transfer_progress", progress: {activity_id: task.id, durable_task_id: task.id,
         source_turn_id: null, operation: "capture", phase: "saved", provider: null, model: null, completed: 1, total: 1}}]}};
-    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=")
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks")
       ? {items: [task], next_cursor: null} : detail(task))));
     try {
       render(<FleetTaskProvider.FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>

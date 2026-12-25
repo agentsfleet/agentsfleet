@@ -185,7 +185,7 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
     name = renamed;
     await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: '"renamed"'}});
   });
-  await page.route(url => url.pathname === CREATE_PATH && url.searchParams.has("limit"), route =>
+  await page.route(url => url.pathname === CREATE_PATH, route => route.request().method() !== "GET" ? route.fallback() :
     route.fulfill({json: {items: [{...FLEET_DETAIL, id: NEW_FLEET.id, name}], total: null, next_cursor: null}}));
   const requested = Promise.withResolvers<void>();
   await page.route(url => url.pathname === `${resource}/memories` && url.search === "", async route => {

@@ -82,9 +82,15 @@ const apiErrorSuggestion = (cause: ApiError, status: number): string => {
 // The daemon writes a `user_message` for a person and a `detail` for a log.
 // The CLI rendered the log one under the ✕ glyph, so an operator read
 // a storage diagnostic where the daemon had already written the sentence
-// naming what to fix. Prefer the human one wherever it was sent.
-const renderedDetail = (cause: ApiError): string =>
-  readProblemDetails(cause.body).userMessage ?? cause.message;
+// naming what to fix. Prefer the human one wherever it was sent, except for a
+// request the person can correct: its human sentence is the same whatever was
+// wrong, and only the `detail` names the field and its rule, which this CLI
+// keeps no copy of.
+const CORRECTABLE_CODES: ReadonlySet<string | undefined> = new Set(["UZ-REQ-001", "UZ-REQ-002"]);
+const renderedDetail = (cause: ApiError): string => {
+  const { detail, userMessage } = readProblemDetails(cause.body);
+  return (CORRECTABLE_CODES.has(cause.code) ? detail : undefined) ?? userMessage ?? cause.message;
+};
 
 const toCliError = (
   url: string,

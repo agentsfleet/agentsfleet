@@ -8,7 +8,7 @@ import {appCatalogue} from "@/tests/helpers/hosted-catalogue";
 test("configuration rows keep long text and controls reachable with reduced motion", async ({page, chatProbe, isMobile}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   const content = "For each scheduled check, keep the pull request, its build results, the reviewer and the next check in the update.";
-  await page.route(`**/fleets/${FLEET_ID}/memories?*`, route => route.fulfill({json: {
+  await page.route(url => url.pathname.endsWith(`/fleets/${FLEET_ID}/memories`), route => route.fulfill({json: {
     items: [{key: "check-report", content, category: "core", updated_at: "2026-11-24T10:00:00Z", visibility: "fleet", writer_fleet_id: FLEET_ID}],
     total: 1, next_cursor: null,
   }}));
@@ -59,7 +59,7 @@ test("configuration starts with the first visible heading after work finishes lo
     items: [{...request, fleet_id: FLEET_ID, response_text: null}],
     total: 1, next_cursor: null,
   }}));
-  await page.route(`**/fleets/${FLEET_ID}/durable_tasks?*`, async route => {
+  await page.route(url => url.pathname.endsWith(`/fleets/${FLEET_ID}/durable_tasks`), async route => {
     await taskPage.promise;
     await route.fulfill({json: {items: [], next_cursor: null}});
   });

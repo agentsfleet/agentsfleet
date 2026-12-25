@@ -55,7 +55,7 @@ export function lists({
   serve("GET", `${BASE}/triggers`, () => response({items: triggers}));
   serve("GET", `${BASE}/access`, () => response({items: access}));
   serve("GET", `${BASE}/repositories`, () => response({items: repositories}));
-  serve("GET", `${BASE}/memories?limit=100`, () => response({items: pinned, total: pinned.length, next_cursor: null}));
+  serve("GET", `${BASE}/memories`, () => response({items: pinned, total: pinned.length, next_cursor: null}));
 }
 export function page(children: ReactNode = <><FleetListSections /><FleetNetworkSection /><FleetModelSelect label="Saved model" /></>, fleet = detail) {
   return render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={fleet} models={[MODEL, {...MODEL, ref: "model:other", label: "Other model"}]} viewer="person">{children}</FleetWorkspace></TooltipProvider>);

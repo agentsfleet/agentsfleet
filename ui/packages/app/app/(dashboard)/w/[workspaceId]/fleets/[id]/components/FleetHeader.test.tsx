@@ -58,13 +58,27 @@ it("opens the inline editor from Fleet actions and saves once when the field blu
   expect(navigation.refresh).not.toHaveBeenCalled();
 });
 
+it("shows the daemon's own sentence beside a name it refuses for its length", async () => {
+  const refusal = "name must be 1 to 64 lower-case letters, digits or hyphens";
+  network.mockResolvedValueOnce(response({detail: refusal, error_code: "UZ-REQ-001",
+    user_message: "That request wasn't valid. Double-check the values you entered and try again."}, 400));
+  const user = userEvent.setup();
+  render(<Header canGrant />);
+  await user.click(screen.getByRole("button", {name: FLEET.name}));
+  await user.clear(field());
+  await user.type(field(), `${"a".repeat(65)}{Enter}`);
+  expect((await screen.findByRole("alert")).textContent).toBe(refusal);
+  expect(network).toHaveBeenCalledExactlyOnceWith(RESOURCE, expect.objectContaining({body: JSON.stringify({name: "a".repeat(65)})}));
+  expect(field()).toHaveProperty("value", "a".repeat(65));
+});
+
 it("keeps the invalid draft until Escape and restores focus to the original name", async () => {
   const user = userEvent.setup();
   render(<Header canGrant />);
   await user.click(screen.getByRole("button", {name: FLEET.name}));
   await user.clear(field());
   await user.type(field(), "Review/Deploy{Enter}");
-  expect(screen.getByRole("alert").textContent).toContain("Use up to 64 letters");
+  expect(screen.getByRole("alert").textContent).toBe("Use letters, numbers, spaces or hyphens.");
   await user.click(actions());
   await user.click(screen.getByRole("menuitem", {name: "Rename fleet"}));
   await waitFor(() => expect(document.activeElement).toBe(field()));

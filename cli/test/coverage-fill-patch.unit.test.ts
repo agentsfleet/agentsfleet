@@ -65,6 +65,7 @@ test("readProblemDetails reads the flat problem body and ignores a nested error 
     request_id: "req_flat",
   })).toEqual({
     code: "UZ-FLAT-001",
+    detail: "flat detail",
     message: "flat detail",
     requestId: "req_flat",
   });

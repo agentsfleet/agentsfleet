@@ -7,11 +7,12 @@
 // neither, which is how the caller knows the daemon may hold the message.
 
 import { z } from "zod";
-import { directRawFetch } from "@/lib/auth/browser-api";
+import { directFilesFetch, directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
-import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE, oversizeFileError } from "./message-files";
+import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
+import { ProblemSchema, refusalText } from "./refusal";
 
 /** A steer's answer: the daemon's 202, or a refusal's status and code. */
 export type SteerResult =
@@ -37,13 +38,6 @@ const AcceptedSchema = z.object({
     .default(STEER_DISPOSITION.STARTED),
   folded_into_turn_id: z.string().nullish().transform((runTurnId) => runTurnId ?? null),
 });
-// The route answers a refusal as the daemon's RFC 7807 problem body does.
-const RefusalSchema = z.object({
-  user_message: z.string().optional(),
-  detail: z.string().optional(),
-  title: z.string().optional(),
-  error_code: z.string().optional(),
-});
 
 export async function postSteer(
   workspaceId: string,
@@ -54,18 +48,13 @@ export async function postSteer(
   files?: readonly File[],
 ): Promise<SteerResult> {
   const body: SteerRequest = { message, operation_id: operationId };
-  const oversize = files?.length ? oversizeFileError(files) : null;
-  if (oversize !== null) return { ok: false, error: oversize, status: 400 };
-  const payload: FormData | string = files?.length ? buildMultipartRequest(body, files) : JSON.stringify(body);
+  const init = { method: "POST", signal, cache: "no-store", redirect: "manual" } as const;
+  const path = directSteerMessagesPath(workspaceId, fleetId);
   let res: Response;
   try {
-    const direct = await directRawFetch(directSteerMessagesPath(workspaceId, fleetId), {
-      method: "POST",
-      body: payload,
-      signal,
-      cache: "no-store",
-      redirect: "manual",
-    });
+    const direct = files?.length
+      ? await directFilesFetch(path, { ...init, body: buildMultipartRequest(body, files) })
+      : await directRawFetch(path, { ...init, body: JSON.stringify(body) });
     if (!direct && files?.length) {
       if (signal.aborted) return { ok: false, error: NO_ANSWER };
       return { ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400 };
@@ -98,7 +87,8 @@ async function answerOf(res: Response): Promise<SteerResult> {
     // status, so the send reads as unconfirmed.
     return accepted.success ? { ok: true, data: accepted.data } : { ok: false, error: NO_RECEIPT };
   }
-  const refusal = RefusalSchema.safeParse(body);
-  const { user_message: userMessage, detail, title, error_code: errorCode } = refusal.success ? refusal.data : {};
-  return { ok: false, error: userMessage ?? detail ?? title ?? res.statusText, status: res.status, errorCode };
+  // The route answers a refusal as the daemon's RFC 7807 problem body does.
+  const problem = ProblemSchema.safeParse(body);
+  const refusal = problem.success ? problem.data : {};
+  return { ok: false, error: refusalText(refusal) ?? res.statusText, status: res.status, errorCode: refusal.error_code };
 }

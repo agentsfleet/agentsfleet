@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { activeFleetMention, parseChatAddress, readFleetHandoff } from "./chat-address";
+import { activeFleetMention, fleetNameFromLabel, parseChatAddress, readFleetHandoff } from "./chat-address";
 
 // The case table the command line reads too (cli/test/fleet-address.unit.test.ts):
 // a case that passes here and fails there is a disagreement between the two
@@ -41,13 +41,19 @@ describe("parseChatAddress", () => {
   });
 });
 
-it("recognizes a bounded, editable mention at the caret", () => {
+it("recognizes an editable mention at the caret, however long", () => {
   expect(activeFleetMention("Ask @")).toBe("");
   expect(activeFleetMention("Ask\n@Team-42")).toBe("Team-42");
-  expect(activeFleetMention("@" + "a".repeat(64))).toBe("a".repeat(64));
-  expect(activeFleetMention("@" + "a".repeat(65))).toBeUndefined();
+  expect(activeFleetMention("@" + "a".repeat(65))).toBe("a".repeat(65));
   expect(activeFleetMention("mail@team")).toBeUndefined();
   expect(activeFleetMention("@team ")).toBeUndefined();
+});
+
+it("spells a label as a fleet name and leaves its length to the daemon", () => {
+  expect(fleetNameFromLabel("  Release  Watch 2 ")).toBe("release-watch-2");
+  expect(fleetNameFromLabel("a".repeat(65))).toBe("a".repeat(65));
+  expect(fleetNameFromLabel("")).toBeNull();
+  expect(fleetNameFromLabel("café")).toBeNull();
 });
 
 describe("readFleetHandoff", () => {
