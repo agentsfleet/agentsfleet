@@ -32,7 +32,7 @@ max_frame_mib = 64
 # Raise it when decision calls fail to connect over a slow network; lower it to fail over sooner.
 decision_connect_timeout_seconds = 3
 # Raise it when decision calls time out on a slow model; lower it to free a stuck run sooner.
-decision_call_timeout_seconds = 12
+decision_call_timeout_seconds = 300
 
 # Independent limits: at most 5 generation sends per opening and 6 eligible openings.
 # Native token counting is a separate single-send request for an eligible opening.
