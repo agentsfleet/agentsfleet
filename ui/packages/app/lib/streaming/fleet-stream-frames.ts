@@ -16,6 +16,7 @@ import {
   AGENTSFLEET_TURN_STATUS,
   EMPTY_PAYLOAD,
   TERMINAL_STATUSES,
+  carriesBody,
   closeReasoningSpan,
   figure,
   frameMessage,
@@ -315,7 +316,7 @@ export function mergeBackfill(
       reasoningEndedAtMs: e.reasoningEndedAtMs,
       // Unset stays unset, so a page restating the row compares equal to it.
       thinking: e.thinking === undefined ? undefined : false,
-      custom: reconciled.text.length > 0 ? reconciled.custom : e.custom,
+      custom: carriesBody(reconciled.custom?.requestJson) ? reconciled.custom : e.custom,
     }, nowMs);
     const settled = settleTools(withBodies, e, "tool_calls" in replacement);
     // A page restating a row this thread already settled leaves its object alone.

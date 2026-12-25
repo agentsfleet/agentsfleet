@@ -139,7 +139,7 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
   const rows=recordedRunResources(event).rows;
   expect(rows.map(row=>[row.label,row.state])).toEqual([["Agent 7","Last seen running"],["Command","Last seen running"],["task","Failed"],["Preview server","Done"]]);
   const view=render(<RunResources rows={rows} />);
-  expect(view.getAllByText("Was running").length).toBeGreaterThan(0);
+  expect(view.getByText("Unconfirmed")).toBeTruthy();
   expect(recordedRunResources({...event,tools:[spawn("Check"),wait('{"status":"failed","detail":"Stopped"}')]}).rows[0]).toMatchObject({state:"Failed",detail:"Stopped"});
   expect(recordedRunResources({...event,tools:[spawn("Check"),wait('{"status":"interrupted"}')]}).rows[0]).toMatchObject({state:"Interrupted",detail:"Check"});
   expect(recordedRunResources({...event,tools:[call("spawn",{},"{\"child_id\":2}")]}).rows[0]?.label).toBe("Agent 2");
@@ -147,13 +147,20 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
 
 it("shows the recorded process outcome and its corresponding status color", () => {
   const states = [
-    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-(--provider-amber)"],
-    ["Interrupted", "Interrupted", "text-(--provider-amber)"], ["Last seen running", "Was running", "text-muted-foreground"],
+    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-fleet-failure"],
+    ["Interrupted", "Interrupted", "text-attention"], ["Last seen running", "Unconfirmed", "text-muted-foreground"],
+    ["Closed", "Stopped", "text-muted-foreground"],
   ] as const;
   render(<RunResources rows={states.map(([state]) => ({key: state, kind: "process", label: "Preview server", state, detail: ""}))} />);
+  expect(screen.getAllByText("Preview server")).toHaveLength(3);
+  const toggle = screen.getByRole("button", {name: "View all 6 background processes"});
+  fireEvent.click(toggle);
+  expect(screen.getAllByText("Preview server")).toHaveLength(6);
   for (const [, label, tone] of states) {
     expect(screen.getByText(label, {selector: "summary span"}).classList.contains(tone)).toBe(true);
   }
+  fireEvent.click(screen.getByRole("button", {name: "Show fewer background processes"}));
+  expect(screen.getAllByText("Preview server")).toHaveLength(3);
 });
 
 it("rejects uncorroborated URLs, malformed hosts and credentials", () => {

@@ -62,12 +62,12 @@ Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×84
    - Private memory names (`memory_store`, `memory_recall`, `memory_list`, `memory_forget`), inputs, and outputs must never appear visibly.
 2. **Three-tier error model:**
    - **Tier 1 (Self-corrected):** Processed turns and recovered calls never show red failure styling across tool groups. Collapsed headings stay neutral or successful with clear checkmarks. Expanded drawers show warm amber details (`#dfb698` dark / `#86512e` light).
-   - **Tier 2 (Needs attention):** Pending approvals, pending questions, user cancellations, nonfatal policy refusals, and `"Question expired — reply to continue"` use warm amber. Clicking `Reply in chat` on an expired question returns focus to the composer and preserves any existing draft.
-   - **Tier 3 (Unresolved failure):** Red (`#ffb6bb` dark / `#953c49` light) is reserved for the latest unresolved `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
+   - **Tier 2 (Needs attention):** Pending, expired and cancelled states use warm amber on their status cues. Question and approval prompts use neutral ink. All-failed tool groups use an amber marker and show the failure count. Clicking `Reply in chat` on an expired question returns focus to the composer and preserves any existing draft.
+   - **Tier 3 (Unresolved failure):** Use red (`#ffb6bb` dark / `#953c49` light) for unresolved tool failures and the current `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
 3. **Typography, Markdown & progress cues:** Verify shared `FleetMarkdown.tsx` rendering across streaming, settled, and reloaded history. Check nested lists, paragraph spacing, bold, italics, inline code, blockquotes, tables, fenced code, checklists, and literal commands/logs/JSON. Progress follows `Sending… → Queued → Working`, showing `Thinking` only when a reasoning event exists before concrete tool activity.
 4. **Chrome, shortcuts & responsive themes:**
    - Test light and dark themes at `1440×900`, `390×844`, and `320×844` for wrapping, contrast, keyboard navigation, and zero overflow. Verify `⌘K` on macOS and `Ctrl K` elsewhere.
-   - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit warning state.
+   - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit failure cue.
 
 ## Separate visual replay from live runs
 

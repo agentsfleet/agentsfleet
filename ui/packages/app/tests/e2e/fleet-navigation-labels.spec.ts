@@ -22,7 +22,7 @@ test("Your Fleets reveals a long name while the status and delete action stay st
   await expect(row).toHaveAttribute("href", `/w/${WORKSPACE}/fleets/${FLEET_DETAIL.id}`);
   await expect(label).toHaveText(NAME);
   await page.evaluate(() => document.fonts.ready);
-  const overflow = await label.evaluate(node => node.scrollWidth - node.clientWidth);
+  const overflow = await label.evaluate(node => (node.firstElementChild?.scrollWidth ?? 0) - node.clientWidth);
   expect(overflow).toBeGreaterThan(0);
   const fixed = await positions();
   expect(fixed.every(Boolean)).toBe(true);
@@ -30,7 +30,8 @@ test("Your Fleets reveals a long name while the status and delete action stay st
   if (!isMobile) {
     await page.emulateMedia({reducedMotion: "no-preference"});
     const text = label.locator("> span");
-    await expect(text).toHaveCSS("mask-image", /linear-gradient/);
+    await expect(text).toHaveCSS("mask-image", "none");
+    await expect(text).toHaveCSS("text-overflow", "ellipsis");
     expect(await short.locator(".overflow-label").evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
     await row.hover();
     await expect(text).toHaveCSS("mask-image", "none");

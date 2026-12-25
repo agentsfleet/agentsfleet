@@ -106,7 +106,7 @@ describe("FleetThread — tool cells", () => {
     expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
     expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
-    expect(bulletOf(cut).getAttribute("class")).toContain("text-(--provider-amber)");
+    expect(bulletOf(cut).getAttribute("class")).toContain("text-attention");
     expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
     expect(bulletOf(unsaid).getAttribute("class")).not.toContain(SUCCESS);
@@ -121,7 +121,7 @@ describe("FleetThread — tool cells", () => {
       renderCalls([call({name: TOOL_NAME.SHELL, status: FAILED, exitCode: undefined, outputHead: "Denied"})], status);
       const terminal = document.querySelector('[data-slot="terminal-block"] [data-command-outcome]');
       expect(terminal?.textContent).toBe(label);
-      expect(terminal?.className).toContain("text-(--provider-amber)");
+      expect(terminal?.className).toContain("text-attention");
     },
   );
 
@@ -186,9 +186,14 @@ describe("FleetThread — tool cells", () => {
     if (!ran || !shell) throw new Error("Missing tool rows");
     const group = screen.getByRole("button", {name: /^Tool activity: Worked.* · 2 steps$/});
     expect(group.querySelector(`.${FAILURE}`)).toBeNull();
-    expect(headerOf(ran)).toBe("Ran command Exit 2 (recovered) Recovered");
-    expect(bulletOf(ran).classList.contains("text-(--provider-amber)")).toBe(true);
-    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain("text-(--provider-amber)");
+    fireEvent.click(within(ran).getByRole("button", {name: /Ran command/}));
+    expect(headerOf(ran)).toContain("Ran command");
+    expect(headerOf(ran)).not.toContain("Exit 2");
+    expect(bulletOf(ran).classList.contains("text-muted-foreground")).toBe(true);
+    expect(within(ran).queryByText("Exit 2 (recovered)")).toBeNull();
+    fireEvent.click(within(ran).getByRole("button", {name: /Ran command/}));
+    expect(within(ran).getByText("Exit 2 (recovered)").classList.contains("text-attention")).toBe(true);
+    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain("text-attention");
     expect(ran.textContent).toContain("echo two");
     expect(within(ran).getByText("boom")).toBeTruthy();
     expect(headerOf(shell)).toMatch(/^Ran command Success$/);

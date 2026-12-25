@@ -1,3 +1,4 @@
+import { validate as isUuid } from "uuid";
 import { EVENTS } from "@/lib/analytics/events";
 import { scheduleFireHeadline } from "./schedule-fire";
 
@@ -16,13 +17,24 @@ export const HEADLINE = {
   TURN_FALLBACK: "Turn received",
 } as const;
 
+export const CONTINUATION_ACTOR_PREFIX = "continuation:";
+export const CONTINUATION_HEADLINE = "Run resumed";
 export const TASK_REPORT_PREFIX = "durable_task_report:";
+
+/** Gate responses inherit the UUID of the waiting turn as their actor. */
+export function isGateContinuationActor(actor: string): boolean {
+  return actor.startsWith(CONTINUATION_ACTOR_PREFIX) && isUuid(actor.slice(CONTINUATION_ACTOR_PREFIX.length));
+}
 const REPORT_STATES = new Map([
   ["done", "Done"], ["blocked", "Blocked"], ["cancelled", "Canceled"], ["question", "Needs a reply"], ["paused", "Paused"],
 ]);
 
 /** Only the task producer can label an event as a task result. */
 export function taskReportHeadline(actor: string, json: string | null | undefined): string | null {
+  return readTaskReport(actor, json)?.headline ?? null;
+}
+
+export function readTaskReport(actor: string, json: string | null | undefined) {
   if (!actor.startsWith(TASK_REPORT_PREFIX)) return null;
   const payload = parsePayload(json);
   if (payload?.kind !== "durable_task_report") return null;
@@ -33,8 +45,8 @@ export function taskReportHeadline(actor: string, json: string | null | undefine
   const state = REPORT_STATES.get(status);
   // Control codes stay in Report details.
   const reason = text(payload, "reason");
-  const detail = text(payload, "summary") || (reason === "human_control" || reason === "fleet_control" ? "" : reason);
-  return title + (state ? ` · ${state}` : "") + (detail ? `. ${detail}` : "");
+  const markdown = text(payload, "summary") || (reason === "human_control" || reason === "fleet_control" ? "" : reason);
+  return {headline: title + (state ? ` · ${state}` : ""), markdown};
 }
 
 const PAYLOAD_MESSAGE_KEY = "message";
@@ -86,6 +98,7 @@ export function turnHeadlineFrom(
   eventType: string,
 ): string {
   if (eventType === EVENTS.model_changed) return MODEL_CHANGED_LABEL;
+  if (eventType === "continuation") return CONTINUATION_HEADLINE;
   const payload = parsePayload(requestJson);
   if (!payload) return neutralHeadline(eventType);
   if (eventType === "cron") {

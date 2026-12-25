@@ -78,7 +78,24 @@ test("a pending approval links back to chat without duplicating its controls", a
     expect(await sky.evaluate(node => getComputedStyle(node, "::after").backgroundImage)).toContain(
       await panel.evaluate(node => getComputedStyle(node).backgroundColor));
   }
-  await expect(design.getByRole("region", {name: "Needs your approval"})).toBeInViewport();
+  const sample = design.getByRole("region", {name: "Needs a response"});
+  await expect(sample).toBeInViewport();
+  const cue = (panel: Locator) => panel.getByText("Pending", {exact: true});
+  for (const [theme, amber, mint] of [
+    ["dark", "rgb(223, 182, 152)", "rgb(193, 240, 214)"],
+    ["light", "rgb(134, 81, 46)", "rgb(36, 89, 61)"],
+  ] as const) {
+    for (const surface of [page, reference]) {
+      await surface.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    }
+    for (const panel of [pending, sample]) {
+      const link = panel.getByRole("link", {name: "Review in chat"});
+      await expect(link).toHaveCSS("color", mint);
+      await expect(link).toHaveCSS("font-size", "13px");
+      await expect(link).toHaveCSS("line-height", "20px");
+      await expect(cue(panel)).toHaveCSS("color", amber);
+    }
+  }
   await expect(design.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
   await reference.close();
   await pending.scrollIntoViewIfNeeded();
@@ -100,7 +117,7 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
   const app = page.getByRole("complementary", {name: "Summary", exact: true});
   const design = reference.getByRole("complementary", {name: "Fleet summary"});
   for (const panel of [app, design]) {
-    await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveText(/Reply ready for review/);
+    await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
     await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
     await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();

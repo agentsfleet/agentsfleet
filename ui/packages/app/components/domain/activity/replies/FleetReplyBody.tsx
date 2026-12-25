@@ -83,7 +83,7 @@ export function FleetReply({
   const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   const stopped = status === AGENTSFLEET_TURN_STATUS.CANCELLED;
-  const attention = stopped || status === AGENTSFLEET_TURN_STATUS.WAITING || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
+  const attention = stopped || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
   const start = observed ?? (status === AGENTSFLEET_TURN_STATUS.OPTIMISTIC ? status : undefined);
   const outcome = previous === "succeeded" ? AGENTSFLEET_TURN_STATUS.PROCESSED : previous ? "retried" : status;
   // Spoken the way the row reads: who replied, then what they said.
@@ -101,10 +101,10 @@ export function FleetReply({
     {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}
-    {message.metadata.custom.sharedMemoryDenied === true && <p className="text-conversation text-(--provider-amber)">Shared memory access wasn’t granted.</p>}
-    {previous ? <output className={FLEET_OUTCOME_CLASS}>{previous === "succeeded"
+    {message.metadata.custom.sharedMemoryDenied === true && <p className="text-conversation text-attention">Shared memory access wasn’t granted.</p>}
+    {previous ? <output className="font-sans text-mono leading-mono text-text-subtle">{previous === "succeeded"
       ? "Previous attempt stopped — retried and succeeded below" : "Previous attempt stopped — retried below"}</output> : null}
-    {!previous && (stopped || answer.length === 0) && !running && !errored ? <p className={attention ? "text-conversation text-(--provider-amber)" : FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
+    {!previous && (stopped || answer.length === 0) && !running && !errored ? <p className={attention ? "text-conversation text-attention" : FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output data-chat-loading="true" aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
     {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
     <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />

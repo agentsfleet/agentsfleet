@@ -11,7 +11,7 @@ export function FleetActivityTrace({data}: {data: unknown}) {
   return <ul aria-label="Work activity" className="min-w-0">
     {rows.map(({kind, label, detail, outcome}, index) => {
       const Icon = ICONS[kind];
-      const tone = (outcome === "failed" || outcome === "interrupted") && "text-(--provider-amber)";
+      const tone = outcome === "failed" ? "text-fleet-failure" : outcome === "interrupted" && "text-attention";
       return <li key={`${kind}-${index}`}><details className="group/trace">
         <summary className="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-md px-2 text-label leading-5 font-normal text-activity-caption hover:bg-secondary hover:text-text-subtle focus-visible:outline-2 focus-visible:outline-ring md:min-h-9 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
           <Icon aria-hidden className={cn("size-4 shrink-0", kind === "agent" && !outcome && "text-activity-agent", tone)} />

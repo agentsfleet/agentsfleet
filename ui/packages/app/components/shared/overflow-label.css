@@ -24,7 +24,9 @@
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .overflow-label { overflow: clip; }
   :is(a, button, summary, label):not(:hover, :focus-visible) .overflow-label > span {
-    mask-image: linear-gradient(to right, black calc(100cqw - clamp(0px, 100% - 100cqw, .75rem)), transparent 100cqw);
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   :is(a, button, summary):hover .overflow-label > span,
   label:hover .overflow-label > span,

@@ -6,12 +6,12 @@ async function appearance(scope: Locator, selector: string) {
     const panel = element.closest("aside");
     if (!panel) throw new Error("Missing Summary panel");
     const origin = panel.getBoundingClientRect();
-    // The prototype places the landscape above the aside. Compare rows from the same content origin.
-    const landscape = panel.querySelector(":scope > .fleet-summary-banner")?.getBoundingClientRect().height ?? 0;
+    const banner = panel.querySelector(":scope > :is(.fleet-summary-banner, .summary-banner)");
+    const contentTop = banner?.getBoundingClientRect().bottom ?? origin.y;
     const box = element.getBoundingClientRect(), css = getComputedStyle(element);
     const family = css.fontFamily.split(",")[0]!.replaceAll('"', "").replace("Manrope Variable", "Manrope");
     return {
-      box: [box.x - origin.x, box.y - origin.y - landscape, box.width, box.height].map(Math.round),
+      box: [box.x - origin.x, box.y - contentTop, box.width, box.height].map(Math.round),
       type: [family, css.fontSize, css.lineHeight, css.fontWeight, css.letterSpacing],
       ink: css.color, background: css.backgroundColor,
       border: css.borderTopWidth === "0px" ? null : [css.borderTopWidth, css.borderTopColor],

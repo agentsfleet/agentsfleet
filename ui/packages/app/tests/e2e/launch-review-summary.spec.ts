@@ -13,7 +13,7 @@ test("the launch review Summary shows the recorded output, people, processes and
   await expect(outputs.getByRole("link", {name: "Launch preview"})).toHaveAttribute("href", "https://preview.example.test/launch");
   await expect(subagents.locator("summary")).toHaveText(["UI reviewerDone"]);
   const server = processes.locator("summary").filter({hasText:"Preview server"});
-  await expect(server).toContainText("Was running");
+  await expect(server).toContainText("Unconfirmed");
   await expect(server.locator('[data-chat-loading="true"]')).toHaveCount(0);
   for (const theme of ["dark","light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
@@ -173,9 +173,8 @@ test("repository Sources keeps each label on one line and opens with the keyboar
     page.goto(`${chatProbe}?visual=1&state=completed`),
     reference.goto(new URL("../../../../../docs/human_app.html#conversation", import.meta.url).href),
   ]);
-  const request = reference.getByRole("region", {name: "Needs your approval"});
-  await request.locator("summary").click();
-  await request.getByRole("button", {name: "Approve", exact: true}).click();
+  await reference.getByRole("region", {name: "Needs a response"}).getByRole("link", {name: "Review in chat"}).click();
+  await reference.getByRole("region", {name: "Restore GitHub access", exact: true}).getByRole("button", {name: "Approve", exact: true}).click();
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const design = reference.locator(".summary-section").filter({has: reference.getByText("Sources", {exact: true})});
   const row = sources.locator("summary");

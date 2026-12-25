@@ -50,6 +50,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/turn-surfaces\.spec\.ts$/,
   /\/usage-report\.spec\.ts$/,
   /\/ux-workspace-opening\.spec\.ts$/,
+  /\/usage-shortcut\.spec\.ts$/,
   /\/web-research-chat\.spec\.ts$/,
 ];
 

@@ -80,13 +80,14 @@ it("keeps open details and row identity stable while another call streams and se
   expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toContain("Worked · 1 tool, 2 commands");
 });
 
-it.each([[FAILED, "Failed", "text-fleet-failure"], [INTERRUPTED, "Interrupted", "text-(--provider-amber)"]] as const)(
-  "keeps the %s command line out of the collapsed group's accessible name", (status, word, tone) => {
+it.each([[FAILED, "Failed"], [INTERRUPTED, "Interrupted"]] as const)(
+  "keeps the %s command line out of the collapsed group's accessible name", (status, word) => {
     show([call({status})], status === FAILED ? "fleet_error" : "cancelled");
     renderThread();
     const title = `${word}: running command`;
     const group = screen.getByRole("button", {name: `Tool activity: ${title}`});
-    expect(within(group).getByText(title).classList.contains(tone)).toBe(true);
+    expect(within(group).getByText(title).classList.contains("text-fleet-failure")).toBe(false);
+    expect(group.querySelector(".text-attention svg")).toBeTruthy();
     fireEvent.click(group);
     expect(screen.getByRole("list", {name: TOOL_CALLS_LABEL}).textContent).toContain(COMMAND);
   });

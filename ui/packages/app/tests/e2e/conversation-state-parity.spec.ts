@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { DEPLOY_CHECK, DEPLOY_FAILURE_CAUSE } from "./fixtures/deploy-failure-data";
+import { FLEET_ID } from "@/tests/helpers/fleet-fixtures";
+import { SCHEDULE_TURN } from "@/tests/helpers/schedule-activity";
 import { visualWakeup } from "./fixtures/refresh-wakeup-data";
 
 const views = [{state: "error", reference: "failure", name: "Deploy monitor"}, {state: "wake-up", reference: "scheduled", name: "Merge watch"}] as const;
@@ -56,6 +58,11 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
       expect(seam).toEqual(await composerSeam(design, reference.locator(".composer")));
       expect(seam).toEqual(isMobile ? [8, 8, 8] : [20, 20, 8]);
       await match(strip.getByText("Next wake-up ·", {exact: true}), design.locator(".wake-label-prefix"), type);
+      const clock = await strip.locator("fieldset > div:first-child > svg").boundingBox();
+      const label = await strip.getByText("Next wake-up ·", {exact: true}).boundingBox();
+      if (!clock || !label) throw new Error("Next wake-up needs a visible clock and label");
+      expect(clock.width).toBe(clock.height);
+      expect(Math.abs(clock.y - label.y)).toBeLessThanOrEqual(1);
       await match(strip.getByRole("button", {name: "Edit wake-up"}).locator("svg"), design.locator("button i").first(), ["width", "height"]);
       for (let i=0; i<2; i++) {
         await match(events.nth(i), receipts.nth(i), [...type, "gap", "width", "padding-top", "padding-bottom"]);
@@ -102,6 +109,45 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     await expect(strip).toBeVisible();
   }
   await reference.close();
+});
+
+test("a live answer to a waiting gate renders without reloading chat", async ({page, chatProbe}) => {
+  const asked = "0199a801-1000-7000-8000-000000000008";
+  const turn = "0199a801-1000-7000-8000-0000000000e1";
+  const message = "Use ISO dates.";
+  const reply = "The report now uses ISO dates.";
+  const actor = `continuation:${asked}`;
+  const eventType = "continuation";
+  const time = "2026-11-15T11:45:00.000Z";
+  const detail = {...SCHEDULE_TURN, fleet_id: FLEET_ID, turn_id: turn, actor, event_type: eventType,
+    created_at: time, updated_at: time, response_text: reply, request_json: JSON.stringify({message, asked_turn_id: asked})};
+  let includeSaved = false;
+  let detailReads = 0;
+  await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: includeSaved ? [detail] : [], next_cursor: null}}));
+  await page.route(`**/fleets/*/turns/${turn}`, route => {
+    detailReads++;
+    return route.fulfill({json: detail});
+  });
+  await page.goto(chatProbe + "?restoreChat=1");
+  const transport = chatProbe + "/fixture/conversation/frames";
+  await expect.poll(async () => (await (await page.request.get(transport)).json()).readers).toBeGreaterThan(0);
+  const send = async (kind: string, fields = {}) => {
+    expect((await page.request.post(transport, {data: {kind, turn_id: turn, actor, event_type: eventType,
+      created_at: time, fencing_token: "1", ...fields}})).ok()).toBe(true);
+  };
+  const chat = page.getByRole("log", {name: "Chat"});
+  await send("turn_received", {message: null});
+  await expect(chat.getByText("Run resumed", {exact: true})).toBeVisible();
+  await send("turn_complete", {status: "processed", final_reply: reply, pending_approvals: 0, fleet_status: "active"});
+  await expect(chat.getByText("Response recorded", {exact: true})).toBeVisible();
+  await expect(chat.getByText(message, {exact: true})).toHaveCount(1);
+  await expect(chat.getByText(reply, {exact: true})).toBeVisible();
+  await expect(chat.getByText(/continuation received/i)).toHaveCount(0);
+  expect(detailReads).toBe(1);
+  includeSaved = true;
+  await page.reload();
+  await expect(chat.getByText(message, {exact: true})).toBeVisible();
+  await expect(chat.getByText(/continuation received/i)).toHaveCount(0);
 });
 
 test("scheduled and paused wake-ups keep their text and controls on one line", async ({page, chatProbe, isMobile}, info) => {

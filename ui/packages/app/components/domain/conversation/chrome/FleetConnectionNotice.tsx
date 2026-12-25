@@ -62,8 +62,8 @@ export function FleetConnectionNotice(props: NoticeProps) {
     {canRetry || reconnecting ? <div className="flex justify-center pb-md">
       <div data-testid={NOTICE_TEST_ID} className="flex w-fit max-w-full items-center gap-sm rounded-md border border-border bg-muted pr-xs pl-lg text-eyebrow leading-eyebrow text-muted-foreground">
         <span className="flex min-w-0 items-center gap-sm">
-          <WarningCircleIcon size={16} className="shrink-0 text-warning" aria-hidden="true" />
-          <span id={description} className="text-warning">{message}</span>
+          <WarningCircleIcon size={16} className="shrink-0 text-attention" aria-hidden="true" />
+          <span id={description}>{message}</span>
         </span>
         <Button data-connection-action="" size="compact" variant="ghost" className="shrink-0 text-pulse hover:bg-accent aria-disabled:cursor-default aria-disabled:text-muted-foreground"
           aria-describedby={description} aria-disabled={reconnecting || undefined} onClick={() => {if (canRetry) onRetry();}}

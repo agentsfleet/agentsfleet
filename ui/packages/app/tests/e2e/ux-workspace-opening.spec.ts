@@ -7,20 +7,20 @@ function prototype(route: string): string {
 
 const CLOCK = new Date("2026-12-25T00:00:00Z");
 
-test("the review opens Terminal, the replayable setup in a new tab, and the compact Summary", async ({context, page, isMobile}) => {
+test("the Workspace animation opens from the permanent preview navigation in a new tab", async ({context, page, isMobile}) => {
   await page.goto(prototype("review"));
   const walkthrough = page.getByRole("navigation", {name: "Night Watch walkthrough"});
   const review = page.getByRole("link", {name: "Review Night Watch"});
   await walkthrough.getByRole("link", {name: "Terminal", exact: true}).click();
   await expect(page.getByRole("region", {name: "Orbit game"})).toBeVisible();
-  await review.click();
+  const navigation = page.getByRole("navigation", {name: "Review views"});
   const [animation] = await Promise.all([
     context.waitForEvent("page"),
-    walkthrough.getByRole("link", {name: /^Workspace animation/}).click(),
+    navigation.getByRole("link", {name: /^Workspace animation/}).click(),
   ]);
   await expect(animation).toHaveURL(prototype("workspace-setup"));
   await expect(animation).toHaveTitle("Workspace animation · agentsfleet");
-  await expect(page).toHaveURL(prototype("review"));
+  await expect(page).toHaveURL(prototype("terminal"));
   await animation.emulateMedia({reducedMotion: "no-preference"});
   const setup = animation.getByRole("region", {name: "Setting up your workspace"});
   const mascot = setup.locator(".guffy-portrait");
@@ -31,6 +31,7 @@ test("the review opens Terminal, the replayable setup in a new tab, and the comp
   await animation.emulateMedia({reducedMotion: "reduce"});
   await expect(replay).toBeHidden();
   await animation.close();
+  await review.click();
   const [connection] = await Promise.all([
     context.waitForEvent("page"),
     walkthrough.getByRole("link", {name: "App connection recovery"}).click(),
@@ -44,6 +45,28 @@ test("the review opens Terminal, the replayable setup in a new tab, and the comp
   const landscape = page.locator("#fleet-summary .watch-sky");
   await expect(landscape).toBeInViewport({ratio: 1});
   await expect(landscape).toHaveCSS("height", isMobile ? "100px" : "76px");
+});
+
+test("code samples show an inline chip and a themed fence in both themes", async ({page}) => {
+  await page.goto(prototype("empty"));
+  await page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Code samples"}).click();
+  await expect(page).toHaveURL(prototype("code-samples"));
+  await page.reload();
+  const inline = page.locator("p > code").filter({hasText: "sleep 60"});
+  const fence = page.locator(".report-code");
+  await expect(fence.locator("header")).toHaveText("sh");
+  await expect(fence.getByRole("button", {name: "Copy code"})).toBeVisible();
+  await expect(fence.locator("pre code")).toHaveText("pnpm test -- title-regression");
+  await fence.locator("pre").focus();
+  await expect(fence.locator("pre")).toBeFocused();
+  for (const [theme, ink, background] of [
+    ["dark", "rgb(245, 246, 248)", "rgb(32, 55, 80)"],
+    ["light", "rgb(32, 36, 43)", "rgb(228, 240, 244)"],
+  ] as const) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await expect(inline).toHaveCSS("color", ink);
+    await expect(fence).toHaveCSS("background-color", background);
+  }
 });
 
 test("the setup demo enables Continue only after confirming readiness", async ({page}) => {

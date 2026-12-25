@@ -14,7 +14,12 @@ The app approval does not change website display sizing or approve new public AP
 ## App visual reference
 
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
+
 Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
+
+**Workspace animation** opens its own replayable tab from the preview navigation. [Workspace animation](human_app.html#workspace-setup)
+
+**Code samples** shows neutral inline code and a copyable fenced shell command in a task report. [Code samples](human_app.html#code-samples)
 
 Open the file from a checkout of the repository, in a browser with JavaScript enabled. It links the fonts, the mascot and Orbit by relative path, so a copy of the file alone shows none of them.
 
@@ -214,7 +219,8 @@ Use the shared color roles below. Keep color values out of individual pages.
 | Primary action / text | `#C1F0D6` / `#153D29` | `#24593D` / `#FFFFFF` |
 | Success | `#B6E4C8` | `#286644` |
 | Warning | `#F3CB87` | `#765017` |
-| Error / background | `#FFB3B6` / `#302126` | `#A42938` / `#FFF0F1` |
+| Conversation attention | `#DFB698` | `#86512E` |
+| Error / background | `#FFB6BB` / `#302126` | `#953C49` / `#FFF0F1` |
 
 Use semantic foreground tokens on their intended backgrounds.
 Check primary, muted, subtle, mint, and status text against every surface where they appear.
@@ -236,7 +242,12 @@ Success, warning, error, information, and evidence colors communicate their name
 
 Status always includes text or an icon; color alone carries no required information.
 Success uses a distinct green, while mint remains the action and live-signal accent.
-Use information blue for informative state, evidence amber for sourced material, and amber for attention.
+
+Use information blue for informative state and evidence amber for sourced material. Use `--warn` for shared product warnings and `--attention` for conversation states that may still recover or need a response.
+
+Use failure red for the exact failed step and the current terminal result. Keep grouped tool labels neutral. Mark an all-failed group with a warm amber icon and a failure count.
+
+Use muted subtle for earlier attempts after a confirmed retry. Keep routine waiting, intentional pauses, and question prompts neutral.
 
 Label chips use unfilled surfaces, a line border and 12px/16px regular text. Keep neutral metadata quiet. Reserve filled badges for live, warning, error and evidence signals with explicit semantic text or icons.
 

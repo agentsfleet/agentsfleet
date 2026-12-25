@@ -25,9 +25,19 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     renderThread();
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText("Checking punctuation.")).toBeTruthy();
-    expect(screen.getByText("Continuation")).toBeTruthy();
+    expect(screen.getByText("Response recorded")).toBeTruthy();
+    expect(screen.queryByText(/continuation received/i)).toBeNull();
     expect(screen.queryByText(parent)).toBeNull();
     expect(screen.queryByText("You")).toBeNull();
+  });
+
+  it("shows a neutral receipt while waiting for the saved answer", () => {
+    const parent = "0199a801-1000-7000-8000-000000000008";
+    mockStream([ev({role: "system", actor: `continuation:${parent}`, text: "Run resumed", status: "received", reply: ""})]);
+    renderThread();
+    expect(screen.getByText("Run resumed")).toBeTruthy();
+    expect(screen.queryByText("Response recorded")).toBeNull();
+    expect(screen.queryByText("Continuation")).toBeNull();
   });
 
   it("keeps an unrelated parent’s payload in details", () => {

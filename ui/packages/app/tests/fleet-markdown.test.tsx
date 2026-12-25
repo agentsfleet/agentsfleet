@@ -81,7 +81,8 @@ describe("FleetMarkdown", () => {
     for (const literal of [":rocket:", "@octocat #123 GH-123", "$E = mc^2$", "x^2 + y^2", "<details>", "<sub>2</sub>"]) {
       expect(container.textContent).toContain(literal);
     }
-    expect(container.querySelector("details,script,iframe,object,embed,svg,math")).toBeNull();
+    expect(container.querySelector("details,script,iframe,object,embed,math")).toBeNull();
+    expect([...container.querySelectorAll("svg")].every(svg => svg.closest("[data-code-header]"))).toBe(true);
     expect(screen.getByText(/graph LR/).closest("pre")).toBeTruthy();
     expect(screen.getByText(/coordinates/).closest("pre")).toBeTruthy();
     for (const name of ["Blocked", "Unsafe", "Guest"]) expect(screen.getByText(name).closest("a")).toBeNull();
@@ -120,6 +121,13 @@ describe("FleetMarkdown", () => {
     expect(code).toBeTruthy();
     // Inside a fence the chip styling would double the background.
     expect(code?.className ?? "").toBe("");
+  });
+
+  it("shows a copy control and the default label on an empty fence", () => {
+    const {container} = render(<FleetMarkdown>{"```\n```"}</FleetMarkdown>);
+    expect(container.querySelector("[data-code-header]")?.textContent).toContain("Code");
+    expect(screen.getByRole("button", {name: "Copy code"})).toBeTruthy();
+    expect(container.querySelector("pre code")?.textContent?.trim()).toBe("");
   });
 
   // GFM, via remark-gfm: a model that writes a table gets a table.

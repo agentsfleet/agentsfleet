@@ -63,7 +63,6 @@
   --on-pulse: #153d29;
   --success: #b6e4c8;
   --provider-amber: #f3cb87;
-  --warn: var(--fleet-failure);
   --error: var(--fleet-failure);
   --error-surface: #302126;
   /* Keep the static logo aligned with the README lockups, independent of action colors. */
@@ -120,7 +119,6 @@
   --on-pulse: #fff;
   --success: #286644;
   --provider-amber: #765017;
-  --warn: var(--fleet-failure);
   --error: var(--fleet-failure);
   --error-surface: #fff0f1;
   --overlay: #0009;

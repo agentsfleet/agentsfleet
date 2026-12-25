@@ -100,8 +100,9 @@ test("compares outcomes by stable keys, escapes HTML/CSV, and flags missing evid
   expect(readFileSync(join(scratch, "cases.csv"), "utf8")).toContain("'=SUM(A1)");
 });
 
-test("Chromium catches a red question heading when warm amber is required", async () => {
-  const file = mutation("amber-color", ".workspace { --amber: #dfb698; }", ".workspace { --amber: #ffb6bb; }");
+test("Chromium catches a question heading painted as a failure", async () => {
+  const neutral = ".journey-question .inline-chat-label { color: var(--secondary);";
+  const file = mutation("question-color", neutral, neutral.replace("--secondary", "--fleet-failure"));
   const out = join(scratch, "amber");
   const run = Bun.spawn(
     [
@@ -124,7 +125,7 @@ test("Chromium catches a red question heading when warm amber is required", asyn
   );
   expect(await run.exited).toBe(1);
   const observations = readFileSync(join(out, readdirSync(out)[0], "results.json"), "utf8");
-  expect(observations).toContain("Question heading must use warm amber");
+  expect(observations).toContain("Question heading must use neutral ink");
 }, 60_000);
 
 test("defaults to live dev target and supports explicit --workspace and --local modes", () => {

@@ -63,9 +63,11 @@ function WakeupRow({schedule, pending, onEdit, onToggle, onDelete, onRefresh}: {
   const label = schedule.description || "Scheduled wake-up";
   const locked = pending || !["active", "paused"].includes(schedule.status);
   return <fieldset aria-label={label} className="flex min-w-0 flex-wrap items-center gap-sm summary:gap-md">
-    <ClockIcon size={16} className="shrink-0" aria-hidden="true" />
-    <div className="@container min-w-16 flex-1" title={label}>
-      <WakeupState schedule={schedule} onRefresh={onRefresh} />
+    <div className="flex min-w-0 flex-[1_1_5rem] items-start gap-sm summary:gap-md">
+      <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="@container min-w-0 flex-1" title={label}>
+        <WakeupState schedule={schedule} onRefresh={onRefresh} />
+      </div>
     </div>
     <div className="ml-auto flex shrink-0 items-center gap-sm narrow-phone:gap-0 summary:gap-md">
       <Button variant="ghost" size="icon-compact" className={WAKEUP_ACTION} aria-label="Edit wake-up" disabled={locked} onClick={event => onEdit(event.currentTarget)}><PencilSimpleIcon size={16} /></Button>

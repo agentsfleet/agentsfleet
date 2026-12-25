@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { AccessToggle, ListResource, Removal } from "./FleetListsProvider";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
@@ -63,18 +63,32 @@ const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, repository: Trash
 export function FleetListSections({workspace}: {workspace?: string}) {
   const lists = useFleetLists();
   const [review, setReview] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [pending, setPending] = useState<Removal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const accessWrite = useRef(false);
+  const [accessPending, setAccessPending] = useState<AccessToggle | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
   if (!lists) return null;
-  const confirm = async (action: PendingAction): Promise<void> => {
-    const refusal = action.kind === "restrict" || action.kind === "allow"
-      ? await lists.toggleAccess(action)
-      : await lists.remove(action);
+  const confirm = async (action: Removal): Promise<void> => {
+    const refusal = await lists.remove(action);
     if (refusal) {setError(refusal); return;}
     setPending(null);
   };
   const access = lists.access.kind === "ready" ? lists.access.items : [];
+  const changeAccess = async (action: AccessToggle) => {
+    accessWrite.current = true;
+    setAccessError(null);
+    setAccessPending(action);
+    try {
+      const refusal = await lists.toggleAccess(action);
+      if (refusal) setAccessError(`${action.entry.label} · ${refusal}`);
+    } finally {
+      accessWrite.current = false;
+      setAccessPending(null);
+    }
+  };
   const ask = (action: PendingAction) => {
+    if (accessWrite.current && (action.kind === "allow" || action.kind === "restrict")) return;
     if (action.kind === "allow" && action.entry.pending_gate_id) {
       const card = document.querySelector<HTMLElement>("#fleet-approvals [data-approval-gate]");
       if (card && card.dataset.approvalGate === action.entry.pending_gate_id) {
@@ -84,10 +98,14 @@ export function FleetListSections({workspace}: {workspace?: string}) {
       } else setReview(action.entry.pending_gate_id);
       return;
     }
+    if (action.kind === "restrict" || action.kind === "allow") {
+      void changeAccess(action);
+      return;
+    }
     setError(null);
     setPending(action);
   };
-  const dialog = pending && dialogFor(pending, access);
+  const dialog = pending && dialogFor(pending);
   const schedules = workspace && lists.schedules.kind === "ready" && lists.schedules.items.length
     ? <RecordedWakeups workspace={workspace} schedules={lists.schedules.items} /> : null;
   const wakes = merge(lists.schedules, lists.triggers, schedule => ({
@@ -107,8 +125,11 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     || (lists.repositories.kind === "ready" && lists.repositories.items.length > 0);
   return <>
     <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
-    <ListSection title="Can access" footer={manageAppsLink} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
-      resource={rows(lists.access, entry => [accessRow(entry)])} previewKind="access entries" />
+    <ListSection title="Can access" footer={<>
+      {accessError && <p role="alert" className="text-label text-destructive">{accessError}</p>}
+      {manageAppsLink}
+    </>} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
+      resource={rows(lists.access, entry => [accessRow(entry, access)])} previewKind="access entries" accessPending={accessPending} />
     {showRepositories ? <ListSection title="Repositories" empty="" unavailable="Repositories unavailable" retry={lists.reload} onAction={ask}
       resource={rows(lists.repositories, repo => [repositoryRow(repo)])} /> : null}
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
@@ -122,7 +143,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   </>;
 }
 
-function dialogFor(action: PendingAction, access: readonly FleetAccessEntry[]): DialogCopy {
+function dialogFor(action: Removal): DialogCopy {
   switch (action.kind) {
     case "schedule":
       return {
@@ -152,39 +173,20 @@ function dialogFor(action: PendingAction, access: readonly FleetAccessEntry[]): 
         confirm: "Remove",
         intent: "destructive",
       };
-    case "restrict":
-      return {
-        title: "Restrict this access?",
-        description: `Work already in progress keeps access. Future runs of this fleet will not use ${action.entry.label}.`,
-        confirm: "Restrict access",
-        intent: "destructive",
-      };
-    case "allow": {
-      const affected = access.filter(row => row.restriction_id && row.restriction_id === action.entry.restriction_id);
-      const labels = affected.map(row => row.label).join(", ");
-      return {
-        title: affected.length > 1 ? "Lift this shared restriction?" : "Allow this access?",
-        description: affected.length > 1
-          ? `Removing this restriction affects ${labels}. Other restrictions still apply.`
-          : action.entry.namespace === "mcp" ? `Remove the restriction affecting ${action.entry.label}. Other restrictions still apply.`
-          : `Future runs of this fleet can use ${action.entry.label} again.`,
-        confirm: "Allow access",
-        intent: "default",
-      };
-    }
   }
 }
 
-function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null, previewKind}: {
+function ListSection({title, empty, unavailable, resource, retry, onAction, footer = null, previewKind, accessPending}: {
   title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onAction: (action: PendingAction) => void; footer?: ReactNode;
   previewKind?: SummaryPreviewKind;
+  accessPending?: AccessToggle | null;
 }) {
   const renderList = (items: readonly Row[]) => <List variant="plain" aria-label={title} className={cn("text-label leading-label", previewKind === "access entries" && "space-y-0")}>
-    {items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} />)}
+    {items.map(row => <ResourceRow key={row.key} row={row} onAction={onAction} accessPending={accessPending} />)}
   </List>;
   return <WorkSection title={title}>
     {resource.kind === "loading" ? <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
-      : resource.kind === "failed" ? <SummaryDisclosure label={unavailable}>
+      : resource.kind === "failed" ? <SummaryDisclosure label={unavailable} tone="attention">
         <p>{resource.message}</p>
         <Button variant="outline" size="compact" onClick={retry}>Try again</Button>
       </SummaryDisclosure>
@@ -196,7 +198,8 @@ function ListSection({title, empty, unavailable, resource, retry, onAction, foot
   </WorkSection>;
 }
 
-function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingAction) => void}) {
+function ResourceRow({row, onAction, accessPending}: {row: Row; onAction: (action: PendingAction) => void; accessPending?: AccessToggle | null}) {
+  const changing = !!accessPending && row.key === accessKey(accessPending.entry);
   return <ListItem className={cn(SUMMARY_ROW, "items-start",
     row.inlineLabel && "max-[361px]:gap-sm summary:max-[801px]:gap-sm")}>
     <span className="flex h-9 shrink-0 items-center max-summary:h-11 pointer-coarse:h-11">{row.icon}</span>
@@ -213,8 +216,12 @@ function ResourceRow({row, onAction}: {row: Row; onAction: (action: PendingActio
     </details>}
     {row.action.kind === "restrict" || row.action.kind === "allow"
       ? <Button variant="ghost" size="compact" aria-label={row.actionLabel} title={row.actionLabel}
+          aria-disabled={!!accessPending} aria-busy={changing || undefined}
           className="min-h-9 shrink-0 border-0 px-0 text-label text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11"
-          onClick={() => onAction(row.action)}>{row.action.kind === "restrict" ? "Restrict" : row.action.entry.pending_gate_id ? "Review" : "Allow"}</Button>
+          onClick={() => onAction(row.action)}>
+          {changing && <Spinner size="sm" aria-hidden="true" />}
+          {row.action.kind === "restrict" ? "Restrict" : row.action.entry.pending_gate_id ? "Review" : "Allow"}
+        </Button>
       : (() => {
           const RemoveIcon = REMOVAL_ICON[row.action.kind];
           return <IconAction variant="ghost" label={row.actionLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onAction(row.action)}>
@@ -242,7 +249,11 @@ function triggerRow(trigger: FleetTrigger, access: readonly FleetAccessEntry[]):
   return {key: trigger.id, icon, label, detail: [trigger.url, detailEvents].filter(Boolean).join("\n"), action: {kind: "trigger", trigger}, actionLabel: `Delete trigger: ${label}`};
 }
 
-function accessRow(entry: FleetAccessEntry): Row {
+function accessKey(entry: FleetAccessEntry) {
+  return `${entry.namespace}:${entry.name}`;
+}
+
+function accessRow(entry: FleetAccessEntry, access: readonly FleetAccessEntry[]): Row {
   const isMcp = entry.resource_type === ACCESS_RESOURCE_TYPE.mcp;
   const isRestricted = entry.status === ACCESS_STATUS.restricted;
   const icon = isMcp ? <PlugsConnectedIcon className={SUMMARY_ICON} aria-hidden="true" /> : <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />;
@@ -250,25 +261,28 @@ function accessRow(entry: FleetAccessEntry): Row {
   const action: AccessToggle = isRestricted ? {kind: "allow", entry} : {kind: "restrict", entry};
   const actionLabel = `${!isRestricted ? "Restrict" : entry.pending_gate_id ? "Review" : "Allow"} access: ${entry.label}`;
   const badge = isMcp ? "MCP" : undefined;
+  const shared = entry.restriction_id && !entry.pending_gate_id
+    ? access.filter(row => row.restriction_id === entry.restriction_id && accessKey(row) !== accessKey(entry)) : [];
+  const accessStatus = shared.length > 0 ? `Restricted · Allow also affects ${shared.map(row => row.label).join(", ")}` : status;
   if (entry.host) {
     return {
-      key: `${entry.namespace}:${entry.name}`,
+      key: accessKey(entry),
       icon,
       label: entry.label,
-      status,
+      status: accessStatus,
       detail: <p className="font-mono">{entry.resource_type === ACCESS_RESOURCE_TYPE.app ? "Primary destination" : "Sends to"} {entry.host}</p>,
       action,
       actionLabel,
     };
   }
   return {
-    key: `${entry.namespace}:${entry.name}`,
+    key: accessKey(entry),
     icon,
     label: entry.label,
     inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
       <span className={cn("min-w-0 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
       {badge ? <small className="shrink-0 rounded-sm border border-border px-sm py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground">{badge}</small> : null}
-      {status ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{status}</span> : null}
+      {accessStatus ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{accessStatus}</span> : null}
     </span>,
     action,
     actionLabel,

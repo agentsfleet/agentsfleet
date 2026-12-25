@@ -3,6 +3,7 @@ import { FRAME_KIND } from "@/lib/api/turns-types";
 import { getSnapshot, retryConnection, subscribe } from "@/tests/helpers/fleet-streams";
 import { createEntry } from "./fleet-stream-entry";
 import { applyFinalReply, applyFinalReplyText, applyReplyDelta } from "./fleet-stream-reply-frames";
+import { mergeBackfill } from "./fleet-stream-frames";
 import { rowToTurn, type FleetTurn } from "./fleet-stream-row";
 import { dispatchReplyFrame, setTurnDetailReader, type TurnDetailReader } from "./fleet-stream-reply-registry";
 import { recoverFinalReply, refreshSavedTrace } from "./fleet-stream-detail-recovery";
@@ -34,6 +35,28 @@ describe("fleet stream reply delivery", () => {
     expect(getSnapshot(Z_A).turns[0]?.replyRecovering).toBe(false);
     expect(getFleetTurnActionMock).not.toHaveBeenCalled();
     expect(JSON.stringify(getSnapshot(Z_A))).not.toContain("PRIVATE");
+    release();
+  });
+
+  it("recovers an answered gate after an inline completion and keeps it across a list refresh", async () => {
+    const parent = "0199a801-1000-7000-8000-000000000008";
+    const actor = `continuation:${parent}`;
+    const turnId = "answer-turn";
+    const request = JSON.stringify({message: "Use ISO dates.", asked_turn_id: parent});
+    const saved = row({turn_id: turnId, actor, event_type: "continuation", request_json: request, response_text: "Dates updated."});
+    getFleetTurnActionMock.mockResolvedValueOnce({ok: true, data: saved});
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: turnId, actor, event_type: saved.event_type, created_at: saved.created_at});
+    expect(getSnapshot(Z_A).turns[0]?.text).toBe("Run resumed");
+    const complete = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: turnId, status: "processed", final_reply: "Dates updated."} as const;
+    source.emit(complete);
+    await vi.waitFor(() => expect(getSnapshot(Z_A).turns[0]?.custom?.requestJson).toBe(request));
+    const listRow = row({turn_id: turnId, actor, event_type: "continuation", response_text: null});
+    const turns = mergeBackfill(getSnapshot(Z_A).turns, [listRow]);
+    expect(turns[0]).toMatchObject({reply: "Dates updated.", custom: {requestJson: request}});
+    source.emit(complete);
+    expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
     release();
   });
 
