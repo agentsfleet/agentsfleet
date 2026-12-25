@@ -1,5 +1,11 @@
 app = "agentsfleetd-dev"
 primary_region = "iad"
+# How long Fly waits after its stop signal before it kills a machine. The daemon
+# takes up to 15 s to finish open requests, then up to 10 s for each background
+# task that is slow to stop.
+# Fly's default is 5 s and its most is 300 s:
+# https://docs.fly.io/reference/configuration
+kill_timeout = "30s"
 
 [build]
   image = "ghcr.io/agentsfleet/agentsfleetd:dev-latest"

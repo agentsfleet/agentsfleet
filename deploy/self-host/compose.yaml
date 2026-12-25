@@ -75,6 +75,9 @@ services:
   daemon:
     image: "${AGENTSFLEET_DAEMON_IMAGE:?set the daemon image for the chosen revision}"
     restart: unless-stopped
+    # The daemon takes up to 15 s to finish open requests, then up to 10 s for each background
+    # task that is slow to stop. Compose kills a container after 10 s by default.
+    stop_grace_period: 30s
     environment:
       DATABASE_URL_API: "postgres://agentsfleet_api:${POSTGRES_API_PASSWORD:?set the database API password}@postgres:5432/agentsfleet?sslmode=disable"
       NATS_URL: "nats://agentsfleet:${NATS_PASSWORD:?set the bus password}@nats-a:4222,nats://agentsfleet:${NATS_PASSWORD}@nats-b:4222,nats://agentsfleet:${NATS_PASSWORD}@nats-c:4222"
