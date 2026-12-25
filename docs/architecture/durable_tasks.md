@@ -324,8 +324,24 @@ GitHub runs the repository's workflows on commits the fleet pushes, with any sec
 The repository owner accepts that risk by granting write access, just as for a person with push access.
 
 Only ordinary files with mode `100644` can change.
-Symlinks, submodule changes and other file modes block publication.
+Symlinks, submodule changes and other file modes block publication, and the refusal names the file.
 Before sending, the daemon rebuilds the proposed file tree from its base and compares it with the tree the runner tested.
+
+No count of files or folder depth limits a change.
+Its files travel in one runner message of at most 32 MiB, and encoding makes them a third longer.
+
+The runner reads the change with the sandbox's own `git`, once before the validation command and once after it.
+Both readings must match.
+The fleet controls everything in its checkout, so `git` opens a scratch repository beside it instead.
+No setting, hook or filter from the checkout runs.
+
+- The repository's `.gitattributes` decide line ends, for edited files only.
+- An ignored file is published only once the fleet stages it.
+- A sparse checkout is refused, because its missing files would read as deletions.
+
+The validation command may run for the working time its run has left.
+After that, the run keeps five minutes for the goal check and two for the hand-off.
+A failed command returns the start and the end of its output, up to 40,000 bytes, with the cut marked.
 
 The daemon records the planned write, called an effect, before contacting GitHub.
 It saves the expected commit and a fingerprint of the request.
@@ -389,7 +405,8 @@ The runner uses `L/durable_tasks/` for bindings, inputs, input receipts, decisio
 
 ## Limits
 
-The ten-minute limit applies to each attempt.
+Each attempt works for up to ten minutes.
+It then keeps five minutes for its goal check and two for its hand-off, so a run can last 17 minutes.
 A task has no deadline or limit on total running time, runs, publications or decision calls.
 The fleet has no separate budget, so the payer's balance is the only spending limit.
 

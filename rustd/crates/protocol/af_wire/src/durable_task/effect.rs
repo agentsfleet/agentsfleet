@@ -159,11 +159,8 @@ fn file_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
     if value.contains('\\') || value.chars().any(char::is_control) {
         return Err(garde::Error::new("unsupported publication path"));
     }
-    let mut depth = 0_usize;
     for part in value.split('/') {
-        depth += 1;
-        if depth > 32
-            || matches!(part, "" | "." | "..")
+        if matches!(part, "" | "." | "..")
             || part.eq_ignore_ascii_case(".git")
             || part.eq_ignore_ascii_case(".gitmodules")
         {

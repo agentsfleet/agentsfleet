@@ -19,9 +19,11 @@ use afr_tools::{CatalogTool, Entry, ToolContext};
 use guffbolt::tools::{NoArguments, Schema};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 
+pub(crate) use self::checkout::Checkout;
 pub(crate) use self::model::{Script, Sent, Unreachable, call, ended, say, spent, spent_caching};
 use af_secrets::{Clean, Scrub};
 
+pub(crate) mod checkout;
 mod model;
 
 /// Why a fixture send cannot fail: the test holds the receiver until it reads.

@@ -1,7 +1,7 @@
 //! An uncertain daemon publication reply is exposed as failed until reconciled.
-use super::publication_fixture::{Publisher, candidate, publisher};
+use super::publication_fixture::{Publisher, publisher, repaired};
 use super::*;
-use afr_tools::sandbox::{ScriptedGuest, ScriptedProcess};
+use afr_tools::sandbox::ScriptedGuest;
 
 #[derive(Debug)]
 struct Uncertain {
@@ -92,21 +92,21 @@ async fn prior_unreconciled_effect_prevents_capture_and_new_publication() -> cra
 
 #[tokio::test]
 async fn uncertain_publication_reply_does_not_claim_confirmed_tool_success() -> crate::Result<()> {
+    let (checkout, native) = repaired().await;
     let native = Uncertain {
-        native: publisher(),
+        native,
         prior: false,
         failure: Failure::Unknown,
     };
     let script = Script::new([vec![publication_guards::publication_call(), ended(false)]]);
-    let agent = ScriptedGuest::new([
-        ScriptedProcess::exits(&candidate(), 0),
-        ScriptedProcess::exits("checks passed", 0),
-        ScriptedProcess::exits(&candidate(), 0),
-    ]);
-    let output =
-        publication_guards::execute(&script, &native, native.native.goals.inputs.clone(), &agent)
-            .await?;
-    assert_uncertain_outcome(&native, &agent, output, "unknown")
+    let output = publication_guards::execute(
+        &script,
+        &native,
+        native.native.goals.inputs.clone(),
+        &checkout.agent,
+    )
+    .await?;
+    assert_uncertain_outcome(&native, output, "unknown")
 }
 
 #[tokio::test]
@@ -132,26 +132,25 @@ async fn refused_receipt_read_never_starts_validation_or_publication() -> crate:
 #[tokio::test]
 async fn lost_publication_reply_is_reconciled_without_another_physical_write() -> crate::Result<()>
 {
+    let (checkout, native) = repaired().await;
     let native = Uncertain {
-        native: publisher(),
+        native,
         prior: false,
         failure: Failure::LostReply,
     };
     let script = Script::new([vec![publication_guards::publication_call(), ended(false)]]);
-    let agent = ScriptedGuest::new([
-        ScriptedProcess::exits(&candidate(), 0),
-        ScriptedProcess::exits("checks passed", 0),
-        ScriptedProcess::exits(&candidate(), 0),
-    ]);
-    let output =
-        publication_guards::execute(&script, &native, native.native.goals.inputs.clone(), &agent)
-            .await?;
-    assert_uncertain_outcome(&native, &agent, output, "confirmed")
+    let output = publication_guards::execute(
+        &script,
+        &native,
+        native.native.goals.inputs.clone(),
+        &checkout.agent,
+    )
+    .await?;
+    assert_uncertain_outcome(&native, output, "confirmed")
 }
 
 fn assert_uncertain_outcome(
     native: &Uncertain,
-    agent: &ScriptedGuest,
     output: crate::RunOutput,
     recorded_state: &str,
 ) -> crate::Result<()> {
@@ -174,7 +173,6 @@ fn assert_uncertain_outcome(
         record.output.split_once(' ').map(|(code, _)| code),
         Some("[agentsfleetd_refused]")
     );
-    assert_eq!(agent.spawned().len(), 3);
     assert_eq!(
         native
             .native

@@ -1594,6 +1594,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",

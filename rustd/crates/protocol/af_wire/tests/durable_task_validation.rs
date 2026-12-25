@@ -120,7 +120,7 @@ fn manifest_byte_bound_applies_even_when_individual_entries_are_valid() -> serde
 }
 
 #[test]
-fn publication_accepts_workflow_paths() -> serde_json::Result<()> {
+fn publication_accepts_workflow_and_deep_paths() -> serde_json::Result<()> {
     let mut input: DurableTaskEffectInput = serde_json::from_value(
         json!({"operation_id":ID,"fencing_token":7,
         "durable_task":{"durable_task_id":ID,"generation":2},"source_item_id":ID,"covered_input_sequence":3,
@@ -128,7 +128,12 @@ fn publication_accepts_workflow_paths() -> serde_json::Result<()> {
         "changes":[{"path":".github/README.md","contents":"eA=="}]}),
     )?;
     assert_eq!(errors(input.validate()), vec![]);
-    for path in [".GiThUb/WORKFLOWS/check.yml", ".github/workflows/check.yml"] {
+    let deep = format!("{}/leaf.rs", ["d"; 40].join("/"));
+    for path in [
+        ".GiThUb/WORKFLOWS/check.yml",
+        ".github/workflows/check.yml",
+        &deep,
+    ] {
         path.clone_into(&mut required(input.changes.first_mut())?.path);
         assert_eq!(errors(input.validate()), vec![], "{path}");
     }

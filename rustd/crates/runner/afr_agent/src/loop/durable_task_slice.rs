@@ -28,12 +28,16 @@ impl Harness<'_, '_> {
         budget(Some(deadline), af_core::clock::now())
     }
 
+    /// The time this run may still work: what is left once its last goal check
+    /// and its hand-off are kept. None once that time is over.
+    pub(super) fn durable_task_working_time(&self) -> Option<Duration> {
+        self.durable_task_execution_budget()?
+            .checked_sub(DECISION_TIME)
+            .filter(|left| !left.is_zero())
+    }
+
     pub(super) fn durable_task_yield_due(&self) -> bool {
-        self.depth == 0
-            && self.task.is_some()
-            && self
-                .durable_task_execution_budget()
-                .is_none_or(|remaining| remaining <= DECISION_TIME)
+        self.depth == 0 && self.task.is_some() && self.durable_task_working_time().is_none()
     }
 }
 

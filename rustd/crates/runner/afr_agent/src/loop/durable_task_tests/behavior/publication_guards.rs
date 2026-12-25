@@ -8,7 +8,7 @@ pub(super) async fn execute(
     script: &Script,
     native: &dyn RunVerbs,
     inputs: DurableTaskInputsResponse<'static>,
-    agent: &ScriptedGuest,
+    agent: &dyn afr_guest_client::GuestAgent,
 ) -> crate::Result<crate::RunOutput> {
     let (transport, _) = af_egress::testing::RecordingTransport::replying(200, "");
     let engine = crate::Loop::new(
@@ -46,7 +46,7 @@ pub(super) fn publication_call() -> guffbolt::Chunk {
     call(
         "publish",
         "propose_change",
-        serde_json::json!({"validation":["make","test"],"timeout_seconds":30}),
+        serde_json::json!({"validation":["echo","checks passed"],"timeout_seconds":30}),
     )
 }
 
