@@ -93,6 +93,9 @@ it("leaves every length to the server and shows the server's own sentence", asyn
   await submit();
   expect(screen.getByRole("alert").textContent).toBe("MCP display name must be 1-128 characters");
   expect(screen.getByRole("dialog").querySelector("details")?.open).toBe(false);
+  actions.add.mockResolvedValueOnce({ok: false, status: 400, errorCode: "UZ-MCP-003", error: "That address is longer than 2,668 bytes."});
+  await submit();
+  expect(screen.getByRole("alert").textContent).toBe("That address is longer than 2,668 bytes. (UZ-MCP-003)");
   // The refused slug is in the section that was closed.
   change("Slug", slug);
   actions.add.mockResolvedValueOnce({ok: false, status: 400, errorCode: "UZ-REQ-001", error: "MCP slug must be 1-32 lowercase letters, digits, or hyphens"});

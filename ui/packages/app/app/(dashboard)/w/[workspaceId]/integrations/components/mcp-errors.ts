@@ -13,5 +13,7 @@ export function failure(result: Failure) {
   if (result.status === 412 || result.status === 428) return "This server changed elsewhere. Review its current settings before trying again.";
   // The daemon names the field and its rule; the form keeps no copy of either.
   if (isCorrectable(result.errorCode) && result.error) return result.error;
-  return result.errorCode && errors[result.errorCode] ? `${errors[result.errorCode]} (${result.errorCode})` : "Couldn’t complete the request. Try again.";
+  // Only the daemon knows every rule an address has to pass, its length included.
+  const sentence = (result.errorCode === "UZ-MCP-003" && result.error) || (result.errorCode && errors[result.errorCode]);
+  return sentence ? `${sentence} (${result.errorCode})` : "Couldn’t complete the request. Try again.";
 }
