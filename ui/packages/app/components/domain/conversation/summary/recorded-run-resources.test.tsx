@@ -162,6 +162,12 @@ it("rejects uncorroborated URLs, malformed hosts and credentials", () => {
   expect(recordedRunResources(event).previews).toEqual([]);
 });
 
+it("keeps a preview link of any length", () => {
+  const signed = `https://preview.example.com/?signature=${"a".repeat(6_000)}`;
+  const run = ev({actor: "operator", role: "user", reply: `[Launch preview](${signed})`});
+  expect(recordedRunResources({...run, tools: [preview(`Ready\n${signed}\n`)]}).previews).toEqual([signed]);
+});
+
 it("accepts a preview URL printed by a later poll of the same session", () => {
   const run = ev({actor: "operator", role: "user", reply: "[Launch preview](" + href + ")"});
   // The status quotes the command's own output, so the address stands between escapes.
@@ -171,8 +177,11 @@ it("accepts a preview URL printed by a later poll of the same session", () => {
   expect(recordedRunResources({...run, tools: [preview("Starting"), poll(12), poll(12)]}).previews).toEqual([href]);
   // The command line names the address too, in both ends of an answer a little over what the runner saves.
   const named = (output_tail: string) => JSON.stringify({process_id: 12, status: "running", command_line: `bun run preview --base ${href}`, output_tail});
-  const ends = (answer: string) => call("manage_process", {action: "status", process_id: 12}, answer.slice(0, 1024),
-    answer.length > 1024 ? {outputTail: answer.slice(-1024)} : {});
+  const ends = (answer: string) => {
+    const cut = answer.length > 1024;
+    return call("manage_process", {action: "status", process_id: 12}, cut ? `${answer.slice(0, 1000)}…` : answer,
+      cut ? {outputTail: `…${answer.slice(-1000)}`} : {});
+  };
   for (const [output, found] of [["Ready", []], ["x".repeat(940), []], ["Ready\n" + href, [href]]] as const)
     expect(recordedRunResources({...run, tools: [preview("Starting"), ends(named(output))]}).previews).toEqual(found);
 });
@@ -180,7 +189,7 @@ it("accepts a preview URL printed by a later poll of the same session", () => {
 it("recognizes the leading native status when a child's long answer is clipped across output edges", () => {
   for (const [status, field, state] of [["done", "answer", "Done"], ["failed", "detail", "Failed"]] as const) {
     const raw = JSON.stringify({status, [field]: "Evidence ".repeat(300)});
-    const poll = {...wait(raw.slice(0,1024)), outputTail: raw.slice(-1024)};
+    const poll = {...wait(`${raw.slice(0, 1000)}…`), outputTail: `…${raw.slice(-1000)}`};
     const run = ev({actor: "operator", role: "user", tools: [spawn("UI reviewer"), poll]});
     expect(recordedRunResources(run).rows[0]).toMatchObject({state, detail: expect.stringContaining("shortened")});
     for (const broken of [undefined, '{"answer":"user supplied status']) {

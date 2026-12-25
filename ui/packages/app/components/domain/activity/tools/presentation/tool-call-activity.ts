@@ -5,7 +5,7 @@ import { readToolResult, type ToolResult } from "../../replies/fleetReplyMessage
 import { formatElapsed } from "@/lib/turns/run-figures-format";
 import { CELL_STATE, cellState, toolCopy } from "../copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
-import { pathArg, scalarArg, stringArg } from "./tool-call-text";
+import { pathArg, scalarArg, stringArg, urlArg } from "./tool-call-text";
 import { processStatus, recordedSessionId } from "./tool-receipts";
 import { AGENTSFLEET_TURN_STATUS as TURN } from "@/lib/streaming/fleet-stream-row";
 import { isCommand, makesGood } from "./tool-recovery";
@@ -72,9 +72,9 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
 
 export type GroupActivity = ToolActivity & {recoveredCalls?: ReadonlySet<string>};
 
-// Only bounded, recognized diagnostics can appear outside the raw output panel.
+// Only recognized diagnostics can appear outside the raw output panel.
 function receiptNote(outcome: ToolResult | undefined, recovered: boolean) {
-  const head = outcome?.outputHead?.slice(0, 256) ?? "";
+  const head = outcome?.outputHead ?? "";
   if (head.includes("shared_memory_not_granted")) return "Shared memory access not granted";
   if (outcome?.exitCode) return "Exit " + outcome.exitCode + (recovered ? " (recovered)" : "");
   const http = /^(?:\[upstream_status\] )?(?:HTTP|Status:)\s*([45]\d\d)\b/i.exec(head);
@@ -279,16 +279,18 @@ function catalogTarget(name: string, args: ToolArgs | undefined): string {
 function request(args: ToolArgs | undefined): Description {
   const method = stringArg(args, "method") ?? "GET";
   const raw = stringArg(args, "url");
-  let url: URL;
-  try {url = new URL(raw ?? "");} catch {return {running: "Making request", done: "Made request", target: raw === undefined ? ARGS_NOT_RECORDED : "", kind: "request"};}
+  const named = urlArg(raw ?? "");
+  if (named === null) return {running: "Making request", done: "Made request", target: raw === undefined ? ARGS_NOT_RECORDED : "", kind: "request"};
+  const {url, page} = named;
+  const pathname = page.slice(url.origin.length);
   if (url.protocol !== "https:" && url.protocol !== "http:") return {running: "Making request", done: "Made request", target: "", kind: "request"};
-  const target = `${method} ${url.origin}${url.pathname}`;
-  if (method === "GET" && ["/healthz", "/readyz"].includes(url.pathname))
+  const target = `${method} ${page}`;
+  if (method === "GET" && ["/healthz", "/readyz"].includes(pathname))
     return {running: "Checking environment", done: "Checked environment", target: url.origin, kind: "check"};
-  if (method === "GET" && /^\/v1\/workspaces\/[^/]+\/?$/.test(url.pathname))
-    return {running: "Checking workspace access", done: "Checked workspace access", target: url.pathname.slice("/v1/workspaces/".length).replace(/\/$/, ""), kind: "check"};
-  if (url.origin === "https://api.github.com" && /^\/repos\/[^/]+\/[^/]+(?:\/|$)/.test(url.pathname)) {
-    const remaining = url.pathname.slice("/repos/".length);
+  if (method === "GET" && /^\/v1\/workspaces\/[^/]+\/?$/.test(pathname))
+    return {running: "Checking workspace access", done: "Checked workspace access", target: pathname.slice("/v1/workspaces/".length).replace(/\/$/, ""), kind: "check"};
+  if (url.origin === "https://api.github.com" && /^\/repos\/[^/]+\/[^/]+(?:\/|$)/.test(pathname)) {
+    const remaining = pathname.slice("/repos/".length);
     const boundary = remaining.indexOf("/", remaining.indexOf("/") + 1);
     const repo = boundary < 0 ? remaining : remaining.slice(0, boundary);
     const path = boundary < 0 ? "" : remaining.slice(boundary);
@@ -313,7 +315,5 @@ function git(args: ToolArgs | undefined): Description {
 }
 
 function first(text: string | undefined): string {
-  const bounded = (text ?? "").slice(0, 256);
-  const newline = bounded.search(/[\r\n]/);
-  return newline < 0 ? bounded : bounded.slice(0, newline);
+  return text?.split(/[\r\n]/, 1)[0] ?? "";
 }

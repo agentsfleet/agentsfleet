@@ -249,7 +249,7 @@ describe("FleetThread — tool cells", () => {
     renderCalls([
       call({ name: TOOL_NAME.FILE_EDIT, args: { path: "/workspace/deploy.yaml", edits: [{ old_text: "a\nb", new_text: "a\nc\nd" }] },
         changes: [{ path: "deploy.yaml", added: 24, removed: 8 }] }),
-      call({ name: TOOL_NAME.FILE_EDIT, args: { path: "big.md", edits: [{ old_text: "x".repeat(300), new_text: "y" }] }, callId: CALL_ID }),
+      call({ name: TOOL_NAME.FILE_EDIT, args: { path: "big.md", edits: [{ old_text: `${"x".repeat(200)}…`, new_text: "y" }] }, callId: CALL_ID }),
     ]);
     const [edit, unrecorded] = cells();
     expect(headerOf(edit!)).toMatch(/^Edited file deploy.yaml Success$/);

@@ -31,10 +31,8 @@ const incompleteWrites: Partial<FleetToolCall>[] = [
   {name: "file_write", args: {path: "a", content: "not a before/after diff"}},
   {args: {path: "a", new_text: "missing old text"}},
   {args: {path: "a", old_text: "missing new text"}},
-  {args: {path: "a", old_text: "x".repeat(257), new_text: "short"}},
-  {args: {path: "a", old_text: "short", new_text: "x".repeat(257)}},
-  {args: {path: "a", old_text: "€".repeat(85), new_text: "short"}},
-  {args: {path: "a", old_text: "short", new_text: "€".repeat(85)}},
+  {args: {path: "a", old_text: "cut…", new_text: "short"}},
+  {args: {path: "a", old_text: "short", new_text: "cut…"}},
 ];
 it.each(incompleteWrites)("does not invent totals for incomplete or clipped write data: %j", over => {
   expect(recordedChanges([evt({tools: [write(over)]})])[0]?.lines).toEqual(UNKNOWN);

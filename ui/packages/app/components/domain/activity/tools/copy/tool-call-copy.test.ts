@@ -15,14 +15,14 @@ import {
 } from "./tool-call-copy";
 import { DIFF_ROW } from "../diff/tool-call-diff";
 import { ARGS_NOT_RECORDED, TOOL_BODY, TOOL_NAME } from "../presentation/tool-call-shape";
-import { ARGS_LEAF_MAX_BYTES, CLIP_MARK } from "../presentation/tool-call-text";
+import { CLIP_MARK } from "../presentation/tool-call-text";
 
 const PATH = "/workspace/deploy.yaml";
 const SHOWN_PATH = "deploy.yaml";
 const URL = "https://api.example.test/v1/health";
 const KEY = "deploy_window";
 const EIGHT_LINES = "1\n2\n3\n4\n5\n6\n7\n8\n";
-const CLIPPED = "x".repeat(ARGS_LEAF_MAX_BYTES);
+const CLIPPED = "cut by the runner…";
 
 function headerOf(name: string, args: ToolArgs | undefined, state: (typeof CELL_STATE)[keyof typeof CELL_STATE]) {
   const copy = toolCopy(name, args);
@@ -63,14 +63,24 @@ describe("toolCopy", () => {
     expect(toolCopy("fly_status", { note: "y".repeat(500) }).target.endsWith("…)")).toBe(true);
   });
 
-  it("test_clipped_targets_marked", () => {
-    const long = "x".repeat(ARGS_LEAF_MAX_BYTES);
-    expect(toolCopy(TOOL_NAME.HTTP_REQUEST, { url: long }).target).toBe(`GET ${long}${CLIP_MARK}`);
-    expect(toolCopy(TOOL_NAME.FILE_WRITE, { path: long }).target).toBe(`${long}${CLIP_MARK}`);
-    expect(toolCopy(TOOL_NAME.MEMORY_FORGET, { key: long }).target).toBe(`${long}${CLIP_MARK}`);
-    // A cut command marks its last line shown, unless "+N lines" already says more follows.
-    expect(toolCopy(TOOL_NAME.RUN_COMMAND, { command_line: long }).target).toBe(`${long}${CLIP_MARK}`);
-    expect(toolCopy(TOOL_NAME.SHELL, {command: `a\n${long}`}).target).toBe(`a${CLIP_MARK}`);
+  it("keeps the runner's mark on a cut target, once, and marks no whole one however long", () => {
+    expect(toolCopy(TOOL_NAME.HTTP_REQUEST, { url: "https://api.example.com/v1/rep…" }).target).toBe("GET https://api.example.com/v1/rep…");
+    expect(toolCopy(TOOL_NAME.FILE_WRITE, { path: "src/deep/fol…" }).target).toBe("src/deep/fol…");
+    expect(toolCopy(TOOL_NAME.MEMORY_FORGET, { key: "release-no…" }).target).toBe("release-no…");
+    expect(toolCopy(TOOL_NAME.RUN_COMMAND, { command_line: "bun run test --cov…" }).target).toBe("bun run test --cov…");
+    expect(toolCopy(TOOL_NAME.SHELL, {command: "a\nb…"}).target).toBe("a…");
+    const long = "x".repeat(4_000);
+    expect(toolCopy(TOOL_NAME.FILE_WRITE, { path: long }).target).toBe(long);
+    expect(toolCopy(TOOL_NAME.RUN_COMMAND, { command_line: long }).target).toBe(long);
+  });
+
+  it("names a fetched page by its path, marked only when the cut fell in it", () => {
+    const page = (url: string) => toolCopy(TOOL_NAME.WEB_FETCH, { url }).target;
+    expect(page("https://example.com/docs/gui…")).toBe("https://example.com/docs/gui…");
+    expect(page("https://example.com/docs?token=abc…")).toBe("https://example.com/docs");
+    expect(page("https://example.com/docs#sec…")).toBe("https://example.com/docs");
+    expect(page("ftp://example.com/docs")).toBe("");
+    expect(page("not a url…")).toBe("");
   });
 
   it("draws an edit or a patch whole for a full read, and nothing it cannot compare", () => {

@@ -10,7 +10,7 @@ import { ToolCallDetails } from "./FleetToolCallDetails";
 import { ToolDisclosure } from "./ToolDisclosure";
 import { FleetCommandResult } from "./FleetCommandResult";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
-import { clipMarked, pathArg, stringArg } from "./presentation/tool-call-text";
+import { pathArg, stringArg } from "./presentation/tool-call-text";
 
 import type { ActivityKind } from "./presentation/tool-catalog-activity";
 
@@ -46,7 +46,7 @@ export function ToolCallContent({kind, name, args, argsText, outcome, state, set
     const input = Object.entries(args ?? {}).filter(([field]) => field !== key || recorded === undefined);
     const extra = input.length ? JSON.stringify(Object.fromEntries(input), null, 2) : undefined;
     return <>
-      <FleetCommandResult command={recorded === undefined ? "" : clipMarked(recorded)}
+      <FleetCommandResult command={recorded ?? ""}
         outcome={outcome} state={state} fullOutput={fullOutput} toggleOutput={toggleOutput} />
       {extra === undefined ? null : <ToolDisclosure label="Command options">
         <div className="flex items-start gap-sm">

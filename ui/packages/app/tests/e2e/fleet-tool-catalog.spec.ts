@@ -35,7 +35,7 @@ test("the title comparison hand-back, wait receipt and sidebar preserve the reco
     if (scenario === "title-comparison") {
       expect(reads).toBe(0);
       for (const surface of [progress, sidebar]) {
-        await expect(surface.getByText(assignmentPreview + "…", {exact: true})).toBeVisible();
+        await expect(surface.getByText(assignmentPreview, {exact: true})).toBeVisible();
         const expand = surface.getByRole("button", {name: "Read full assignment"});
         await expand.focus();
         await page.keyboard.press("Enter");

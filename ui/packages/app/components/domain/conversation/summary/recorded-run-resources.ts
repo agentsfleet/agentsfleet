@@ -132,7 +132,7 @@ function printed({name, outputHead, outputTail}: FleetToolCall): string {
 function previewLinks(detail: string, reply: string): string[] {
   const links: string[] = [];
   const reported = new Set(detail.split(/\s+/));
-  for (const match of reply.matchAll(/(?<=\[(?:launch|open|view) preview\]\()https?:\/\/[^\s()<>]{1,2048}(?=\))/gi)) {
+  for (const match of reply.matchAll(/(?<=\[(?:launch|open|view) preview\]\()https?:\/\/[^\s()<>]+(?=\))/gi)) {
     const href = match[0];
     if (!reported.has(href)) continue;
     const url = URL.parse(href);

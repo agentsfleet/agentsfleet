@@ -73,14 +73,13 @@ describe("FleetToolOutput", () => {
   it("expands a settled plan with the complete recorded explanation and step", async () => {
     const explanation = "Why this matters. ".repeat(24) + "End of explanation.";
     const step = "Check each recorded file. ".repeat(18) + "Confirm the final path.";
-    const clippedStep = step.slice(0, 256);
-    const preview = clippedStep + "…";
+    const preview = step.slice(0, 200) + "…";
     const fetchMock = stubRead(200, {
       arguments: {explanation, plan: [{step, status: "completed"}]},
       output: "Plan updated",
     });
     render(<FleetScopeProvider {...SCOPE}>
-      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{plan: [{step: clippedStep, status: "completed"}]}}
+      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{plan: [{step: preview, status: "completed"}]}}
         argsText="" outcome={SAVED} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />
     </FleetScopeProvider>);
     expect(screen.getByText(preview)).toBeTruthy();
@@ -104,7 +103,8 @@ describe("FleetToolOutput", () => {
 
   it.each([
     {explanation: "A complete rationale.", lineCount: 2, expands: false},
-    {explanation: "x".repeat(256), lineCount: 2, expands: true},
+    {explanation: "Cut short…", lineCount: 2, expands: true},
+    {explanation: "x".repeat(4_000), lineCount: 2, expands: false},
     {explanation: undefined, lineCount: 2, expands: true},
   ])("only offers a full read when the recorded plan may contain more text", ({explanation, lineCount, expands}) => {
     const step = "Check recorded paths";

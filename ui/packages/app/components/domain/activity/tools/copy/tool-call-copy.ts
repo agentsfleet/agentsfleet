@@ -3,7 +3,7 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { RUNNER_COPY, TAKES_NO_ARGS, patchRows } from "./tool-call-copy-runner";
 import { lineRows, type DiffRow } from "../diff/tool-call-diff";
 import { ARGS_NOT_RECORDED, TOOL_BODY, TOOL_NAME, plainCopy, type ToolCopy, type Verbs } from "../presentation/tool-call-shape";
-import { clipMarked, compactArgs, firstLine, mayBeClipped, outputLines, pathArg, stringArg } from "../presentation/tool-call-text";
+import { compactArgs, firstLine, isClipped, outputLines, pathArg, stringArg, urlArg } from "../presentation/tool-call-text";
 
 // What a tool call says in the thread: a
 // verb that is `-ing` while the call runs and past tense once it returns, the
@@ -71,12 +71,12 @@ const COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = new Map([
   [TOOL_NAME.HTTP_REQUEST, requestCopy],
   [TOOL_NAME.WEB_SEARCH, args => plainCopy(VERBS.SEARCH, firstLine(stringArg(args, "query") ?? ""))],
   [TOOL_NAME.WEB_FETCH, args => {
-    const page = URL.parse(stringArg(args, ARG.URL) ?? "");
-    const allowed = page && (page.protocol === "https:" || page.protocol === "http:") && !page.username && !page.password;
-    return plainCopy(VERBS.READ_PAGE, allowed ? clipMarked(page.origin + page.pathname) : "");
+    const target = urlArg(stringArg(args, ARG.URL) ?? "");
+    const allowed = target && (target.url.protocol === "https:" || target.url.protocol === "http:") && !target.url.username && !target.url.password;
+    return plainCopy(VERBS.READ_PAGE, allowed ? target.page : "");
   }],
-  [TOOL_NAME.MEMORY_STORE, (args) => plainCopy(VERBS.REMEMBER, clipMarked(stringArg(args, ARG.KEY) ?? ""))],
-  [TOOL_NAME.MEMORY_FORGET, (args) => plainCopy(VERBS.FORGET, clipMarked(stringArg(args, ARG.KEY) ?? ""))],
+  [TOOL_NAME.MEMORY_STORE, (args) => plainCopy(VERBS.REMEMBER, stringArg(args, ARG.KEY) ?? "")],
+  [TOOL_NAME.MEMORY_FORGET, (args) => plainCopy(VERBS.FORGET, stringArg(args, ARG.KEY) ?? "")],
   [TOOL_NAME.RUN_COMMAND, (args) => commandCopy(stringArg(args, ARG.COMMAND_LINE))],
   [TOOL_NAME.SHELL, (args) => commandCopy(stringArg(args, ARG.COMMAND))],
   ...RUNNER_COPY,
@@ -155,15 +155,14 @@ export function fullDiff(name: string, args: ToolArgs | undefined): DiffRow[] | 
 }
 
 /** An edit's or a patch's rows for its cell, which draws them from the
- * call's own, possibly leaf-capped, arguments: null when any text the rows
- * come from may have been cut, since a cut text would draw a change the call
+ * call's own arguments: null when any text the rows come from was cut, since a cut text would draw a change the call
  * never asked for. */
 export function cellDiff(name: string, args: ToolArgs | undefined): DiffRow[] | null {
   const rows = fullDiff(name, args);
   if (rows === null || args === undefined) return null;
   const texts = name === TOOL_NAME.APPLY_PATCH ? [stringArg(args, ARG.PATCH)]
     : editsOf(args).flatMap((edit) => [editArg(edit, ARG.OLD), editArg(edit, ARG.NEW)]);
-  return texts.some((text) => text !== undefined && mayBeClipped(text)) ? null : rows;
+  return texts.some((text) => text !== undefined && isClipped(text)) ? null : rows;
 }
 
 /** An edit's replacements, or none when its `edits` argument is absent or
@@ -186,7 +185,7 @@ function isArgs(value: JsonValue): value is ToolArgs {
 }
 
 function requestCopy(args: ToolArgs): ToolCopy {
-  return plainCopy(VERBS.REQUEST, `${stringArg(args, ARG.METHOD) ?? DEFAULT_METHOD} ${clipMarked(stringArg(args, ARG.URL) ?? "")}`.trim());
+  return plainCopy(VERBS.REQUEST, `${stringArg(args, ARG.METHOD) ?? DEFAULT_METHOD} ${stringArg(args, ARG.URL) ?? ""}`.trim());
 }
 
 /** An edit names the files it changed and the lines each gained and lost,
