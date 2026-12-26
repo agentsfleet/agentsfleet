@@ -28,9 +28,9 @@ const READYZ_PATH = "/readyz";
 const TENANT_MODELS_PATH = "/v1/tenants/me/models";
 const FLEET_RUNNERS_PATH = "/v1/admin/runners";
 // Runner host-heartbeat cadence: HOST_HEARTBEAT_INTERVAL in
-// rustd/crates/foundation/af_core/src/timing/mod.rs:28 and
-// health.heartbeat_interval_seconds default (15 s) in
-// docs/architecture/config_reference.md:161.
+// rustd/crates/foundation/af_core/src/timing/mod.rs, the default (15 s) of
+// `[runner.health] heartbeat_interval_seconds`: row RN11 in
+// docs/architecture/config_reference.md.
 const RUNNER_HEARTBEAT_INTERVAL_MS = 15_000;
 // Two heartbeat intervals guarantee at least one healthy beat even when the
 // first read lands immediately after a heartbeat.

@@ -205,11 +205,8 @@ On a fresh acceptance database, bootstrap takes the app's six fields from `LOCAL
 It takes the Slack app's `client_id`, `client_secret` and `signing_secret` from `LOCAL_SLACK_*` the same way.
 
 
-The setup edit check uses `TYPESAFE_API_KEY`, which bootstrap stores as the system workspace's `decision-typesafe` key.
+The task goal check uses `TYPESAFE_API_KEY`, which bootstrap stores as the system workspace's `decision-typesafe` key.
 Bootstrap adds a decision model that asks for `jev-latest` and names it in the runner's policy.
-A typed "Save" skips that check, because its turn refuses every proposal itself.
-
-Any other message that proposes an edit still uses the check.
 
 The default model's settings and prices come from the checked catalogue; an existing platform default is preserved.
 `make acceptance` also publishes the apps in `playbooks/operations/apps/apps.json` to this worktree's database.

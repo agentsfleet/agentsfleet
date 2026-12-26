@@ -35,6 +35,7 @@ pub const LOAD_WINDOW_BYTES: usize = 256 * 1024;
 ///
 /// A quarter of the fleet's own window, spent after it: what other fleets
 /// published informs a run and never crowds out what the fleet itself learned.
+// limit: ME06
 pub const LOAD_SHARED_BYTES: usize = LOAD_WINDOW_BYTES.div_euclid(4);
 
 /// Who reads a stored entry: its own fleet, or every fleet in the workspace

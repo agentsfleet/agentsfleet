@@ -245,7 +245,7 @@ Nothing expires a gate. An unanswered one reads `pending` and stays answerable, 
 
 A person's new chat message or a Stop of the asking turn closes an open question as `archived` and tells open chats with `gate_resolved`. An access card stays open: its grant is a person's to decide.
 
-Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
+Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A `wait_recheck` timer, set at [growing intervals](config_reference.md#durable-tasks-and-the-goal-check), commits its claim before calling GitHub outside any transaction (`CNX`).
 
 If the daemon refuses a turn before a runner starts, it closes the turn as `gate_blocked`.
 That turn stays closed too.
@@ -288,7 +288,7 @@ SSE sequence IDs start again at 0 for each connection.
 The server ignores `Last-Event-ID`.
 To get the next page of turns, use the server's `next_cursor` instead of building one from a turn ID.
 
-The command-line interface (CLI) opens the stream before posting a message and waits up to two seconds for headers.
+The command-line interface (CLI) opens the stream before posting a message and waits a [limited time](config_reference.md#command-line) for headers.
 It buffers early frames until the response identifies the turn, then replays them in order.
 The [web app](web_app.md) manages browser retries and keeps track of open streams.
 

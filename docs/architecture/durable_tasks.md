@@ -181,7 +181,7 @@ A completion event without individual check details can also wake the task.
 GitHub events must match the installation, repository and commit the task watches.
 The daemon uses a fingerprint of the event body to ignore repeat deliveries (`afd_fleet/src/durable_task/waits/wake.rs`).
 
-The daemon checks the head again after saving the wait and rechecks GitHub every 30 seconds.
+The daemon checks the head again after saving the wait, then rechecks GitHub at [growing intervals](./config_reference.md#durable-tasks-and-the-goal-check).
 It clears the wait if the pull request closes or the head changes.
 A person can also send new instructions in chat, which the fleet can pass through `task_input` to end the wait.
 

@@ -238,20 +238,20 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 
 | Mark | Row | Limit | Value | Section |
 |---|---|---|---|---|
-| 🔒 | CH01 | Length of one message, and of every other text a person or a fleet writes: a secret's value, an approval note, an answer, a schedule's message, a subagent's instructions | 1,048,576 characters | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
+| 🔒 | CH01 | Length of one message, and of every other text a person or a fleet writes: a secret's value, an approval note, an answer, a schedule's message, a subagent's instructions | 1,048,576 characters; for a secret's stored value, bytes | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH02 | Times one model request is sent | 5 | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH03 | Times one reply stream is opened | 6 | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH04 | First wait before a request is sent again | 1,000 ms, doubling each time | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH05 | Longest wait a provider may ask for | 60 s | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH06 | Time to connect to a provider | 10 s; 30 s when `guffbolt-ai` is used on its own | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
-| ⚙️ | CH07 | Silence in the middle of a reply | 300 s | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
+| ⚙️ | CH07 | Silence before or during a reply | 300 s | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | 🔒 | CH08 | Size of one model reply, and of a provider's refusal | 32 MiB; 1 MiB | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH09 | Picture the model is shown | 2,048 pixels on the longest side and 5 MiB after scaling; at most 16,384 pixels a side and 128 MiB of pixels to open one | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH10 | Runs one turn may use | 3 | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH11 | Turns waiting across the whole deployment | 100,000, counted again every 1,000 turns or 5 s, and every 500 ms while refusing | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | ⚙️ | CH12 | Messages in one page of a chat | 25 when none is asked; 100 at most | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
 | 🌐 | EX01 | A model's window, longest prompt and longest reply | one entry per model, each with the page it was read from | [Chat and models](../../architecture/config_reference.md#chat-and-models) |
-| 🔒 | CX01 | Fill of the model's window at which older history is summarized | 90 percent | [Context and summaries](../../architecture/config_reference.md#context-and-summaries) |
+| 🔒 | CX01 | Share of the longest prompt a model takes at which older history is summarized | 90 percent | [Context and summaries](../../architecture/config_reference.md#context-and-summaries) |
 | 🔒 | CX02 | Share of the window that input may use | 95 percent | [Context and summaries](../../architecture/config_reference.md#context-and-summaries) |
 | 🔒 | CX03 | Newest messages kept word for word when the rest is summarized | 20,000 tokens, and always the last exchange | [Context and summaries](../../architecture/config_reference.md#context-and-summaries) |
 | ⚙️ | CX05 | Chat history sent to one run | 32 MiB, read 100 turns at a time | [Context and summaries](../../architecture/config_reference.md#context-and-summaries) |
@@ -260,7 +260,7 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | TL03 | Longest time a command may ask for | 2,147,483,647 ms, about 24.8 days | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL04 | Background processes one run keeps open | 64; the 8 newest are never closed to make room | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL05 | Records of ended processes, and process notices not yet read | 256; 1,024 | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL06 | Output the model reads back from a command, a process check, a process notice or a browser page | 10,000 tokens, counted as 40,000 bytes | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL06 | Output the model reads back from a command, a process check, a process notice or a browser page | 10,000 tokens, counted as 40,000 bytes; for a command the model may ask for more, up to TL07 | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL07 | Unread output kept from one running command | 512 KiB from its start and 512 KiB from its end | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL08 | Time to stop a command | 2 s to end, 2 s for its last output, 1 s to answer; 5 s for everything a stopped run still has open | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL09 | One call into a sandbox | 30 s | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
@@ -274,8 +274,8 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | TL17 | Address of a redirect, and memory to mask the secrets in redirect addresses | 8,192 bytes; 10 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL18 | Web search | 10 results; 12 s in all | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL19 | One call to an MCP server's tool | 300 s | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL20 | Time for an MCP server to start and list its tools | 30 s, in a run and when you register it | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL21 | Reply an MCP server may give when you register it | 32 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL20 | Time for an MCP server to start and list its tools | 30 s, in a run and when you test it | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL21 | Reply an MCP server may give when you test it | 32 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🌐 | TL22 | Name of an MCP server's tool, server name included | 64 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL23 | Short name of an MCP server | 32 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL24 | Longest `sleep` | 12 hours | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
@@ -284,8 +284,8 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | ⚙️ | ME01 | Time for one memory lookup | 12 s | [Memory](../../architecture/config_reference.md#memory) |
 | ⚙️ | ME02 | Time for one call that draws memories from a finished turn | 120 s | [Memory](../../architecture/config_reference.md#memory) |
 | 🔒 | ME04 | Pause after the memory provider refuses the key or reports no credit, and the part of its error that is read | 5 minutes; 4,096 bytes | [Memory](../../architecture/config_reference.md#memory) |
-| 🌐 | ME05 | What the memory model reads of a finished turn | the first 8,192 bytes of the turn; with the facts beside it, 272,000 bytes in one request | [Memory](../../architecture/config_reference.md#memory) |
-| 🔒 | ME06 | Memory loaded into a new run | 256 KiB, a quarter of it for entries the workspace shares | [Memory](../../architecture/config_reference.md#memory) |
+| 🌐 | ME05 | What the search for related facts reads of a finished turn, and the size of the request that draws new ones | the first 8,192 bytes; 272,000 bytes, where the whole turn comes first and related facts fill the rest | [Memory](../../architecture/config_reference.md#memory) |
+| 🔒 | ME06 | Memory loaded into a new run | 256 KiB of the fleet's own entries, then 64 KiB of entries the workspace shares | [Memory](../../architecture/config_reference.md#memory) |
 | 🔒 | ME07 | Key or category of one memory | 2,668 bytes | [Memory](../../architecture/config_reference.md#memory) |
 | 🌐 | EX02 | Distinct words in one memory | 1 MiB, positions included | [Memory](../../architecture/config_reference.md#memory) |
 | 🌐 | EX03 | Numbers in one memory's embedding | 1,536 | [Memory](../../architecture/config_reference.md#memory) |
@@ -294,14 +294,14 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | DT03 | One goal check, every send and wait included | 300 s | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | ⚙️ | EX16 | How sure the checking model must be, as a share of 10,000 | 9,500 for each finish line; 8,000 and 7,000 to go on; 8,500 and 7,500 to wait | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | ⚙️ | DT05 | One slice of a task | 10 minutes of work, then 5 minutes for the goal check and 2 minutes for the hand-off | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
-| ⚙️ | DT06 | One step against GitHub or storage | 30 s; one GitHub call 10 s and a 32 MiB reply | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
+| ⚙️ | DT06 | One step against GitHub or storage | 30 s; one GitHub read 10 s, one write 90 s (DT09), and a 32 MiB reply | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT07 | Waits when GitHub does not answer or limits us | 2 s doubling to 60 s, with no last try; 300 s when GitHub limits us and names no time | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT08 | Looks at a pull request whose checks have not reported | after 60 s, then 5, 15 and every 30 minutes | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT09 | Time to use a permit to publish | 90 s | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
-| 🔒 | DT10 | Content one publication carries, and its validation command | 32 MiB of changed files; each argument 4,096 bytes; the command may use all the time its run has left | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
+| 🔒 | DT10 | Content one publication carries, and its validation command | 32 MiB of changed files; the command may use all the time its run has left | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | ⚙️ | DT11 | Text of a task | title: CH01; objective and each later message: 32 MiB; one task action in each call | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🌐 | EX04 | Evidence the checking model reads | 32,000 tokens, counted as 128,000 bytes | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
-| ⚙️ | SA01 | Subagents one parent keeps open | 8 | [Subagents](../../architecture/config_reference.md#subagents) |
+| ⚙️ | SA01 | Subagents one chat keeps open, all levels together | 8 | [Subagents](../../architecture/config_reference.md#subagents) |
 | ⚙️ | SA02 | How deep subagents may start their own | 2 levels | [Subagents](../../architecture/config_reference.md#subagents) |
 | ⚙️ | SA03 | Wait for a subagent | 30 s when the parent names none; 3,600 s at most | [Subagents](../../architecture/config_reference.md#subagents) |
 | 🔒 | SA04 | Changes a subagent hands back to its parent | 256 KiB of patch; 32 waiting for one parent; 30 s for each `git` step | [Subagents](../../architecture/config_reference.md#subagents) |

@@ -923,7 +923,7 @@ Keep diagnostic details behind **View details**. Unknown usage stays unknown; ne
 **Try again** sends the original request. Saved chat offers it only for the signed-in person's own request.
 
 Review dialogs use the shared viewport height limit and scroll within it.
-Fleet chat compacts older conversation near 90 percent of the selected model window, or earlier when operating limits or output headroom require it.
+Fleet chat compacts older conversation near 90 percent of the longest prompt the selected model takes, or earlier when operating limits require it.
 Keep the original history.
 
 If compaction fails or pinned input still cannot fit, show the recorded failure and recovery action.

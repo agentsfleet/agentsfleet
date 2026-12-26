@@ -105,7 +105,7 @@ By default, the runner treats untracked files under `target`, `node_modules`, `.
 The runner reads these directories from `[durable_tasks.checkpoints.build_cache]`.
 It packs small files from each group into separate encrypted bundles.
 
-The required group allows 1 gibibyte (GiB) and any number of files.
+The required group allows any number of files, and 1 gibibyte (GiB) of new bytes in each save after the first.
 The cache has its own limits of 512 mebibytes (MiB) and 200,000 entries by default.
 If the cache exceeds either limit, the [runner](../../rustd/crates/runner/afr_supervisor/src/recovery/build_cache.rs) trims the largest cache directory first, removing files in reverse path order.
 
@@ -322,7 +322,7 @@ one transaction
 answer: retired_generations, retired_objects      the next save uploads everything again
 ```
 
-The [cleanup worker](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs) claims up to 1,000 due rows per batch, the limit for one S3 `DeleteObjects` request.
+The [cleanup worker](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs) claims due rows in [batches](config_reference.md#files-uploads-and-saves) and names at most 1,000 in one S3 `DeleteObjects` request.
 It clears a row only after the bucket confirms deletion.
 Objects listed under `<Errors>` stay on the list for the next maintenance period.
 
@@ -395,7 +395,7 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 
 ## Limits
 
-- [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. They can save files while chat recovery is off.
+- [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. Both turn chat recovery on.
 - Without `[checkpoint.storage]`, the daemon can save only conversation history.
 - A replacement restores files through the temporary host directory. `Snapshots::restore` cannot read a daemon checkpoint directly.
 - The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) sleeps with zero idle polling on `af.checkpoint.maintenance.wake` and the next due deadline.

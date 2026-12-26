@@ -244,7 +244,7 @@ The registry already defines the signature check for `linear` and `slack`, so th
 
 | `verifier_scheme` | Reads | Needs `verifier_header` |
 |---|---|---|
-| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token of 1 to 128 characters. |
+| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token. |
 | `slack-v0` | Slack's fixed signature and timestamp headers | No, refused |
 | `svix-v1` | Svix's fixed headers | No, refused |
 
@@ -309,9 +309,9 @@ Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) veri
 
 A `retired` app accepts no new sign-in, and only workspaces that are connected still list it. Their connections keep working, and their tokens keep renewing.
 
-A replica locks the server row, reads the database clock and claims the expired grant for 30 seconds. Other replicas wait and reuse the saved token.
+A replica locks the server row, reads the database clock and claims the expired grant for 60 seconds. Other replicas wait and reuse the saved token.
 
-The owner rereads the grant and limits the exchange to the first 15 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
+The owner rereads the grant and limits the exchange to the first 30 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
 
 An abandoned claim expires automatically. If the provider rotated the token before a crash prevented saving it, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
 

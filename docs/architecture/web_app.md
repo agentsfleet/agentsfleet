@@ -179,7 +179,7 @@ Only an exact match in that answer’s `artifacts` array enables the same filena
 While files are pending, the thread refreshes progress with one abortable read per reply.
 
 **Cancel** and **Retry** act inline. A ready filename saves directly.
-The proxy limits time to response headers and streams the body until completion or disconnect.
+The proxy sets no time limit of its own and streams the body until completion, disconnect or the [host's limit](./config_reference.md#app).
 
 Markdown image destinations use the control too. The browser never fetches a guest path.
 Reopening the conversation uses the bindings on the history page.
@@ -238,7 +238,7 @@ When you press **Send**, the browser tracks the message by its operation identif
 If the response gets lost, **Resend** uses the same identifier.
 The daemon returns the original turn if it already accepted the message.
 
-`lib/streaming/pending-sends.ts` keeps pending messages in `localStorage` for up to a day across tabs and reloads.
+`lib/streaming/pending-sends.ts` keeps pending messages in `localStorage` across tabs and reloads until you send or dismiss them.
 It separates messages by person, workspace and fleet.
 Dismissing a message leaves a record so another tab cannot bring it back.
 
