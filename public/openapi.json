@@ -18804,16 +18804,6 @@
               }
             }
           },
-          "502": {
-            "description": "GitHub repository verification failed (`UZ-CONN-003`)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
           "503": {
             "description": "A required service is unavailable",
             "content": {

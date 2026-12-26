@@ -199,6 +199,8 @@ function RepositoryDirectoryBody({
 
   const disconnected = directory.kind === "ready" && !directory.connected;
   const showSearch = directory.kind === "ready" && directory.connected;
+  const hasAnyRepositories =
+    options.length > 0 || (directory.kind === "ready" && directory.connected && directory.items.length > 0);
   const nextPage = !needle && directory.kind === "ready" && directory.nextCursor
     ? { cursor: directory.nextCursor, items: directory.items }
     : null;
@@ -265,7 +267,7 @@ function RepositoryDirectoryBody({
             );
           })}
         </ul>
-      ) : directory.kind === "ready" && directory.connected ? (
+      ) : directory.kind === "ready" && directory.connected && !hasAnyRepositories ? (
         <output className="mt-md block text-label text-muted-foreground">
           No repositories available for this GitHub installation.
         </output>
@@ -275,7 +277,7 @@ function RepositoryDirectoryBody({
         <div className="mt-sm"><Spinner size="sm" label="Searching repositories…" /></div>
       ) : null}
 
-      {showSearch && !searching && options.length > 0 && visible.length === 0 ? (
+      {showSearch && !searching && hasAnyRepositories && visible.length === 0 ? (
         <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
       ) : null}
 
@@ -294,7 +296,7 @@ function RepositoryDirectoryBody({
 
       {saveError ? <Alert variant="destructive" className="mt-md text-label">{saveError}</Alert> : null}
 
-      {options.length > 0 ? (
+      {hasAnyRepositories ? (
         <DialogFooter className="pt-md">
           <Button type="submit" disabled={saving} aria-busy={saving || undefined}>
             {saving ? <Spinner size="sm" aria-hidden="true" /> : null}

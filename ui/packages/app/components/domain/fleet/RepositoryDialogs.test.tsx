@@ -424,6 +424,13 @@ describe("ConfigureBranchesDialog", () => {
             next_cursor: null,
           }),
         )
+        .mockResolvedValueOnce(
+          response({
+            connected: true,
+            items: [],
+            next_cursor: null,
+          }),
+        )
         .mockRejectedValueOnce(new Error("search offline"))
         .mockReturnValueOnce(abortedResolve.promise)
         .mockReturnValueOnce(abortedReject.promise);
@@ -449,6 +456,14 @@ describe("ConfigureBranchesDialog", () => {
       });
       expect(screen.getByLabelText("acme/zeta")).toBeTruthy();
       expect(fetcher.mock.calls[1]?.[0]).toEqual(expect.stringContaining("q=zeta"));
+
+      // Empty server search results show No matching repositories and keep Done available.
+      fireEvent.change(search, { target: { value: "nomatch" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByRole("status").textContent).toContain("No matching repositories.");
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
 
       // Server search failure surfaces error.
       fireEvent.change(search, { target: { value: "fail" } });

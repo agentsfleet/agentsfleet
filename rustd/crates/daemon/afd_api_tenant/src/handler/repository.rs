@@ -197,7 +197,6 @@ pub(crate) async fn add<D: TenantPlane>(
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
-        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
         afd_http::openapi::GuardedFailures,
     ),
 ))]

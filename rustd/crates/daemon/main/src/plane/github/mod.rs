@@ -16,7 +16,6 @@ use afd_connector::{Connectors, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
 use moka::future::Cache;
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use self::http::{
@@ -142,12 +141,9 @@ impl LiveGithubDirectory {
         let dir = self.clone();
         let tenant_owned = tenant.clone();
         let handle_owned = handle.clone();
-        let fetched = self
-            .repos_cache
-            .try_get_with(key, async move {
-                // Spawn the bounded refresh so a single client disconnect cannot
-                // abort cache fill and livelock waiting or retrying callers.
-                tokio::spawn(async move {
+        let fetched = tokio::spawn(async move {
+            dir.repos_cache
+                .try_get_with(key, async {
                     tokio::time::timeout(
                         REFRESH_TIMEOUT,
                         dir.fetch_installation_repositories(&tenant_owned, &handle_owned),
@@ -158,12 +154,12 @@ impl LiveGithubDirectory {
                     })?
                 })
                 .await
-                .map_err(|_join| {
-                    GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
-                })?
-            })
-            .await
-            .map_err(|err| (*err).clone())?;
+                .map_err(|err| (*err).clone())
+        })
+        .await
+        .map_err(|_join| {
+            GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+        })??;
         Ok((fetched, installation_id, handle))
     }
 
@@ -211,33 +207,41 @@ impl LiveGithubDirectory {
         last_page: usize,
         collected: &mut Vec<GithubRepository>,
     ) -> Result<(), GithubDiscoveryError> {
-        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_REPO_PAGES));
         let mut set = JoinSet::new();
         for page in start_page..=last_page {
-            let permit = Arc::clone(&semaphore)
-                .acquire_owned()
-                .await
-                .map_err(|_closed| {
-                    GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
-                })?;
+            if set.len() >= MAX_CONCURRENT_REPO_PAGES
+                && let Some(joined) = set.join_next().await
+            {
+                collect_page_result(joined, collected)?;
+            }
             let client = self.client.clone();
             let url = repo_page_url(&self.api_base, page)?;
             let tok = Arc::clone(token);
             set.spawn(async move {
-                let _permit = permit;
                 fetch_json::<InstallationRepositoriesBody>(&client, url, &tok, false).await
             });
         }
         while let Some(joined) = set.join_next().await {
-            let page_res = joined.map_err(|_join| {
-                GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
-            })??;
-            if let Some(body) = page_res {
-                push_active_repos(collected, body.repositories);
-            }
+            collect_page_result(joined, collected)?;
         }
         Ok(())
     }
+}
+
+fn collect_page_result(
+    joined: Result<
+        Result<Option<InstallationRepositoriesBody>, GithubDiscoveryError>,
+        tokio::task::JoinError,
+    >,
+    collected: &mut Vec<GithubRepository>,
+) -> Result<(), GithubDiscoveryError> {
+    let page_res = joined.map_err(|_join| {
+        GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+    })??;
+    if let Some(body) = page_res {
+        push_active_repos(collected, body.repositories);
+    }
+    Ok(())
 }
 
 impl GithubDirectory for LiveGithubDirectory {
