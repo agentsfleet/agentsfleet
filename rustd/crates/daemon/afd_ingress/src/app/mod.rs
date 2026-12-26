@@ -13,7 +13,7 @@
 //! looked up, in this order:
 //!
 //! ```text
-//!   installation.id ──► connector.installs ──► workspace
+//!   installation.id ──► app.connections ──► workspace
 //!                       (SELECT_INSTALL_WORKSPACE)  │
 //!                                                   ▼
 //!                       fleet.triggers (app_event) ⋈ fleet.fleets

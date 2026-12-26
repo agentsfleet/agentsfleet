@@ -48,7 +48,7 @@ impl Error {
             ErrorKind::Runner { source } => source.code(),
             ErrorKind::Database { source } => source.code(),
             ErrorKind::Bus { source } => source.code(),
-            ErrorKind::Query { .. } => error_code::INTERNAL_DB_QUERY,
+            ErrorKind::Query { source } => afd_db::error::query_code(source),
             ErrorKind::Transport { source } => source.code(),
             ErrorKind::Closed
             | ErrorKind::ChannelSend { .. }

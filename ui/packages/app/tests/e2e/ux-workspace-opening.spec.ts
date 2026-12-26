@@ -1,5 +1,5 @@
 import {expect, test} from "@playwright/test";
-import {CONNECTOR_FAILURE_COPY} from "@/lib/connectors/completion";
+import {APP_FAILURE_COPY} from "@/lib/apps/completion";
 
 function prototype(route: string): string {
   return new URL(`../../../../../docs/human_app.html#${route}`, import.meta.url).href;
@@ -116,7 +116,7 @@ test("workspace setup previews each app connection recovery with the app’s cop
   const gallery = page.getByRole("region", {name: "App connection recovery"});
   await expect(gallery.getByRole("heading", {level: 2})).toBeFocused();
   await expect(gallery.getByRole("article")).toHaveCount(4);
-  for (const {title, description} of Object.values(CONNECTOR_FAILURE_COPY)) {
+  for (const {title, description} of Object.values(APP_FAILURE_COPY)) {
     const sample = gallery.getByRole("article", {name: title});
     await expect(sample.getByText(description, {exact: true})).toBeVisible();
     await expect(sample.getByRole("link", {name: "Back to Apps & tools"})).toHaveAttribute("href", "#connections");

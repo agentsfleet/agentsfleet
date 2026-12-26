@@ -52,6 +52,8 @@ pub struct Tuning {
     pub limits: Limits,
     /// How long a resumed parked sandbox's guest agent has to answer.
     pub park_resume_timeout: Duration,
+    /// How long accepted work and memory-only delivery get to finish on shutdown.
+    pub shutdown_grace: Duration,
 }
 
 impl Tuning {
@@ -63,5 +65,6 @@ impl Tuning {
         decision: DecisionTimeouts::DEFAULT,
         limits: Limits::DEFAULT,
         park_resume_timeout: PARK_RESUME_TIMEOUT,
+        shutdown_grace: crate::shutdown::SHUTDOWN_GRACE,
     };
 }

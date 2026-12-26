@@ -9,6 +9,7 @@ import { ADMIN_RUNNERS_PATH, decodePlatform, invalidInput, platformInput, platfo
 import { RunnerDetailSchema, RunnerRegisteredSchema, RunnerHistoryPageSchema, RunnerLabelsSchema, RunnerRunsSchema, RunnerMutationSchema, RunnerPageSchema, RunnerPolicySchema, RunnerRotatedSchema } from "./runner-schema.ts";
 import { withRunnerTokenFile } from "./token.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
+import { readLimitedPages } from "../../lib/every-page.ts";
 import { PLATFORM_RUNNERS, type RunnerKind } from "./runner-kind.ts";
 import { CLI_ERROR_TAG, ServerError } from "../../errors/index.ts";
 
@@ -31,8 +32,15 @@ const processors = (count: number | undefined): string => count === undefined ? 
 const gigabytes = (bytes: number | undefined): string => bytes === undefined ? NOT_REPORTED : gigabyteFormat.format(bytes / BYTES_PER_GIGABYTE);
 
 export const runnersList = Effect.fn("runners.list")(function* (kind: RunnerKind, options: RunnerPaging) {
-  const path = kind.path + platformQuery({limit: options.limit, starting_after: options.startingAfter});
-  const page = yield* decodePlatform(RunnerPageSchema, yield* platformRequest({path}));
+  const page = yield* readLimitedPages(
+    "runner",
+    options.limit,
+    options.startingAfter,
+    (pageLimit, cursor) => {
+      const path = kind.path + platformQuery({ limit: pageLimit, starting_after: cursor });
+      return platformRequest({ path }).pipe(Effect.flatMap((body) => decodePlatform(RunnerPageSchema, body)));
+    },
+  );
   const output = yield* Output;
   if (output.format === OUTPUT_FORMAT.json || !output.stdoutIsTty) return yield* output.printJson(page);
   yield* output.printEntityTable({id: {key: "id"}, name: {key: "host_id", label: "RUNNER"}, domain: [
@@ -82,24 +90,36 @@ export const runnerHistory = Effect.fn("runners.history")(function* (id: string,
   if (since !== undefined && until !== undefined && Date.parse(since) > Date.parse(until)) {
     return yield* Effect.fail(invalidInput("--until must be at or after --since"));
   }
-  const query = platformQuery({limit: options.limit, starting_after: options.startingAfter, workspace_id: options.workspace,
-    fleet: options.fleet, event_type: options.eventType, since, until});
-  const body = yield* platformRequest({path: platformPath(ADMIN_RUNNERS_PATH, id, `/${kind}`) + query});
   const output = yield* Output;
+  const fetchPage = <T extends {readonly items: ReadonlyArray<unknown>; readonly next_cursor?: string | null | undefined}>(
+    schema: Parameters<typeof decodePlatform<T>>[0],
+  ) =>
+    readLimitedPages(
+      kind,
+      options.limit,
+      options.startingAfter,
+      (pageLimit, cursor) => {
+        const query = platformQuery({limit: pageLimit, starting_after: cursor, workspace_id: options.workspace,
+          fleet: options.fleet, event_type: options.eventType, since, until});
+        return platformRequest({path: platformPath(ADMIN_RUNNERS_PATH, id, `/${kind}`) + query}).pipe(
+          Effect.flatMap(body => decodePlatform(schema, body)),
+        );
+      },
+    );
   // `since` is printed as the instant it named, so a duration does not slide.
   const next = (cursor: string) => output.info(`Next page: ${nextPageCommand(`${group(PLATFORM_RUNNERS)} ${kind} ${id}`, {
     "--workspace": options.workspace, "--fleet": options.fleet, "--event-type": options.eventType,
     "--since": since, "--until": until, "--limit": limitFlag(options.limit), "--starting-after": cursor,
   })}`);
   if (kind === RunnerHistory.History) {
-    const page = yield* decodePlatform(RunnerHistoryPageSchema, body);
+    const page = yield* fetchPage(RunnerHistoryPageSchema);
     if (output.format === OUTPUT_FORMAT.json || !output.stdoutIsTty) return yield* output.printJson(page);
     yield* output.printEntityTable({id: {key: "id"}, domain: [
       {key: "event_type", label: "EVENT"}, {key: "occurred_at", label: "OCCURRED"},
     ], ageKey: null}, page.items);
     if (page.next_cursor) yield* next(page.next_cursor);
   } else {
-    const page = yield* decodePlatform(RunnerRunsSchema, body);
+    const page = yield* fetchPage(RunnerRunsSchema);
     if (output.format === OUTPUT_FORMAT.json || !output.stdoutIsTty) return yield* output.printJson(page);
     yield* output.printEntityTable({id: {key: "id"}, name: {key: "fleet", label: "FLEET"}, domain: [
       {key: "outcome", label: "OUTCOME"}, {key: "kind", label: "KIND"}, {key: "model", label: "MODEL"},

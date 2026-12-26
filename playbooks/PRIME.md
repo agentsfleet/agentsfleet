@@ -63,7 +63,7 @@ Use the same checkout and Compose project as the installation. The command opens
 1. Run `af_compose run --rm catalogue`. Read which models and apps would change, with the old and new rates.
 2. Run `af_compose run --rm catalogue --apply` after reviewing both. Expect the apply to exit zero.
 3. Run `agentsfleet platform models list --json`. Verify the required model and its price.
-4. Run `agentsfleet connections list`. It names every app, each `unconfigured` until you add its credentials.
+4. Run `agentsfleet apps list`. It names every app, each `unconfigured` until you add its credentials.
 
 Each list is written in one transaction, and an identical apply writes nothing. An apply also deletes each model the list lacks, except decision models.
 

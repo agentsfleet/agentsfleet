@@ -1,7 +1,7 @@
 /**
  * access.ts — the wire side of workspace-default access: per-fleet access
  * projections, per-fleet access restrictions, human `access_restore` cards,
- * synthetic connector handles for Connected apps journeys, and tenant billing.
+ * synthetic app handles for Connected apps journeys, and tenant billing.
  */
 import { z } from "zod";
 import { clientFor, type ClientHandle } from "./api-client";
@@ -22,40 +22,40 @@ import type { TenantBilling, TenantBillingChargesResponse } from "@/lib/types";
  */
 const KIND_ACCESS_RESTORE = APPROVAL_GATE_TYPE.ACCESS;
 
-export const CONNECTOR_SERVICE_LINEAR = "linear";
-/** Mirrors `afd_credential::secrets::connector::SLACK_INTEGRATION`. */
-export const CONNECTOR_SERVICE_SLACK = "slack";
-export const CONNECTOR_SERVICE_JIRA = "jira";
-export const CONNECTOR_SERVICE_ZOHO = "zoho";
+export const APP_SERVICE_LINEAR = "linear";
+/** Mirrors `afd_credential::secrets::app::SLACK_APP`. */
+export const APP_SERVICE_SLACK = "slack";
+export const APP_SERVICE_JIRA = "jira";
+export const APP_SERVICE_ZOHO = "zoho";
 
-const FIELD_INTEGRATION = "integration";
+const FIELD_APP = "app";
 const FIELD_REFRESH_TOKEN = "refresh_token";
 const FIELD_TEAM_ID = "team_id";
 const FIELD_TEAM_NAME = "team_name";
 const FIELD_BOT_TOKEN = "bot_token";
 const EVIDENCE_SERVICE = "service";
 
-export const CONNECTOR_CREDENTIAL_NAME = CONNECTOR_SERVICE_LINEAR;
+export const APP_CREDENTIAL_NAME = APP_SERVICE_LINEAR;
 
-export interface ConnectorHandle {
+export interface AppHandle {
   readonly name: string;
   readonly data: Readonly<Record<string, string>>;
 }
 
-const LINEAR_HANDLE: ConnectorHandle = {
-  name: CONNECTOR_CREDENTIAL_NAME,
-  data: { [FIELD_INTEGRATION]: CONNECTOR_SERVICE_LINEAR, [FIELD_REFRESH_TOKEN]: CONNECTOR_SERVICE_LINEAR },
+const LINEAR_HANDLE: AppHandle = {
+  name: APP_CREDENTIAL_NAME,
+  data: { [FIELD_APP]: APP_SERVICE_LINEAR, [FIELD_REFRESH_TOKEN]: APP_SERVICE_LINEAR },
 };
 
 export const SLACK_TEAM_NAME = "Support desk";
 
-export const SLACK_HANDLE: ConnectorHandle = {
-  name: CONNECTOR_SERVICE_SLACK,
+export const SLACK_HANDLE: AppHandle = {
+  name: APP_SERVICE_SLACK,
   data: {
-    [FIELD_INTEGRATION]: CONNECTOR_SERVICE_SLACK,
+    [FIELD_APP]: APP_SERVICE_SLACK,
     [FIELD_TEAM_ID]: "support-desk",
     [FIELD_TEAM_NAME]: SLACK_TEAM_NAME,
-    [FIELD_BOT_TOKEN]: CONNECTOR_SERVICE_SLACK,
+    [FIELD_BOT_TOKEN]: APP_SERVICE_SLACK,
   },
 };
 
@@ -69,18 +69,18 @@ const TENANT_BILLING_PATH = "/v1/tenants/me/billing";
 const TENANT_CHARGES_PATH = `${TENANT_BILLING_PATH}/charges`;
 const CHARGES_PAGE_LIMIT = 100;
 
-export async function ensureConnectorHandle(
+export async function ensureAppHandle(
   handle: ClientHandle,
   workspaceId: string,
-  connector: ConnectorHandle = LINEAR_HANDLE,
+  app: AppHandle = LINEAR_HANDLE,
 ): Promise<void> {
   const client = clientFor(handle);
   try {
-    await client.post(SECRETS_PATH(workspaceId), { name: connector.name, data: connector.data });
+    await client.post(SECRETS_PATH(workspaceId), { name: app.name, data: app.data });
     return;
   } catch (refused) {
     const stored = await client.get<{ secrets: { name: string }[] }>(SECRETS_PATH(workspaceId));
-    if (!stored.secrets.some((secret) => secret.name === connector.name)) throw refused;
+    if (!stored.secrets.some((secret) => secret.name === app.name)) throw refused;
   }
 }
 

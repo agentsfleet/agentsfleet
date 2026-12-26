@@ -2,7 +2,7 @@
 //! direct messages (`message.im` on `D...`) (`M269_002` §3).
 
 use af_fleet_runtime::config::ChannelId;
-use afd_connector::slack::Thread;
+use afd_app::slack::Thread;
 use serde::Deserialize;
 
 use super::{REASON_BOT_MESSAGE, REASON_UNREADABLE};

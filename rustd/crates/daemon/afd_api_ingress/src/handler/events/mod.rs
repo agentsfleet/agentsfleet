@@ -1,4 +1,4 @@
-//! `POST /v1/connectors/{provider}/events` — a connector's inbound deliveries.
+//! `POST /v1/apps/{provider}/events` — a connector's inbound deliveries.
 //!
 //! The return direction of the connector family. Every other route here is this
 //! deployment CALLING a provider or a person configuring one; this is a
@@ -14,7 +14,7 @@
 //! after that reads from the registry:
 //!
 //! ```text
-//!   {provider} ──► Provider::event_ingress()  ──► None  → UZ-CONN-004
+//!   {provider} ──► Provider::event_ingress()  ──► None  → UZ-APP-004
 //!                          │
 //!                          ├─ Scheme::for_source(provider.id())  the wall
 //!                          ├─ signing_secret(admin, provider)    the secret
@@ -22,9 +22,9 @@
 //! ```
 //!
 //! So a connector that delivers events is one arm in
-//! [`afd_connector::Provider::event_ingress`] plus its
+//! [`afd_app::Provider::event_ingress`] plus its
 //! [`af_webhook::Scheme`] entry. This file does not change, and neither does
-//! the route: `/v1/connectors/slack/events` is what Slack posts to today, and
+//! the route: `/v1/apps/slack/events` is what Slack posts to today, and
 //! the template that serves it serves the next one too.
 //!
 //! # What this route carries
@@ -56,8 +56,8 @@ use af_core::error_code;
 use af_core::json::non_empty_str;
 use af_validate::{Sentences, nul_free};
 use af_webhook::Scheme;
-use afd_connector::Provider;
-use afd_connector::registry::{EventIngress, EventProducer, Handshake};
+use afd_app::Provider;
+use afd_app::registry::{EventIngress, EventProducer, Handshake};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
@@ -82,14 +82,14 @@ pub(crate) use self::validate::__path_validate;
 pub(crate) use self::validate::validate;
 
 /// The scoped event a dropped delivery is logged under.
-const EVENT_DROPPED: &str = "connector_events_dropped";
+const EVENT_DROPPED: &str = "app_events_dropped";
 
-/// The refusal a connector that delivers no events earns.
+/// The refusal an app that delivers no events earns.
 ///
 /// Distinct from an unknown provider: this one IS shipped and connectable, it
 /// simply has no inbound surface. An operator who pointed a vendor's webhook
-/// configuration at the wrong connector reads the difference in the code.
-const DETAIL_NO_EVENT_INGRESS: &str = "This connector delivers no events.";
+/// configuration at the wrong app reads the difference in the code.
+const DETAIL_NO_EVENT_INGRESS: &str = "This app delivers no events.";
 
 /// The reason a signed body that is not a JSON object is dropped.
 pub(super) const REASON_UNREADABLE: &str = "unreadable_body";
@@ -151,14 +151,14 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
 /// (Jira cloud UUIDs and Zoho org IDs are well under 256 bytes).
 // limit: CN09
 const MAX_ACCOUNT_ID_BYTES: usize = 256;
-const DETAIL_EVENTS_QUERY: &str = "Malformed connector events query parameters.";
+const DETAIL_EVENTS_QUERY: &str = "Malformed app events query parameters.";
 const DETAIL_EVENTS_ACCOUNT_ID: &str = "account_id must be a NUL-free string of at most 256 bytes.";
 const EVENTS_QUERY_BOUNDS: Sentences = Sentences::new(
     &[("account_id", DETAIL_EVENTS_ACCOUNT_ID)],
     DETAIL_EVENTS_QUERY,
 );
 
-/// Optional query parameters on `/v1/connectors/{provider}/events`.
+/// Optional query parameters on `/v1/apps/{provider}/events`.
 #[derive(Debug, Default, serde::Deserialize, garde::Validate)]
 pub(crate) struct EventsQuery {
     #[serde(default)]
@@ -166,18 +166,18 @@ pub(crate) struct EventsQuery {
     pub(crate) account_id: Option<String>,
 }
 
-/// `POST /v1/connectors/{provider}/events`.
+/// `POST /v1/apps/{provider}/events`.
 ///
 /// # Errors
-/// `UZ-REQ-001` for a malformed query string, `UZ-CONN-004` for a path naming
-/// no shipped connector or one that delivers no events; and the wall's own
+/// `UZ-REQ-001` for a malformed query string, `UZ-APP-004` for a path naming
+/// no shipped app or one that delivers no events; and the wall's own
 /// refusals — `UZ-WH-020` for a deployment holding no signing secret for this
-/// connector, `UZ-WH-010` for a signature that did not match, `UZ-WH-011` for
+/// app, `UZ-WH-010` for a signature that did not match, `UZ-WH-011` for
 /// one outside its window.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
-    path = "/v1/connectors/{provider}/events",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    path = "/v1/apps/{provider}/events",
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "slack_events",
     summary = "Receive Slack events",
     description = concat!(
@@ -227,7 +227,7 @@ pub(crate) async fn receive<D: IngressPlane>(
         .zip(Scheme::for_source(provider.id()))
     else {
         return Err(Refusal::coded(
-            error_code::CONNECTOR_UNKNOWN,
+            error_code::APP_UNKNOWN,
             DETAIL_NO_EVENT_INGRESS,
         ));
     };
@@ -257,13 +257,12 @@ async fn dispatch_event<D: IngressPlane>(
         EventProducer::Mention => {
             // Nothing above this line has read the body as anything but bytes.
             let provider_id = provider.id();
-            let proven =
-                webhook::verified_connector_events(services, provider, scheme, headers, body)
-                    .instrument(tracing::info_span!(
-                        "connector.webhook.verify",
-                        provider = provider_id
-                    ))
-                    .await?;
+            let proven = webhook::verified_app_events(services, provider, scheme, headers, body)
+                .instrument(tracing::info_span!(
+                    "app.webhook.verify",
+                    provider = provider_id
+                ))
+                .await?;
             mentioned(&**services, provider, ingress, &proven.body).await
         }
         EventProducer::AppEvent => {

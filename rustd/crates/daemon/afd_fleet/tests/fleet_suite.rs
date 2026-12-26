@@ -7,13 +7,13 @@
 //! declared once here and reached as `crate::<name>` from each suite,
 //! which is the shape `afd_api` already uses for its four planes.
 
-mod integration_durable_tasks;
-mod integration_installed;
-mod integration_issue_lifecycle;
-mod integration_model_seed;
-mod integration_run_renewal;
-mod integration_subagents;
-mod integration_turn_checkpoints;
+mod test_integration_durable_tasks;
+mod test_integration_installed;
+mod test_integration_issue_lifecycle;
+mod test_integration_model_seed;
+mod test_integration_run_renewal;
+mod test_integration_subagents;
+mod test_integration_turn_checkpoints;
 
 #[path = "support/fleet_grants.rs"]
 mod grants;
@@ -43,133 +43,133 @@ mod tenant_runners;
 #[path = "support/view_heartbeat.rs"]
 mod view_heartbeat;
 
-#[path = "integration_access_policy.rs"]
-mod integration_access_policy;
-#[path = "integration_activity_publish.rs"]
-mod integration_activity_publish;
-#[path = "integration_assignment_delivery.rs"]
-mod integration_assignment_delivery;
-mod integration_credential_mint;
-#[path = "integration_effect_items.rs"]
-mod integration_effect_items;
-#[path = "integration_effect_replacement.rs"]
-mod integration_effect_replacement;
-#[path = "integration_issue_host.rs"]
-mod integration_issue_host;
-#[path = "integration_item_retention.rs"]
-mod integration_item_retention;
-mod integration_ledger_queue;
-#[path = "integration_memory_capture.rs"]
-mod integration_memory_capture;
-#[path = "integration_memory_load_order.rs"]
-mod integration_memory_load_order;
-#[path = "integration_money_gates.rs"]
-mod integration_money_gates;
-#[path = "integration_money_gates_debt.rs"]
-mod integration_money_gates_debt;
-mod integration_parked_sandbox;
-#[path = "integration_reply_destination.rs"]
-mod integration_reply_destination;
-#[path = "integration_report_commit.rs"]
-mod integration_report_commit;
-#[path = "integration_report_fence.rs"]
-mod integration_report_fence;
-#[path = "integration_report_items.rs"]
-mod integration_report_items;
-#[path = "integration_report_memory.rs"]
-mod integration_report_memory;
-mod integration_report_owes_destination;
-#[path = "integration_report_pricing.rs"]
-mod integration_report_pricing;
-#[path = "integration_report_question.rs"]
-mod integration_report_question;
-#[path = "integration_report_refused_release.rs"]
-mod integration_report_refused_release;
-#[path = "integration_report_statement.rs"]
-mod integration_report_statement;
-#[path = "integration_report_uncached.rs"]
-mod integration_report_uncached;
-#[path = "integration_run_affinity.rs"]
-mod integration_run_affinity;
-#[path = "integration_run_assign.rs"]
-mod integration_run_assign;
-#[path = "integration_run_assignment_race.rs"]
-mod integration_run_assignment_race;
-#[path = "integration_run_billing_races.rs"]
-mod integration_run_billing_races;
-#[path = "integration_run_block.rs"]
-mod integration_run_block;
-#[path = "integration_run_caches.rs"]
-mod integration_run_caches;
-#[path = "integration_run_edges.rs"]
-mod integration_run_edges;
-#[path = "integration_run_expiry_lock.rs"]
-mod integration_run_expiry_lock;
-#[path = "integration_run_fairness.rs"]
-mod integration_run_fairness;
-mod integration_run_folds;
-mod integration_run_gates;
-#[path = "integration_run_history.rs"]
-mod integration_run_history;
-#[path = "integration_run_issue.rs"]
-mod integration_run_issue;
-#[path = "integration_run_issue_lock_wait.rs"]
-mod integration_run_issue_lock_wait;
-#[path = "integration_run_issue_refusals.rs"]
-mod integration_run_issue_refusals;
-#[path = "integration_run_issue_stop.rs"]
-mod integration_run_issue_stop;
-mod integration_run_issue_uploads;
-#[path = "integration_run_plan.rs"]
-mod integration_run_plan;
-#[path = "integration_run_release.rs"]
-mod integration_run_release;
-#[path = "integration_run_started.rs"]
-mod integration_run_started;
-#[path = "integration_run_triggers.rs"]
-mod integration_run_triggers;
-#[path = "integration_run_verbs.rs"]
-mod integration_run_verbs;
-#[path = "integration_run_verbs_retired.rs"]
-mod integration_run_verbs_retired;
-#[path = "integration_runner_admin.rs"]
-mod integration_runner_admin;
-mod integration_runner_beat;
-#[path = "integration_runner_maintenance.rs"]
-mod integration_runner_maintenance;
-#[path = "integration_runner_retire.rs"]
-mod integration_runner_retire;
-#[path = "integration_runner_row.rs"]
-mod integration_runner_row;
-#[path = "integration_runner_tenant.rs"]
-mod integration_runner_tenant;
-#[path = "integration_runner_views.rs"]
-mod integration_runner_views;
-#[path = "integration_runner_views_malformed.rs"]
-mod integration_runner_views_malformed;
-#[path = "integration_rw_checkpoint_locks.rs"]
-mod integration_rw_checkpoint_locks;
-mod integration_statements;
-#[path = "integration_steer_admitted_stamp.rs"]
-mod integration_steer_admitted_stamp;
-#[path = "integration_tenant_placement/mod.rs"]
-mod integration_tenant_placement;
-mod integration_terminal_redelivery;
-#[path = "integration_unanswered_notice.rs"]
-mod integration_unanswered_notice;
-#[path = "integration_usage_report.rs"]
-mod integration_usage_report;
-#[path = "integration_wall_counters.rs"]
-mod integration_wall_counters;
+#[path = "test_integration_access_policy.rs"]
+mod test_integration_access_policy;
+#[path = "test_integration_activity_publish.rs"]
+mod test_integration_activity_publish;
+#[path = "test_integration_assignment_delivery.rs"]
+mod test_integration_assignment_delivery;
+mod test_integration_credential_mint;
+#[path = "test_integration_effect_items.rs"]
+mod test_integration_effect_items;
+#[path = "test_integration_effect_replacement.rs"]
+mod test_integration_effect_replacement;
+#[path = "test_integration_issue_host.rs"]
+mod test_integration_issue_host;
+#[path = "test_integration_item_retention.rs"]
+mod test_integration_item_retention;
+mod test_integration_ledger_queue;
+#[path = "test_integration_memory_capture.rs"]
+mod test_integration_memory_capture;
+#[path = "test_integration_memory_load_order.rs"]
+mod test_integration_memory_load_order;
+#[path = "test_integration_money_gates.rs"]
+mod test_integration_money_gates;
+#[path = "test_integration_money_gates_debt.rs"]
+mod test_integration_money_gates_debt;
+mod test_integration_parked_sandbox;
+#[path = "test_integration_reply_destination.rs"]
+mod test_integration_reply_destination;
+#[path = "test_integration_report_commit.rs"]
+mod test_integration_report_commit;
+#[path = "test_integration_report_fence.rs"]
+mod test_integration_report_fence;
+#[path = "test_integration_report_items.rs"]
+mod test_integration_report_items;
+#[path = "test_integration_report_memory.rs"]
+mod test_integration_report_memory;
+mod test_integration_report_owes_destination;
+#[path = "test_integration_report_pricing.rs"]
+mod test_integration_report_pricing;
+#[path = "test_integration_report_question.rs"]
+mod test_integration_report_question;
+#[path = "test_integration_report_refused_release.rs"]
+mod test_integration_report_refused_release;
+#[path = "test_integration_report_statement.rs"]
+mod test_integration_report_statement;
+#[path = "test_integration_report_uncached.rs"]
+mod test_integration_report_uncached;
+#[path = "test_integration_run_affinity.rs"]
+mod test_integration_run_affinity;
+#[path = "test_integration_run_assign.rs"]
+mod test_integration_run_assign;
+#[path = "test_integration_run_assignment_race.rs"]
+mod test_integration_run_assignment_race;
+#[path = "test_integration_run_billing_races.rs"]
+mod test_integration_run_billing_races;
+#[path = "test_integration_run_block.rs"]
+mod test_integration_run_block;
+#[path = "test_integration_run_caches.rs"]
+mod test_integration_run_caches;
+#[path = "test_integration_run_edges.rs"]
+mod test_integration_run_edges;
+#[path = "test_integration_run_expiry_lock.rs"]
+mod test_integration_run_expiry_lock;
+#[path = "test_integration_run_fairness.rs"]
+mod test_integration_run_fairness;
+mod test_integration_run_folds;
+mod test_integration_run_gates;
+#[path = "test_integration_run_history.rs"]
+mod test_integration_run_history;
+#[path = "test_integration_run_issue.rs"]
+mod test_integration_run_issue;
+#[path = "test_integration_run_issue_lock_wait.rs"]
+mod test_integration_run_issue_lock_wait;
+#[path = "test_integration_run_issue_refusals.rs"]
+mod test_integration_run_issue_refusals;
+#[path = "test_integration_run_issue_stop.rs"]
+mod test_integration_run_issue_stop;
+mod test_integration_run_issue_uploads;
+#[path = "test_integration_run_plan.rs"]
+mod test_integration_run_plan;
+#[path = "test_integration_run_release.rs"]
+mod test_integration_run_release;
+#[path = "test_integration_run_started.rs"]
+mod test_integration_run_started;
+#[path = "test_integration_run_triggers.rs"]
+mod test_integration_run_triggers;
+#[path = "test_integration_run_verbs.rs"]
+mod test_integration_run_verbs;
+#[path = "test_integration_run_verbs_retired.rs"]
+mod test_integration_run_verbs_retired;
+#[path = "test_integration_runner_admin.rs"]
+mod test_integration_runner_admin;
+mod test_integration_runner_beat;
+#[path = "test_integration_runner_maintenance.rs"]
+mod test_integration_runner_maintenance;
+#[path = "test_integration_runner_retire.rs"]
+mod test_integration_runner_retire;
+#[path = "test_integration_runner_row.rs"]
+mod test_integration_runner_row;
+#[path = "test_integration_runner_tenant.rs"]
+mod test_integration_runner_tenant;
+#[path = "test_integration_runner_views.rs"]
+mod test_integration_runner_views;
+#[path = "test_integration_runner_views_malformed.rs"]
+mod test_integration_runner_views_malformed;
+#[path = "test_integration_rw_checkpoint_locks.rs"]
+mod test_integration_rw_checkpoint_locks;
+mod test_integration_statements;
+#[path = "test_integration_steer_admitted_stamp.rs"]
+mod test_integration_steer_admitted_stamp;
+#[path = "test_integration_tenant_placement/mod.rs"]
+mod test_integration_tenant_placement;
+mod test_integration_terminal_redelivery;
+#[path = "test_integration_unanswered_notice.rs"]
+mod test_integration_unanswered_notice;
+#[path = "test_integration_usage_report.rs"]
+mod test_integration_usage_report;
+#[path = "test_integration_wall_counters.rs"]
+mod test_integration_wall_counters;
 #[path = "verdict_matrix.rs"]
 mod verdict_matrix;
 
-#[path = "integration_run_issue_capacity.rs"]
-mod integration_run_issue_capacity;
+#[path = "test_integration_run_issue_capacity.rs"]
+mod test_integration_run_issue_capacity;
 
-#[path = "integration_checkpoint_maintenance_wake.rs"]
-mod integration_checkpoint_maintenance_wake;
-#[path = "integration_memory_capture_race.rs"]
-mod integration_memory_capture_race;
-#[path = "integration_uploads/mod.rs"]
-mod integration_uploads;
+#[path = "test_integration_checkpoint_maintenance_wake.rs"]
+mod test_integration_checkpoint_maintenance_wake;
+#[path = "test_integration_memory_capture_race.rs"]
+mod test_integration_memory_capture_race;
+#[path = "test_integration_uploads/mod.rs"]
+mod test_integration_uploads;

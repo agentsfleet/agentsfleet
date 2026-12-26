@@ -1,0 +1,170 @@
+//! Provider-specific OAuth completion helpers for Jira, Zoho, and Linear:
+//! site/organization discovery plus best-effort post-persist webhook
+//! registration.
+
+use af_core::credential::FIELD_ACCOUNTS_BASE;
+use af_core::json::non_empty_str;
+use af_crypto::secret::SecretString;
+use jiff::Timestamp;
+use serde_json::{Map, Value};
+
+use crate::connect::Apps;
+use crate::error::{self, Result};
+use crate::grant::{Grant, Install, InstallClaim, parse};
+use crate::provider::Provider;
+use crate::webhook_registrar::{JiraWebhookRegistrar, WebhookRegistrar, ZohoWebhookRegistrar};
+use crate::{jira, webhook_reg, zoho};
+
+const WIRE_API_DOMAIN: &str = "api_domain";
+
+impl Apps {
+    /// Jira's grant, with site resolved and dynamic webhook queued post-persist.
+    pub(super) async fn read_jira(
+        &self,
+        body: &Value,
+        api_base_url: &str,
+        connected_at: Timestamp,
+    ) -> Result<(Grant, Option<Box<dyn WebhookRegistrar>>)> {
+        let access_token =
+            non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
+        let site =
+            jira::resolve(&self.client, self.exchange.pinned_endpoint(), access_token).await?;
+
+        let mut metadata = Map::new();
+        metadata.insert(parse::HANDLE_LABEL.into(), site.name.into());
+        metadata.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
+
+        let pending: Option<Box<dyn WebhookRegistrar>> =
+            webhook_reg::events_url(api_base_url, Provider::Jira, Some(&site.cloud_id)).map(
+                |webhook_url| {
+                    Box::new(JiraWebhookRegistrar {
+                        cloud_id: site.cloud_id.clone(),
+                        access_token: SecretString::new(access_token.to_owned()),
+                        webhook_url,
+                    }) as Box<dyn WebhookRegistrar>
+                },
+            );
+        let mut grant = parse::refresh_triple(Provider::Jira, body, None, connected_at, Map::new())
+            .ok_or_else(error::exchange_unreadable)?;
+        grant.install = Some(Install {
+            external_account_id: site.cloud_id,
+            claim: InstallClaim::Repoint,
+            metadata,
+        });
+        Ok((grant, pending))
+    }
+
+    /// Zoho Desk's grant with regional Desk API host, organization discovery,
+    /// and deferred webhook registration after `land_for`.
+    pub(super) async fn read_zoho(
+        &self,
+        body: &Value,
+        location: Option<&str>,
+        api_base_url: &str,
+        connected_at: Timestamp,
+    ) -> Result<(Grant, Option<Box<dyn WebhookRegistrar>>)> {
+        let access_token =
+            non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
+        let base = zoho::accounts_base(location);
+        let desk_base = zoho::resolve_desk_base(non_empty_str(body, WIRE_API_DOMAIN), location);
+        let org_id = webhook_reg::resolve_zoho_org_id(
+            &self.client,
+            self.exchange.pinned_endpoint(),
+            desk_base,
+            access_token,
+        )
+        .await;
+
+        let mut extras = Map::new();
+        extras.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
+        let pending: Option<Box<dyn WebhookRegistrar>> = org_id
+            .as_deref()
+            .zip(webhook_reg::events_url(
+                api_base_url,
+                Provider::Zoho,
+                org_id.as_deref(),
+            ))
+            .map(|(org, webhook_url)| {
+                Box::new(ZohoWebhookRegistrar {
+                    desk_base: desk_base.to_owned(),
+                    org_id: org.to_owned(),
+                    access_token: SecretString::new(access_token.to_owned()),
+                    webhook_url,
+                }) as Box<dyn WebhookRegistrar>
+            });
+        let label = non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(base);
+        let (vault_label, install) = zoho_install(org_id, label, desk_base, &mut extras);
+        let mut grant =
+            parse::refresh_triple(Provider::Zoho, body, vault_label, connected_at, extras)
+                .ok_or_else(error::exchange_unreadable)?;
+        grant.install = install;
+        Ok((grant, pending))
+    }
+
+    /// Linear's grant with best-effort organization discovery for inbound
+    /// webhook routing. Its answer names no team, so the connection is labelled
+    /// with the app's own listed `name`.
+    pub(super) async fn read_linear(
+        &self,
+        body: &Value,
+        name: &str,
+        connected_at: Timestamp,
+    ) -> Result<Grant> {
+        let access_token =
+            non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
+        let org_id = webhook_reg::resolve_linear_org_id(
+            &self.client,
+            self.exchange.pinned_endpoint(),
+            access_token,
+        )
+        .await;
+        let (vault_label, install) = org_id.map_or_else(
+            || (Some(name), None),
+            |id| {
+                let mut metadata = Map::new();
+                metadata.insert(parse::HANDLE_LABEL.into(), name.into());
+                (
+                    None,
+                    Some(Install {
+                        external_account_id: id,
+                        claim: InstallClaim::Repoint,
+                        metadata,
+                    }),
+                )
+            },
+        );
+        let mut grant = parse::refresh_triple(
+            Provider::Linear,
+            body,
+            vault_label,
+            connected_at,
+            Map::new(),
+        )
+        .ok_or_else(error::exchange_unreadable)?;
+        grant.install = install;
+        Ok(grant)
+    }
+}
+
+fn zoho_install<'a>(
+    org_id: Option<String>,
+    label: &'a str,
+    api_domain: &str,
+    extras: &mut Map<String, Value>,
+) -> (Option<&'a str>, Option<Install>) {
+    let Some(org) = org_id else {
+        extras.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
+        return (Some(label), None);
+    };
+    let mut metadata = Map::new();
+    metadata.insert(parse::HANDLE_LABEL.into(), label.into());
+    metadata.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
+    (
+        None,
+        Some(Install {
+            external_account_id: org,
+            claim: InstallClaim::Repoint,
+            metadata,
+        }),
+    )
+}

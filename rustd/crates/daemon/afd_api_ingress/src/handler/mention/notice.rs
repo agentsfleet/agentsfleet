@@ -3,7 +3,7 @@
 
 use af_core::id::Uuid7;
 use afd_api_wire::ingress::Accepted;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_ingress::slack::{Notice, NoticeOwed, notice_text};
 use std::borrow::Cow;
 
@@ -39,7 +39,7 @@ pub(super) async fn owe<D: IngressPlane>(
         .owe_notice(
             NoticeOwed {
                 owner: &owner.fleet,
-                workspace,
+                workspace: &owner.workspace,
                 provider,
                 address: &address,
                 text: &text,
@@ -49,7 +49,12 @@ pub(super) async fn owe<D: IngressPlane>(
         .await
         .map_err(Refusal::at(EVENT_MENTION))?;
 
-    Ok(accepted(workspace, &owner.fleet, notice.kind(), owed))
+    Ok(accepted(
+        &owner.workspace,
+        &owner.fleet,
+        notice.kind(),
+        owed,
+    ))
 }
 
 fn accepted(workspace: &Uuid7, owner: &Uuid7, verdict: &str, owed: Uuid7) -> Outcome {
@@ -115,6 +120,7 @@ pub(super) fn resolve_existing_owner(
     }
     carrier(subscribers).map(|candidate| NoticeOwner {
         fleet: candidate.fleet.clone(),
+        workspace: candidate.workspace.clone(),
         status: FleetStatus::Active,
         restricted: false,
     })

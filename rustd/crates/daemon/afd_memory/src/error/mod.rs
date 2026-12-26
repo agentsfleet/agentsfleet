@@ -70,15 +70,19 @@ pub(crate) enum ErrorKind {
 
 impl Error {
     /// The code and the sentence, decided together.
-    const fn answer(&self) -> (ErrorCode, &'static str) {
+    fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
             ErrorKind::Datastore { .. } => (
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
             ),
-            ErrorKind::Query { .. } | ErrorKind::Writer { .. } => {
-                (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
-            }
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                detail::DATABASE_UNAVAILABLE,
+                detail::DATABASE_ERROR,
+            ),
+            ErrorKind::Writer { .. } => (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR),
             ErrorKind::Identifier { .. } | ErrorKind::Payload { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 detail::OPERATION_FAILED,
@@ -96,13 +100,13 @@ impl Error {
 
     /// The registry code this failure answers with.
     #[must_use]
-    pub const fn code(&self) -> ErrorCode {
+    pub fn code(&self) -> ErrorCode {
         self.answer().0
     }
 
     /// The sentence the caller is told.
     #[must_use]
-    pub const fn detail(&self) -> &'static str {
+    pub fn detail(&self) -> &'static str {
         self.answer().1
     }
 

@@ -31,23 +31,12 @@ const STATE_FILE_MODE = 0o600;
 // The store's on-disk filenames, named once (RULE UFS) — path resolution and
 // the user-facing load warning in cli.ts both reference these.
 export const STATE_FILE_CREDENTIALS = "credentials.json";
-export const STATE_FILE_CREDENTIALS_LOCK = "credentials.json.lock";
+export {
+  acquireCredentialsLock,
+  STATE_FILE_CREDENTIALS_LOCK,
+  type LockOptions,
+} from "./state-lock.ts";
 export const STATE_FILE_WORKSPACES = "workspaces.json";
-
-const LOCK_RETRY_DELAY_MS = 25;
-const LOCK_MAX_RETRY_DELAY_MS = 250;
-// limit: CL04
-const LOCK_TIMEOUT_MS = 10_000;
-// limit: CL04
-const LOCK_STALE_MS = 30_000;
-// not a limit: LOCK_TIMEOUT_MS ends the wait first
-const MAX_LOCK_ATTEMPTS = 500;
-
-export interface LockOptions {
-  readonly retryDelayMs?: number;
-  readonly timeoutMs?: number;
-  readonly staleMs?: number;
-}
 
 export interface Credentials {
   token: string | null;
@@ -109,45 +98,6 @@ export function emptyWorkspaces(): Workspaces {
     current_workspace_id: null,
     items: [],
   };
-}
-
-export async function acquireCredentialsLock(
-  env: NodeJS.ProcessEnv,
-  options?: LockOptions,
-): Promise<() => Promise<void>> {
-  const paths = resolveStatePaths(env);
-  await ensureBaseDir(paths.baseDir);
-  const lockPath = path.join(paths.baseDir, STATE_FILE_CREDENTIALS_LOCK);
-  const retryDelayMs = options?.retryDelayMs ?? LOCK_RETRY_DELAY_MS;
-  const timeoutMs = options?.timeoutMs ?? LOCK_TIMEOUT_MS;
-  const staleMs = options?.staleMs ?? LOCK_STALE_MS;
-  const deadline = Date.now() + timeoutMs;
-
-  for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt += 1) {
-    try {
-      const handle = await fs.open(lockPath, "wx", STATE_FILE_MODE);
-      await handle.close();
-      return async () => {
-        await fs.unlink(lockPath).catch(ignoreFsError);
-      };
-    } catch (err) {
-      if (errorCode(err) !== "EEXIST") throw err;
-      if (Date.now() >= deadline) break;
-      const stat = await fs.stat(lockPath).catch(ignoreFsError);
-      if (stat !== undefined && Date.now() - stat.mtimeMs >= staleMs) {
-        try {
-          await fs.unlink(lockPath);
-        } catch (unlinkErr) {
-          if (errorCode(unlinkErr) !== "ENOENT") throw unlinkErr;
-        }
-        continue;
-      }
-      const backoff = Math.min(retryDelayMs * (attempt + 1), LOCK_MAX_RETRY_DELAY_MS);
-      const jitter = Math.floor(Math.random() * retryDelayMs);
-      await new Promise<void>((resolve) => setTimeout(resolve, backoff + jitter));
-    }
-  }
-  throw new Error("timed out waiting for credentials refresh lock");
 }
 
 export async function loadCredentials(env: NodeJS.ProcessEnv): Promise<Credentials> {

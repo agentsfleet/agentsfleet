@@ -1,6 +1,6 @@
 //! JWT-backed [`InboundWebhookVerifier`] implementations:
 //! - [`BearerHs256JwtVerifier`]: OAuth 2.0 `Authorization: Bearer <HS256 JWT>`
-//!   signed with `<provider>-app.client_secret` (Jira Cloud), with optional
+//!   signed with `app-<provider>.client_secret` (Jira Cloud), with optional
 //!   manual per-workspace HMAC fallback when `Authorization` is absent.
 //! - [`RegionalJwksJwtVerifier`]: RS256 JWT verified via cached regional JWKS
 //!   (Zoho Desk `X-ZDesk-JWT` with `iss`, `aud`, and millisecond/second `exp`).
@@ -12,7 +12,7 @@ use std::time::Duration;
 use af_core::clock::after;
 use af_core::error_code;
 use af_webhook::{MAX_DRIFT_SECONDS, Refusal as WallRefusal, Scheme};
-use afd_connector::{Provider, zoho};
+use afd_app::{Provider, zoho};
 use axum::body::Bytes;
 use http::header::AUTHORIZATION;
 use jiff::Timestamp;
@@ -24,7 +24,7 @@ use crate::handler::Refusal;
 use crate::handler::webhook::text;
 use crate::handler::webhook::verify::wall;
 use crate::handler::webhook::verify_platform::{EVENT_PLATFORM, ProvenEvent, checked};
-use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceApps as _};
 
 /// Upper bound on how far in the future a provider JWT `iat` claim may sit,
 /// matching [`af_webhook::MAX_DRIFT_SECONDS`] (5 minutes).
@@ -35,7 +35,7 @@ const UNIX_MILLIS_THRESHOLD: u64 = 10_000_000_000;
 const DETAIL_JWKS_UNAVAILABLE: &str = "Webhook verification keys are temporarily unavailable.";
 
 /// Verifies OAuth 2.0 `Authorization: Bearer <HS256 JWT>` webhooks signed with
-/// `<provider>-app`'s `client_secret`, with optional manual HMAC fallback.
+/// `app-<provider>`'s `client_secret`, with optional manual HMAC fallback.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BearerHs256JwtVerifier {
     fallback_hmac: Option<Scheme>,
@@ -85,7 +85,7 @@ async fn verify_bearer_hs256<D: IngressPlane>(
         .platform_admin_workspace()
         .ok_or_else(|| wall(WallRefusal::Unconfigured))?;
     let secret = services
-        .connectors()
+        .apps()
         .app_client_secret(admin, provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
@@ -144,8 +144,8 @@ async fn verify_workspace_hmac<D: IngressPlane>(
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let secret = services
-        .connectors()
-        .workspace_webhook_secret(&workspace, request.provider)
+        .apps()
+        .tenant_webhook_secret(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;
@@ -245,7 +245,7 @@ async fn verify_regional_jwks<D: IngressPlane>(
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let install = services
-        .connectors()
+        .apps()
         .install_webhook_context(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
@@ -274,7 +274,7 @@ async fn fetch_jwks<D: IngressPlane>(
     force_refresh: bool,
 ) -> Result<Arc<afd_identity::JwkKeySet>, Refusal> {
     services
-        .connectors()
+        .apps()
         .webhook_jwks(jwks_url, force_refresh)
         .await
         .map_err(|_err| Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE))

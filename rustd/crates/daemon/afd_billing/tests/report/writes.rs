@@ -169,7 +169,7 @@ async fn the_wallet_debit_fires_after_the_rollups() {
 /// a subsequent NULL `fleet_name` preserves the existing name in `billing.usage_daily`,
 /// and `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
 #[tokio::test]
-async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
+async fn test_integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     let f = Fixture::shared().await;
     let workspace = mint_id();
     let fleet = mint_id();

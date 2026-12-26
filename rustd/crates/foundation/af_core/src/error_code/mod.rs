@@ -130,11 +130,11 @@ const fn is_registry_spelling(code: &str) -> bool {
 // `problem` is split the same way and in the same order, deliberately: the two
 // tables are walked against each other by a test, and a family that lives in
 // comparable files is a family somebody can actually compare.
+mod app;
 mod auth;
 mod durable_task;
 mod fleet;
 mod fleet_access;
-mod integration;
 mod invite;
 mod lifecycle;
 mod mcp;
@@ -142,11 +142,11 @@ mod registry;
 mod request;
 mod web;
 
+pub use self::app::*;
 pub use self::auth::*;
 pub use self::durable_task::*;
 pub use self::fleet::*;
 pub use self::fleet_access::*;
-pub use self::integration::*;
 pub use self::invite::*;
 pub use self::lifecycle::*;
 pub use self::mcp::*;

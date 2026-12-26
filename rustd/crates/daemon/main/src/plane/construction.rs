@@ -67,7 +67,7 @@ impl Common {
 }
 
 pub(super) struct NativeInputs<'a> {
-    pub(super) mcp: afd_connector::mcp::McpServers,
+    pub(super) mcp: afd_app::mcp::McpServers,
     pub(super) runtime: crate::preflight::RuntimeSettings,
     pub(super) database: &'a Db,
     pub(super) kek: Arc<Kek>,

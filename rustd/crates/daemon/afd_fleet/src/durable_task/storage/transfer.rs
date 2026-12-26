@@ -75,38 +75,20 @@ impl R2CheckpointStore {
         upload: &crate::upload::StoredUpload,
     ) -> Result<Option<Vec<u8>>> {
         let session = self.session().await?;
-        bounded::operation("read_upload", async {
-            let path = object_path(workspace, &upload.id);
-            let bytes = read_with_limit(
-                &session.backend,
-                &path,
-                upload.size_bytes,
-                crate::upload::MAX_UPLOAD_BYTES,
-            )
-            .await?;
-            if let Some(body) = &bytes
-                && af_core::etag::sha256_hex(body) != upload.sha256
-            {
-                return Err(DurableTaskRefusal::StorageUnavailable.into());
-            }
-            Ok(bytes)
-        })
-        .await
-    }
-
-    /// Signs a GET download URL for `workspaces/<workspace>/objects/<upload_id>` valid for `lifetime`.
-    pub(crate) async fn sign_upload_download(
-        &self,
-        workspace: &Uuid7,
-        upload_id: &Uuid7,
-        lifetime: Duration,
-    ) -> Result<String> {
-        let auth = self
-            .session()
-            .await?
-            .download(workspace, upload_id, lifetime)
-            .await?;
-        Ok(auth.url)
+        let path = object_path(workspace, &upload.id);
+        let bytes = read_with_limit(
+            &session.backend,
+            &path,
+            upload.size_bytes,
+            crate::upload::MAX_UPLOAD_BYTES,
+        )
+        .await?;
+        if let Some(body) = &bytes
+            && af_core::etag::sha256_hex(body) != upload.sha256
+        {
+            return Err(DurableTaskRefusal::StorageUnavailable.into());
+        }
+        Ok(bytes)
     }
 }
 

@@ -11,8 +11,8 @@ use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
+use afd_app::{Grants, Provider, webhook_reg};
 use afd_approval::AccessRestrictions;
-use afd_connector::{Grants, Provider, webhook_reg};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome, Retry};
 use afd_db::Db;
 use afd_outbound::{
@@ -26,7 +26,7 @@ use crate::supervisor::Supervisor;
 mod webhook_refresh;
 
 /// The supervised name of the answer-delivery worker.
-pub const OUTBOUND_WORKER: &str = "connector:outbound";
+pub const OUTBOUND_WORKER: &str = "app:outbound";
 
 /// The supervised name of the periodic dynamic-webhook renewal worker.
 pub const WEBHOOK_REFRESH_WORKER: &str = webhook_refresh::WEBHOOK_REFRESH_WORKER;
@@ -62,7 +62,7 @@ impl BrokerTokens {
 
     async fn rotate_refresh_if_returned(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         posted: Option<&str>,
         replacement: Option<&str>,
@@ -72,7 +72,7 @@ impl BrokerTokens {
         };
         if let Err(error) = afd_credential::secrets::rotate_refresh_token(
             &self.vault,
-            workspace,
+            tenant,
             provider.grant_key(),
             posted,
             replacement,
@@ -80,12 +80,12 @@ impl BrokerTokens {
         .await
         {
             let Logged { error_code, reason } = error.logged();
-            let (workspace_id, provider, event) = (
-                workspace.as_str(),
+            let (tenant_id, provider, event) = (
+                tenant.as_str(),
                 provider.id(),
                 "outbound_refresh_rotation_failed",
             );
-            tracing::warn!(event, workspace_id, error_code, reason, provider);
+            tracing::warn!(event, tenant_id, error_code, reason, provider); // log-id-allowed: tenant id correlates failed outbound refresh rotation across tenant installs
         }
     }
 }
@@ -97,14 +97,15 @@ impl TokenSource for BrokerTokens {
         fleet: Option<&Uuid7>,
         provider: Provider,
     ) -> TokenLookup {
+        let tenant = workspace;
         if let Some(refused) = self.check_restriction(fleet, provider).await {
             return refused;
         }
 
-        let handle = match self.grants.grant_handle(workspace, provider).await {
+        let handle = match self.grants.grant_handle(tenant, provider).await {
             Ok(Some(handle)) => handle,
-            Ok(None) => return TokenLookup::Permanent("connector_grant_missing"),
-            Err(_store) => return TokenLookup::Retryable("connector_grant_load_failed"),
+            Ok(None) => return TokenLookup::Permanent("app_connection_missing"),
+            Err(_store) => return TokenLookup::Retryable("app_connection_load_failed"),
         };
         let cloud_id = handle.field("cloud_id").map(str::to_owned);
         let org_id = handle.field(webhook_reg::HANDLE_ORG_ID).map(str::to_owned);
@@ -122,11 +123,11 @@ impl TokenSource for BrokerTokens {
         }
 
         let Some(broker) = self.broker.as_ref() else {
-            return TokenLookup::Permanent("connector_broker_unavailable");
+            return TokenLookup::Permanent("app_broker_unavailable");
         };
         match broker
             .mint(Ask {
-                workspace_id: workspace,
+                tenant_id: tenant,
                 handle: handle.raw(),
                 github_access: GithubAccess::Full,
                 now: af_core::clock::now(),
@@ -135,7 +136,7 @@ impl TokenSource for BrokerTokens {
         {
             Outcome::Ok(minted) => {
                 self.rotate_refresh_if_returned(
-                    workspace,
+                    tenant,
                     provider,
                     handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
                     minted.rotated_refresh_token.as_deref().map(String::as_str),
@@ -148,13 +149,11 @@ impl TokenSource for BrokerTokens {
                     api_base,
                 })
             }
-            Outcome::MintFailed(Retry::Transient) => TokenLookup::Retryable("connector_mint_retry"),
-            Outcome::MintFailed(Retry::Permanent) => {
-                TokenLookup::Permanent("connector_mint_permanent")
-            }
-            Outcome::ReconnectRequired => TokenLookup::Permanent("connector_reconnect_required"),
-            Outcome::Unconfigured => TokenLookup::Permanent("connector_unconfigured"),
-            Outcome::UnknownIntegration => TokenLookup::Permanent("connector_unknown_integration"),
+            Outcome::MintFailed(Retry::Transient) => TokenLookup::Retryable("app_mint_retry"),
+            Outcome::MintFailed(Retry::Permanent) => TokenLookup::Permanent("app_mint_permanent"),
+            Outcome::ReconnectRequired => TokenLookup::Permanent("app_reconnect_required"),
+            Outcome::Unconfigured => TokenLookup::Permanent("app_unconfigured"),
+            Outcome::UnknownApp => TokenLookup::Permanent("app_unknown"),
         }
     }
 }
@@ -218,8 +217,8 @@ pub(crate) async fn spawn(
 }
 
 #[cfg(all(test, feature = "test-util"))]
-mod integration_rotation;
+mod test_integration_rotation;
 #[cfg(all(test, feature = "test-util"))]
-mod integration_webhook_due;
+mod test_integration_webhook_due;
 #[cfg(all(test, feature = "test-util"))]
-mod integration_webhook_refresh;
+mod test_integration_webhook_refresh;

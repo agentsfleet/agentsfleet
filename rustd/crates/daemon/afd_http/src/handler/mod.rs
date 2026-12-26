@@ -131,15 +131,15 @@ pub fn decoded_parameter<'q>(
 ///
 /// # Errors
 /// [`unknown_provider`] for a segment naming no such app.
-pub fn provider_of(segment: &str) -> Result<afd_connector::Provider, Refusal> {
-    afd_connector::Provider::parse(segment).ok_or_else(unknown_provider)
+pub fn provider_of(segment: &str) -> Result<afd_app::Provider, Refusal> {
+    afd_app::Provider::parse(segment).ok_or_else(unknown_provider)
 }
 
-/// `UZ-CONN-004`: no app this deployment serves has that id. The code is what
+/// `UZ-APP-004`: no app this deployment serves has that id. The code is what
 /// tells a dashboard rendering a card that the card is stale.
 #[must_use]
 pub fn unknown_provider() -> Refusal {
-    Refusal::coded(af_core::error_code::CONNECTOR_UNKNOWN, "Unknown connector")
+    Refusal::coded(af_core::error_code::APP_UNKNOWN, "Unknown app")
 }
 
 /// The fleet named in a path, still text.

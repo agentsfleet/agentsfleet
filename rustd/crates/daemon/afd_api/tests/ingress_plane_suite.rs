@@ -5,38 +5,38 @@
 
 mod harness;
 
+#[path = "app_events_route.rs"]
+mod app_events_route;
 #[path = "app_ingress_route.rs"]
 mod app_ingress_route;
 #[path = "app_ingress_route_dropped.rs"]
 mod app_ingress_route_dropped;
-#[path = "connector_events_route.rs"]
-mod connector_events_route;
 #[path = "identity_signup_events.rs"]
 mod identity_signup_events;
 mod identity_signup_route;
 #[path = "ingress_plane_ownership.rs"]
 mod ingress_plane_ownership;
-#[path = "integration_app_ingress_live.rs"]
-mod integration_app_ingress_live;
-#[path = "integration_approval_webhook.rs"]
-mod integration_approval_webhook;
-#[path = "integration_connector_events.rs"]
-mod integration_connector_events;
-#[path = "integration_identity_signup_live.rs"]
-mod integration_identity_signup_live;
-#[path = "integration_identity_signup_names.rs"]
-mod integration_identity_signup_names;
-#[path = "integration_ingress_live.rs"]
-mod integration_ingress_live;
-mod integration_slack_mention;
-#[path = "integration_symmetric_connectors.rs"]
-mod integration_symmetric_connectors;
-#[path = "integration_symmetric_connectors_dynamic.rs"]
-mod integration_symmetric_connectors_dynamic;
-#[path = "integration_symmetric_connectors_zoho_batch.rs"]
-mod integration_symmetric_connectors_zoho_batch;
-#[path = "integration_symmetric_connectors_zoho_jwks.rs"]
-mod integration_symmetric_connectors_zoho_jwks;
+#[path = "test_integration_app_events.rs"]
+mod test_integration_app_events;
+#[path = "test_integration_app_ingress_live.rs"]
+mod test_integration_app_ingress_live;
+#[path = "test_integration_approval_webhook.rs"]
+mod test_integration_approval_webhook;
+#[path = "test_integration_identity_signup_live.rs"]
+mod test_integration_identity_signup_live;
+#[path = "test_integration_identity_signup_names.rs"]
+mod test_integration_identity_signup_names;
+#[path = "test_integration_ingress_live.rs"]
+mod test_integration_ingress_live;
+mod test_integration_slack_mention;
+#[path = "test_integration_symmetric_apps.rs"]
+mod test_integration_symmetric_apps;
+#[path = "test_integration_symmetric_apps_dynamic.rs"]
+mod test_integration_symmetric_apps_dynamic;
+#[path = "test_integration_symmetric_apps_zoho_batch.rs"]
+mod test_integration_symmetric_apps_zoho_batch;
+#[path = "test_integration_symmetric_apps_zoho_jwks.rs"]
+mod test_integration_symmetric_apps_zoho_jwks;
 #[path = "webhook_approval_wall.rs"]
 mod webhook_approval_wall;
 #[path = "webhook_declared_svix.rs"]

@@ -78,7 +78,7 @@ impl Refusable for afd_cron::Error {
     }
 }
 
-impl Refusable for afd_connector::Error {
+impl Refusable for afd_app::Error {
     fn code(&self) -> ErrorCode {
         Self::code(self)
     }

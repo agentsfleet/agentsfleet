@@ -100,7 +100,7 @@ fn a_run_holds_the_names_its_policy_signs_in_with() {
     let mut policy = policy();
     policy.mintable.push(af_wire::policy::Mintable {
         name: std::borrow::Cow::Borrowed("linear"),
-        integration: std::borrow::Cow::Borrowed("linear"),
+        app: std::borrow::Cow::Borrowed("linear"),
         allowed_hosts: vec![std::borrow::Cow::Borrowed("api.linear.app")],
     });
     let lookup = Lookup::from_policy(&policy);

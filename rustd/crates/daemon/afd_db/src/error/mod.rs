@@ -234,6 +234,37 @@ pub fn is_bound_reached(source: &sqlx::Error) -> bool {
         .is_some_and(|code| SQLSTATE_BOUND_REACHED.contains(&code.as_ref()))
 }
 
+/// Maps a `sqlx::Error` from a statement to retryable unavailability (`503`)
+/// when Postgres ended the statement on `lock_timeout` (`55P03`) or
+/// `statement_timeout` (`57014`) (`DB07`), and `500` otherwise.
+#[must_use]
+pub fn query_code(source: &sqlx::Error) -> ErrorCode {
+    if is_bound_reached(source) {
+        error_code::INTERNAL_DB_UNAVAILABLE
+    } else {
+        error_code::INTERNAL_DB_QUERY
+    }
+}
+
+/// Maps a `sqlx::Error` from a statement to its `(ErrorCode, detail)` pair.
+///
+/// Turns `lock_timeout` (`55P03`) and `statement_timeout` (`57014`) (`DB07`)
+/// into retryable `503` unavailability while preserving the caller's fallback
+/// code and sentence for other statement failures.
+#[must_use]
+pub fn query_answer(
+    source: &sqlx::Error,
+    fallback_code: ErrorCode,
+    unavailable_detail: &'static str,
+    fallback_detail: &'static str,
+) -> (ErrorCode, &'static str) {
+    if is_bound_reached(source) {
+        (error_code::INTERNAL_DB_UNAVAILABLE, unavailable_detail)
+    } else {
+        (fallback_code, fallback_detail)
+    }
+}
+
 /// Lock not available, and query cancelled.
 const SQLSTATE_BOUND_REACHED: [&str; 2] = ["55P03", "57014"];
 

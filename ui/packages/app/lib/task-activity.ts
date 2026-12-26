@@ -1,29 +1,29 @@
-import * as v from "valibot";
+import { z } from "zod";
 
-const identity = v.pipe(v.string(), v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u));
-const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-const label = v.pipe(v.string(), v.minLength(1));
-const progress = v.object({
-  sequence: v.optional(count),
-  activity_id: identity, durable_task_id: v.nullable(identity), source_turn_id: v.nullable(identity),
-  operation: v.picklist(["goal", "capture", "restore"]),
-  phase: v.picklist(["starting", "recorded", "unavailable", "preparing", "scanning", "uploading", "verifying", "saved", "restoring", "restored", "failed"]),
-  provider: v.nullable(label), model: v.nullable(label), completed: count, total: v.nullable(count),
-  bytes: v.optional(v.object({acknowledged: count, missing: count, reused: count})),
+const identity = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+const count = z.int().nonnegative();
+const label = z.string().min(1);
+const progress = z.object({
+  sequence: z.optional(count),
+  activity_id: identity, durable_task_id: z.nullable(identity), source_turn_id: z.nullable(identity),
+  operation: z.enum(["goal", "capture", "restore"]),
+  phase: z.enum(["starting", "recorded", "unavailable", "preparing", "scanning", "uploading", "verifying", "saved", "restoring", "restored", "failed"]),
+  provider: z.nullable(label), model: z.nullable(label), completed: count, total: z.nullable(count),
+  bytes: z.optional(z.object({acknowledged: count, missing: count, reused: count})),
 });
-const record = v.object({kind: v.picklist(["durable_task_decision_started", "durable_task_decision_completed", "durable_task_transfer_progress"]), progress});
-const history = v.object({items: v.array(record)});
-export type DurableTaskActivity = v.InferOutput<typeof record>;
-export type DurableTaskActivityHistory = v.InferOutput<typeof history>;
+const record = z.object({kind: z.enum(["durable_task_decision_started", "durable_task_decision_completed", "durable_task_transfer_progress"]), progress});
+const history = z.object({items: z.array(record)});
+export type DurableTaskActivity = z.infer<typeof record>;
+export type DurableTaskActivityHistory = z.infer<typeof history>;
 
 export function readDurableTaskActivity(value: unknown): DurableTaskActivity | undefined {
-  const parsed = v.safeParse(record, value);
-  return parsed.success ? parsed.output : undefined;
+  const parsed = record.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 export function readDurableTaskActivityHistory(value: unknown): DurableTaskActivityHistory | undefined {
-  const parsed = v.safeParse(history, value);
-  return parsed.success ? parsed.output : undefined;
+  const parsed = history.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 const rank = {starting: 0, preparing: 0, scanning: 1, uploading: 2, verifying: 3, restoring: 4,

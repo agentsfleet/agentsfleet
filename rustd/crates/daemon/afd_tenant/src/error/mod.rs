@@ -135,13 +135,12 @@ impl Error {
 
     /// The registry code this failure answers with.
     #[must_use]
-    pub const fn code(&self) -> ErrorCode {
-        match self.inner.kind {
+    pub fn code(&self) -> ErrorCode {
+        match &self.inner.kind {
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
             ErrorKind::ProviderUnavailable => error_code::AUTH_UNAVAILABLE,
-            ErrorKind::Query { .. } | ErrorKind::RoleUnknown { .. } => {
-                error_code::INTERNAL_DB_QUERY
-            }
+            ErrorKind::Query { source, .. } => afd_db::error::query_code(source),
+            ErrorKind::RoleUnknown { .. } => error_code::INTERNAL_DB_QUERY,
             ErrorKind::Crypto { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::UnknownSubject => error_code::AUTH_FORBIDDEN,
             ErrorKind::ApiKeyFieldInvalid { .. }

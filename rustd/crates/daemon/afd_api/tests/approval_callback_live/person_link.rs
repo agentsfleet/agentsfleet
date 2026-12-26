@@ -1,6 +1,6 @@
 //! A Slack approval callback must name the Slack team and user
 //! who pressed the button, and that pair must be a verified
-//! `connector.person_links` row, before the gate resolves.
+//! `app.person_links` row, before the gate resolves.
 
 #![cfg(feature = "test-util")]
 
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::{Fixture, callback, json_body};
 
 #[tokio::test]
-async fn integration_slack_approval_requires_linked_person() {
+async fn test_integration_slack_approval_requires_linked_person() {
     let mut fixture = Fixture::create().await;
     fixture.seed().await;
     let router = fixture.router();

@@ -128,7 +128,7 @@ describe("--help bodies use angle-bracket metavar convention", () => {
     ["agentsfleet fleet steer --help", ["fleet", "steer", "--help"], ["--attach <path>"]],
     ["agentsfleet usage show --help",         ["usage", "show", "--help"],      ["--limit <n>", "--cursor <token>"]],
     ["agentsfleet models use --help",  ["models", "use", "--help"], ["--secret <name>", "--model <name>"]],
-    ["agentsfleet mcp add --help",     ["mcp", "add", "--help"],    ["--url <url>", "--name <label>", "--auth-kind <name>", "--secret <name>", "--header <name>", "--workspace <id>"]],
+    ["agentsfleet mcp add --help",     ["mcp", "add", "--help"],    ["--url <url>", "--name <label>", "--auth-kind <name>", "--credential <name>", "--header <name>", "--workspace <id>"]],
     ["agentsfleet fleet network use --help", ["fleet", "network", "use", "--help"], ["--packages"]],
   ];
 
@@ -188,10 +188,10 @@ describe("option values flow end-to-end into the wire request", () => {
       model_ref: "anthropic/claude-sonnet-4-6", http_egress: "restricted",
       package_domains: true, etag: "\"etag-2\"",
     },
-    [`POST /v1/workspaces/${FIXTURE_UUIDV7}/mcp-servers`]: {
+    [`POST /v1/tenants/me/mcp-servers`]: {
       id: FIXTURE_UUIDV7, slug: "linear-docs", display_name: "Linear Docs",
       endpoint_url: "https://mcp.linear.app/mcp", auth_kind: "bearer_secret",
-      secret_name: "linear-token", auth_header: null, enabled: true,
+      has_token: true, auth_header: null, enabled: true,
       cached_tool_count: 0, last_probed_at: null, last_probe_error: null,
       etag: "\"etag-mcp-1\"", created_at: "2026-10-19T00:00:00Z", updated_at: "2026-10-19T00:00:00Z",
     },
@@ -270,21 +270,21 @@ describe("option values flow end-to-end into the wire request", () => {
     assert.equal(body.model, "gpt-x", `expected model=gpt-x in body; body=${put.body}`);
   });
 
-  it("mcp add linear-docs --url ... --secret linear-token → POST .../mcp-servers carries slug, url, auth_kind, secret_name", async () => {
+  it("mcp add linear-docs --url ... --credential linear-token → POST /v1/tenants/me/mcp-servers carries slug, url, auth_kind, token", async () => {
     clear();
     const result = await runFleetctl(
-      ["mcp", "add", "linear-docs", "--url", "https://mcp.linear.app/mcp", "--name", "Linear Docs", "--secret", "linear-token", "--json"],
+      ["mcp", "add", "linear-docs", "--url", "https://mcp.linear.app/mcp", "--name", "Linear Docs", "--credential", "linear-token", "--json"],
       { env: apiEnv() },
     );
     assert.equal(result.code, 0, `stderr=${result.stderr}`);
-    const post = requireStub().captured.find((c) => c.method === "POST" && c.url.includes("/mcp-servers"));
+    const post = requireStub().captured.find((c) => c.method === "POST" && c.url.includes("/v1/tenants/me/mcp-servers"));
     assert.ok(post, `no mcp-servers POST captured: ${JSON.stringify(requireStub().captured)}`);
     const body = JSON.parse(post.body) as Record<string, unknown>;
     assert.equal(body.slug, "linear-docs");
     assert.equal(body.display_name, "Linear Docs");
     assert.equal(body.endpoint_url, "https://mcp.linear.app/mcp");
     assert.equal(body.auth_kind, "bearer_secret");
-    assert.equal(body.secret_name, "linear-token");
+    assert.equal(body.token, "linear-token");
     assert.equal(body.enabled, true);
   });
 

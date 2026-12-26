@@ -13,9 +13,6 @@ use crate::WORKSPACE_ROOT;
 /// files stay out of quiesce tar streams and checkpoint storage budgets.
 pub const UPLOADS_SUBDIR: &str = ".agentsfleet/uploads";
 
-/// Absolute guest directory holding per-upload subdirectories.
-pub const UPLOADS_ROOT: &str = "/workspace/.agentsfleet/uploads";
-
 /// Fallback filename used when a sent name is absent, empty, `.`, or `..`.
 pub const FALLBACK_SANDBOX_NAME: &str = "file";
 

@@ -46,7 +46,7 @@ use self::cache::{Cached, PerToken, Refused};
 pub use self::vendors::{Exchanger, Lifetimes, Vendors};
 use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{Minted, Outcome, Retry};
-use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_INTEGRATION};
+use crate::secrets::app::{AppCredential, AppCredentials, Exchange, FIELD_APP};
 
 /// How many live tokens the process holds when nothing configures it.
 ///
@@ -62,7 +62,7 @@ pub const MAX_CACHED_TOKENS: u64 = 8192;
 /// A RECONNECT changes something else — the connect callbacks stamp
 /// `connected_at_ms` — and correctly misses.
 ///
-/// These are the stored handle's own keys, written by `afd_connector`'s grant
+/// These are the stored handle's own keys, written by `afd_app`'s grant
 /// parser; a stored blob keeps its spelling, so `expires_at_ms` stays here.
 const ROTATING_FIELDS: [&str; 3] = [
     af_core::credential::FIELD_REFRESH_TOKEN,
@@ -70,11 +70,11 @@ const ROTATING_FIELDS: [&str; 3] = [
     "expires_at_ms",
 ];
 
-/// What one runner is asking for.
+/// What one caller is asking the broker to mint.
 #[derive(Debug, Clone, Copy)]
 pub struct Ask<'a> {
-    /// The workspace the run resolved to. Never taken from the wire.
-    pub workspace_id: &'a Uuid7,
+    /// The organization (tenant) the grant belongs to. Never taken from the wire.
+    pub tenant_id: &'a Uuid7,
     /// The stored handle, as the vault holds it.
     pub handle: &'a Value,
     /// Run-mode GitHub permission ceiling (`Full` for normal runs, `ReadOnly`
@@ -86,14 +86,14 @@ pub struct Ask<'a> {
 
 /// What makes two asks the same cache entry.
 ///
-/// `Debug` is derived and safe: the digest is a digest, and a workspace id and
+/// `Debug` is derived and safe: the digest is a digest, and a tenant id and
 /// a connector name are not secrets. Nothing here is the credential.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
     /// Invariant 2: no entry is reachable from another tenant's ask.
-    workspace_id: Uuid7,
+    tenant_id: Uuid7,
     /// Which connector minted it.
-    connector: Box<str>,
+    app: Box<str>,
     /// The handle identity and the binding, digested together.
     scope: [u8; 32],
 }
@@ -111,7 +111,7 @@ struct Scope<'a> {
     /// SPLIT one entry into two. That costs a re-mint and never serves the
     /// wrong token, which is the direction every fallback here takes.
     identity: BTreeMap<&'a str, &'a Value>,
-    /// Run-mode permission ceiling for GitHub App mints; `None` for other connectors.
+    /// Run-mode permission ceiling for GitHub App mints; `None` for other apps.
     github_access: Option<GithubAccess>,
 }
 
@@ -122,7 +122,7 @@ pub struct Broker {
     cache: Cache<Key, Cached>,
     /// The connector set this broker resolves handles through. Injected, so a
     /// test's registry and the shipped one are the same kind of thing.
-    connectors: Arc<dyn Connectors>,
+    apps: Arc<dyn AppCredentials>,
     /// What actually performs an exchange.
     vendors: Arc<dyn Exchanger>,
 }
@@ -130,14 +130,14 @@ pub struct Broker {
 impl Broker {
     /// A broker over `connectors`, minting through `vendors`.
     #[must_use]
-    pub fn new(connectors: Arc<dyn Connectors>, vendors: Arc<dyn Exchanger>) -> Self {
-        Self::holding(connectors, vendors, MAX_CACHED_TOKENS)
+    pub fn new(apps: Arc<dyn AppCredentials>, vendors: Arc<dyn Exchanger>) -> Self {
+        Self::holding(apps, vendors, MAX_CACHED_TOKENS)
     }
 
     /// [`Self::new`], holding at most `capacity` live tokens.
     #[must_use]
     pub fn holding(
-        connectors: Arc<dyn Connectors>,
+        apps: Arc<dyn AppCredentials>,
         vendors: Arc<dyn Exchanger>,
         capacity: u64,
     ) -> Self {
@@ -146,7 +146,7 @@ impl Broker {
                 .max_capacity(capacity)
                 .expire_after(PerToken)
                 .build(),
-            connectors,
+            apps,
             vendors,
         }
     }
@@ -157,8 +157,8 @@ impl Broker {
     /// names reads this one, not a registry of its own: two sets could differ,
     /// and a connector only one of them carries would mint unchecked.
     #[must_use]
-    pub fn connectors(&self) -> &dyn Connectors {
-        &*self.connectors
+    pub fn apps(&self) -> &dyn AppCredentials {
+        &*self.apps
     }
 
     /// Resolves one ask to a credential.
@@ -170,7 +170,7 @@ impl Broker {
     /// consumed the old value, and the only one that may write the replacement
     /// back.
     pub async fn mint(&self, ask: Ask<'_>) -> Outcome {
-        let (connector, key) = match self.keyed(&ask) {
+        let (app, key) = match self.keyed(&ask) {
             Ok(keyed) => keyed,
             Err(refused) => return refused,
         };
@@ -210,7 +210,7 @@ impl Broker {
         let result = self
             .cache
             .try_get_with(key, async {
-                match self.vendors.exchange(connector, ask).await {
+                match self.vendors.exchange(app, ask).await {
                     Outcome::Ok(minted) => {
                         let (cached, rotation) = Cached::from_minted(minted, ask.now);
                         rotated = rotation;
@@ -218,7 +218,7 @@ impl Broker {
                     }
                     Outcome::ReconnectRequired => Err(Refused::Reconnect),
                     Outcome::MintFailed(retry) => Err(Refused::Failed(retry)),
-                    Outcome::UnknownIntegration => Err(Refused::Unknown),
+                    Outcome::UnknownApp => Err(Refused::Unknown),
                     Outcome::Unconfigured => Err(Refused::Unconfigured),
                 }
             })
@@ -248,17 +248,15 @@ impl Broker {
     ///
     /// A handle naming no connector is an unknown integration. One that would
     /// not serialise is refused for good, since no entry can stand for it.
-    fn keyed(&self, ask: &Ask<'_>) -> Result<(&dyn Connector, Key), Outcome> {
-        let connector = self
-            .resolve(ask.handle)
-            .ok_or(Outcome::UnknownIntegration)?;
-        let key = Key::of(ask, connector).ok_or(Outcome::MintFailed(Retry::Permanent))?;
-        Ok((connector, key))
+    fn keyed(&self, ask: &Ask<'_>) -> Result<(&dyn AppCredential, Key), Outcome> {
+        let app = self.resolve(ask.handle).ok_or(Outcome::UnknownApp)?;
+        let key = Key::of(ask, app).ok_or(Outcome::MintFailed(Retry::Permanent))?;
+        Ok((app, key))
     }
 
-    fn resolve(&self, handle: &Value) -> Option<&dyn Connector> {
-        let name = handle.get(FIELD_INTEGRATION)?.as_str()?;
-        self.connectors.resolve(name)
+    fn resolve(&self, handle: &Value) -> Option<&dyn AppCredential> {
+        let name = handle.get(FIELD_APP)?.as_str()?;
+        self.apps.resolve(name)
     }
 }
 
@@ -269,7 +267,7 @@ impl Key {
     /// that came out of `serde_json` cannot be — it is refused rather than
     /// collapsed into a shared key, because every ask that failed to digest
     /// would otherwise share one cache entry.
-    fn of(ask: &Ask<'_>, connector: &dyn Connector) -> Option<Self> {
+    fn of(ask: &Ask<'_>, app: &dyn AppCredential) -> Option<Self> {
         let identity = ask.handle.as_object().map_or_default(|handle| {
             handle
                 .iter()
@@ -279,13 +277,13 @@ impl Key {
         });
         let scope = Scope {
             identity,
-            github_access: matches!(connector.exchange(), Exchange::GithubApp)
+            github_access: matches!(app.exchange(), Exchange::GithubApp)
                 .then_some(ask.github_access),
         };
         let canonical = serde_json::to_vec(&scope).ok()?;
         Some(Self {
-            workspace_id: ask.workspace_id.clone(),
-            connector: connector.name().into(),
+            tenant_id: ask.tenant_id.clone(),
+            app: app.name().into(),
             scope: af_crypto::digest::sha256(&canonical),
         })
     }

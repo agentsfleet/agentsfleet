@@ -1,8 +1,5 @@
 //! Every statement this crate runs, schema-qualified and named (RULE NSQ).
 
-/// Whether this fleet belongs to the workspace the caller was proven in.
-pub const FLEET_IN_WORKSPACE: &str = include_str!("fleet_in_workspace.sql");
-
 /// Takes the fleet's writer turn among its schedule writers, scoped to workspace.
 pub const LOCK_FLEET_IN_WORKSPACE: &str = include_str!("lock_fleet_in_workspace.sql");
 

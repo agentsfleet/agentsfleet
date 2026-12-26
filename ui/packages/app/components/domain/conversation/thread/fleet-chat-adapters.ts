@@ -103,7 +103,7 @@ function activityElement(input: ActivityInput): ActivityElement {
   };
   if (schedule) return {kind: CHAT_ELEMENT.WAKEUP, data};
   if (approval) return {kind: CHAT_ELEMENT.APPROVAL, data};
-  return {kind: CHAT_ELEMENT.INTEGRATION, data};
+  return {kind: CHAT_ELEMENT.APP, data};
 }
 
 function activityDetails(actor: string, payload: string | null | undefined): ActivityDetails {

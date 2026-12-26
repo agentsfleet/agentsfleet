@@ -44,6 +44,8 @@ const SERVICE_SLACK: &str = "slack";
 pub struct Subscriber {
     /// The fleet.
     pub fleet: Uuid7,
+    /// The workspace that owns this fleet.
+    pub workspace: Uuid7,
     /// The name a person addresses it by.
     pub name: String,
     /// Whether it can run now; an archived fleet earns a notice when named.
@@ -51,21 +53,21 @@ pub struct Subscriber {
 }
 
 impl Ingress {
-    /// The fleets in `workspace` whose `mention` row pins them to `channel` on
+    /// The fleets in `tenant` whose `mention` row pins them to `channel` on
     /// `provider`, in fleet-id order, excluding fleets restricted from `provider`.
     ///
     /// # Errors
     /// Reports a datastore failure or unreadable stored fleet status.
     pub async fn mention_subscribers(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: &str,
         channel: &ChannelId,
     ) -> Result<Vec<Subscriber>> {
         let statuses: Vec<&str> = READABLE.iter().map(|status| status.as_str()).collect();
         let mut connection = self.database.acquire().await?;
         let rows: Vec<CandidateRow> = sqlx::query_as(sql::SELECT_MENTION_CANDIDATES)
-            .bind(workspace)
+            .bind(tenant)
             .bind(&statuses)
             .bind(TriggerKind::Mention.as_str())
             .bind(provider.to_ascii_lowercase())
@@ -77,19 +79,19 @@ impl Ingress {
         drop(connection);
 
         rows.into_iter()
-            .map(|row| subscribed(row.fleet_id, row.name, &row.status))
+            .map(|row| subscribed(row.fleet_id, row.workspace_id, row.name, &row.status))
             .collect()
     }
 
-    /// Active fleets in `workspace` not restricted from Slack, ordered by id.
+    /// Active fleets in `tenant` not restricted from Slack, ordered by id.
     /// Used for Slack direct messages and zero-config channel mentions.
     ///
     /// # Errors
     /// Reports a datastore failure or unreadable stored fleet status.
-    pub async fn workspace_active_fleets(&self, workspace: &Uuid7) -> Result<Vec<Subscriber>> {
+    pub async fn workspace_active_fleets(&self, tenant: &Uuid7) -> Result<Vec<Subscriber>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<CandidateRow> = sqlx::query_as(sql::SELECT_WORKSPACE_ACTIVE_FLEETS)
-            .bind(workspace)
+            .bind(tenant)
             .bind(FleetStatus::Active.as_str())
             .bind(namespace::VAULT)
             .bind(SERVICE_SLACK)
@@ -99,7 +101,7 @@ impl Ingress {
         drop(connection);
 
         rows.into_iter()
-            .map(|row| subscribed(row.fleet_id, row.name, &row.status))
+            .map(|row| subscribed(row.fleet_id, row.workspace_id, row.name, &row.status))
             .collect()
     }
 
@@ -117,7 +119,7 @@ impl Ingress {
     }
 
     /// Checks whether Slack user `(team_id, user_id)` is linked to a current
-    /// member of `workspace` in `connector.person_links` (`M269_002` §3).
+    /// member of `workspace` in `app.person_links`.
     ///
     /// # Errors
     /// Reports a datastore failure.
@@ -133,8 +135,8 @@ impl Ingress {
             .bind(workspace)
             .bind(&actor)
             .bind(SERVICE_SLACK)
-            .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
-            .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_one(connection.as_mut())
             .await
             .map_err(error::query("check slack person link"))
@@ -144,6 +146,7 @@ impl Ingress {
 #[derive(Debug, sqlx::FromRow)]
 struct CandidateRow {
     fleet_id: Uuid7,
+    workspace_id: Uuid7,
     name: String,
     status: String,
 }
@@ -154,12 +157,14 @@ struct CandidateRow {
 /// Refuses an unknown stored fleet status.
 pub(crate) fn subscribed(
     fleet: Uuid7,
+    workspace: Uuid7,
     name: impl Into<String>,
     stored_status: &str,
 ) -> Result<Subscriber> {
     let status = error::stored_status(stored_status)?;
     Ok(Subscriber {
         fleet,
+        workspace,
         name: name.into(),
         runnable: status.is_runnable(),
     })

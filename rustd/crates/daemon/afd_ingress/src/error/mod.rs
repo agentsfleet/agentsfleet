@@ -155,9 +155,13 @@ impl Error {
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
             ),
-            ErrorKind::Query { .. }
-            | ErrorKind::RowUnreadable { .. }
-            | ErrorKind::TriggerUnreadable { .. } => {
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                detail::DATABASE_UNAVAILABLE,
+                detail::DATABASE_ERROR,
+            ),
+            ErrorKind::RowUnreadable { .. } | ErrorKind::TriggerUnreadable { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             // The internal failures, one fixed sentence. Naming which of them

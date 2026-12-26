@@ -44,7 +44,7 @@ async fn channel_refused_maps_every_resolve_failure_to_code_status_and_state()
         (
             ChannelResolveFailure::Unavailable,
             StatusCode::BAD_GATEWAY,
-            error_code::CONNECTOR_VENDOR_DEADLINE.as_str(),
+            error_code::APP_VENDOR_DEADLINE.as_str(),
             None,
         ),
     ];

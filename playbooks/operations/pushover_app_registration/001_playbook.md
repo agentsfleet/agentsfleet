@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one platform-owned Pushover application and subscription URL. Any workspace can then enable phone notifications on the Integrations page without registering its own Pushover app.
+Creates one platform-owned Pushover application and subscription URL. Any workspace can then enable phone notifications on the **Apps & tools** page without registering its own Pushover app.
 
 ## Before you begin
 
@@ -23,8 +23,8 @@ Creates one platform-owned Pushover application and subscription URL. Any worksp
 2. **Enable subscription access.** On the application's settings page, enable **Subscription**:
    - **Subscription Type:** `User` (individual user subscriptions).
    - **Base URL:** Set to the dashboard callback origin for the target environment:
-     - `dev`: `https://app-dev.agentsfleet.net/api/connectors/pushover/callback`
-     - `prod`: `https://app.agentsfleet.net/api/connectors/pushover/callback`
+     - `dev`: `https://app-dev.agentsfleet.net/api/apps/pushover/callback`
+     - `prod`: `https://app.agentsfleet.net/api/apps/pushover/callback`
    - Copy the generated **Subscription Code** (the path segment after `https://pushover.net/subscribe/`).
 3. **Store both fields in 1Password.** In the target environment's vault (`ZMB_CD_DEV` or `ZMB_CD_PROD`), create or update item `pushover-app` with two fields:
    - `token` (concealed): the application API token.
@@ -42,20 +42,20 @@ Creates one platform-owned Pushover application and subscription URL. Any worksp
 
 ## Verify it works
 
-1. Open the Integrations page for a workspace on the dashboard.
+1. Open the **Apps & tools** page for a workspace on the dashboard.
 2. Confirm the **Pushover** card shows **Not connected** (not **Requires platform setup**) and its **Connect** button is enabled.
-3. Click **Connect**, complete subscription on Pushover, and verify the browser returns to the Integrations page with the card showing **Connected**.
+3. Click **Connect**, complete subscription on Pushover, and verify the browser returns to **Apps & tools** with the card showing **Connected**.
 
 ## Common problems
 
 | Symptom | Cause | Action |
 |---|---|---|
 | Pushover card shows "Requires platform setup" | `app-pushover` is missing or lacks either `token` or `subscription_code` | Check both fields in 1Password `pushover-app` and re-run `platform_secret_sync.sh app-pushover` |
-| Return fails with `UZ-CONN-006` | Pushover rejected the returned user key during `users/validate.json`, or `token` in `app-pushover` is wrong | Verify `pushover-app/token` matches the application that owns `subscription_code` |
-| Fleets see `UZ-CONN-013` (HTTP 429) | The shared Pushover monthly message allowance is exhausted | Wait for the monthly reset or upgrade the Pushover account plan |
+| Return fails with `UZ-APP-006` | Pushover rejected the returned user key during `users/validate.json`, or `token` in `app-pushover` is wrong | Verify `pushover-app/token` matches the application that owns `subscription_code` |
+| Fleets see `UZ-APP-013` (HTTP 429) | The shared Pushover monthly message allowance is exhausted | Wait for the monthly reset or upgrade the Pushover account plan |
 
 ## Related pages
 
 - [Bootstrap the platform administrator](../admin_bootstrap/001_playbook.md)
-- [Connectors architecture](../../../docs/architecture/connectors.md)
+- [Apps architecture](../../../docs/architecture/apps.md)
 - [Authentication and signup](../../../docs/AUTH.md)

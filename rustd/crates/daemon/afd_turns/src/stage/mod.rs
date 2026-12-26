@@ -169,7 +169,7 @@ impl Turns {
                 .bind(turn.event_type.as_str())
                 .bind(status)
                 .bind(turn.request_json)
-                .bind(reply.connector)
+                .bind(reply.app)
                 .bind(reply.address)
                 .bind(answer)
                 .bind(turn.sender_id)

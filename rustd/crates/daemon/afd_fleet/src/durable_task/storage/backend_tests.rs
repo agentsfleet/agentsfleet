@@ -45,12 +45,12 @@ fn a_half_missing_or_empty_is_refused_by_its_name() {
     }
 }
 
-/// R2 issues neither half past 256 bytes; the bound is declared once, and the
-/// fault names the half that is over, the first when both are.
+/// Both halves follow the shared text ceiling (`CH01`), and the fault names
+/// the half that is over, the first when both are.
 #[test]
 fn a_half_past_the_bound_is_refused_by_its_name() {
-    let longest = "k".repeat(256);
-    let too_long = "k".repeat(257);
+    let longest = "k".repeat(af_validate::TEXT_MAX_CHARS);
+    let too_long = "k".repeat(af_validate::TEXT_MAX_CHARS + 1);
 
     assert_eq!(
         parsed(&pair(&longest, &longest)).err(),

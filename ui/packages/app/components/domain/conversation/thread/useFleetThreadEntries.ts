@@ -182,7 +182,7 @@ export function sameValues(a: unknown, b: unknown): boolean {
 
 // Reserve a reply row for operator turns so the wait state and streamed parts
 // share a message. An acknowledged follow-up collapses to its trigger above.
-// Integration turns get a reply row once the fleet produces work or restarts.
+// App turns get a reply row once the fleet produces work or restarts.
 function hasReplyRow(turn: FleetTurn): boolean {
   if (turn.role === "assistant") return false;
   if (turn.role === "user") return true;

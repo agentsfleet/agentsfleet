@@ -56,7 +56,7 @@ export default function NoWorkspaceEmptyState() {
 
   return (
     <PageLayout>
-      <PageHeader description="Create your first workspace to install fleets, wire integrations, and store secrets.">
+      <PageHeader description="Create your first workspace to install fleets, connect apps, and store secrets.">
         <PageTitle>Welcome</PageTitle>
       </PageHeader>
       <EmptyState

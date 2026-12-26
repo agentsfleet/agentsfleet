@@ -48,8 +48,8 @@ pub mod verbs;
 mod web_fetch;
 
 pub use self::backed::{
-    Backends, HTTP_MCP_CONNECTOR, HttpMcpConnector, MCP_CONNECT_TIMEOUT, McpConnectFuture,
-    McpConnector, RunTools,
+    Backends, HTTP_MCP_TRANSPORT, HttpMcpTransport, MCP_CONNECT_TIMEOUT, McpConnectFuture,
+    McpTransport, RunTools,
 };
 pub use self::catalog::{Catalog, Entry};
 pub use self::egress::{BrowserHost, check_browser_request};

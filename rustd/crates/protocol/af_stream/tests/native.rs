@@ -206,7 +206,7 @@ async fn a_draining_listener_finishes_once_each_carrier_client_closes() -> Resul
 }
 
 /// Two minutes each: a soak holds an upload open while the lane keeps answering.
-mod integration_soak {
+mod test_integration_soak {
     use super::*;
 
     async fn soak(transport: Transport) -> Result {

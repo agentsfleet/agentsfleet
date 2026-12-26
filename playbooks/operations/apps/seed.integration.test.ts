@@ -17,7 +17,7 @@ function withNotion(change: object): App[] {
 
 /** Every stored row by its id, with whether a later write touched it. */
 async function published(): Promise<unknown> {
-  const rows = await database`SELECT provider, manifest, updated_at = created_at AS untouched FROM connector.apps`;
+  const rows = await database`SELECT provider, manifest, updated_at = created_at AS untouched FROM app.catalog`;
   return Object.fromEntries(rows.map(({ provider, ...row }: { provider: string }) => [provider, row]));
 }
 
@@ -37,7 +37,7 @@ async function saveSecret(kind: string): Promise<void> {
 
 describe.skipIf(!DATABASE_URL)("app publisher", () => {
   beforeEach(async () => {
-    await database`DELETE FROM connector.apps`;
+    await database`DELETE FROM app.catalog`;
     await database`DELETE FROM identity.tenants WHERE id = ${TENANT}`;
   });
   afterAll(() => database.close());
@@ -54,7 +54,7 @@ describe.skipIf(!DATABASE_URL)("app publisher", () => {
   test("any change but the resource is published, and touches that app alone", async () => {
     await seedApps(database, withNotion({ name: "Amber Otter", token_url: "https://mcp.notion.com/token", scopes: [], retired: false }), true);
     // Aged, so an update in the same millisecond still shows.
-    await database`UPDATE connector.apps SET created_at = created_at - interval '1 hour', updated_at = updated_at - interval '1 hour'`;
+    await database`UPDATE app.catalog SET created_at = created_at - interval '1 hour', updated_at = updated_at - interval '1 hour'`;
     const list = withNotion({ name: "Notion pages", token_url: "https://api.notion.com/token", scopes: ["read"], retired: true });
     expect(await seedApps(database, list, true))
       .toEqual({ added: [], changed: ["notion-mcp: name, retired, token_url, scopes"], applied: true });

@@ -133,8 +133,9 @@ pub struct Artifact {
 }
 
 /// Linux's longest name of one file or folder.
+/// Linux `NAME_MAX`: longest single path component (folder, file, or Git ref segment).
 // limit: FS05
-const NAME_MAX_BYTES: usize = 255;
+pub const NAME_MAX_BYTES: usize = 255;
 
 /// Return a normalized relative path without accepting paths in private namespaces.
 ///

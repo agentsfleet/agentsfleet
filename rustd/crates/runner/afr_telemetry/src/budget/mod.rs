@@ -58,6 +58,7 @@ pub(crate) mod tests;
 /// different matter — its failed exports are counted in
 /// `agentsfleet_runner_otlp_entries_discarded_total`, and a queue it lets fill
 /// drops inside the SDK, where nothing counts it.
+// limit: TE04
 pub const RUNNER_SPANS_PER_SECOND: u32 = 128;
 
 /// Which monotonic second it is.

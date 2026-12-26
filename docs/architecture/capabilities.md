@@ -41,7 +41,7 @@ It skips optional sections when the run has nothing to include.
 4. `## Environment` describes network access and gives the working directory if the run has a sandbox.
    It notes that attached files live under `/workspace/.agentsfleet/uploads/<id>/<name>` and lists the sandbox converters (`pdftotext`, `pdftoppm`, `pdfinfo`, `pandoc`).
    It explains how files reach the model according to the model's `inputs` capabilities.
-5. The builder adds available integrations, then `## Workspace` for checked-out repositories.
+5. The builder adds available apps, then `## Workspace` for checked-out repositories.
    `## Trusted repair context` identifies the branches the run can change.
 6. The builder lists merged changes from subagent workspaces, then adds matching facts under `## Relevant memory`.
 7. The last line gives the run's date in UTC.
@@ -114,9 +114,9 @@ Enabling a server never widens a fleet's network access.
 The daemon and supervisor protect credentials throughout the run.
 
 - The vault encrypts each row separately.
-  For [integrations](connectors.md#connecting-a-provider) that issue tokens on demand, it stores a reference to the credential.
+  For [apps](apps.md#connecting-a-provider) that issue tokens on demand, it stores a reference to the credential.
 - The platform keeps raw secret values out of logs, model context and saved turns.
-- The [GitHub App](connectors.md#github-app-from-install-to-a-routed-event) private key stays in the daemon.
+- The [GitHub App](apps.md#github-app-from-install-to-a-routed-event) private key stays in the daemon.
   It never appears in run data, `secrets_map` or the runner.
 - A [model provider key](models.md#where-the-provider-key-lives) travels from the vault through the policy to the supervisor.
   The supervisor uses it over HTTPS and keeps it out of the user interface.
@@ -142,4 +142,4 @@ The answer starts a continuation turn.
 - [Available tools](./runner_execution.md#tool-catalog) and [outbound network access](./runner_execution.md#network-egress)
 - [Assignment and the checks that reject stale writes](data_flow.md#assignment-and-the-fence)
 - [Memory categories and loading limits](./memory.md) and [how the runner shortens long conversations](./context_lifecycle.md)
-- [Grants, triggers and credentials](./connectors.md) and [how to verify webhook signatures](connectors.md#webhook-signing-recipes)
+- [Grants, triggers and credentials](./apps.md) and [how to verify webhook signatures](apps.md#webhook-signing-recipes)

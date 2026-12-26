@@ -16,4 +16,4 @@ LEFT JOIN fleet.task_inputs n ON n.id = i.id AND n.durable_task_id = i.durable_t
 WHERE i.id = $1 AND i.fleet_id = $2 AND i.workspace_id = $3
   AND i.turn_id = $4
   AND (p.producer IS DISTINCT FROM $5
-       OR connector.slack_person_allowed(i.workspace_id, p.actor, $6, $7, $8))
+       OR app.slack_person_allowed(i.workspace_id, p.actor, $6, $7, $8))

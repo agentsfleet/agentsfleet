@@ -1,4 +1,4 @@
-UPDATE loops.done_connector_turns
+UPDATE loops.done_app_turns
    SET attempt_count    = attempt_count + 1,
        claim_expires_at = clock_timestamp() + $3::interval,
        updated_at       = now()

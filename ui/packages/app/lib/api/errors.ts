@@ -1,5 +1,9 @@
 export type UzErrorCode = string;
 
+/** The longest Retry-After delay the app waits before surfacing a refusal instead. */
+// limit: AP04
+export const MAX_RETRY_AFTER_MS = 60_000;
+
 /**
  * The status a client-side timeout is reported under. 408 is the closest
  * standard meaning (the request did not complete in time). Declared beside

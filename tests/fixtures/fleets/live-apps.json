@@ -1,0 +1,66 @@
+{
+  "name": "live-apps",
+  "journey": "live-apps",
+  "about": "Exercises deployed two-way connectors across GitHub pull requests and comments, Slack public/private channel mentions and direct messages, and symmetric Linear, Jira, and Zoho Desk ticket events.",
+  "first_message": "You handle live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.",
+  "follow_ups": [],
+  "remembers": [
+    "Reply directly in the originating GitHub pull request, Slack thread or DM, or Linear/Jira/Zoho ticket without looping."
+  ],
+  "asks_for": [
+    {
+      "kind": "app",
+      "name": "github"
+    }
+  ],
+  "wakes_on": [
+    {
+      "kind": "app_event",
+      "source": "github",
+      "events": [
+        "pull_request",
+        "issue_comment"
+      ]
+    },
+    {
+      "kind": "mention",
+      "source": "slack"
+    },
+    {
+      "kind": "app_event",
+      "source": "linear",
+      "events": [
+        "Issue",
+        "Comment"
+      ]
+    },
+    {
+      "kind": "app_event",
+      "source": "jira",
+      "events": [
+        "issue_created",
+        "comment_created"
+      ]
+    },
+    {
+      "kind": "app_event",
+      "source": "zoho",
+      "events": [
+        "Ticket_Add",
+        "Ticket_Thread_Add"
+      ]
+    }
+  ],
+  "steers": [],
+  "repository": "agentsfleet/linkwarden",
+  "proves": [
+    "Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
+    "A real GitHub pull request wakes the fleet once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
+    "A Slack public-channel mention wakes the fleet and posts the reply in the originating thread.",
+    "Slack private-channel mentions and direct messages wake the fleet and post the reply in the originating thread or DM.",
+    "A real Linear issue wakes the subscribed fleet once and posts an outbound Linear comment carrying the turn marker without self-looping.",
+    "A real Jira issue wakes the subscribed fleet once and posts an outbound Jira comment carrying the turn marker without self-looping.",
+    "A real Zoho Desk ticket wakes the subscribed fleet once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.",
+    "Forged Slack, GitHub, Linear, Jira, and Zoho webhook signatures fail closed before parsing without creating a turn."
+  ]
+}

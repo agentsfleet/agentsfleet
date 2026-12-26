@@ -1,6 +1,6 @@
 //! Composing the fleet's message from the question and the thread.
 
-use afd_connector::slack::{Message, Replies, Unavailable};
+use afd_app::slack::{Message, Replies, Unavailable};
 
 use super::{THREAD_HEADING, THREAD_UNAVAILABLE, compose};
 

@@ -7,7 +7,7 @@
 //! its own minted id. A provider's retry of the same mention owes it again.
 
 use af_core::id::Uuid7;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_outbound::delivery::{self, Delivery};
 use jiff::Timestamp;
 

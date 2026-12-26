@@ -32,7 +32,7 @@ fn only_a_success_can_expose_a_minted_token() {
         Outcome::MintFailed(Retry::Transient),
         Outcome::MintFailed(Retry::Permanent),
         Outcome::Unconfigured,
-        Outcome::UnknownIntegration,
+        Outcome::UnknownApp,
     ] {
         assert!(refusal.minted().is_none());
     }

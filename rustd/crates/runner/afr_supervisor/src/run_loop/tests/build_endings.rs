@@ -11,7 +11,6 @@ use af_wire::run::RunPayload;
 use afr_telemetry::labels::SandboxBuild;
 use afr_telemetry::testing::{Recorded, Tally, scoped};
 
-use super::super::workspace::{BUILD_AFTER_ANSWER, EVENT_BUILD_OUTLASTED};
 use super::build::{PARKED_UNTIL, bound, build_failures, checking_out, served, stalled};
 use super::*;
 use crate::test_support::{Builds, GRANTED_UNTIL};
@@ -131,6 +130,10 @@ async fn test_a_failed_turn_stops_its_build_and_parks_nothing() {
 }
 
 /// The daemon mints a token only long after the turn could wait for it.
+/// A mint stall longer than a turn takes, proving an answered turn settles at
+/// once instead of holding the report open for an unused sandbox build.
+const STALLED_MINT_DELAY: Duration = Duration::from_secs(80);
+
 fn stalled_mint(call: &Call) -> Option<Answer> {
     (call.verb == Verb::Mint).then(|| {
         let minted = MintCredentialResponse {
@@ -138,18 +141,16 @@ fn stalled_mint(call: &Call) -> Option<Answer> {
             expires_at: GRANTED_UNTIL,
         };
         Answer::Late(
-            BUILD_AFTER_ANSWER.saturating_mul(4),
+            STALLED_MINT_DELAY,
             serde_json::to_vec(&minted).unwrap().into(),
         )
     })
 }
 
-/// A turn that answered waits a bounded time for its build: a checkout
-/// stalled on its token past [`BUILD_AFTER_ANSWER`] is stopped, the report
-/// goes processed with nothing parked, and the stop is logged and counted.
+/// A turn that answered stops an unfinished sandbox build immediately instead
+/// of delaying settlement or holding the fleet open for an unused sandbox.
 #[tokio::test(start_paused = true)]
 async fn test_a_build_that_outlasts_its_answer_is_stopped() {
-    let capture = Capture::install();
     let workspace = tempfile::tempdir().unwrap();
     let mut rig = Rig::new(
         daemon(stalled_mint),
@@ -170,55 +171,14 @@ async fn test_a_build_that_outlasts_its_answer_is_stopped() {
     );
     assert_eq!(counted, [SandboxBuild::Stopped]);
     assert!(
-        took < BUILD_AFTER_ANSWER.saturating_mul(2),
-        "the report waited {took:?}, not the mint's whole stall"
-    );
-    assert_eq!(
-        capture.only(EVENT_BUILD_OUTLASTED).field("run_id"),
-        Some(RUN_ID)
+        took < Duration::from_secs(1),
+        "the report waited {took:?} instead of settling immediately"
     );
 }
 
-/// How far into an answered turn's build wait the runner stops running.
-const STOPS_LEASING_AFTER: Duration = Duration::from_secs(1);
-
-/// Leasing that stops while an answered turn waits for its build ends the
-/// wait then: no run could take the park any more, so the build is stopped
-/// at that moment, not at the deadline.
-#[tokio::test(start_paused = true)]
-async fn test_leasing_that_stops_mid_wait_ends_the_wait() {
-    let workspace = tempfile::tempdir().unwrap();
-    let mut rig = Rig::new(
-        daemon(stalled_mint),
-        checking_out(workspace.path()),
-        FakeAgent::new(Behaviour::Talks),
-    );
-    served(&rig);
-    let lessee = Arc::clone(&rig.lessee);
-    let stopping = tokio::spawn(async move {
-        tokio::time::sleep(STOPS_LEASING_AFTER).await;
-        lessee.halt.taking_runs().cancel();
-    });
-    let started = Instant::now();
-
-    let counted = builds_counted(&rig, &bound()).await;
-
-    let took = started.elapsed();
-    stopping.await.unwrap();
-    assert_eq!(reported(&rig.calls())[OUTCOME], PROCESSED);
-    assert_eq!(counted, [SandboxBuild::Stopped]);
-    assert!(
-        took >= STOPS_LEASING_AFTER && took < BUILD_AFTER_ANSWER,
-        "the report waited {took:?}"
-    );
-}
-
-/// A runner that takes no further run parks no sandbox, so a turn that
-/// answered waits for no build: the build is stopped at once, and nothing
-/// is logged as outlasting the turn.
+/// A runner that takes no further run also stops an unfinished build at once.
 #[tokio::test(start_paused = true)]
 async fn test_a_runner_that_stopped_leasing_waits_for_no_build() {
-    let capture = Capture::install();
     let workspace = tempfile::tempdir().unwrap();
     let mut rig = Rig::new(
         daemon(stalled_mint),
@@ -234,14 +194,7 @@ async fn test_a_runner_that_stopped_leasing_waits_for_no_build() {
     let took = started.elapsed();
     assert_eq!(reported(&rig.calls())[OUTCOME], PROCESSED);
     assert_eq!(counted, [SandboxBuild::Stopped]);
-    assert!(took < BUILD_AFTER_ANSWER, "the report waited {took:?}");
-    assert!(
-        capture
-            .events()
-            .iter()
-            .all(|event| event.field("event") != Some(EVENT_BUILD_OUTLASTED)),
-        "a build nobody would park is not waited for"
-    );
+    assert!(took < Duration::from_secs(1), "the report waited {took:?}");
 }
 
 #[tokio::test(start_paused = true)]

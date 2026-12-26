@@ -1,7 +1,7 @@
 //! The approvals' HTTP half — everything in FRONT of the gate store.
 //!
 //! The race and the terminal-row rule are proven against live Postgres in
-//! `afd_fleet/tests/integration_approval_inbox.rs`, because only a real
+//! `afd_fleet/tests/test_integration_approval_inbox.rs`, because only a real
 //! statement can decide a race. What is pinned here is what a request meets
 //! before the store: the guard, the two SEPARATE capabilities this surface
 //! splits, the ownership layer, and the decision verb.

@@ -1,6 +1,6 @@
 // `agentsfleet secrets create|update|show|list|delete` — workspace-scoped
 // secrets keyed by slug `name` and explicit `kind`. A `custom_secret` carries
-// one sign-in shape plus an optional `host`, and the egress guard attaches it
+// one sign-in shape plus a required `host`, and the egress guard attaches it
 // automatically on requests to that host.
 //
 // `create` claims a name that is free and never overwrites: the endpoint

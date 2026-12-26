@@ -4,19 +4,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use af_core::error_code;
 use bytes::Bytes;
 use serde_json::value::RawValue;
-use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::api::{Process, ProcessId};
 use af_guest_wire::error::{Error, Result};
 use af_guest_wire::protocol::{KillParams, METHOD_KILL, request};
-
-/// A kill for a process whose reader left, which could not be queued because
-/// the calls waiting for the link filled their backlog.
-const EVENT_KILL_UNQUEUED: &str = "agent_kill_unqueued";
 
 /// The number each call carries, so its answer finds its way back. Shared by
 /// every caller and by the link, which sends a kill of its own.
@@ -79,39 +73,23 @@ pub(super) fn kill(ids: &CallIds, process: ProcessId) -> Option<Call> {
 /// to its timeout in a workspace someone else now works in.
 ///
 /// Fire and forget, by design: it runs in a drop, where nothing can wait and
-/// no caller hears a failure. `calls` is weak, so a process kept open never
+/// no caller hears a failure. `kills` is weak, so a process kept open never
 /// keeps its connection open; once the client is gone it sends nothing, since
-/// closing the connection ends every process. The guest agent's answer, a
-/// refusal when the process ended meanwhile or was killed already, reaches no
-/// one. Only a full backlog loses the kill, and that is logged: the command
-/// then runs to its timeout.
+/// closing the connection ends every process. The priority unbounded channel
+/// guarantees a saturated normal call backlog never drops a kill.
 pub(super) fn kill_on_abandon(
-    calls: mpsc::WeakSender<Call>,
+    kills: mpsc::WeakUnboundedSender<Call>,
     ids: Arc<CallIds>,
     process: ProcessId,
 ) -> impl FnOnce() + Send + Sync + 'static {
     move || {
-        let Some(calls) = calls.upgrade() else {
+        let Some(kills) = kills.upgrade() else {
             return;
         };
-        let queued = kill(&ids, process).map(|call| calls.try_send(call));
-        if let Some(Err(TrySendError::Full(_))) = queued {
-            unqueued(process);
+        if let Some(call) = kill(&ids, process) {
+            drop(kills.send(call));
         }
     }
-}
-
-/// Logs a kill for `process` that its full backlog would not take.
-fn unqueued(process: ProcessId) {
-    let event = EVENT_KILL_UNQUEUED;
-    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let process_id = process.get();
-    {
-        let (message,) = (format_args!(
-            "a kill for a process whose reader left could not be queued"
-        ),);
-        tracing::warn!(message, event, error_code, process_id);
-    };
 }
 
 #[cfg(test)]

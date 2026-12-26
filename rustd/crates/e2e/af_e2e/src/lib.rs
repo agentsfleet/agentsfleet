@@ -8,10 +8,10 @@
 //!
 //! The library holds only these docs. The targets are the work:
 //!
-//! - `tests/e2e_suite.rs`: the daemon-and-runner suites, named `integration_*`,
+//! - `tests/e2e_suite.rs`: the daemon-and-runner suites, named `test_integration_*`,
 //!   run by `make test-integration` against live Postgres and NATS, and by
 //!   `make test-integration-kvm` where they start a runner;
-//! - `tests/integration_verb_span_export.rs`: a verb's spans through the
+//! - `tests/test_integration_verb_span_export.rs`: a verb's spans through the
 //!   installed exporter, in a binary of its own because it owns the tracer;
 //! - `tests/layers.rs`: the layer rule, read from the manifests, with no
 //!   datastore, so it runs in `make test-unit`;

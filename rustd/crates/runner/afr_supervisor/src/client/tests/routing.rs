@@ -86,7 +86,7 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
     let mint = MintCredentialRequest {
         run_id: RUN_ID.into(),
         fencing_token: 1,
-        integration: "github".into(),
+        app: "github".into(),
         scope: None,
     };
     plane.mint(&mint).await.unwrap();

@@ -35,7 +35,7 @@ describe("readToolCall", () => {
   });
 
   it("should read a kind, tool or status it cannot narrow as absent", async () => {
-    answer(json({ kind: "integration", tool: "", status: "running", output: "ok" }));
+    answer(json({ kind: "app", tool: "", status: "running", output: "ok" }));
     expect(await readToolCall(AT, new AbortController().signal)).toEqual({
       kind: TOOL_CALL_READ.FULL,
       call: { args: undefined, argsTruncated: false, output: "ok", outputTruncated: false, changes: [] },

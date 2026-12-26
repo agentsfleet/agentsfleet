@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use af_core::clock::{Clock, before, elapsed};
-use afd_connector::webhook_reg::REGISTRATION_TIMEOUT;
-use afd_connector::{Grants, Provider, StaleWebhook, refresher_for};
+use afd_app::webhook_reg::REGISTRATION_TIMEOUT;
+use afd_app::{Grants, Provider, StaleWebhook, refresher_for};
 use afd_outbound::{TokenLookup, TokenSource};
 use jiff::Timestamp;
 use tokio::time::Instant;
@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::credentials::EXCHANGE_TIMEOUT;
 
 /// Supervised background task name for dynamic webhook TTL renewal.
-pub(super) const WEBHOOK_REFRESH_WORKER: &str = "connector:webhook_refresh";
+pub(super) const WEBHOOK_REFRESH_WORKER: &str = "app:webhook_refresh";
 
 /// How long after a renewal that failed it is tried again, by whichever replica
 /// comes to it, so a vendor that is down is not asked in a loop. Also the wait
@@ -102,7 +102,7 @@ async fn refresh_provider_webhooks<T: TokenSource>(
             let (provider, error_code, event) = (
                 provider.id(),
                 fault.code().as_str(),
-                "connector_webhook_refresh_claim_failed",
+                "app_webhook_refresh_claim_failed",
             );
             tracing::warn!(provider, error_code, event);
             return 0;
@@ -118,7 +118,7 @@ async fn refresh_provider_webhooks<T: TokenSource>(
         }
     }
     if refreshed > 0 {
-        let (provider, event) = (provider.id(), "connector_webhooks_refreshed");
+        let (provider, event) = (provider.id(), "app_webhooks_refreshed");
         tracing::info!(provider, refreshed, event);
     }
     refreshed
@@ -131,10 +131,10 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
 ) -> bool {
     // Never cancel `tokens.resolve()` mid-flight: Atlassian single-use refresh
     // tokens must finish writing the rotated secret to `vault.secrets`.
-    let auth = match ctx.tokens.resolve(&row.workspace_id, None, provider).await {
+    let auth = match ctx.tokens.resolve(&row.tenant_id, None, provider).await {
         TokenLookup::Ready(auth) => auth,
         TokenLookup::Retryable(reason) | TokenLookup::Permanent(reason) => {
-            let (provider, event) = (provider.id(), "connector_webhook_refresh_token_skipped");
+            let (provider, event) = (provider.id(), "app_webhook_refresh_token_skipped");
             tracing::warn!(provider, reason, event);
             return false;
         }
@@ -152,7 +152,7 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
     match ctx
         .grants
         .set_install_webhook_id(
-            &row.workspace_id,
+            &row.tenant_id,
             provider,
             &row.external_account_id,
             &row.webhook_id,
@@ -164,7 +164,7 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
             let (provider, error_code, event) = (
                 provider.id(),
                 fault.code().as_str(),
-                "connector_webhook_refresh_stamp_failed",
+                "app_webhook_refresh_stamp_failed",
             );
             tracing::warn!(provider, error_code, event);
             false
@@ -187,7 +187,7 @@ pub(super) async fn next_wait(grants: &Grants, now: Timestamp) -> Option<Duratio
                 let (provider, error_code, event) = (
                     provider.id(),
                     fault.code().as_str(),
-                    "connector_webhook_refresh_due_failed",
+                    "app_webhook_refresh_due_failed",
                 );
                 tracing::warn!(provider, error_code, event);
                 RETRY_AFTER

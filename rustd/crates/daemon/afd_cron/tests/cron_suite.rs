@@ -18,7 +18,7 @@ mod testing_harness;
 mod validate;
 
 #[path = "activity"]
-mod integration_activity {
+mod test_integration_activity {
     #![expect(clippy::expect_used, reason = "test preconditions fail loudly")]
 
     mod fixture;
@@ -26,15 +26,15 @@ mod integration_activity {
     mod queued;
 }
 
-#[path = "integration_edit_guard.rs"]
-mod integration_edit_guard;
-#[path = "integration_fire.rs"]
-mod integration_fire;
-#[path = "integration_run_state.rs"]
-mod integration_run_state;
-#[path = "integration_store.rs"]
-mod integration_store;
-#[path = "integration_store_guarded.rs"]
-mod integration_store_guarded;
-#[path = "integration_store_reads.rs"]
-mod integration_store_reads;
+#[path = "test_integration_edit_guard.rs"]
+mod test_integration_edit_guard;
+#[path = "test_integration_fire.rs"]
+mod test_integration_fire;
+#[path = "test_integration_run_state.rs"]
+mod test_integration_run_state;
+#[path = "test_integration_store.rs"]
+mod test_integration_store;
+#[path = "test_integration_store_guarded.rs"]
+mod test_integration_store_guarded;
+#[path = "test_integration_store_reads.rs"]
+mod test_integration_store_reads;

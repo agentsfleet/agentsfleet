@@ -10,7 +10,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use af_fleet_runtime::config::ChannelId;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_db::{Db, DbRole, PoolConfig};
 use afd_ingress::slack::{MentionTurn, NoticeOwed};
 use afd_ingress::{Binding, Delivery, Ingress, StoredTrigger, Surface};
@@ -146,7 +146,7 @@ fn mention<'a>(fleet: &'a Uuid7, workspace: &'a Uuid7) -> MentionTurn<'a> {
         event_id: "EvSeam",
         user: "U0SEAM",
         request_json: EMPTY_OBJECT,
-        connector: "slack",
+        app: "slack",
         address: EMPTY_OBJECT,
     }
 }

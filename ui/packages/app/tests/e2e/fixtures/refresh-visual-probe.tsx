@@ -86,10 +86,9 @@ export function RefreshVisualFixture() {
       <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}><FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}><SenderLabelProvider senderLabel={fleetName}><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
         <FleetDurableTaskProvider changeRepositories={scenario === "activity" ? launchChangeRepositories(LAUNCH_REVIEW_ID, repositoryLabel) : undefined} files={scenario === "activity" ? LAUNCH_UPLOADS : []} readOnly={archived} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={VISUAL_SCENARIOS.indexOf(scenario)} turns={turns} schedules={schedules} sources={{repositories: scenario === "empty" || scenario === "activity" || scenario === "error" ? [] : ["agentsfleet/platform-images"], access: "write"}}
           approvals={{count: scenario === "completed" ? 1 : 0, href: `/w/${WORKSPACE}/fleets/${FLEET_ID}#fleet-approvals`}}>
-        <FleetConversationLayout work={<>
-          <DurableTaskPanel approvalsInChat={params.has("approvalsInChat")} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={VISUAL_SCENARIOS.indexOf(scenario)} />
-          {archived ? null : <><FleetListSections /><FleetNetworkSection /></>}
-        </>}>
+        <FleetConversationLayout work={
+          <DurableTaskPanel lists={archived ? undefined : <FleetListSections><FleetNetworkSection /></FleetListSections>} approvalsInChat={params.has("approvalsInChat")} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={VISUAL_SCENARIOS.indexOf(scenario)} />
+        }>
           <div className="flex min-h-0 flex-1 flex-col">
             <FleetThreadViewport archived={archived} modelLabel="MiniMax M3" turnsCount={messages.length}
               connectionStatus={params.has("reconnecting") ? CONNECTION_STATUS.RECONNECTING : CONNECTION_STATUS.LIVE}

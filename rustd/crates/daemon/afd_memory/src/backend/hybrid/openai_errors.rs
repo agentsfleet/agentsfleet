@@ -13,6 +13,7 @@ use crate::backend::{BackendError, known_provider_code};
 
 /// Single jittered inline retry absorbs brief upstream 5xx / 429 / connection
 /// resets inside the one deadline the caller gave the whole call.
+// limit: ME01
 const INLINE_RETRY_MAX_TIMES: usize = 1;
 const INLINE_RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
 const INLINE_RETRY_MAX_DELAY: Duration = Duration::from_millis(250);
@@ -29,11 +30,11 @@ struct OpenAiErrorBody {
     kind: Option<String>,
 }
 
-/// One OS memory page (4 KiB): `OpenAI` JSON error envelopes are ~150–400 bytes,
-/// so a single 4 KiB page holds any valid provider error code while bounding
-/// arbitrary HTML gateway error pages.
+/// 1 MiB ceiling (matching `CH08` and `AU05`): holds full provider and
+/// OpenAI-compatible gateway/proxy JSON error envelopes so `insufficient_quota`
+/// and `invalid_api_key` classify reliably without truncating mid-JSON.
 // limit: ME04
-pub(in crate::backend::hybrid) const MAX_ERROR_BODY_BYTES: usize = 4096;
+pub(in crate::backend::hybrid) const MAX_ERROR_BODY_BYTES: usize = 1024 * 1024;
 
 pub(super) async fn read_provider_code(
     mut response: reqwest::Response,

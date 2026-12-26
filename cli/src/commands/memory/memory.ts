@@ -20,6 +20,7 @@ import { resolveAuthToken, resolveWorkspaceId, WORKSPACE_FLAG } from "../workspa
 import { isString } from "../../lib/guards.ts";
 import { QUERY_STARTING_AFTER, wsFleetMemoriesPath } from "../../lib/api-paths.ts";
 import { nextPageCommand, shellWord } from "../../lib/next-page.ts";
+import { parseRequestedLimit, readLimitedPages } from "../../lib/every-page.ts";
 import { ui } from "../../output/index.ts";
 import {
   ServerError,
@@ -192,9 +193,22 @@ const memoryReadEffect = (
     const wsId = yield* resolveWorkspaceId(req.workspaceId, WORKSPACE_FLAG);
     const token = yield* resolveAuthToken;
 
-    const res = yield* http
-      .request<MemoryListResponse>({ path: buildPath(wsId, fleetId, req), token })
-      .pipe(Effect.mapError(withMemorySuggestions));
+    const res = yield* readLimitedPages(
+      "memory",
+      parseRequestedLimit(req.limit),
+      req.startingAfter,
+      (pageLimit, cursor) =>
+        http
+          .request<MemoryListResponse>({
+            path: buildPath(wsId, fleetId, {
+              ...req,
+              limit: pageLimit === undefined ? req.limit : String(pageLimit),
+              startingAfter: cursor,
+            }),
+            token,
+          })
+          .pipe(Effect.mapError(withMemorySuggestions)),
+    );
 
     // Machine context — explicit --json, or stdout is not a terminal —
     // gets the published envelope verbatim: full content, raw updated_at.

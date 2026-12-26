@@ -105,7 +105,7 @@ impl CountingMint {
 
 #[async_trait::async_trait]
 impl Mint for CountingMint {
-    async fn mint(&self, _integration: &str) -> Result<Minted> {
+    async fn mint(&self, _app: &str) -> Result<Minted> {
         let asked = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
         match &self.answer {
             Answer::Token { token, lifetime } => {

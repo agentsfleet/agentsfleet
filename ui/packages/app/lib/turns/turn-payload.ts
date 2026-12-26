@@ -93,7 +93,7 @@ export function steerMessageFrom(requestJson: string | null | undefined): string
 }
 
 /**
- * A one-line headline for a turn that arrived from an integration, built
+ * A one-line headline for a turn that arrived from an app, built
  * only from fields the normalized payload actually carries. Two shapes are
  * recognised (a change proposal and a completed run); anything else names the
  * turn rather than pretending to summarise it.

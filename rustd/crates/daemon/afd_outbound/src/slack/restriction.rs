@@ -1,6 +1,6 @@
 //! Per-fleet Slack access-restriction check before outbound posting.
 
-use afd_connector::Provider;
+use afd_app::Provider;
 
 use crate::delivery::Outgoing;
 use crate::poster::Verdict;

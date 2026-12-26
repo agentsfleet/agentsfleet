@@ -15,7 +15,7 @@ use guffbolt::tools::{
 use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
-use super::{McpConnectFuture, McpConnector};
+use super::{McpConnectFuture, McpTransport};
 use crate::{
     backed::Backends,
     catalog::{TOOL_SEARCH, UPDATE_PLAN},
@@ -58,7 +58,7 @@ struct FakeConnector {
     fail_slug: Option<&'static str>,
 }
 
-impl McpConnector for FakeConnector {
+impl McpTransport for FakeConnector {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
@@ -123,7 +123,7 @@ async fn should_scrub_mcp_auth_secret_from_output() {
     let run = fixture
         .run()
         .with_mcp_servers(&servers)
-        .with_mcp_connector(&connector);
+        .with_mcp_transport(&connector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
     let backends = Backends::new(&run, &slot, None);
 
@@ -201,7 +201,7 @@ impl<'c> Tool<Context<'c>> for StaticTool {
 #[derive(Debug)]
 struct EdgeConnector;
 
-impl McpConnector for EdgeConnector {
+impl McpTransport for EdgeConnector {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
@@ -240,7 +240,7 @@ async fn should_preserve_clean_and_failed_mcp_outputs() {
     let run = fixture
         .run()
         .with_mcp_servers(&servers)
-        .with_mcp_connector(&EdgeConnector);
+        .with_mcp_transport(&EdgeConnector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
     let backends = Backends::new(&run, &slot, None);
     let built = backends.tools_with_mcp(&[TOOL_SEARCH]).await.unwrap();
@@ -299,7 +299,7 @@ impl Outbound for HangingOutbound {
 }
 
 #[tokio::test]
-async fn http_mcp_connector_reports_connect_timeout() {
+async fn http_mcp_transport_reports_connect_timeout() {
     let server = McpServerPolicy {
         slug: Cow::Borrowed("slow-srv"),
         endpoint_url: Cow::Borrowed("https://slow.example/mcp"),
@@ -307,7 +307,7 @@ async fn http_mcp_connector_reports_connect_timeout() {
         secret_name: None,
         auth_header: None,
     };
-    let err = super::HttpMcpConnector::connect_with_timeout(
+    let err = super::HttpMcpTransport::connect_with_timeout(
         &server,
         &HangingOutbound,
         std::time::Duration::from_millis(15),
@@ -329,7 +329,7 @@ async fn should_list_http_mcp_tools() {
     let server = guffbolt::tools::mcp::Server::stdio("docs", env, &spawn)
         .await
         .unwrap();
-    let listed = super::HttpMcpConnector::list_tools(Arc::new(server))
+    let listed = super::HttpMcpTransport::list_tools(Arc::new(server))
         .await
         .unwrap();
     assert_eq!(listed.len(), 1);

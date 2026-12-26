@@ -99,7 +99,7 @@ pub struct Fired<'a> {
     pub replayed: bool,
 }
 
-/// The echo a connector handshake is answered with.
+/// The echo a app handshake is answered with.
 ///
 /// One key, named by the provider, carrying the value the provider sent.
 // A one-key map rather than a struct because the KEY is provider data, and a
@@ -112,7 +112,7 @@ pub struct EchoAnswer<'a> {
     pub field: BTreeMap<&'a str, &'a str>,
 }
 
-/// What `POST /v1/connectors/{provider}/events` answers with a 200.
+/// What `POST /v1/apps/{provider}/events` answers with a 200.
 ///
 /// One status, three documents: a handshake is echoed, a delivery that wakes
 /// nothing is acknowledged with its reason, and one that wakes a fleet names

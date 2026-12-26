@@ -39,11 +39,12 @@ const TENANT_CONSTRAINT: &str = "fk_workspaces_tenant_id";
 /// conflict into a 500.
 const NAME_CONSTRAINT: &str = "uq_workspaces_tenant_id_name";
 
-/// How many generated names the create tries before reporting the collision.
+/// How many short generated names the create tries before falling back to
+/// appending the workspace `UUIDv7`'s last 12 hex characters.
 ///
-/// The suffix makes a collision roughly one in a million per attempt, so a
-/// third loss in a row is evidence of something broken — an entropy source
-/// gone flat — and worth surfacing rather than retrying forever.
+/// The short suffix makes a collision roughly one in a million per attempt; if
+/// all three collide (for instance, a flat entropy source), the `UUIDv7`-tail
+/// fallback still finishes workspace creation without failing the caller.
 // limit: DM12
 const GENERATED_ATTEMPTS: u32 = 3;
 
@@ -201,17 +202,24 @@ impl Workspaces {
             let id = self.entropy.uuid7(now)?;
             match self.insert(&mut connection, &id, tenant, &name).await {
                 Ok(()) => return Ok(Created { id, name }),
-                Err(source)
-                    if violates_unique(&source, NAME_CONSTRAINT)
-                        && attempt + 1 < GENERATED_ATTEMPTS =>
-                {
+                Err(source) if violates_unique(&source, NAME_CONSTRAINT) => {
                     attempt += 1;
+                    if attempt >= GENERATED_ATTEMPTS {
+                        // After GENERATED_ATTEMPTS collisions, derive a unique suffix from
+                        // the already-minted UUIDv7 so workspace creation never fails 500.
+                        let raw = id.as_str();
+                        let tail = raw.get(raw.len().saturating_sub(12)..).unwrap_or(raw);
+                        let fallback = format!("{name}-{tail}");
+                        return self
+                            .insert(&mut connection, &id, tenant, &fallback)
+                            .await
+                            .map(|()| Created { id, name: fallback })
+                            .map_err(error::query(CONTEXT_CREATE));
+                    }
                 }
                 Err(source) if violates_foreign_key(&source, TENANT_CONSTRAINT) => {
                     return Err(error::workspace_tenant_vanished());
                 }
-                // Exhausted, or broken some other way. Either way the chain
-                // is the log's; the caller hears the datastore refused.
                 Err(source) => return Err(error::query(CONTEXT_CREATE)(source)),
             }
         }

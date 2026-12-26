@@ -69,14 +69,15 @@ fn held_statements_complete_whatever_the_next_action_says() {
 }
 
 #[test]
-fn blocked_or_done_with_a_statement_unmet_is_a_judged_block_at_any_confidence() {
-    for pick in ["BLOCKED", "DONE"] {
-        assert_eq!(
-            next(&answers(0.2, pick, 0.51, Some(0.05))),
-            Some(GoalNext::Stopped(GoalStop::Blocked)),
-            "{pick}"
-        );
-    }
+fn blocked_with_a_statement_unmet_is_a_judged_block_and_done_continues() {
+    assert_eq!(
+        next(&answers(0.2, "BLOCKED", 0.51, Some(0.05))),
+        Some(GoalNext::Stopped(GoalStop::Blocked)),
+    );
+    assert_eq!(
+        next(&answers(0.2, "DONE", 0.51, Some(0.05))),
+        Some(GoalNext::Continue),
+    );
 }
 
 #[test]

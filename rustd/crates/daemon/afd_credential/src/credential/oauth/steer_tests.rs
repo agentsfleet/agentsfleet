@@ -118,7 +118,7 @@ fn steer_reads_the_field_the_post_is_composed_from() {
         Some(DECLARED)
     );
     assert_eq!(steer(&json!(["accounts_base"])), Steer::Declared);
-    // Connectors that do not allow regional steering refuse even a valid Zoho base.
+    // AppCredentials that do not allow regional steering refuse even a valid Zoho base.
     assert!(
         endpoint(
             &handle(&json!({"accounts_base": "https://accounts.zoho.eu"})),

@@ -14,6 +14,7 @@ import { resolveAuthToken } from "../workspace/guards.ts";
 import { CHARGE_TYPE, formatDollars } from "../../constants/billing.ts";
 import { TENANT_BILLING_PATH } from "../../lib/api-paths.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
+import { readLimitedPages } from "../../lib/every-page.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import { EMPTY_CELL } from "../../output/index.ts";
 import { byInstant, instantMs } from "../../lib/instant.ts";
@@ -208,17 +209,23 @@ export const billingShowEffectFromArgs = (
     const limit = yield* parseLimit(args.limit);
     const cursor = yield* parseCursor(args.cursor);
 
-    // Limit the raw page and keep every returned row. Overfetch followed by
-    // slicing grouped rows would discard costs before the next cursor.
-    const query = new URLSearchParams();
-    if (limit !== null) query.set("limit", String(limit));
-    if (cursor) query.set("cursor", cursor);
-    const search = query.toString();
-    const chargesPath = search ? `${CHARGES_PATH}?${search}` : CHARGES_PATH;
+    const fetchCharges = readLimitedPages(
+      "charge",
+      limit ?? undefined,
+      cursor ?? undefined,
+      (pageLimit, pageCursor) => {
+        const query = new URLSearchParams();
+        if (pageLimit !== undefined) query.set("limit", String(pageLimit));
+        if (pageCursor) query.set("cursor", pageCursor);
+        const search = query.toString();
+        const chargesPath = search ? `${CHARGES_PATH}?${search}` : CHARGES_PATH;
+        return http.request<unknown>({ path: chargesPath, token }).pipe(Effect.flatMap(decodeCharges));
+      },
+    );
     const [billing, charges] = yield* Effect.all(
       [
         http.request<unknown>({ path: TENANT_BILLING_PATH, token }).pipe(Effect.flatMap(decodeBilling)),
-        http.request<unknown>({ path: chargesPath, token }).pipe(Effect.flatMap(decodeCharges)),
+        fetchCharges,
       ],
       { concurrency: 2 },
     );

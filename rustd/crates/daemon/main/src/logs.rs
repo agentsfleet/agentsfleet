@@ -193,7 +193,7 @@ mod tests {
     /// process-wide slot is won by whoever installs a subscriber FIRST, so a
     /// test that reached `attach` through `logs::signals()` would reach it only
     /// when it happened to win that race — and would pass, silently exercising
-    /// nothing, whenever it lost. `integration_telemetry.rs` is written that
+    /// nothing, whenever it lost. `test_integration_telemetry.rs` is written that
     /// way and its early return is why this seam reads as uncovered.
     ///
     /// The `Debug` half is not decoration: a `{:?}` somebody adds later must

@@ -11,39 +11,39 @@
 #[path = "support/turns_lane.rs"]
 mod support;
 
-// A module named `integration_*` needs a datastore and runs in the integration
+// A module named `test_integration_*` needs a datastore and runs in the integration
 // lane; the rest run in the unit lane (`docs/architecture/testing.md`, name rule).
 #[path = "counters_refused.rs"]
 mod counters_refused;
 
-#[path = "integration_backfill.rs"]
-mod integration_backfill;
-#[path = "integration_budgets.rs"]
-mod integration_budgets;
-#[path = "integration_continuation_lineage.rs"]
-mod integration_continuation_lineage;
-#[path = "integration_fleet_steer.rs"]
-mod integration_fleet_steer;
-#[path = "integration_inbox_admit.rs"]
-mod integration_inbox_admit;
-#[path = "integration_intake_cost.rs"]
-mod integration_intake_cost;
-mod integration_list_plans;
-mod integration_queued;
-#[path = "integration_steer.rs"]
-mod integration_steer;
-#[path = "integration_steer_disposition.rs"]
-mod integration_steer_disposition;
-#[path = "integration_steer_insert.rs"]
-mod integration_steer_insert;
-#[path = "integration_steer_races.rs"]
-mod integration_steer_races;
-#[path = "integration_steer_replay.rs"]
-mod integration_steer_replay;
-#[path = "integration_steer_retry.rs"]
-mod integration_steer_retry;
-#[path = "integration_turn_history.rs"]
-mod integration_turn_history;
+#[path = "test_integration_backfill.rs"]
+mod test_integration_backfill;
+#[path = "test_integration_budgets.rs"]
+mod test_integration_budgets;
+#[path = "test_integration_continuation_lineage.rs"]
+mod test_integration_continuation_lineage;
+#[path = "test_integration_fleet_steer.rs"]
+mod test_integration_fleet_steer;
+#[path = "test_integration_inbox_admit.rs"]
+mod test_integration_inbox_admit;
+#[path = "test_integration_intake_cost.rs"]
+mod test_integration_intake_cost;
+mod test_integration_list_plans;
+mod test_integration_queued;
+#[path = "test_integration_steer.rs"]
+mod test_integration_steer;
+#[path = "test_integration_steer_disposition.rs"]
+mod test_integration_steer_disposition;
+#[path = "test_integration_steer_insert.rs"]
+mod test_integration_steer_insert;
+#[path = "test_integration_steer_races.rs"]
+mod test_integration_steer_races;
+#[path = "test_integration_steer_replay.rs"]
+mod test_integration_steer_replay;
+#[path = "test_integration_steer_retry.rs"]
+mod test_integration_steer_retry;
+#[path = "test_integration_turn_history.rs"]
+mod test_integration_turn_history;
 
 #[path = "error_surface.rs"]
 mod error_surface;

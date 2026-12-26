@@ -3,11 +3,14 @@
 use super::{access, input, render};
 use crate::{
     auth::{PersonIdentity, WorkspaceContext},
-    services::TenantPlane,
+    handler::app::github::github_discovery_refusal,
+    services::{GithubDirectory as _, TenantPlane},
 };
 use af_core::{error_code, id::Uuid7};
 use af_observability::{FleetOrigin, FleetStep, Telemetry};
+use afd_api_wire::access::{GitProvider, InitialFleetRepository};
 use afd_api_wire::fleet::CreateFleetRequest;
+use afd_approval::repository_basename;
 use afd_auth::principal::PersonCredential;
 use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
 use afd_fleet_lifecycle::{Access, types::CreatedFleet};
@@ -21,6 +24,9 @@ use std::sync::Arc;
 
 const EVENT_UPLOAD_CREATE: &str = "fleet_create_upload_failed";
 const STATE_ACCEPTED: &str = "accepted";
+const STATE_BASENAME_CONFLICT: &str = "basename_conflict";
+const DETAIL_DUPLICATE_REPOSITORY: &str = "Each repository may only be selected once.";
+const DETAIL_BASENAME_CONFLICT: &str = "Two selected repositories share the same folder name; choose repositories with distinct names.";
 
 #[cfg_attr(feature = "openapi", utoipa::path(
     post, path = "/v1/workspaces/{workspace_id}/fleets", operation_id = "create_fleet",
@@ -46,6 +52,7 @@ const STATE_ACCEPTED: &str = "accepted";
         (status = 409, description = "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)"),
         (status = 410, description = "The key's fleet was deleted (`UZ-FLEET-006`)"),
         (status = 413, description = "Body or uploaded file exceeds size limit"),
+        (status = 502, description = "GitHub repository verification failed (`UZ-APP-003`)"),
         (status = 503, description = "Upload storage unavailable (`UZ-AGT-028`) or datastore unavailable"),
         afd_http::openapi::GuardedFailures,
     )
@@ -73,11 +80,8 @@ pub(crate) async fn create<D: TenantPlane>(
             multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
                 .await?;
         let parsed = input::create(&body)?;
-        services
-            .creations()
-            .create(access(&owned, &person), &parsed, services.now())
-            .await
-            .map_err(fleet_refusal)?
+        let who = access(&owned, &person);
+        create_verified_json(services.as_ref(), &owned.tenant, who, &parsed).await?
     };
     if !created.replayed {
         services.analytics().report(&Telemetry::Fleet {
@@ -91,19 +95,46 @@ pub(crate) async fn create<D: TenantPlane>(
     render::created(services.as_ref(), &owned.workspace, created).await
 }
 
+async fn create_verified_json<D: TenantPlane>(
+    services: &D,
+    tenant: &Uuid7,
+    who: Access<'_>,
+    parsed: &Valid<CreateFleetRequest>,
+) -> Result<CreatedFleet, Refusal> {
+    let github_repos = validate_initial_repositories(&parsed.repositories)?;
+    let now = services.now();
+    if !github_repos.is_empty() {
+        if let Some(replayed) = services
+            .creations()
+            .try_replay(who, parsed, now)
+            .await
+            .map_err(fleet_refusal)?
+        {
+            return Ok(replayed);
+        }
+        services
+            .github()
+            .verify_repositories(tenant, &github_repos)
+            .await
+            .map_err(github_discovery_refusal)?;
+    }
+    services
+        .creations()
+        .create(who, parsed, now)
+        .await
+        .map_err(fleet_refusal)
+}
+
 async fn create_without_files<D: TenantPlane>(
     services: &D,
+    tenant: &Uuid7,
     who: Access<'_>,
     parsed: &Valid<CreateFleetRequest>,
 ) -> Result<CreatedFleet, Refusal> {
     if parsed.message.is_empty() {
         return Err(Refusal::malformed(input::empty_message_detail()));
     }
-    services
-        .creations()
-        .create(who, parsed, services.now())
-        .await
-        .map_err(fleet_refusal)
+    create_verified_json(services, tenant, who, parsed).await
 }
 
 async fn create_multipart<D: TenantPlane>(
@@ -115,20 +146,41 @@ async fn create_multipart<D: TenantPlane>(
     let (parsed, mut form) =
         multipart::open_multipart(request, input::create_allowing_empty).await?;
     let who = access(owned, person);
+    let github_repos = validate_initial_repositories(&parsed.repositories)?;
     let Some(first_part) = multipart::next_file_part(&mut form, || {
         ensure_storage_ready(services.uploads(), &owned.workspace, None)
     })
     .await?
     else {
-        return create_without_files(services, who, &parsed).await;
+        return create_without_files(services, &owned.tenant, who, &parsed).await;
     };
     let operation = Uuid7::parse(&parsed.operation_id)
         .map_err(|_bad| Refusal::malformed(input::DETAIL_OPERATION_ID))?;
-    let (fleet_id, replayed_shell) = services
+    let (fleet_id, replayed_shell) = if github_repos.is_empty() {
+        services
+            .creations()
+            .ensure_fleet(who, &parsed, services.now())
+            .await
+            .map_err(fleet_refusal)?
+    } else if let Some(existing_fleet) = services
         .creations()
-        .ensure_fleet(who, &parsed, services.now())
+        .try_replay_shell(who, &parsed)
         .await
-        .map_err(fleet_refusal)?;
+        .map_err(fleet_refusal)?
+    {
+        (existing_fleet, true)
+    } else {
+        services
+            .github()
+            .verify_repositories(&owned.tenant, &github_repos)
+            .await
+            .map_err(github_discovery_refusal)?;
+        services
+            .creations()
+            .ensure_fleet(who, &parsed, services.now())
+            .await
+            .map_err(fleet_refusal)?
+    };
     let upload_ids = store_create_parts(
         services.uploads(),
         &owned.workspace,
@@ -220,6 +272,41 @@ async fn store_create_part(
                 Refusal::at(EVENT_UPLOAD_CREATE)(error)
             }
         })
+}
+
+/// Validates initial checkout repositories unconditionally before any replay
+/// shortcut or fleet creation: rejects duplicate entries and checkout folder
+/// basename collisions (`UZ-AGT-034`), and returns the GitHub repository names
+/// requiring organization installation verification.
+fn validate_initial_repositories(
+    repositories: &[InitialFleetRepository],
+) -> Result<Vec<String>, Refusal> {
+    if repositories.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut seen_repos: std::collections::BTreeSet<(&'static str, String)> =
+        std::collections::BTreeSet::new();
+    let mut seen_basenames: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut github_repos = Vec::new();
+    for entry in repositories {
+        let trimmed = entry.repository.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if !seen_repos.insert((entry.provider.as_str(), lower)) {
+            return Err(Refusal::malformed(DETAIL_DUPLICATE_REPOSITORY));
+        }
+        let base = repository_basename(trimmed).to_ascii_lowercase();
+        if !seen_basenames.insert(base) {
+            return Err(Refusal::conflict(
+                error_code::FLEET_REPOSITORY_CONFLICT,
+                DETAIL_BASENAME_CONFLICT,
+                STATE_BASENAME_CONFLICT,
+            ));
+        }
+        if entry.provider == GitProvider::Github {
+            github_repos.push(trimmed.to_owned());
+        }
+    }
+    Ok(github_repos)
 }
 
 /// Where a first message came from, by the class of the credential that sent it.

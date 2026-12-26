@@ -4,7 +4,7 @@
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 )
-SELECT l.workspace_id, l.fleet_id,
+SELECT l.workspace_id, f.tenant_id, l.fleet_id,
        (l.durable_task_id IS NOT NULL
         OR COALESCE((a.subagent_spec ->> 'read_only')::boolean, false)) AS read_only,
        l.fencing_token AS run_fence,
@@ -24,6 +24,7 @@ SELECT l.workspace_id, l.fleet_id,
                )
              END) > instant.read_at) AS live
 FROM loops.runs l
+JOIN fleet.fleets f ON f.id = l.fleet_id
 CROSS JOIN instant
 LEFT JOIN loops.threads a ON a.id = l.thread_id
 LEFT JOIN runner.connections c ON c.id = l.active_connection_id

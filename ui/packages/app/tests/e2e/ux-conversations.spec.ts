@@ -6,6 +6,7 @@ import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
+  await page.getByText("Environment", {exact: true}).click();
   const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   const approve = approval.getByRole("button", {name: "Approve"});
   const deny = approval.getByRole("button", {name: "Deny"});
@@ -17,7 +18,7 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
       const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
         approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
         approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
-        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Durable tasks", exact: true}).boundingBox(),
+        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Current work", exact: true}).boundingBox(),
         summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
       ]);
       if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");
@@ -36,13 +37,16 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
 test("Linkwarden exposes scheduled work, both access modes, sources and the captured page", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  await page.getByText("Environment", {exact: true}).click();
   const wake = summary.getByRole("region", {name: "Wakes on"});
   await expect(wake).toContainText("12:30 PM");
+  await wake.locator("summary").click();
   await wake.getByRole("button", {name: "Edit scheduled wake-up"}).click();
   await expect(page.getByRole("dialog").getByLabel("Repeat")).toHaveValue("Every 30 minutes");
   await page.keyboard.press("Escape");
   await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
-  await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
+  await summary.getByText("Files and links", {exact: true}).click();
+  await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link", {name: "Example Domains"})).toBeVisible();
   const access = summary.getByRole("region", {name: "Can access"});
   await expect(access.getByText("Restore requested", {exact: true})).toBeVisible();
   await access.getByRole("button", {name: "Review access restore request"}).click();
@@ -54,7 +58,10 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
-  await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
+  const repositories = summary.getByRole("region", {name: "Sources"});
+  for (const repo of ["agentsfleet/linkwarden", "agentsfleet/platform-images"]) await repositories.locator("summary").filter({hasText: repo}).click();
+  await expect(repositories.getByRole("link", {name: /agentsfleet\/linkwarden/})).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
+  await expect(repositories.getByRole("link", {name: /agentsfleet\/platform-images/})).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
   await page.locator("#watch-capture > summary").click();
   const capture = page.getByRole("region", {name: "Browser screenshot"});
@@ -72,7 +79,7 @@ test("the restore drill and separate tool reference share one receipt presentati
   await expect(flap.locator("button, details, [data-icon*=caret]")).toHaveCount(0);
   const files = page.getByRole("region", {name: "Changes", exact: true});
   await expect(files.locator("li")).toHaveText("CAUSE.md+2");
-  await expect(files.locator("button, details, pre, [data-icon*=caret]")).toHaveCount(0);
+  await expect(files.locator("li :is(button, details, pre, [data-icon*=caret])")).toHaveCount(0);
 
   await expect(chat.locator("#tool-reference")).toHaveCount(0);
   const design = await page.context().newPage();
@@ -198,7 +205,9 @@ test("the public search conversation keeps the page read and the other search re
   await chat.getByRole("button", {name: "Quote response"}).click();
   await expect(page.getByRole("textbox", {name: "Message Restore and verify"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
   await page.reload();
-  const links = page.getByRole("region", {name: "Sources", exact: true}).getByRole("link");
+  await page.getByText("Files and links", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
+  const links = page.getByRole("region", {name: "Sources", exact: true}).locator(".web-sources a");
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
   await expect(links.nth(1)).toHaveAttribute("href", "https://www.iana.org/domains/reserved");
@@ -214,7 +223,8 @@ test("the browser conversation saves a screenshot and keeps the search links", a
     const screenshotRow = chat.locator("#domain-browser-capture");
     await screenshotRow.locator(":scope > summary").click();
     const thumbnail = screenshotRow.getByRole("link", {name: "Save screenshot as reserved-domains.png"});
-    const sources = page.getByRole("region", {name: "Sources", exact: true});
+    await page.getByText("Files and links", {exact: true}).click();
+    const sources = page.getByRole("region", {name: "Sources", exact: true}).locator(".web-sources");
     const destinationUrl = "https://www.iana.org/domains/reserved";
     const preview = thumbnail.locator("img");
     await expect(preview).toHaveJSProperty("naturalWidth", 960);
@@ -232,6 +242,7 @@ test("the browser conversation saves a screenshot and keeps the search links", a
     expect(await readFile(await download.path())).toEqual(await image.body());
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.reload();
+    await page.getByText("Files and links", {exact: true}).click();
     await expect(screenshotRow.locator(":scope > summary")).toBeVisible();
     await expect(sources.getByRole("link", {name: destination})).toHaveAttribute("href", destinationUrl);
   });
@@ -246,8 +257,12 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page).toHaveURL(/#fleet-1$/);
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
+  await page.getByText("Environment", {exact: true}).click();
   await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
-  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No workspace access configured");
+  await expect(page.getByRole("region", {name: "Sources"})).toContainText("agentsfleet/linkwarden");
+  await expect(page.getByRole("region", {name: "Sources"})).toContainText("agentsfleet/platform-images");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("GitHub");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("REGISTRY_TOKEN");
   await expect(page.getByRole("region", {name: "Remembers"})).toContainText("No pinned memories");
   await expect(page.getByRole("switch", {name: "Allow all public internet access"})).not.toBeChecked();
   await expect(page.getByRole("switch", {name: "Packages"})).not.toBeChecked();

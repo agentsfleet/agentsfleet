@@ -65,17 +65,16 @@ pub enum Rotated {
 /// mint that called this — see the module note.
 pub async fn rotate_refresh_token(
     vault: &Vault,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     name: &str,
     posted: &str,
     replacement: &str,
 ) -> Result<Rotated> {
-    // A name the vault would refuse holds no row to write into.
-    let Ok(name) = SecretName::parse(name) else {
+    let Ok(secret_name) = SecretName::parse(name) else {
         return Ok(Rotated::SkippedStale);
     };
     let rewritten = vault
-        .rewrite(workspace, &name, |stored| {
+        .tenant_rewrite(tenant, secret_name.as_str(), |stored| {
             let mut handle =
                 SecretObject::parse(stored.expose()).map_err(|_shape| vault_data_invalid())?;
             // Compares against what this exchange actually posted, which is the

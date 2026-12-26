@@ -14,12 +14,12 @@
 //! the value comes from a fixed allowlist would be a promise a reader has to
 //! verify by following the value back.
 //!
-//! Here it is not a promise. [`SortOrder::order_by`] is a method on a `Copy`
-//! enum, and the only way to obtain one of those enums is
-//! [`SortOrder::parse`], which answers `None` for anything it does not
-//! recognise. There is no expression anywhere that turns a query string into an
-//! ORDER BY clause, so there is nothing to audit — a caller-supplied sort is
-//! not a value this module can produce.
+//! Here it is not a promise. Every ordering is a `Copy` enum implementing
+//! [`SortOrder`], obtained only from [`SortOrder::parse`], which answers
+//! `None` for anything it does not recognise, and decoded through
+//! [`SortOrder::boundary`]. There is no expression anywhere that turns a query
+//! string into an ORDER BY clause, so there is nothing to audit — a
+//! caller-supplied sort is not a value this module can produce.
 //!
 //! # Why this is in the value layer and not beside the handlers
 //!
@@ -94,17 +94,6 @@ pub trait SortOrder: Copy + Sized {
     /// coerced to the default — a caller asking for an ordering that silently
     /// becomes a different one pages through data they did not ask for.
     fn parse(raw: &str) -> Option<Self>;
-
-    /// The ORDER BY clause, which is a literal of this crate's and never a
-    /// caller's.
-    ///
-    /// Always ends in the row id, and that is not decoration: two rows sharing
-    /// a creation millisecond need a tiebreak, or the seek below skips one of
-    /// them.
-    fn order_by(self) -> &'static str;
-
-    /// The row-value comparator the seek uses, which follows the direction.
-    fn comparator(self) -> Comparator;
 
     /// Which kind of boundary value a cursor for this ordering carries.
     fn boundary(self) -> BoundaryKind;

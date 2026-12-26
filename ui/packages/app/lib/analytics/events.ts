@@ -21,7 +21,7 @@ export const EVENTS = {
   // An operator forgot a memory entry from the console right rail.
   // Props carry the fleet id and outcome — never the memory key or content.
   fleet_memory_forgotten: "fleet_memory_forgotten",
-  integration_requested: "integration_requested",
+  app_requested: "app_requested",
   approval_resolved: "approval_resolved",
   // The dashboard error boundary rendered. Until this existed the boundary
   // received the Error and dropped it, so every dashboard failure was invisible
@@ -49,7 +49,7 @@ export type EventProps = {
   // Forgetting a memory is the operator's correction path. `outcome` is the
   // coarse success/failure. No memory `content`, no key text.
   [EVENTS.fleet_memory_forgotten]: { fleet_id: string; outcome: string };
-  [EVENTS.integration_requested]: { integration_id: string; integration_name: string };
+  [EVENTS.app_requested]: { app_id: string; app_name: string };
   [EVENTS.approval_resolved]: { gate_id: string; decision: string; has_reason: boolean };
   // `error_name` is the error's CLASS ("TypeError"), never its message: a
   // message is free text and routinely carries a URL, id, or payload fragment
@@ -80,7 +80,7 @@ export const EVENT_PROP_KEYS = {
   [EVENTS.secret_added]: ["secret_name"],
   [EVENTS.fleet_viewed]: ["fleet_id", "status"],
   [EVENTS.fleet_memory_forgotten]: ["fleet_id", "outcome"],
-  [EVENTS.integration_requested]: ["integration_id", "integration_name"],
+  [EVENTS.app_requested]: ["app_id", "app_name"],
   [EVENTS.approval_resolved]: ["gate_id", "decision", "has_reason"],
   [EVENTS.dashboard_error_shown]: ["error_name", "digest", "attempt"],
 } as const satisfies { [E in EventName]: readonly (keyof EventProps[E])[] };

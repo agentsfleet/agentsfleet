@@ -21,9 +21,9 @@ dependencies = [
 
 [[package]]
 name = "actix-http"
-version = "3.23.3"
+version = "3.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4f74f87ab22ee452311b8af50a8260fef3d6bf2fd910275bffd0057304e6bce"
+checksum = "86cb34689cc22d4de2861a814715f605d361f0d1f46c5e0b7adc201f89c835fe"
 dependencies = [
  "actix-codec",
  "actix-service",
@@ -53,9 +53,9 @@ dependencies = [
 
 [[package]]
 name = "actix-router"
-version = "0.5.9"
+version = "0.5.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce80ac202cae4996a5c69f754bb078447939c78625f242b4577d63f5d895d83"
+checksum = "e20c217b79d460af5cb3b6883627c49eee92cae4ab7c07e3c269560f958cfe36"
 dependencies = [
  "bytestring",
  "cfg-if",
@@ -113,9 +113,9 @@ dependencies = [
 
 [[package]]
 name = "actix-web"
-version = "4.24.2"
+version = "4.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94b14233b4059049320d50468233bcfdb548feeaa8bb70d1f5feb9552b3a2684"
+checksum = "69af45a3327f12eb4e92df90d24decf6198d270e91c580acd48699e9dea71033"
 dependencies = [
  "actix-codec",
  "actix-http",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "af_cgroup"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "backon",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "af_chunk_store"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "af_config"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "garde",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "af_context"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "af_core"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_validate",
  "aws-lc-rs",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "af_crypto"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "aws-lc-rs",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "af_e2e"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "aes-gcm",
  "af_context",
@@ -311,10 +311,10 @@ dependencies = [
  "af_wire",
  "afd_admin",
  "afd_api_wire",
+ "afd_app",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "af_egress"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "af_fleet_runtime"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "af_guest_wire"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "base64 0.23.1",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "af_observability"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "af_otlp"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "af_providers"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "af_secrets"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "af_stream"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "af_validate"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "garde",
  "serde",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "af_webhook"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "af_wire"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_validate",
  "const_format",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "afd_admin"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -640,11 +640,11 @@ dependencies = [
  "afd_api_runner",
  "afd_api_tenant",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_ingress"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -708,9 +708,9 @@ dependencies = [
  "af_validate",
  "af_webhook",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_auth",
- "afd_connector",
  "afd_fleet",
  "afd_http",
  "afd_identity",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_operator"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -758,16 +758,16 @@ dependencies = [
 
 [[package]]
 name = "afd_api_runner"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_observability",
  "af_validate",
  "af_wire",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_fleet",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_tenant"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -802,11 +802,11 @@ dependencies = [
  "af_validate",
  "af_wire",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_wire"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_validate",
  "af_wire",
@@ -848,84 +848,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "afd_approval"
-version = "0.425.0"
-dependencies = [
- "af_core",
- "af_crypto",
- "af_wire",
- "afd_api_wire",
- "afd_bus",
- "afd_db",
- "afd_state",
- "afd_turns",
- "jiff 1.1.1",
- "jiff-sqlx",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "afd_auth"
-version = "0.425.0"
-dependencies = [
- "af_core",
- "af_crypto",
- "af_wire",
- "hex",
- "thiserror 2.0.24",
- "tokio",
-]
-
-[[package]]
-name = "afd_billing"
-version = "0.425.0"
-dependencies = [
- "af_core",
- "af_crypto",
- "af_wire",
- "afd_db",
- "async-trait",
- "base64 0.23.1",
- "futures-util",
- "jiff 1.1.1",
- "jiff-sqlx",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "afd_bus"
-version = "0.425.0"
-dependencies = [
- "af_core",
- "af_observability",
- "af_validate",
- "async-nats",
- "async-trait",
- "bytes",
- "futures-util",
- "garde",
- "scopeguard",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "afd_connector"
-version = "0.425.0"
+name = "afd_app"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -957,8 +881,84 @@ dependencies = [
 ]
 
 [[package]]
+name = "afd_approval"
+version = "0.450.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_wire",
+ "afd_api_wire",
+ "afd_bus",
+ "afd_db",
+ "afd_state",
+ "afd_turns",
+ "jiff 1.1.1",
+ "jiff-sqlx",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "afd_auth"
+version = "0.450.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_wire",
+ "hex",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
+name = "afd_billing"
+version = "0.450.0"
+dependencies = [
+ "af_core",
+ "af_crypto",
+ "af_wire",
+ "afd_db",
+ "async-trait",
+ "base64 0.23.1",
+ "futures-util",
+ "jiff 1.1.1",
+ "jiff-sqlx",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "afd_bus"
+version = "0.450.0"
+dependencies = [
+ "af_core",
+ "af_observability",
+ "af_validate",
+ "async-nats",
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "garde",
+ "scopeguard",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "afd_credential"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "afd_cron"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1020,7 +1020,7 @@ dependencies = [
 
 [[package]]
 name = "afd_db"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_fleet_runtime",
@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_chunk_store",
  "af_context",
@@ -1054,11 +1054,11 @@ dependencies = [
  "af_wire",
  "afd_admin",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_lifecycle"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_ops"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "afd_gateway"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "afd_http"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1208,11 +1208,11 @@ dependencies = [
  "af_wire",
  "afd_admin",
  "afd_api_wire",
+ "afd_app",
  "afd_approval",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "afd_identity"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1266,7 +1266,7 @@ dependencies = [
 
 [[package]]
 name = "afd_ingress"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1274,8 +1274,8 @@ dependencies = [
  "af_webhook",
  "af_wire",
  "afd_api_wire",
+ "afd_app",
  "afd_bus",
- "afd_connector",
  "afd_db",
  "afd_outbound",
  "afd_state",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "afd_mail"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "afd_memory"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1343,13 +1343,13 @@ dependencies = [
 
 [[package]]
 name = "afd_outbound"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
  "af_observability",
+ "afd_app",
  "afd_bus",
- "afd_connector",
  "afd_db",
  "afd_state",
  "afd_vault",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "afd_runner"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1398,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "afd_sse"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1416,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "afd_state"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -1430,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "afd_tenant"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "afd_turns"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1483,7 +1483,7 @@ dependencies = [
 
 [[package]]
 name = "afd_vault"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "afg_agent"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1534,7 +1534,7 @@ dependencies = [
 
 [[package]]
 name = "afg_entry"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1561,7 +1561,7 @@ dependencies = [
 
 [[package]]
 name = "afr_agent"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "afr_cgroup"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1622,7 +1622,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine_firecracker"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "afr_firewall"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "afr_engine",
@@ -1693,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "afr_guest_client"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "afr_image"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "afr_memory"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -1760,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "afr_supervisor"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "afr_telemetry"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "afr_tools"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_core",
  "af_egress",
@@ -1857,6 +1857,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "dashmap",
+ "futures-util",
  "garde",
  "guffbolt",
  "image",
@@ -1875,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleet_runner"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1926,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleetd"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "af_config",
  "af_core",
@@ -1943,11 +1944,11 @@ dependencies = [
  "afd_api_operator",
  "afd_api_runner",
  "afd_api_tenant",
+ "afd_app",
  "afd_approval",
  "afd_auth",
  "afd_billing",
  "afd_bus",
- "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_db",
@@ -1977,6 +1978,7 @@ dependencies = [
  "hyper-util",
  "jiff 1.1.1",
  "mimalloc",
+ "moka",
  "opentelemetry 0.33.1",
  "opentelemetry-appender-tracing",
  "rcgen",
@@ -2364,9 +2366,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sigv4"
-version = "1.7.1"
+version = "1.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc0965153de30a2a1e07b331cc1b2007cb420dafbdf94ce92dd2faf9d18e8e5b"
+checksum = "61efaa25dde309361451c100d785fc8c5b432db28438f445f4ebc895c879ea1d"
 dependencies = [
  "aws-credential-types",
  "aws-smithy-http",
@@ -2849,9 +2851,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.15.0"
+version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -3859,9 +3861,9 @@ dependencies = [
 
 [[package]]
 name = "faster-hex"
-version = "2.1.0"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52094542d09210d54b87d1a7a13996182c8170cd84e7baa56b332b7ca0d7a7de"
+checksum = "e98d526a729262d9977f396407aa76759e94033539dd66a4ca1a0add013f2b11"
 dependencies = [
  "defmt 0.3.101",
  "serde",
@@ -4812,7 +4814,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e198121152a397ad1007e3334931b04b393fa17f6af34f17b33e376b15bf5ea"
 dependencies = [
  "bstr",
- "faster-hex 2.1.0",
+ "faster-hex 2.2.0",
  "gix-error",
  "gix-trace",
 ]
@@ -5298,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "aho-corasick",
  "axum",
@@ -5334,7 +5336,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt-ai"
-version = "0.425.0"
+version = "0.450.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -5432,9 +5434,9 @@ dependencies = [
 
 [[package]]
 name = "hashify"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04a037b1848eada162d6534c206770180e6bfc0eaa97292250c3e7179d8b1f73"
+checksum = "f1966622962302c79db357eb51f3ef711f31f484722dabda3fb1874d5edd82eb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6213,12 +6215,13 @@ dependencies = [
 
 [[package]]
 name = "js-sys"
-version = "0.3.107"
+version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a"
+checksum = "33915f1f0a132c7128a9498205a2a52446ad796544e3e3b95dda059c48b7a849"
 dependencies = [
  "cfg-if",
  "futures-util",
+ "tokio",
  "wasm-bindgen",
 ]
 
@@ -6493,9 +6496,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lz4_flex"
-version = "0.14.2"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
+checksum = "fd299669dda1653203f6964918007a601ac97198f71d3db01c6037f32f0c15db"
 
 [[package]]
 name = "markup5ever"
@@ -7366,9 +7369,9 @@ dependencies = [
 
 [[package]]
 name = "pastey"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "pem"
@@ -7526,9 +7529,9 @@ dependencies = [
 
 [[package]]
 name = "posthog"
-version = "1.23.0"
+version = "1.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10124648884b3a3ff82d3c5e80ee1e0a07072786ffc15b7eea2dddcc56fa70cf"
+checksum = "5f46b1a7c6fad205730ef2c491ac5998f31e045ac8026138dc1e38fc7e051703"
 dependencies = [
  "brotli",
  "bytes",
@@ -7580,9 +7583,9 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "prettyplease"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
+checksum = "8028fe432c062400a200c8de24e184a5ef286b7430d4405f5bbf99d03bb1d642"
 dependencies = [
  "proc-macro2",
  "syn 3.0.10",
@@ -7590,9 +7593,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
 ]
@@ -7752,9 +7755,9 @@ dependencies = [
 
 [[package]]
 name = "pxfm"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea015e6c901a4b227b5ac92585b059d1720fe90df351638af4557da4823a5aca"
+checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "qlog"
@@ -8819,9 +8822,9 @@ dependencies = [
 
 [[package]]
 name = "siphasher"
-version = "1.0.5"
+version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
+checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "slab"
@@ -10129,9 +10132,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-bindgen"
-version = "0.2.130"
+version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c"
+checksum = "18e5f814917065b8ddd19846d13f505774b4a5467eecb0bbe8d4b09212855868"
 dependencies = [
  "cfg-if",
  "rustversion",
@@ -10141,20 +10144,19 @@ dependencies = [
 
 [[package]]
 name = "wasm-bindgen-futures"
-version = "0.4.80"
+version = "0.4.81"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e14e0327cb5368ad60ccb22d04a9827a693c95a926d8d125e9fa39e0baec501"
+checksum = "251b574f4957d9436b8af2536b4a26570593b4d752187881b07d9e231d5e608c"
 dependencies = [
  "js-sys",
- "tokio",
  "wasm-bindgen",
 ]
 
 [[package]]
 name = "wasm-bindgen-macro"
-version = "0.2.130"
+version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9"
+checksum = "d872aa2e0562d356030319721e531a8ed7d9a5993665fdbec34164f39b91b1a8"
 dependencies = [
  "quote",
  "wasm-bindgen-macro-support",
@@ -10162,9 +10164,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-bindgen-macro-support"
-version = "0.2.130"
+version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a"
+checksum = "7ee02243e690d838d8614750216a99a50c90d06273916bfe0fc863c708b95fe1"
 dependencies = [
  "bumpalo",
  "proc-macro2",
@@ -10175,9 +10177,9 @@ dependencies = [
 
 [[package]]
 name = "wasm-bindgen-shared"
-version = "0.2.130"
+version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
+checksum = "dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4"
 dependencies = [
  "unicode-ident",
 ]
@@ -10197,9 +10199,9 @@ dependencies = [
 
 [[package]]
 name = "web-sys"
-version = "0.3.107"
+version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
+checksum = "9c9d4be7b2cd23cc3846041f92aad9858065ac34a8c384770c82e5f6a5a2f937"
 dependencies = [
  "js-sys",
  "wasm-bindgen",

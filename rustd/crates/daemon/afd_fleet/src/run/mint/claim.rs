@@ -24,14 +24,12 @@
 //! table's `provider` column; the connector registry's names are held to it in
 //! both directions by a test rather than trusted to match.
 
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_credential::credential::{github, oauth};
-use afd_credential::secrets::connector::{Connectors, Exchange, FIELD_INTEGRATION};
+use afd_credential::secrets::app::{AppCredentials, Exchange, FIELD_APP};
 use serde_json::Value;
 
-use crate::error::{
-    Result, connector_reconnect_required, github_reconnect_required, integration_not_connected,
-};
+use crate::error::{Result, app_not_connected, app_reconnect_required, github_reconnect_required};
 
 /// What the mint must still prove before it may exchange this handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +40,7 @@ pub(in crate::run) enum Claim {
     Unowned,
     /// An App installation, which the workspace must have connected itself.
     Installation {
-        /// The provider, as `connector.installs.provider` holds it.
+        /// The provider, as `app.connections.provider` holds it.
         provider: Provider,
         /// The installation, as the exchange would mint for it.
         id: u64,
@@ -52,30 +50,30 @@ pub(in crate::run) enum Claim {
 /// Reads what `handle`, opened under `requested`, would have the broker do.
 ///
 /// # Errors
-/// Refuses an on-demand handle filed under a name other than its connector's,
-/// as not connected: the requested integration holds no connection of its own.
+/// Refuses an on-demand handle filed under a name other than its app's,
+/// as not connected: the requested app holds no connection of its own.
 /// Refuses a GitHub handle that names no readable installation as a reconnect,
 /// the same answer the exchange would give it, and a refresh handle steering
 /// its post anywhere the connect flow does not write as a reconnect too.
 pub(in crate::run) fn claim(
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
     requested: &str,
     handle: &Value,
 ) -> Result<Claim> {
-    let Some(connector) = handle
-        .get(FIELD_INTEGRATION)
+    let Some(entry) = handle
+        .get(FIELD_APP)
         .and_then(Value::as_str)
-        .and_then(|named| connectors.resolve(named))
+        .and_then(|named| apps.resolve(named))
     else {
         return Ok(Claim::Unowned);
     };
-    match connector.exchange() {
+    match entry.exchange() {
         Exchange::Stored => Ok(Claim::Unowned),
         Exchange::OAuthRefresh { .. } => {
-            let provider = filed_as(connector.name(), requested)?;
+            let provider = filed_as(entry.name(), requested)?;
             refresh(provider, handle)
         }
-        Exchange::GithubApp => filed_as(connector.name(), requested)?
+        Exchange::GithubApp => filed_as(entry.name(), requested)?
             .zip(github::installation(handle))
             .map(|(provider, id)| Claim::Installation { provider, id })
             .ok_or_else(github_reconnect_required),
@@ -90,7 +88,7 @@ pub(in crate::run) fn claim(
 fn filed_as(connector: &str, requested: &str) -> Result<Option<Provider>> {
     (connector == requested)
         .then(|| Provider::parse(connector))
-        .ok_or_else(integration_not_connected)
+        .ok_or_else(app_not_connected)
 }
 
 /// Whether a refresh handle posts only where its connector's connect flow
@@ -107,7 +105,7 @@ fn refresh(provider: Option<Provider>, handle: &Value) -> Result<Claim> {
         {
             Ok(Claim::Unowned)
         }
-        oauth::Steer::To(_) => Err(connector_reconnect_required()),
+        oauth::Steer::To(_) => Err(app_reconnect_required()),
     }
 }
 

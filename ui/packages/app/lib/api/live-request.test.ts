@@ -94,4 +94,61 @@ describe("a browser request through the live proxy", () => {
     await expect(pending).rejects.toMatchObject({status: 502});
     expect(cancel).toHaveBeenCalledOnce(); expect(stream.locked).toBe(false);
   });
+  it("retries once after Retry-After on 429 UZ-API-001 for GET and non-empty operation_id POST, never for plain or blank operation_id POST", async () => {
+    const limited = (retryAfter?: string) => response(
+      {error_code: "UZ-API-001", user_message: "Too many requests."},
+      429,
+      retryAfter === undefined ? {} : {"Retry-After": retryAfter},
+    );
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(response({value: "after-get"}))
+      .mockResolvedValueOnce(limited("0.005"))
+      .mockResolvedValueOnce(response({value: "after-post"}))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("3600"));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(liveRequest({path: "/live/read"}, Shape, signal())).resolves.toEqual({value: "after-get"});
+    await expect(liveRequest({path: "/live/create", method: "POST", body: {operation_id: "0199a0b0-0000-7000-8000-000000000001"}}, Shape, signal())).resolves.toEqual({value: "after-post"});
+    await expect(liveRequest({path: "/live/unsafe", method: "POST", body: {text: "once"}}, Shape, signal())).rejects.toMatchObject({status: 429, code: "UZ-API-001"});
+    await expect(liveRequest({path: "/live/blank-op", method: "POST", body: {operation_id: "   "}}, Shape, signal())).rejects.toMatchObject({status: 429, code: "UZ-API-001"});
+    await expect(liveRequest({path: "/live/read"}, Shape, signal())).rejects.toMatchObject({status: 429, code: "UZ-API-001"});
+    await expect(liveRequest({path: "/live/too-long"}, Shape, signal())).rejects.toMatchObject({status: 429, code: "UZ-API-001"});
+    expect(fetch).toHaveBeenCalledTimes(9);
+
+    const owner = new AbortController();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(limited("   ")));
+    const waiting = liveRequest({path: "/live/abort"}, Shape, owner.signal);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    owner.abort();
+    await expect(waiting).rejects.toMatchObject({status: 502});
+
+    const invalid = new AbortController();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(limited("invalid")));
+    const invalidWaiting = liveRequest({path: "/live/invalid-header"}, Shape, invalid.signal);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    invalid.abort();
+    await expect(invalidWaiting).rejects.toMatchObject({status: 502});
+
+    const overflow = new AbortController();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(limited("9".repeat(400))));
+    const overflowWaiting = liveRequest({path: "/live/overflow-header"}, Shape, overflow.signal);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    overflow.abort();
+    await expect(overflowWaiting).rejects.toMatchObject({status: 502});
+
+    const zeroAbort = new AbortController();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error_code":"UZ-API-001"}'));
+        controller.close();
+        zeroAbort.abort();
+      },
+    }), {status: 429, headers: {"Retry-After": "0"}})));
+    await expect(liveRequest({path: "/live/zero-abort"}, Shape, zeroAbort.signal)).rejects.toMatchObject({status: 502});
+  });
 });

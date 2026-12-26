@@ -12,7 +12,7 @@ import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { wsFleetSubagentsPath, wsFleetTurnsPath } from "../../lib/api-paths.ts";
 import { cliErrorCode } from "../../lib/cli-error-render.ts";
-import { readEveryPage } from "../../lib/every-page.ts";
+import { parseRequestedLimit, readEveryPage, readLimitedPages } from "../../lib/every-page.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { validateRequiredId } from "../../lib/id.ts";
 import { formatSubagentSummary } from "./lifecycle-activity.ts";
@@ -88,12 +88,7 @@ export const logsEffectFromFlags = (
       isString(flags.limit) && flags.limit.length > 0
         ? flags.limit
         : DEFAULT_LOGS_LIMIT;
-    const qs = new URLSearchParams();
-    qs.set("limit", limit);
-    if (isString(flags.cursor) && flags.cursor.length > 0) {
-      qs.set("cursor", flags.cursor);
-    }
-    const path = `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`;
+    const requestedLimit = parseRequestedLimit(limit);
 
     const token = yield* resolveAuthToken;
     // The turns are what was asked for, so a failed subagent read is said
@@ -103,7 +98,17 @@ export const logsEffectFromFlags = (
     );
     const subagents = Result.isSuccess(read) ? read.success.items : [];
     const unread = Result.isFailure(read) ? read.failure : undefined;
-    const res = yield* http.request<LogsResponse>({ path, token });
+    const res = yield* readLimitedPages(
+      "turn",
+      requestedLimit,
+      isString(flags.cursor) && flags.cursor.length > 0 ? flags.cursor : undefined,
+      (pageLimit, cursor) => {
+        const qs = new URLSearchParams();
+        qs.set("limit", pageLimit === undefined ? limit : String(pageLimit));
+        if (cursor !== undefined) qs.set("cursor", cursor);
+        return http.request<LogsResponse>({ path: `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`, token });
+      },
+    );
 
     if (output.format !== OUTPUT_FORMAT.text) {
       yield* output.success(LOGS_LISTED, {

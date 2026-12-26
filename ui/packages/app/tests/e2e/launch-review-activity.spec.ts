@@ -3,7 +3,7 @@ import { test } from "./fixtures/chat-probe";
 import { LAUNCH_REPLIES } from "./fixtures/launch-review-activity";
 
 const LABELS = ["Read 3 files", "Viewed 2 images", "UI reviewer started", "Edited files, ran 3 commands", "UI reviewer finished",
-  "Used GitHub integration", "Started preview server", "Checked desktop and mobile layouts"];
+  "Used GitHub app", "Started preview server", "Checked desktop and mobile layouts"];
 
 test("Launch review interleaves eight keyboard disclosures with the answer and retains raw work", async ({page, chatProbe, isMobile}, info) => {
   if (!isMobile) await page.setViewportSize({width: 1440, height: 1024});

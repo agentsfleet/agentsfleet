@@ -9,7 +9,7 @@
 //! together; keeping it out of the HTTP layer means no handler is in a position
 //! to assemble one.
 
-use af_core::paging::{BoundaryKind, Comparator, SortOrder};
+use af_core::paging::{BoundaryKind, SortOrder};
 
 /// How a tenant's api-keys are ordered.
 ///
@@ -42,26 +42,6 @@ impl SortOrder for ApiKeySort {
         }
     }
 
-    /// Every clause ends in the row id, and that is not decoration: two keys
-    /// minted in the same millisecond, or sharing a name across a rename, have
-    /// no order between them otherwise — and a seek past that boundary drops
-    /// one of them from every page it could appear on.
-    fn order_by(self) -> &'static str {
-        match self {
-            Self::CreatedAscending => "created_at ASC, id ASC",
-            Self::CreatedDescending => "created_at DESC, id DESC",
-            Self::NameAscending => "name ASC, id ASC",
-            Self::NameDescending => "name DESC, id DESC",
-        }
-    }
-
-    fn comparator(self) -> Comparator {
-        match self {
-            Self::CreatedAscending | Self::NameAscending => Comparator::Ascending,
-            Self::CreatedDescending | Self::NameDescending => Comparator::Descending,
-        }
-    }
-
     fn boundary(self) -> BoundaryKind {
         match self {
             Self::CreatedAscending | Self::CreatedDescending => BoundaryKind::Timestamp,
@@ -91,43 +71,12 @@ mod tests {
     }
 
     #[test]
-    fn no_ordering_names_the_digest_column() {
-        // A sort by `key_hash` would let a caller binary-search the stored
-        // digest one page at a time, which is an offline attack served over
-        // HTTP. The allowlist is the only thing stopping it, so this asserts
-        // the allowlist rather than trusting it.
-        for sort in [
-            ApiKeySort::CreatedAscending,
-            ApiKeySort::CreatedDescending,
-            ApiKeySort::NameAscending,
-            ApiKeySort::NameDescending,
-        ] {
-            assert!(!sort.order_by().contains("key_hash"), "{sort:?}");
-            assert!(sort.order_by().ends_with("id ASC") || sort.order_by().ends_with("id DESC"));
-        }
-    }
-
-    #[test]
-    fn a_boundary_kind_follows_the_column_the_clause_names() {
+    fn a_boundary_kind_follows_the_column_the_sort_names() {
         for sort in [ApiKeySort::CreatedAscending, ApiKeySort::CreatedDescending] {
             assert_eq!(sort.boundary(), BoundaryKind::Timestamp);
-            assert!(sort.order_by().starts_with("created_at"));
         }
         for sort in [ApiKeySort::NameAscending, ApiKeySort::NameDescending] {
             assert_eq!(sort.boundary(), BoundaryKind::Text);
-            assert!(sort.order_by().starts_with("name "));
-        }
-    }
-
-    #[test]
-    fn the_comparator_follows_the_direction() {
-        for sort in [ApiKeySort::CreatedAscending, ApiKeySort::NameAscending] {
-            assert_eq!(sort.comparator().as_sql(), ">");
-            assert!(sort.order_by().contains("ASC"));
-        }
-        for sort in [ApiKeySort::CreatedDescending, ApiKeySort::NameDescending] {
-            assert_eq!(sort.comparator().as_sql(), "<");
-            assert!(sort.order_by().contains("DESC"));
         }
     }
 }

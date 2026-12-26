@@ -1,6 +1,6 @@
 //! The integration lane's Postgres, as the fault suites need to address it.
 //!
-//! Split from `integration_pool_faults.rs` when a second suite needed the
+//! Split from `test_integration_pool_faults.rs` when a second suite needed the
 //! same three answers: where the lane's Postgres listens, which database is
 //! the lane's own, and how to point a role's configuration at a proxy that is
 //! standing in front of it.

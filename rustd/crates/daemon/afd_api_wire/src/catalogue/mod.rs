@@ -10,7 +10,6 @@
 use std::borrow::Cow;
 
 use af_validate::spans::{Span, disjoint};
-use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -29,8 +28,7 @@ pub const NO_BASE_TIER: &str = "prices must include a tier with prompt_tokens_ab
 pub struct CatalogueMetadata<'a> {
     /// Human-readable label; never used to route a request.
     #[serde(borrow)]
-    // limit: DB10
-    #[garde(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), custom(af_validate::rules::nul_free))]
+    #[garde(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS), custom(af_validate::rules::nul_free))]
     pub display_name: Cow<'a, str>,
     /// Verified request-context ceiling for this model and protocol.
     #[garde(range(min = CONTEXT_CAP_MIN))]

@@ -31,7 +31,7 @@ describe("New fleet", () => {
   });
   it("renders the composer without loading models or creating a fleet", async () => {
     expect(renderToStaticMarkup(await page())).toContain("New fleet composer");
-    expect(chat.mock.calls[0]?.[0]).toEqual({workspace: WORKSPACE});
+    expect(chat.mock.calls[0]?.[0]).toEqual({account: "account-owner", workspace: WORKSPACE});
     expect(request).not.toHaveBeenCalled();
     expect(workspaces).toHaveBeenCalledWith("synthetic-session");
   });

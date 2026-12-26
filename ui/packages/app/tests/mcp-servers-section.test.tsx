@@ -2,10 +2,10 @@ import { ServiceMark } from "@agentsfleet/design-system";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
-import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
+import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
 import { appCatalogue, hostedCatalogue } from "./helpers/hosted-catalogue";
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
+import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
+import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
 
 const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} />;
 
@@ -42,12 +42,11 @@ it("recovers unavailable lists, saves a new server, edits it, and removes the co
   await click(button("Delete server"));
   await waitFor(() => expect(document.activeElement).toBe(button("Add MCP server")));
   expect(screen.getByText("No MCP servers yet.")).toBeTruthy();
-  expect(actions.names).not.toHaveBeenCalled();
 });
 
-it("joins hosted entries using both slug and secret name and keeps the other rows editable", () => {
-  const owned = {...server, slug: notion.id, secret_name: notion.id};
-  const custom = {...server, id: "other", slug: notion.id, display_name: "Custom Notion", secret_name: "MY_KEY"};
+it("joins hosted entries by reserved app slug and keeps custom rows editable", () => {
+  const owned = {...server, slug: notion.id, has_token: true};
+  const custom = {...server, id: "other", slug: "custom-notion", display_name: "Custom Notion", has_token: true};
   render(<McpServersSection workspace={workspace} servers={[server, custom, owned]} hosted={[notion]} />);
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
   expect(within(screen.getByRole("listitem", {name: "Custom Notion"})).getByRole("button", {name: "Edit Custom Notion"})).toBeTruthy();
@@ -83,7 +82,7 @@ it("keeps other rows on an edit and preserves an unavailable list while a draft 
   expect(screen.getByRole("listitem", {name: secondary.display_name})).toBeTruthy();
   await click(button("Edit Support tools"));
   await screen.findByRole("dialog");
-  await click(screen.getByRole("checkbox", {name:"Enable for all fleets"}));
+  await click(screen.getByRole("checkbox", {name:"Enable for fleets in all workspaces"}));
   await click(button("Save changes"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("listitem", {name: secondary.display_name})).toBeTruthy();
@@ -112,7 +111,7 @@ it("adopts another client's probe result even when the settings version stays th
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("opens a hosted preset with no second vault read while searching", async () => {
+it("opens a hosted preset with inline token input while searching", async () => {
   render(<ConnectedAppsLayout><McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} /></ConnectedAppsLayout>);
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, {target: {value: "nobody"}});
@@ -123,13 +122,12 @@ it("opens a hosted preset with no second vault read while searching", async () =
   await click(within(row).getByRole("button", {name: "Use X API key"}));
   await screen.findByRole("dialog");
   expect((screen.getByLabelText("Quick setup") as HTMLSelectElement).value).toBe("X");
-  expect(await screen.findByRole("option", {name: "MY_TOKEN"})).toBeTruthy();
-  expect(actions.names).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Token or API key")).toBeTruthy();
 });
 
 it("describes every published app under its name and finds it by its description and each keyword", () => {
   render(<ConnectedAppsLayout>
-    <IntegrationsConnectors workspaceId={workspace} catalog={appCatalogue.filter(app => !app.mcp)} />
+    <AppsCatalogSection workspaceId={workspace} catalog={appCatalogue.filter(app => !app.mcp)} />
     <McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} />
   </ConnectedAppsLayout>);
   const row = (id: string) => document.getElementById("app-" + id)!;
@@ -165,7 +163,7 @@ it("shows an app the dashboard has no code for, before and after it is connected
   expect(row.querySelector("path")!.getAttribute("d")).toBe(artwork);
   expect(screen.getByRole("listitem", {name: "Notion"}).querySelector("path")!.getAttribute("d")).not.toBe(artwork);
   view.rerender(<McpServersSection workspace={workspace} hosted={[{...harbor, connected: true}]}
-    servers={[{...server, slug: harbor.id, secret_name: harbor.id, display_name: "Harbor"}]} />);
+    servers={[{...server, slug: harbor.id, has_token: true, display_name: "Harbor"}]} />);
   const connected = screen.getByRole("listitem", {name: "Harbor"});
   expect(within(connected).getByText("Track shipments")).toBeTruthy();
   expect(within(connected).getByRole("button", {name: "Manage Harbor"})).toBeTruthy();
@@ -173,7 +171,7 @@ it("shows an app the dashboard has no code for, before and after it is connected
 });
 
 it("retains the sign-in action on an existing manual connection", () => {
-  const manual = {...server, slug: "x", endpoint_url: "https://api.x.com/mcp", secret_name: "x-token", enabled: false};
+  const manual = {...server, slug: "x", endpoint_url: "https://api.x.com/mcp", has_token: true, enabled: false};
   const view = render(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue} />);
   const row = screen.getByRole("listitem", {name: server.display_name});
   expect(within(row).getByText("Search public posts")).toBeTruthy();
@@ -184,4 +182,20 @@ it("retains the sign-in action on an existing manual connection", () => {
   view.rerender(<McpServersSection workspace={workspace} servers={[manual]} hosted={hostedCatalogue.map(app => ({...app, configured: false}))} />);
   expect(within(row).queryByRole("button", {name: "Sign in to X"})).toBeNull();
   expect(row.querySelector("#app-x-mcp")).toBeTruthy();
+});
+
+it("deletes an organization MCP server without an explicit workspace parameter", async () => {
+  render(<McpServersSection servers={[server]} />);
+  await click(button("Delete Support tools"));
+  await click(button("Delete server"));
+  expect(actions.remove).toHaveBeenCalledWith(server.id, undefined);
+});
+
+it("prevents direct MCP removal with a blank workspace", async () => {
+  render(<McpServersSection organization="Indy" workspace=" " servers={[server]} />);
+  await click(button("Delete Support tools"));
+  expect(screen.getByText(/Indy’s organization/)).toBeTruthy();
+  await click(button("Delete server"));
+  expect(screen.getByRole("alert").textContent).toContain("Invalid workspace");
+  expect(actions.remove).not.toHaveBeenCalled();
 });

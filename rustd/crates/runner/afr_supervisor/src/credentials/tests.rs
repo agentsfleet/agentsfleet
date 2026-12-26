@@ -36,7 +36,7 @@ async fn a_mint_names_the_run_and_never_prints_its_token() {
         serde_json::from_slice(&drain(&mut calls).remove(0).body.unwrap()).unwrap();
     assert_eq!(
         sent,
-        serde_json::json!({"run_id": RUN_ID, "fencing_token": 7, "integration": "github", "scope": "contents:read"})
+        serde_json::json!({"run_id": RUN_ID, "fencing_token": 7, "app": "github", "scope": "contents:read"})
     );
 }
 

@@ -47,7 +47,7 @@ name: test-unit-rustd
 # installs its own pinned nightly because Miri is unavailable on stable.
 #
 # No coverage measurement here. These jobs run the unit tier only — the
-# integration tests are named `integration_*` and need Postgres and NATS, which
+# integration tests are named `test_integration_*` and need Postgres and NATS, which
 # this workflow deliberately does not have. `test-integration-rustd.yml`
 # measures both tiers in the runs that execute them.
 

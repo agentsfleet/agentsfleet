@@ -14,7 +14,7 @@ export const PRIME_FLEET = {
   researchChat: "research-chat",
   vaultSandbox: "vault-sandbox",
   releaseScout: "release-scout",
-  liveConnectors: "live-connectors",
+  liveConnectors: "live-apps",
 } as const;
 export type PrimeFleetName = (typeof PRIME_FLEET)[keyof typeof PRIME_FLEET];
 

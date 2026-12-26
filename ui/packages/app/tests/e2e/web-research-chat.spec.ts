@@ -51,6 +51,7 @@ test("a customer can follow a research question, both actions, and the cited ans
   await expect(citation).toBeVisible();
   await expect(citation).toHaveAttribute("href", first.url);
   const panel = page.getByRole("region", {name: "Sources", exact: true});
+  await panel.getByText("Files and links", {exact: true}).click();
   const sources = panel.getByRole("link");
   await expect(panel.getByRole("link", {name: first.title, exact: true})).toHaveAttribute("href", first.url);
   await expect(sources).toHaveCount(RESEARCH.sources.length);

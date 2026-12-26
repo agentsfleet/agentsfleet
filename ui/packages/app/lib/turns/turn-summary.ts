@@ -107,7 +107,7 @@ export function isSteerBy(actor: string, subject: string | null): boolean {
 // A source segment that is a bare opaque identifier — a Clerk user id, a Slack
 // member id, a UUID — must never render. These reach the label through a
 // `steer:<uid>` an exact match missed, a `continuation:steer:<uid>` chain, or a
-// connector actor like `slack:<member-id>`. The whole point of the sender label
+// app actor like `slack:<member-id>`. The whole point of the sender label
 // is that no operator sees an identifier (Invariant 2).
 const OPAQUE_ID = /^(user_|sess_|org_)/i;
 
@@ -136,7 +136,7 @@ export function senderLabelFor(actor: string, fleetName?: string): string {
   if (base === ACTOR.GATE_BLOCKED) return SENDER.APPROVAL_GATE;
   // The message's first line names the sending fleet; the label names its kind.
   if (base.startsWith(ACTOR.FLEET_STEER_PREFIX)) return SENDER.ANOTHER_FLEET;
-  // A connector actor such as `slack:<member-id>`: name the source, drop the id.
+  // An app actor such as `slack:<member-id>`: name the source, drop the id.
   const colon = base.indexOf(":");
   if (colon > 0) return sourceOf(base.slice(0, colon));
   return sourceOf(base);

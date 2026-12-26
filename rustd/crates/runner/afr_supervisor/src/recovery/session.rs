@@ -23,9 +23,8 @@ impl Session<'_> {
         if self.stop.is_cancelled() || self.plan.pin.operation_deadline <= clock::now() {
             return Err(error::config("checkpoint custody ended"));
         }
-        if clock::elapsed(clock::now(), self.plan.pin.expires_at)
-            > std::time::Duration::from_secs(90)
-        {
+        let renew_margin = std::time::Duration::from_secs(90);
+        if clock::elapsed(clock::now(), self.plan.pin.expires_at) > renew_margin {
             return Ok(());
         }
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
@@ -44,7 +43,7 @@ impl Session<'_> {
             )
             .await?;
         if renewed.id != self.plan.pin.id
-            || renewed.operation_deadline != self.plan.pin.operation_deadline
+            || renewed.operation_deadline < self.plan.pin.operation_deadline
         {
             return Err(error::config("checkpoint renewal changed native custody"));
         }

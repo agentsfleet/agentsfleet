@@ -58,7 +58,7 @@ describe("parseDataObject and resolveDataSource validation", () => {
 describe("secretAddEffectFromFlags JSON-mode already-exists", () => {
   test("emits JSON skipped payload when the endpoint reports the name taken", async () => {
     const { exit, cap } = await runAdd(
-      { name: "k", data: '{"x":1}' },
+      { name: "k", host: "api.example.com", data: '{"token":"t"}' },
       {
         jsonMode: true,
         http: httpLayerFailing(
@@ -84,7 +84,10 @@ describe("secretAddEffectFromFlags JSON-mode already-exists", () => {
         return Effect.succeed({});
       }) as HttpClient["request"],
     });
-    const { exit, cap } = await runAdd({ name: "k", data: '{"x":1}' }, { jsonMode: true, http });
+    const { exit, cap } = await runAdd(
+      { name: "k", host: "api.example.com", data: '{"token":"t"}' },
+      { jsonMode: true, http },
+    );
     expect(Exit.isSuccess(exit)).toBe(true);
     // One round-trip: the preflight read is gone, so a free name costs a
     // single POST and a taken one costs the same POST plus a 409.

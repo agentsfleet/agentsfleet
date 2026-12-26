@@ -9,7 +9,7 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
 use afd_api_tenant::services::McpConfig;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
 
@@ -82,7 +82,7 @@ pub struct BootConfig {
     pub(super) exchanger: Option<std::sync::Arc<dyn afd_credential::credential::Exchanger>>,
     /// A test boot's connector vendor boundary; never an environment option.
     #[cfg(feature = "test-util")]
-    pub(super) connector_endpoint: Option<String>,
+    pub(super) app_endpoint: Option<String>,
     /// Web vendor clients supplied by a live test's local listeners.
     #[cfg(feature = "test-util")]
     pub(crate) web_clients: Option<Box<(af_providers::web::Parallel, af_providers::web::Exa)>>,
@@ -222,15 +222,15 @@ impl BootConfig {
     /// The connector vendor boundary a test boot explicitly pinned.
     #[cfg(feature = "test-util")]
     #[must_use]
-    pub fn connector_endpoint(&self) -> Option<&str> {
-        self.connector_endpoint.as_deref()
+    pub fn app_endpoint(&self) -> Option<&str> {
+        self.app_endpoint.as_deref()
     }
 
     /// Pins a test boot's connector calls to a local vendor stand-in.
     #[cfg(feature = "test-util")]
     #[must_use]
-    pub fn with_connector_endpoint(mut self, endpoint: String) -> Self {
-        self.connector_endpoint = Some(endpoint);
+    pub fn with_app_endpoint(mut self, endpoint: String) -> Self {
+        self.app_endpoint = Some(endpoint);
         self
     }
 
@@ -241,7 +241,7 @@ impl BootConfig {
     pub fn slack_api_base(&self) -> &str {
         self.slack_api_url
             .as_deref()
-            .unwrap_or(afd_connector::slack::SLACK_API_BASE)
+            .unwrap_or(afd_app::slack::SLACK_API_BASE)
     }
 
     /// What a signup event from the identity provider is verified against.

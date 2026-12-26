@@ -12,7 +12,7 @@
     reason = "the harness's clients stand in for production's vendor, Slack and scheduler clients and reach only stubs or nothing; a proxy rule and a deadline are not what the router suites prove"
 )]
 
-use afd_connector::{Connectors, Exchange, Grants, PlatformApp};
+use afd_app::{Apps, Exchange, Grants, PlatformApp};
 use afd_cron::{Fire, Schedules as CronSchedules};
 use afd_ingress::Ingress;
 
@@ -74,14 +74,14 @@ impl Fleet {
     /// provider's own endpoint, which no test may reach — `Exchange::pointed_at`
     /// is the seam the crate already carries for exactly this, and pointing it
     /// at a loopback server is what makes a completed connect reachable at all.
-    pub(crate) fn with_live_connectors(
+    pub(crate) fn with_live_apps(
         mut self,
         database: Db,
         bus: afd_bus::Handle,
         vendor: String,
     ) -> Self {
         let kek = Arc::new(Kek::from_bytes(FIXTURE_KEK));
-        self.connectors = Connectors::new(
+        self.apps = Apps::new(
             PlatformApp::new(SecretVault::new(
                 database.clone(),
                 Arc::clone(&kek),

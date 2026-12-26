@@ -3,7 +3,7 @@ import { KeyIcon } from "@phosphor-icons/react/ssr";
 import { requireCredential } from "@/lib/auth/credential";
 import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { PROVIDER_MODE } from "@/lib/types";
-import { getConnectorCatalogCached, getTenantProviderCached, listSecretsCached } from "./lib/reads";
+import { getAppCatalogCached, getTenantProviderCached, listSecretsCached } from "./lib/reads";
 import SecretsList from "./components/SecretsList";
 import AddSecretDialog from "./components/AddSecretDialog";
 import { SECRETS_PAGE_TITLE } from "./copy";
@@ -25,7 +25,7 @@ export default async function SecretsPage({
     getTenantProviderCached(token),
     // The catalogue only names a connection's app, so it is read when there is one.
     secretsRead.then(({secrets}) => secrets.some(secret => secret.kind === SECRET_KIND.connection)
-      ? getConnectorCatalogCached(workspaceId, token).catch(() => [])
+      ? getAppCatalogCached(token, workspaceId).catch(() => [])
       : []),
   ]);
   // The secret backing the active self-managed provider can't be deleted from
@@ -34,7 +34,7 @@ export default async function SecretsPage({
     providerResult.mode === PROVIDER_MODE.self_managed
         ? providerResult.secret_ref
         : null;
-  // A connected connector's grant secret is named for its catalog id, and
+  // A connected app's grant secret is named for its catalog id, and
   // deleting that secret disconnects it — so the dialog must say so.
   const connections = Object.fromEntries(
     catalog.filter((entry) => entry.connected).map((entry) => [entry.id, entry.display_name]),

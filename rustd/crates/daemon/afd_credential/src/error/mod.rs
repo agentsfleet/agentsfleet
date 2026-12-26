@@ -86,12 +86,17 @@ impl Error {
     /// One table rather than two matches: a code and the sentence it is served
     /// with are one decision, and splitting them is how a variant acquires a
     /// code from one arm and a sentence from another.
-    const fn answer(&self) -> (ErrorCode, &'static str) {
+    fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
             ErrorKind::Datastore { .. } => {
                 (error_code::INTERNAL_DB_UNAVAILABLE, DETAIL_UNAVAILABLE)
             }
-            ErrorKind::Query { .. } => (error_code::INTERNAL_DB_QUERY, DETAIL_DATABASE_ERROR),
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                DETAIL_UNAVAILABLE,
+                DETAIL_DATABASE_ERROR,
+            ),
             // `Vault` is the vault crate's own failure, and that crate has
             // already decided what a caller is told. A failed statement, an
             // outage and an envelope that will not open are three different
@@ -139,13 +144,13 @@ impl Error {
 
     /// The registry code this failure answers with.
     #[must_use]
-    pub const fn code(&self) -> ErrorCode {
+    pub fn code(&self) -> ErrorCode {
         self.answer().0
     }
 
     /// The sentence the caller is told.
     #[must_use]
-    pub const fn detail(&self) -> &'static str {
+    pub fn detail(&self) -> &'static str {
         self.answer().1
     }
 

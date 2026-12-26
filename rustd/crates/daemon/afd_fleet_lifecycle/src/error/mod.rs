@@ -64,7 +64,13 @@ impl Error {
             // Three internal failures, one fixed sentence: a failed statement
             // and an unreadable row are this process's problem, and naming
             // which would leak the cause to whoever provoked it.
-            ErrorKind::Query { .. } | ErrorKind::RowMalformed { .. } | ErrorKind::Stored { .. } => {
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                detail::DATABASE_UNAVAILABLE,
+                detail::DATABASE_ERROR,
+            ),
+            ErrorKind::RowMalformed { .. } | ErrorKind::Stored { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             ErrorKind::NotFound => (error_code::AGENTSFLEET_NOT_FOUND, detail::NOT_FOUND),

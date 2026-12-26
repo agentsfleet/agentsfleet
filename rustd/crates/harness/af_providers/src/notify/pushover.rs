@@ -20,10 +20,7 @@ pub const MESSAGES_URL: &str = "https://api.pushover.net/1/messages.json";
 // limit: AU05
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
 
-/// The most of Pushover's own error text a refusal repeats, so its sentence
-/// stays one sentence; a longer text ends in "…".
-// limit: CN08
-const MAX_DETAIL_BYTES: usize = 140;
+// Pushover refusal text is already scrubbed and bounded by `MAX_REPLY_BYTES` (1 MiB).
 
 /// Pushover's priority wire integers: `Low => -1`, `Normal => omitted`, `High => 1`.
 #[must_use]
@@ -196,10 +193,7 @@ fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretStri
     if trimmed.is_empty() {
         return "request refused by Pushover".to_owned();
     }
-    match trimmed.get(..trimmed.floor_char_boundary(MAX_DETAIL_BYTES)) {
-        Some(cut) if cut.len() < trimmed.len() => format!("{cut}…"),
-        _ => trimmed.to_owned(),
-    }
+    trimmed.to_owned()
 }
 
 #[cfg(test)]

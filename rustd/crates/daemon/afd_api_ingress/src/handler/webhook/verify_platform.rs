@@ -21,7 +21,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
-use afd_connector::Provider;
+use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 
@@ -29,7 +29,7 @@ use super::text;
 use super::verifier::{InboundRequest, app_event_verifier};
 use super::verify::{ProvenApp, wall};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceApps as _};
 
 /// The scoped event a failed platform-secret read is logged under.
 pub(super) const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";
@@ -94,7 +94,7 @@ async fn proven<D: IngressPlane>(
 ///
 /// Split from [`proven`] because the two callers below differ only in WHERE the
 /// secret comes from — the ingress seam's platform bag for an App, the
-/// connector seam's `<provider>-app` bag for Slack — and nothing else. Keeping
+/// app seam's `app-<provider>` bag for Slack — and nothing else. Keeping
 /// the header read and the verdict mapping in one place is what stops the two
 /// from drifting into answering the same forged signature differently.
 pub(super) fn checked<D: IngressPlane>(
@@ -131,12 +131,12 @@ pub(super) fn checked<D: IngressPlane>(
 ///
 /// # Why the secret comes from the connector seam and not the ingress one
 ///
-/// A connector's signing secret is a FIELD of its `<provider>-app` vault bag —
+/// An app's signing secret is a FIELD of its `app-<provider>` vault bag —
 /// the same document the OAuth client id and secret live in, because one
 /// registration at the vendor produces all of them. [`proven`]'s reader looks
 /// for `webhook_secret` in a bag of its own, which that document does not
 /// carry, so pointing it here would fail closed on a correctly configured
-/// deployment. `afd_connector::app` is the one reader of that bag on either
+/// deployment. `afd_app::app` is the one reader of that bag on either
 /// daemon, which is what stops an operator being able to rotate half an app.
 ///
 /// The headers are the scheme's OWN, unlike [`verified_approval`] which reuses
@@ -147,7 +147,7 @@ pub(super) fn checked<D: IngressPlane>(
 /// `UZ-WH-020` for a deployment with no admin workspace, no app for this
 /// connector, or an app carrying no signing secret; `UZ-WH-010` for a
 /// signature that did not match and `UZ-WH-011` for one outside its window.
-pub(crate) async fn verified_connector_events<D: IngressPlane>(
+pub(crate) async fn verified_app_events<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
     scheme: Scheme,
@@ -159,7 +159,7 @@ pub(crate) async fn verified_connector_events<D: IngressPlane>(
     };
 
     let Some(secret) = services
-        .connectors()
+        .apps()
         .signing_secret(admin, provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?

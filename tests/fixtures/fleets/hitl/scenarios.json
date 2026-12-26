@@ -64,7 +64,7 @@
       {"name": "Recovery and scheduling", "cases": ["hitl-e1", "hitl-e2", "hitl-f1", "hitl-f2"]},
       {"name": "Delegation and access", "cases": ["hitl-g1", "hitl-g2", "hitl-g3"]},
       {"name": "Live integrations", "cases": ["hitl-h1", "hitl-h2", "hitl-h3", "hitl-h4", "hitl-h5a", "hitl-h5b", "hitl-h6", "hitl-h7"]},
-      {"name": "Set up test fleets", "cases": ["release-scout", "research-chat", "vault-sandbox", "live-connectors"]}
+      {"name": "Set up test fleets", "cases": ["release-scout", "research-chat", "vault-sandbox", "live-apps"]}
     ]
   }
 ]

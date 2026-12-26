@@ -43,16 +43,10 @@ impl<'a> RunMint<'a> {
 
 #[async_trait::async_trait]
 impl Mint for RunMint<'_> {
-    async fn mint(&self, integration: &str) -> af_egress::Result<Minted> {
-        mint(
-            self.plane,
-            self.run_id,
-            self.fencing_token,
-            integration,
-            None,
-        )
-        .await
-        .map_err(|refused| af_egress::Error::mint_refused(refused.code(), detail(&refused)))
+    async fn mint(&self, app: &str) -> af_egress::Result<Minted> {
+        mint(self.plane, self.run_id, self.fencing_token, app, None)
+            .await
+            .map_err(|refused| af_egress::Error::mint_refused(refused.code(), detail(&refused)))
     }
 }
 
@@ -68,22 +62,22 @@ fn detail(refused: &Error) -> String {
     }
 }
 
-/// Mints a credential for `integration` under the held run and its current fence.
+/// Mints a credential for `app` under the held run and its current fence.
 ///
 /// # Errors
-/// A refusal — an ungranted integration, a run no longer held, a stale fence — or a
+/// A refusal — an unconnected app, a run no longer held, a stale fence — or a
 /// transport failure. Minting is not retried: the caller decides.
 pub(crate) async fn mint(
     plane: &ControlPlane,
     run_id: &Uuid7,
     fencing_token: u64,
-    integration: &str,
+    app: &str,
     scope: Option<&str>,
 ) -> Result<Minted> {
     let request = MintCredentialRequest {
         run_id: Cow::Borrowed(run_id.as_str()),
         fencing_token,
-        integration: Cow::Borrowed(integration),
+        app: Cow::Borrowed(app),
         scope: scope.map(Cow::Borrowed),
     };
     let body = plane.mint(&request).await?;

@@ -71,7 +71,7 @@ impl Run<'_> {
                             .policy
                             .mintable
                             .iter()
-                            .any(|entry| entry.integration == CREDENTIAL_GITHUB)
+                            .any(|entry| entry.app == CREDENTIAL_GITHUB)
                     {
                         let parsed = checkout(CREDENTIAL_GITHUB, repository, Some(branch.as_str()))
                             .map_err(|refusal| Box::new(self.unready(&refusal)))?;

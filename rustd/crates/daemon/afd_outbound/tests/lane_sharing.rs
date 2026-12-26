@@ -60,6 +60,7 @@ async fn a_clone_names_the_same_lanes() {
             outgoing: Outgoing {
                 provider: PROVIDER.to_owned(),
                 destination: DESTINATION.to_owned(),
+                tenant_id: mint_id(),
                 workspace_id: mint_id(),
                 fleet_id: mint_id(),
                 turn_id: mint_id(),
@@ -109,6 +110,7 @@ async fn a_delivery_survives_a_stamp_that_cannot_be_recorded() {
             outgoing: Outgoing {
                 provider: PROVIDER.to_owned(),
                 destination: DESTINATION.to_owned(),
+                tenant_id: mint_id(),
                 workspace_id: mint_id(),
                 fleet_id: mint_id(),
                 turn_id: event.clone(),

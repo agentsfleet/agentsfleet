@@ -9,6 +9,7 @@ use std::fmt::{self, Debug, Formatter};
 use af_wire::redact::{RUNNER_TOKEN_FIELD, redacted};
 
 use crate::admin::RunnerTokenRotatedResponse;
+use crate::mcp::{CreateMcpServerRequest, PatchMcpServerRequest};
 use crate::secret::{ReplaceSecretRequest, StoreSecretRequest};
 use crate::tenant::MintedApiKeyResponse;
 
@@ -53,6 +54,33 @@ impl Debug for RunnerTokenRotatedResponse<'_> {
         f.debug_struct("RunnerTokenRotatedResponse")
             .field(ID_FIELD, &self.id)
             .field(RUNNER_TOKEN_FIELD, &redacted(&self.runner_token))
+            .finish()
+    }
+}
+
+impl Debug for CreateMcpServerRequest {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreateMcpServerRequest")
+            .field("slug", &self.slug)
+            .field("display_name", &self.display_name)
+            .field("endpoint_url", &self.endpoint_url)
+            .field("auth_kind", &self.auth_kind)
+            .field("token", &self.token.as_deref().map(redacted))
+            .field("auth_header", &self.auth_header)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+impl Debug for PatchMcpServerRequest {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PatchMcpServerRequest")
+            .field("display_name", &self.display_name)
+            .field("endpoint_url", &self.endpoint_url)
+            .field("auth_kind", &self.auth_kind)
+            .field("token", &self.token.as_deref().map(redacted))
+            .field("auth_header", &self.auth_header)
+            .field("enabled", &self.enabled)
             .finish()
     }
 }

@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import type { WebSource } from "../api/turns";
 
 import type { FleetTurn, FleetToolCall } from "./fleet-stream-row";
@@ -9,9 +9,7 @@ import type { FleetTurn, FleetToolCall } from "./fleet-stream-row";
 // renders without it — the frame's name and timing are what make a call, and
 // `fleet-stream-tool-frames` reads those. Also where a settled turn's calls
 // are decided: the saved trace when it has one, else the live rows with any
-// still open closed. Valibot rather than zod: this module rides every fleet
-// page, and zod's core cost each of them 79 kB gzipped against a 100 KiB route
-// budget (`.size-limit.mjs`).
+// still open closed.
 
 /** How a call ended, as `af_wire::tool_trace::ToolCallStatus` spells it. */
 export const TOOL_CALL_STATUS = {
@@ -23,7 +21,7 @@ export const TOOL_CALL_STATUS = {
 export type ToolCallStatus = (typeof TOOL_CALL_STATUS)[keyof typeof TOOL_CALL_STATUS];
 
 /** A call's status, narrowed off the wire. */
-export const TOOL_CALL_STATUS_SCHEMA = v.picklist(Object.values(TOOL_CALL_STATUS));
+export const TOOL_CALL_STATUS_SCHEMA = z.enum(Object.values(TOOL_CALL_STATUS));
 
 /** A JSON value as `JSON.parse` hands it back, so arguments can reach the
  * library's tool-call part without a cast. */
@@ -48,69 +46,58 @@ export type ToolOutcome = {
   sources?: readonly WebSource[];
 };
 
-const LINE_COUNT = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-const EXIT_CODE = v.pipe(v.number(), v.safeInteger());
-const NAMED = v.pipe(v.string(), v.nonEmpty());
+const LINE_COUNT = z.int().nonnegative();
+const EXIT_CODE = z.int();
+const NAMED = z.string().min(1);
 
-// Valibot's `record` reads an array as an object keyed "0", "1", …, so a JSON
-// array is tried first and never reaches it.
-const JSON_VALUE: v.GenericSchema<JsonValue> = v.lazy(() =>
-  v.union([v.string(), v.pipe(v.number(), v.finite()), v.boolean(), v.null(), v.array(JSON_VALUE), v.record(v.string(), JSON_VALUE)]),
-);
+const JSON_VALUE: z.ZodType<JsonValue> = z.json();
+const ARGS = z.record(z.string(), JSON_VALUE).refine(args => Object.keys(args).length > 0);
 
-// An object of JSON values; an array, a scalar or `{}` names no arguments.
-const ARGS = v.pipe(
-  v.unknown(),
-  v.check((value) => !Array.isArray(value)),
-  v.record(v.string(), JSON_VALUE),
-  v.check((args) => Object.keys(args).length > 0),
-);
-
-const FILE_CHANGE = v.object({ path: NAMED, added: LINE_COUNT, removed: LINE_COUNT });
+const FILE_CHANGE = z.object({ path: NAMED, added: LINE_COUNT, removed: LINE_COUNT });
 
 /** An edit's changed files, narrowed as a whole: one malformed entry drops
  * the list rather than showing a count it cannot vouch for. */
-export const FILE_CHANGES = v.fallback(v.optional(v.array(FILE_CHANGE)), undefined);
+export const FILE_CHANGES = z.array(FILE_CHANGE).optional().catch(undefined);
 
-export const WEB_SOURCES = v.fallback(v.optional(v.array(v.object({ url: NAMED, title: v.optional(v.string()) }))), undefined);
+export const WEB_SOURCES = z.array(z.object({ url: NAMED, title: z.optional(z.string()) })).optional().catch(undefined);
 
-const OUTCOME = v.object({
+const OUTCOME = z.object({
   status: TOOL_CALL_STATUS_SCHEMA,
-  output_head: v.fallback(v.optional(v.string()), undefined),
-  output_tail: v.fallback(v.optional(v.string()), undefined),
-  output_line_count: v.fallback(v.optional(LINE_COUNT), undefined),
-  exit_code: v.fallback(v.optional(EXIT_CODE), undefined),
+  output_head: z.string().optional().catch(undefined),
+  output_tail: z.string().optional().catch(undefined),
+  output_line_count: LINE_COUNT.optional().catch(undefined),
+  exit_code: EXIT_CODE.optional().catch(undefined),
   changes: FILE_CHANGES,
   sources: WEB_SOURCES,
 });
 
-const SAVED_CALL = v.object({
-  ...OUTCOME.entries,
+const SAVED_CALL = z.object({
+  ...OUTCOME.shape,
   call_id: NAMED,
   name: NAMED,
-  arguments: v.optional(v.unknown()),
-  duration_ms: v.pipe(v.number(), v.finite(), v.minValue(0)),
+  arguments: z.optional(z.unknown()),
+  duration_ms: z.number().nonnegative(),
 });
 
-const SAVED_TRACE = v.object({
-  calls: v.array(v.unknown()),
+const SAVED_TRACE = z.object({
+  calls: z.array(z.unknown()),
 });
 
 export type SavedTrace = { calls: FleetToolCall[]; omitted: number };
 
 /** A frame's or a saved call's arguments, or undefined when there are none to show. */
 export function readToolArgs(value: unknown): ToolArgs | undefined {
-  const parsed = v.safeParse(ARGS, value);
-  return parsed.success ? parsed.output : undefined;
+  const parsed = ARGS.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** A completion requires status; malformed optional output fields are omitted. */
 export function readToolOutcome(value: unknown): ToolOutcome | null {
-  const parsed = v.safeParse(OUTCOME, value);
-  return parsed.success ? outcomeOf(parsed.output) : null;
+  const parsed = OUTCOME.safeParse(value);
+  return parsed.success ? outcomeOf(parsed.data) : null;
 }
 
-function outcomeOf({ status, output_head, output_tail, output_line_count, exit_code, changes, sources }: v.InferOutput<typeof OUTCOME>): ToolOutcome {
+function outcomeOf({ status, output_head, output_tail, output_line_count, exit_code, changes, sources }: z.infer<typeof OUTCOME>): ToolOutcome {
   return {
     status,
     ...(output_head === undefined ? {} : { outputHead: output_head }),
@@ -130,25 +117,25 @@ function outcomeOf({ status, output_head, output_tail, output_line_count, exit_c
  * thread still says something is missing.
  */
 export function readSavedTrace(value: unknown, startedAtMs: number): SavedTrace | null {
-  const trace = v.safeParse(SAVED_TRACE, value);
+  const trace = SAVED_TRACE.safeParse(value);
   if (!trace.success) return null;
   const calls: FleetToolCall[] = [];
   let omitted = 0;
-  for (const raw of trace.output.calls) {
-    const call = v.safeParse(SAVED_CALL, raw);
+  for (const raw of trace.data.calls) {
+    const call = SAVED_CALL.safeParse(raw);
     if (!call.success) {
       omitted += 1;
       continue;
     }
-    const args = readToolArgs(call.output.arguments);
+    const args = readToolArgs(call.data.arguments);
     calls.push({
-      name: call.output.name,
-      callId: call.output.call_id,
+      name: call.data.name,
+      callId: call.data.call_id,
       startedAtMs,
-      ms: call.output.duration_ms,
+      ms: call.data.duration_ms,
       done: true,
       ...(args === undefined ? {} : { args }),
-      ...outcomeOf(call.output),
+      ...outcomeOf(call.data),
     });
   }
   return { calls, omitted };

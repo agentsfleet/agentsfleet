@@ -75,24 +75,22 @@ pub struct Provider {
     pub provider: String,
 }
 
-/// One provider's connection inside one workspace.
+/// One remote HTTPS MCP server in the organization.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Path)]
-pub struct WorkspaceProvider {
-    /// Workspace identifier (version 7 universally unique identifier, or UUID).
-    pub workspace_id: String,
-    /// Provider identifier, such as `slack` or `github`.
-    pub provider: String,
-}
-
-/// One remote HTTP MCP server inside one workspace.
-#[derive(Debug, IntoParams)]
-#[into_params(parameter_in = Path)]
-pub struct WorkspaceMcpServer {
-    /// Workspace identifier (version 7 universally unique identifier, or UUID).
-    pub workspace_id: String,
+pub struct McpServer {
     /// MCP server identifier (version 7 universally unique identifier, or UUID).
     pub server_id: String,
+}
+
+/// One GitHub repository (`owner/name`) for branch discovery.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct GithubRepository {
+    /// GitHub repository owner (organization or user login).
+    pub owner: String,
+    /// GitHub repository name.
+    pub name: String,
 }
 
 /// An opaque provider-issued API key identifier (for example `ak_...`).

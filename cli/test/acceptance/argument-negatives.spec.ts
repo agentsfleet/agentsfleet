@@ -154,10 +154,10 @@ describe("unknown command", () => {
   });
 
   it("an unknown subcommand names the token and points at the group's list", async () => {
-    const r = await reject(["connections", "pogo"]);
-    assertHouseShape(r, "connections pogo");
+    const r = await reject(["apps", "pogo"]);
+    assertHouseShape(r, "apps pogo");
     assert.match(r.stderr, /pogo/, `unrecognized token not named; stderr=${r.stderr}`);
-    assert.match(r.suggestionLine, /connections --help/,
+    assert.match(r.suggestionLine, /apps --help/,
       `suggestion does not point at the group's list; got ${r.suggestionLine}`);
   });
 });

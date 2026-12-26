@@ -1,10 +1,10 @@
 //! A person's create, change and delete of a fleet: the conflicts whose
 //! remedies differ from a run's failures. `UZ-FLEET-*`, its own family.
+//!
+//! `UZ-FLEET-001` stays unassigned; fleet state conflicts answer
+//! `UZ-AGT-012` or `UZ-FLEET-002`.
 
 use super::ErrorCode;
-
-/// Lifecycle or queued work prevents this change to the fleet.
-pub const FLEET_STATE: ErrorCode = ErrorCode::declare("UZ-FLEET-001");
 
 /// The fleet's resource version changed since the caller read it.
 pub const FLEET_STALE: ErrorCode = ErrorCode::declare("UZ-FLEET-002");

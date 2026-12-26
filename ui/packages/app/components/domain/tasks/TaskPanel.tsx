@@ -12,7 +12,7 @@ import type { DurableTaskDetails } from "./use-task-details";
 import type { FleetDurableTaskProps } from "./FleetTaskProvider";
 import { use, useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
-import { ArchiveBoxIcon, CaretRightIcon, StackIcon } from "@phosphor-icons/react/ssr";
+import { ArchiveBoxIcon, CaretRightIcon, StackIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
 import { DurableTaskControls } from "./TaskControls";
@@ -20,13 +20,15 @@ import { DurableTaskDetailView } from "./TaskDetail";
 import { trackingChecks } from "./TaskNextStep";
 import { accessLost, confirmed } from "./use-task-read";
 import { FleetDurableTaskProvider, useFleetDurableTaskView } from "./FleetTaskProvider";
-import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
+import { useFleetListCommands } from "../fleet/FleetListsProvider";
+import { WorkApprovals, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
 import { RunResources } from "../conversation/summary/RunResources";
 import { recordedRunResources } from "../conversation/summary/recorded-run-resources";
+import { SummaryItems } from "../shared/summary/SummaryPreview";
 import { SummaryRowContent } from "../shared/summary/SummaryRow";
 import { panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
-import { SUMMARY_ROW } from "../shared/summary/summary-row";
+import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { WorkSection } from "../shared/summary/WorkSection";
 
 type RowsProps = {workspaceId: string; fleetId: string; tasks: readonly DurableTaskSummary[]; details: DurableTaskDetails; retry: () => void; retryDetails: () => void};
@@ -53,6 +55,7 @@ export function DurableTaskPanel({approvalsInChat = false, lists, ...props}: Fle
 
 function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?: ReactNode}) {
   const view = useFleetDurableTaskView();
+  const hasListControls = useFleetListCommands();
   const pendingCount = view?.approvals?.count ?? 0;
   const pendingRequest = usePendingFleetRequest(pendingCount);
   const reportedFailure = use(FailureInSummary);
@@ -66,19 +69,22 @@ function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?
   const page = read ? confirmed(read.resource) : null;
   const tasks = page?.items ?? EMPTY_DURABLE_TASKS;
   const latest = latestServerTurn(turns);
-  const groupSettings = tasks.length > 0 && !view.readOnly;
   const savedWork = <>
     {read ? <WorkReadStatus resource={read.resource} retry={read.retry} /> : <WorkLoading />}
     {read && page ? <>
-    {tasks.length ? <WorkSection title="Durable tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
+    {tasks.length ? <WorkSection title="Durable tasks" heading="Current work"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
       details={read.details} retry={read.retry} retryDetails={read.retryDetails} /></WorkSection> : null}
-    <WorkChanges turns={turns} repositories={view.changeRepositories} />
-    <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty={turns.length > 0}>
-      {tasks.length > 0 && <RunResources rows={resources.rows} />}
-      {groupSettings && lists}
-    </WorkOutputs>
-    {!tasks.length && <RunResources rows={resources.rows} />}
-    <WorkSources sources={sources} files={files} turns={turns} />
+    {resources.rows.length > 0 && <details className="group/activity">
+      <summary className={`${SUMMARY_ROW} cursor-pointer list-none rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}>
+        <TerminalWindowIcon className={SUMMARY_ICON} aria-hidden="true" /><span>Run activity</span>
+        <span className="ml-auto text-eyebrow tabular-nums text-text-dim">{resources.rows.length}</span>
+        <CaretRightIcon className={`${SUMMARY_ICON} group-open/activity:rotate-90`} aria-hidden="true" />
+      </summary>
+      <RunResources rows={resources.rows} />
+    </details>}
+    <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty
+      turns={turns} repositories={view.changeRepositories} />
+    {(!lists || !hasListControls) && <WorkSources sources={sources} files={files} turns={turns} />}
     </> : null}
   </>;
   return <><Section asChild className="block gap-0"><section aria-label="Current work" data-has-tasks={tasks.length > 0 || undefined} className="ph-no-capture ph-no-record min-w-0">
@@ -104,7 +110,7 @@ function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {savedWork}
     </>}
-  </section></Section>{!groupSettings && lists}</>;
+  </section></Section>{!view.readOnly && lists}</>;
 }
 
 function WorkLoading() {
@@ -132,15 +138,15 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   const readOnly = view?.readOnly;
   const [selected, setSelected] = useState("");
   if (selected && !tasks.some(task => task.id === selected)) setSelected("");
-  return <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
-    {ordered.map(task => {
+  return <SummaryItems kind="tasks" items={ordered}>{visible => <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
+    {visible.map(task => {
       const status = TASK_STATUS[task.status];
       const showStatus = status.attention || task.status === "waiting" || task.status === "paused";
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
       const detail = confirmed(resource);
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
-      const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="font-[650] leading-normal" trailing={
+      const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="task-label font-[650] leading-label" trailing={
         <span data-chat-loading={active} className={cn(showStatus ? "shrink-0 text-eyebrow font-normal leading-eyebrow" : "sr-only", status.attention ? "text-attention" : "text-muted-foreground")}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
       if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
@@ -156,9 +162,9 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
             enabled={resource.kind === "ready" && view?.read?.resource.kind === "ready"} onChanged={retry} /> : null}
         </div>
-        <AccordionContent className="pb-md pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
+        <AccordionContent className="pb-md pt-sm pl-6"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
           task={task} onChanged={retry} resource={resource} retry={retryDetails} /></AccordionContent>
       </AccordionItem>;
     })}
-  </Accordion>;
+  </Accordion>}</SummaryItems>;
 }

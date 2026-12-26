@@ -121,7 +121,7 @@ pub struct McpCapability<'a> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignInSummary<'a> {
-    /// Human-readable display name (connector display name or vault secret name).
+    /// Human-readable display name (app display name or vault secret name).
     #[serde(borrow)]
     pub name: Cow<'a, str>,
     /// Canonical destination hosts this sign-in authenticates requests to.
@@ -241,7 +241,7 @@ pub struct RunPayload<'a> {
     /// onto this parent's workspace before the turn begins.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub share_overlays: Vec<crate::subagent_verb::ShareOverlay<'a>>,
-    /// Public names of integrations, MCP servers, and vault secrets already
+    /// Public names of apps, MCP servers, and vault secrets already
     /// available in this fleet's workspace (never secret values).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub workspace_capabilities: Option<WorkspaceCapabilities<'a>>,

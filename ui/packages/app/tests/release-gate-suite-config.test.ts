@@ -12,7 +12,7 @@ const PREFLIGHT_PROJECT = "preflight";
 const JOURNEYS_PROJECT = "journeys";
 const SCOPE_KNOB = "AGENTSFLEET_ACCEPTANCE_SCOPE";
 const PRIME_SPECS = "**/prime-*.spec.ts";
-const DEPLOYED_ONLY_SPECS = ["**/prime-live-connectors.spec.ts"];
+const DEPLOYED_ONLY_SPECS = ["**/prime-live-apps.spec.ts"];
 
 interface ProjectShape {
   name?: string;

@@ -248,7 +248,7 @@ async fn a_handle_that_names_no_refresh_token_never_reaches_the_network() {
     };
 
     // No refresh token: a connection a human finishes, not a failure to retry.
-    let stored = json!({"integration": "zoho"});
+    let stored = json!({"app": "zoho"});
     let outcome = mint(Refresh {
         app: &app,
         handle: &stored,

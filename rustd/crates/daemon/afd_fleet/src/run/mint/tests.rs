@@ -15,10 +15,10 @@ use zeroize::Zeroizing;
 
 use super::admission::accept;
 use afd_credential::credential::outcome::{Minted, Outcome, Retry};
-use afd_credential::secrets::connector::{Connector, Connectors as _, Registry};
+use afd_credential::secrets::app::{AppCredential, AppCredentials as _, Registry};
 
 /// The connector a handle naming `name` resolves to in the shipped registry.
-fn connector(name: &str) -> &'static dyn Connector {
+fn connector(name: &str) -> &'static dyn AppCredential {
     // The registry is a `#[non_exhaustive]` unit struct, so a caller outside
     // its crate reaches it through `Default` rather than by naming the value.
     // The borrow it hands out lives as long as the declared table it points
@@ -88,7 +88,7 @@ fn a_refresh_connector_never_tells_a_runner_to_reconnect_github() {
                 accept(outcome, Some(connector(name))).expect_err("a refusal is not a credential");
             assert_eq!(
                 refusal.code(),
-                error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
+                error_code::APP_OAUTH_EXCHANGE_FAILED,
                 "{name}"
             );
         }
@@ -113,9 +113,9 @@ fn an_unknown_integration_stays_provider_neutral() {
     // the same sentence answers a workspace that connected nothing, which is
     // what keeps the endpoint from being an oracle for either.
     for connector in [None, Some(connector("github")), Some(connector("zoho"))] {
-        let refusal = accept(Outcome::UnknownIntegration, connector)
-            .expect_err("a refusal is not a credential");
-        assert_eq!(refusal.code(), error_code::CRED_INTEGRATION_NOT_CONNECTED);
+        let refusal =
+            accept(Outcome::UnknownApp, connector).expect_err("a refusal is not a credential");
+        assert_eq!(refusal.code(), error_code::CRED_APP_NOT_CONNECTED);
     }
 }
 
@@ -142,7 +142,7 @@ fn no_refusal_answers_an_untyped_failure() {
         error_code::INTERNAL_DB_UNAVAILABLE,
     ];
     for outcome in [
-        Outcome::UnknownIntegration,
+        Outcome::UnknownApp,
         Outcome::Unconfigured,
         Outcome::ReconnectRequired,
         Outcome::MintFailed(Retry::Transient),
@@ -173,6 +173,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
 
     let log = af_core::test_util::trace::Capture::install();
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,
@@ -212,6 +213,7 @@ fn restricted_integration_is_refused_by_admit_mint() {
     use crate::run::test_dead;
 
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,

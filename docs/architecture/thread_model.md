@@ -15,9 +15,9 @@ Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsi
 A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.active_turns` and archived into append-only `loops.done_turns` on settlement.
 
 Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
-Each answer owed to a chat destination is a **delivery** (`loops.done_connector_turns`).
+Each answer owed to a chat destination is a **delivery** (`loops.done_app_turns`).
 
-Runtime loop tables (`threads`, `runs`, `active_turns`, `done_turns`, `items`, `done_connector_turns`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
+Runtime loop tables (`threads`, `runs`, `active_turns`, `done_turns`, `items`, `done_app_turns`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
 
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
@@ -95,10 +95,10 @@ Triggers on `loops.active_turns` and `loops.done_turns` count each opened turn o
 On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
 Every wake-up source drops work into `loops.active_turns` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
-Those sources include user chat, connector webhooks, scheduled timers, subagent rollups, and approval decisions.
+Those sources include user chat, app webhooks, scheduled timers, subagent rollups, and approval decisions.
 Once the answer exists, the daemon deletes that row from `loops.active_turns` and inserts it into append-only `loops.done_turns` with the same `id`.
 
-Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.done_connector_turns`, and `billing.usage_events` stays stable forever.
+Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.done_app_turns`, and `billing.usage_events` stays stable forever.
 
 `af_core::turn::status` defines the stored statuses.
 
@@ -169,18 +169,18 @@ An item survives the move from `loops.active_turns` to `loops.done_turns`, keepi
 Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
 Deleting the lane removes its items through `thread_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_loops_items.sql)).
 
-### loops.done_connector_turns
+### loops.done_app_turns
 
-One row per outbound reply owed to an external connector destination (`20261108122700_loops_done_connector_turns.sql`).
+One row per outbound reply owed to an external app destination (`20261108122700_loops_done_app_turns.sql`).
 Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
-Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
+App turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
 
 Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
 Every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
 
 Deleting the fleet removes its deliveries through `fleet_id`.
 `UNIQUE (fleet_id, turn_id)` allows one delivery per turn so retries never double-post.
-`turn_id` has no foreign key because a connector notice can need delivery without a corresponding turn.
+`turn_id` has no foreign key because an app notice can need delivery without a corresponding turn.
 
 ### loops.compactions and loops.replay_receipts
 

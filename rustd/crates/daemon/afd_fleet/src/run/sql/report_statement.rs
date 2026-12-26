@@ -99,7 +99,7 @@ impl<'a> ReportStatement<'a> {
             .bind(self.delivery_id)
             .bind(self.delivery_receipt)
             .bind(
-                afd_connector::Provider::ALL
+                afd_app::Provider::ALL
                     .iter()
                     .map(|provider| provider.id())
                     .collect::<Vec<_>>(),

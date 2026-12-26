@@ -79,8 +79,8 @@ fn a_write_checkout_binding_reaches_the_run_unchanged() -> Outcome {
 
 #[test]
 fn a_read_checkout_binding_names_no_base() -> Outcome {
-    let binding = RepositoryBinding::from_configured(
-        [("github".to_owned(), "acme/widgets".to_owned(), None)],
+    let binding = RepositoryBinding::from_configured_with_origins(
+        [("github".to_owned(), "acme/widgets".to_owned(), None, None)],
         Access::Read,
     )
     .ok_or("configured binding")?;

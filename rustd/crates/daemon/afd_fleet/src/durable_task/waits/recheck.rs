@@ -17,8 +17,8 @@ use super::super::{
     row,
 };
 use super::recheck_commit::{block_waiting, wake_moved_head};
+use super::wait_recheck_delay;
 use super::wake::{HEARING, on_recheck};
-use super::{EMPTY_CHECKS_MAX_PROBES, wait_recheck_delay};
 
 const CONTEXT_RECHECK: &str = "recheck durable task wait";
 
@@ -147,12 +147,6 @@ async fn settle_recheck(
         return Ok(TimerOutcome::Fired);
     }
 
-    if let Some(t) = timer
-        && snapshot.checks.is_empty()
-        && t.fired_count >= EMPTY_CHECKS_MAX_PROBES
-    {
-        return block_waiting(tasks, scope, task_id, &target.head, "no_checks").await;
-    }
     Ok(reschedule_or_fired(timer))
 }
 

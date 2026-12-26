@@ -1,0 +1,126 @@
+//! Existing notice carriers are workspace scoped and never become a fallback runner.
+#![cfg(feature = "test-util")]
+
+use super::notice::owed;
+use super::*;
+use af_core::id::Uuid7;
+use afd_db::test_util::mint_id;
+
+pub(super) fn owner_document() -> Subscribed {
+    document("notice-carrier", CHANNEL)
+}
+
+pub(super) async fn bind(fixture: &Fixture, fleet: &Uuid7) {
+    let mut connection = fixture.database().acquire().await.expect("connection");
+    sqlx::query("INSERT INTO app.channels (id, provider, external_account_id, external_channel_id, fleet_id, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,now(),now())")
+        .bind(mint_id()).bind(PROVIDER.id()).bind(&fixture.team).bind(CHANNEL)
+        .bind(fleet)
+        .execute(&mut *connection).await.expect("binding seeds");
+}
+
+pub(super) async fn bound(fixture: &Fixture) -> (Uuid7, Uuid7) {
+    let mut connection = fixture.database().acquire().await.expect("connection");
+    sqlx::query_as("SELECT c.fleet_id, f.workspace_id FROM app.channels c JOIN fleet.fleets f ON f.id=c.fleet_id WHERE c.provider=$1 AND c.external_account_id=$2 AND c.external_channel_id=$3")
+        .bind(PROVIDER.id()).bind(&fixture.team).bind(CHANNEL)
+        .fetch_one(&mut *connection).await.expect("channel binding")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_team_uses_its_current_workspaces_notice_carrier() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let old = fixture
+        .fleet_elsewhere(&owner_document(), FleetStatus::Active.as_str())
+        .await;
+    bind(&fixture, &old).await;
+    let first = fixture
+        .fleet(
+            &document("responder", CHANNEL),
+            FleetStatus::Active.as_str(),
+        )
+        .await;
+    fixture
+        .fleet(&document("triage", CHANNEL), FleetStatus::Active.as_str())
+        .await;
+    let body = mention(
+        &fixture.team,
+        "EvMoved01",
+        PERSON,
+        &format!("<@{BOT_USER}> who is on call?"),
+    );
+    assert_eq!(
+        deliver(&fixture.router(), &body).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        bound(&fixture).await,
+        (first.clone(), fixture.workspace().clone())
+    );
+    assert_eq!(fixture.turns().await, 0);
+    let notices = owed(&fixture).await;
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].owner, "responder");
+    fixture.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archived_subscriber_owes_the_archived_notice_without_a_turn() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let carrier = fixture
+        .fleet(
+            &document("responder", CHANNEL),
+            FleetStatus::Active.as_str(),
+        )
+        .await;
+    bind(&fixture, &carrier).await;
+    fixture
+        .fleet(&owner_document(), FleetStatus::Archived.as_str())
+        .await;
+    let body = mention(
+        &fixture.team,
+        "EvArchived01",
+        PERSON,
+        &format!("<@{BOT_USER}> notice-carrier: who is on call?"),
+    );
+    assert_eq!(
+        deliver(&fixture.router(), &body).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(fixture.turns().await, 0);
+    let notices = owed(&fixture).await;
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].owner, "responder");
+    assert!(notices[0].answer.contains("notice-carrier is archived"));
+    fixture.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archived_bound_carrier_drops_notices_even_with_active_subscribers() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    for name in ["responder", "triage"] {
+        fixture
+            .fleet(&document(name, CHANNEL), FleetStatus::Active.as_str())
+            .await;
+    }
+    let archived = fixture
+        .fleet(&owner_document(), FleetStatus::Archived.as_str())
+        .await;
+    bind(&fixture, &archived).await;
+    let body = mention(
+        &fixture.team,
+        "EvArchived02",
+        PERSON,
+        &format!("<@{BOT_USER}> who is on call?"),
+    );
+    let answer = json_body(deliver(&fixture.router(), &body).await).await;
+    assert_eq!(
+        answer.get("ignored").and_then(Value::as_str),
+        Some("no_active_notice_carrier")
+    );
+    assert_eq!(fixture.turns().await, 0);
+    assert!(owed(&fixture).await.is_empty());
+    assert_eq!(bound(&fixture).await.0, archived.as_str());
+    fixture.cleanup().await;
+}

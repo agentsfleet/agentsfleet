@@ -28,7 +28,7 @@ pub enum GoalNext {
 /// Why a goal check stopped a task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GoalStop {
-    /// The check picked `BLOCKED`, or `DONE` while a statement is unmet.
+    /// The check picked `BLOCKED`.
     Blocked,
     /// A `CONTINUE` or `WAIT` missed its threshold.
     Uncertain,
@@ -73,8 +73,11 @@ pub fn goal_next(
     }
     let (next, threshold) = match choice.as_str() {
         // The policy holds no `BLOCKED` threshold: the check's pick stops the
-        // task at any confidence, and `DONE` with a statement unmet is a stop.
-        "BLOCKED" | "DONE" => return Some(GoalNext::Stopped(GoalStop::Blocked)),
+        // task at any confidence. If the checker picks `DONE` while a
+        // completion statement is still unmet, hand the task back for another
+        // slice instead of hard-blocking the person.
+        "BLOCKED" => return Some(GoalNext::Stopped(GoalStop::Blocked)),
+        "DONE" => return Some(GoalNext::Continue),
         "WAIT" => (GoalNext::Waiting, policy.wait),
         "CONTINUE" => (GoalNext::Continue, policy.continue_action),
         _ => return None,

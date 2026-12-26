@@ -320,3 +320,62 @@ async fn every_apps_check_run_on_the_head_is_reported() {
     );
     assert_eq!(origin.requests(), [PULL, RUNS]);
 }
+
+#[tokio::test]
+async fn legacy_commit_statuses_are_read_when_check_runs_are_empty() {
+    let status_path = format!("GET /repos/example/linkwarden/commits/{HEAD}/status");
+    let origin = Origin::start(vec![
+        Reply::json(&pull(12)),
+        Reply::json(&json!({"total_count": 0, "check_runs": []})),
+        Reply::json(&json!({
+            "sha": HEAD,
+            "statuses": [
+                {"id": 41, "context": "ci/circleci", "state": "success"},
+                {"id": 42, "context": "ci/buildkite", "state": "pending"},
+                {"id": 43, "context": "ci/jenkins", "state": "error"},
+                {"id": 0, "context": "ignored", "state": "success"},
+            ],
+        })),
+    ])
+    .await;
+
+    let observed = origin.session(true).status(&target()).await.ok();
+    assert_eq!(
+        observed.map(|snapshot| snapshot.checks),
+        Some(vec![
+            Check {
+                id: 41,
+                name: "ci/circleci".to_owned(),
+                app: String::new(),
+                status: "completed".to_owned(),
+                conclusion: Some("success".to_owned()),
+            },
+            Check {
+                id: 42,
+                name: "ci/buildkite".to_owned(),
+                app: String::new(),
+                status: "in_progress".to_owned(),
+                conclusion: None,
+            },
+            Check {
+                id: 43,
+                name: "ci/jenkins".to_owned(),
+                app: String::new(),
+                status: "completed".to_owned(),
+                conclusion: Some("failure".to_owned()),
+            },
+        ])
+    );
+    assert_eq!(origin.requests(), [PULL, RUNS, status_path.as_str()]);
+
+    let mismatch = Origin::start(vec![
+        Reply::json(&pull(12)),
+        Reply::json(&json!({"total_count": 0, "check_runs": []})),
+        Reply::json(&json!({"sha": "5555555555555555555555555555555555555555", "statuses": []})),
+    ])
+    .await;
+    assert_eq!(
+        refusal(mismatch.session(true).status(&target()).await),
+        Some(DurableTaskRefusal::InvalidTarget)
+    );
+}

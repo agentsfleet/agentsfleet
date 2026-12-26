@@ -1,6 +1,6 @@
 import { REPOSITORY_PROVIDER } from "@/lib/api/fleet-detail";
 
-/** Checkout repositories displayed in Summary when not already shown under Repositories. */
+/** GitHub policy entries and their configured access in Summary. */
 export type FleetSources = {
   repositories: readonly string[];
   access: "read" | "write" | null;

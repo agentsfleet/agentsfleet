@@ -21,14 +21,14 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use afd_api_wire::ingress::{Accepted, MentionRequest, MentionRoute};
-use afd_connector::Provider;
-use afd_connector::slack::Unavailable;
+use afd_app::Provider;
+use afd_app::slack::Unavailable;
 use afd_ingress::slack::{MentionTurn, Subscriber, compose};
 use std::borrow::Cow;
 
 use super::{Asked, EVENT_MENTION, EVENT_ROUTED, Outcome, address, unserialisable};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, MentionIngress as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, MentionIngress as _, WorkspaceApps as _};
 
 /// A mention routing gave one fleet, with what admitting it reads.
 pub(super) struct Routed<'a> {
@@ -67,7 +67,7 @@ pub(super) async fn routed<D: IngressPlane>(
     let thread = asked.thread();
     let address = address(&thread)?;
 
-    let read = services.connectors().thread(token, &thread).await;
+    let read = services.apps().thread(token, &thread).await;
     let composed = compose(message, &asked.ts, &read);
     let body = MentionRequest {
         human_message: Cow::Borrowed(message),
@@ -91,7 +91,7 @@ pub(super) async fn routed<D: IngressPlane>(
             event_id: &asked.event_id,
             user: &asked.user,
             request_json: &request_json,
-            connector: provider.id(),
+            app: provider.id(),
             address: &address,
         })
         .await

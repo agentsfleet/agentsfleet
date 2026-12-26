@@ -17,7 +17,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::delivery::Outgoing;
-use afd_connector::Provider;
+use afd_app::Provider;
 use backon::Retryable as _;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
@@ -166,7 +166,7 @@ where
         }
     }
     .instrument(tracing::info_span!(
-        "connector.outbound.deliver",
+        "app.outbound.deliver",
         provider = provider_id
     ))
     .await

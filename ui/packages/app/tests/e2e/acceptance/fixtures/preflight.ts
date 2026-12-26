@@ -2,7 +2,7 @@
  * Release-readiness probes — the preflight group's shared surface.
  *
  * Every probe is a read: deployed service liveness (/healthz + /readyz),
- * runtime-model availability, connector-registry configuration, runner
+ * runtime-model availability, app-registry configuration, runner
  * liveness, and the built CLI artifact. Deciders are pure functions over
  * already-fetched values so the absent-prerequisite behavior is unit-testable
  * without a deployment; probes are thin GET wrappers around them.
@@ -13,7 +13,7 @@
  * land in CI logs or uploaded artifacts.
  */
 import * as fs from "node:fs";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { RunnerListItem, RunnerListResponse } from "@/tests/helpers/runner-control";
 import { RunnerLiveness } from "@/tests/helpers/runner-control-types";
 import type { TenantModelEntryList } from "@/lib/types";
@@ -47,8 +47,8 @@ type RunnerHeartbeatSnapshot = Pick<RunnerListItem, "id" | "last_seen_at" | "liv
 // agentsfleetd error codes the preflight can translate into a recovery step.
 // Values are operator guidance, deliberately free of any response-body echo.
 const DIAGNOSIS_BY_ERROR_CODE: Readonly<Record<string, string>> = {
-  "UZ-CONN-001":
-    "A connector provider bag is missing platform-side. Re-run the provider " +
+  "UZ-APP-001":
+    "An app provider bag is missing platform-side. Re-run the provider " +
     "registration playbook under playbooks/operations/ for the failing provider.",
   "UZ-AUTH-002":
     "The fixture bearer token was rejected. Re-run global setup so fixture " +
@@ -98,13 +98,13 @@ function assertRuntimeModelAvailable(list: Pick<TenantModelEntryList, "platform_
   }
 }
 
-function assertConnectorConfigured(entries: readonly ConnectorCatalogEntry[]): void {
+function assertAppConfigured(entries: readonly AppCatalogEntry[]): void {
   if (entries.length === 0) {
-    throw new ReleasePreflightError("the connector registry returned no providers");
+    throw new ReleasePreflightError("the app registry returned no providers");
   }
   if (!entries.some((entry) => entry.configured)) {
     throw new ReleasePreflightError(
-      "no connector provider is configured platform-side. Provider app bags are " +
+      "no app provider is configured platform-side. Provider app bags are " +
         "missing from this environment's deployment inputs.",
     );
   }
@@ -225,13 +225,13 @@ export async function probeRuntimeModel(): Promise<void> {
 export async function probeConnectorRegistry(): Promise<void> {
   try {
     const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
-    const entries = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(
-      `/v1/workspaces/${workspaceId}/connectors`,
+    const entries = await clientFor(FIXTURE_KEY.regular).get<AppCatalogEntry[]>(
+      `/v1/tenants/me/apps?workspace_id=${workspaceId}`,
     );
-    assertConnectorConfigured(entries);
+    assertAppConfigured(entries);
   } catch (error) {
     if (error instanceof ReleasePreflightError) throw error;
-    throw diagnoseApiError(error, "connector-registry probe");
+    throw diagnoseApiError(error, "app-registry probe");
   }
 }
 

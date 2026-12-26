@@ -47,5 +47,5 @@ pub trait Mint: Send + Sync + fmt::Debug {
     /// # Errors
     /// The daemon refused, or could not be reached; the request that asked is
     /// refused with this detail and the mint is not retried.
-    async fn mint(&self, integration: &str) -> Result<Minted>;
+    async fn mint(&self, app: &str) -> Result<Minted>;
 }

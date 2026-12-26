@@ -16,9 +16,18 @@ import { useSessionRefresh } from "@/lib/auth/client";
 export const ACCOUNT_SETUP_POLL_MS = 2_000;
 
 /**
- * How long the screen keeps minting before it says so. Svix redelivers a
- * signup whose writeback failed at 5 s and then 5 min, so a minute and a half
- * covers the first redelivery and a slow provider with room to spare.
+ * How often the screen keeps checking in the background once the stalled
+ * message is shown, so a delayed signup webhook still redirects automatically
+ * without forcing the person to click Try again.
+ */
+// not a limit: background retry pace matching AP04's steady interval
+export const ACCOUNT_SETUP_STEADY_POLL_MS = 30_000;
+
+/**
+ * How long the screen waits before showing the slower-than-usual message and
+ * Try again button. Svix redelivers a signup whose writeback failed at 5 s and
+ * then 5 min, so a minute and a half covers the first redelivery and a slow
+ * provider before switching to background steady polling.
  */
 // limit: AP09
 export const ACCOUNT_SETUP_GIVE_UP_MS = 90_000;
@@ -46,22 +55,23 @@ export function AccountSetup() {
   const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
-    if (stalled) return;
     let stopped = false;
     const tick = async (): Promise<void> => {
       await refresh();
       if (!stopped) routerRef.current.refresh();
     };
-    const interval = window.setInterval(() => void tick(), ACCOUNT_SETUP_POLL_MS);
-    const deadline = window.setTimeout(() => {
-      window.clearInterval(interval);
-      setStalled(true);
-    }, ACCOUNT_SETUP_GIVE_UP_MS);
-    void tick();
+    const intervalMs = stalled ? ACCOUNT_SETUP_STEADY_POLL_MS : ACCOUNT_SETUP_POLL_MS;
+    const interval = window.setInterval(() => void tick(), intervalMs);
+    const deadline = stalled
+      ? undefined
+      : window.setTimeout(() => {
+          setStalled(true);
+        }, ACCOUNT_SETUP_GIVE_UP_MS);
+    if (!stalled) void tick();
     return () => {
       stopped = true;
       window.clearInterval(interval);
-      window.clearTimeout(deadline);
+      if (deadline !== undefined) window.clearTimeout(deadline);
     };
   }, [refresh, run, stalled]);
 

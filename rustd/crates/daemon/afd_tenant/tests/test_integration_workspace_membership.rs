@@ -1,0 +1,181 @@
+//! The access decision through memberships, against live Postgres.
+//!
+//! John owns an account. Bob owns his own and is a member of John's; Carol
+//! owns hers and holds nothing of John's. The resolver is asked what each may
+//! open and which accounts each holds, from the rows alone. The walk across
+//! those accounts is `test_integration_workspace_directory.rs`; how the answer
+//! reaches a route is `afd_api`'s concern.
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "integration preconditions should fail the test loudly"
+)]
+
+use af_core::error_code;
+use af_crypto::entropy::Entropy;
+use afd_auth::principal::PersonCredential;
+use afd_auth::scope::ScopeSet;
+use afd_db::test_util::mint_id;
+use afd_tenant::workspace::Workspaces;
+use afd_tenant::workspace::access::Role;
+
+use crate::access_lane::{Account, Fixture, held, person, session};
+
+#[tokio::test]
+async fn membership_decides_access_and_the_role_it_is_held_with() {
+    let fixture = Fixture::create().await;
+    let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
+    let (john, bob, stranger) = (&fixture.john, &fixture.bob, &fixture.carol);
+    let bob_session = session(&bob.tenant, &bob.subject);
+
+    let reached = workspaces
+        .authorize(&bob_session, &john.workspace)
+        .await
+        .expect("the access check answers");
+    assert_eq!(reached, Some(held(&john.tenant, &bob.user, Role::Member)));
+    let own = workspaces
+        .authorize(&bob_session, &bob.workspace)
+        .await
+        .expect("the access check answers");
+    assert_eq!(
+        own,
+        Some(held(&bob.tenant, &bob.user, Role::Owner)),
+        "Bob still owns his own"
+    );
+
+    let outsider = session(&stranger.tenant, &stranger.subject);
+    let refused = workspaces
+        .authorize(&outsider, &john.workspace)
+        .await
+        .expect("the access check answers");
+    assert_eq!(refused, None, "no membership, no access");
+
+    // Bob's own api-key reaches what Bob reaches: membership belongs to the
+    // person, not to how they signed in.
+    let key = person(
+        PersonCredential::TenantApiKey,
+        &bob.tenant,
+        &bob.subject,
+        ScopeSet::EMPTY,
+    );
+    let by_key = workspaces
+        .authorize(&key, &john.workspace)
+        .await
+        .expect("the access check answers");
+    assert_eq!(
+        by_key,
+        Some(held(&john.tenant, &bob.user, Role::Member)),
+        "an api-key reaches the account its person joined"
+    );
+
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_stored_role_this_build_does_not_know_is_reported_not_guessed() {
+    let fixture = Fixture::create().await;
+    fixture.set_bob_in_johns_account("viewer").await;
+    let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
+
+    let refused = workspaces
+        .authorize(
+            &session(&fixture.bob.tenant, &fixture.bob.subject),
+            &fixture.john.workspace,
+        )
+        .await
+        .expect_err("an unreadable role is a fault, never a verdict");
+
+    assert_eq!(refused.code(), error_code::INTERNAL_DB_QUERY);
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_accounts_a_person_holds_are_their_own_and_every_membership() {
+    let fixture = Fixture::create().await;
+    let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
+    let (john, bob) = (&fixture.john, &fixture.bob);
+
+    let bob_session = session(&bob.tenant, &bob.subject);
+    let accounts = workspaces
+        .accounts_of(bob_session.person().expect("a session is a person"))
+        .await
+        .expect("the account read answers")
+        .expect("Bob has a local user row");
+    assert_eq!(accounts.home, bob.tenant.clone());
+    assert_eq!(accounts.held.len(), 2, "{accounts:?}");
+    let johns = accounts.get(&john.tenant).expect("John's account is held");
+    assert_eq!(
+        (johns.role, johns.owner_name.as_str()),
+        (Role::Member, "John")
+    );
+    let own = accounts
+        .get(&bob.tenant)
+        .expect("Bob's own account is held");
+    assert_eq!(own.role, Role::Owner);
+
+    let page = workspaces
+        .page(&accounts.tenants(), None, None, 50)
+        .await
+        .expect("the page reads");
+    let tenants: Vec<&str> = page.rows.iter().map(|row| row.tenant_id.as_str()).collect();
+    assert!(tenants.contains(&john.tenant.as_str()), "{tenants:?}");
+    assert!(tenants.contains(&bob.tenant.as_str()), "{tenants:?}");
+    an_api_key_holds_the_persons_accounts(&workspaces, john, bob).await;
+    fixture.cleanup().await;
+}
+
+/// Bob's api-key holds what Bob holds: his own account and John's.
+async fn an_api_key_holds_the_persons_accounts(
+    workspaces: &Workspaces,
+    john: &Account,
+    bob: &Account,
+) {
+    let key = person(
+        PersonCredential::TenantApiKey,
+        &bob.tenant,
+        &bob.subject,
+        ScopeSet::EMPTY,
+    );
+    let by_key = workspaces
+        .accounts_of(key.person().expect("a tenant api-key acts for a person"))
+        .await
+        .expect("the account read answers")
+        .expect("Bob has a local user row");
+    assert_eq!(by_key.held.len(), 2, "{by_key:?}");
+    let johns = by_key.get(&john.tenant).expect("John's account is held");
+    assert_eq!(johns.role, Role::Member);
+    let own = by_key.get(&bob.tenant).expect("Bob's own account is held");
+    assert_eq!(
+        (own.role, own.owner_name.as_str()),
+        (Role::Owner, bob.name),
+        "Bob's own account is named after him"
+    );
+}
+
+/// A session whose subject has no user row holds no accounts and is refused.
+#[tokio::test]
+async fn should_return_none_when_session_subject_has_no_user_row() {
+    let fixture =
+        Fixture::with_john(Account::minted("John").with_account_name(RENAMED_ACCOUNT)).await;
+    let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
+    let unknown = format!("user_unknown_{}", mint_id());
+
+    let claim = session(&fixture.john.tenant, &unknown);
+    let claimed = workspaces
+        .accounts_of(claim.person().expect("a session is a person"))
+        .await
+        .expect("the account read answers");
+    assert_eq!(claimed, None, "no user row means no held accounts");
+
+    let nowhere = mint_id();
+    let nowhere_claim = session(&nowhere, &unknown);
+    let empty = workspaces
+        .accounts_of(nowhere_claim.person().expect("a session is a person"))
+        .await
+        .expect("the account read answers");
+    assert_eq!(empty, None, "no user row means no held accounts");
+    fixture.cleanup().await;
+}
+
+/// A name for an account that is not its owner's name.
+const RENAMED_ACCOUNT: &str = "Renamed account";

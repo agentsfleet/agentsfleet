@@ -8,6 +8,7 @@ use super::{Notice, Subscriber, notice_text};
 fn subscriber(name: &str, id: &str) -> Subscriber {
     Subscriber {
         fleet: Uuid7::parse(id).expect("a fleet id"),
+        workspace: Uuid7::parse("0199a0b0-0000-7000-8000-000000000099").expect("a workspace id"),
         name: name.to_owned(),
         runnable: true,
     }

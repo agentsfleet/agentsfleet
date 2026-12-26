@@ -80,12 +80,22 @@ impl RunService {
         let mut conn = self.runs.pool().acquire().await?;
         let restricted =
             is_restricted_on(&mut conn, &scope.fleet_id, namespace::VAULT, "github").await?;
-        drop(conn);
         if restricted {
             return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
         }
+        let tenant_id: Uuid7 =
+            sqlx::query_scalar(include_str!("../sql/run/select_workspace_tenant.sql"))
+                .bind(&scope.workspace_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(crate::error::query(
+                    "resolve workspace tenant for task mint",
+                ))?
+                .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?;
+        drop(conn);
         let mint_scope = crate::run::scope::MintScope {
             workspace_id: scope.workspace_id.clone(),
+            tenant_id,
             fleet_id: scope.fleet_id.clone(),
             read_only: true,
             vault_restrictions: std::collections::BTreeSet::new(),
@@ -113,9 +123,7 @@ impl RunService {
         if matches!(
             purpose,
             Purpose::DurableTaskRead | Purpose::DurableTaskPublish { .. }
-        ) && scope
-            .vault_restrictions
-            .contains(request.integration.as_ref())
+        ) && scope.vault_restrictions.contains(request.app.as_ref())
         {
             return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
         }
@@ -131,7 +139,7 @@ impl RunService {
             }
         };
         let anew = purpose == Purpose::DurableTaskPublish { anew: true };
-        self.mint_scoped(&scope, &request.integration, github_access, now, anew)
+        self.mint_scoped(&scope, &request.app, github_access, now, anew)
             .await
     }
 }

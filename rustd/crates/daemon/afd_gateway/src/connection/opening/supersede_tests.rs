@@ -104,7 +104,7 @@ async fn seed_active_attempt(
     Ok(())
 }
 
-mod integration_supersede {
+mod test_integration_supersede {
     use super::*;
 
     #[tokio::test]

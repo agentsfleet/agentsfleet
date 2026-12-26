@@ -2,6 +2,6 @@
 
 mod harness;
 
-#[path = "integration_runner_rotation.rs"]
-mod integration_runner_rotation;
 mod runner_plane;
+#[path = "test_integration_runner_rotation.rs"]
+mod test_integration_runner_rotation;

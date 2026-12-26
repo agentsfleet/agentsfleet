@@ -13,6 +13,7 @@ export interface ApiErrorDetails {
   code?: string;
   requestId?: string | null;
   body?: unknown;
+  retryAfterMs?: number | null;
 }
 
 export interface ProblemDetails {
@@ -36,6 +37,7 @@ export class ApiError extends Error {
   readonly code: string | undefined;
   readonly requestId: string | null | undefined;
   readonly body: unknown;
+  readonly retryAfterMs: number | null;
 
   constructor(message: string, details: ApiErrorDetails = {}) {
     super(message);
@@ -44,6 +46,7 @@ export class ApiError extends Error {
     this.code = details.code;
     this.requestId = details.requestId;
     this.body = details.body;
+    this.retryAfterMs = details.retryAfterMs ?? null;
   }
 }
 
@@ -89,11 +92,15 @@ export async function apiRequest(url: string, options: ApiRequestOptions = {}): 
       const errorCode = problem.code ?? `HTTP_${res.status}`;
       const requestId = problem.requestId ?? null;
       const message = problem.message ?? res.statusText ?? "request failed";
+      const retryRaw = res.headers?.get("retry-after")?.trim() ?? "";
+      const retrySec = /^\d+(?:\.\d+)?$/.test(retryRaw) ? Number(retryRaw) : Number.NaN;
+      const retryAfterMs = Number.isFinite(retrySec) ? retrySec * 1_000 : null;
       throw new ApiError(message, {
         status: res.status,
         code: errorCode,
         requestId,
         body: json ?? text,
+        retryAfterMs,
       });
     }
 

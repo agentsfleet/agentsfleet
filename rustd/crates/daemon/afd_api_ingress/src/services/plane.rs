@@ -2,7 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
-use afd_http::services::{Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors};
+use afd_http::services::{Shared, WebhookIngress, WorkspaceApprovals, WorkspaceApps};
 
 use super::{SignupMetadata, Signups};
 
@@ -26,10 +26,10 @@ pub trait IngressPlane: Shared {
     fn approvals(&self) -> &Self::Approvals;
 
     /// What a provider's connector event acts through.
-    type Connectors: WorkspaceConnectors;
+    type Apps: WorkspaceApps;
 
     /// What a connect is started, finished, read and forgotten through.
-    fn connectors(&self) -> &Self::Connectors;
+    fn apps(&self) -> &Self::Apps;
 
     /// The workspace whose vault holds this deployment's own platform secrets.
     ///

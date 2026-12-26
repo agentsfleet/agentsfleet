@@ -57,6 +57,16 @@ pub const SELECT_WORKSPACE_TENANT: &str = include_str!("workspace/select_workspa
 pub const SELECT_USER_TENANT_BY_SUBJECT: &str =
     include_str!("workspace/select_user_tenant_by_subject.sql");
 
+/// Resolves a subject's active tenant membership and role (owner or invited member).
+pub const SELECT_USER_TENANT_ACCESS: &str = include_str!("workspace/select_user_tenant_access.sql");
+
+/// Authorizes a subject's membership and role inside an explicit tenant.
+pub const AUTHORIZE_TENANT: &str = include_str!("workspace/authorize_tenant.sql");
+
+/// Verifies an explicit tenant exists and the operator subject holds a local
+/// user row, for the audited platform-wide tenant override.
+pub const SELECT_TENANT_OVERRIDE: &str = include_str!("workspace/select_tenant_override.sql");
+
 /// A user's full profile and home-tenant metadata, selected by `oidc_subject`.
 pub const SELECT_USER_IDENTITY_BY_SUBJECT: &str =
     include_str!("workspace/select_user_identity_by_subject.sql");

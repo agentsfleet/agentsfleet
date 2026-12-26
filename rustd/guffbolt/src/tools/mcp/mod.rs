@@ -221,7 +221,24 @@ pub fn tool_name(server: &str, tool: &str) -> String {
             }
         })
         .collect();
-    named.chars().take(NAME_MAX).collect()
+    if named.len() <= NAME_MAX {
+        return named;
+    }
+    // Hash-shorten past NAME_MAX (64) so long sibling tool names never collide
+    // and drop each other (`TL22`). `McpTool.remote` keeps the exact remote name.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in server
+        .as_bytes()
+        .iter()
+        .chain(std::iter::once(&0))
+        .chain(tool.as_bytes())
+    {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let suffix = u32::try_from((hash ^ (hash >> 32)) & 0xffff_ffff).unwrap_or(0);
+    let prefix: String = named.chars().take(NAME_MAX - 9).collect();
+    format!("{prefix}_{suffix:08x}")
 }
 
 /// What a tool call answered, as the model reads it: each text part, a

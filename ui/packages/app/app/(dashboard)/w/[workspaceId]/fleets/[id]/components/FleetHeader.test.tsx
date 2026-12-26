@@ -207,3 +207,22 @@ it("aborts a name change when the fleet page closes", async () => {
   await act(async () => pending.resolve(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'})));
   expect(network).toHaveBeenCalledTimes(1);
 });
+
+it("refreshes the fleet ETag after a 412 on a model change so the retry sends the latest tag", async () => {
+  const freshTag = '"refreshed-tag"';
+  network
+    .mockResolvedValueOnce(response({user_message: "This fleet changed. Review the latest version."}, 412))
+    .mockResolvedValueOnce(response({...FLEET_DETAIL, etag: freshTag}))
+    .mockResolvedValueOnce(response({...FLEET_DETAIL, model_ref: "different-model", etag: '"model-saved"'}));
+  const user = userEvent.setup();
+  render(<Header canGrant />);
+  await user.click(screen.getByRole("button", {name: "Change model"}));
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
+  expect(network).toHaveBeenNthCalledWith(2, RESOURCE, expect.objectContaining({method: "GET"}));
+  await user.click(screen.getByRole("button", {name: "Change model"}));
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(3));
+  expect(network).toHaveBeenLastCalledWith(
+    RESOURCE,
+    expect.objectContaining({method: "PATCH", headers: expect.objectContaining({"If-Match": freshTag})}),
+  );
+});

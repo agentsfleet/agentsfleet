@@ -1,17 +1,10 @@
-//! Problem entries for fleet access and channel-delivery refusals (`UZ-AGT-030..033`).
+//! Problem entries for fleet access and channel-delivery refusals (`UZ-AGT-031..033`).
 
 use super::Problem;
 use crate::error_code;
 
 /// This family's entries, in `REGISTRY` order.
 pub(super) const FLEET_ACCESS: &[Problem] = &[
-    Problem {
-        code: error_code::FLEET_ACCESS_DAEMON_MANAGED,
-        status: 409,
-        title: "Daemon-managed integration",
-        hint: "This connected integration is handled directly by the daemon and does not use request_access. Use its dedicated tool (such as message or notify) instead.",
-        user_message: None,
-    },
     Problem {
         code: error_code::FLEET_CHANNEL_NOT_JOINED,
         status: 409,

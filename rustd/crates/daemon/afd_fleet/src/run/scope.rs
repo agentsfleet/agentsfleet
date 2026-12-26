@@ -20,8 +20,10 @@ const CONTEXT_INSTALL_HELD: &str = "run mint installation owner";
 /// Everything the mint reads out of the run it was handed.
 #[derive(Debug, Clone)]
 pub struct MintScope {
-    /// Whose vault is opened. Derived here, never taken from the wire.
+    /// Owning workspace.
     pub workspace_id: Uuid7,
+    /// Owning organization whose connector vault is opened. Derived here, never taken from the wire.
+    pub tenant_id: Uuid7,
     /// Whose restrictions are checked.
     pub fleet_id: Uuid7,
     /// Whether this run stays read-only on GitHub (durable task, read-only
@@ -34,6 +36,7 @@ pub struct MintScope {
 #[derive(sqlx::FromRow)]
 struct MintScopeRow {
     workspace_id: Uuid7,
+    tenant_id: Uuid7,
     fleet_id: Uuid7,
     read_only: bool,
     run_fence: i64,
@@ -73,10 +76,12 @@ impl Runs {
         if !row.live {
             return Ok(None);
         }
-        let (workspace_id, fleet_id, read_only) = (row.workspace_id, row.fleet_id, row.read_only);
+        let (workspace_id, tenant_id, fleet_id, read_only) =
+            (row.workspace_id, row.tenant_id, row.fleet_id, row.read_only);
         let restrictions = Restrictions::read_on(&mut connection, &fleet_id).await?;
         Ok(Some(MintScope {
             workspace_id,
+            tenant_id,
             fleet_id,
             read_only,
             vault_restrictions: restrictions.into_vault(),
@@ -107,7 +112,7 @@ impl Runs {
         provider: &str,
         account: &str,
     ) -> Result<bool> {
-        sqlx::query_scalar(sql::run::SELECT_CONNECTOR_INSTALL_HELD)
+        sqlx::query_scalar(sql::run::SELECT_APP_CONNECTION_HELD)
             .bind(provider)
             .bind(account)
             .bind(workspace)
@@ -122,7 +127,7 @@ impl Runs {
         account: &str,
     ) -> Result<bool> {
         Ok(
-            sqlx::query_scalar::<_, String>(include_str!("sql/run/hold_connector_install.sql"))
+            sqlx::query_scalar::<_, String>(include_str!("sql/run/hold_app_connection.sql"))
                 .bind("github")
                 .bind(account)
                 .bind(workspace)

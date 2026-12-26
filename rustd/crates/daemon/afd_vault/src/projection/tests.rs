@@ -16,7 +16,7 @@ fn object(json: &str) -> Map<String, Value> {
 
 #[test]
 fn every_kind_round_trips_through_its_stored_spelling() {
-    assert_eq!(Kind::ALL.len(), 7);
+    assert_eq!(Kind::ALL.len(), 8);
     for kind in Kind::ALL {
         assert_eq!(Kind::parse(kind.as_str()), Some(kind));
     }

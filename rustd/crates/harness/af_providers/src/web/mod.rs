@@ -14,9 +14,9 @@ mod parallel;
 
 pub use self::{exa::Exa, parallel::Parallel};
 
-/// The result count requested from both web search APIs.
+/// The result count requested from both web search APIs (Parallel's max is 20; Exa allows up to 100).
 // limit: TL18
-const RESULT_COUNT: usize = 10;
+const RESULT_COUNT: usize = 20;
 
 /// Safe facts about an upstream failure. Error pages and transport diagnostics
 /// can echo private inputs and are deliberately excluded.

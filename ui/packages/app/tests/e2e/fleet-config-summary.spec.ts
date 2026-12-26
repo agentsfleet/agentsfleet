@@ -14,6 +14,7 @@ test("configuration rows keep long text and controls reachable with reduced moti
     total: 1, next_cursor: null,
   }}));
   await page.goto(chatProbe + "?visual=1&state=wake-up");
+  await page.getByText("Environment", {exact: true}).click();
   const wakes = page.getByRole("region", {name: "Wakes on"});
   const schedule = wakes.locator("details").filter({hasText: "Every 30 minutes"});
   const toggle = schedule.locator("summary");
@@ -69,16 +70,19 @@ test("configuration starts with the first visible heading after work finishes lo
   const work = rail.getByRole("region", {name: "Current work"});
   const wakes = rail.getByRole("region", {name: "Wakes on"});
   await expect(work.getByText("Reading current work…")).toBeAttached();
-  await expect(wakes).toHaveCSS("border-top-width", "1px");
+  await expect(wakes).toHaveCount(0);
   taskPage.resolve();
 
   for (const state of ["settled", "reopened"]) {
     if (state === "reopened") await page.reload();
     await expect(work).toBeEmpty();
-    await expect(rail.getByRole("heading")).toHaveText(["Wakes on", "Can access", "Remembers", "Network"]);
-    await expect(wakes).toHaveCSS("border-top-width", "0px");
-    await expect(wakes).toHaveCSS("padding-top", "0px");
-    for (const name of ["Can access", "Remembers", "Network"]) {
+    await expect(rail.getByRole("heading")).toHaveText(["Sources"]);
+    await rail.getByText("Environment", {exact: true}).press("Enter");
+    await expect(rail.getByRole("heading")).toHaveText(["Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+    const sources = rail.getByRole("region", {name: "Sources", exact: true});
+    await expect(sources).toHaveCSS("border-top-width", "0px");
+    await expect(sources).toHaveCSS("padding-top", "0px");
+    for (const name of ["Wakes on", "Can access", "Remembers", "Network"]) {
       await expect(rail.getByRole("region", {name, exact: true})).toHaveCSS("border-top-width", "1px");
     }
     const scroller = isMobile ? page.locator(".fleet-thread-viewport") : rail;
@@ -87,7 +91,7 @@ test("configuration starts with the first visible heading after work finishes lo
     await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await page.mouse.wheel(0, -10000);
     await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
-    const heading = wakes.getByRole("heading");
+    const heading = sources.getByRole("heading");
     await expect(heading).toBeInViewport({ratio: 1});
     await expect(rail.locator(".fleet-summary-banner")).toBeVisible();
     expect(await heading.evaluate(el => {
@@ -103,6 +107,7 @@ test("configuration starts with the first visible heading after work finishes lo
 
 test("package help opens inline and leaves both network settings alone", async ({page, chatProbe, isMobile}) => {
   await page.goto(chatProbe + "?research=1");
+  await page.getByText("Environment", {exact: true}).click();
   const network = page.getByRole("region", {name: "Network", exact: true});
   const help = network.getByRole("button", {name: "About package downloads"});
   const note = network.getByText(/Public internet already includes package downloads/);
@@ -145,6 +150,7 @@ test("a long access list opens on demand with its row actions", async ({page, ch
     return route.fulfill({status: 201, json: {id, name: sentry.name, namespace: sentry.namespace, created_at}});
   });
   await page.goto(chatProbe + "?visual=1&state=completed");
+  await page.getByText("Environment", {exact: true}).click();
   const access = page.getByRole("region", {name: "Can access", exact: true});
   const rows = access.getByRole("listitem");
   const toggle = access.getByRole("button", {name: "View all 10 access entries"});

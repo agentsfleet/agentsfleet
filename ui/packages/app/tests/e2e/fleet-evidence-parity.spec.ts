@@ -19,6 +19,7 @@ function metrics(node: Locator) {
 
 async function readSources(page: Page) {
   const sources = page.getByRole("region", {name: "Sources", exact: true});
+  await sources.getByText("Files and links", {exact: true}).click();
   const links = sources.getByRole("link");
   const toggle = sources.getByRole("button", {name: "View all 7 sources"});
   await expect(links).toHaveCount(3);

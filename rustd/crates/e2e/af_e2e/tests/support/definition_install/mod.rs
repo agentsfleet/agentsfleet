@@ -26,9 +26,9 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
 use afd_credential::credential::{Ask, Exchanger, Minted, Outcome};
-use afd_credential::secrets::connector::Connector;
+use afd_credential::secrets::app::AppCredential;
 use agentsfleetd::serve::{
-    Booted, boot_with_connector_boundary, boot_with_exchanger, boot_with_github_client,
+    Booted, boot_with_app_boundary, boot_with_exchanger, boot_with_github_client,
 };
 use agentsfleetd::supervisor::Supervisor;
 use jiff::Timestamp;
@@ -60,7 +60,7 @@ pub(crate) struct MintedToken;
 impl Exchanger for MintedToken {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         let expires_at = af_core::clock::after(af_core::clock::now(), TOKEN_LIFETIME);
@@ -197,7 +197,7 @@ async fn boot_minting(
         .iter()
         .find(|(key, _)| *key == agentsfleetd::preflight::SLACK_API_URL_KNOB);
     let boot = if let Some((_, endpoint)) = endpoint {
-        boot_with_connector_boundary(
+        boot_with_app_boundary(
             &env,
             EPHEMERAL,
             supervisor,

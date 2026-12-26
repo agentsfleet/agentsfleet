@@ -128,10 +128,11 @@ impl Recovery {
         if answered {
             self.pauses = self.builder.build();
         }
-        // Backon's jitter is added after its maximum-delay clamp.
+        // Backon's jitter is added after its maximum-delay clamp; keep reconnects
+        // within RN18's idle window.
         self.pauses
             .next()
-            .map(|pause| pause.min(Duration::from_secs(30)))
+            .map(|pause| pause.min(af_core::timing::STREAM_IDLE_TIMEOUT))
             .ok_or_else(|| crate::error::ErrorKind::StreamProtocol.into())
     }
 }
