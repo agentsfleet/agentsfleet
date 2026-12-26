@@ -23,7 +23,7 @@ mod decision;
 mod inbox;
 mod translate;
 pub(crate) use decision::PendingDecisions;
-use translate::{access_answer, unanswered, web_unanswered};
+use translate::{access_answer, coded_unanswered, unanswered};
 
 /// The verbs of one held run, over the control plane, each call carrying
 /// the run's fence: [`afr_tools::RunVerbs`] as the supervisor serves it.
@@ -72,7 +72,7 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
         self.plane
             .web_search(self.run_id, self.fencing_token, call_number, query)
             .await
-            .map_err(|failure| web_unanswered(&failure))
+            .map_err(|failure| coded_unanswered(&failure))
     }
 
     async fn web_extract(
@@ -87,7 +87,7 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
                 if failure.local_read_permitted() {
                     afr_tools::WebUnanswered::LocalReadPermitted
                 } else {
-                    afr_tools::WebUnanswered::Unanswered(web_unanswered(&failure))
+                    afr_tools::WebUnanswered::Unanswered(coded_unanswered(&failure))
                 }
             })
     }
@@ -98,7 +98,7 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
     ) -> Result<afr_tools::verbs::DecisionEvaluation, Unanswered> {
         self.evaluate(input)
             .await
-            .map_err(|failure| unanswered(&failure))
+            .map_err(|failure| coded_unanswered(&failure))
     }
 
     async fn fleets(&self, call: FleetsCall<'_>) -> Result<String, Unanswered> {
@@ -173,7 +173,7 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
             .plane
             .message(self.run_id, self.fencing_token, call_number, text, channel)
             .await
-            .map_err(|failure| web_unanswered(&failure))?;
+            .map_err(|failure| coded_unanswered(&failure))?;
         body.decode::<MessagePosted>()
             .map(|posted| posted.delivered)
             .map_err(|failure| unanswered(&failure))
@@ -197,7 +197,7 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
             )
             .await
             .map(|reply| reply.delivered)
-            .map_err(|failure| web_unanswered(&failure))
+            .map_err(|failure| coded_unanswered(&failure))
     }
 
     async fn durable_task_inputs(
