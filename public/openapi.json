@@ -26781,7 +26781,8 @@
               "string",
               "null"
             ],
-            "description": "Why a publication just refused wrote nothing, as the fleet and a person\nread it. A later read of the same receipt does not repeat it."
+            "description": "Why a publication just refused wrote nothing, as the fleet and a person\nread it. A later read of the same receipt does not repeat it. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "state": {
             "$ref": "#/components/schemas/DurableTaskEffectState",
@@ -33056,14 +33057,16 @@
             "items": {
               "$ref": "#/components/schemas/SubagentSummary"
             },
-            "description": "The subagent lanes on this page, newest first."
+            "description": "The subagent lanes on this page, newest first. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "next_cursor": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Pass back as `starting_after` for the next page; null on the last one."
+            "description": "Pass back as `starting_after` for the next page; null on the last one. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "total": {
             "type": [
@@ -33071,8 +33074,9 @@
               "null"
             ],
             "format": "int64",
-            "description": "Unknown without a separate count; always null.",
-            "minimum": 0
+            "description": "Unknown without a separate count; always null. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         }
       },
@@ -33523,14 +33527,16 @@
             "items": {
               "$ref": "#/components/schemas/TimerSummary"
             },
-            "description": "The active timers on this page, the next to fire first."
+            "description": "The active timers on this page, the next to fire first. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "next_cursor": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Pass back as `starting_after` for the next page; null on the last one."
+            "description": "Pass back as `starting_after` for the next page; null on the last one. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "total": {
             "type": [
@@ -33538,8 +33544,9 @@
               "null"
             ],
             "format": "int64",
-            "description": "Unknown without a separate count; always null.",
-            "minimum": 0
+            "description": "Unknown without a separate count; always null. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         }
       },

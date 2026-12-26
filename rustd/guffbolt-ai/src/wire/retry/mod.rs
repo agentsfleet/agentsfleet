@@ -70,8 +70,7 @@ impl Default for Retry {
 }
 
 impl Retry {
-    /// Five sends and six openings, a 1 s first backoff, and no wait past
-    /// 60 s.
+    /// Five sends, six openings, a 1 s first backoff, and no wait past 60 s.
     pub const DEFAULT: Self = Self {
         attempts: ATTEMPTS,
         openings: OPENINGS,

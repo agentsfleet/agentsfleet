@@ -307,3 +307,20 @@ fn every_thread_type_names_its_own_lane() {
         assert_eq!(fleet_labels::DeliveryLane::of(lane.as_str()), *lane);
     }
 }
+
+/// A status outside both ranges, or none, is not the provider's refusal.
+#[test]
+fn a_status_names_its_class_at_both_ends_of_each_range() {
+    use memory_labels::HttpStatusClass::{self, Client, None as Neither, Server};
+    for (status, class) in [
+        (Some(400), Client),
+        (Some(499), Client),
+        (Some(500), Server),
+        (Some(599), Server),
+        (Some(399), Neither),
+        (Some(600), Neither),
+        (None, Neither),
+    ] {
+        assert_eq!(HttpStatusClass::of(status), class, "{status:?}");
+    }
+}

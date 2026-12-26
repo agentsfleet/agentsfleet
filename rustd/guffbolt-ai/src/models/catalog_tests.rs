@@ -61,8 +61,8 @@ fn a_catalogue_row_with_the_images_key_fails_to_parse() {
     );
 }
 
-/// Rows whose own provider states another output limit than rig lists, with the
-/// one it states.
+/// Rows whose output limit differs from the one rig lists: the provider states
+/// this one, or for Mistral, which states none, `OpenRouter` lists it.
 const CORRECTED: [(&str, u32); 4] = [
     ("google/gemini-4-argon", 65_536),
     ("meta/muse-ember", 524_288),

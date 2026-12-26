@@ -69,8 +69,8 @@ fn a_path_that_changed_kind_resolves_to_its_new_kind() {
 }
 
 // Value: protects=a workspace of any number of files restores; fails_when=a
-// count of entries refuses the tree; seam=one entry past the 400,000 that once
-// ended it.
+// count of entries refuses the tree; seam=a tree of 400,001 entries, more than
+// a large workspace holds.
 #[test]
 fn a_tree_holds_any_number_of_entries() {
     let mut tree = Resolved::default();
