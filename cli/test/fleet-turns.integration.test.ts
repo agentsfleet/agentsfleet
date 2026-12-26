@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 
 import { runCli } from "../src/cli.ts";
+import { TURN_LIST_INVALID } from "../src/commands/fleet/read.ts";
 import { bufferStream, withAuthedStateDir, cliEnv } from "./helpers-cli-state.ts";
 import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.ts";
 
@@ -184,5 +185,16 @@ describe("turns — API error paths", () => {
     );
     expect(code).not.toBe(0);
     expect(err).toContain(errorCode);
+  });
+
+  test.each([
+    { items: "none", next_cursor: null },
+    { items: [{ created_at: 1700000000000, actor: "user" }], next_cursor: null },
+    { items: [], next_cursor: 7 },
+  ])("a page of another shape is refused by its own code, not shown: %j", async (page) => {
+    const { code, out, err } = await run({ [TURNS_ROUTE]: () => jsonResponse(200, page) }, ["fleet", "turns", FLEET_ID, "--json"]);
+    expect(code).toBe(3);
+    expect(out).toBe("");
+    expect(err).toContain(TURN_LIST_INVALID);
   });
 });

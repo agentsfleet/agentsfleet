@@ -19,6 +19,7 @@ import { eventTime } from "../../lib/event-time.ts";
 import { instantMs } from "../../lib/instant.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { TURN_STATUS } from "../../constants/turn-status.ts";
+import { checkTurnPage, type TurnPage, type TurnRow } from "./read.ts";
 import { ui, type UiTheme, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
   ValidationError,
@@ -27,19 +28,6 @@ import {
 
 const TURNS_LISTED = "Fleet turns" as const;
 const PREVIEW_MAX = 80;
-
-
-interface TurnRow {
-  readonly created_at?: string | null;
-  readonly response_text?: string | null;
-  readonly status?: string | null;
-  readonly actor?: string | null;
-}
-
-interface TurnsResponse {
-  readonly items?: ReadonlyArray<TurnRow>;
-  readonly next_cursor?: string | null;
-}
 
 export interface TurnsEffectFlags {
   readonly fleetId?: string | undefined;
@@ -61,7 +49,7 @@ const buildQuery = (flags: TurnsEffectFlags): string => {
 };
 
 /** Turns come newest first, so the first one before the window ends the walk. */
-const cutToWindow = (res: TurnsResponse, since: string): TurnsResponse => {
+const cutToWindow = (res: TurnPage, since: string): TurnPage => {
   const from = Date.parse(since);
   const items = res.items ?? [];
   const within = items.filter((turn) => (instantMs(turn.created_at) ?? from) >= from);
@@ -129,7 +117,7 @@ export const turnsEffectFromFlags = (
     // The flag's parser has read it already. A duration becomes its instant, so
     // the window stays where the first page had it.
     const since = flags.since ? eventTime(flags.since, yield* Clock.currentTimeMillis, true) : undefined;
-    const page = yield* http.request<TurnsResponse>({ path, token });
+    const page = yield* checkTurnPage(yield* http.request<unknown>({ path, token }));
     const res = flags.cursor && since ? cutToWindow(page, since) : page;
 
     // `--json` on this command forces the register regardless of the global
