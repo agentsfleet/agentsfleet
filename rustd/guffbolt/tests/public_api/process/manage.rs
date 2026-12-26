@@ -140,6 +140,40 @@ async fn manage_process_lists_and_writes_to_a_live_job_and_preserves_its_exit_ta
     );
 }
 
+// Value: protects=a check or a notice reads back as much of a command as the
+// command itself would; fails_when=either has a smaller budget of its own;
+// seam=the tool's answer and the pushed notices.
+#[tokio::test(start_paused = true)]
+async fn a_check_and_a_notice_read_back_the_same_output_budget_as_a_command() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    call(
+        &tools,
+        "run_command",
+        json!({"command_line": "build", "wait_ms_before_async": 25, "notification_timeout_ms": 50}),
+    )
+    .await;
+    let said = format!("{}{}", "a".repeat(5_000), "b".repeat(40_000));
+    fake.output(1, Stream::Stdout, Bytes::from(said));
+    let shown = format!("... 5000 earlier bytes omitted ...\n{}", "b".repeat(40_000));
+
+    let stalled = sessions.next_event().await;
+    let status = manage(&tools, json!({"action": "status", "process_id": 1})).await;
+    fake.end(1, Ending::Exited(0));
+    let exited = sessions.next_event().await;
+
+    assert!(
+        matches!(&stalled, SessionEvent::StillRunning { output_tail, .. } if *output_tail == shown)
+    );
+    let view: Value = serde_json::from_str(&status.text).expect("running status");
+    assert_eq!(
+        view.get("output_tail").and_then(Value::as_str),
+        Some(shown.as_str())
+    );
+    assert!(matches!(&exited, SessionEvent::Exited { output_tail, .. } if *output_tail == shown));
+}
+
 #[tokio::test(start_paused = true)]
 async fn manage_process_records_kill_once_even_when_the_environment_omits_the_ending() {
     for leave_killed_open in [false, true] {

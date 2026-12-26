@@ -10,12 +10,17 @@ struct Restored {
     lander: Lander,
 }
 
+/// An id for each of `count` pages.
+fn page_ids(count: usize) -> Vec<CheckpointOperationId> {
+    (0..count)
+        .map(|index| CheckpointOperationId(format!("019f0000-0000-7000-8000-{:012}", index + 200)))
+        .collect()
+}
+
 /// Restores `pages`, each read under its own id, against `assigned`, or
 /// against the pages' own manifest root when `assigned` is `None`.
 async fn restore_pages(pages: Vec<CheckpointPage>, assigned: Option<String>) -> Checked<Restored> {
-    let ids: Vec<_> = (0..pages.len())
-        .map(|index| CheckpointOperationId(format!("019f0000-0000-7000-8000-{:012}", index + 200)))
-        .collect();
+    let ids = page_ids(pages.len());
     let mut digests = Vec::with_capacity(pages.len());
     for (id, page) in ids.iter().zip(&pages) {
         digests.push((
@@ -225,5 +230,58 @@ async fn a_manifest_naming_more_file_bytes_than_can_be_counted_restores_nothing(
         Some("turn expanded size overflow")
     );
     assert_eq!(std::fs::read_dir(restored.lander.workspace())?.count(), 0);
+    Ok(())
+}
+
+// Value: protects=whatever a chat saved comes back; fails_when=a file list
+// longer than some total is refused only once a restore reads it; seam=a list
+// that fills 66 pages.
+#[tokio::test]
+async fn a_file_list_of_any_length_resolves() -> Checked {
+    const PAGES: usize = 66;
+    // A link's target is the longest text one entry holds, so few entries fill
+    // a page: 126 of 4,000 bytes and their names.
+    const LINKS: usize = 126;
+    let entry = |number: usize| CheckpointEntry::Symlink {
+        path: format!("link-{number:05}"),
+        target: "x".repeat(4_000),
+    };
+    let ids = page_ids(PAGES);
+    let mut served = BTreeMap::new();
+    let mut digests = Vec::new();
+    for (number, id) in ids.iter().enumerate() {
+        let entries = (number * LINKS..(number + 1) * LINKS).map(entry).collect();
+        let page = numbered(u32::try_from(number)?, entries);
+        let encoded = serde_json::to_vec(&page)?;
+        assert!(encoded.len() > af_wire::run::TURN_CHECKPOINT_PAGE_BYTES * 97 / 100);
+        digests.push(af_core::etag::sha256_hex(&encoded));
+        served.insert(id.0.clone(), page);
+    }
+    let named = ids.iter().map(|id| id.0.as_str());
+    let digest =
+        af_crypto::checkpoint_digest::manifest_root(named.zip(digests.iter().map(String::as_str)));
+    let (plane, _calls) = scripted(move |action| match action {
+        Action::PageRead(TurnCheckpointPageRead { page_id, .. }) => served
+            .get(&page_id.0)
+            .cloned()
+            .map(Response::PageRead)
+            .ok_or_else(|| error::config("the restore read a page it was not assigned")),
+        _ => Err(error::config("unexpected manifest request")),
+    });
+    let run = Uuid7::parse(ID)?;
+    let transfers = Transfers::new()?;
+    let native = NativeTurn::new(&plane, &run, 1, &transfers);
+    let stop = CancellationToken::new();
+    let mut session = TurnSession::new(&native, &scope(), reference(), pin(), &stop)?;
+    let mut reading = TurnReading {
+        session: &mut session,
+        chain: &[],
+        pages: &ids,
+        digest: &digest,
+    };
+
+    let tree = reading.tree().await?;
+
+    assert_eq!(tree.entries().len(), PAGES * LINKS);
     Ok(())
 }

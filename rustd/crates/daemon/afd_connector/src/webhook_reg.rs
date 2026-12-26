@@ -26,7 +26,8 @@ pub use self::zoho_reg::{register_zoho, resolve_zoho_org_id, unregister_zoho};
 
 /// Timeout for best-effort Connect/Disconnect/Refresh webhook calls so a slow
 /// vendor endpoint never stalls an OAuth callback or shutdown drain.
-const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
+// limit: CN08
+pub const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Metadata field storing the remote provider webhook identifier (`Jira`, `Zoho`).
 pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";
@@ -313,6 +314,7 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
 /// Upper bound on extracted vendor error code tokens logged in diagnostics;
 /// matches `af_core`'s bounded identifier cap so vendor responses cannot bloat
 /// structured log indices or leak prose payloads.
+// not a limit: a longer code is only left out of the log
 const MAX_VENDOR_ERROR_CODE_BYTES: usize = 64;
 
 /// Extracts a bounded, non-secret alphanumeric vendor error code (`errorCode` or `code`)

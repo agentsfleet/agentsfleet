@@ -1,7 +1,7 @@
 [
   {
     "name": "http_request",
-    "description": "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a complete body. Use web_fetch when you need readable page text. Truncated bodies are omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated automatically; do not write credentials in headers or URLs. When a host has several sign-ins, name one in `secret`. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
+    "description": "Send one HTTPS request to an allowed host and return its status and body. A body past 40,000 bytes is shown as its first and last parts around a line that counts the bytes left out. Use web_fetch when you need readable page text. Requests to signed-in hosts are authenticated automatically; do not write credentials in headers or URLs. When a host has several sign-ins, name one in `secret`. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -166,7 +166,7 @@
             "string",
             "null"
           ],
-          "description": "`core` is read first by every later run: name it only for standing\nguidance the person's newest message asks you to keep. `daily` expires\nafter a retention sweep; `note` (the default) and any other label are\nkept by recency."
+          "description": "`core` is read first by every later run: name it only for standing\nguidance the person's newest message asks you to keep. `note` (the\ndefault) and any other label are found by recall."
         },
         "visibility": {
           "anyOf": [
@@ -408,7 +408,7 @@
           ],
           "format": "uint32",
           "minimum": 0,
-          "description": "How many to read: up to 100 fleets, or up to 25 events."
+          "description": "How many fleets or events to read, up to 100."
         },
         "starting_after": {
           "type": [
@@ -423,7 +423,7 @@
   },
   {
     "name": "schedule",
-    "description": "Arm a durable one-shot sleep timer (`duration_seconds`), arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`), or cancel a timer (`action: \"cancel\"`, `timer_id`). One-shot timers yield the turn by default so you release compute until the timer fires or an early-cancel message arrives.\nExample arguments\n{\"duration_seconds\":120,\"prompt\":\"Check CI status\",\"timer_condition\":\"any\"}\nExample arguments\n{\"cron_expression\":\"0 9 * * 1\",\"timezone\":\"UTC\",\"prompt\":\"Weekly review\"}\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"cancel\",\"timer_id\":\"timer-1\"}",
+    "description": "Arm a durable one-shot sleep timer (`duration_seconds`), arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`, a page at a time: pass a page's `next_cursor` as `starting_after` for the rest), or cancel a timer (`action: \"cancel\"`, `timer_id`). One-shot timers yield the turn by default so you release compute until the timer fires or an early-cancel message arrives.\nExample arguments\n{\"duration_seconds\":120,\"prompt\":\"Check CI status\",\"timer_condition\":\"any\"}\nExample arguments\n{\"cron_expression\":\"0 9 * * 1\",\"timezone\":\"UTC\",\"prompt\":\"Weekly review\"}\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"cancel\",\"timer_id\":\"timer-1\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -464,7 +464,7 @@
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "One-shot delay in seconds (`1..=31536000`, mutually exclusive with `cron_expression`).",
+          "description": "One-shot delay in seconds, at least 1 (mutually exclusive with `cron_expression`).",
           "default": null
         },
         "timer_condition": {
@@ -560,6 +560,14 @@
             "null"
           ],
           "description": "Timer identifier to cancel (required for `cancel`).",
+          "default": null
+        },
+        "starting_after": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `next_cursor` of an earlier `list`, to read the timers after it (accepted only for `list`).",
           "default": null
         }
       },
@@ -1438,7 +1446,7 @@
   },
   {
     "name": "manage_subagents",
-    "description": "Manage subagents under this lane: `list` reports each subagent's `conversation_id`, `role`, `workspace_mode`, and live state; `kill` terminates the specified `conversation_ids` and all their descendants; `kill_all` terminates all descendant subagents.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"kill\",\"conversation_ids\":[\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\"]}\nExample arguments\n{\"action\":\"kill_all\"}",
+    "description": "Manage subagents under this lane: `list` reports each subagent's `conversation_id`, `role`, `workspace_mode`, and live state, newest first, a page at a time: pass a page's `next_cursor` as `starting_after` for the rest; `kill` terminates the specified `conversation_ids` and all their descendants; `kill_all` terminates all descendant subagents.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"kill\",\"conversation_ids\":[\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\"]}\nExample arguments\n{\"action\":\"kill_all\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -1472,6 +1480,14 @@
             "type": "string"
           },
           "description": "Subagent conversation identifiers to terminate (required only when `action` is `kill`).",
+          "default": null
+        },
+        "starting_after": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `next_cursor` of an earlier `list`, to read the subagents after it (accepted only when\n`action` is `list`).",
           "default": null
         }
       },

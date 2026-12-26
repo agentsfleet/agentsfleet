@@ -25,7 +25,7 @@ async fn a_body_that_is_not_a_non_empty_object_never_reaches_the_store() {
 }
 
 #[tokio::test]
-async fn a_body_past_four_kibibytes_is_refused_with_its_own_code() {
+async fn a_body_past_one_mebibyte_is_refused_with_its_own_code() {
     // A distinct code from the shape refusal, because the remedies differ: one
     // caller has the wrong kind of value, the other has too much of it.
     let oversized = format!(
@@ -36,6 +36,22 @@ async fn a_body_past_four_kibibytes_is_refused_with_its_own_code() {
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(code_of(response).await, "UZ-VAULT-002");
+}
+
+#[tokio::test]
+async fn a_secret_just_inside_the_bound_reaches_the_store_on_both_routes() {
+    let data = format!(r#"{{"token":"{}"}}"#, "v".repeat(MAX_DATA_BYTES - 64));
+    let create = format!(r#"{{"name":"{SECRET}","kind":"custom_secret","data":{data}}}"#);
+    assert_reached_the_verb(
+        authorised(Method::POST, &collection(), &create).await,
+        "a create of nearly 1 MiB",
+    )
+    .await;
+    assert_reached_the_verb(
+        authorised(Method::PUT, &item(), &format!(r#"{{"data":{data}}}"#)).await,
+        "a replace of nearly 1 MiB",
+    )
+    .await;
 }
 
 #[tokio::test]

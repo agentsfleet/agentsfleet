@@ -74,8 +74,10 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 
    Use `--labels prod` for production.
 
-   `worker_count` is 64, the most `af_core::limits::MAX_WORKERS` allows (Indy, Dec 07, 2026).
+   `worker_count` is 64 (Indy, Dec 07, 2026), and [row RN09](../../../docs/architecture/config_reference.md#sandboxes-and-runners) gives the values it accepts.
+   In practice, the host's memory and disk decide.
    A host whose memory or disk admits fewer microVMs at once runs that many, and the runner logs `runner_capacity_bounded` naming the resource.
+
    Under the `firecracker` tier, the daemon marks the runner degraded unless it reports the Firecracker engine.
 3. The agent stores the token in the item's `runner-token` field only, through a template file, then deletes both files.
    Use `op item get --format json`, set that one field, `op item edit --template <file>`, and confirm every other field is unchanged.

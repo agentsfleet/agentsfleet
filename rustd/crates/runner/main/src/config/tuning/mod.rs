@@ -11,7 +11,7 @@ mod tools;
 
 use std::time::Duration;
 
-pub(super) use links::{DaemonTuning, EgressTuning, ProviderTuning, TelemetryTuning};
+pub(super) use links::{DaemonTuning, EgressTuning, ProviderTuning};
 pub(super) use sandbox::SandboxTuning;
 pub(super) use tools::{GuestTuning, ToolsTuning, carries_a_read, sizes};
 
@@ -33,7 +33,8 @@ const SHELL_TIMEOUT_SECONDS_MAX: u64 = guffbolt::tools::process::oneshot::TIMEOU
 /// at or below their count would not hold.
 const SHELL_PROCESSES_MIN: usize = guffbolt::tools::process::sessions::SESSIONS_PROTECTED + 1;
 
-/// A restore checks a checkpoint's children against this depth.
+/// The daemon opens no subagent below this depth, and a restore checks a
+/// checkpoint's children against it.
 const SUBAGENT_DEPTH_MAX: u8 = afr_agent::RunLimits::DEFAULT.caps.depth;
 
 /// One live-tail batch in flight and one queued.
@@ -49,6 +50,7 @@ const CPU_MILLICORES_MAX: u32 = afr_engine_firecracker::MAX_CPU_MILLIS;
 /// The highest process cap a cgroup's `pids.max` takes: the kernel's
 /// `PID_MAX_LIMIT` on a 64-bit build, four mebi-processes
 /// (`include/linux/threads.h`), past which the write answers `EINVAL`.
+// limit: RN04
 const PIDS_MAX_MAX: u32 = 4 * 1024 * 1024;
 
 /// The supervisor's bounds: its daemon link, its decision calls and what

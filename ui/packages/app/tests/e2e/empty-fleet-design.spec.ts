@@ -6,7 +6,7 @@ import {FLEET_DETAIL} from "@/tests/helpers/fleet-fixtures";
 test("empty fleet has the reference reading scale, editable Chief of Staff example and aligned rail mark", async ({page, chatProbe, isMobile}, info) => {
   if (!isMobile) await page.setViewportSize({width: 1440, height: 1000});
   // A workspace fleet the composer can mention while the first message is written.
-  await page.route("**/live/v1/workspaces/*/fleets?*", route => route.fulfill({json: {items: [{...FLEET_DETAIL, name: "bob"}], total: null, next_cursor: null}}));
+  await page.route(/\/live\/v1\/workspaces\/[^/]+\/fleets(\?|$)/u, route => route.fulfill({json: {items: [{...FLEET_DETAIL, name: "bob"}], total: null, next_cursor: null}}));
   await page.goto(chatProbe + "?newFleet=1");
   const design = await page.context().newPage();
   const size=page.viewportSize();

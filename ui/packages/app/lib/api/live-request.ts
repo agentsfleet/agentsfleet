@@ -2,8 +2,10 @@
 // no bearer: the route mints it, so this sends cookies, never a token, and
 // reads every answer against a schema before a caller sees it.
 
-import { z } from "zod";
+import type { z } from "zod";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
+import { ProblemSchema } from "./problem";
+import { refusalSentence } from "./refusal";
 
 export const REQUEST_METHOD = {get: "GET", post: "POST", patch: "PATCH", delete: "DELETE"} as const;
 const JSON_TYPE = "application/json";
@@ -11,8 +13,6 @@ const REFUSED = "This request couldn’t be completed. Refresh the page before t
 const UNREADABLE = "We couldn’t load this response. Please try again shortly.";
 const UNCONFIRMED = "The request could not be confirmed. Retry the same operation.";
 const EMPTY = "The response was empty";
-// Only the curated `user_message` reaches a person; a problem's `detail` is a diagnostic.
-const ProblemSchema = z.object({user_message: z.string().optional(), error_code: z.string().optional()});
 
 export type LiveRequest = {readonly path: string; readonly method?: string; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>>};
 
@@ -38,8 +38,9 @@ export async function liveRequest<T>(request: LiveRequest, schema: z.ZodType<T>,
       return null;
     });
     if (!response.ok) {
+      // A problem's `detail` is a diagnostic, and reaches a person only where `refusalSentence` says it is theirs to act on.
       const problem = ProblemSchema.safeParse(value);
-      throw new RequestFailed((problem.success && problem.data.user_message) || REFUSED, response.status,
+      throw new RequestFailed((problem.success && refusalSentence(problem.data)) || REFUSED, response.status,
         {code: problem.success ? problem.data.error_code : undefined, etag: response.headers.get("etag")});
     }
     const parsed = schema.safeParse(value);

@@ -27,8 +27,6 @@ pub const TIMER_DISPATCHER: &str = "cron:timers";
 const SYSTEM_RETRY_BACKOFF: Duration = Duration::from_secs(2);
 /// Minimum floor between consecutive system timer sweeps so contended lanes never spin at 0ms.
 const SYSTEM_REARM_FLOOR: Duration = Duration::from_secs(1);
-/// Maximum DB-error reschedules for one `head_refresh_retry` timer (~11m with 2s..=60s backoff).
-const HEAD_REFRESH_DB_ERROR_MAX_RETRIES: u32 = 15;
 
 /// Composite daemon timer handler routing `one_shot`/`cron` to turn admission and
 /// internal system timers to their domain owners.
@@ -82,23 +80,6 @@ impl DaemonTimerHandler {
                 TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
             }
         }
-    }
-
-    async fn retry_or_exhaust_head_refresh(
-        &self,
-        timer: &ClaimedTimer,
-        error: &(impl af_core::error_code::Coded + Sync),
-    ) -> TimerOutcome {
-        if timer.fired_count < HEAD_REFRESH_DB_ERROR_MAX_RETRIES {
-            warn_timer_err("timer_head_refresh_retry_failed", error);
-            let delay = head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
-            return TimerOutcome::RescheduleAt(af_core::clock::after(af_core::clock::now(), delay));
-        }
-        warn_timer_err("timer_head_refresh_retry_exhausted", error);
-        if let Some(fleet_id) = timer.fleet_id.as_ref() {
-            afd_bus::wake::publish(&self.bus, fleet_id.clone()).await;
-        }
-        TimerOutcome::Fired
     }
 }
 
@@ -192,7 +173,14 @@ impl TimerHandler for DaemonTimerHandler {
             TimerType::HeadRefreshRetry => {
                 match self.durable_tasks.handle_head_refresh_retry(timer).await {
                     Ok(outcome) => Ok(outcome),
-                    Err(error) => Ok(self.retry_or_exhaust_head_refresh(timer, &error).await),
+                    Err(error) => {
+                        warn_timer_err("timer_head_refresh_retry_failed", &error);
+                        let delay = head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
+                        Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
+                            af_core::clock::now(),
+                            delay,
+                        )))
+                    }
                 }
             }
             TimerType::OneShot | TimerType::Cron => Ok(TimerOutcome::Fired),

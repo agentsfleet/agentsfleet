@@ -99,7 +99,7 @@ fn a_private_fleets_prompt_says_search_is_off() {
     run.policy.network_policy.http_egress = HttpEgress::Restricted;
     let restricted = prompt(&run);
     assert!(restricted.instructions.contains(
-        "## Environment\nWeb search is off. A person can enable it with Allow all in Network."
+        "## Environment\nWeb search is off. A person can turn on Public internet in Network."
     ));
     run.policy.network_policy.http_egress = HttpEgress::Public;
     let public = prompt(&run);

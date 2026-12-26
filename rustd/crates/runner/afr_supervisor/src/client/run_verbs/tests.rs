@@ -13,8 +13,12 @@ use afr_tools::ScheduleCall;
 use crate::client::{Method, Verb};
 use crate::test_support::{FENCING, RUN_ID, drain, json, plane};
 
+/// A cursor a page named, and the query it goes on with, escaped.
+pub(super) const CURSOR: &str = "2027-01-01T00:00:00Z:row";
+pub(super) const AFTER: &str = "starting_after=2027-01-01T00%3A00%3A00Z%3Arow";
+
 /// A timer id, as `schedule(action: "list")` names one.
-const TIMER: &str = "01890a5d-ac96-774b-bcce-b302099a80aa";
+pub(super) const TIMER: &str = "01890a5d-ac96-774b-bcce-b302099a80aa";
 
 /// What one call put on the wire: verb, method, path, and body as JSON.
 type Sent = (Verb, Method, String, Option<serde_json::Value>);
@@ -37,7 +41,12 @@ async fn sent() -> Vec<Sent> {
             max_iterations: Some(3),
             daemon: true,
         },
-        ScheduleCall::List,
+        ScheduleCall::List {
+            starting_after: None,
+        },
+        ScheduleCall::List {
+            starting_after: Some(CURSOR),
+        },
         ScheduleCall::Cancel { timer_id: &timer },
     ];
     for call in timer_calls {
@@ -79,6 +88,11 @@ async fn every_run_verb_carries_its_method_path_and_fence() {
                 format!("{collection}?{fence}").as_str()
             ),
             (
+                Verb::TimerList,
+                Method::Get,
+                format!("{collection}?{fence}&{AFTER}").as_str()
+            ),
+            (
                 Verb::TimerCancel,
                 Method::Delete,
                 format!("{member}?{fence}").as_str()
@@ -115,7 +129,7 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
     assert_eq!(create["exact_timing"], true);
     assert_eq!(create["max_iterations"], 3);
     assert_eq!(create["daemon"], true);
-    assert_eq!(calls[3].3.as_ref().unwrap()["text"], "fix pushed");
+    assert_eq!(calls[4].3.as_ref().unwrap()["text"], "fix pushed");
 }
 
 /// A create, an edit, a run-now and a message each name their call's item:
@@ -123,13 +137,13 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
 #[tokio::test]
 async fn every_effect_body_names_its_item() {
     let calls = sent().await;
-    for (index, call_number) in [(0, 1), (3, 4)] {
+    for (index, call_number) in [(0, 1), (4, 4)] {
         let body = calls[index].3.as_ref().unwrap();
         assert_eq!(body["call_number"], call_number, "{:?}", calls[index].0);
         let item_id = body["item_id"].as_str().unwrap();
         assert!(Uuid7::parse(item_id).is_ok(), "{item_id}");
     }
-    assert!(calls[3].3.as_ref().unwrap().get("channel").is_none());
+    assert!(calls[4].3.as_ref().unwrap().get("channel").is_none());
 }
 
 /// A retried message reuses its item id and channel across transient failures.
@@ -213,88 +227,6 @@ async fn the_fleet_verbs_reach_their_paths_with_the_fence() {
     assert_eq!(body["fencing_token"].as_u64(), Some(FENCING));
     assert_eq!(body["fleet_id"], TIMER);
     assert_eq!(body["text"], "run the check");
-}
-
-#[tokio::test]
-async fn every_subagent_verb_carries_its_method_path_and_fence() {
-    let (plane, mut calls) = plane(|_call| json(&serde_json::json!({})));
-    let run = Uuid7::parse(RUN_ID).unwrap();
-    let child = Uuid7::parse(TIMER).unwrap();
-    let verbs = [
-        afr_tools::SubagentCall::Define {
-            call_number: 1,
-            name: "researcher",
-            description: "Inspects code",
-            system_prompt: "Read files.",
-        },
-        afr_tools::SubagentCall::Invoke {
-            call_number: 2,
-            type_name: Some("researcher"),
-            role: "Code Auditor",
-            prompt: "Check tests",
-            model: Some("pro"),
-            workspace: af_wire::subagent_verb::WorkspaceMode::Share,
-        },
-        afr_tools::SubagentCall::SendMessage {
-            call_number: 3,
-            recipient_lane_id: &child,
-            message: "focus on auth",
-        },
-        afr_tools::SubagentCall::List,
-        afr_tools::SubagentCall::Kill { child_id: &child },
-        afr_tools::SubagentCall::KillAll,
-    ];
-    for call in verbs {
-        plane.subagents(&run, FENCING, call).await.unwrap();
-    }
-    let sent = drain(&mut calls);
-    let root = format!("/v1/runners/me/runs/{RUN_ID}");
-    let fence = format!("fencing_token={FENCING}");
-    let actual: Vec<(Verb, Method, &str)> = sent
-        .iter()
-        .map(|call| (call.verb, call.verb.method(), call.path.as_ref()))
-        .collect();
-    assert_eq!(
-        actual,
-        vec![
-            (
-                Verb::SubagentDefine,
-                Method::Post,
-                format!("{root}/subagent_roles").as_str()
-            ),
-            (
-                Verb::SubagentInvoke,
-                Method::Post,
-                format!("{root}/subagents").as_str()
-            ),
-            (
-                Verb::SubagentMessage,
-                Method::Post,
-                format!("{root}/subagents/messages").as_str()
-            ),
-            (
-                Verb::SubagentList,
-                Method::Get,
-                format!("{root}/subagents?{fence}").as_str()
-            ),
-            (
-                Verb::SubagentKill,
-                Method::Delete,
-                format!("{root}/subagents/{TIMER}?{fence}").as_str()
-            ),
-            (
-                Verb::SubagentKillAll,
-                Method::Delete,
-                format!("{root}/subagents?{fence}").as_str()
-            ),
-        ]
-    );
-    let define: serde_json::Value = serde_json::from_slice(sent[0].body.as_ref().unwrap()).unwrap();
-    assert_eq!(define["name"], "researcher");
-    assert_eq!(define["fencing_token"], FENCING);
-    let msg: serde_json::Value = serde_json::from_slice(sent[2].body.as_ref().unwrap()).unwrap();
-    assert_eq!(msg["recipient_lane_id"], TIMER);
-    assert_eq!(msg["message"], "focus on auth");
 }
 
 #[tokio::test(start_paused = true)]

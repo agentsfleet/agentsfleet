@@ -1,7 +1,25 @@
 //! Conservative subset of completed inline Markdown links and images. Code,
 //! quotes, HTML and incomplete destinations never participate in selection.
 use af_wire::artifact;
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
+use std::fmt::Write as _;
 use std::{borrow::Cow, collections::HashSet};
+
+/// `answer` with a line after it for each file in `too_long`, so the person
+/// knows why that link leads nowhere.
+pub(super) fn with_undelivered(answer: &str, too_long: &[Cow<'_, str>]) -> String {
+    let mut told = answer.to_owned();
+    for path in too_long {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let bytes = path.len();
+        let _written = write!(
+            told,
+            "\n\nThe file \"{name}\" was not delivered: its path is {bytes} bytes long, and \
+             at most {INDEXED_TEXT_MAX_BYTES} can be kept. Give it a shorter path and ask again."
+        );
+    }
+    told
+}
 
 pub(super) fn references(answer: &str) -> Vec<Cow<'_, str>> {
     let mut paths = Vec::new();

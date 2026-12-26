@@ -57,7 +57,6 @@ fn an_empty_profile_selects_todays_values() -> Checked {
     );
     assert_eq!(selected.run_limits, afr_agent::RunLimits::DEFAULT);
     assert_eq!(selected.egress, af_egress::Limits::DEFAULT);
-    assert_eq!(selected.max_run_spans, afr_telemetry::MAX_RUN_SPANS);
     assert_eq!(
         selected.inference,
         af_providers::settings::Timeouts::DEFAULT
@@ -187,7 +186,6 @@ fn egress_values_reach_the_network_limits() -> Checked {
     assert_eq!(selected.egress.connect_timeout, Duration::from_secs(5));
     assert_eq!(selected.egress.request_timeout, Duration::from_mins(1));
     assert_eq!(selected.egress.max_redirects, 1);
-    refused_naming("[egress]\nmax_redirects = 21\n", "max_redirects")?;
     assert_eq!(selected.egress.mask_matcher_bytes, 4 * 1024 * 1024);
     Ok(())
 }
@@ -201,15 +199,6 @@ fn daemon_values_reach_the_supervisor() -> Checked {
     assert_eq!(selected.tuning.call_timeout, Duration::from_secs(40));
     assert_eq!(selected.tuning.activity_batches_held, 8);
     assert_eq!(selected.tuning.activity_batch_bytes, 32 * 1024);
-    Ok(())
-}
-
-#[test]
-fn telemetry_values_reach_the_span_budget() -> Checked {
-    assert_eq!(
-        settings("[telemetry]\nmax_spans_per_run = 64\n")?.max_run_spans,
-        64
-    );
     Ok(())
 }
 
@@ -244,7 +233,6 @@ const ZEROES: &[(&str, &str)] = &[
     ("daemon", "call_timeout_seconds"),
     ("daemon", "max_activity_batches_held"),
     ("daemon", "max_activity_batch_kib"),
-    ("telemetry", "max_spans_per_run"),
 ];
 
 #[test]
@@ -252,6 +240,25 @@ fn every_zero_count_size_and_timeout_is_refused() -> Checked {
     for (section, key) in ZEROES {
         refused_naming(&format!("[{section}]\n{key} = 0\n"), key)?;
     }
+    Ok(())
+}
+
+/// A setting has no highest value unless a dependency or the operating system
+/// holds no more, so a large one is the host's to set.
+#[test]
+fn a_large_value_is_the_hosts_to_choose() -> Checked {
+    let selected = settings(
+        "[inference]\nconnect_timeout_seconds = 600\nstream_idle_timeout_seconds = 7_200\n\
+         [provider_retries]\nmax_attempts = 20\nmax_stream_open_attempts = 20\n\
+         initial_backoff_ms = 120_000\nmax_retry_after_seconds = 900\n\
+         [supervisor]\ndaemon_max_attempts = 20\ndaemon_max_backoff_ms = 60_000\n\
+         max_concurrent_file_operations = 64\n\
+         [sandbox]\nmemory_mib = 2_097_152\n\
+         [tools]\nmax_sleep_hours = 20_000\n\
+         [egress]\nmax_redirects = 50\n",
+    )?;
+    assert_eq!(selected.egress.max_redirects, 50);
+    assert_eq!(selected.inference.stream_idle(), Duration::from_hours(2));
     Ok(())
 }
 
@@ -267,8 +274,13 @@ fn values_past_their_bounds_are_refused() -> Checked {
         "[tools]\nmax_shell_processes_per_run = 8\n",
         "max_shell_processes_per_run",
     )?;
-    // Deeper than a restore checks a checkpoint's children against.
+    // Deeper than the daemon opens a subagent.
     refused_naming("[tools]\nmax_subagent_depth = 3\n", "max_subagent_depth")?;
+    // More hours than a `Duration` counts seconds of.
+    refused_naming(
+        "[tools]\nmax_sleep_hours = 5_124_095_576_030_432\n",
+        "max_sleep_hours",
+    )?;
     // Connecting may not outlast the whole request.
     refused_naming(
         "[egress]\nconnect_timeout_seconds = 40\nrequest_timeout_seconds = 30\n",

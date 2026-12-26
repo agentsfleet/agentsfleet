@@ -28,9 +28,11 @@ pub const RUN_NANOS_PER_SEC: i64 = 100_000;
 ///
 /// The runner does not know its real token counts at run time, so the gate
 /// prices a deliberately small floor.
+// limit: BL01
 pub const ESTIMATE_FLOOR_INPUT_TOKENS: u32 = 100;
 
 /// The output-token floor the issue-time estimate is sized against.
+// limit: BL01
 pub const ESTIMATE_FLOOR_OUTPUT_TOKENS: u32 = 100;
 
 /// Tokens in the unit a catalogue rate is quoted per.

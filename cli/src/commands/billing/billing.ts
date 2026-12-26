@@ -13,6 +13,7 @@ import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { resolveAuthToken } from "../workspace/guards.ts";
 import { CHARGE_TYPE, formatDollars } from "../../constants/billing.ts";
 import { TENANT_BILLING_PATH } from "../../lib/api-paths.ts";
+import { nextPageCommand } from "../../lib/next-page.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import { EMPTY_CELL } from "../../output/index.ts";
 import { byInstant, instantMs } from "../../lib/instant.ts";
@@ -165,7 +166,7 @@ const renderActivities = (output: Output, events: ReadonlyArray<WorkSummary>) =>
 const renderHuman = (
   balance: BillingSnapshot,
   events: ReadonlyArray<WorkSummary>,
-  nextCursor: string | null,
+  nextCommand: string | null,
 ): Effect.Effect<void, never, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
@@ -180,11 +181,9 @@ const renderHuman = (
       yield* renderActivities(output, events);
     }
 
-    if (nextCursor) {
+    if (nextCommand) {
       yield* output.info("");
-      yield* output.info(
-        `(more costs available — re-run with --cursor ${nextCursor})`,
-      );
+      yield* output.info(`More costs available. Next: ${nextCommand}`);
     }
     yield* output.info("");
     if (balance.is_exhausted) {
@@ -236,5 +235,7 @@ export const billingShowEffectFromArgs = (
       });
       return;
     }
-    yield* renderHuman(billing, events, nextCursor);
+    yield* renderHuman(billing, events, nextCursor && nextPageCommand("agentsfleet usage show", {
+      "--limit": limit === null ? undefined : String(limit), "--cursor": nextCursor,
+    }));
   });

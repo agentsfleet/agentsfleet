@@ -8,9 +8,11 @@ use afd_identity::{HttpKeySet, VerifierConfig};
 use crate::preflight::IdentityConfig;
 
 /// How long the provider has to answer a capability, metadata, or API-key call.
+// limit: AU02
 pub const PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long the key-set endpoint has to answer.
+// limit: AU02
 pub const KEY_SET_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long calls to the identity provider may take, and how long its

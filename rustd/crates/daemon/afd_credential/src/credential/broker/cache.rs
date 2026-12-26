@@ -32,6 +32,8 @@ pub(super) struct Cached {
     pub(super) token: Zeroizing<String>,
     /// When it stops working upstream.
     pub(super) expires_at: Timestamp,
+    /// [`Minted::edits_workflows`].
+    pub(super) edits_workflows: bool,
     /// How long this entry may stay cached, skew already subtracted.
     pub(super) live_for: Duration,
 }
@@ -61,6 +63,7 @@ impl Cached {
             Self {
                 token: minted.token,
                 expires_at: minted.expires_at,
+                edits_workflows: minted.edits_workflows,
                 live_for,
             },
             minted.rotated_refresh_token,
@@ -150,6 +153,7 @@ mod tests {
                 token: Zeroizing::new(TOKEN.to_owned()),
                 expires_at: Timestamp::constant(180, 0),
                 rotated_refresh_token: Some(Zeroizing::new(TOKEN.to_owned())),
+                edits_workflows: false,
             },
             Timestamp::UNIX_EPOCH,
         );

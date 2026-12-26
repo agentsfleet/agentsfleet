@@ -1,7 +1,6 @@
-//! `M253_003` §2: an answer, early or late, lets the turn continue.
+//! An answer, however late, lets the turn continue.
 //!
-//! Nothing expires a gate, so an answer after the deadline lands as one on
-//! time does. A question's answer lands one continuation that carries the
+//! Nothing expires a gate. A question's answer lands one continuation that carries the
 //! answer and names the asking turn whose checkpoint its run resumes. Two
 //! answers make one decision, and an archived fleet's gate takes none.
 
@@ -11,46 +10,19 @@
 )]
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use afd_approval::{Decision, Resolution};
 use afd_turns::Producer;
 use tokio::sync::Barrier;
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 use crate::tail_watch::{NOTE, OPERATOR};
 
-/// How long before the answer the deadline passed.
-const LATE: Duration = Duration::from_hours(2);
-
-/// An access card timed out two hours ago, then approved: the approval lands
-/// the answer turn the next assignment takes.
+/// A `question` gate answered "yes" lands one continuation whose body carries the answer and the asking turn.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approval_after_the_deadline_answers_the_turn() {
+async fn an_answered_question_resumes_the_run() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
-    lane.lapse_by(&action, LATE).await;
-
-    let outcome = lane
-        .inbox
-        .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
-        .await
-        .expect("the resolve must not fault");
-
-    let Resolution::Resolved(resolved) = outcome else {
-        unreachable!("a late approval is an approval, got {outcome:?}");
-    };
-    assert_eq!(lane.status_of(&action).await, "approved");
-    assert!(resolved.continuation_turn_id.is_some());
-    assert!(lane.continuation_is_unsettled(&action).await, "assignable");
-}
-
-/// A `question` gate past its deadline answered "yes" lands
-/// one continuation whose body carries the answer and the asking turn.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_question_answered_after_the_deadline_resumes_the_run() {
-    let lane = Lane::isolated().await;
-    let action = lane.seed_question(Window::Lapsed).await;
+    let action = lane.seed_question().await;
 
     let outcome = lane
         .inbox
@@ -59,7 +31,7 @@ async fn a_question_answered_after_the_deadline_resumes_the_run() {
         .expect("the resolve must not fault");
 
     let Resolution::Resolved(resolved) = outcome else {
-        unreachable!("a late answer is an answer, got {outcome:?}");
+        unreachable!("an answer must resolve the gate, got {outcome:?}");
     };
     assert_eq!(lane.status_of(&action).await, "answered");
     let continuation = resolved
@@ -91,7 +63,7 @@ async fn a_question_answered_after_the_deadline_resumes_the_run() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_answers_to_one_gate_resolve_it_once() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_question(Window::Lapsed).await;
+    let action = lane.seed_question().await;
     let barrier = Arc::new(Barrier::new(2));
     let spawn = |decision: Decision, detail: &'static str| {
         let inbox = lane.inbox.clone();
@@ -128,7 +100,7 @@ async fn two_answers_to_one_gate_resolve_it_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_to_an_archived_fleets_gate_is_refused() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let before = lane.event_count().await;
     lane.archive_fleet().await;
 

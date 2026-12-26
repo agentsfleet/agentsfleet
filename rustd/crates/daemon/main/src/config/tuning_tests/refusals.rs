@@ -41,10 +41,13 @@ const REFUSED: &[(&str, &str)] = &[
         "[database]\nmax_connection_lifetime_minutes=0",
         "max_connection_lifetime_minutes",
     ),
-    ("[nats]\nmax_wake_queue_size=32", "default_wake_queue_size"),
-    ("[nats]\nmax_wake_queue_size=0", "max_wake_queue_size"),
+    ("[database]\nmax_connections=262144", "max_connections"),
     (
-        "[nats]\nmax_wake_queue_size=100\nwake_queue_capacity_fleets=101",
+        "[nats]\ndefault_wake_queue_size=0",
+        "default_wake_queue_size",
+    ),
+    (
+        "[nats]\nwake_queue_capacity_fleets=0",
         "wake_queue_capacity_fleets",
     ),
     ("[runner.stream]\nmax_message_mib=0", "max_message_mib"),
@@ -82,26 +85,6 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "[fleet.turns.checkpoints]\norphan_after_minutes=0",
         "orphan_after_minutes",
-    ),
-    (
-        "[context]\nsmall_model_max_tokens=1000000",
-        "small_model_max_tokens",
-    ),
-    (
-        "[context]\nlarge_model_min_tokens=0",
-        "large_model_min_tokens",
-    ),
-    (
-        "[context]\nsmall_tool_window_count=0",
-        "small_tool_window_count",
-    ),
-    (
-        "[context]\ndefault_tool_window_count=0",
-        "default_tool_window_count",
-    ),
-    (
-        "[context]\nlarge_tool_window_count=0",
-        "large_tool_window_count",
     ),
     (
         "[billing]\nprice_book_cache_count=0",
@@ -153,20 +136,20 @@ const REFUSED: &[(&str, &str)] = &[
         "task_increment_save_ceiling_bytes",
     ),
     (
-        "[auth]\noauth_state_ttl_minutes=1441",
+        "[auth]\noauth_state_ttl_minutes=0",
         "oauth_state_ttl_minutes",
     ),
     (
-        "[auth]\nidentity_timeout_seconds=61",
+        "[auth]\nidentity_timeout_seconds=0",
         "identity_timeout_seconds",
     ),
     (
         "[auth]\njwks_fetch_timeout_seconds=0",
         "jwks_fetch_timeout_seconds",
     ),
-    ("[auth]\njwks_cache_hours=25", "jwks_cache_hours"),
+    ("[auth]\njwks_cache_hours=0", "jwks_cache_hours"),
     (
-        "[auth]\njwks_stale_grace_minutes=1441",
+        "[auth]\njwks_stale_grace_minutes=0",
         "jwks_stale_grace_minutes",
     ),
     (
@@ -180,10 +163,6 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     (
         "[credentials]\nassumed_token_ttl_minutes=0",
-        "assumed_token_ttl_minutes",
-    ),
-    (
-        "[credentials]\nassumed_token_ttl_minutes=1441",
         "assumed_token_ttl_minutes",
     ),
     (
@@ -212,6 +191,34 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
 ];
+
+/// Large values are a deployment's to choose: only Postgres, the operating
+/// system, a message's size, a provider or a number's own type bounds a
+/// setting.
+const LARGE: &str = "[server]\nmax_in_flight_requests=100000\nmax_sse_streams=100000\n\
+    [database]\nmax_connections=100000\n\
+    [database.migration]\nlock_max_attempts=2000\nlock_retry_interval_ms=600000\n\
+    [memory.hybrid]\ningest_timeout_ms=600000\n\
+    [nats]\nwake_queue_capacity_fleets=100000\n\
+    [runner.run]\nttl_seconds=7200\n\
+    [runner.sandboxes]\nmax_idle_park_seconds=172800\n\
+    [runner.scheduling]\nmax_concurrent_recovery_assignments=200\n\
+    [auth]\noauth_state_ttl_minutes=2880\nidentity_timeout_seconds=120\n\
+    jwks_fetch_timeout_seconds=120\njwks_cache_hours=48\njwks_stale_grace_minutes=2880\n\
+    jwks_min_refresh_seconds=172800\n\
+    [credentials]\nassumed_token_ttl_minutes=2880\n\
+    [outbound.retries]\nmax_attempts=20\nmax_backoff_ms=60000\n\
+    [telemetry]\nmetrics_export_interval_seconds=172800\ntrace_export_interval_seconds=7200\n\
+    log_export_interval_seconds=7200\nexport_timeout_seconds=600\n\
+    trace_queue_capacity=100000\nlog_queue_capacity=100000";
+
+#[test]
+fn a_large_value_is_a_deployments_to_choose() -> Checked {
+    let (file, environment) = (written(LARGE)?, MapEnv::default());
+    let loaded = configured(&file, &environment)?;
+    assert_eq!(loaded.api_pool.max_connections, 100_000);
+    Ok(())
+}
 
 #[test]
 fn each_unsafe_value_refuses_startup_naming_its_key() -> Checked {

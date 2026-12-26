@@ -2,9 +2,9 @@
 //!
 //! # Why the set is validated, not just each entry
 //!
-//! Two webhook triggers on one source, or two cron entries, are each
-//! individually well-formed and jointly meaningless: the fleet would be woken
-//! twice for one delivery, or run twice on one schedule. The check runs over
+//! Two webhook triggers on one source are each individually well-formed and
+//! jointly meaningless: the fleet would be woken twice for one delivery. The
+//! check runs over
 //! already-typed values, so the comparison is a `match` the compiler proves
 //! total rather than a reach into a variant whose tag was checked one line
 //! earlier.
@@ -27,11 +27,6 @@ pub use self::schedule::{CronSchedule, check_schedule};
 use self::set::parse_set;
 pub use self::set::{parse_triggers, prove_unique};
 pub use self::verifier::WebhookVerifier;
-
-/// Where a cron trigger's schedule is read, when it names no zone.
-const DEFAULT_CRON_TIMEZONE: &str = "UTC";
-/// What a scheduled run is told it is for, when it says nothing.
-const DEFAULT_CRON_MESSAGE: &str = "Scheduled Fleet run";
 
 /// The webhook source GitHub's own route serves, `/v1/webhooks/{fleet_id}/github`.
 pub const WEBHOOK_SOURCE_GITHUB: &str = Scheme::BodyHex.source();
@@ -60,8 +55,6 @@ pub const WEBHOOK_SOURCE_APPROVAL: &str = "approval";
 
 /// Why a webhook trigger was refused.
 const REASON_NO_SOURCE: &str = "a webhook trigger names no source";
-/// Why a cron trigger was refused.
-const REASON_NO_SCHEDULE: &str = "a cron trigger names no schedule";
 /// Why a mention trigger was refused.
 const REASON_MENTION_NO_SOURCE: &str = "a mention trigger names no source";
 /// See [`REASON_MENTION_NO_SOURCE`].
@@ -108,17 +101,6 @@ pub struct Webhook {
     pub credential_name: Option<Box<str>>,
     /// The declared recipe for a source outside the built-in registry.
     pub verifier: Option<WebhookVerifier>,
-}
-
-/// A fleet woken on a schedule.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cron {
-    /// The schedule expression.
-    pub schedule: Box<str>,
-    /// Which zone it is read in.
-    pub timezone: Box<str>,
-    /// What the scheduled run is told it is for.
-    pub message: Box<str>,
 }
 
 /// A chat channel, by the identifier its provider minted.
@@ -218,8 +200,6 @@ pub struct Mention {
 pub enum Trigger {
     /// A signed delivery from an external provider.
     Webhook(Webhook),
-    /// A schedule.
-    Cron(Cron),
     /// A mention in one chat channel.
     Mention(Mention),
 }
@@ -269,11 +249,6 @@ impl Trigger {
                     source: source.into(),
                 }))
             }
-            raw::Trigger::Cron {
-                schedule,
-                timezone,
-                message,
-            } => Cron::parse(schedule, timezone, message).map(Self::Cron),
             raw::Trigger::Mention { source, channels } => {
                 let refuse = |reason| Error::from(ErrorKind::InvalidTriggerSet { reason });
                 let source = source

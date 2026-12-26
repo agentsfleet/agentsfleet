@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use guffbolt::agents::{Agents, Caps, SPAWN_AGENT, TOOLS, WAIT_AGENT};
 use guffbolt::tools::memory::{
-    Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Remembered,
+    Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Recollection, Remembered,
 };
 use guffbolt::tools::{
     Backend, Context, ContextTool, Handler, LocalChannel, LocalMemory, LocalScheduler, Schema,

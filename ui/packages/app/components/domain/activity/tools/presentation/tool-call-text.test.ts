@@ -1,38 +1,39 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ARGS_LEAF_MAX_BYTES,
   CLIP_MARK,
-  clipMarked,
   compactArgs,
   firstLine,
   firstString,
+  isClipped,
   linesOf,
-  mayBeClipped,
   outputLines,
   pathArg,
   scalarArg,
+  urlArg,
   workspacePath,
 } from "./tool-call-text";
 
-const LONG = "x".repeat(ARGS_LEAF_MAX_BYTES);
-
 describe("tool-call-text", () => {
-  it("treats a string at the cut length as possibly clipped, counting bytes", () => {
-    expect(mayBeClipped("x".repeat(ARGS_LEAF_MAX_BYTES - 4))).toBe(false);
-    expect(mayBeClipped("x".repeat(ARGS_LEAF_MAX_BYTES - 3))).toBe(true);
-    // 85 three-byte characters: 255 bytes, cut at the boundary below 256.
-    expect(mayBeClipped("€".repeat(85))).toBe(true);
-    expect(clipMarked(LONG)).toBe(`${LONG}${CLIP_MARK}`);
-    expect(clipMarked("short")).toBe("short");
+  it("reads a cut from the runner's mark, never from a length", () => {
+    expect(isClipped("src/deep/fol…")).toBe(true);
+    for (const whole of ["", "short", "x".repeat(256), "€".repeat(85), "x".repeat(4_000)]) expect(isClipped(whole)).toBe(false);
   });
 
-  it("shows a sandbox path relative to the workspace, marked if cut", () => {
+  it("names a URL argument's page, keeping the mark only for a cut path", () => {
+    expect(urlArg("https://example.com/a/b…")?.page).toBe("https://example.com/a/b…");
+    expect(urlArg("https://example.com/a?q=1…")?.page).toBe("https://example.com/a");
+    expect(urlArg("https://example.com/a#b…")?.page).toBe("https://example.com/a");
+    expect(urlArg("https://example.com/a?q=1")?.page).toBe("https://example.com/a");
+    expect(urlArg("nowhere…")).toBeNull();
+  });
+
+  it("shows a sandbox path relative to the workspace, with the runner's mark if cut", () => {
     expect(workspacePath("/workspace/deploy.yaml")).toBe("deploy.yaml");
     expect(workspacePath("/etc/hosts")).toBe("/etc/hosts");
     expect(pathArg({ path: "/workspace/a.md" })).toBe("a.md");
     expect(pathArg({ path: 7 })).toBe("");
-    expect(pathArg({ path: `/workspace/${LONG}` }).endsWith(CLIP_MARK)).toBe(true);
+    expect(pathArg({ path: "/workspace/docs/gui…" })).toBe("docs/gui…");
   });
 
   it("splits lines, a final break ending the last", () => {
@@ -80,7 +81,8 @@ describe("tool-call-text", () => {
     expect(firstLine("one line")).toBe("one line");
     expect(firstLine("first\nsecond")).toBe(`first${CLIP_MARK}`);
     expect(firstLine("trailing\n")).toBe("trailing");
-    expect(firstLine(LONG)).toBe(`${LONG}${CLIP_MARK}`);
+    expect(firstLine("cut by the run…")).toBe("cut by the run…");
+    expect(firstLine("x".repeat(4_000))).toBe("x".repeat(4_000));
     expect(firstLine("")).toBe("");
   });
 

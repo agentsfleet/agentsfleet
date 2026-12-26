@@ -11,6 +11,8 @@ mod lifecycle;
 mod recovery;
 #[path = "refusals.rs"]
 mod refusals;
+#[path = "retained.rs"]
+mod retained;
 #[path = "tracing.rs"]
 mod tracing;
 #[path = "validation.rs"]

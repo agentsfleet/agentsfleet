@@ -309,8 +309,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
         Vec::new(),
         false,
         true,
-    )
-    .expect("depart draining with no runs");
+    );
     depart_with_runs(
         &dead_gw,
         enrolled.runner_id.clone(),
@@ -323,8 +322,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
         }],
         false,
         true,
-    )
-    .expect("depart on dead db");
+    );
     tokio::time::sleep(Duration::from_millis(80)).await;
     drop(
         dead_gw

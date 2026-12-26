@@ -79,12 +79,11 @@ async fn test_enrolment_stores_only_the_digest() {
 #[tokio::test]
 async fn test_enrolment_stores_the_clamped_assignment() {
     let fixtures = Fixtures::create().await;
-    // Far past the ceiling: a fat-fingered value must not fork unbounded
-    // children on a host, which is what the shared bound exists for.
+    // Past what the column holds, so a plain write of it would fail.
     let request = enrolment(
         SandboxTier::Firecracker,
         NetworkPolicy::AllowListEgress,
-        9_999,
+        u32::MAX,
     );
 
     let enrolled = fixtures
@@ -98,10 +97,10 @@ async fn test_enrolment_stores_the_clamped_assignment() {
         .expect("an out-of-range worker count is clamped, never refused");
 
     let runner = enrolled.runner_id.clone();
-    assert_eq!(enrolled.worker_count, af_core::limits::MAX_WORKERS);
+    assert_eq!(enrolled.worker_count, 2_147_483_647);
     assert_eq!(
         fixtures.text(Row::Runner(&runner), "worker_count").await,
-        Some(af_core::limits::MAX_WORKERS.to_string()),
+        Some("2147483647".to_owned()),
         "the reply and the row must agree — two values with a comment saying \
          which is authoritative is the shape this avoids"
     );

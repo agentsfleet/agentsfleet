@@ -10,7 +10,7 @@ import { FleetHeader } from "./FleetHeader";
 const navigation = vi.hoisted(() => ({refresh: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => navigation}));
 const network = vi.fn<typeof fetch>();
-const FLEET = FleetDetailSchema.parse(FLEET_DETAIL);
+const FLEET = {...FleetDetailSchema.parse(FLEET_DETAIL), schedules: []};
 const RESOURCE = `/live/v1/workspaces/${WORKSPACE}/fleets/${FLEET.id}`;
 const RENAMED = "release-review";
 const actions = () => screen.getByRole("button", {name: "Fleet actions"});
@@ -53,9 +53,23 @@ it("opens the inline editor from Fleet actions and saves once when the field blu
   expect(field()).toHaveProperty("readOnly", true);
   expect(network).toHaveBeenCalledExactlyOnceWith(RESOURCE, expect.objectContaining({method: "PATCH",
     body: JSON.stringify({name: RENAMED}), headers: expect.objectContaining({"If-Match": FLEET.etag})}));
-  pending.resolve(response({...FLEET, name: RENAMED, etag: '"renamed"'}));
+  pending.resolve(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'}));
   expect(await screen.findByRole("heading", {name: RENAMED})).toBeTruthy();
   expect(navigation.refresh).not.toHaveBeenCalled();
+});
+
+it("shows the daemon's own sentence beside a name it refuses for its length", async () => {
+  const refusal = "name must be 1 to 64 lower-case letters, digits or hyphens";
+  network.mockResolvedValueOnce(response({detail: refusal, error_code: "UZ-REQ-001",
+    user_message: "That request wasn't valid. Double-check the values you entered and try again."}, 400));
+  const user = userEvent.setup();
+  render(<Header canGrant />);
+  await user.click(screen.getByRole("button", {name: FLEET.name}));
+  await user.clear(field());
+  await user.type(field(), `${"a".repeat(65)}{Enter}`);
+  expect((await screen.findByRole("alert")).textContent).toBe(refusal);
+  expect(network).toHaveBeenCalledExactlyOnceWith(RESOURCE, expect.objectContaining({body: JSON.stringify({name: "a".repeat(65)})}));
+  expect(field()).toHaveProperty("value", "a".repeat(65));
 });
 
 it("keeps the invalid draft until Escape and restores focus to the original name", async () => {
@@ -64,7 +78,7 @@ it("keeps the invalid draft until Escape and restores focus to the original name
   await user.click(screen.getByRole("button", {name: FLEET.name}));
   await user.clear(field());
   await user.type(field(), "Review/Deploy{Enter}");
-  expect(screen.getByRole("alert").textContent).toContain("Use up to 64 letters");
+  expect(screen.getByRole("alert").textContent).toBe("Use letters, numbers, spaces or hyphens.");
   await user.click(actions());
   await user.click(screen.getByRole("menuitem", {name: "Rename fleet"}));
   await waitFor(() => expect(document.activeElement).toBe(field()));
@@ -78,8 +92,8 @@ it("keeps the invalid draft until Escape and restores focus to the original name
 it("keeps the attempted name after a stale version and saves with the refreshed tag only on retry", async () => {
   const tag = '"edited-elsewhere"';
   network.mockResolvedValueOnce(response({user_message: "This fleet changed. Review the latest version."}, 412))
-    .mockResolvedValueOnce(response({...FLEET, name: "outside-edit", etag: tag}))
-    .mockResolvedValueOnce(response({...FLEET, name: RENAMED, etag: '"renamed"'}));
+    .mockResolvedValueOnce(response({...FLEET_DETAIL, name: "outside-edit", etag: tag}))
+    .mockResolvedValueOnce(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'}));
   const user = userEvent.setup();
   render(<Header canGrant />);
   await user.click(screen.getByRole("button", {name: FLEET.name}));
@@ -125,7 +139,7 @@ it("ignores composing keys and coalesces Enter and blur during a save", async ()
   const outside = screen.getByRole("button", {name: "Outside the header"});
   await user.click(outside);
   expect(network).toHaveBeenCalledTimes(1);
-  await act(async () => pending.resolve(response({...FLEET, name: RENAMED, etag: '"renamed"'})));
+  await act(async () => pending.resolve(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'})));
   expect(document.activeElement).toBe(outside);
   expect(screen.getByText("Fleet renamed.")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Fleet renamed.")).toBeNull(), {timeout: 2000});
@@ -133,7 +147,7 @@ it("ignores composing keys and coalesces Enter and blur during a save", async ()
 
 it("keeps the name draft during a model save and retries with its confirmed version", async () => {
   const pending = Promise.withResolvers<Response>();
-  network.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response({...FLEET, name: RENAMED, etag: '"renamed"'}));
+  network.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'}));
   const user = userEvent.setup();
   render(<Header canGrant />);
   await user.click(screen.getByRole("button", {name: "Change model"}));
@@ -143,7 +157,7 @@ it("keeps the name draft during a model save and retries with its confirmed vers
   expect((await screen.findByRole("alert")).textContent).toBe("Wait for the other fleet change to finish and try again.");
   expect(field()).toHaveProperty("value", RENAMED);
   expect(network).toHaveBeenCalledTimes(1);
-  await act(async () => pending.resolve(response({...FLEET, model_ref: "different-model", etag: '"model-changed"'})));
+  await act(async () => pending.resolve(response({...FLEET_DETAIL, model_ref: "different-model", etag: '"model-changed"'})));
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("heading", {name: RENAMED})).toBeTruthy();
   expect(network).toHaveBeenLastCalledWith(RESOURCE, expect.objectContaining({headers: expect.objectContaining({"If-Match": '"model-changed"'})}));
@@ -151,7 +165,7 @@ it("keeps the name draft during a model save and retries with its confirmed vers
 
 it("confirms the saved name by reading it once after a lost response", async () => {
   network.mockRejectedValueOnce(new TypeError("connection lost"))
-    .mockResolvedValueOnce(response({...FLEET, name: RENAMED, etag: '"renamed"'}));
+    .mockResolvedValueOnce(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'}));
   const user = userEvent.setup();
   render(<Header canGrant />);
   await user.click(screen.getByRole("button", {name: FLEET.name}));
@@ -164,7 +178,7 @@ it("confirms the saved name by reading it once after a lost response", async () 
 });
 
 it.each([
-  [200, {...FLEET, etag: '"edited"'}, "The fleet name changed. Review it and try again."],
+  [200, {...FLEET_DETAIL, etag: '"edited"'}, "The fleet name changed. Review it and try again."],
   [409, {user_message: "That name is already in use."}, "That name is already in use."],
 ] as const)("keeps the draft when the response does not confirm it (%s)", async (status, body, message) => {
   network.mockResolvedValueOnce(response(body, status));
@@ -190,6 +204,6 @@ it("aborts a name change when the fleet page closes", async () => {
   expect(signal?.aborted).toBe(false);
   view.unmount();
   expect(signal?.aborted).toBe(true);
-  await act(async () => pending.resolve(response({...FLEET, name: RENAMED, etag: '"renamed"'})));
+  await act(async () => pending.resolve(response({...FLEET_DETAIL, name: RENAMED, etag: '"renamed"'})));
   expect(network).toHaveBeenCalledTimes(1);
 });

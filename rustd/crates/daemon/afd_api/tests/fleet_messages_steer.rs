@@ -16,7 +16,7 @@ const MAX_MESSAGE_CHARS: usize = 1_048_576;
 const MAX_OPERATION_ID_BYTES: usize = 2647;
 
 const OPERATION_ID_DETAIL: &str = "operation_id, when sent, must be 1 to 2647 bytes with no NUL character; omit it to send without retry protection";
-const MESSAGE_NUL_DETAIL: &str = "message must not contain a NUL character";
+const MESSAGE_NUL_DETAIL: &str = "Message cannot contain a null character";
 const MESSAGE_CEILING_DETAIL: &str = "Input exceeds the maximum length of 1,048,576 characters.";
 
 fn router_and_path() -> (Router, String) {
@@ -39,7 +39,7 @@ fn detail_refusal_cases() -> Vec<(String, &'static str)> {
     let over_op = "o".repeat(MAX_OPERATION_ID_BYTES + 1);
     vec![
         (String::new(), "request body required"),
-        (steer_of(""), "message must not be empty"),
+        (steer_of(""), "Message cannot be empty"),
         (steer_with("", "ship it"), OPERATION_ID_DETAIL),
         (steer_with("", ""), OPERATION_ID_DETAIL),
         (steer_with(&over_op, "ship it"), OPERATION_ID_DETAIL),

@@ -8,10 +8,11 @@
 
 use super::*;
 
-const SUMMARY: &str = "The investigation produced evidence; validation is still pending.";
+pub(super) const SUMMARY: &str =
+    "The investigation produced evidence; validation is still pending.";
 
 /// A decision model that reads `bytes` of state and questions whole.
-fn reading(bytes: u32, native: &mut Goals, this_run: &mut af_wire::run::RunPayload<'_>) {
+pub(super) fn reading(bytes: u32, native: &mut Goals, this_run: &mut af_wire::run::RunPayload<'_>) {
     native.input_max_bytes = usize::try_from(bytes).expect("fixture limit fits usize");
     if let Some(decision) = this_run.decision.as_mut() {
         decision.profile.input_max_bytes = bytes;
@@ -160,14 +161,14 @@ async fn a_group_past_16_kib_within_the_models_limit_is_sent_whole() -> crate::R
 }
 
 #[tokio::test]
-async fn empty_oversized_cut_or_tool_bearing_summary_blocks_goal_assessment() -> crate::Result<()> {
+async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
     // The whole group is refused as too large first; an oversize summary is
     // sent and refused too, and every other summary never leaves the runner.
+    let unusable = "the task's goal check could not run, because this run's work could not be summarised for it";
     for (summary, requests) in [
         (vec![say("  "), ended(false)], 1),
         (vec![say(&"x".repeat(9000)), ended(false)], 2),
-        (vec![say("partial evidence"), ended(true)], 1),
         (
             vec![
                 call("not-allowed", tool.name(), serde_json::json!({})),
@@ -198,21 +199,14 @@ async fn empty_oversized_cut_or_tool_bearing_summary_blocks_goal_assessment() ->
         let output = run(&engine, &this_run, &native, &prepared).await?;
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
-        assert_eq!(
-            output.result.outcome,
-            crate::ResultOutcome::Failed(crate::Failure {
-                class: None,
-                detail: "the run was stopped before it finished".into(),
-            })
-        );
-        assert_eq!(
-            native
-                .requests
-                .lock()
-                .expect("fixture mutex is unpoisoned")
-                .len(),
-            requests
-        );
+        let detail = unusable.into();
+        let failed = crate::Failure {
+            class: None,
+            detail,
+        };
+        assert_eq!(output.result.outcome, crate::ResultOutcome::Failed(failed));
+        let asked = native.requests.lock().expect("fixture mutex is unpoisoned");
+        assert_eq!(asked.len(), requests);
         assert_eq!(script.sent().len(), 3);
     }
     Ok(())

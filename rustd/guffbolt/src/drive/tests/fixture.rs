@@ -108,6 +108,9 @@ pub(super) struct Scripted {
     pub(super) stop_after_answered_index: Option<u64>,
     /// Each call's window keeps only the last this many messages.
     pub(super) fitted: Option<usize>,
+    /// A refit asked of the conversation is granted, its next window keeping
+    /// only the last this many messages.
+    pub(super) refits: Option<usize>,
     /// Every tool call runs until something drops it.
     pub(super) calls_hang: bool,
     /// What the observer leaves of each call's output for the model.
@@ -267,6 +270,14 @@ impl Conversation for Scripted {
         } else {
             Fitted::Ready(Window::whole(messages))
         })
+    }
+
+    fn refit(&mut self, failure: &Failure) -> bool {
+        if *failure == Failure::Model && self.refits.is_some() {
+            self.fitted = self.refits;
+            return true;
+        }
+        false
     }
 
     fn model(&self) -> &Script {

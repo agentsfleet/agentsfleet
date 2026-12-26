@@ -221,6 +221,7 @@ pub(super) fn stored(handle: &Value) -> Outcome {
                 // of.
                 expires_at: NEVER_EXPIRES,
                 rotated_refresh_token: None,
+                edits_workflows: false,
             })
         })
 }

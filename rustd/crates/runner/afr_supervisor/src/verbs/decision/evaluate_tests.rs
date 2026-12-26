@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
@@ -59,7 +59,6 @@ pub(super) fn sample_profile(endpoint: String) -> DecisionProfile {
         api: DecisionApi::Typesafe,
         endpoint,
         model: "fixture-model".to_owned(),
-        accepted_models: vec!["fixture-model".to_owned()],
         capabilities: DecisionCapabilities {
             noul: true,
             choice: true,
@@ -278,5 +277,57 @@ async fn evaluate_with_covers_retry_success_expired_cancelled_and_call_id_mismat
         .await;
     assert!(mismatch.err().is_some());
 
+    Ok(())
+}
+
+// Value: protects=a check its provider keeps throttling is sent five times and
+// no more; fails_when=the retry stops at two sends, or never stops; seam=the
+// reservation, dispatch and receipt round of every send.
+#[tokio::test]
+async fn a_throttled_check_is_sent_five_times_each_naming_the_call_it_retries() -> TestResult {
+    let run_id = Uuid7::parse(RUN_ID)?;
+    let retried = Arc::new(Mutex::new(Vec::new()));
+    let reserved = Arc::clone(&retried);
+    let recorded = AtomicUsize::new(0);
+    let call_id = |send: usize| format!("019f0000-0000-7000-8000-0000000001{send:02}");
+    let rig = Rig::new(
+        daemon(move |call| match call.verb {
+            Verb::DurableTaskDecisionReserve => {
+                let input: DecisionReservationInput =
+                    serde_json::from_slice(call.body.as_ref()?).ok()?;
+                let mut reserved = reserved.lock().ok()?;
+                let send = reserved.len();
+                reserved.push(input.retry_of);
+                let expires = af_core::clock::after(af_core::clock::now(), Duration::from_mins(5));
+                let attempt = u8::try_from(send).ok()?;
+                let dispatch = sample_dispatch(&call_id(send), attempt, expires).ok()?;
+                Some(json(&DecisionReservationResult::Dispatch {
+                    call_id: call_id(send),
+                    dispatch: Box::new(dispatch),
+                }))
+            }
+            Verb::DurableTaskDecisionRecord => Some(json(&DecisionReceiptResult {
+                call_id: call_id(recorded.fetch_add(1, Ordering::SeqCst)),
+                state: DecisionCallState::Unknown,
+                replayed: false,
+                disposition: DecisionRecordDisposition::Unusable,
+                usage: None,
+                charged_nanos: None,
+            })),
+            _ => None,
+        }),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Answer),
+    );
+    let (stop, pending) = (CancellationToken::new(), PendingDecisions::default());
+
+    let evaluated = verbs_for(&rig, &run_id, &stop, &pending)
+        .evaluate_with(sample_input(), async |_, _, _| throttled_receipt(0))
+        .await?;
+
+    assert_eq!(evaluated.state, DecisionCallState::Unknown);
+    let named = std::iter::once(None).chain((0..4).map(|send| Some(call_id(send))));
+    let retried = retried.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(*retried, named.collect::<Vec<_>>());
     Ok(())
 }

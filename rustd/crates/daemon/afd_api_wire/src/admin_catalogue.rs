@@ -17,7 +17,7 @@ pub struct PlatformKeyPut<'a> {
     /// Provider and vault-row name.
     #[serde(borrow)]
     #[garde(
-        length(bytes, min = 1, max = KEY_PROVIDER_MAX_BYTES),
+        length(bytes, min = 1, max = PROVIDER_MAX_BYTES),
         custom(af_validate::rules::nul_free)
     )]
     pub provider: Cow<'a, str>,
@@ -115,19 +115,15 @@ pub struct PlatformKeyDeactivateResponse<'a> {
     pub request_id: Cow<'a, str>,
 }
 
-/// The longest provider name a platform key may carry.
-///
-/// Shorter than the catalogue's [`PROVIDER_MAX_BYTES`] on purpose: this one is
-/// also a VAULT ROW NAME, and the vault's key space is the tighter of the two.
-pub const KEY_PROVIDER_MAX_BYTES: usize = 32;
-
 /// The smallest usable context ceiling.
 ///
 /// A model priced with a cap of zero can serve no request at all, so the row is
 /// refused rather than stored and discovered later by a run that cannot start.
 pub const CONTEXT_CAP_MIN: i32 = 1;
 
-/// The longest provider identity the catalogue stores.
+/// The longest provider identity the catalogue stores, and a platform key
+/// names: the key's vault row carries the same name.
+// limit: DM12
 pub const PROVIDER_MAX_BYTES: usize = 64;
 
 /// The longest provider-native model identity the catalogue stores.

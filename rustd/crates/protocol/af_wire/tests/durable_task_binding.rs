@@ -8,7 +8,6 @@
 
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskInputAction,
-    STATEMENT_ID_MAX_BYTES,
 };
 use garde::Validate as _;
 use serde_json::{Value, json};
@@ -98,7 +97,7 @@ fn a_new_task_needs_a_statement_with_a_unique_id() {
 
 #[test]
 fn a_statement_outside_its_bounds_is_refused() {
-    let past = "a".repeat(STATEMENT_ID_MAX_BYTES + 1);
+    let past = "a".repeat(af_validate::TEXT_MAX_CHARS + 1);
     for refused in [
         statement_with("a", "   ", "yes", "no"),
         statement_with("a", "q", "yes", "no\u{0}"),
@@ -113,8 +112,8 @@ fn a_statement_outside_its_bounds_is_refused() {
             "{refused}"
         );
     }
-    let at_ceiling = statement(&"a".repeat(STATEMENT_ID_MAX_BYTES));
-    assert!(admitted(input(&json!([new_work(&json!([at_ceiling]))]))));
+    let longest = statement(&"a".repeat(af_validate::TEXT_MAX_CHARS));
+    assert!(admitted(input(&json!([new_work(&json!([longest]))]))));
 }
 
 #[test]

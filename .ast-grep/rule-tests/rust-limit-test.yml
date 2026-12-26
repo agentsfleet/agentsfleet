@@ -1,0 +1,105 @@
+id: rust-limit
+valid:
+  # Marked, through doc comments and attributes, or named as none.
+  - |
+    // limit: DT01, DT02
+    #[doc(hidden)]
+    /// How long.
+    pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+  - |
+    // not a limit: the app reads the list again after it
+    const TOOLS_TTL: Duration = Duration::from_secs(60);
+  # A buffer, a pace, a batch, a cache, a unit, an error code, a text, a second
+  # use of a constant, and the ends of a number's type.
+  - |
+    const READ_CHUNK_BYTES: usize = 16 * 1024;
+    const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+    const FIRST_DELAY: Duration = Duration::from_millis(200);
+    const MAX_DELAY: Duration = Duration::from_millis(800);
+    const CLAIM_BATCH_LIMIT: i64 = 64;
+    const MAX_CACHED_KEYS: u64 = 10_000;
+    const LIMIT_REACHED: ErrorCode = ErrorCode::declare("UZ-RUN-004");
+    const MAX_NAME: &str = "at most 64";
+    const COPIED_MAX: u64 = OTHER_MAX as u64;
+    const MAX_ROWS: u64 = 9_223_372_036_854_775_807;
+    const RETRY_LIMIT: u32 = 1;
+  - |
+    fn go() {
+        let (sender, receiver) = mpsc::channel(16);
+        let slots = Semaphore::new(8);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        task.groups.truncate(task.groups.len().div_euclid(2));
+        let quoted = bytes.len() > 2;
+    }
+  # An exact length, a floor, a minted value, a status, and a marked rule.
+  - |
+    #[derive(Deserialize, ToSchema)]
+    struct Asked {
+        #[garde(length(bytes, min = 36, max = 36))]
+        id: String,
+        #[garde(range(min = 1))]
+        sends: u8,
+        #[garde(range(min = 100, max = 599))]
+        status: u16,
+        // limit: DM12
+        #[garde(length(min = 1, max = 128))]
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Minted {
+        #[garde(length(min = 1, max = 256))]
+        scope: String,
+    }
+  - |
+    impl Default for Settings {
+        fn default() -> Self {
+            Self { initial_backoff_ms: 250, log_batch_size: 512, max_attempts: DELIVERY_ATTEMPTS }
+        }
+    }
+  - |
+    #[cfg(test)]
+    mod tests {
+        const MAX_TEST: usize = 9;
+    }
+invalid:
+  - |
+    const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+  - |
+    pub const TEXT_MAX_CHARS: usize = 1 << 20;
+  - |
+    const TOKEN_TTL: Duration = Duration::from_hours(1);
+  - |
+    const LOCK_TIMEOUT: &str = "2000ms";
+  - |
+    pub(crate) const MAX_FILE_BYTES: u64 = MAX_PARTS * (MESSAGE_BYTES as u64 - 256);
+  # The mark of the constant before is not this one's.
+  - |
+    // limit: DT01
+    const FIRST_MAX: u32 = 5;
+    const SECOND_MAX: u32 = 6;
+  - |
+    struct Tuning {
+        #[garde(range(min = 1, max = 300))]
+        timeout_seconds: u32,
+    }
+  - |
+    #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+    #[derive(Deserialize)]
+    struct Asked {
+        #[garde(inner(length(min = 1, max = 128), custom(nul_free)))]
+        name: Option<String>,
+    }
+  - |
+    impl Default for Settings {
+        fn default() -> Self {
+            Self { max_attempts: 5 }
+        }
+    }
+  - |
+    fn go() { builder.connect_timeout(std::time::Duration::from_secs(30)); }
+  - |
+    fn go() { text.truncate(80); }
+  - |
+    fn go() { if name.len() > 253 { return; } }
+  - |
+    fn go() { if attempts > 2 { return; } }

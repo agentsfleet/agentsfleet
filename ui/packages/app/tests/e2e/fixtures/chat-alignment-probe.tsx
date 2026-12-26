@@ -209,7 +209,7 @@ function ChatFixtureShell({children}: {children: ReactNode}) {
     <TooltipProvider><ShellFrame billing={{balance_nanos: exhausted ? "0" : "5000000000", is_exhausted: exhausted, exhausted_at: exhausted ? SAMPLE_AT.toISOString() : null, updated_at: "2026-01-01T00:00:00Z"}} workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
       <SenderLabelProvider senderLabel={name}><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
         {step === 0 ? <FleetRouteLoading /> : <div data-fleet-workspace className="flex h-full min-h-0 flex-col">
-          <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name, status: "active"})} />
+          <FleetHeader workspaceId={WORKSPACE} fleet={{...FleetDetailSchema.parse({...FLEET_DETAIL, name, status: "active"}), schedules: []}} />
           {step === 1 ? <FleetOpening /> : children}
         </div>}
       </SenderNamesProvider></SenderLabelProvider>

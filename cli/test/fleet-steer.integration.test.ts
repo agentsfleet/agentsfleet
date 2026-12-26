@@ -93,7 +93,7 @@ test("should attach each --attach file to the message", async () => {
   }
 });
 
-test("should refuse --attach for a missing, unreadable, or oversize path before any request", async () => {
+test("should refuse --attach for a missing path, a directory or an unreadable file before any request, and leave a file's size to the server", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentsfleet-bad-attach-"));
   const unreadable = join(dir, "locked.txt");
   const huge = join(dir, "oversize.bin");
@@ -103,17 +103,19 @@ test("should refuse --attach for a missing, unreadable, or oversize path before 
     await Bun.write(huge, new Uint8Array(20 * 1024 * 1024 + 1));
     await authedScope(async () => {
       await withMockApi({}, async (apiUrl, calls) => {
-        for (const bad of [join(dir, "missing.pdf"), unreadable, huge]) {
+        for (const bad of [join(dir, "missing.pdf"), dir, unreadable]) {
           const out = bufferStream();
           const code = await runCli(["fleet", "steer", FLEET_ID, "Check", "--attach", bad], {
             stdout: out.stream, stderr: out.stream, env: cliEnv({AGENTSFLEET_API_URL: apiUrl}),
           });
           expect(code).toBe(4);
+          expect(out.read()).toContain(`Unable to read attached file: ${bad}`);
         }
         expect(calls).toHaveLength(0);
       });
     });
-    expect(Exit.isFailure(await Effect.runPromiseExit(readAttachedFiles([huge])))).toBe(true);
+    const [sent] = await Effect.runPromise(readAttachedFiles([huge]));
+    expect(sent?.content.size).toBe(20 * 1024 * 1024 + 1);
   } finally {
     await chmod(unreadable, 0o600).catch(() => undefined);
     await rm(dir, {recursive: true, force: true});

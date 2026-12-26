@@ -75,9 +75,13 @@ To check an edited list without a database, run `make check-models`.
 
 1. Copy an entry in the list and change its values.
 2. Record the exact context limit in `context`, with a link to the provider's models API. If nobody can prove it, set `context` to `null` and say why in `context_unverified_reason`. The command then prints `NOT SEEDED` and leaves the model out.
-3. If the model reads anything but `text` and `image`, list what it reads in `inference.inputs`, and link to the provider's own page in `inputs_source_url`.
-4. For a new provider, add its site to `PROVIDER_SITES` in [`catalogue.ts`](./catalogue.ts).
-5. [Write the list](#write-the-list).
+3. If the provider refuses a prompt before the window is full, record its longest prompt in `context.max_input_tokens`. A run then summarizes older history at 90 percent of that number.
+4. Record the most tokens one reply may hold in `inference.max_output_tokens`. Link to the provider's own page in `max_output_source_url`, and say when you read it in `max_output_verified_at`. If that page does not settle the number, link to OpenRouter's listing, take the lower number and say why in `max_output_unverified_reason`.
+5. If the model reads anything but `text` and `image`, list what it reads in `inference.inputs`, and link to the provider's own page in `inputs_source_url`.
+6. For a new provider, add its site to `PROVIDER_SITES` in [`catalogue.ts`](./catalogue.ts).
+7. [Write the list](#write-the-list).
+
+An apply never changes the output limit or the longest prompt of a model the database already holds, because it keeps the saved connection. To change one, [change that model by hand](#change-one-model-by-hand).
 
 ### Change one model by hand
 

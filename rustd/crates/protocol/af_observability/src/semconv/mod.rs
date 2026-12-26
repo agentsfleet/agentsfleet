@@ -215,6 +215,9 @@ pub const LABEL_SURFACE: &str = "surface";
 /// Which stage of a library read a measurement times.
 pub const LABEL_STAGE: &str = "stage";
 
+/// Which kind of thread a timed turn ran on.
+pub const LABEL_LANE: &str = "lane";
+
 /// Which kind of thing a count is split by, where one family counts two
 /// causes of the same event — a run started fresh or by reassignment.
 pub const LABEL_KIND: &str = "kind";
@@ -256,6 +259,7 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_VENDOR,
     LABEL_SURFACE,
     LABEL_STAGE,
+    LABEL_LANE,
     LABEL_KIND,
     ATTR_PROVIDER_NAME,
     LABEL_CACHE,
@@ -267,6 +271,8 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_DEPTH,
     LABEL_DIRECTION,
     LABEL_BACKEND,
+    LABEL_HTTP_STATUS_CLASS,
+    LABEL_PROVIDER_CODE,
 ];
 
 /// Role of a database connection pool.
@@ -289,3 +295,7 @@ pub const LABEL_DEPTH: &str = "depth";
 pub const LABEL_DIRECTION: &str = "direction";
 /// Closed semantic memory backend identifier (`pg_hybrid`, `pg_text`, `_other`).
 pub const LABEL_BACKEND: &str = "backend";
+/// Class of the HTTP status an upstream refused with (`4xx`, `5xx`, `none`).
+pub const LABEL_HTTP_STATUS_CLASS: &str = "http_status_class";
+/// Closed reason an upstream model provider refused with.
+pub const LABEL_PROVIDER_CODE: &str = "provider_code";

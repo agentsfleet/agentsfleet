@@ -17,6 +17,7 @@ use af_crypto::digest::sha256;
 mod effects;
 mod estimate;
 mod index;
+mod load;
 mod saved;
 mod source;
 
@@ -34,6 +35,8 @@ pub(super) struct State {
     checkpoint: Option<Checkpoint>,
     replay_from: usize,
     index: index::Index,
+    /// What this loop's input costs, as its provider reports it.
+    pub(super) load: load::Load,
     /// The thread's saved summary, on a fleet chat's root that read it.
     pub(super) saved: Option<Saved>,
 }
@@ -45,6 +48,7 @@ impl State {
             checkpoint: None,
             replay_from: 0,
             index: index::Index::new(pinned),
+            load: load::Load::new(),
             saved: None,
         }
     }
@@ -80,6 +84,8 @@ impl Harness<'_, '_> {
         if physical == 0 {
             return Ok(guffbolt::Window::whole(self.transcript.messages()));
         }
+        self.context.load.learn();
+        let mut refits = true;
         let (identity, window) = self.context_parameters()?;
         self.context.index.refresh(self.transcript.messages())?;
         let mut store = effects::Store {
@@ -99,6 +105,7 @@ impl Harness<'_, '_> {
             let mut estimator = estimate::Estimator {
                 source: &source,
                 harness: self,
+                last: 0,
             };
             let mut paging = source.pages();
             let plan = af_context::prepare(
@@ -111,44 +118,73 @@ impl Harness<'_, '_> {
                 |_| {},
             )
             .await?;
+            let estimate = estimator.last;
             match plan {
                 Plan::Ready {
                     summary,
                     groups,
                     output_tokens,
                 } => {
+                    let messages = source.retained(summary.as_ref(), &groups)?;
+                    self.context.load.plan(estimate);
                     return Ok(guffbolt::Window {
-                        messages: source.retained(summary.as_ref(), &groups)?,
+                        messages,
                         max_output_tokens: Some(output_tokens),
                     });
                 }
                 Plan::Compact(task) => {
-                    let checkpoint = effects::compact(
-                        self.shared,
-                        &self.stop,
-                        &mut store,
-                        task,
-                        self.depth == 0,
-                    )
-                    .await?;
-                    if let Some(saved) = self.context.saved.as_mut() {
-                        tokio::select! {
-                            biased;
-                            () = self.stop.cancelled() => return Err(af_context::Error::cancelled()),
-                            outcome = saved.save(
-                                self.shared.run.verbs,
-                                self.shared.fencing_token,
-                                &checkpoint,
-                                self.transcript.messages(),
-                            ) => outcome?,
+                    self.context.load.plan(estimate);
+                    let (shared, visible) = (self.shared, self.depth == 0);
+                    let compacted =
+                        effects::compact(shared, &self.stop, &mut store, task, visible, refits);
+                    match compacted.await {
+                        Ok(checkpoint) => self.adopt(checkpoint).await?,
+                        // Planned once more, over fewer groups.
+                        Err(error) if refits && effects::refused_for_length(&error) => {
+                            self.context.load.refused(physical);
+                            refits = false;
                         }
+                        Err(error) => return Err(error),
                     }
-                    self.context.checkpoint = Some(checkpoint);
-                    self.context.replay_from = self.transcript.messages().len();
                 }
             }
         }
     }
+
+    /// Reads the next window over `checkpoint`'s notes, once the thread saved
+    /// them where it keeps any.
+    async fn adopt(&mut self, checkpoint: Checkpoint) -> af_context::Result<()> {
+        if let Some(saved) = self.context.saved.as_mut() {
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(af_context::Error::cancelled()),
+                outcome = saved.save(
+                    self.shared.run.verbs,
+                    self.shared.fencing_token,
+                    &checkpoint,
+                    self.transcript.messages(),
+                ) => outcome?,
+            }
+        }
+        self.context.checkpoint = Some(checkpoint);
+        self.context.replay_from = self.transcript.messages().len();
+        Ok(())
+    }
+
+    /// Whether the call `failure` ended is made again over a shorter window:
+    /// its provider refused it as longer than the model reads, and nobody saw
+    /// any of its answer.
+    pub(super) fn refits(&mut self, failure: &af_providers::Error) -> bool {
+        let physical = self.shared.model_context_tokens;
+        if physical == 0 || !failure.is_context_full() || self.context.load.has_shown() {
+            return false;
+        }
+        self.context.load.refused(physical);
+        let (run_id, depth) = (self.shared.run_id, self.depth);
+        tracing::info!(run_id, depth, event = "model_context_refitted");
+        true
+    }
+
     fn context_parameters(&mut self) -> af_context::Result<(Identity, Window)> {
         if self.context.branch.is_none() {
             self.context.branch = Some(if self.depth == 0 {
@@ -184,6 +220,11 @@ impl Harness<'_, '_> {
             .rfind(|percent| f32::from(*percent) / 100.0 <= threshold)
             .map_or(1, u32::from);
         let window = Window::new(self.shared.model_context_tokens, self.shared.output_tokens)?
+            .with_input_limit(
+                self.shared
+                    .inference
+                    .and_then(|settings| settings.max_input_tokens),
+            )
             .with_operating_tokens(self.shared.context.context_cap_tokens)
             .with_trigger_percent(percent);
         Ok((identity, window))
@@ -202,7 +243,7 @@ mod tests {
         assert_eq!(
             digests,
             (
-                "f78c5f07cf93c3dcf45bbf1092155b8200217e68d38a1bc8f7086467f26f757f".to_owned(),
+                "c78cc4157417925508692700078942a376c4964532a490dbc2516986a727b9e6".to_owned(),
                 "e2760cba06354f227757ddb1ab77a2ce872fa40982a9ef49fffc461107a845e4".to_owned()
             )
         );

@@ -131,7 +131,15 @@ mod tests {
         assert_eq!(all_calls.get(1).map(|c| c.3), Some(NotifyPriority::Low));
         assert_eq!(all_calls.get(2).map(|c| c.3), Some(NotifyPriority::Normal));
 
-        assert!(verbs.schedules(ScheduleCall::List).await.err().is_some());
+        assert!(
+            verbs
+                .schedules(ScheduleCall::List {
+                    starting_after: None
+                })
+                .await
+                .err()
+                .is_some()
+        );
         assert!(verbs.message(1, "unused", None).await.err().is_some());
     }
 }

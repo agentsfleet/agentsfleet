@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn conflicting_health_runtime_and_park_settings_refuse_startup() -> Checked {
         for contents in [
-            "[runner.run]\nttl_seconds=3601",
+            "[runner.run]\nttl_seconds=28",
             "[runner.run]\nmax_runtime_seconds=43200",
             "[runner.health]\nheartbeat_interval_seconds=0",
             "[runner.health]\nheartbeat_interval_seconds=53\nhealthy_before_uncordon_seconds=60",

@@ -10,7 +10,9 @@
 //! for its transaction.
 
 /// How long an API statement waits for a lock before failing with `55P03`.
+// limit: DB07
 pub const LOCK_TIMEOUT: &str = "2000ms";
 
 /// How long an API statement runs before failing with `57014`.
+// limit: DB07
 pub const STATEMENT_TIMEOUT: &str = "5000ms";

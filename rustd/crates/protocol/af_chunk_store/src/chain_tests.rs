@@ -1,6 +1,6 @@
 use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier};
 
-use super::{MAX_ENTRIES, Resolved};
+use super::Resolved;
 
 fn file(path: &str, size: u64) -> CheckpointEntry {
     CheckpointEntry::File(crate::listed(path.to_owned(), false, size))
@@ -19,16 +19,16 @@ fn remove(path: &str) -> CheckpointEntry {
 }
 
 /// Builds the tree `manifests` resolve to, applied in order.
-fn resolved(manifests: &[Vec<CheckpointEntry>]) -> crate::Result<Resolved> {
+fn resolved(manifests: &[Vec<CheckpointEntry>]) -> Resolved {
     let mut tree = Resolved::default();
     for entry in manifests.iter().flatten() {
-        tree.apply(entry.clone())?;
+        tree.apply(entry.clone());
     }
-    Ok(tree)
+    tree
 }
 
 #[test]
-fn a_delta_chain_resolves_to_the_tree_a_full_manifest_lists() -> crate::Result<()> {
+fn a_delta_chain_resolves_to_the_tree_a_full_manifest_lists() {
     let full = vec![
         directory("a"),
         file("a/one", 1),
@@ -37,14 +37,13 @@ fn a_delta_chain_resolves_to_the_tree_a_full_manifest_lists() -> crate::Result<(
     ];
     let first = vec![file("a/two", 20), remove("b"), file("c", 4)];
     let second = vec![remove("a"), directory("a"), file("a/three", 5)];
-    let chain = resolved(&[full, first, second])?;
-    let scanned = resolved(&[vec![directory("a"), file("a/three", 5), file("c", 4)]])?;
+    let chain = resolved(&[full, first, second]);
+    let scanned = resolved(&[vec![directory("a"), file("a/three", 5), file("c", 4)]]);
     assert_eq!(chain, scanned);
-    Ok(())
 }
 
 #[test]
-fn a_removal_drops_everything_below_its_path_and_nothing_beside_it() -> crate::Result<()> {
+fn a_removal_drops_everything_below_its_path_and_nothing_beside_it() {
     let tree = resolved(&[
         vec![
             directory("a"),
@@ -54,60 +53,31 @@ fn a_removal_drops_everything_below_its_path_and_nothing_beside_it() -> crate::R
         ],
         vec![file("ab", 1), file("a.txt", 1)],
         vec![remove("a")],
-    ])?;
+    ]);
     let paths: Vec<_> = tree.entries().keys().map(String::as_str).collect();
     assert_eq!(paths, ["a.txt", "ab"]);
-    Ok(())
 }
 
 #[test]
-fn a_path_that_changed_kind_resolves_to_its_new_kind() -> crate::Result<()> {
+fn a_path_that_changed_kind_resolves_to_its_new_kind() {
     let tree = resolved(&[
         vec![file("a", 1)],
         vec![directory("a"), file("a/x", 2)],
         vec![file("a", 3), remove("a/x")],
-    ])?;
-    assert_eq!(tree, resolved(&[vec![file("a", 3)]])?);
-    Ok(())
+    ]);
+    assert_eq!(tree, resolved(&[vec![file("a", 3)]]));
 }
 
+// Value: protects=a workspace of any number of files restores; fails_when=a
+// count of entries refuses the tree; seam=a tree of 400,001 entries, more than
+// a large workspace holds.
 #[test]
-fn a_tree_one_entry_past_the_bound_is_refused_and_one_at_it_is_not()
--> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn a_tree_holds_any_number_of_entries() {
     let mut tree = Resolved::default();
-    for number in 0..MAX_ENTRIES {
-        tree.apply(directory(&number.to_string()))?;
+    for number in 0..=400_000 {
+        tree.apply(directory(&number.to_string()));
     }
-    assert_eq!(tree.entries().len(), MAX_ENTRIES);
-
-    // Replacing a path at the bound grows nothing, and build-cache entries are
-    // counted independently of the required entry bound.
-    tree.apply(file("0", 1))?;
-    tree.apply(CheckpointEntry::File(CheckpointFile {
-        path: "target/cache.o".to_owned(),
-        executable: false,
-        size: 1,
-        tier: CheckpointTier::BuildCache,
-        content: CheckpointContent::Chunked {
-            objects: Vec::new(),
-        },
-    }))?;
-    let failure = tree
-        .apply(directory("past the bound"))
-        .err()
-        .ok_or("an entry past the bound was accepted")?;
-
-    assert!(
-        failure
-            .to_string()
-            .contains("checkpoint overlay exceeds entry bound"),
-        "{failure}"
-    );
-    assert_eq!(
-        failure.code(),
-        af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
-    );
-    Ok(())
+    assert_eq!(tree.entries().len(), 400_001);
 }
 
 fn content(path: &str, size: u64, content: CheckpointContent) -> CheckpointEntry {
@@ -135,7 +105,7 @@ fn chunked(path: &str, objects: &[&str]) -> CheckpointEntry {
 }
 
 #[test]
-fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() -> crate::Result<()> {
+fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() {
     let mut tree = Resolved::default();
     for entry in [
         packed("a", "B1", 0),
@@ -153,7 +123,7 @@ fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() -> crate::Resu
         packed("g", "B1", 12),
         directory("h"),
     ] {
-        tree.apply(entry)?;
+        tree.apply(entry);
     }
 
     let order: Vec<&str> = tree.read_order().map(String::as_str).collect();
@@ -162,27 +132,4 @@ fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() -> crate::Resu
     // objects and leaves the bundle held. A file's repeated chunk is read
     // twice, and B1 is read again once B2 took its place.
     assert_eq!(order, ["B1", "X", "X", "B2", "B1"]);
-    Ok(())
-}
-
-#[test]
-fn tier_downgrade_and_subtree_removal_update_required_entry_count() -> crate::Result<()> {
-    let mut tree = Resolved::default();
-    tree.apply(directory("dir"))?;
-    tree.apply(file("dir/req.txt", 4))?;
-    tree.apply(file("swap.txt", 4))?;
-    // Replacing a Required path with a BuildCache file decrements required count.
-    tree.apply(CheckpointEntry::File(CheckpointFile {
-        path: "swap.txt".to_owned(),
-        executable: false,
-        size: 4,
-        tier: CheckpointTier::BuildCache,
-        content: CheckpointContent::Chunked {
-            objects: Vec::new(),
-        },
-    }))?;
-    // Removing a directory subtree with required descendants decrements for each child.
-    tree.apply(remove("dir"))?;
-    assert_eq!(tree.entries().len(), 1);
-    Ok(())
 }

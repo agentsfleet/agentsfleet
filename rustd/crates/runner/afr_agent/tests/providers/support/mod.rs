@@ -68,6 +68,8 @@ pub(crate) enum Reply {
         status: u16,
         retry_after: Option<&'static str>,
     },
+    /// A refusal saying why, as a JSON body.
+    Refusal { status: u16, body: String },
     /// A redirect to `location`.
     Redirect(String),
 }
@@ -202,6 +204,10 @@ fn answer(reply: Option<&Reply>) -> Response<Body> {
             };
             builder.body(Body::empty())
         }
+        Some(Reply::Refusal { status, body }) => builder
+            .status(StatusCode::from_u16(*status).unwrap())
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(body.clone())),
         Some(Reply::Redirect(location)) => builder
             .status(StatusCode::TEMPORARY_REDIRECT)
             .header(LOCATION, location.as_str())
@@ -225,7 +231,7 @@ pub(crate) fn payload(provider: &str, tools: &[&str], message: &str) -> RunPaylo
             "tools": tools, "secrets_map": {"github": {"token": TOKEN, "host": "api.github.com"}},
             "mintable": [], "provider": provider, "api_key": KEY, "inference_host": "",
             "base_url": null, "repository_binding": null,
-            "context": {"tool_window": 0, "memory_checkpoint_every": 0,
+            "context": {"memory_checkpoint_every": 0,
                 "stage_chunk_threshold": 0.75, "model": "model-1", "context_cap_tokens": 200_000}},
         "name": "support-triage", "history": [], "resume_park": false, "resume_from_checkpoint": false, "inputs_waiting": true,
         "owner": {"kind": "fleet", "fleet_id": "f"}

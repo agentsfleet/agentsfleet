@@ -48,13 +48,19 @@ pub(crate) use self::timing::RunTiming;
 
 /// Batches queued or in flight at once unless the runner's file chooses
 /// another ([`Tuning`]); past that a batch waits with the batcher.
+// limit: RN15
 pub(crate) const MAX_BATCHES_HELD: usize = 4;
 /// The most frame bytes one batch carries unless the runner's file chooses
 /// another; a single larger frame rides alone.
+// limit: RN15
 pub(crate) const MAX_BATCH_BYTES: usize = 64 * 1024;
 /// How long a partial batch waits for company before it is sent anyway; a
 /// run's first frame and first answer chunk do not wait (see `Early`).
 const FLUSH_EVERY: Duration = Duration::from_millis(250);
+/// How long a progress note may take to reach the daemon before it is dropped,
+/// so that telling a person about the work never holds the work up.
+// limit: RN15
+pub(crate) const PROGRESS_SEND_TIMEOUT: Duration = Duration::from_millis(500);
 const EVENT_BATCH_DROPPED: &str = "activity_batch_dropped";
 const EVENT_POST_FAILED: &str = "activity_frame_write_failed";
 

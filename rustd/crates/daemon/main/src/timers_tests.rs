@@ -132,14 +132,20 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
             "expected RescheduleAt for {kind:?}, got {outcome:?}"
         );
     }
-    let mut exhausted_retry = system_timer(TimerType::HeadRefreshRetry);
-    exhausted_retry.fired_count = super::HEAD_REFRESH_DB_ERROR_MAX_RETRIES;
-    assert_eq!(
-        handler
-            .handle_system(&exhausted_retry)
-            .await
-            .expect("exhausted head_refresh_retry stops rescheduling"),
-        TimerOutcome::Fired
+    let mut long_retried = system_timer(TimerType::HeadRefreshRetry);
+    long_retried.fired_count = 1_000;
+    let before = clock::now();
+    let outcome = handler
+        .handle_system(&long_retried)
+        .await
+        .expect("a recheck that failed a thousand times is tried again");
+    let wait = match outcome {
+        TimerOutcome::RescheduleAt(at) => Some(clock::elapsed(before, at).as_secs()),
+        _stopped => None,
+    };
+    assert!(
+        wait.is_some_and(|seconds| (60..=61).contains(&seconds)),
+        "the wait stays at a minute: {wait:?}"
     );
     for kind in [TimerType::OneShot, TimerType::Cron] {
         let outcome = handler

@@ -44,6 +44,7 @@ const NAME_CONSTRAINT: &str = "uq_workspaces_tenant_id_name";
 /// The suffix makes a collision roughly one in a million per attempt, so a
 /// third loss in a row is evidence of something broken — an entropy source
 /// gone flat — and worth surfacing rather than retrying forever.
+// limit: DM12
 const GENERATED_ATTEMPTS: u32 = 3;
 
 /// One workspace as the list shows it.

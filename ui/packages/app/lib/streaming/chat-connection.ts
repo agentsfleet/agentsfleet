@@ -1,6 +1,6 @@
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { cancelResponseBody, directRawFetch, isDirectBrowserApiEligible } from "@/lib/auth/browser-api";
-import { attachRecoveryListeners, fastBackoffMs, FAST_RECONNECT_ATTEMPTS, OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
+import { attachRecoveryListeners, FAST_RECONNECT_ATTEMPTS, retryDelayMs } from "./fleet-stream-reconnect";
 import { createSseParser } from "./sse-parser";
 import { HEARTBEAT_EVENT, StreamRecoveryWindow } from "./stream-recovery-window";
 
@@ -11,6 +11,7 @@ export type ChatConnectionStatus = typeof CHAT_CONNECTION_STATUS[keyof typeof CH
 
 // Bounded Retry-After floor/ceiling for 503 UZ-API-002 stream capacity refusals.
 const MIN_RETRY_AFTER_MS = 1_000;
+// limit: AP04
 const MAX_RETRY_AFTER_MS = 60_000;
 
 type StreamHandle = Readonly<{ close: () => void }>;
@@ -208,10 +209,9 @@ export class ChatConnection {
     this.#interrupted = true;
     if (this.#window.isStable()) this.#attempts = 0;
     this.#attempts += 1;
-    const defaultDelay = this.#attempts > FAST_RECONNECT_ATTEMPTS ? OFFLINE_RETRY_MS : fastBackoffMs(this.#attempts);
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null; this.#open();
-    }, retryAfterMs ?? defaultDelay);
+    }, retryAfterMs ?? retryDelayMs(this.#attempts));
     // An observer can synchronously retry or close, cancelling this timer.
     this.#window.reportLoss(() => this.#report(this.#attempts > FAST_RECONNECT_ATTEMPTS
       ? CHAT_CONNECTION_STATUS.OFFLINE : CHAT_CONNECTION_STATUS.RECONNECTING));

@@ -14,28 +14,28 @@ export function sameOrigin(request: Request): boolean {
   try { return new URL(origin).origin === `${protocol}://${host}`; } catch { return false; }
 }
 
-export async function boundedBody(request: Pick<Request, "headers" | "body">, signal: AbortSignal, limit = TEXT_BODY_LIMIT_BYTES): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function boundedBody(request: Pick<Request, "headers" | "body">, signal: AbortSignal | undefined, limit = TEXT_BODY_LIMIT_BYTES): Promise<Uint8Array<ArrayBuffer> | null> {
   if (Number(request.headers.get("content-length") ?? 0) > limit) return null;
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let size = 0;
   const cancel = (): void => { void reader.cancel().catch(() => undefined); };
-  signal.addEventListener("abort", cancel, {once: true});
+  signal?.addEventListener("abort", cancel, {once: true});
   try {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
       size += chunk.value.byteLength;
       if (size > limit) { await reader.cancel(); return null; }
       chunks.push(chunk.value);
     }
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     const body = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
     return body;
   } catch (cause) {
-    if (signal.aborted) return null;
+    if (signal?.aborted) return null;
     throw cause;
-  } finally { signal.removeEventListener("abort", cancel); reader.releaseLock(); }
+  } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
 }

@@ -1,5 +1,5 @@
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
-import { mayBeClipped, stringArg } from "./tool-call-text";
+import { isClipped, stringArg } from "./tool-call-text";
 import * as v from "valibot";
 
 import { TOOL_NAME } from "./tool-call-shape";
@@ -89,7 +89,7 @@ export function recordAgent(agents: Map<number, ProgressAgent>, name: string, ar
   if (receipt.kind === "start" || (receipt.kind === "input" && name === TOOL_NAME.FOLLOWUP_TASK && receipt.value.accepted)) {
     const message = stringArg(args, "message");
     agents.set(id, {id, state: "running", ...(message ? {assignment: message} : {}),
-      ...(message && mayBeClipped(message) && callId ? {assignmentCallId: callId} : {})});
+      ...(message && isClipped(message) && callId ? {assignmentCallId: callId} : {})});
   }
   if (receipt.kind === "wait") {
     const state = receipt.value;

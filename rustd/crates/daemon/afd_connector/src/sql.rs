@@ -48,6 +48,9 @@ pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_i
 /// cutoff · `$4` claim timestamp text (RFC 3339) · `$5` batch limit.
 pub const CLAIM_STALE_WEBHOOKS: &str = include_str!("sql/claim_stale_webhooks.sql");
 
+/// When a provider's next dynamic webhook is due for renewal.
+pub const NEXT_WEBHOOK_REFRESH: &str = include_str!("sql/next_webhook_refresh.sql");
+
 /// Reads one provider installation row and its public metadata for a workspace.
 ///
 /// `$1` workspace · `$2` provider.

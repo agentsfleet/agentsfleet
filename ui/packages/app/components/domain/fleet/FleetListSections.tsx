@@ -33,7 +33,7 @@ import { workspacePath } from "@/lib/workspace-routes";
 import { SummaryValue } from "../shared/summary/SummaryValue";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
-import { SUMMARY_PREVIEW_ROWS, SummaryPreview, type SummaryPreviewKind } from "../shared/summary/SummaryPreview";
+import { SUMMARY_PREVIEW_MAX_ROWS, SummaryPreview, type SummaryPreviewKind } from "../shared/summary/SummaryPreview";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { AccessReview } from "../approvals/ApprovalActions";
@@ -193,7 +193,7 @@ function ListSection({title, empty, unavailable, resource, retry, onAction, foot
       </SummaryDisclosure>
       : resource.items.length === 0 ? empty && <SummaryValue>{empty}</SummaryValue>
       : previewKind ? <SummaryPreview kind={previewKind} count={resource.items.length}>
-        {preview => renderList(preview ? resource.items.slice(0, SUMMARY_PREVIEW_ROWS) : resource.items)}
+        {preview => renderList(preview ? resource.items.slice(0, SUMMARY_PREVIEW_MAX_ROWS) : resource.items)}
       </SummaryPreview> : renderList(resource.items)}
     {footer}
   </WorkSection>;

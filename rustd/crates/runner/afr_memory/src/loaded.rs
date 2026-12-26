@@ -3,11 +3,10 @@
 //! The window `agentsfleetd` loaded at run start is borrowed, never
 //! copied. A store is held here until the supervisor pushes it, fenced, before
 //! the report, so a run's memory calls cost `agentsfleetd` one load and one
-//! push per run — plus, when a recall finds fewer entries than it asked for,
-//! at most [`RECALL_MISS_CAP`] searches past the window.
+//! push per run, plus one search past the window for each recall that finds
+//! fewer entries than it asked for.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_wire::memory::{INDEXED_TEXT_MAX_BYTES, MemoryDelta};
 use af_wire::protocol::MESSAGE_BYTES_MAX;
@@ -16,8 +15,8 @@ use garde::Validate as _;
 
 use crate::error::{self, Result};
 use crate::recovery::CountingWriter;
-use crate::seed::{RECALL_MISS_CAP, Recalled, Seed};
-use crate::{Forgotten, MemoryRecovery};
+use crate::seed::{Recalled, Recollection, Seed};
+use crate::{Forgotten, MemoryRecovery, Recall};
 
 const EVENT_MISS_FAILED: &str = "memory_recall_miss_failed";
 const PUSH_ENVELOPE_BYTES: usize = r#"{"run_id":"","fencing_token":,"memory":[]}"#.len() + 36 + 20;
@@ -44,7 +43,6 @@ pub struct Loaded<'run> {
     seed: Seed<'run>,
     pending_bytes: usize,
     superseded: HashSet<String>,
-    misses: AtomicUsize,
 }
 
 impl<'run> Loaded<'run> {
@@ -65,7 +63,6 @@ impl<'run> Loaded<'run> {
             seed,
             pending_bytes: 0,
             superseded: HashSet::new(),
-            misses: AtomicUsize::new(0),
         }
     }
 
@@ -126,7 +123,6 @@ impl<'run> Loaded<'run> {
         if memory.pending_bytes > PUSH_BUDGET_BYTES {
             return Err(error::full(memory.pending_bytes));
         }
-        memory.misses.store(saved.misses, Ordering::Relaxed);
         Ok(memory)
     }
 
@@ -171,19 +167,14 @@ impl<'run> Loaded<'run> {
             .collect())
     }
 
-    /// Asks `agentsfleetd` for what the window missed, when the run has a
-    /// seam to ask through and asks left; `None` answers from the window.
-    async fn ask(&self, query: &str, limit: usize) -> Option<Vec<Recalled<'static>>> {
-        let recall = self.seed.recall?;
-        if self
-            .misses
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |asked| {
-                (asked < RECALL_MISS_CAP).then_some(asked + 1)
-            })
-            .is_err()
-        {
-            return None;
-        }
+    /// Asks `agentsfleetd` for what the window missed; `None` when it did not
+    /// answer.
+    async fn ask(
+        &self,
+        recall: &dyn Recall,
+        query: &str,
+        limit: usize,
+    ) -> Option<Vec<Recalled<'static>>> {
         match recall.recall(query, limit).await {
             Ok(found) => {
                 // Only the fleet's own entries: another fleet's shared entry
@@ -262,24 +253,30 @@ impl Loaded<'_> {
     /// decides what is relevant: a substring match is the ceiling on search
     /// (`docs/architecture/memory.md` §"The four tools").
     ///
+    /// A window that holds fewer than `limit` asks `agentsfleetd` for more,
+    /// when the run has a seam to ask through.
+    ///
     /// # Errors
     /// The query cannot be searched for.
-    pub async fn recall<'m>(&'m self, query: &str, limit: usize) -> Result<Vec<Recalled<'m>>> {
+    pub async fn recall<'m>(&'m self, query: &str, limit: usize) -> Result<Recollection<'m>> {
         let mut found = self.matching(query, limit)?;
-        if found.len() >= limit {
-            return Ok(found);
-        }
-        if let Some(asked) = self.ask(query, limit).await {
-            for more in asked {
-                if found.len() >= limit {
-                    break;
-                }
-                if !found.iter().any(|held| held.same_entry(&more)) {
-                    found.push(more);
-                }
+        let Some(recall) = self.seed.recall.filter(|_| found.len() < limit) else {
+            return Ok(Recollection {
+                found,
+                is_complete: true,
+            });
+        };
+        let asked = self.ask(recall, query, limit).await;
+        let is_complete = asked.is_some();
+        for more in asked.unwrap_or_default() {
+            if found.len() >= limit {
+                break;
+            }
+            if !found.iter().any(|held| held.same_entry(&more)) {
+                found.push(more);
             }
         }
-        Ok(found)
+        Ok(Recollection { found, is_complete })
     }
 
     /// Every entry, or every entry in `category`, newest first: the fleet's
@@ -338,7 +335,6 @@ impl Loaded<'_> {
                 .map(MemoryDelta::into_owned)
                 .collect(),
             superseded,
-            self.misses.load(Ordering::Relaxed).min(RECALL_MISS_CAP),
         );
         saved.validate()?;
         Ok(saved)

@@ -9,6 +9,10 @@ use super::{
 use crate::{Result, durable_task::DurableTaskRefusal};
 use af_wire::durable_task::DurableTaskDependency;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// The most check runs GitHub answers with at once.
+const PAGE: usize = 100;
 
 pub(in crate::durable_task) use af_wire::durable_task::DurableTaskCheck as Check;
 
@@ -94,7 +98,6 @@ impl Snapshot {
 #[derive(Deserialize)]
 struct Repository {
     id: u64,
-    full_name: String,
 }
 #[derive(Deserialize)]
 struct Endpoint {
@@ -131,8 +134,8 @@ struct CheckRun {
 }
 
 impl Session<'_> {
-    /// Two bounded read-only requests: the pull request, then the latest check
-    /// run per check on its head, from every app.
+    /// The pull request, then the latest check run per check on its head, from
+    /// every app.
     pub(in crate::durable_task) async fn status(&self, target: &BoundPr) -> Result<Snapshot> {
         if self.installation_id != target.installation_id {
             return Err(DurableTaskRefusal::InvalidTarget.into());
@@ -154,11 +157,6 @@ impl Session<'_> {
         if pr.number != target.number
             || pr.base.repo.id != target.repository_id
             || pr.head.repo.id != target.repository_id
-            || !pr
-                .base
-                .repo
-                .full_name
-                .eq_ignore_ascii_case(&target.repository)
             || pr.head.branch != target.branch
             || pr.base.branch != target.base
         {
@@ -172,37 +170,49 @@ impl Session<'_> {
                 checks: Vec::new(),
             });
         }
-        // GitHub's page ceiling is 100; a head with more is refused rather
-        // than read in part.
-        let runs: CheckRuns = self
-            .get(&format!(
-                "{}?filter=latest&per_page=100",
-                path(&["repos", owner, name, "commits", &target.head, "check-runs"])?
-            ))
-            .await?;
-        if runs.total_count > 100
-            || u64::try_from(runs.check_runs.len()).unwrap_or(u64::MAX) != runs.total_count
-        {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
-        }
-        let mut checks = Vec::with_capacity(runs.check_runs.len());
-        for run in runs.check_runs {
-            if run.head_sha != target.head || run.id == 0 {
-                return Err(DurableTaskRefusal::InvalidTarget.into());
-            }
-            checks.push(Check {
-                id: run.id,
-                name: run.name,
-                app: run.app.map_or_else(String::new, |app| app.slug),
-                status: run.status,
-                conclusion: run.conclusion,
-            });
-        }
+        let checks = self.check_runs(owner, name, &target.head).await?;
         Ok(Snapshot {
             open,
             head: pr.head.sha,
             checks,
         })
+    }
+
+    /// The latest run of every check on `head`, from every app, read page by
+    /// page. A run posted while they are read moves the others along, so one can
+    /// arrive twice; a listing that ends short of its own total changed too, and
+    /// is not read as the whole.
+    async fn check_runs(&self, owner: &str, name: &str, head: &str) -> Result<Vec<Check>> {
+        let path = path(&["repos", owner, name, "commits", head, "check-runs"])?;
+        let (mut checks, mut seen) = (Vec::new(), BTreeSet::new());
+        let mut page = 1_u32;
+        loop {
+            let runs: CheckRuns = self
+                .get(&format!("{path}?filter=latest&per_page={PAGE}&page={page}"))
+                .await?;
+            let full = runs.check_runs.len() == PAGE;
+            for run in runs.check_runs {
+                if run.head_sha != head || run.id == 0 {
+                    return Err(DurableTaskRefusal::InvalidTarget.into());
+                }
+                if seen.insert(run.id) {
+                    checks.push(Check {
+                        id: run.id,
+                        name: run.name,
+                        app: run.app.map_or_else(String::new, |app| app.slug),
+                        status: run.status,
+                        conclusion: run.conclusion,
+                    });
+                }
+            }
+            if u64::try_from(checks.len()).unwrap_or(u64::MAX) >= runs.total_count {
+                return Ok(checks);
+            }
+            if !full {
+                return Err(DurableTaskRefusal::StaleState.into());
+            }
+            page = page.saturating_add(1);
+        }
     }
 }
 

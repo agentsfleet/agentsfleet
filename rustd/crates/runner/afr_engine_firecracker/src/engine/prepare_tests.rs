@@ -11,7 +11,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_core::limits::MAX_WORKERS;
 use af_core::test_util::trace::Capture;
 use af_wire::runner::SandboxEngine;
 use afr_engine::{
@@ -141,13 +140,14 @@ async fn a_build_whose_guest_agent_cannot_be_read_is_refused_and_leaves_no_direc
 #[tokio::test]
 async fn a_boot_that_fails_releases_what_it_took_and_frees_the_identifier() {
     let root = tempfile::tempdir().unwrap();
-    let engine = engine(root.path(), FORMATS_NOTHING);
+    let mut config = config(root.path(), FORMATS_NOTHING);
+    // The one user below `(uid_t) -1`, so this host hands out a single jail.
+    config.tuning.first_jail_id = u32::MAX - 1;
+    let engine = FirecrackerEngine::new(config).unwrap();
     fs::write(root.path().join("guest.cpio"), b"an initial file system").unwrap();
     let id = Uuid7::parse(ID).unwrap();
-    let held: Vec<_> = (0..MAX_WORKERS)
-        .map(|_| engine.shared.jails.claim().unwrap())
-        .collect();
-    let sentence = "every one of the 64 jail users of this host is held by a microVM";
+    let held = engine.shared.jails.claim().unwrap();
+    let sentence = "every jail user of this host is held by a microVM";
 
     let first = engine
         .prepare(SandboxSpec::granted_by(&engine, &id, SMALL).unwrap())

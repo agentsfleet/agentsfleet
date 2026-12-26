@@ -30,6 +30,7 @@ use crate::provider::Provider;
 /// Ten minutes is a browser journey through a provider's consent screen with
 /// room for a person to read it, and it bounds how long a leaked state is
 /// worth anything.
+// limit: AU01
 pub const STATE_TTL_SECONDS: u32 = 600;
 
 /// The domain one provider's install state is signed and remembered in.

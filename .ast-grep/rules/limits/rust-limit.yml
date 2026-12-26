@@ -1,0 +1,59 @@
+# Every limit is a row of docs/architecture/config_reference.md (.orly/LOCAL.md,
+# "No invented limits"), named in the comment above it. A limit stops, cuts,
+# delays or refuses something a person, a fleet or an integration does; a buffer,
+# a pace, a format or a second use of a marked constant is none.
+# scripts/checks/limits.ts writes the page's last column from those comments.
+id: rust-limit
+language: Rust
+severity: error
+message: "a limit is a named constant with its row of docs/architecture/config_reference.md above it, as `// limit: DT01`; one that only looks like a limit says `// not a limit: <why>`"
+files:
+  - rustd/crates/*/*/src/**/*.rs
+  - rustd/guffbolt/src/**/*.rs
+  - rustd/guffbolt-ai/src/**/*.rs
+ignores:
+  - rustd/crates/e2e/**
+  - rustd/**/src/**/{tests,*_tests,test_util,test_support,testing,fixture,fixtures,examples,benches,conformance,transfer_http}/**
+  - rustd/**/src/**/{test,tests,*_test,*_tests,tests_*,test_*,integration_*,test_util,test_support,testing,fixture,double,scripted,samples,conformance}.rs
+utils:
+  # A number, a product of numbers or a span of time, written out. Zero and one
+  # are flags and floors; 9_223…, 9_007… and 599 end a number type and a status.
+  literal: { regex: '^((\w+::)*Duration::from_\w+\()?([2-9]|[0-9]{2}|[0-9][_.][0-9]|1 <<)|::from_(mins|hours|days)\(1', not: { regex: '^(9_(007|223)_|599)' } }
+rule:
+  not: { any: [{ matches: rust-in-cfg-test }, { matches: rust-limit-marked }] }
+  any:
+    # const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+    - any: [{ kind: const_item }, { kind: static_item }]
+      all:
+        - has: { field: name, matches: rust-limit-name }
+        - has: { field: value, any: [{ matches: literal }, { regex: '^("[0-9]+ ?(ms|s|min|h)"|NonZero.*[0-9])|(^|[^\w])[A-Z_]+ \* .*[0-9]' }] }
+    # What a request or a setting may hold: #[garde(range(max = 64))]. Equal ends
+    # are a format. A length counts on a public request, which has a schema.
+    - kind: attribute_item
+      regex: '^#\[garde\('
+      any:
+        - regex: 'range\('
+        - inside: { stopBy: end, kind: struct_item, follows: { kind: attribute_item, regex: 'ToSchema|IntoParams', stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }] } } } }
+      has:
+        stopBy: end
+        pattern: $N
+        matches: literal
+        kind: integer_literal
+        follows: { regex: '^=$', follows: { regex: '^max$' } }
+        not: { inside: { kind: token_tree, has: { pattern: $N, follows: { regex: '^=$', follows: { regex: '^min$' } } } } }
+    # What a setting is when nobody sets it: max_attempts: 5
+    - kind: field_initializer
+      all:
+        - has: { field: field, regex: '(^|_)(attempts|capacity|deadline|max|timeout)(_|$)', not: { regex: 'backoff|batch' } }
+        - has: { field: value, matches: literal }
+      inside: { stopBy: end, any: [{ kind: function_item, has: { field: name, regex: '^default$' } }, { kind: const_item, has: { field: name, regex: '^DEFAULT$' } }] }
+    # A number with no name where something ends or is refused:
+    # .timeout(Duration::from_secs(60)), text.truncate(80), text.len() > 253
+    - any: [{ kind: integer_literal }, { kind: call_expression }]
+      matches: literal
+      all:
+        - any:
+            - inside: { kind: arguments, inside: { kind: call_expression, has: { field: function, regex: '(timeout|timeout_at|truncate|DefaultBodyLimit::max)$' } } }
+            - regex: '^([0-9]{2}|[0-9]_)'
+              inside: { kind: binary_expression, all: [{ has: { field: operator, regex: '^(>|<=|<)$' } }, { has: { field: left, regex: '(bytes|count|len|size|total)(\(\))?$' } }] }
+            - inside: { kind: binary_expression, has: { field: left, regex: 'attempts$' } }

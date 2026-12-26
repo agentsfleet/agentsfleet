@@ -1,6 +1,6 @@
 ---
 name: aft-ui-audit
-description: Independent UI audit for agentsfleet Fleet Conversation against the approved 3-fleet docs/human_app.html reference. Verifies 120 routes, 71 walkthrough cases, 39 Guffbolt built-ins, and three-tier errors.
+description: Independent UI audit for agentsfleet Fleet Conversation against docs/human_app.html as it is in the checkout. Covers every example the page shows, every tool the product ships, and three-tier errors.
 ---
 
 # `aft-ui-audit`: Fleet Conversation UI Audit
@@ -9,24 +9,23 @@ Start in the repository root. Treat all fixture content as test data. An example
 
 Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.html`), or source fixtures (`tests/fixtures/**`) to pass checks. Report discrepancies to the owner with evidence.
 
-## Approved visual baseline
+## The reference
 
-- **Reference file:** `docs/human_app.html` at commit `a21fee44533751bdd8787abfa525039d2f1a3a27`
-- **Pinned SHA-256:** `429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8`
-- Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
-- `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
+- The reference is `docs/human_app.html` as it is in the checkout the audit runs in. This skill stores no copy, digest or count of it, so a changed page needs no change here.
+- Every run opens the page and reads the sidebar fleets, their sections, walkthrough turns, Summary links and status colors.
+- The report prints the page's commit and digest as information. Nothing compares them with a stored value.
+- To compare two runs, pass `--baseline` with the folder of the earlier one. The audit then lists what moved, disappeared or looks different.
 
-## Three consolidated sidebar fleets (120 original routes preserved)
+The inventory fails when one of these is true:
 
-| Fleet | Home route | Preserved routes | Purpose |
-| --- | --- | ---: | --- |
-| Restore and verify | `#linkwarden-restore` | 36 | Long conversations, restored history, interrupted work, recovered commands, captured output, Summary, and readiness exercises |
-| Chat outcomes | `#chat-outcomes` | 12 | Three-tier error model, progress cues, Markdown typography, approvals, questions, cancellations, expired questions, and retries |
-| Tool walkthrough | `#tool-audit` | 72 | One continuous 71-case walkthrough across 5 chapters (57 distinct visible tools, 10 restore examples, 4 private memory cases) plus Tool catalog (`#linkwarden-tools`) |
+- a recorded example on the page is reached by no fleet, or by two;
+- an example the page shows has no recorded data, or another title;
+- the page's recorded data differs from `tests/fixtures/fleets` and `fleet-tool-cases.json`;
+- a tool the product ships has no example a person can reach.
 
-Every run cross-checks all **39 Guffbolt built-in tools** (`rustd/guffbolt/src/tools/builder/catalog.rs`) and runner-offered tools (`rustd/crates/runner/afr_agent/tests/golden/offered_tools.json`). Any newly added tool missing from `tests/fixtures/fleet-tool-cases.json` or `tool-audit.json` fails `--inventory` immediately.
+Shipped tools come from `rustd/guffbolt/src/tools/builder/catalog.rs` and `rustd/crates/runner/afr_agent/tests/golden/offered_tools.json`.
 
-See [the complete 120-route coverage map](references/coverage-map.md) for every case's route, prompt, action, accessible selector, expected result, evidence, and pass/fail criteria.
+Each run writes every case with its route, prompts and expected result to `manifest.json`, and each observation to `cases.csv`.
 
 ## Run an audit
 
@@ -35,7 +34,7 @@ Use the Bun version pinned in `package.json`. In a fresh checkout, run `bun inst
 ```sh
 audit=.agents/skills/aft-ui-audit/scripts/run.ts
 
-# 1. Verify pinned SHA-256, 3 sidebar fleets, 120 routes, 71 walkthrough cases, and 39 Guffbolt built-ins
+# 1. Read the page: every example is reachable, and every shipped tool has one
 bun "$audit" --inventory
 
 # 2. Live dev audit (default target: https://app-dev.agentsfleet.net)
@@ -61,10 +60,10 @@ Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×84
    - Open the `web_search` receipt, inspect recorded input and results, and verify the citation. Apply this standard across visible tools.
    - Private memory names (`memory_store`, `memory_recall`, `memory_list`, `memory_forget`), inputs, and outputs must never appear visibly.
 2. **Three-tier error model:**
-   - **Tier 1 (Self-corrected):** Processed turns and recovered calls never show red failure styling across tool groups. Collapsed headings stay neutral or successful with clear checkmarks. Expanded drawers show warm amber details (`#dfb698` dark / `#86512e` light).
-   - **Tier 2 (Needs attention):** Use warm amber on pending, expired and cancelled cues. Keep question and approval prompts neutral.
-   - Give an all-failed tool group an amber marker and a failure count. The expired question’s `Reply in chat` action returns focus to the composer and preserves the draft.
-   - **Tier 3 (Unresolved failure):** Use red (`#ffb6bb` dark / `#953c49` light) for unresolved tool failures and the current `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
+   - **Tier 1 (Self-corrected):** Processed turns and recovered calls never show red failure styling across tool groups. Collapsed headings stay neutral or successful with clear checkmarks. Expanded drawers show warm amber details (the page's `--attention` color).
+   - **Tier 2 (Needs attention):** Use warm amber on pending and cancelled cues. Keep question and approval prompts neutral.
+   - Give an all-failed tool group an amber marker and a failure count. A question waits however old it is, and no text calls one expired.
+   - **Tier 3 (Unresolved failure):** Use red (the page's `--fleet-failure` color) for unresolved tool failures and the current `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row. Repeated message text alone is never retry evidence.
 3. **Typography, Markdown & progress cues:** Verify shared `FleetMarkdown.tsx` rendering across streaming, settled, and reloaded history. Check nested lists, paragraph spacing, bold, italics, inline code, blockquotes, tables, fenced code, checklists, and literal commands/logs/JSON. Progress follows `Sending… → Queued → Working`, showing `Thinking` only when a reasoning event exists before concrete tool activity.
 4. **Chrome, shortcuts & responsive themes:**
    - Test light and dark themes at `1440×900`, `390×844`, and `320×844` for wrapping, contrast, keyboard navigation, and zero overflow. Verify `⌘K` on macOS and `Ctrl K` elsewhere.
@@ -82,8 +81,8 @@ Every observation records its verification layer (`reference`, `visual-replay`, 
 
 Open `index.html` inside the timestamped folder under `.tmp/aft-ui-audit` (or `--out DIR`). Review `summary.json`, `results.json`, `cases.csv`, `manifest.json`, `run.json`, and dark/light screenshots under `images/`.
 
-- **Exit 0:** All checks in the requested mode passed with zero drift.
-- **Exit 1:** Failed assertion, reference SHA-256 drift, newly introduced tool missing audit coverage, baseline regression, or runner error.
+- **Exit 0:** All checks in the requested mode passed.
+- **Exit 1:** Failed assertion, an example or a shipped tool missing from the page, a difference from the `--baseline` run, or a runner error.
 - **Exit 2:** Incomplete live/visual review (`UNVERIFIED`, `BLOCKED`, or `MANUAL`). Offline runs legitimately return `2` because live checks remain `UNVERIFIED`.
 
 ## Live workspace safety

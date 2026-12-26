@@ -77,6 +77,7 @@ pub const OTEL_TIMEOUT_KNOB: &str = "OTEL_EXPORTER_OTLP_TIMEOUT";
 ///
 /// The specification's own default. Stated rather than inherited so a reader
 /// of this file knows the number without going to the exporter's source.
+// limit: TE03
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why a timeout that will not parse is refused.

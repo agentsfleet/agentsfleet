@@ -140,7 +140,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `browser_open`, `browser`, `screenshot` | Sandbox Chromium, driven by the supervisor | Requires public network egress and Chromium in the toolbox; `screenshot` requires an image-capable model |
 | `tool_search` | Supervisor | Searches deferred remote MCP tool schemas on demand before calling them |
 
-Check `[tools]` in the [configuration reference](config_reference.md#tools) for tool limits.
+Check `[tools]` in the [configuration reference](config_reference.md#tools-web-and-mcp-servers) for tool limits.
 
 Successful `web_search` and `web_fetch` calls save their sources with the result. The dashboard reads those sources from the saved turn. Source URLs omit credentials, query strings and fragments.
 
@@ -252,7 +252,7 @@ At that hard limit, the kernel can stop the monitor.
 
 The monitor's own threads have no `pids.max` limit. The guest enforces the process limit on tenant programs.
 
-See the [configuration reference](config_reference.md#firecracker) and the [`[firecracker]` settings](../../rustd/crates/runner/main/src/config/firecracker.rs) for defaults.
+See the [configuration reference](config_reference.md#sandboxes-and-runners) and the [`[firecracker]` settings](../../rustd/crates/runner/main/src/config/firecracker.rs) for defaults.
 
 #### Inside a microVM
 
@@ -265,6 +265,8 @@ The guest agent mounts the file systems in [Sandbox filesystem](#sandbox-filesys
 The agent configures the guest kernel to allow memory allocations beyond physical capacity. If a process then uses too much memory, the kernel can stop it. Look for `out_of_memory` on the run.
 
 The agent listens on vsock port 1024. The host sends `CONNECT 1024` through the [monitor's socket](../../rustd/crates/runner/afr_engine_firecracker/src/vsock.rs) after each boot. The client reports `Interrupted` for processes on the previous connection.
+
+Port 1025 [passes a connection on](../../rustd/crates/guest/afg_entry/src/vm/forward.rs) to a server on the guest's own `127.0.0.1`. The host names the server's port in the first four bytes. The browser tools reach Chromium this way.
 
 The [guest startup code](../../rustd/crates/guest/afg_entry/src/vm/linux.rs) reads `--pids-max` from the kernel command line. It applies `[sandbox] pids_max` to `pids.max` in the tenant cgroup. Every tenant process runs under that group.
 
@@ -290,7 +292,7 @@ The [guest mounts its own `/dev`](../../rustd/crates/guest/afg_entry/src/vm/linu
 
 #### Only the host reaches the guest agent
 
-- Before reading any bytes, the guest agent checks for the host's vsock context identifier, `2`. It drops all other peers.
+- Before reading any bytes on either port, the guest agent checks for the host's vsock context identifier, `2`. It drops all other peers.
 - The kernel disables vsock loopback, so guest processes cannot connect to their own guest agent.
 - Each microVM's vsock device connects only to its own host socket. That socket belongs to the jail's user and lives inside the jail.
 
@@ -321,13 +323,13 @@ The [admission check](../../rustd/crates/runner/afr_engine_firecracker/src/admis
 
 The runner [prestarts microVMs](../../rustd/crates/runner/afr_engine/src/warm_slots/mod.rs) using `WarmSlots` and `[firecracker] warm_pool`. Each reserves capacity, so the heartbeat subtracts the pool from the engine's `sandboxes_max`. Only runs with no network and default limits can use these slots.
 
-For all other runs, the runner builds a sandbox when capacity permits. It advertises [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) for the smallest of `worker_count`, the remaining sandbox capacity and the frame's run limit.
+For all other runs, the runner builds a sandbox when capacity permits. It advertises [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) for the smaller of `worker_count` and the remaining sandbox capacity.
 
 If guests exhaust host memory, the host kernel can stop a monitor. The engine logs `sandbox_lost` and returns `lost` for every call to that sandbox. Its run ends with a transport failure while the other sandboxes continue.
 
 #### Sizes
 
-All sandboxes use the runner's `[sandbox]` settings. Run assignments carry no size overrides, and sandboxes have no swap. Check the [configuration reference](config_reference.md#sandbox) for memory, processor, process, disk and disk-speed defaults.
+All sandboxes use the runner's `[sandbox]` settings. Run assignments carry no size overrides, and sandboxes have no swap. Check the [configuration reference](config_reference.md#sandboxes-and-runners) for memory, processor, process, disk and disk-speed defaults.
 
 ### Sandbox filesystem
 
@@ -370,13 +372,13 @@ At startup the runner creates and removes a test table. If that check fails, the
 
 The lock prevents a second runner from deleting another runner's tables.
 
-Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start with **Public internet** on (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
 
 When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 
-**Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
+**Public internet** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
-Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet under **Allow all** cannot send a minted token to an arbitrary host.
+Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet with **Public internet** on cannot send a minted token to an arbitrary host.
 
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
@@ -388,7 +390,7 @@ By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harne
 
 `af_providers` opens each model turn through `guffbolt_ai::wire::Connected`. Rig streams the reply as a `StreamTurn`. `HttpTransport` uses the runner's [pooled client](../../rustd/crates/harness/af_providers/src/transport/mod.rs), which rejects private or reserved destinations without retrying.
 
-A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between bytes in the [configuration reference](config_reference.md#inference-provider-provider_retries).
+A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between bytes in the [configuration reference](config_reference.md#chat-and-models).
 
 A caller cancels a turn, or ends it at its own deadline, by dropping it. A provider that sends no byte for `stream_idle_timeout_seconds` ends it too. None of these is retried.
 
@@ -499,7 +501,7 @@ The daemon reuses the checkpoint storage client and purge queue. A generated fil
 
 - If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
 - The conversation records tool activity and sources from successful page reads.
-- The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. It confirms that the process stopped before final capture.
+- The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. Before final capture it confirms that the process stopped, then removes the profile.
 - `scripts/toolbox/guest.sh` rejects guest kernels with vsock loopback enabled.
 - The browser [checks intercepted requests](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) against the run's outbound policy and adds approved names to the guest's read-only hosts map. [Firecracker's network rules](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs) block reserved addresses and match allowed destinations by IP address.
 - A prestarted microVM accepts only runs with no network and default limits.

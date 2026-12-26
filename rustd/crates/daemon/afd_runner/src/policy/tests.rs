@@ -95,12 +95,9 @@ fn test_decode_clamps_a_row_edited_out_of_band() {
     };
 
     let below = out_of_range(-7);
-    let above = out_of_range(i32::MAX);
     let floor = below.decode().expect("a clamped row still decodes");
-    let ceiling = above.decode().expect("a clamped row still decodes");
 
     assert_eq!(floor.worker_count, af_core::limits::MIN_WORKERS);
-    assert_eq!(ceiling.worker_count, af_core::limits::MAX_WORKERS);
 }
 
 /// A steady verdict is recognised as steady; a moved one as moved.

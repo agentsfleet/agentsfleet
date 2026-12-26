@@ -35,9 +35,6 @@ pub mod status {
     pub const APPROVED: &str = "approved";
     /// A reviewer refused it.
     pub const DENIED: &str = "denied";
-    /// The deadline passed with no answer. Derived on read and never
-    /// stored: the gate stays answerable.
-    pub const TIMED_OUT: &str = "timed_out";
     /// The fleet was archived or deleted while the gate waited.
     pub const ARCHIVED: &str = "archived";
     /// A person answered the run's question.
@@ -72,8 +69,6 @@ pub enum GateStatus {
     Approved,
     /// A reviewer refused it.
     Denied,
-    /// The deadline passed with no answer; still answerable.
-    TimedOut,
     /// The fleet was archived or deleted while the gate waited.
     Archived,
     /// A person answered the run's question.
@@ -88,7 +83,6 @@ impl GateStatus {
             Self::Pending => status::PENDING,
             Self::Approved => status::APPROVED,
             Self::Denied => status::DENIED,
-            Self::TimedOut => status::TIMED_OUT,
             Self::Archived => status::ARCHIVED,
             Self::Answered => status::ANSWERED,
         }
@@ -126,9 +120,6 @@ pub struct ApprovalSummary<'a> {
     /// When it was raised.
     #[serde(with = "af_wire::instant")]
     pub created_at: jiff::Timestamp,
-    /// When it stops waiting.
-    #[serde(with = "af_wire::instant")]
-    pub expires_at: jiff::Timestamp,
     /// When it was resolved, or `null` while pending.
     #[serde(with = "af_wire::instant::option", default)]
     pub resolved_at: Option<jiff::Timestamp>,
@@ -177,7 +168,7 @@ pub struct ResolveApprovalRequest<'a> {
     // `inner` reaches through the `Option`: an absent note and an empty one are
     // the same answer, so only a note that was SENT is bounded.
     #[garde(inner(
-        length(bytes, max = APPROVAL_REASON_MAX_BYTES),
+        length(chars, max = af_validate::TEXT_MAX_CHARS),
         custom(af_validate::rules::nul_free)
     ))]
     pub reason: Option<Cow<'a, str>>,
@@ -190,12 +181,6 @@ pub struct ResolveApprovalRequest<'a> {
     ))]
     pub answer: Option<Cow<'a, str>>,
 }
-
-/// The longest note an operator may file with a gate answer.
-///
-/// `REASON_MAX`, mirrored: the column is unbounded text and a note is a
-/// sentence, so the cap is what keeps a decision from becoming storage.
-pub const APPROVAL_REASON_MAX_BYTES: usize = 4096;
 
 /// What answering a gate reports, whether or not this caller won the race.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -219,11 +204,10 @@ mod tests {
     use super::GateStatus;
 
     /// Every state, in the order the column's lifecycle reaches them.
-    const EVERY: [GateStatus; 6] = [
+    const EVERY: [GateStatus; 5] = [
         GateStatus::Pending,
         GateStatus::Approved,
         GateStatus::Denied,
-        GateStatus::TimedOut,
         GateStatus::Archived,
         GateStatus::Answered,
     ];
@@ -249,14 +233,7 @@ mod tests {
         // pin test: literal is the contract
         assert_eq!(
             spelled,
-            [
-                "pending",
-                "approved",
-                "denied",
-                "timed_out",
-                "archived",
-                "answered"
-            ]
+            ["pending", "approved", "denied", "archived", "answered"]
         );
     }
 

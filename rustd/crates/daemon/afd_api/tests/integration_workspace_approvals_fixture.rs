@@ -25,11 +25,6 @@ use crate::integration_workspace_approvals::SUBJECT;
 /// `with_dashboard_holding` the fixture's subject accepts it as that person.
 pub(crate) const SESSION: &str = "fixture.header.payload";
 
-/// The seeded gates' expiry: 2100-01-01, far past any run, so no test seeding
-/// through it races the expiry sweeper or a locking validity check; no assertion
-/// reads it back.
-const GATE_EXPIRES_AT: &str = "2100-01-01T00:00:00Z";
-
 pub(crate) struct Fixture {
     lane: TestDatabase,
     pub(crate) database: Db,
@@ -121,10 +116,10 @@ impl Fixture {
         sqlx::query(
             "INSERT INTO fleet.approvals \
                (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
-                summary, evidence, impact, expires_at, status, \
+                summary, evidence, impact, status, \
                 detail, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'git', 'push', 'tool', \
-                     'open a pull request', '{}', 'one repository', $6::timestamptz, \
+                     'open a pull request', '{}', 'one repository', \
                      'pending', '', '1970-01-01T00:00:00.001Z', \
                      '1970-01-01T00:00:00.001Z', $5)",
         )
@@ -133,7 +128,6 @@ impl Fixture {
         .bind(&self.workspace)
         .bind(&self.action)
         .bind(&self.event)
-        .bind(GATE_EXPIRES_AT)
         .execute(&mut *connection)
         .await
         .expect("the authenticated approval gate seeds");
@@ -170,19 +164,18 @@ impl Fixture {
         sqlx::query(
             "INSERT INTO fleet.approvals \
                (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
-                summary, evidence, impact, expires_at, status, \
+                summary, evidence, impact, status, \
                 detail, created_at, updated_at, turn_id) \
-             VALUES ($1, $2, $3, $4, 'stripe', 'charge', $7, \
-                     'refund a customer', '{}', 'one account', $6::timestamptz, \
-                     'pending', '', to_timestamp($8::bigint / 1000.0), \
-                     to_timestamp($8::bigint / 1000.0), $5)",
+             VALUES ($1, $2, $3, $4, 'stripe', 'charge', $6, \
+                     'refund a customer', '{}', 'one account', \
+                     'pending', '', to_timestamp($7::bigint / 1000.0), \
+                     to_timestamp($7::bigint / 1000.0), $5)",
         )
         .bind(&second)
         .bind(fleet)
         .bind(&self.workspace)
         .bind(mint_id())
         .bind(&turn)
-        .bind(GATE_EXPIRES_AT)
         .bind(kind)
         .bind(created_at)
         .execute(&mut *connection)

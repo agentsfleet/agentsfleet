@@ -54,12 +54,12 @@ mod read;
 #[path = "gate_lane_seed.rs"]
 mod seed;
 
-pub(crate) use self::seed::{DELETE_FLEET, LOCK_FLEET, Window};
+pub(crate) use self::seed::{DELETE_FLEET, LOCK_FLEET};
 
 /// The instant a fixture row is raised at, and identifiers are minted at.
 ///
-/// Raised-at only: whether a gate has LAPSED is the database's clock against
-/// the row's `expires_at`, which [`Window`] places relative to that clock.
+/// October 2025, so on the database's clock every fixture gate has waited over a
+/// year: nothing may treat it as expired.
 pub(crate) const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
 /// The tenant every gate in this suite hangs from.

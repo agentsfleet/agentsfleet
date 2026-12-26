@@ -24,7 +24,6 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use af_core::limits::MAX_WORKERS;
 use afr_engine::Result;
 use rustix::fs::{FileType, Gid, Mode, Uid};
 
@@ -49,8 +48,7 @@ const READ_ONLY_MODE: u32 = 0o400;
 /// sectors, so a names drive is padded to a whole one or its tail is unread.
 const SECTOR_BYTES: usize = 512;
 
-/// The jail users and groups this host hands out: one per running microVM,
-/// as many as a runner runs workers.
+/// The jail users and groups this host hands out: one per running microVM.
 #[derive(Debug)]
 pub(crate) struct JailIds {
     first: u32,
@@ -70,13 +68,11 @@ impl JailIds {
     /// The lowest id no running microVM holds, held until dropped.
     pub(crate) fn claim(self: &Arc<Self>) -> Result<JailId> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let offset = (0..MAX_WORKERS)
-            .find(|offset| !held.contains(offset))
-            .ok_or_else(|| jails_held(MAX_WORKERS))?;
-        let id = self
-            .first
-            .checked_add(offset)
-            .ok_or_else(|| jails_held(MAX_WORKERS))?;
+        // `(uid_t) -1` means "no change" to every identity call, so it is no user.
+        let (offset, id) = (0..)
+            .zip(self.first..u32::MAX)
+            .find(|(offset, _)| !held.contains(offset))
+            .ok_or_else(jails_held)?;
         held.insert(offset);
         Ok(JailId {
             ids: Arc::clone(self),
@@ -284,33 +280,32 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
     )]
 
-    use af_core::limits::MAX_WORKERS;
-
     use super::JailIds;
 
     /// The first jail user the range starts at.
     const FIRST: u32 = 100_000;
 
-    /// Each running microVM holds one jail user, the lowest free one; with
-    /// every user held the next claim is refused naming how many there are,
-    /// and a user freed by its microVM ending is the next one handed out.
+    /// Each running microVM holds one jail user, the lowest free one, however
+    /// many run; a user freed by its microVM ending is the next one handed
+    /// out. The last user is the one below `(uid_t) -1`, and with it held the
+    /// next claim is refused.
     #[test]
     fn test_the_lowest_free_jail_user_is_handed_out_until_every_one_is_held() {
-        let overflow = JailIds::new(u32::MAX);
-        let _first = overflow.claim().unwrap();
-        assert!(overflow.claim().err().is_some());
+        let ending = JailIds::new(u32::MAX - 1);
+        let last = ending.claim().unwrap();
+        let refused = ending.claim().unwrap_err();
         let ids = JailIds::new(FIRST);
 
-        let mut held: Vec<_> = (0..MAX_WORKERS).map(|_| ids.claim().unwrap()).collect();
-        let refused = ids.claim().unwrap_err();
+        let mut held: Vec<_> = (0..100).map(|_| ids.claim().unwrap()).collect();
         drop(held.remove(5));
         let again = ids.claim().unwrap();
 
         assert_eq!(held.first().unwrap().owner(), (100_000, 100_000));
-        assert_eq!(held.last().unwrap().owner(), (100_063, 100_063));
+        assert_eq!(held.last().unwrap().owner(), (100_099, 100_099));
+        assert_eq!(last.owner(), (u32::MAX - 1, u32::MAX - 1));
         assert_eq!(
             refused.detail(),
-            "every one of the 64 jail users of this host is held by a microVM"
+            "every jail user of this host is held by a microVM"
         );
         assert_eq!(again.owner(), (100_005, 100_005));
     }

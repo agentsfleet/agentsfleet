@@ -337,4 +337,12 @@ describe("validateRequiredApiKeyId", () => {
       message: "api_key_id is required",
     });
   });
+
+  test("checks the characters and leaves the length to the server", () => {
+    expect(validateRequiredApiKeyId("a".repeat(129), "api_key_id")).toEqual({ ok: true });
+    expect(validateRequiredApiKeyId("ak/1", "api_key_id")).toEqual({
+      ok: false,
+      message: "invalid api_key_id: expected an API key ID (letters, digits, - or _)",
+    });
+  });
 });

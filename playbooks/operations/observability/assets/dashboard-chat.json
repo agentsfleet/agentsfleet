@@ -666,14 +666,19 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, stage) (rate({__name__=~\"agentsfleet_fleet_delivery_stage_seconds.*\",le!=\"\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane=\"chat\"}[$__rate_interval])))",
           "legendFormat": "{{stage}} p95",
           "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane=\"chat\"}[$__rate_interval])))",
+          "legendFormat": "{{stage}} p99",
+          "refId": "B"
         }
       ],
-      "title": "Delivery stage p95",
+      "title": "Chat stages p95 / p99",
       "type": "timeseries",
-      "description": "Fleet-wide p95 delivery stages through the first intact runner chunk and through completion. The first chunk can contain reasoning or tool syntax. These measurements exclude browser rendering; missing series have no observed samples."
+      "description": "Each stage of a chat on the fleet's own thread, from the message to the published reply, with the model's and the tools' share. The first chunk can contain reasoning or tool syntax. Stages overlap, so never add them. These measurements exclude browser rendering; missing series have no observed samples."
     },
     {
       "id": 103,
@@ -694,7 +699,7 @@
         {
           "refId": "A",
           "expr": "sum by (reason) (rate(agentsfleet_runner_memory_push_failures_total[$__rate_interval]))",
-          "legendFormat": "Runner \u00b7 {{reason}}",
+          "legendFormat": "Runner · {{reason}}",
           "range": true,
           "datasource": {
             "type": "prometheus",
@@ -859,7 +864,7 @@
     "to": "now"
   },
   "timezone": "browser",
-  "title": "Chat latency \u00b7 __ENVIRONMENT__",
+  "title": "Chat latency · __ENVIRONMENT__",
   "uid": "__DASHBOARD_UID__-chat",
   "version": 2
 }

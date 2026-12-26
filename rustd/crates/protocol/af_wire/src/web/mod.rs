@@ -7,6 +7,7 @@ use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 /// One daemon budget for key resolution, reservations, vendor calls and validation.
+// limit: TL18
 pub const WEB_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Search the public web for the given run.

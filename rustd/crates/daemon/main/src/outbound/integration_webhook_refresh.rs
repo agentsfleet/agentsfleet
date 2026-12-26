@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use af_core::clock::FixedClock;
 use afd_credential::credential::{Minted, NEVER_EXPIRES};
 use afd_db::config::DbRole;
 use afd_db::test_util::mint_id;
@@ -13,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::integration_rotation::{broker, workspace_source};
 use super::*;
 
-async fn seed_jira_install(
+pub(super) async fn seed_jira_install(
     source: &BrokerTokens,
     workspace: &Uuid7,
     cloud: &str,
@@ -40,7 +41,7 @@ async fn seed_jira_install(
     Ok(())
 }
 
-async fn spawn_jira_refresh_fixture(
+pub(super) async fn spawn_jira_refresh_fixture(
     cloud: &str,
 ) -> Result<
     (
@@ -85,7 +86,7 @@ fn unreachable_grants() -> Result<Grants, Box<dyn std::error::Error>> {
     Ok(Grants::new(vault, db, Entropy::new()))
 }
 
-static SWEEP_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static SWEEP_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn sweep_once(
     source: &BrokerTokens,
@@ -126,6 +127,7 @@ async fn integration_jira_webhook_refresh_extends_stale_installs_and_honours_lea
         token: String::from("jira-refresh-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     })));
     let failed_sweep = future + jiff::SignedDuration::from_hours(2);
     let unreachable = Some("http://127.0.0.1:1");
@@ -165,6 +167,7 @@ async fn integration_jira_webhook_refresh_concurrent_claimers_win_once()
         token: String::from("jira-race-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     })));
     let (origin, calls, server) = spawn_jira_refresh_fixture(&cloud).await?;
     let client = reqwest::Client::builder().no_proxy().build()?;
@@ -225,22 +228,20 @@ async fn integration_jira_webhook_refresh_handles_unreachable_db_and_shutdown()
         0
     );
 
-    let tick_shutdown = CancellationToken::new();
-    let cancel_soon = tick_shutdown.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        cancel_soon.cancel();
-    });
-    webhook_refresh::run_refresh_loop_with(
-        Duration::from_millis(5),
-        Duration::from_millis(5),
-        source.grants.clone(),
-        source.clone(),
-        client.clone(),
-        tick_shutdown,
+    assert_eq!(
+        webhook_refresh::next_wait(&dead_grants, now).await,
+        Some(Duration::from_hours(1)),
+        "a read that failed is tried again, not taken for nothing due"
+    );
+    webhook_refresh::run_refresh_loop(
+        dead_grants,
+        source,
+        client,
+        None,
+        FixedClock::at(now),
+        cancelled,
     )
     .await;
-    webhook_refresh::run_refresh_loop(source.grants.clone(), source, client, cancelled).await;
     cleanup.finish().await?;
     Ok(())
 }

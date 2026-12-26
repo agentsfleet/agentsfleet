@@ -6,14 +6,27 @@ pub(crate) const ENQUEUE: &str = include_str!("enqueue.sql");
 /// `$1` now, `$2` `stale_claim_cutoff`, `$3` limit.
 pub(crate) const CLAIM: &str = include_str!("claim.sql");
 
-/// `$1` id, `$2` now.
+/// `$1` id, `$2` claim instant, `$3` now.
 pub(crate) const COMPLETE: &str = include_str!("complete.sql");
 
 /// `$1` id, `$2` now, `$3` `last_error`, `$4` `next_attempt_at`.
 pub(crate) const RETRY: &str = include_str!("retry.sql");
 
+/// Puts a job back without spending an attempt.
+///
+/// `$1` id, `$2` claim instant, `$3` now, `$4` `last_error`, `$5` `next_attempt_at`.
+pub(crate) const POSTPONE: &str = include_str!("postpone.sql");
+
 /// `$1` id, `$2` now, `$3` `last_error`.
 pub(crate) const ABANDON: &str = include_str!("abandon.sql");
+
+/// Tells the turns still to be saved what was forgotten since they settled.
+///
+/// `$1` `fleet_id`, `$2` `workspace_id`, `$3` before when they settled, `$4` texts.
+pub(crate) const TELL_FORGOTTEN: &str = include_str!("tell_forgotten.sql");
+
+/// How many unfinished jobs last failed.
+pub(crate) const UNSAVED: &str = include_str!("unsaved.sql");
 
 /// `$1` claim hold seconds; returns seconds until earliest due job or `NULL` when idle.
 pub(crate) const NEXT_DUE: &str = include_str!("next_due.sql");

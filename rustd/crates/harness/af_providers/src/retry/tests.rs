@@ -1,5 +1,5 @@
 //! The startup settings build the wire's retry, and the defaults are the
-//! existing provider behaviour. The retry's own suite is guffbolt-ai's
+//! wire's own. The retry's own suite is guffbolt-ai's
 //! (`guffbolt_ai::wire::retry`).
 
 #![expect(
@@ -14,7 +14,7 @@ use guffbolt_ai::wire::Retry;
 use super::settings::{RetryPolicy, RetrySettings};
 
 #[test]
-fn the_default_retry_policy_is_the_existing_provider_behavior() {
+fn the_default_settings_are_the_wires_own_retry() {
     assert_eq!(RetryPolicy::default(), RetryPolicy::DEFAULT);
     assert_eq!(RetryPolicy::DEFAULT.wire(), Retry::DEFAULT);
     let settings = garde::Unvalidated::new(RetrySettings::default())

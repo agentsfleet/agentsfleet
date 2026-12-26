@@ -27,7 +27,6 @@ const gate = (overrides: Record<string, unknown> = {}) => ({
   proposed_action: "open a pull request",
   blast_radius: BLAST,
   created_at: "2023-11-14T22:13:20Z",
-  expires_at: "2023-11-14T22:23:20Z",
   ...overrides,
 });
 
@@ -320,5 +319,7 @@ describe("approvals show — who decided it", () => {
     expect(code).toBe(0);
     expect(out).toContain(expected);
     if (absent !== null) expect(out).not.toMatch(absent);
+    // A gate waits for its decision; there is no time limit to print.
+    expect(out).not.toMatch(/expire|deadline/i);
   });
 });

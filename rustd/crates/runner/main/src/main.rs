@@ -107,7 +107,7 @@ fn run(args: RunArgs) -> ExitCode {
         Ok(settings) => settings,
         Err(refused) => return refused,
     };
-    let telemetry = match exporting(&ProcessEnv, settings.max_run_spans) {
+    let telemetry = match exporting(&ProcessEnv) {
         Ok(telemetry) => telemetry,
         Err(refused) => return refused,
     };
@@ -125,13 +125,9 @@ fn run(args: RunArgs) -> ExitCode {
 /// run, and before the subscriber so the subscriber carries the export's
 /// layer from its first record. A refusal is logged through a subscriber
 /// without it, naming the knob and never its value.
-fn exporting(env: &impl EnvSource, max_run_spans: u32) -> Result<Option<Telemetry>, ExitCode> {
-    let resolved = Endpoint::from_env(env).and_then(|endpoint| {
-        endpoint
-            .as_ref()
-            .map(|endpoint| Telemetry::install_capped(endpoint, max_run_spans))
-            .transpose()
-    });
+fn exporting(env: &impl EnvSource) -> Result<Option<Telemetry>, ExitCode> {
+    let resolved = Endpoint::from_env(env)
+        .and_then(|endpoint| endpoint.as_ref().map(Telemetry::install).transpose());
     let telemetry = match resolved {
         Ok(telemetry) => telemetry,
         Err(refused) => {

@@ -20,6 +20,7 @@ export const ACCOUNT_SETUP_POLL_MS = 2_000;
  * signup whose writeback failed at 5 s and then 5 min, so a minute and a half
  * covers the first redelivery and a slow provider with room to spare.
  */
+// limit: AP09
 export const ACCOUNT_SETUP_GIVE_UP_MS = 90_000;
 
 // The page heading names the screen and never changes; the heading under it

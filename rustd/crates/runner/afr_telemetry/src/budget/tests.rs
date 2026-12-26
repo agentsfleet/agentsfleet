@@ -1,27 +1,15 @@
-//! The span budget: per run, per second, and the slot a run gives back.
-
-#![expect(
-    clippy::expect_used,
-    reason = "a test asserts by panicking; the manifest's restriction set is for the runner"
-)]
+//! The span budget: so many a second, and what is shed past it.
 
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
-use std::time::Duration;
 
-use af_otlp::SpanEnd as _;
 use opentelemetry::Context;
-use opentelemetry::trace::{
-    Span as _, TraceContextExt as _, TraceId, Tracer as _, TracerProvider as _,
-};
+use opentelemetry::trace::{Span as _, TraceContextExt as _, Tracer as _, TracerProvider as _};
 use opentelemetry_sdk::error::OTelSdkResult;
-use opentelemetry_sdk::trace::{SdkTracerProvider, Span, SpanData, SpanExporter, SpanProcessor};
+use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter};
 
-use super::table::{RunTable, SecondWindow};
-use super::{
-    Limits, MAX_RUN_SPANS, RUNNER_SPANS_PER_SECOND, RunReaper, RunSampler, Seconds, TRACKED_RUNS,
-    key,
-};
+use super::window::SecondWindow;
+use super::{RUNNER_SPANS_PER_SECOND, Seconds, SpanSampler};
 
 /// The instrumentation scope this suite records under.
 const SCOPE: &str = "a-test";
@@ -47,48 +35,27 @@ impl SpanExporter for Kept {
     }
 }
 
-/// The reaper as a processor of its own, as a bare SDK pipeline takes it; the
-/// production pipeline runs it as an observer inside its one processor.
-#[derive(Debug)]
-struct Reaping(RunReaper);
-
-impl SpanProcessor for Reaping {
-    fn on_start(&self, _span: &mut Span, _cx: &Context) {}
-
-    fn on_end(&self, span: SpanData) {
-        self.0.ended(&span);
-    }
-
-    fn force_flush(&self) -> OTelSdkResult {
-        Ok(())
-    }
-
-    fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
-        Ok(())
-    }
-}
-
-/// A pipeline under `limits`, what it kept, what it shed, and its clock.
+/// A pipeline keeping so many spans a second, what it kept, what it shed, and
+/// its clock.
 struct Pipeline {
     provider: SdkTracerProvider,
-    sampler: RunSampler,
+    sampler: SpanSampler,
     kept: Arc<AtomicUsize>,
     shed: Arc<AtomicU64>,
     clock: Hand,
 }
 
 impl Pipeline {
-    fn new(limits: Limits) -> Self {
+    fn new(per_second: u32) -> Self {
         let clock = Hand::default();
         let shed = Arc::new(AtomicU64::new(0));
         let counted = Arc::clone(&shed);
-        let sampler = RunSampler::new(limits, clock.clone(), move || {
+        let sampler = SpanSampler::new(per_second, clock.clone(), move || {
             counted.fetch_add(1, Ordering::SeqCst);
         });
         let kept = Kept::default();
         let provider = SdkTracerProvider::builder()
             .with_sampler(sampler.clone())
-            .with_span_processor(Reaping(sampler.reaper()))
             .with_simple_exporter(kept.clone())
             .build();
         Self {
@@ -121,44 +88,31 @@ impl Pipeline {
     fn shed(&self) -> u64 {
         self.shed.load(Ordering::SeqCst)
     }
-
-    fn held(&self) -> usize {
-        self.sampler.budget.runs.held()
-    }
 }
 
-/// A run past `MAX_RUN_SPANS` exports exactly that many, root included,
-/// and counts the rest; its slot is free once its root ends.
+// Value: protects=a long run keeps its whole trace; fails_when=a count over the
+// whole run sheds what each second had room for; seam=the SDK's own pipeline
+// under the sampler.
 #[test]
-fn test_run_spans_stop_at_the_budget() {
-    let pipeline = Pipeline::new(Limits {
-        per_second: u32::MAX,
-        ..Limits::default()
-    });
+fn a_long_run_keeps_every_span_its_seconds_had_room_for() {
+    let pipeline = Pipeline::new(RUNNER_SPANS_PER_SECOND);
     let run = pipeline.run();
-    assert_eq!(pipeline.held(), 1, "the root claimed its run's slot");
 
-    // The root is one span, so this is the budget plus ten.
-    pipeline.children(&run, MAX_RUN_SPANS + 9);
+    for second in 0..10 {
+        pipeline.clock.0.store(second, Ordering::SeqCst);
+        pipeline.children(&run, 100);
+    }
     run.span().end();
 
-    assert_eq!(
-        pipeline.kept(),
-        MAX_RUN_SPANS as usize,
-        "exactly the budget leaves"
-    );
-    assert_eq!(pipeline.shed(), 10, "and every span past it is counted");
-    assert_eq!(pipeline.held(), 0, "the ended root gave its slot back");
+    assert_eq!(pipeline.kept(), 1_001, "a thousand calls and their run");
+    assert_eq!(pipeline.shed(), 0);
 }
 
 /// A burst past the per-second budget is shed and counted, and the next
-/// second admits again; a shed child costs its run nothing.
+/// second admits again.
 #[test]
 fn test_span_budget_refills_each_second() {
-    let pipeline = Pipeline::new(Limits {
-        per_run: u32::MAX,
-        ..Limits::default()
-    });
+    let pipeline = Pipeline::new(RUNNER_SPANS_PER_SECOND);
     let run = pipeline.run();
 
     // The root took one of the second's spans, so the burst is shed past
@@ -183,10 +137,7 @@ fn test_span_budget_refills_each_second() {
 /// the next root, in the spent second, is kept uncharged.
 #[test]
 fn a_root_is_charged_to_its_second_and_never_refused() {
-    let pipeline = Pipeline::new(Limits {
-        per_run: u32::MAX,
-        per_second: 1,
-    });
+    let pipeline = Pipeline::new(1);
     let first = pipeline.run();
     let second = pipeline.run();
 
@@ -210,10 +161,7 @@ fn a_root_is_charged_to_its_second_and_never_refused() {
 /// room again: exported, it would point at a parent the collector never got.
 #[test]
 fn a_shed_spans_children_are_shed_with_it() {
-    let pipeline = Pipeline::new(Limits {
-        per_run: u32::MAX,
-        per_second: 2,
-    });
+    let pipeline = Pipeline::new(2);
     let tracer = pipeline.provider.tracer(SCOPE);
     let run = pipeline.run();
     let kept = run.with_span(tracer.start_with_context("invoke_agent", &run));
@@ -242,52 +190,6 @@ fn a_shed_spans_children_are_shed_with_it() {
     );
 }
 
-/// Two runs are budgeted apart: one spending its whole budget leaves the
-/// other's untouched.
-#[test]
-fn two_runs_are_budgeted_apart() {
-    let pipeline = Pipeline::new(Limits {
-        per_run: 3,
-        per_second: u32::MAX,
-    });
-    let first = pipeline.run();
-    let second = pipeline.run();
-
-    pipeline.children(&first, 5);
-    pipeline.children(&second, 2);
-
-    assert_eq!(pipeline.shed(), 3, "only the first run went over");
-    first.span().end();
-    second.span().end();
-    assert_eq!(pipeline.kept(), 3 + 3);
-    assert_eq!(pipeline.held(), 0);
-}
-
-/// A full table keeps every root and sheds the untracked run's children,
-/// so a leak bounds itself rather than growing.
-#[test]
-fn a_full_table_keeps_the_root_and_sheds_its_children() {
-    let pipeline = Pipeline::new(Limits::default());
-    let runs: Vec<Context> = (0..TRACKED_RUNS).map(|_run| pipeline.run()).collect();
-    assert_eq!(pipeline.held(), TRACKED_RUNS);
-
-    let untracked = pipeline.run();
-    pipeline.children(&untracked, 2);
-    untracked.span().end();
-
-    assert_eq!(pipeline.shed(), 2, "the untracked run's children are shed");
-    assert_eq!(pipeline.kept(), 1, "its root is kept all the same");
-    for run in runs {
-        run.span().end();
-    }
-    assert_eq!(pipeline.held(), 0);
-    let flushed = pipeline.provider.shutdown();
-    assert!(
-        flushed.is_ok(),
-        "the reaper flushes and shuts down cleanly: {flushed:?}"
-    );
-}
-
 /// The window counts a lagging second against the newer one, and a zero
 /// budget admits nothing.
 #[test]
@@ -300,33 +202,6 @@ fn the_window_never_runs_backwards() {
     );
     assert!(window.take(6, 1));
     assert!(!SecondWindow::default().take(0, 0));
-}
-
-/// A run table finds, frees and refills a slot by key.
-#[test]
-fn a_slot_is_found_freed_and_reused() {
-    let table = RunTable::with_capacity(2);
-    assert!(table.open(7));
-    assert!(table.find(7).is_some());
-    table.close(7);
-    assert!(table.find(7).is_none());
-    assert!(table.open(9) && table.open(11));
-    assert!(!table.open(13), "both slots are held");
-    let slot = table.find(9).expect("9 holds a slot");
-    assert!(
-        slot.reserve(2),
-        "its root counted one; the limit admits a second"
-    );
-    assert!(!slot.reserve(2));
-    slot.unreserve(9);
-    assert!(slot.reserve(2));
-}
-
-/// A trace's key is never the vacant word, even for the invalid trace.
-#[test]
-fn a_key_is_never_vacant() {
-    assert_eq!(key(TraceId::INVALID), 1);
-    assert_ne!(key(TraceId::from(42_u128)), 0);
 }
 
 /// Workers released together onto one run, as a burst of tool calls lands.
@@ -356,40 +231,15 @@ fn started() -> u64 {
     u64::try_from(WORKERS).unwrap_or(u64::MAX) * u64::from(CALLS_PER_WORKER) + 1
 }
 
-/// A run under real contention keeps exactly its budget and counts every
-/// other span: no reservation lost to a race, none counted twice.
+/// The per-second window under real contention admits exactly its budget and
+/// counts every other span: none lost to a race, none counted twice.
 ///
 /// Repeated, because a lost compare-and-swap shows up as an off-by-some only
-/// on the run where two workers collide.
-#[test]
-fn contended_children_never_overrun_a_run() {
-    for _run in 0..5 {
-        let pipeline = Pipeline::new(Limits {
-            per_run: 64,
-            per_second: u32::MAX,
-        });
-
-        contend(&pipeline);
-
-        assert_eq!(pipeline.kept(), 64, "exactly the run's budget left");
-        assert_eq!(
-            u64::try_from(pipeline.kept()).unwrap_or(u64::MAX) + pipeline.shed(),
-            started(),
-            "every span is either kept or counted"
-        );
-        assert_eq!(pipeline.held(), 0);
-    }
-}
-
-/// The per-second window under the same contention admits exactly its
-/// budget, and a shed child hands its run reservation back.
+/// when two workers collide.
 #[test]
 fn contended_children_never_overrun_the_second() {
     for _run in 0..5 {
-        let pipeline = Pipeline::new(Limits {
-            per_run: u32::MAX,
-            per_second: 100,
-        });
+        let pipeline = Pipeline::new(100);
 
         contend(&pipeline);
 
@@ -403,36 +253,6 @@ fn contended_children_never_overrun_the_second() {
             started()
         );
     }
-}
-
-/// Every run a runner at its worker ceiling holds at once is tracked, so
-/// none of their children is shed as untracked.
-#[test]
-fn every_run_a_full_runner_holds_is_tracked() {
-    let pipeline = Pipeline::new(Limits::default());
-    let workers = usize::try_from(af_core::limits::MAX_WORKERS).unwrap_or(usize::MAX);
-    let runs: Vec<Context> = (0..workers).map(|_run| pipeline.run()).collect();
-
-    for run in &runs {
-        pipeline.children(run, 1);
-    }
-
-    assert_eq!(pipeline.shed(), 0, "a full runner's every run has a slot");
-    assert!(TRACKED_RUNS >= workers);
-    for run in runs {
-        run.span().end();
-    }
-}
-
-/// Two traces sharing their low half get different keys: the key folds both
-/// halves, so two runs never share a slot by sharing half an id.
-#[test]
-fn traces_differing_only_in_their_high_half_get_different_keys() {
-    let low = 5_u128;
-    let first = TraceId::from((1_u128 << 64) | low);
-    let second = TraceId::from((2_u128 << 64) | low);
-
-    assert_ne!(key(first), key(second));
 }
 
 /// A runner at its per-second budget fills less of the pinned span queue than
@@ -452,24 +272,15 @@ fn the_per_second_budget_fits_the_pinned_queue() {
     );
 }
 
-/// A sampler logged at start-up names the limits it enforces and the runs it
-/// tracks; its clock and its shed counter are callbacks with nothing to show,
-/// and the rendering says so rather than pretending it is whole.
+/// A sampler logged at start-up names the budget it enforces; its clock and its
+/// shed counter are callbacks with nothing to show, and the rendering says so
+/// rather than pretending it is whole.
 #[test]
-fn test_a_samplers_debug_names_its_limits_and_marks_what_it_leaves_out() {
-    let pipeline = Pipeline::new(Limits {
-        per_run: 7,
-        per_second: 11,
-    });
+fn test_a_samplers_debug_names_its_budget_and_marks_what_it_leaves_out() {
+    let pipeline = Pipeline::new(11);
 
     let rendered = format!("{:?}", pipeline.sampler);
 
-    assert!(rendered.contains("Budget"), "{rendered}");
-    assert!(rendered.contains("per_run: 7"), "{rendered}");
     assert!(rendered.contains("per_second: 11"), "{rendered}");
-    assert!(rendered.contains("runs"), "{rendered}");
-    assert!(
-        rendered.contains(".."),
-        "the callbacks are marked as left out: {rendered}"
-    );
+    assert!(rendered.contains(".."), "{rendered}");
 }

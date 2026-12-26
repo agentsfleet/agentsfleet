@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many scopes a host holds at once: one `/30` per slot, the slot being the
 /// third octet of [`NETWORK`], `0..=253`.
+// limit: RN20
 pub(crate) const SLOTS: u8 = 254;
 /// The host-side end of each slot's veth pair: `afv<slot>`.
 pub(crate) const LINK_PREFIX: &str = "afv";

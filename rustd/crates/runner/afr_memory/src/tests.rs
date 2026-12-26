@@ -69,7 +69,7 @@ async fn a_store_replaces_its_key_and_only_stores_reach_the_push() {
         .store(entry("runbook", "drain then restart", "daily"))
         .unwrap();
 
-    let owners = memory.recall("owner", 5).await.unwrap();
+    let owners = memory.recall("owner", 5).await.unwrap().found;
     assert_eq!(owners.len(), 1, "a repeated key overwrites");
     assert_eq!(owners[0].content, "tarzy now");
     let pushed = memory.into_pending();
@@ -148,7 +148,7 @@ async fn a_forget_holds_for_the_run_and_leaves_the_push() {
         "a key past the wire bound was never stored, so none is held for it"
     );
 
-    let recalled = memory.recall("owner", 5).await.unwrap();
+    let recalled = memory.recall("owner", 5).await.unwrap().found;
     assert!(recalled.is_empty(), "{recalled:?}");
     assert_eq!(keys(&memory.list(None)), ["deploy_target", "incident:42"]);
     let pending = memory.into_pending();
@@ -167,25 +167,25 @@ async fn recall_matches_key_then_content_ignoring_case_newest_first() {
         .unwrap();
 
     assert_eq!(
-        keys(&memory.recall("INCIDENT", 5).await.unwrap()),
+        keys(&memory.recall("INCIDENT", 5).await.unwrap().found),
         ["incident:43", "incident:42"]
     );
     assert_eq!(
-        keys(&memory.recall("fly", 5).await.unwrap()),
+        keys(&memory.recall("fly", 5).await.unwrap().found),
         ["incident:43", "deploy_target", "incident:42"],
         "content is searched too, newest first"
     );
     assert_eq!(
-        keys(&memory.recall("IAD", 5).await.unwrap()),
+        keys(&memory.recall("IAD", 5).await.unwrap().found),
         ["iad-runbook", "deploy_target", "incident:42"],
         "a key match ranks ahead of every content match"
     );
     assert_eq!(
-        keys(&memory.recall("fly", 1).await.unwrap()),
+        keys(&memory.recall("fly", 1).await.unwrap().found),
         ["incident:43"]
     );
     assert_eq!(
-        memory.recall("", 9).await.unwrap().len(),
+        memory.recall("", 9).await.unwrap().found.len(),
         5,
         "an empty query holds in every entry"
     );

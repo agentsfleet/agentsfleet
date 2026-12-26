@@ -16,7 +16,7 @@ use afd_api_wire::approval::status;
 use afd_approval::{Decision, Resolution};
 use tokio::sync::Barrier;
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 
 /// The operator who approves.
 const APPROVER: &str = "human:approver";
@@ -36,7 +36,7 @@ const ROUNDS: usize = 8;
 async fn test_resolution_happens_once_under_concurrent_resolves() {
     let lane = Lane::isolated().await;
     for _ in 0..ROUNDS {
-        let action = lane.seed_gate(Window::Open).await;
+        let action = lane.seed_gate().await;
         let barrier = Arc::new(Barrier::new(2));
         let spawn = |decision: Decision, who: &'static str| {
             let inbox = lane.inbox.clone();

@@ -12,8 +12,6 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-/// Stable statement-key ceiling; the key's character set is ASCII.
-pub const MAX_STATEMENT_ID_BYTES: usize = 64;
 /// Probability-of-yes criteria; no separate confidence or progress value.
 pub const NOUL_CRITERIA: [&str; 2] = ["true", "false"];
 

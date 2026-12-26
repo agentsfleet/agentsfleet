@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PENDING_SEND_STATE,
-  PENDING_SEND_TTL_MS,
   __resetPendingSendsForTests,
   beginPendingSend,
   failPendingSend,
   getPendingSends,
   settlePendingSend,
 } from "./pending-sends";
-import { purgeOtherUsers } from "./pending-sends-storage";
+import { DISMISSAL_TTL_MS, purgeOtherUsers } from "./pending-sends-storage";
 import { NOW_MS, SCOPE, STORAGE_KEY, send } from "@/tests/fleet-thread/ledger-fixtures";
 
 const PREFIX = "agentsfleet:pending-sends";
@@ -74,16 +73,17 @@ describe("test_tombstones_outlast_the_cap: an entry a newer build wrote", () => 
     expect(storedHere()).toEqual([NEWER]);
   });
 
-  it("expires like any entry, and gives way to a write under its own id", () => {
-    const expired = { ...NEWER, operationId: "op-expired", submittedAtMs: NOW_MS - PENDING_SEND_TTL_MS };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([NEWER, expired]));
+  it("gives way to a write under its own id, and keeps the others however old", () => {
+    const old = { ...NEWER, operationId: "op-old", submittedAtMs: NOW_MS - 30 * DISMISSAL_TTL_MS };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([NEWER, old]));
     beginPendingSend(SCOPE, send(NEWER.operationId, NEWER.text));
-    expect(storedHere()).toEqual([{ ...send(NEWER.operationId, NEWER.text), state: PENDING_SEND_STATE.SENDING }]);
+    expect(storedHere()).toEqual([{ ...send(NEWER.operationId, NEWER.text), state: PENDING_SEND_STATE.SENDING }, old]);
   });
 
-  it("keeps a ledger holding only such entries through the expiry sweep, until they expire", () => {
+  it("keeps a ledger holding only such entries through the sweep, and drops one holding only expired dismissals", () => {
+    const dismissed = { operationId: "op-gone", text: "", state: PENDING_SEND_STATE.DISMISSED, submittedAtMs: NOW_MS - DISMISSAL_TTL_MS };
     window.localStorage.setItem(OTHER_FLEET_KEY, JSON.stringify([NEWER]));
-    window.localStorage.setItem(EXPIRED_FLEET_KEY, JSON.stringify([{ ...NEWER, submittedAtMs: NOW_MS - PENDING_SEND_TTL_MS }]));
+    window.localStorage.setItem(EXPIRED_FLEET_KEY, JSON.stringify([dismissed]));
     getPendingSends(SCOPE);
     expect(storedHere(OTHER_FLEET_KEY)).toEqual([NEWER]);
     expect(window.localStorage.getItem(EXPIRED_FLEET_KEY)).toBeNull();

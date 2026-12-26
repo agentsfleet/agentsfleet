@@ -48,6 +48,7 @@ impl Exchanger for CountingExchanger {
             token: "ghs_fenced_mint_token".to_owned().into(),
             expires_at: clock::after(clock::now(), Duration::from_secs(300)),
             rotated_refresh_token: None,
+            edits_workflows: false,
         })))
     }
 }

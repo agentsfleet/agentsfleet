@@ -171,6 +171,16 @@ describe("login-oauth validation and error branches", () => {
     expect(quick.idToken).toBe("tok");
   });
 
+  test("reads a sign-in reply up to one mebibyte", async () => {
+    const reply = (padding: number): FetchImpl => async () =>
+      Response.json({ id_token: "tok", padding: "x".repeat(padding) });
+    const signIn = (fetchImpl: FetchImpl) => Effect.runPromiseExit(
+      exchangeAuthCode(fetchImpl, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
+    );
+    expect(Exit.isSuccess(await signIn(reply(1024 * 1024 - 100)))).toBe(true);
+    expect(errOf(await signIn(reply(1024 * 1024)))).toBeInstanceOf(AuthError);
+  });
+
   test("rejects oversized OAuth responses and maps in-flight SIGINT abort to InterruptedError", async () => {
     const oversizedHeader: FetchImpl = async () =>
       new Response("{}", {

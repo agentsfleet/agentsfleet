@@ -19,14 +19,11 @@ use af_otlp::{Builder, Exports, OtlpConfig, Service};
 use crate::error::BootFailure;
 
 mod flush;
-mod resident;
 
 pub use self::flush::flush_within;
 
 #[cfg(test)]
 mod tests;
-
-pub(crate) use self::resident::resident_bytes;
 
 /// This daemon, as every signal describes it.
 const SERVICE: Service = Service::new(semconv::SCOPE_NAME, env!("CARGO_PKG_VERSION"));

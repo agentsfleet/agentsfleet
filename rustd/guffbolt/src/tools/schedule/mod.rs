@@ -69,8 +69,10 @@ pub trait Scheduler: Send + Sync + fmt::Debug {
     /// Arms a one-shot timer or recurring cron.
     fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a>;
 
-    /// Lists active timers.
-    fn list(&self) -> ScheduleFuture<'_>;
+    /// Lists active timers: the first page, or the one after `starting_after`,
+    /// a cursor an earlier page named. A scheduler that answers every timer at
+    /// once names no cursor.
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> ScheduleFuture<'a>;
 
     /// Cancels the timer named `timer_id`.
     fn cancel<'a>(&'a self, call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a>;

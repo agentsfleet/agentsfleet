@@ -28,7 +28,7 @@ import { readFleetAddress } from "../../lib/fleet-address.ts";
 
 const NOT_A_UUIDV7 = `expected uuidv7 format (e.g. ${EXAMPLE_UUIDV7})` as const;
 const NOT_AN_API_KEY_ID = EXPECTED_API_KEY_ID;
-const NOT_A_FLEET_NAME = "expected @ and a fleet name of 1 to 64 a-z, 0-9 or - characters (e.g. @support-triage)" as const;
+const NOT_A_FLEET_NAME = "expected @ and a fleet name of a-z, 0-9 or - characters (e.g. @support-triage)" as const;
 const FLEET_NAME_PREFIX = "@" as const;
 const FLEET_ID_ARGUMENT = "fleet_id" as const;
 
@@ -236,7 +236,7 @@ export const keyNameFlag = textFlag(FLAG.name, "A name to recognise the key by")
 export const secretNameFlag = textFlag("secret", "Name of a secret saved in this workspace", METAVAR.name);
 export const modelOverrideFlag = textFlag(FLAG.model, "Use this model instead of the default", METAVAR.name);
 export const fleetAttachFlag = Flag.String("attach").pipe(
-  Flag.withDescription("Attach a file (repeatable, up to 20 MiB each)"),
+  Flag.withDescription("Attach a file (repeatable)"),
   Flag.withMetavar(METAVAR.path),
   Flag.atLeast(0),
 );

@@ -62,6 +62,17 @@ it("rejects an invalid host and uppercase secret names without submitting", asyn
   expect(create).not.toHaveBeenCalled();
 });
 
+it("sends a name of any length and shows the server's own sentence when it is too long", async () => {
+  create.mockResolvedValue({ ok: false, status: 400, errorCode: "UZ-REQ-001", error: "a secret name is 1 to 64 lowercase letters, digits or `-`" });
+  renderForm();
+  const name = "a".repeat(65);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Couldn't store the secret — a secret name is 1 to 64 lowercase letters, digits or `-`.")).toBeTruthy();
+  expect(create).toHaveBeenCalledWith(WORKSPACE, expect.objectContaining({ name }));
+});
+
 it("supports Username and password and Custom headers shapes", async () => {
   create.mockResolvedValue({ ok: true, data: { name: "basic-auth" } });
   renderForm();

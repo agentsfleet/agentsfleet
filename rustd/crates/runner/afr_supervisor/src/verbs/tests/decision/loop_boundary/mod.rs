@@ -42,12 +42,26 @@ async fn exercise(mode: &'static str) {
         inputs,
     };
     let output = execute(&engine, &run, &prepared, &verbs, &host).await;
-    assert_stopped(&output, &model);
+    assert_stopped(&output, &model, reason(mode));
     server.assert_calls().await;
     server.stop();
 }
 
-fn assert_stopped(output: &afr_agent::RunOutput, model: &model::Model) {
+/// What a person reads when the check behaved as `mode`: it never answered, its
+/// answer could not be used, or it was never made.
+fn reason(mode: &str) -> &'static str {
+    match mode {
+        "refused" | "stale" => {
+            "we could not check whether the goal is met, because the check sent an answer we could not read"
+        }
+        "issued" | "unknown" => {
+            "we could not check whether the goal is met, because the check did not answer in time"
+        }
+        _ => "we could not check whether the goal is met, because the check could not be made",
+    }
+}
+
+fn assert_stopped(output: &afr_agent::RunOutput, model: &model::Model, reason: &'static str) {
     assert_eq!(
         model.0.load(Ordering::SeqCst),
         1,
@@ -61,7 +75,7 @@ fn assert_stopped(output: &afr_agent::RunOutput, model: &model::Model) {
         output.result.outcome,
         afr_agent::ResultOutcome::Failed(afr_agent::Failure {
             class: None,
-            detail: "the run was stopped before it finished".into(),
+            detail: reason.into(),
         })
     );
 }

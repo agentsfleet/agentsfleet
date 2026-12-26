@@ -78,7 +78,10 @@ impl MockVendor {
                         });
                         if method == "GET" || is_graphql_read {
                             guard.read_error.clone().unwrap_or_else(|| {
-                                (200, comments_response(&path, &guard.comments).to_string())
+                                (
+                                    200,
+                                    comments_response(&path, &body, &guard.comments).to_string(),
+                                )
                             })
                         } else {
                             let code = guard.post_status;
@@ -134,8 +137,11 @@ impl MockVendor {
     }
 }
 
-/// Serve the native pagination contract of the two REST comment APIs.
-fn comments_response(path: &str, comments: &[String]) -> serde_json::Value {
+/// Serves one page of comments, oldest first, as each vendor's own API does.
+fn comments_response(path: &str, body: &str, comments: &[String]) -> serde_json::Value {
+    if path.starts_with("/graphql") {
+        return linear_page(body, comments);
+    }
     let url = reqwest::Url::parse(&format!("http://localhost{path}")).expect("mock request URL");
     let param = |name: &str| {
         url.query_pairs().find_map(|(key, value)| {
@@ -145,23 +151,44 @@ fn comments_response(path: &str, comments: &[String]) -> serde_json::Value {
     let jira = path.starts_with("/ex/jira/");
     let size = param("maxResults")
         .or_else(|| param("per_page"))
+        .or_else(|| param("limit"))
         .unwrap_or(30);
-    let start = param("startAt").unwrap_or_else(|| (param("page").unwrap_or(1) - 1) * size);
+    let start = param("startAt")
+        .or_else(|| param("from"))
+        .unwrap_or_else(|| (param("page").unwrap_or(1) - 1) * size);
     let items: Vec<_> = comments
         .iter()
         .skip(start)
         .take(size)
-        .map(|body| serde_json::json!({ "body": body }))
+        .map(|body| serde_json::json!({ "body": body, "content": body }))
         .collect();
-    if path.starts_with("/graphql") {
-        serde_json::json!({"data":{"issue":{"comments":{"nodes":items}}}})
-    } else if path.starts_with("/api/v1/tickets/") {
-        serde_json::json!({"data": comments.iter().map(|content| serde_json::json!({"content":content})).collect::<Vec<_>>()})
+    if path.starts_with("/api/v1/tickets/") {
+        serde_json::json!({ "data": items })
     } else if jira {
         serde_json::json!({ "comments": items, "total": comments.len(), "startAt": start })
     } else {
         serde_json::json!(items)
     }
+}
+
+/// The page after the request's cursor, which here is a comment's number.
+fn linear_page(body: &str, comments: &[String]) -> serde_json::Value {
+    let request: serde_json::Value = serde_json::from_str(body).expect("a GraphQL request");
+    let number = |name: &str| {
+        let value = request.pointer(&format!("/variables/{name}"))?;
+        value.as_u64().or_else(|| value.as_str()?.parse().ok())
+    };
+    let size = usize::try_from(number("first").expect("a page size")).expect("fits");
+    let start = usize::try_from(number("after").unwrap_or(0)).expect("fits");
+    let nodes: Vec<_> = comments
+        .iter()
+        .skip(start)
+        .take(size)
+        .map(|body| serde_json::json!({ "body": body }))
+        .collect();
+    let end = start + nodes.len();
+    serde_json::json!({"data":{"issue":{"comments":{"nodes":nodes,
+        "pageInfo":{"hasNextPage": end < comments.len(), "endCursor": end.to_string()}}}}})
 }
 
 impl Drop for MockVendor {
@@ -274,8 +301,10 @@ async fn integration_symmetric_connectors_receive_events_and_reply_in_origin_thr
 
     let linear_mock = MockVendor::start().await;
     let jira_mock = MockVendor::start().await;
-    jira_mock.seed_older_comments();
     let zoho_mock = MockVendor::start().await;
+    for crowded in [&linear_mock, &jira_mock, &zoho_mock] {
+        crowded.seed_older_comments();
+    }
     let github_mock = MockVendor::start().await;
 
     let posters = Posters {

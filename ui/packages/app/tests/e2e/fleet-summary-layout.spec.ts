@@ -16,7 +16,7 @@ test("Summary exposes long source names and readable subagent controls", async (
     const source = calls?.[0]?.sources?.[0];
     if (!source || !calls) throw new Error("Research fixture is missing its saved sources");
     source.title = title;
-    calls.push({call_id: "1:3", name: "spawn_agent", arguments: {message: "Review. ".repeat(32)},
+    calls.push({call_id: "1:3", name: "spawn_agent", arguments: {message: `${"Review. ".repeat(31)}…`},
       output_head: JSON.stringify({agent_id: 7}), duration_ms: 40, status: "succeeded"});
     await route.fulfill({response, json: body});
   });

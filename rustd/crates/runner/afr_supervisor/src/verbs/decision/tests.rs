@@ -3,11 +3,14 @@
 use super::*;
 use crate::recovery::TestHttpsServer;
 use af_wire::decision::{DecisionApi, DecisionCapabilities, DecisionProfile, DecisionRequest};
+use af_wire::durable_task::DecisionRetryDelay;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use std::time::Duration;
 
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: &str = "019f0000-0000-7000-8000-000000000001";
+/// What a throttled call waits when its provider names no wait.
+const WAIT: Duration = Duration::from_millis(250);
 
 pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
     let mut endpoint = url::Url::parse(server.endpoint())?;
@@ -19,7 +22,6 @@ pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
         api: DecisionApi::Typesafe,
         endpoint: endpoint.to_string(),
         model: "fixture-model".to_owned(),
-        accepted_models: vec!["fixture-model".to_owned()],
         capabilities: DecisionCapabilities {
             noul: true,
             choice: true,
@@ -53,12 +55,7 @@ type StatusCase = (
 
 fn statuses() -> [StatusCase; 6] {
     [
-        (
-            429,
-            None,
-            DecisionRetryDelay::Unspecified,
-            Some(Duration::from_millis(250)),
-        ),
+        (429, None, DecisionRetryDelay::Unspecified, Some(WAIT)),
         (
             429,
             Some("2"),
@@ -125,7 +122,10 @@ async fn assert_status((status, header, expected, retry): StatusCase) -> TestRes
             retry_delay: expected
         }
     );
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), retry);
+    assert_eq!(
+        retry_delay(&DecisionReceipt::Unknown { cause }, WAIT),
+        retry
+    );
     server.finish().await?;
     Ok(())
 }
@@ -147,7 +147,7 @@ async fn an_unusable_success_reply_is_unknown_and_never_qualifies_for_a_status_r
     assert!(!failure.decision_not_sent());
     let cause = unavailable(&failure);
     assert_eq!(cause, DecisionUnavailableCause::Transport);
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
     server.finish().await?;
     Ok(())
 }
@@ -158,7 +158,7 @@ fn a_provider_delay_past_the_budget_buys_no_retry() {
         status: 429,
         retry_delay: DecisionRetryDelay::TooLong,
     };
-    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
 }
 
 #[tokio::test]
@@ -179,7 +179,6 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
                         api,
                         endpoint: "https://127.0.0.1:1/v1/systemone".to_owned(),
                         model: "fixture-model".to_owned(),
-                        accepted_models: vec!["fixture-model".to_owned()],
                         capabilities: DecisionCapabilities {
                             noul: true,
                             choice: true,
@@ -326,4 +325,20 @@ async fn execute_call_covers_success_preflight_timeout_and_cancellation() -> Tes
     ));
     drop(silent);
     Ok(())
+}
+
+// Value: protects=a provider asking for slower traffic is given longer each
+// time, and a check still ends inside its own time; fails_when=the waits stay
+// flat, or a sixth send is waited for; seam=the waits one check is given.
+#[test]
+fn the_waits_between_sends_double_and_end_with_the_last_send() {
+    let given: Vec<Duration> = waits().collect();
+
+    assert_eq!(given.len(), 4, "five sends, a wait between each two");
+    for (wait, least) in given.iter().zip([1, 2, 4, 8]) {
+        let bounds = Duration::from_secs(least)..=Duration::from_secs(2 * least);
+        assert!(bounds.contains(wait), "{given:?}");
+    }
+    let whole: Duration = given.iter().sum();
+    assert!(whole < af_wire::durable_task::DECISION_TIME);
 }

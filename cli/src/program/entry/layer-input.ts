@@ -12,7 +12,6 @@
 // default.
 
 import { Option, Redacted } from "effect";
-import { resolveHttpTimeoutFromEnv } from "../../services/config.ts";
 import type { MainLayerInput } from "../../runtime/main-layer.ts";
 import type { FetchImpl } from "../../lib/http.ts";
 import type { WritableStreamLike } from "../../output/capability.ts";
@@ -72,7 +71,6 @@ export const layerInputFor = (invocation: ResolvedInvocation): MainLayerInput =>
       accessToken: accessTokenOf(invocation.apiKey),
       jsonMode: invocation.jsonMode,
       deviceAuth: invocation.deviceAuth,
-      httpTimeoutMs: resolveHttpTimeoutFromEnv(invocation.env),
       ...(invocation.fetchImpl !== undefined ? { fetchImpl: invocation.fetchImpl } : {}),
     },
     commandPath: invocation.commandPath.length > 0 ? invocation.commandPath : ["unknown"],

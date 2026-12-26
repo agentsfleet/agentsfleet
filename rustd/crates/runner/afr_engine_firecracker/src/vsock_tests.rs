@@ -57,11 +57,11 @@ fn monitor(dir: &Path, name: &str, script: Vec<Reply>) -> JoinHandle<()> {
     })
 }
 
-/// A route to a guest in `jail` that is given no time to boot: each dial
-/// is one try.
+/// A route to a guest in `jail`, with time enough for a monitor that is there
+/// to answer. What one try is refused with is read through `dial_once`.
 fn route(jail: &Path, port: u32) -> VsockRoute {
     let owner = jail.metadata().unwrap().uid();
-    VsockRoute::new(jail.to_owned(), SOCKET, owner, port, Duration::ZERO)
+    VsockRoute::new(jail.to_owned(), SOCKET, owner, port, Duration::from_secs(5))
 }
 
 #[tokio::test]
@@ -70,7 +70,7 @@ async fn test_a_dial_crosses_the_connect_handshake_and_refuses_an_unheard_port()
     let monitor = monitor(jail.path(), SOCKET, vec![Reply::Accept, Reply::Accept]);
 
     let mut served = route(jail.path(), 1024).dial().await.unwrap();
-    let unheard = route(jail.path(), 1025).dial().await.err().unwrap();
+    let unheard = route(jail.path(), 1025).dial_once().await.err().unwrap();
 
     let mut said = [0; 6];
     served.read_exact(&mut said).await.unwrap();
@@ -83,18 +83,42 @@ async fn test_a_dial_crosses_the_connect_handshake_and_refuses_an_unheard_port()
     );
 }
 
+/// A server on the guest's own `127.0.0.1` is reached through the one port
+/// that passes connections on, told which in the first four bytes.
 #[tokio::test]
-async fn a_separate_guest_stream_dials_the_requested_port_on_the_same_monitor() {
+async fn a_loopback_dial_names_its_port_to_the_pass_through_on_the_same_monitor() {
     let jail = tempfile::tempdir().unwrap();
-    let monitor = monitor(jail.path(), SOCKET, vec![Reply::Accept, Reply::Accept]);
-    let route = route(jail.path(), 1025);
-    let mut served = route.dial_port(1024).await.unwrap();
-    let refused = route.dial_port(1025).await.err().unwrap();
-    let mut data = [0; 6];
-    served.read_exact(&mut data).await.unwrap();
-    assert_eq!(&data, b"listed");
-    assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
-    monitor.await.unwrap();
+    let listener = UnixListener::bind(jail.path().join(SOCKET)).unwrap();
+    let monitor = tokio::spawn(async move {
+        let (stream, _peer) = listener.accept().await.unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut asked = String::new();
+        stream.read_line(&mut asked).await.unwrap();
+        stream.write_all(b"OK 1073741824\n").await.unwrap();
+        let mut port = [0; 4];
+        stream.read_exact(&mut port).await.unwrap();
+        stream.write_all(b"DevTools").await.unwrap();
+        // The next dial finds a guest that listens on no such port.
+        drop(listener.accept().await.unwrap());
+        (asked, port)
+    });
+    let route = route(jail.path(), 1024);
+
+    let mut served = route.dial_loopback(9_222).await.unwrap();
+    let mut said = [0; 8];
+    served.read_exact(&mut said).await.unwrap();
+    let refused = route.dial_loopback(9_222).await.err().unwrap();
+
+    assert_eq!(&said, b"DevTools");
+    let (asked, port) = monitor.await.unwrap();
+    assert_eq!(asked, "CONNECT 1025\n");
+    assert_eq!(port, [0, 0, 0x24, 0x06]);
+    assert!(matches!(
+        refused.kind(),
+        io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::BrokenPipe
+    ));
 }
 
 /// A guest still booting has no listener, so its monitor closes the dial:
@@ -108,16 +132,7 @@ async fn test_a_dial_retries_a_guest_that_is_not_listening_yet() {
         SOCKET,
         vec![Reply::Close, Reply::Close, Reply::Accept],
     );
-    let owner = jail.path().metadata().unwrap().uid();
-    let patient = VsockRoute::new(
-        jail.path().to_owned(),
-        SOCKET,
-        owner,
-        1024,
-        Duration::from_secs(5),
-    );
-
-    let mut served = patient.dial().await.unwrap();
+    let mut served = route(jail.path(), 1024).dial().await.unwrap();
 
     let mut said = [0; 6];
     served.read_exact(&mut said).await.unwrap();
@@ -143,7 +158,7 @@ async fn test_a_monitor_that_answers_anything_but_its_acceptance_refuses_the_dia
     let mut answers = Vec::new();
 
     for _dial in 0..3 {
-        let refused = route(jail.path(), 1024).dial().await.err().unwrap();
+        let refused = route(jail.path(), 1024).dial_once().await.err().unwrap();
         answers.push((refused.kind(), refused.to_string()));
     }
 
@@ -175,7 +190,7 @@ async fn test_a_reset_connection_ends_the_dial_with_the_reset() {
     let jail = tempfile::tempdir().unwrap();
     let monitor = monitor(jail.path(), SOCKET, vec![Reply::Reset]);
 
-    let reset = route(jail.path(), 1024).dial().await.err().unwrap();
+    let reset = route(jail.path(), 1024).dial_once().await.err().unwrap();
 
     monitor.await.unwrap();
     assert_eq!(reset.kind(), io::ErrorKind::ConnectionReset, "{reset}");

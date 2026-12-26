@@ -1,8 +1,9 @@
 import type { ActionResult } from "@/lib/actions/with-token";
 import type { DirectTarget } from "./browser-token-source";
-import { DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
+import { refusalText, type Refusal } from "@/lib/api/refusal";
 import {
+  directTargetWhenSignedIn,
   isAllowedDirectOrigin,
   isBrowserAuthHydrating,
   isDirectBrowserApiEligible,
@@ -11,13 +12,6 @@ import {
   reloadBrowserApiConfig,
   waitForDirectTarget,
 } from "./browser-token-source";
-
-export type DirectProblemFields = {
-  detail?: string;
-  title?: string;
-  error_code?: string;
-  user_message?: string;
-};
 
 export {
   isAllowedDirectOrigin,
@@ -32,7 +26,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 /** Narrows an unknown JSON payload to a plain object record without type casts. */
-export function readProblemFields(raw: unknown): DirectProblemFields {
+export function readProblemFields(raw: unknown): Refusal {
   if (!isPlainObject(raw)) return {};
   const str = (key: string) => (typeof raw[key] === "string" ? raw[key] : undefined);
   return { user_message: str("user_message"), detail: str("detail"), title: str("title"), error_code: str("error_code") };
@@ -43,7 +37,7 @@ export async function parseDirectProblem(res: Response): Promise<ActionResult<ne
   const body = readProblemFields(await res.json().catch(() => null));
   return {
     ok: false,
-    error: body.user_message ?? body.detail ?? body.title ?? (res.statusText || `HTTP ${res.status}`),
+    error: refusalText(body) ?? (res.statusText || `HTTP ${res.status}`),
     status: res.status,
     errorCode: body.error_code ?? "UZ-UNKNOWN",
   };
@@ -93,7 +87,17 @@ export function directVoidOrAction(
 
 /** Issues a direct browser -> API raw `fetch`; returns `null` when direct CORS is inactive. */
 export async function directRawFetch(path: string, init: RequestInit): Promise<Response | null> {
-  const target = await waitForDirectTarget();
+  return sendDirect(await waitForDirectTarget(), path, init);
+}
+
+/** Sends files, which only the direct route carries, so it waits for sign-in to
+ * load however long that takes. `null` when there is no direct session, or when
+ * the caller cancelled first. */
+export async function directFilesFetch(path: string, init: RequestInit & { signal: AbortSignal }): Promise<Response | null> {
+  return sendDirect(await directTargetWhenSignedIn(init.signal), path, init);
+}
+
+async function sendDirect(target: DirectTarget | null, path: string, init: RequestInit): Promise<Response | null> {
   const jwt = target ? await target.getToken() : null;
   return target && jwt && !init.signal?.aborted ? sendWithRefresh(target, path, init, jwt) : null;
 }
@@ -116,9 +120,5 @@ function fetchDirect(origin: string, path: string, init: RequestInit, jwt: strin
   if (init.headers !== undefined) {
     new Headers(init.headers).forEach((value, key) => headers.set(key, value));
   }
-  return fetch(`${origin}${path}`, {
-    ...init,
-    signal: init.signal ?? AbortSignal.timeout(DEFAULT_PROXY_WRITE_TIMEOUT_MS),
-    headers,
-  });
+  return fetch(`${origin}${path}`, { ...init, headers });
 }

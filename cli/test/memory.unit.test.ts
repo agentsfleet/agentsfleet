@@ -26,6 +26,7 @@ import {
 } from "./helpers-memory-layers.ts";
 
 const FLEET_ID = "01900000-0000-7000-8000-0000005e4e72";
+const OTHER_WS_ID = "01900000-0000-7000-8000-0000005e4e73";
 
 // The wire shape: numeric epoch milliseconds (schema/013 BIGINT).
 const FIXTURE_ITEMS = [
@@ -117,14 +118,33 @@ describe("memory list — the next-page hint is runnable", () => {
     // The printed line has to run as-is. `memory list` refuses without
     // --fleet, so a hint that names only the cursor walks the operator into a
     // usage error instead of the next page.
-    expect(hint).toContain(`--fleet ${FLEET_ID}`);
-    expect(hint).toContain(`--starting-after ${NEXT}`);
+    expect(hint).toContain(`agentsfleet fleet memory list --fleet=${FLEET_ID} --starting-after=${NEXT}`);
   });
 
-  test("search prints no hint — that verb exposes no cursor flag", async () => {
+  test("a search says more matched, and its hint repeats the text and every flag given", async () => {
+    const cap = newCapture();
+    await runWith(memorySearchEffectFromArgs("  what's terse  ", { fleetId: FLEET_ID, limit: "5", workspaceId: OTHER_WS_ID }), {
+      http: httpLayerReturning(MORE_ENVELOPE, []),
+      cap,
+    });
+    expect(cap.infos.find((line) => line.includes("More available"))).toContain(
+      `Next: agentsfleet fleet memory search 'what'\\''s terse' --fleet=${FLEET_ID} --limit=5 --workspace=${OTHER_WS_ID} --starting-after=${NEXT}`,
+    );
+  });
+
+  test("search reads on from the cursor it printed, for the same text", async () => {
+    const paths: string[] = [];
+    await runWith(memorySearchEffectFromArgs("terse", { fleetId: FLEET_ID, startingAfter: NEXT }), {
+      http: httpLayerReturning(FIXTURE_ENVELOPE, paths),
+      cap: newCapture(),
+    });
+    expect(paths[0]).toContain(`query=terse&starting_after=${encodeURIComponent(NEXT)}`);
+  });
+
+  test("the last page prints no hint", async () => {
     const cap = newCapture();
     await runWith(memorySearchEffectFromArgs("terse", { fleetId: FLEET_ID }), {
-      http: httpLayerReturning(MORE_ENVELOPE, []),
+      http: httpLayerReturning({ ...FIXTURE_ENVELOPE, next_cursor: null }, []),
       cap,
     });
     expect(cap.infos.some((line) => line.includes("More available"))).toBe(false);

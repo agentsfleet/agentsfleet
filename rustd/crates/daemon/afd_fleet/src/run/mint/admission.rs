@@ -26,6 +26,7 @@ impl RunService {
         integration: &str,
         github_access: GithubAccess,
         now: Timestamp,
+        anew: bool,
     ) -> Result<Minted> {
         let connector = self.broker.connectors().resolve(integration);
 
@@ -33,17 +34,16 @@ impl RunService {
 
         let handle = self.handle(scope, integration).await?;
         self.admit_handle(scope, integration, &handle).await?;
-        let outcome = self
-            .broker
-            .mint(Ask {
-                workspace_id: &scope.workspace_id,
-                handle: &handle,
-                github_access,
-                now,
-            })
-            .await;
-
-        let minted = accept(outcome, connector)?;
+        let ask = Ask {
+            workspace_id: &scope.workspace_id,
+            handle: &handle,
+            github_access,
+            now,
+        };
+        if anew {
+            self.broker.forget(&ask).await;
+        }
+        let minted = accept(self.broker.mint(ask).await, connector)?;
         self.persist_rotation(scope, integration, &handle, &minted)
             .await;
         Ok(minted)

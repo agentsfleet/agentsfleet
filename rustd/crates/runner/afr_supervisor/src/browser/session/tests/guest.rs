@@ -12,7 +12,7 @@ use tokio::io::DuplexStream;
 #[derive(Debug, Default)]
 pub(super) struct BrowserGuest {
     pub(super) processes: ScriptedGuest,
-    pub(super) route: Mutex<Option<(u32, DuplexStream)>>,
+    pub(super) route: Mutex<Option<(u16, DuplexStream)>>,
     pub(super) host_writes: Mutex<Vec<String>>,
 }
 
@@ -35,7 +35,7 @@ impl GuestAgent for BrowserGuest {
         Ok(())
     }
 
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
+    async fn dial_loopback(&self, port: u16) -> io::Result<Box<dyn AgentStream>> {
         let (expected, stream) = self.route.lock().take().ok_or(io::ErrorKind::Unsupported)?;
         assert_eq!(port, expected);
         Ok(Box::new(stream))

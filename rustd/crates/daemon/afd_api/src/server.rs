@@ -48,12 +48,14 @@ use tower_http::timeout::RequestBodyDeadline;
 
 /// How long a client gets to send a request's head, and then its body, when
 /// the daemon's file names no `[server] read_timeout_seconds`.
+// limit: DM04
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Room for a request's status line and headers.
 ///
 /// A request whose head does not fit is answered
 /// `431 Request Header Fields Too Large` rather than read without bound.
+// limit: DM04
 pub const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
 
 /// The largest frame this server will read on an HTTP/2 stream.
@@ -68,6 +70,7 @@ pub const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
 /// h2's settings are 32-bit by protocol and a cast would be a truncation the
 /// compiler is right to flag. The two are asserted equal below, so they cannot
 /// drift.
+// not a limit: a larger body takes more frames
 pub const MAX_FRAME_BYTES: u32 = 16 * 1024;
 
 // The one fact both constants state, checked at compile time rather than

@@ -99,8 +99,20 @@ describe("CreateApiKeyDialog component", () => {
     const { user } = await openDialog();
     await user.type(screen.getByLabelText(/^name$/i), "bad name!");
     await user.click(submitButton());
-    await waitFor(() => expect(screen.getByText(/letters, digits, hyphen, underscore/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Enter a name of letters, numbers, hyphens and underscores")).toBeTruthy());
     expect(createApiKeyActionMock).not.toHaveBeenCalled();
+  });
+
+  it("sends a name of any length and shows the server's own sentence when it is too long", async () => {
+    const refusal = "key_name must be 1-64 chars, alphanumeric + hyphen + underscore";
+    createApiKeyActionMock.mockResolvedValue({ ok: false, status: 400, error: refusal, errorCode: "UZ-REQ-001" });
+    const { user } = await openDialog();
+    const name = "a".repeat(65);
+    await user.type(screen.getByLabelText(/^name$/i), name);
+    await user.click(submitButton());
+    expect((await screen.findByRole("alert")).textContent).toBe(`Couldn't create the API key — ${refusal}.`);
+    expect(createApiKeyActionMock).toHaveBeenCalledExactlyOnceWith({ key_name: name });
+    expect((screen.getByLabelText(/^name$/i) as HTMLInputElement).value).toBe(name);
   });
 
   it("closes from Cancel before minting and never calls the action", async () => {

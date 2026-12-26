@@ -21,8 +21,10 @@ use tracing::Instrument as _;
 use crate::run::Run;
 use crate::runtime::{RunTool, ToolContext};
 
-/// Bounded startup timeout per workspace MCP server (`initialize` + `tools/list`).
-pub const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long one workspace MCP server may take to start and list its tools at
+/// the beginning of a run, before the run goes on without it.
+// limit: TL20
+pub const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Structured warning event emitted when a workspace MCP server fails to
 /// connect or advertise tools at run start.

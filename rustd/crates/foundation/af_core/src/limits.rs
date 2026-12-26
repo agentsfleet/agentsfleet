@@ -1,23 +1,25 @@
 //! Bounded numbers policy is expressed in, with their clamps.
 //!
-//! The worker-pool bounds are single-sourced here so a fat-fingered value can
-//! never fork unbounded children on one host. The clamp is applied on BOTH
-//! sides — the control
-//! plane at assignment, the host at apply — which only works if both sides read
-//! the same numbers, so they get a type rather than a pair of loose constants.
+//! A host's own memory and disk decide how many runs it takes at once: the
+//! runner offers no more than its engine admits, whatever count it is given.
+//! The clamp is applied on BOTH sides — the control plane at assignment, the
+//! host at apply — which only works if both sides read the same numbers, so
+//! they get a type rather than a pair of loose constants.
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, ErrorKind, Result};
 
 /// Workers a runner starts when the control plane assigns nothing else.
+// limit: RN09
 pub const DEFAULT_WORKERS: u32 = 1;
 
 /// Fewest workers an assignment may carry; below this a runner does no work.
 pub const MIN_WORKERS: u32 = 1;
 
-/// Most workers an assignment may carry, bounding concurrent children per host.
-pub const MAX_WORKERS: u32 = 64;
+/// Most workers an assignment may carry: the `INTEGER` column that stores it.
+// limit: EX06
+pub const MAX_WORKERS: u32 = i32::MAX.cast_unsigned();
 
 /// Most runs one turn is issued before the daemon ends it as failed, when the
 /// deployment's `[turns] max_runs_per_turn` names no other number.
@@ -26,6 +28,7 @@ pub const MAX_WORKERS: u32 = 64;
 /// A turn that outlived this many holders will not finish on another one,
 /// and while it heads its fleet's queue nothing behind it runs. A durable
 /// task's turn is bounded by the task's own run allowance instead.
+// limit: CH10
 pub const DEFAULT_MAX_RUNS_PER_TURN: u32 = 3;
 
 /// How many workers a runner is assigned, guaranteed within `MIN..=MAX`.

@@ -28,6 +28,7 @@ const AI_TOOL_UNKNOWN_NON_INTERACTIVE = "unknown_non_interactive";
 const POSTHOG_FETCH_RETRY_COUNT = 0;
 const POSTHOG_FLUSH_AT = 50;
 const POSTHOG_FLUSH_INTERVAL_MS = 0;
+// limit: TE05
 const POSTHOG_REQUEST_TIMEOUT_MS = 1_000;
 
 type AiToolRuntime = Pick<TelemetryRuntimeValue, "isCi" | "isTty">;

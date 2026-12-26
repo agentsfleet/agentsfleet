@@ -1,9 +1,9 @@
-//! Per-call read-only classification and bounded parallel execution for
-//! contiguous read-only tool calls within a single model step.
+//! Per-call read-only classification and parallel execution for contiguous
+//! read-only tool calls within a single model step.
 
 use std::collections::VecDeque;
 
-use futures_util::stream::{self, StreamExt as _};
+use futures_util::stream::{FuturesUnordered, StreamExt as _};
 use guffbolt_ai::{Call, Message};
 use serde_json::Value;
 
@@ -11,13 +11,6 @@ use super::call::{Lent, Place, run};
 use crate::conversation::Conversation;
 use crate::tool::ToolOutput;
 use crate::transcript::CallRef;
-
-/// The most read-only calls of one step that run at once.
-///
-/// It keeps one step from opening a request for every call a model writes.
-/// Eight is the width this crate's owner chose; no provider or transport
-/// forces it.
-pub const MAX_PARALLEL_READ_CALLS: usize = 8;
 
 /// True when `call` is side-effect-free and safe to execute concurrently with
 /// adjacent read-only calls in the same step.
@@ -53,12 +46,11 @@ async fn run_one<'a, C: Conversation + ?Sized>(
     run(conversation, call, lent, false).await
 }
 
-/// Runs a contiguous slice of read-only calls, at most
-/// [`MAX_PARALLEL_READ_CALLS`] at once, holding each output in `held` at its
-/// call's place, and answers whether the loop's stop cut the batch short.
+/// Runs a contiguous slice of read-only calls, every one of them at once,
+/// holding each output in `held` at its call's place, and answers whether the
+/// loop's stop cut the batch short.
 ///
-/// A waiting call starts the moment any running one ends, whichever it is, so
-/// a slow call holds its own place and never the calls behind it. The caller
+/// A slow call holds its own place and never the calls behind it. The caller
 /// holds the outputs, so what answered outlives this future when a budget
 /// drops it. A call that started and did not finish is dropped here, which
 /// ends it interrupted and leaves its place empty.
@@ -71,11 +63,13 @@ pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
     held: &mut VecDeque<Option<ToolOutput>>,
 ) -> bool {
     let stop = conversation.stop();
-    let mut calls = Vec::with_capacity(batch.len());
-    for (place, (index, call)) in (first_index..).zip(batch).enumerate() {
-        calls.push(async move { (place, run_one(conversation, index, call, at, history).await) });
-    }
-    let mut finished = stream::iter(calls).buffer_unordered(MAX_PARALLEL_READ_CALLS);
+    let mut finished: FuturesUnordered<_> = (first_index..)
+        .zip(batch)
+        .enumerate()
+        .map(async |(place, (index, call))| {
+            (place, run_one(conversation, index, call, at, history).await)
+        })
+        .collect();
     loop {
         let next = tokio::select! {
             biased;

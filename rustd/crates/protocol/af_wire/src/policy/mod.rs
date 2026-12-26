@@ -20,7 +20,7 @@ pub use http_egress::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 /// drops the base URL.
 pub const CUSTOM_PROVIDER_PREFIX: &str = "custom:";
 
-/// Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).
+/// Outbound HTTP egress posture (`Public internet`, `Packages`, or neither).
 ///
 /// Restricted mode blocks public HTTPS requests unless `package_manager_domains`
 /// admits curated package registries. Sandbox network access also depends on
@@ -127,8 +127,6 @@ impl RepositoryBinding<'_> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContextBudget<'a> {
-    /// Tool results retained in the working window.
-    pub tool_window: u32,
     /// How often a run checkpoints its memory.
     pub memory_checkpoint_every: u32,
     /// Fill fraction at which a stage chunks rather than growing: 0 to 1 of

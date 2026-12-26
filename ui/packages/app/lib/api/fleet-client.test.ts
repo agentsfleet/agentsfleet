@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
 
 const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
@@ -62,7 +62,7 @@ describe("the lists beside a fleet's chat", () => {
     };
     const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};
     const calls = stub(
-      response({schedules: [SCHEDULE]}),
+      response(pageOf([SCHEDULE])),
       response({items: [trigger]}),
       response({items: [accessEntry]}),
       response({items: [repo]}),
@@ -78,13 +78,19 @@ describe("the lists beside a fleet's chat", () => {
       `${BASE}/${FLEET_ID}/repositories`,
     ]);
   });
+  it("goes on by the cursor when a page of schedules ends early", async () => {
+    const later = {...SCHEDULE, schedule_id: "later"};
+    const calls = stub(response(pageOf([SCHEDULE], "a")), response(pageOf([], "b")), response(pageOf([later])));
+    expect(await readSchedules(WORKSPACE, FLEET_ID, signal())).toEqual([SCHEDULE, later]);
+    expect(calls.map(call => call.path)).toEqual(["", "?starting_after=a", "?starting_after=b"].map(query => `${BASE}/${FLEET_ID}/schedules${query}`));
+  });
   it("walks every memory page and keeps only this fleet's own core entries", async () => {
     const calls = stub(
       response({items: [memory("evidence", "core"), memory("note", "note")], total: 4, next_cursor: "note"}),
       response({items: [memory("shared", "core", OTHER_FLEET), memory("links", "core")], total: 4, next_cursor: null}),
     );
     expect((await readPinnedMemory(WORKSPACE, FLEET_ID, signal())).map(entry => entry.key)).toEqual(["evidence", "links"]);
-    expect(calls.map(call => call.path)).toEqual([`${BASE}/${FLEET_ID}/memories?limit=100`, `${BASE}/${FLEET_ID}/memories?limit=100&starting_after=note`]);
+    expect(calls.map(call => call.path)).toEqual([`${BASE}/${FLEET_ID}/memories`, `${BASE}/${FLEET_ID}/memories?starting_after=note`]);
   });
   it("refuses a memory list that repeats its cursor", async () => {
     stub(response({items: [], total: 0, next_cursor: "same"}), response({items: [], total: 0, next_cursor: "same"}));
@@ -124,13 +130,13 @@ describe("direct multipart creation", () => {
 
   it("should start a fleet from a file alone", async () => {
     const api = await import("@/lib/auth/browser-api");
-    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID}, replayed: false}, 201));
+    const direct = vi.spyOn(api, "directFilesFetch").mockResolvedValueOnce(response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID}, replayed: false}, 201));
     const proxy = stub();
     try {
       expect(await createFleet(WORKSPACE, body, signal())).toMatchObject({fleetId: FLEET_ID, turnId: TURN_ID});
       expect(direct).toHaveBeenCalledTimes(1);
       const firstCall = direct.mock.calls[0];
-      if (!firstCall) throw new Error("Expected directRawFetch call");
+      if (!firstCall) throw new Error("Expected a direct file send");
       const [path, init] = firstCall;
       expect(path).toBe(BASE.slice(5));
       const form = init.body as FormData;
@@ -142,14 +148,16 @@ describe("direct multipart creation", () => {
 
   it("never sends files through the proxy when direct access is unavailable or refused", async () => {
     const api = await import("@/lib/auth/browser-api");
-    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(null)
+    const direct = vi.spyOn(api, "directFilesFetch").mockResolvedValueOnce(null)
       .mockResolvedValueOnce(response({user_message: "Configure upload storage"}, 503))
-      .mockResolvedValueOnce(new Response("offline", {status: 503}));
+      .mockResolvedValueOnce(new Response("offline", {status: 503}))
+      .mockResolvedValueOnce(response({detail: "Uploaded file exceeds the 20 MiB limit", error_code: "UZ-REQ-002"}, 413));
     const proxy = stub();
     try {
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 400});
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("Configure upload storage");
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("HTTP 503");
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 413, message: "Uploaded file exceeds the 20 MiB limit"});
       const controller = new AbortController();
       controller.abort();
       direct.mockResolvedValueOnce(null);

@@ -85,12 +85,21 @@ pub fn workspace_handler_for<D: TenantPlane>(verb: WorkspaceRoute) -> Option<Met
             get(fleet::list::<D>)
                 .merge(post(fleet::native::create::create::<D>).layer(DefaultBodyLimit::disable())),
         ),
-        WorkspaceRoute::Secrets => Some(get(secret::list::<D>).post(secret::store::<D>)),
-        WorkspaceRoute::Secret => Some(put(secret::replace::<D>).delete(secret::remove::<D>)),
+        WorkspaceRoute::Secrets => {
+            let router = get(secret::list::<D>).post(secret::store::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
+        }
+        WorkspaceRoute::Secret => {
+            let router = put(secret::replace::<D>).delete(secret::remove::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
+        }
         WorkspaceRoute::Onboarding => Some(get(handler::onboarding::read::<D>)),
         WorkspaceRoute::Approvals => Some(get(handler::approval::list::<D>)),
         WorkspaceRoute::Approval => Some(get(handler::approval::detail::<D>)),
-        WorkspaceRoute::ApprovalResolve => Some(post(handler::approval::resolve::resolve::<D>)),
+        WorkspaceRoute::ApprovalResolve => {
+            let router = post(handler::approval::resolve::resolve::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
+        }
         WorkspaceRoute::Turns => Some(get(handler::turn::workspace_list::<D>)),
         WorkspaceRoute::TurnsStream => Some(get(handler::stream::workspace::<D>)),
         WorkspaceRoute::Members => Some(get(tenant::member::in_workspace::<D>)),
@@ -137,16 +146,24 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
                 .merge(post(fleet::message_steer::steer::<D>).layer(DefaultBodyLimit::disable())),
         ),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
-        FleetRoute::Schedules => {
-            Some(get(handler::schedule::list::<D>).post(handler::schedule::create::<D>))
-        }
-        FleetRoute::Schedule => Some(
-            get(handler::schedule::one::<D>)
-                .patch(handler::schedule::patch::<D>)
-                .delete(handler::schedule::purge::<D>),
-        ),
+        FleetRoute::Schedules => Some(schedules()),
+        FleetRoute::Schedule => Some(schedule()),
         FleetRoute::Subagents => Some(get(fleet::subagents::list::<D>)),
     }
+}
+
+/// A fleet's schedules: the list, and one more of them.
+fn schedules<D: TenantPlane>() -> MethodRouter<Arc<D>> {
+    let router = get(handler::schedule::list::<D>).post(handler::schedule::create::<D>);
+    reading(router, TEXT_BODY_BYTES_MAX)
+}
+
+/// One schedule of a fleet.
+fn schedule<D: TenantPlane>() -> MethodRouter<Arc<D>> {
+    let router = get(handler::schedule::one::<D>)
+        .patch(handler::schedule::patch::<D>)
+        .delete(handler::schedule::purge::<D>);
+    reading(router, TEXT_BODY_BYTES_MAX)
 }
 
 /// Selects the handler for a connector route the caller proves with a bearer.
@@ -170,13 +187,15 @@ pub fn connector_handler_for<D: TenantPlane>(verb: ConnectorRoute) -> Option<Met
         ConnectorRoute::Complete => Some(post(handler::connector::callback::complete::<D>)),
         ConnectorRoute::Events => None,
         ConnectorRoute::McpServers => {
-            Some(get(handler::mcp::read::list::<D>).post(handler::mcp::write::create::<D>))
+            let router = get(handler::mcp::read::list::<D>).post(handler::mcp::write::create::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
         }
-        ConnectorRoute::McpServer => Some(
-            get(handler::mcp::read::one::<D>)
+        ConnectorRoute::McpServer => {
+            let router = get(handler::mcp::read::one::<D>)
                 .patch(handler::mcp::write::update::<D>)
-                .delete(handler::mcp::write::remove::<D>),
-        ),
+                .delete(handler::mcp::write::remove::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
+        }
         ConnectorRoute::McpServerProbe => Some(post(handler::mcp::probe::probe::<D>)),
     }
 }

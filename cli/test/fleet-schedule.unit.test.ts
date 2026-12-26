@@ -109,7 +109,7 @@ describe("schedule create/list/update/delete/show effects", () => {
 
   test("list renders table for terminal output and JSON for redirected output", async () => {
     const cap = newCapture();
-    const envelope = { schedules: [scheduleRow] };
+    const envelope = { items: [scheduleRow], total: null, next_cursor: null };
     const tableExit = await runSchedule(scheduleListEffectFromArgs(FLEET_ID, {}), envelope, [], cap);
     expect(Exit.isSuccess(tableExit)).toBe(true);
     expect(cap.tables[0]?.rows[0]?.schedule_id).toBe(SCHEDULE_ID);
@@ -128,7 +128,7 @@ describe("schedule create/list/update/delete/show effects", () => {
       piped,
     );
     expect(Exit.isSuccess(jsonExit)).toBe(true);
-    expect(piped.jsons).toEqual([envelope]);
+    expect(piped.jsons).toEqual([{ schedules: [scheduleRow] }]);
   });
 
   test("update reads the tag, then patches an independent schedule's fields", async () => {

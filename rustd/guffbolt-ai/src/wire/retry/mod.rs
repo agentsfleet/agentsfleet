@@ -30,15 +30,23 @@ use super::observe::Observer;
 use super::stream::READ_TIMEOUT;
 use super::transport::{Body, SendError, Sender, Sent, within};
 
-/// Three sends of one request, and three openings of one turn. A default, as
-/// each number here is: [`Retry`] sets another.
-const ATTEMPTS: usize = 3;
+/// Five sends of one request: a provider's error is often gone within the half
+/// minute their waits add up to. A default, as each number here is: [`Retry`]
+/// sets another.
+// limit: CH02
+const ATTEMPTS: usize = 5;
+/// Six openings of one turn, one more than its sends: a turn is opened again
+/// only while its reply has shown nothing and cost nothing.
+// limit: CH03
+const OPENINGS: usize = 6;
 /// The first backoff, before jitter.
 const BACKOFF: Duration = Duration::from_secs(1);
 /// The longest `Retry-After` waited: 60 s, the window a per-minute rate
 /// limit resets in. A provider that asks for longer is out of quota, not busy.
+// limit: CH05
 const WAIT_CEILING: Duration = Duration::from_secs(60);
 /// The most of a refusal's body rig reads, so no more is read here.
+// limit: CH08
 const REFUSAL_MAX_BYTES: usize = 1 << 20;
 
 /// How often a turn's request is sent and its stream opened. Totals include
@@ -62,11 +70,10 @@ impl Default for Retry {
 }
 
 impl Retry {
-    /// Three sends and three openings, a 1 s first backoff, and no wait past
-    /// 60 s.
+    /// Five sends, six openings, a 1 s first backoff, and no wait past 60 s.
     pub const DEFAULT: Self = Self {
         attempts: ATTEMPTS,
-        openings: ATTEMPTS,
+        openings: OPENINGS,
         backoff: BACKOFF,
         wait_ceiling: WAIT_CEILING,
     };

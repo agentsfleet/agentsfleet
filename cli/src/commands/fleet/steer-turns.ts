@@ -35,10 +35,14 @@ export const STATUS_TIMEOUT = "timeout" as const;
 export const KIND_CHUNK = "chunk" as const;
 export const KIND_TURN_COMPLETE = "turn_complete" as const;
 
-// Longest the POST will wait for the tail's subscription to be live. A tail
-// that can't open inside this window degrades to post-then-poll; the send is
-// never blocked on a broken stream.
-export const TAIL_OPEN_MAX_WAIT_MS = 2_000;
+// Longest the POST will wait for the tail's subscription to be live, long
+// enough for a slow link to connect. A tail that can't open inside this window
+// degrades to post-then-poll; the send is never blocked on a broken stream.
+// limit: CL01
+export const TAIL_OPEN_MAX_WAIT_MS = 10_000;
+// Three missed 15 s server heartbeats hand a silent tail back to durable polling.
+// limit: CL02
+const TAIL_SILENCE_TIMEOUT_MS = 45_000;
 
 export type SteerOutcome =
   | {
@@ -156,8 +160,7 @@ export const openTurnTail = (
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
     const buffer = makePreIdBuffer(streamSignal);
     const { promise: opened, resolve: markOpened } = Promise.withResolvers<void>();
-    // Three missed 15s server heartbeats hand a silent tail back to durable polling.
-    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: 45_000 })
+    const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: TAIL_SILENCE_TIMEOUT_MS })
       .then((): SteerOutcome | null => null)
       .catch(
         (err): SteerOutcome => ({

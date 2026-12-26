@@ -185,6 +185,7 @@ where
 pub fn unknown_field_of(error: &serde_json::Error) -> Option<String> {
     /// Longest field name reported. Past this the caller chose the name to fill
     /// a log, not to name a field.
+    // not a limit: a refusal leaves a longer unknown field unnamed; it is refused all the same
     const NAME_MAX_CHARS: usize = 64;
     /// What `serde` opens an unknown-field refusal with.
     const PREFIX: &str = "unknown field `";

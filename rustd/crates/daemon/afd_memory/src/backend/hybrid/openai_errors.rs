@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::{BackendError, known_provider_code};
 
 /// Single jittered inline retry absorbs brief upstream 5xx / 429 / connection
-/// resets without holding `IngestWorker` beyond one `DEFAULT_INGEST_TIMEOUT` window.
+/// resets inside the one deadline the caller gave the whole call.
 const INLINE_RETRY_MAX_TIMES: usize = 1;
 const INLINE_RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
 const INLINE_RETRY_MAX_DELAY: Duration = Duration::from_millis(250);
@@ -32,6 +32,7 @@ struct OpenAiErrorBody {
 /// One OS memory page (4 KiB): `OpenAI` JSON error envelopes are ~150–400 bytes,
 /// so a single 4 KiB page holds any valid provider error code while bounding
 /// arbitrary HTML gateway error pages.
+// limit: ME04
 pub(in crate::backend::hybrid) const MAX_ERROR_BODY_BYTES: usize = 4096;
 
 pub(super) async fn read_provider_code(
@@ -97,6 +98,7 @@ where
         .retry(policy)
         .when(|err| {
             err.is_retryable()
+                && err.hold().is_none()
                 && !matches!(err, BackendError::Timeout)
                 && deadline.saturating_duration_since(tokio::time::Instant::now())
                     > INLINE_RETRY_MAX_DELAY

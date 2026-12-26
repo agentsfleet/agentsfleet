@@ -256,10 +256,9 @@ async fn both_doors_leave_the_same_row() {
 /// about content rather than authenticity. Every case here is correctly signed
 /// and would be accepted by every check before the parse.
 ///
-/// The unknown-decision arm is the one with teeth. `TimedOut` is deliberately
-/// unreachable from this door — expiring a gate belongs to the sweeper — so a
-/// sender able to spell it would be writing a resolution no person made. The
-/// arm must refuse anything it does not recognise rather than mapping the
+/// The unknown-decision arm is the one with teeth. `archived` is a state a gate
+/// can be in and nobody can decide, so a sender able to spell it would be
+/// writing a resolution no person made. The arm must refuse anything it does not recognise rather than mapping the
 /// unknown onto a default, and a `_ => Decision::Denied` would read as
 /// conservative while silently letting a typo deny somebody's run.
 #[tokio::test]
@@ -273,7 +272,7 @@ async fn a_signed_callback_this_daemon_cannot_read_is_refused_after_it_verifies(
         ("no action named", fixture.answer("", "approve")),
         (
             "a decision nobody can make",
-            fixture.answer(fixture.action.as_str(), "timed_out"),
+            fixture.answer(fixture.action.as_str(), "archived"),
         ),
         (
             "a decision that is not one",

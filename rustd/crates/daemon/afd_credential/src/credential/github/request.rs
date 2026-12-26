@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{GithubAccess, Permission};
+use super::{GithubAccess, Permission, WORKFLOWS};
 
 /// GitHub App permissions that only exist at `write` and return `422` if asked
 /// for at `read` (reading workflow files uses `contents: read`).
-const WRITE_ONLY_PERMISSIONS: [&str; 1] = ["workflows"];
+const WRITE_ONLY_PERMISSIONS: [&str; 1] = [WORKFLOWS];
 
 /// The permissions an installation holds, read before requesting a token.
 #[derive(Debug, Deserialize)]

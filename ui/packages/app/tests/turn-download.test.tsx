@@ -214,6 +214,41 @@ it("clears inaccessible bindings and stops status reads after access loss", asyn
   } finally {vi.useRealTimers();}
 });
 
+it("slows the status reads down while they fail, and never stops", async () => {
+  vi.useFakeTimers();
+  const random = vi.spyOn(Math, "random").mockReturnValue(1);
+  try {
+    const upstream = vi.fn(async () => new Response(null, {status: 503}));
+    vi.stubGlobal("fetch", upstream);
+    render(transfer());
+    // The first read, five fast tries that back off, then one every half minute.
+    for (const [read, waitMs] of [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000].entries()) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(waitMs - 1); });
+      expect(upstream).toHaveBeenCalledTimes(read);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(upstream).toHaveBeenCalledTimes(read + 1);
+    }
+  } finally {random.mockRestore(); vi.useRealTimers();}
+});
+
+it("drops an unanswered request at the next press and on leaving, but not when the file moves on", async () => {
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch", vi.fn((_url: string, {signal}: {signal: AbortSignal}) => {
+    signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); });
+  }));
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", {name: "Cancel delivery of test-logs.zip"})); });
+  const view = render(transfer("preparing"));
+  await press();
+  view.rerender(transfer("uploading"));
+  expect(signals.map(signal => signal.aborted)).toEqual([false]);
+  await press();
+  expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+  expect(screen.queryByText("Request unconfirmed")).toBeNull();
+  view.unmount();
+  expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
+});
+
 it.each([408, 503])("keeps a timeout or server error unconfirmed after HTTP %s", async (status) => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, {status})));
   render(transfer("interrupted"));
@@ -238,24 +273,27 @@ it("rechecks the saved file after a retry races another tab", async () => {
   } finally {vi.useRealTimers();}
 });
 
-it("aborts a slow handshake while leaving a healthy download body alone", async () => {
+it("asks the hosting platform for its longest response on both download routes", async () => {
+  const uploads = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/uploads/[uploadId]/download/route");
+  const artifacts = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
+  expect([uploads.maxDuration, artifacts.maxDuration]).toEqual([800, 800]);
+});
+
+it("waits for a slow download to start, and drops it when the browser leaves", async () => {
   vi.useFakeTimers();
   try {
     token.mockResolvedValue("current");
-    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((_resolve, reject) => {
+    const slow = Promise.withResolvers<Response>();
+    const upstream = vi.fn((_url, {signal}) => new Promise<Response>((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason));
+      void slow.promise.then(resolve);
     }));
     vi.stubGlobal("fetch", upstream);
     const pending = get();
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.runOnlyPendingTimersAsync();
-    expect((await pending).status).toBe(502);
-    const ready = vi.fn().mockResolvedValue(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
-    vi.stubGlobal("fetch", ready);
-    const saved = await get();
-    await vi.runOnlyPendingTimersAsync();
-    expect(ready.mock.calls[0]?.[1].signal.aborted).toBe(false);
-    expect(await saved.text()).toBe("abc");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(upstream.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    slow.resolve(new Response("abc", {headers:{"content-disposition":"attachment; filename=test"}}));
+    expect(await (await pending).text()).toBe("abc");
   } finally {vi.useRealTimers();}
 });
 

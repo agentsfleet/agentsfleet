@@ -9,7 +9,7 @@ import { getStatus } from "./acceptance/fixtures/lifecycle.ts";
 
 const FLEET = {
   id: FLEET_ID, name: "counter-probe", status: "active", etag: '"resource"',
-  model_ref: "owner/runtime", http_egress: "restricted", package_domains: false, schedules: [], triggers: [], access_restrictions: [], repositories: [],
+  model_ref: "owner/runtime", http_egress: "restricted", package_domains: false, schedules: { items: [], total: null, next_cursor: null }, triggers: [], access_restrictions: [], repositories: [],
 };
 const COUNTERS = {events_processed: "9007199254740993", budget_used_nanos: "9223372036854775807"};
 

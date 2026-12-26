@@ -36,8 +36,11 @@ export const STATE_FILE_WORKSPACES = "workspaces.json";
 
 const LOCK_RETRY_DELAY_MS = 25;
 const LOCK_MAX_RETRY_DELAY_MS = 250;
+// limit: CL04
 const LOCK_TIMEOUT_MS = 10_000;
+// limit: CL04
 const LOCK_STALE_MS = 30_000;
+// not a limit: LOCK_TIMEOUT_MS ends the wait first
 const MAX_LOCK_ATTEMPTS = 500;
 
 export interface LockOptions {

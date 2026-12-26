@@ -3,9 +3,11 @@
 
 use std::time::Duration;
 
+use af_wire::memory::RECALL_DEADLINE_MAX;
 use afd_memory::backend::hybrid::{
     DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_BASE_URL,
 };
+use afd_memory::{DEFAULT_INGEST_TIMEOUT, DEFAULT_RECALL_TIMEOUT};
 use garde::Validate;
 use serde::Deserialize;
 
@@ -22,15 +24,15 @@ pub(crate) struct Memory {
 #[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct HybridMemorySettings {
-    #[garde(length(max = 512), custom(validate_openai_base_url))]
+    #[garde(custom(validate_openai_base_url))]
     pub openai_base_url: String,
-    #[garde(length(max = 128))]
+    #[garde(length(min = 1))]
     pub llm_model: String,
-    #[garde(length(max = 128))]
+    #[garde(length(min = 1))]
     pub embed_model: String,
-    #[garde(range(min = 100, max = 60_000))]
+    #[garde(range(min = 100, max = millis(RECALL_DEADLINE_MAX)))]
     pub recall_timeout_ms: u64,
-    #[garde(range(min = 500, max = 120_000))]
+    #[garde(range(min = 500))]
     pub ingest_timeout_ms: u64,
 }
 
@@ -40,8 +42,8 @@ impl Default for HybridMemorySettings {
             openai_base_url: DEFAULT_OPENAI_BASE_URL.to_owned(),
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            recall_timeout_ms: 3_000,
-            ingest_timeout_ms: 15_000,
+            recall_timeout_ms: millis(DEFAULT_RECALL_TIMEOUT),
+            ingest_timeout_ms: millis(DEFAULT_INGEST_TIMEOUT),
         }
     }
 }
@@ -53,11 +55,15 @@ impl HybridMemorySettings {
         Duration::from_millis(self.recall_timeout_ms)
     }
 
-    /// Deadline for async turn-settle extraction calls.
+    /// Deadline of each provider call that draws memories from a settled turn.
     #[must_use]
     pub(crate) const fn ingest_timeout(&self) -> Duration {
         Duration::from_millis(self.ingest_timeout_ms)
     }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 #[expect(

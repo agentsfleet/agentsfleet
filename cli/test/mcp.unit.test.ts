@@ -139,6 +139,15 @@ describe("agentsfleet mcp CLI handlers", () => {
     expect(missing).toBeInstanceOf(ValidationError);
   });
 
+  test("sends a slug of any length, for the server to judge", async () => {
+    const calls: HttpRequestInput[] = [];
+    const slug = "s".repeat(33);
+    const layer = makeLayer(calls, () => ({ ...SAMPLE_ROW, slug }), { infos: [], successes: [], tables: [] });
+    await Effect.runPromise(mcpAddEffect({ slug, url: "https://mcp.sentry.dev/mcp" }).pipe(Effect.provide(layer)));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ slug });
+  });
+
   test("renders text table, empty list, UUID lookup, and text probe output", async () => {
     const calls: HttpRequestInput[] = [];
     const cap: Capture = { infos: [], successes: [], tables: [] };

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-13
+verified: 2026-12-26
 executable: false
 ---
 
@@ -106,7 +106,9 @@ The runner's supervisor handles all four tools outside the sandbox.
 
 If the release branch is missing from the loaded notes, `memory_recall` can still find it.
 When local search returns fewer matches than requested, the runner can ask the daemon to search beyond the window.
-It can call `POST /v1/runners/me/runs/{run_id}/memory/recall` up to three times per run (`RECALL_MISS_CAP`).
+It calls `POST /v1/runners/me/runs/{run_id}/memory/recall` once for each such lookup, as often as the run needs.
+
+If the daemon does not answer, the fleet reads the local matches and that the search could not be completed.
 
 Use `memory_forget` to hide a key for this run only.
 To delete the saved entry, use **Saved memories → Forget** or `DELETE F/memories/{key}`.
@@ -178,8 +180,59 @@ With extraction enabled, the daemon queues a turn only after it records a `proce
 The queue ignores duplicate entries for the same fleet and turn.
 
 By default, `IngestWorker` asks `gpt-5.4-nano` through `/chat/completions` which facts to add, update or delete.
-For new or changed facts, it calls `/embeddings` with `text-embedding-3-small`.
+The model reads the whole turn.
+The facts the fleet holds fill the rest of the request, related ones first, up to 272,000 bytes (`LLM_INPUT_MAX_BYTES`).
+
+The daemon finds the related facts from the first 8,192 bytes of the turn.
+The provider counts both limits in tokens, and a token is at least one byte ([row ME05](./config_reference.md#memory)).
+
+For new or changed facts, the worker calls `/embeddings` with `text-embedding-3-small`.
+
+One turn makes at most three provider calls, each with `ingest_timeout_ms` to answer.
+The worker holds the turn for all three and a minute more, so no other replica pays for the same turn.
 Before recording the outcome, the worker checks `claimed_at` to confirm it still owns the job.
+
+A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
+There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
+
+The worker gives up on a turn in four cases only.
+
+- The provider refused the turn's own content.
+- The provider sent a reply nothing can read.
+- Postgres refused the turn's own data.
+- The queued turn itself cannot be read.
+
+Any other failure, a database failover included, is tried again.
+
+A wrong embedding model is the setup's fault, not the turn's, so its turns wait too.
+The log line `memory_backend_degraded` then says how many numbers came back (`vector_length`) and how many memory needs (`vector_needed`).
+
+Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
+
+A forgotten fact stays forgotten.
+When a person forgets an entry, or a newer turn deletes one, its text joins every turn that settled earlier and is not saved yet.
+The model is told not to add that fact again, and to delete it if it is there.
+
+A turn being saved at that moment is saved once more, because the change moves its `claimed_at` on.
+
+When a turn is saved, the worker reads the fleet's publish grant again.
+A turn queued before sharing was turned off therefore stays private.
+A grant that cannot be read puts the turn back to be tried again.
+
+The provider can also turn a key away.
+This happens when the key's account has no credit (`insufficient_quota`).
+It also happens when the provider refuses the key, with any 401 or with a 403 that names the key.
+
+The daemon then holds back every call under that key for five minutes and sends one to ask again.
+The next call uses a changed key at once; a turn already put back waits out its five minutes.
+Until a call succeeds, recall uses full-text search and queued turns wait without spending a try.
+
+`agentsfleet_memory_unsaved_turns` counts the turns still queued after a failed save, read after every pass of the worker.
+Its alert fires only while the newest save attempt failed.
+That is read from `agentsfleet_memory_last_failed_save_seconds` and `agentsfleet_memory_last_save_seconds`.
+
+Both times are read over two days, so a restart does not change the answer.
+One save that works clears the alert, so a backlog waiting for its retries after an outage raises none.
 
 Deleting a fleet or workspace removes its entries and queued jobs through `ON DELETE CASCADE`.
 If deletion finishes first, Postgres returns `23503` because the owner no longer exists.

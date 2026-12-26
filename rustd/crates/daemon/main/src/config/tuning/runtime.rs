@@ -1,5 +1,5 @@
 //! The sections every run touches: list paging, the runner link, turns and
-//! their checkpoints, the context window and the price book.
+//! their checkpoints and the price book.
 
 use garde::Validate;
 use serde::Deserialize;
@@ -133,40 +133,6 @@ impl Default for TurnCheckpointTuning {
             transfer_window_minutes: whole(limits.transfer_window, MINUTE),
             restore_pin_minutes: whole(limits.restore_pin, MINUTE),
             orphan_after_minutes: whole(limits.orphan_after, MINUTE),
-        }
-    }
-}
-
-/// How much tool history a run keeps in its context.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct ContextTuning {
-    /// A model with a window at or below this uses the small tool window.
-    #[garde(range(min = 1, max = self.large_model_min_tokens.saturating_sub(1)))]
-    pub small_model_max_tokens: u32,
-    /// A model with a window at or above this uses the large tool window.
-    #[garde(range(min = 1))]
-    pub large_model_min_tokens: u32,
-    /// Recent tool calls kept for a small model.
-    #[garde(range(min = 1))]
-    pub small_tool_window_count: u32,
-    /// Recent tool calls kept for a model in between.
-    #[garde(range(min = 1))]
-    pub default_tool_window_count: u32,
-    /// Recent tool calls kept for a large model.
-    #[garde(range(min = 1))]
-    pub large_tool_window_count: u32,
-}
-
-impl Default for ContextTuning {
-    fn default() -> Self {
-        let windows = afd_fleet::policy::context::ToolWindows::default();
-        Self {
-            small_model_max_tokens: windows.small_model_max_tokens,
-            large_model_min_tokens: windows.large_model_min_tokens,
-            small_tool_window_count: windows.small,
-            default_tool_window_count: windows.default,
-            large_tool_window_count: windows.large,
         }
     }
 }

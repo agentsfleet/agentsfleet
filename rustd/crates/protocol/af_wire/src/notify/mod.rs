@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Declared beside the request because both ends depend on it: the runner's
 /// call timeout (`CALL_TIMEOUT_MIN_SECONDS`) must outlast it (pinned at compile
 /// time in `afr_supervisor::config::tuning`).
+// limit: CN08
 pub const NOTIFY_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Urgency level of a push notification.

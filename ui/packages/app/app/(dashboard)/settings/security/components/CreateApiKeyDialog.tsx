@@ -37,7 +37,7 @@ const schema = z.object({
   key_name: z
     .string()
     .trim()
-    .regex(KEY_NAME_REGEX, "1–64 characters: letters, digits, hyphen, underscore only"),
+    .regex(KEY_NAME_REGEX, "Enter a name of letters, numbers, hyphens and underscores"),
 });
 type FormValues = z.infer<typeof schema>;
 

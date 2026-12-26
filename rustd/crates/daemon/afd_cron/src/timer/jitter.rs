@@ -6,6 +6,7 @@ use af_core::id::Uuid7;
 use jiff::{SignedDuration, Timestamp};
 
 /// Maximum jitter spread applied to any recurring cron interval.
+// limit: SC01
 pub const MAX_JITTER: Duration = Duration::from_secs(60);
 
 /// Fallback interval assumed when a cron has no following boundary after the next match.

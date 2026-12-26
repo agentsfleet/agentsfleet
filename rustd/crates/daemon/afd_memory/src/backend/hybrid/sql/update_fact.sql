@@ -15,3 +15,4 @@ UPDATE memory.entries AS e
  WHERE e.id = batch.row_id
    AND e.fleet_id = $2
    AND e.workspace_id = $3
+   AND e.updated_at <= $8

@@ -32,7 +32,7 @@ const FLEET_LIST: MatchedRoute = {query: [...PAGE, "name"]};
 const FLEET_CREATE: MatchedRoute = {query: [], bodyLimit: CHAT_BODY_LIMIT_BYTES};
 // The lists beside a fleet's chat, read whole and updated one row at a time.
 const LISTS: ReadonlyMap<string | undefined, MatchedRoute> = new Map([
-  [SUFFIX.schedules, ORDINARY],
+  [SUFFIX.schedules, PAGED],
   [SUFFIX.triggers, ORDINARY],
   [SUFFIX.access, ORDINARY],
   [SUFFIX.repositories, ORDINARY],

@@ -1,0 +1,6 @@
+# rust-limit-name, for the app and the command line.
+id: ts-limit-name
+language: Tsx
+rule:
+  regex: '(^|_)(ATTEMPTS|DEADLINE|LIMIT|MAX|RETENTION|TIMEOUT|TTL)(_|$)|^max[A-Z]'
+  not: { regex: '(^|_)(BACKOFF|COLUMN|DELAY|PREVIEW|RECONNECT|RENDER|RETRY|STATUS|WIDTH)(_|$)' }

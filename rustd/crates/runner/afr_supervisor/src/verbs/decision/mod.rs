@@ -1,8 +1,10 @@
 //! A fresh native dispatch permits one provider call; receipts precede usable answers.
 
 mod pending;
+mod retry;
 pub(crate) use pending::PendingDecisions;
 
+use self::retry::{retry_delay, unavailable, waits};
 use super::FencedVerbs;
 use crate::{Result, error};
 use af_core::id::Uuid7;
@@ -10,8 +12,7 @@ use af_crypto::secret::SecretString;
 use af_providers::decision::{DecisionClient, DecisionEvaluator as _, DecisionTimeouts};
 use af_wire::durable_task::{
     DecisionCallState, DecisionDispatch, DecisionNotSentCause, DecisionReceipt, DecisionRecorded,
-    DecisionReservationInput, DecisionReservationResult, DecisionRetryDelay,
-    DecisionUnavailableCause,
+    DecisionReservationInput, DecisionReservationResult, DecisionUnavailableCause,
 };
 use afr_tools::verbs::DecisionEvaluation;
 
@@ -45,9 +46,11 @@ impl FencedVerbs<'_> {
         Fut: Future<Output = DecisionReceipt>,
     {
         input.fencing_token = self.fencing_token;
-        // Native code permits only one 429/529 retry and retains the original
-        // quote, evidence and 30-second logical deadline across both attempts.
-        for attempt in 0..2 {
+        // Only a 429 or a 529 is sent again, and every send keeps the first
+        // one's quote, evidence and deadline.
+        let mut waits = waits();
+        loop {
+            let wait = waits.next();
             let body = self
                 .plane
                 .durable_task_decision_reserve(self.run_id, &input)
@@ -62,6 +65,7 @@ impl FencedVerbs<'_> {
                         call_id,
                         state,
                         recorded,
+                        failure: None,
                     });
                 }
                 DecisionReservationResult::Dispatch { call_id, dispatch } => {
@@ -69,13 +73,11 @@ impl FencedVerbs<'_> {
                         api_key: std::borrow::Cow::Owned(dispatch.api_key.into_owned()),
                         ..*dispatch
                     };
-                    self.dispatch_with(call_id, owned, &mut run_physical)
+                    self.dispatch_with(call_id, owned, wait, &mut run_physical)
                         .await?
                 }
             };
-            let Some((delay, expires_at)) =
-                retry.filter(|_| attempt == 0 && input.retry_of.is_none())
-            else {
+            let Some((delay, expires_at)) = retry else {
                 return Ok(evaluated);
             };
             if expires_at <= af_core::clock::now()
@@ -96,7 +98,6 @@ impl FencedVerbs<'_> {
                 .uuid7(af_core::clock::now())?
                 .to_string();
         }
-        Err(error::config("decision retry bound exceeded"))
     }
 
     async fn durable_task_activity(&self, frame: af_wire::activity::ActivityFrame<'static>) {
@@ -105,7 +106,7 @@ impl FencedVerbs<'_> {
         };
         // Progress cannot lengthen the decision's physical/logical deadline.
         let _sent = tokio::time::timeout(
-            std::time::Duration::from_millis(500),
+            crate::activity::PROGRESS_SEND_TIMEOUT,
             self.plane.activity(self.run_id, &request),
         )
         .await;
@@ -115,6 +116,7 @@ impl FencedVerbs<'_> {
         &self,
         call_id: String,
         dispatch: DecisionDispatch<'static>,
+        wait: Option<std::time::Duration>,
         run_physical: &mut F,
     ) -> Result<Dispatched>
     where
@@ -140,15 +142,11 @@ impl FencedVerbs<'_> {
         )
         .await;
         let expires_at = dispatch.expires_at;
-        let attempt = dispatch.attempt;
         let receipt = run_physical(dispatch, self.plane.tuning.decision, self.stop.clone()).await;
-        let retry = retry_delay(&receipt)
-            .filter(|_| attempt == 0)
+        let retry = wait
+            .and_then(|wait| retry_delay(&receipt, wait))
             .map(|delay| (delay, expires_at));
-        let recorded = match &receipt {
-            DecisionReceipt::Provider { result } => Some(result.clone()),
-            DecisionReceipt::Unknown { .. } | DecisionReceipt::NotSent { .. } => None,
-        };
+        let made = receipt.clone();
         let input = garde::Unvalidated::new(af_wire::durable_task::DecisionReceiptInput {
             fencing_token: self.fencing_token,
             receipt,
@@ -169,18 +167,22 @@ impl FencedVerbs<'_> {
             af_wire::activity::ActivityFrame::DurableTaskDecisionCompleted(progress),
         )
         .await;
-        Ok(finish_dispatch(call_id, request, recorded, &result, retry))
+        Ok(finish_dispatch(call_id, request, made, &result, retry))
     }
 }
 
 fn finish_dispatch(
     call_id: String,
     request: af_wire::decision::DecisionRequest,
-    recorded: Option<af_wire::decision::DecisionResult>,
+    made: DecisionReceipt,
     result: &af_wire::durable_task::DecisionReceiptResult,
     retry: Option<(std::time::Duration, jiff::Timestamp)>,
 ) -> Dispatched {
     let retry = retry.filter(|_| result.state == DecisionCallState::Unknown);
+    let (recorded, failure) = match made {
+        DecisionReceipt::Provider { result } => (Some(result), None),
+        failure => (None, Some(failure)),
+    };
     let recorded = recorded
         .filter(|_| result.state == DecisionCallState::Known)
         .map(|result_body| {
@@ -195,6 +197,7 @@ fn finish_dispatch(
             call_id,
             state: result.state,
             recorded,
+            failure,
         },
         retry,
     )
@@ -299,46 +302,6 @@ async fn execute_call(
         Err(_) => DecisionReceipt::Unknown {
             cause: DecisionUnavailableCause::Timeout,
         },
-    }
-}
-
-fn unavailable(failure: &af_providers::Error) -> DecisionUnavailableCause {
-    failure
-        .decision_status()
-        .map_or(DecisionUnavailableCause::Transport, |status| {
-            let retry_delay =
-                failure
-                    .decision_retry_after()
-                    .map_or(DecisionRetryDelay::Unspecified, |delay| {
-                        u32::try_from(delay.as_millis())
-                            .map_or(DecisionRetryDelay::TooLong, |milliseconds| {
-                                DecisionRetryDelay::WithinBudget { milliseconds }
-                            })
-                    });
-            DecisionUnavailableCause::ProviderStatus {
-                status,
-                retry_delay,
-            }
-        })
-}
-
-fn retry_delay(receipt: &DecisionReceipt) -> Option<std::time::Duration> {
-    let DecisionReceipt::Unknown {
-        cause:
-            DecisionUnavailableCause::ProviderStatus {
-                status: 429 | 529,
-                retry_delay,
-            },
-    } = receipt
-    else {
-        return None;
-    };
-    match retry_delay {
-        DecisionRetryDelay::Unspecified => Some(std::time::Duration::from_millis(250)),
-        DecisionRetryDelay::WithinBudget { milliseconds } => {
-            Some(std::time::Duration::from_millis(u64::from(*milliseconds)))
-        }
-        DecisionRetryDelay::TooLong => None,
     }
 }
 

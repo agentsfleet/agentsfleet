@@ -69,7 +69,7 @@ impl FleetRefusal {
                 "channel must be a Slack channel name such as #ops or a Slack channel ID such as C0123456789"
             }
             Self::SlackReconnectRequired => {
-                "reconnect Slack in Integrations to enable channel lookup, or pass a Slack channel ID directly"
+                "reconnect Slack in Apps & tools to enable channel lookup, or pass a Slack channel ID directly"
             }
             Self::ChannelLookupUnavailable => {
                 "Slack could not be reached to resolve that channel; try again shortly"

@@ -3,7 +3,7 @@
 //! order through the sandbox's engine.
 
 use super::{NativeTurn, reading::TurnReading, session::TurnSession};
-use crate::recovery::source::land;
+use crate::recovery::source::{Custody as _, land};
 use crate::recovery::{transfer::Transfers, transfer::http_tests::server::Server};
 use crate::{
     Result, error,

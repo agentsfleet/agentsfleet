@@ -16,7 +16,10 @@
 //! A process's events that go before its ending was read kill it, so a caller
 //! that leaves mid-command — a cancelled tool call — leaves nothing running.
 //!
-//! Every call has a deadline. A guest agent that stops answering — stopped,
+//! At most [`CALLS_AT_ONCE`] calls are with the guest agent; the others wait
+//! their turn, however many a step asks for, and are never refused.
+//!
+//! Every call has a deadline, which starts at its turn. A guest agent that stops answering — stopped,
 //! wedged, its sandbox frozen — fails the call and gives up the link with it,
 //! so the supervisor is never left waiting on a sandbox that will not speak.
 
@@ -27,7 +30,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use tokio::net::UnixStream;
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{Mutex, Semaphore, oneshot};
 
 use af_guest_wire::Sizes;
 use af_guest_wire::error::{self, Result};
@@ -50,6 +53,16 @@ use af_guest_wire::AgentStream;
 /// guest agent would answer it by closing the connection.
 const DETAIL_TOO_LONG: &str = "the call is longer than the guest agent reads";
 
+/// How many calls the guest agent has at once.
+///
+/// The sandbox's processors and memory force it. A default sandbox has two
+/// cores, and a call that waits for one behind too many others answers past
+/// its deadline, which costs the whole link. An answer holds up to
+/// [`af_guest_wire::protocol::MAX_READ_BYTES`] three times over on its way out
+/// (the bytes, their base64 and the frame), so eight hold under 256 MiB of the
+/// 2 GiB the sandbox shares with the fleet's own programs.
+const CALLS_AT_ONCE: usize = 8;
+
 /// A connection to one sandbox's guest agent.
 ///
 /// Dropping it closes the connection, which ends every process it started.
@@ -61,6 +74,8 @@ pub struct Client {
     /// The link calls go over now; replaced when a call finds it closed.
     link: Mutex<Linked>,
     ids: Arc<CallIds>,
+    /// The turns of the calls the guest agent has now.
+    turns: Semaphore,
     deadline: Duration,
     /// What both ends of the link hold to: the guest agent was started with the
     /// same.
@@ -98,6 +113,7 @@ impl Client {
             route,
             link,
             ids,
+            turns: Semaphore::new(CALLS_AT_ONCE),
             deadline,
             sizes,
             virgin: AtomicBool::new(true),
@@ -129,8 +145,8 @@ impl Client {
         Ok(current.clone())
     }
 
-    /// Sends one call and waits, until `deadline`, for the reply `wrap`
-    /// routes back. A call past its deadline gives up the link: a guest agent
+    /// Sends one call at its turn and waits, from then until `deadline`, for
+    /// the reply `wrap` routes back. A call past its deadline gives up the link: a guest agent
     /// that does not answer one call will not answer the next.
     async fn ask<P: Serialize + Sync, T: Send>(
         &self,
@@ -145,6 +161,8 @@ impl Client {
         if line.len() > self.sizes.max_frame_bytes.saturating_add(1) {
             return Err(error::invalid_params(DETAIL_TOO_LONG));
         }
+        // Nothing closes the turns, so the wait ends only with one.
+        let _turn = self.turns.acquire().await;
         let deadline_at = tokio::time::Instant::now() + deadline;
         let Linked { calls, lost } = tokio::time::timeout_at(deadline_at, self.live())
             .await
@@ -199,3 +217,6 @@ mod invalidation_tests;
 
 #[cfg(test)]
 mod redial_tests;
+
+#[cfg(test)]
+mod turns_tests;

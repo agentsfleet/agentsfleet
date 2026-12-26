@@ -68,6 +68,7 @@ impl Exchanger for MintedToken {
             token: MINTED_TOKEN.to_owned().into(),
             expires_at,
             rotated_refresh_token: None,
+            edits_workflows: false,
         })))
     }
 }

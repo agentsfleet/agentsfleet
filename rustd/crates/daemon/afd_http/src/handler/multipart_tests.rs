@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::body::{Body, Bytes};
 use futures_util::{StreamExt as _, stream};
 use http::{HeaderMap, HeaderValue, Request, StatusCode, header};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::Notify;
 
 use super::{is_multipart, next_file_part, open_multipart, read_bounded_body};
@@ -287,4 +288,62 @@ async fn pending_and_empty_chunks_pass_through_one_chunk_per_poll() {
             .expect("eof")
             .is_none()
     );
+}
+
+/// Reads every part of an upload, as the routes that take files do.
+async fn take_files(request: Request<Body>) -> Result<StatusCode, crate::handler::Refusal> {
+    let (_message, mut parts) = open_multipart(request, |raw| Ok(raw.to_vec())).await?;
+    while next_file_part(&mut parts, || Ok(())).await?.is_some() {}
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Over a real connection: a sender that is still sending when its file passes
+/// the limit gets to send the rest, and then reads the sentence. A second file
+/// after the large one changes nothing.
+#[tokio::test]
+async fn a_file_past_the_limit_is_answered_not_reset() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let address = listener.local_addr().expect("the bound port");
+    let app = axum::Router::new()
+        .route("/files", axum::routing::post(take_files))
+        .layer(axum::extract::DefaultBodyLimit::disable());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let part = |name: &str, bytes: usize| {
+        let head = format!(
+            "--B\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"f\"\r\n\r\n"
+        );
+        [head.into_bytes(), vec![b'z'; bytes], b"\r\n".to_vec()].concat()
+    };
+    let body = [
+        part("request", 2),
+        part("file", 30 * 1024 * 1024),
+        part("file", 5 * 1024 * 1024),
+        b"--B--\r\n".to_vec(),
+    ]
+    .concat();
+    let head = format!(
+        "POST /files HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
+         Content-Type: multipart/form-data; boundary=B\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+
+    let mut sender = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("a connection");
+    sender.write_all(head.as_bytes()).await.expect("the head");
+    sender.write_all(&body).await.expect("the whole upload");
+    let mut answer = String::new();
+    sender
+        .read_to_string(&mut answer)
+        .await
+        .expect("the answer");
+
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    assert!(
+        answer.contains("Uploaded file exceeds the 20 MiB limit"),
+        "{answer}"
+    );
+    server.abort();
 }

@@ -9,7 +9,7 @@ import { launchReviewTurn, LAUNCH_REVIEW_ID } from "@/tests/e2e/fixtures/launch-
 import { launchChangeRepositories } from "@/tests/e2e/fixtures/launch-review-changes";
 
 const state = vi.hoisted(() => ({view: null as Pick<FleetDurableTaskProps, "subject" | "turns" | "changeRepositories"> | null}));
-vi.mock("../../tasks/FleetTaskProvider", () => ({useFleetDurableTaskView: () => state.view}));
+vi.mock("../../tasks/FleetTaskProvider", () => ({useFleetDurableTaskView: () => state.view, useMessagesShownNote: () => undefined}));
 afterEach(() => {cleanup(); state.view = null;});
 
 it("shows no change claim without an identity or confirmed writes", () => {

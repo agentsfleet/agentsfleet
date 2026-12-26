@@ -94,13 +94,11 @@ fn details() -> Result<ModelUpdate> {
         decision: Some(DecisionModel {
             configuration: serde_json::from_value(json!({"enabled":true,"profile":{
                 "revision":"reviewed-1","api":"typesafe","endpoint":"https://api.typesafe.ai/v1/systemone",
-                "accepted_models":["evaluated-fixture-model"],"capabilities":{"noul":true,"choice":true,"score":true},
+                "capabilities":{"noul":true,"choice":true,"score":true},
                 "input_max_bytes":24_576,
                 "goal":{"questions_revision":"dt-goal-v1","statement_min_bps":9500,
                     "continue_action":{"probability_bps":8000,"confidence_bps":7000},
-                    "wait":{"probability_bps":8500,"confidence_bps":7500}},
-                "evaluation_digest":"ab".repeat(32),"evaluation_source_url":"https://example.test/evaluation",
-                "evaluated_at":now.to_string()
+                    "wait":{"probability_bps":8500,"confidence_bps":7500}}
             }})).map_err(crate::error::fixture_definition)?,
             prices: vec![Price { effective_from: now, effective_until: None, prompt_tokens_above: 0,
                 input_nanos_per_mtok: 42, cached_input_nanos_per_mtok: 42, cache_write_nanos_per_mtok: None,

@@ -18,7 +18,7 @@ use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use af_guest_wire::AgentStream;
+use af_guest_wire::{AgentStream, LOOPBACK_PORT, loopback_request};
 use afr_guest_client::route::AgentRoute;
 use backon::{ConstantBuilder, Retryable as _};
 use rustix::fs::{FileType, Mode, OFlags, ResolveFlags};
@@ -29,7 +29,7 @@ use tokio::net::UnixStream;
 const ACCEPTED: &str = "OK ";
 /// The longest answer the monitor gives: `OK `, a 32-bit port in decimal and
 /// its newline, as Firecracker's hybrid vsock writes it.
-const REPLY_BYTES_MAX: usize = ACCEPTED.len() + 10 + 1;
+const REPLY_BYTES: usize = ACCEPTED.len() + 10 + 1;
 /// The pause between two dials of a guest that is not listening yet.
 const DIAL_RETRY_DELAY: Duration = Duration::from_millis(10);
 /// Where the kernel names each of this process's descriptors.
@@ -118,8 +118,9 @@ impl AgentRoute for VsockRoute {
         Ok(Box::new(stream))
     }
 
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
-        let stream = connect(&self.socket()?, port, self.within).await?;
+    async fn dial_loopback(&self, port: u16) -> io::Result<Box<dyn AgentStream>> {
+        let mut stream = connect(&self.socket()?, LOOPBACK_PORT, self.within).await?;
+        stream.write_all(&loopback_request(port)).await?;
         Ok(Box::new(stream))
     }
 }
@@ -144,9 +145,9 @@ async fn connect_inner(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
         .write_all(format!("CONNECT {port}\n").as_bytes())
         .await?;
     // One byte at a time: what follows the newline is the guest agent's.
-    let mut reply = Vec::with_capacity(REPLY_BYTES_MAX);
+    let mut reply = Vec::with_capacity(REPLY_BYTES);
     let mut newline = false;
-    while reply.len() < REPLY_BYTES_MAX {
+    while reply.len() < REPLY_BYTES {
         match stream.read_u8().await {
             Ok(b'\n') => {
                 newline = true;

@@ -9,6 +9,7 @@ use super::Stop;
 use crate::Result;
 
 /// The largest raw or resolved redirect URL admitted for one hop.
+// limit: TL17
 const TARGET_MAX_BYTES: usize = 8192;
 
 #[derive(garde::Validate)]

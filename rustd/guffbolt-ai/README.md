@@ -123,11 +123,11 @@ A missing key fails `connect` with an error that names the variable.
 
 ### When a call fails
 
-A provider that is busy (408, 425, 429 or a 5xx status), or whose connection fails, is asked up to three times.
-The first wait is one to two seconds and the next is twice as long, unless the provider names its own.
+A provider that is busy (408, 425, 429 or a 5xx status), or whose connection fails, is asked up to five times.
+The first wait is one to two seconds and each next one is twice as long, unless the provider names its own.
 A wait over 60 seconds, a spent quota or any other refusal ends the call.
 
-A reply that breaks before it showed anything or reported any tokens is opened up to three times, with the same waits.
+A reply that breaks before it showed anything or reported any tokens is opened up to six times, with the same waits.
 Set `Request::single_attempt` for a request that must be sent once.
 
 A provider that sends nothing for 300 seconds ends the call with an error.
@@ -221,8 +221,9 @@ fn main() -> guffbolt_ai::Result<()> {
 ```
 
 `Model::measure` estimates the input tokens of a request before you send it.
-The built-in providers count two bytes of the encoded request as one token, and leave media bytes out of the count.
-That runs high on purpose, so a request that fits the estimate fits the model.
+The built-in providers count four bytes of the encoded request as one token, and leave media bytes out of the count.
+Dense text such as JSON takes fewer bytes a token, so a request near the window can still be refused.
+`Error::is_context_full` tells you when that is why, and a shorter request may then be answered.
 
 ## Offer a tool
 

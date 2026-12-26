@@ -226,6 +226,14 @@ impl Error {
         self.rpc_code() == FILE_NOT_FOUND_CODE
     }
 
+    /// Whether a call asked for the wrong kind of thing, such as a listing of a
+    /// file, on either end of the socket. It says so of the path, where a lost
+    /// link or a deadline says nothing.
+    #[must_use]
+    pub fn is_wrong_kind(&self) -> bool {
+        self.rpc_code() == INVALID_PARAMS_CODE
+    }
+
     /// Whether a process call named a process the guest agent no longer holds,
     /// on either end of the socket: one that ended, or never was.
     #[must_use]

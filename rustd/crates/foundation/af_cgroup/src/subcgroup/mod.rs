@@ -27,6 +27,7 @@ const EMPTY_STATE: &str = "empty";
 const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// Bounded poll budget (2 seconds total) so an uninterruptible task never stalls
 /// teardown forever.
+// limit: RN22
 const DRAIN_TRIES: usize = 400;
 /// Brief retry budget for `rmdir` after `populated 0` in case kernel release
 /// lags by one scheduler tick.

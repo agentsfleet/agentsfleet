@@ -198,7 +198,7 @@ it("says what each schedule call did, when a new one fires, and leaves its raw r
   const {container} = renderTools([
     {name: "schedule", args: {cron_expression: "0 9 * * 1", timezone: "UTC", prompt: "Review issue 7"},
       outputHead: JSON.stringify({timer_id: "wake", fire_at: fireAt})},
-    {name: "schedule", args: {action: "list"}, outputHead: '{"timers":[]}'},
+    {name: "schedule", args: {action: "list"}, outputHead: '{"items":[]}'},
     {name: "schedule", args: {action: "cancel", timer_id: "wake"}, outputHead: "done"},
   ]);
   const cells = Array.from(container.querySelectorAll<HTMLElement>("li[data-tool]"));

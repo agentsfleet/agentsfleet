@@ -279,8 +279,8 @@ describe("hydrateWorkspacesAfterLogin — a failed or partial read", () => {
 
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(paths).toEqual([
-      "/v1/tenants/me/workspaces?limit=100",
-      "/v1/tenants/me/workspaces?limit=100&starting_after=1%3Aws_oldest",
+      "/v1/tenants/me/workspaces",
+      "/v1/tenants/me/workspaces?starting_after=1%3Aws_oldest",
     ]);
     expect(rec.savedValue?.current_workspace_id).toBe("ws_middle");
     expect(rec.savedValue?.items).toEqual([

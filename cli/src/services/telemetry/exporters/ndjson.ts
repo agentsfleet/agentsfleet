@@ -14,6 +14,7 @@ import type { Tracer } from "effect";
 
 const NDJSON_EXT = ".ndjson";
 
+// limit: TE05
 const RETENTION_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const NS_PER_MS = 1_000_000n;

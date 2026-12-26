@@ -16,9 +16,9 @@ pub(super) struct WakeQueue {
 impl WakeQueue {
     pub(super) fn new(capacity: usize) -> Self {
         Self {
-            queue: VecDeque::with_capacity(capacity),
-            members: HashSet::with_capacity(capacity),
-            fold_fleets: HashSet::with_capacity(capacity),
+            queue: VecDeque::new(),
+            members: HashSet::new(),
+            fold_fleets: HashSet::new(),
             capacity,
         }
     }

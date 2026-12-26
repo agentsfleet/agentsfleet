@@ -177,8 +177,8 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
         Err(no_inner_environment())
     }
 
-    /// Connects to a process listening on `port` in this guest.
-    async fn dial_port(&self, _port: u32) -> io::Result<Box<dyn AgentStream>> {
+    /// Connects to a process listening on `port` of this guest's `127.0.0.1`.
+    async fn dial_loopback(&self, _port: u16) -> io::Result<Box<dyn AgentStream>> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 

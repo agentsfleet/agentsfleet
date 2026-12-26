@@ -1,12 +1,12 @@
 //! Two shapes a fleet's row and grants take on their way to the wire.
 //!
 //! Only three outbound egress postures exist:
-//! 1. **Allow all (Public):** `HttpEgress::Public`.
+//! 1. **Public internet:** `HttpEgress::Public`.
 //! 2. **Restrict (No public):** `HttpEgress::Restricted`, `package_manager_domains = false`.
 //! 3. **Packages:** `HttpEgress::Restricted`, `package_manager_domains = true`.
 //!
 //! Per-host allowlists are intentionally empty here: MCP server endpoints and
-//! external integrations fail closed whenever `Allow all` is off.
+//! external integrations fail closed whenever `Public internet` is off.
 
 use std::borrow::Cow;
 

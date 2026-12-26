@@ -8,7 +8,6 @@ import {GET as workspaceStream} from "@/app/live/v1/workspaces/[workspaceId]/tur
 import {GET as fleetStream} from "@/app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/stream/route";
 
 const ROTATION_MS = 240_000;
-const HANDSHAKE_MS = 30_000;
 const STREAM_TYPE = "text/event-stream";
 const CURSOR = "18446744073709551614";
 const fetchSpy = vi.fn<typeof fetch>();
@@ -48,12 +47,14 @@ describe.each([["workspace", workspaceStream], ["fleet", fleetStream]] as const)
     expect(source.locked).toBe(false);
   });
 
-  it("bounds an upstream connection that never returns headers", async () => {
+  it("ends an upstream connection that never returns headers at the renewal, not before", async () => {
     fetchSpy.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
       init!.signal!.addEventListener("abort", () => reject(new Error("connection aborted")), {once: true});
     }));
     const pending = route(new Request("http://localhost/proxy"), params);
-    await vi.advanceTimersByTimeAsync(HANDSHAKE_MS);
+    await vi.advanceTimersByTimeAsync(ROTATION_MS - 1);
+    expect(fetchSpy.mock.calls[0]![1]!.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     const response = await pending;
     expect(response.status).toBe(502);
     expect(await response.text()).toBe("Upstream unreachable");

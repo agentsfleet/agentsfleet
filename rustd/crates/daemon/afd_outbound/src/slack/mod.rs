@@ -35,6 +35,7 @@ const METHOD_POST_MESSAGE: &str = "/chat.postMessage";
 /// supervisor's join waits out a repeat in the worst case — the thread check's
 /// `afd_connector::slack::ANSWER_CHECK_DEADLINE` and then this — and the pair
 /// has to leave room inside `JOIN_TIMEOUT`.
+// limit: CN04
 pub const POST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What a JSON request body is sent as.

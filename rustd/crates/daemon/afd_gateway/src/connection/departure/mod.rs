@@ -18,6 +18,7 @@ use super::{ConnectionHandle, cache::RunCache};
 use crate::{Gateway, Operation, Result, scheduler};
 
 /// Upper bound on the durable `expiry_reaper` handoff write when a replica is draining.
+// not a limit: past it, another replica takes the runs over at their expiry
 const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Called once the connection's jobs have stopped, so no renewal can still

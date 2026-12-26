@@ -5,7 +5,7 @@ use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
 use serde_json::json;
 
-use crate::harness::{Fleet, OWNED_WORKSPACE, code_of, send};
+use crate::harness::{Fleet, OWNED_WORKSPACE, code_of, problem, send};
 
 /// A tenant API key shaped as the authenticator classifies one.
 const TENANT_KEY: &str = "ak_6c706c706c706c706c706c706c706c706c706c706c706c706c706c706c706c70";
@@ -23,31 +23,39 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
 
     let invalid_fields = [
         (
-            "slug",
+            "Slug",
             json!({"slug":"Docs Team","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none"}),
         ),
         (
-            "display_name",
+            "Display name",
             json!({"slug":"docs","display_name":" ","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none"}),
         ),
         (
-            "endpoint_url",
+            "Endpoint URL",
             json!({"slug":"docs","display_name":"Docs","endpoint_url":"docs.example.com","auth_kind":"none"}),
         ),
         (
-            "auth_kind",
+            "Authentication",
             json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"unknown"}),
         ),
         (
-            "secret_name",
+            "workspace secret",
             json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none","secret_name":"unexpected"}),
         ),
         (
-            "oversized_display_name",
-            json!({"slug":"too-long","display_name":"x".repeat(200),"endpoint_url":"https://docs.example.com/mcp","auth_kind":"none","enabled":true}),
+            "Display name",
+            json!({"slug":"too-long","display_name":"x".repeat(1_048_577),"endpoint_url":"https://docs.example.com/mcp","auth_kind":"none","enabled":true}),
+        ),
+        (
+            "Endpoint URL",
+            json!({"slug":"too-long","display_name":"Docs","endpoint_url":format!("https://docs.example.com/{}", "x".repeat(1_048_576)),"auth_kind":"none"}),
+        ),
+        (
+            "Header name",
+            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"header_secret","secret_name":"docs-key","auth_header":""}),
         ),
     ];
-    for (label, body) in invalid_fields {
+    for (field, body) in invalid_fields {
         let resp = send(
             &router,
             Method::POST,
@@ -56,7 +64,15 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
             &body.to_string(),
         )
         .await;
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{label}");
+        let (status, code, detail) = problem(resp).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}");
+        assert!(detail.contains(field), "{field}: {detail}");
+        let expected = if field == "Endpoint URL" {
+            "UZ-MCP-003"
+        } else {
+            "UZ-REQ-001"
+        };
+        assert_eq!(code, expected, "{field}");
     }
 
     let invalid_auth = [

@@ -23,7 +23,7 @@ pub(crate) struct Activity {
     /// A fleet's id, to read its recent events. Omit it to list the
     /// workspace's fleets with their status.
     fleet_id: Option<String>,
-    /// How many to read: up to 100 fleets, or up to 25 events.
+    /// How many fleets or events to read, up to 100.
     limit: Option<u32>,
     /// The `next_cursor` of the page before, to read the next one.
     starting_after: Option<String>,

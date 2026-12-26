@@ -30,7 +30,7 @@ test.each(["runners", "models"])("renders a %s table and its next cursor in a te
   fixture.respond = () => Response.json(group === "runners" ? {items: [RUNNER], total: 1, next_cursor: RUNNER_ID} : {models: [MODEL], next_cursor: RUNNER_ID});
   const result = await fixture.run([group, "list"], "", true);
   expect(result.code).toBe(0); expect(result.stdout).toContain(group === "runners" ? "build-host" : "Reasoning model");
-  expect(result.stdout).toContain(`Next page: --starting-after ${RUNNER_ID}`);
+  expect(result.stdout).toContain(`Next page: agentsfleet platform ${group} list --starting-after=${RUNNER_ID}`);
 });
 
 test("renders provider defaults as a terminal table", async () => {

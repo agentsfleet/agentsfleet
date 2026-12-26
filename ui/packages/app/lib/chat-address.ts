@@ -14,33 +14,30 @@ export type ChatAddress = { name: string; rest: string };
 // character, so a run ended by any other character never matches as a shorter
 // name.
 const ADDRESS = /^\s*@([A-Za-z0-9-]+)(?:$|[\s:,]\s*)/;
-// A fleet name's bound (`FleetName` in the daemon). The name is ASCII, so its
-// bytes are its characters.
-export const FLEET_NAME_MAX_BYTES = 64;
 
-/** Turn the header's human-entered label into the fleet address the daemon stores. */
+/** Turn the header's human-entered label into the fleet address the daemon stores.
+ * How long a name may be is the daemon's to say, here and in an address. */
 export function fleetNameFromLabel(label: string): string | null {
   const name = label.trim().toLowerCase().replace(/\s+/g, "-");
-  return name.length <= FLEET_NAME_MAX_BYTES && /^[a-z0-9-]+$/.test(name) ? name : null;
+  return /^[a-z0-9-]+$/.test(name) ? name : null;
 }
 
 /** The editable mention immediately before the caret, including an empty @ query. */
 export function activeFleetMention(prefix: string): string | undefined {
-  const query = /(?:^|\s)@([a-z\d-]*)$/i.exec(prefix)?.[1];
-  return query !== undefined && query.length <= FLEET_NAME_MAX_BYTES ? query : undefined;
+  return /(?:^|\s)@([a-z\d-]*)$/i.exec(prefix)?.[1];
 }
 
 /** The address a message opens with, or null when it is ordinary words. */
 export function parseChatAddress(text: string): ChatAddress | null {
   const match = ADDRESS.exec(text);
   const name = match?.[1];
-  if (match === null || name === undefined || name.length > FLEET_NAME_MAX_BYTES) return null;
+  if (match === null || name === undefined) return null;
   return { name: name.toLowerCase(), rest: text.slice(match[0].length) };
 }
 
 // A live admission and a reloaded message carry the same daemon-authored
 // envelope. Only unwrap it when its identity matches the recorded actor.
-const HANDOFF_HEADER = /^\[from fleet ([a-z0-9-]{1,64}), fleet_id ([0-9a-f-]+); answer with fleet_steer to that id\]\n/;
+const HANDOFF_HEADER = /^\[from fleet ([a-z0-9-]+), fleet_id ([0-9a-f-]+); answer with fleet_steer to that id\]\n/;
 
 export function readFleetHandoff(actor: string, text: string): { name: string; words: string } | null {
   const header = HANDOFF_HEADER.exec(text);

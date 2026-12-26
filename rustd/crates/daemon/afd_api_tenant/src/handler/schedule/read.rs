@@ -4,10 +4,12 @@
 
 use std::sync::Arc;
 
-use afd_api_wire::schedule::{Page, View};
+use af_core::paging::Walked;
+use afd_api_wire::page::CursorPage;
+use afd_api_wire::schedule::View;
 use afd_http::handler::schedule::not_found;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::response::{IntoResponse as _, Response};
 
 use crate::auth::WorkspaceContext;
@@ -18,13 +20,17 @@ use crate::services::{FleetSchedules as _, TenantPlane};
 use super::EVENT_READ;
 use super::support::SchedulePath;
 
-/// Every schedule as the tenant surface renders it, read at one instant so a
-/// page never mixes two readings of the clock.
-pub(crate) fn views(schedules: &[afd_cron::Schedule], now: jiff::Timestamp) -> Vec<View<'_>> {
-    schedules
-        .iter()
-        .map(|schedule| schedule.view(now))
-        .collect()
+/// A page of schedules as the tenant surface renders it, read at one instant so
+/// it never mixes two readings of the clock.
+pub(crate) fn page(
+    schedules: &Walked<afd_cron::Schedule>,
+    now: jiff::Timestamp,
+) -> CursorPage<View<'_>> {
+    CursorPage {
+        items: schedules.rows.iter().map(|row| row.view(now)).collect(),
+        total: None,
+        next_cursor: schedules.next_cursor(),
+    }
 }
 
 /// `GET …/schedules`.
@@ -38,14 +44,17 @@ pub(crate) fn views(schedules: &[afd_cron::Schedule], now: jiff::Timestamp) -> V
     operation_id = "list_fleet_schedules",
     summary = "List hosted schedules",
     description = concat!(
-        "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets ",
-        "and fleets in other workspaces return an empty list.",
+        "Lists the fleet's hosted schedules and armed one-shot timers, oldest first. Continue ",
+        "with `starting_after` and `limit`. Missing fleets and fleets in other workspaces ",
+        "return an empty list.",
     ),
     params(
         afd_http::openapi::path::Fleet,
+        ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB."),
     ),
     responses(
-        (status = 200, description = afd_http::openapi::OK, body = Page<'_>),
+        (status = 200, description = afd_http::openapi::OK, body = CursorPage<View<'_>>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         afd_http::openapi::GuardedFailures,
     ),
@@ -54,18 +63,16 @@ pub(crate) async fn list<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
     Path(FleetPath { fleet_id }): Path<FleetPath>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
+    let walk = afd_http::paging::walk(&query.unwrap_or_default(), services.pages().list)?;
     let schedules = services
         .schedules()
-        .list(&owned.workspace, &fleet)
+        .list(&owned.workspace, &fleet, &walk)
         .await
         .map_err(Refusal::at(EVENT_READ))?;
-
-    Ok(Json(Page {
-        schedules: views(&schedules, services.now()),
-    })
-    .into_response())
+    Ok(Json(page(&schedules, services.now())).into_response())
 }
 
 /// `GET …/schedules/{schedule_id}`.

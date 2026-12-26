@@ -45,7 +45,7 @@ where
             result = workers.join_next(), if !workers.is_empty() => {
                 if let Some(Err(source)) = result { crate::server::observe(Err(source.into()), Transport::H3); }
             }
-            accepted = incoming.next(), if workers.len() < 512 => match accepted {
+            accepted = incoming.next() => match accepted {
                 Some(Ok(accepted)) => match Session::new(accepted, &make, accepting.clone(), abort.child_token()) {
                     Ok(session) => { workers.spawn(session.serve()); }
                     Err(error) => crate::server::observe(Err(error), Transport::H3),

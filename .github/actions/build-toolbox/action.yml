@@ -108,8 +108,6 @@ runs:
         gzip -dc "$scratch/metadata.gz" | head -c 6291457 > "$scratch/metadata.tar"
         [ "$(stat -c %s "$scratch/metadata.tar")" -le 6291456 ]
         tar -tf "$scratch/metadata.tar" > "$scratch/entries"
-        # 2,048 package records plus info/, status and packages.json.
-        [ "$(wc -l < "$scratch/entries")" -le 2051 ]
         [ "$(sort -u "$scratch/entries" | wc -l)" = "$(wc -l < "$scratch/entries")" ]
         grep -Fx status "$scratch/entries"
         grep -Fx packages.json "$scratch/entries"
@@ -117,7 +115,7 @@ runs:
         LC_ALL=C tar -tvf "$scratch/metadata.tar" | awk '$1 ~ /^d/ && $NF=="info/" {next} $1 !~ /^-/ {exit 1}'
         tar -xOf "$scratch/metadata.tar" packages.json > "$scratch/packages.json"
         jq -e --slurpfile packages "$scratch/packages.json" \
-          '.packages==$packages[0] and (.packages|type=="array" and length>0 and length<=512)' "$release" >/dev/null
+          '.packages==$packages[0] and (.packages|type=="array" and length>0)' "$release" >/dev/null
         database="$scratch/ram/upper/var/lib/dpkg"
         mkdir -p "$database/info"
         while IFS= read -r name; do

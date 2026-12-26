@@ -1,6 +1,7 @@
 //! Explicit persisted-model fixtures for the three real HTTP APIs.
 
 use super::{CHAT_PROVIDER, Fake};
+use af_providers::settings::{RetryPolicy, RetrySettings};
 use af_providers::{Connect, Connector, Provider, Result};
 use af_wire::{
     inference::{InferenceApi, ModelInference},
@@ -18,7 +19,7 @@ pub(crate) struct FixtureConnector {
 impl FixtureConnector {
     pub(crate) fn new(fake: &Fake, dialect: Option<String>) -> Self {
         Self {
-            inner: Connector::with_client(fake.client.clone()),
+            inner: Connector::with_client(fake.client.clone()).with_retries(quick()),
             base: fake.base.clone(),
             dialect,
         }
@@ -36,6 +37,7 @@ impl FixtureConnector {
             base_url: format!("{}/v1", self.base),
             dialect: self.dialect.clone(),
             max_output_tokens: 4096,
+            max_input_tokens: None,
             inputs: af_wire::inference::default_inputs(),
         }
     }
@@ -52,4 +54,17 @@ impl Connect for FixtureConnector {
         run.policy.inference = Some(self.policy(&run.policy));
         self.inner.connect(&run)
     }
+}
+
+/// The default sends and openings, waiting milliseconds between them: these
+/// tests count tries on a real clock.
+fn quick() -> RetryPolicy {
+    let settings = RetrySettings {
+        initial_backoff_ms: 1,
+        ..RetrySettings::default()
+    };
+    let checked = garde::Unvalidated::new(settings)
+        .validate()
+        .expect("a one-millisecond backoff is in range");
+    RetryPolicy::new(&checked)
 }

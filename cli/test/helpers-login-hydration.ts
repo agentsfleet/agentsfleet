@@ -31,7 +31,7 @@ export const httpLayer = (
 ): Layer.Layer<HttpClient> =>
   Layer.succeed(HttpClient, {
     request: (input: HttpRequestInput) =>
-      input.path.startsWith("/v1/tenants/me/workspaces?")
+      input.path.split("?")[0] === "/v1/tenants/me/workspaces"
         ? (responder(input) as Effect.Effect<
             never,
             NetworkError | ServerError

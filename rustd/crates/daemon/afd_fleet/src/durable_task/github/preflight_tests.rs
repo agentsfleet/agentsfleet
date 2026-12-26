@@ -93,6 +93,20 @@ async fn unchanged_branch_verifies_and_mismatched_live_commit_is_invalid() {
         .await
         .expect("unchanged branch verifies");
 
+    // Bound by its identifier, a repository keeps its task when it is renamed.
+    let mut renamed = pull(HEAD);
+    let name = renamed.pointer_mut("/base/repo/full_name");
+    *name.expect("the base repository's name") = json!("example/renamed");
+    let renamed = Origin::start(vec![
+        Reply::json(&renamed),
+        Reply::json(&json!({"protected": false, "commit": {"sha": HEAD}})),
+    ])
+    .await;
+    target()
+        .verify(&renamed.session(false))
+        .await
+        .expect("a renamed repository verifies");
+
     let moved = "4444444444444444444444444444444444444444";
     let mismatch = Origin::start(vec![
         Reply::json(&pull(moved)),

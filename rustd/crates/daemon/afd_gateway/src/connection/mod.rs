@@ -160,9 +160,6 @@ impl ConnectionHandle {
         let mut pending = self.fold_waits.lock();
         let mut added = false;
         for run in runs {
-            if pending.len() >= af_wire::protocol::RUNS_MAX {
-                break;
-            }
             added |= pending.insert(run);
         }
         drop(pending);

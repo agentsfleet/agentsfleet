@@ -2,7 +2,7 @@
 // memory over GET /v1/workspaces/{ws}/fleets/{zid}/memories.
 //
 // agentsfleet fleet memory list   --fleet <id> [--category <name>] [--limit <n>] [--workspace <id>]
-// agentsfleet fleet memory search --fleet <id> <query> [--limit <n>] [--workspace <id>]
+// agentsfleet fleet memory search --fleet <id> <query> [--limit <n>] [--starting-after <cursor>] [--workspace <id>]
 //
 // Output as a service (7 Pillars): a real terminal gets an aligned table;
 // `--json` or a piped/redirected stdout gets the published response envelope
@@ -19,6 +19,7 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { resolveAuthToken, resolveWorkspaceId, WORKSPACE_FLAG } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { QUERY_STARTING_AFTER, wsFleetMemoriesPath } from "../../lib/api-paths.ts";
+import { nextPageCommand, shellWord } from "../../lib/next-page.ts";
 import { ui } from "../../output/index.ts";
 import {
   ServerError,
@@ -28,8 +29,7 @@ import {
 } from "../../errors/index.ts";
 
 // Table preview cap in Unicode code points. Full content is never lost —
-// JSON mode carries it verbatim. The server's defaults, quoted in help, live
-// in src/constants/memory-limits.ts (consumed by the command tree).
+// JSON mode carries it verbatim.
 const PREVIEW_MAX = 80;
 const SERVER_ERROR_TAG = "ServerError" as const;
 
@@ -47,14 +47,12 @@ const SUGGEST_MEM_UNAVAILABLE =
 
 const USAGE_LIST =
   "usage: agentsfleet fleet memory list --fleet <id> [--category <name>] [--limit <n>] [--starting-after <key>] [--workspace <id>]";
-// Verb stem only; the emit site appends the resolved --fleet and the cursor, so
-// the printed line is runnable as-is. `memory list` requires --fleet, unlike
-// `fleet list`, whose hint needs no flag beyond the cursor.
-const NEXT_PAGE_COMMAND_LIST = "agentsfleet fleet memory list" as const;
-const FLAG_FLEET = "--fleet" as const;
-const FLAG_STARTING_AFTER = "--starting-after" as const;
+// Verb stems only; the emit site adds every flag the person gave, so the
+// printed line is runnable as-is and reads on through the same rows.
+const COMMAND_LIST = "agentsfleet fleet memory list" as const;
+const COMMAND_SEARCH = "agentsfleet fleet memory search" as const;
 const USAGE_SEARCH =
-  "usage: agentsfleet fleet memory search --fleet <id> <query> [--limit <n>] [--workspace <id>]";
+  "usage: agentsfleet fleet memory search --fleet <id> <query> [--limit <n>] [--starting-after <cursor>] [--workspace <id>]";
 
 const EMPTY_LIST_MESSAGE = "No memories stored for this fleet yet.";
 
@@ -179,9 +177,8 @@ interface MemoryRequestSpec extends MemoryQueryParams {
   readonly stdoutIsTty: boolean | undefined;
   readonly usage: string;
   readonly emptyMessage: string;
-  // Command stem for the table-mode "More available" hint; undefined for
-  // verbs that expose no cursor flag (search pages server-side only).
-  readonly nextPageCommand: string | undefined;
+  /** The command the person ran, up to its flags. */
+  readonly command: string;
 }
 
 const memoryReadEffect = (
@@ -238,11 +235,12 @@ const memoryReadEffect = (
         [FIELD_UPDATED_AT]: m.updated_at,
       })),
     );
-    if (isString(req.nextPageCommand) && isString(res.next_cursor) && res.next_cursor.length > 0) {
+    if (isString(res.next_cursor) && res.next_cursor.length > 0) {
       yield* output.info(
-        ui.dim(
-          `More available. Next: ${req.nextPageCommand} ${FLAG_FLEET} ${fleetId} ${FLAG_STARTING_AFTER} ${res.next_cursor}`,
-        ),
+        ui.dim(`More available. Next: ${nextPageCommand(req.command, {
+          "--fleet": fleetId, "--category": req.category, "--limit": req.limit, "--workspace": req.workspaceId,
+          "--starting-after": res.next_cursor,
+        })}`),
       );
     }
   });
@@ -260,7 +258,7 @@ export const memoryListEffectFromFlags = (
     stdoutIsTty: flags.stdoutIsTty,
     usage: USAGE_LIST,
     emptyMessage: EMPTY_LIST_MESSAGE,
-    nextPageCommand: NEXT_PAGE_COMMAND_LIST,
+    command: COMMAND_LIST,
   });
 
 export const memorySearchEffectFromArgs = (
@@ -277,11 +275,11 @@ export const memorySearchEffectFromArgs = (
         query: trimmed,
         category: undefined,
         limit: flags.limit,
-        startingAfter: undefined,
+        startingAfter: flags.startingAfter,
         stdoutIsTty: flags.stdoutIsTty,
         usage: USAGE_SEARCH,
         emptyMessage: `No memories matched "${trimmed}".`,
-        nextPageCommand: undefined,
+        command: `${COMMAND_SEARCH} ${shellWord(trimmed)}`,
       })
     : Effect.fail(
         new ValidationError({ detail: "search query is required", suggestion: USAGE_SEARCH }),

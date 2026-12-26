@@ -7,19 +7,19 @@ use garde::{Unvalidated, Valid};
 use crate::handler::{Refusal, input::body};
 
 /// The refusal an empty first message earns.
-const DETAIL_MESSAGE_EMPTY: &str = "message must not be empty";
+const DETAIL_MESSAGE_EMPTY: &str = "Message cannot be empty";
 
 /// The refusal a first message holding NUL earns.
-const DETAIL_MESSAGE_NUL: &str = "message must not contain a NUL character";
+const DETAIL_MESSAGE_NUL: &str = "Message cannot contain a null character";
 
 /// The refusal an unusable retry key earns.
 pub(super) const DETAIL_OPERATION_ID: &str = "operation_id must be a UUIDv7";
 
 /// The refusal a model reference outside its bound earns.
-const DETAIL_MODEL_REF: &str = "model_ref must be 1 to 1,048,576 characters with no NUL character";
+const DETAIL_MODEL_REF: &str = "Model must be 1 to 1,048,576 characters, without a null character";
 
 /// The refusal a name outside a fleet name's bound earns.
-const DETAIL_NAME: &str = "name must be 1 to 64 lower-case letters, digits or hyphens";
+const DETAIL_NAME: &str = "Fleet name must be 1 to 64 lower-case letters, digits or hyphens";
 
 /// A refused create's sentence by the field its report names; the message,
 /// which every other refusal reports, answers the text ceiling's own.

@@ -56,12 +56,16 @@ Choose a lowercase name (slug) unique in the workspace and provide a public `htt
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
+A server has a [limited time](config_reference.md#tools-web-and-mcp-servers) to start and list its tools, when you test it and at the start of each run.
+A test reads every page of the tool list, up to the reply size that the same table gives.
+When a test fails, `last_probe_error` says what the daemon met.
+
 Choose `none` for a public server or `bearer_secret` or `header_secret` for a server that needs a credential.
 Reference a workspace vault secret by name.
 The server record never stores plaintext tokens.
 
-Remote hosts follow the same three network settings as other destinations and require **Allow all**.
-Enabling a server does not bypass **Restrict** or **Packages** egress rules.
+Remote hosts follow the same three network settings as other destinations and require **Public internet**.
+Enabling a server does not turn on **Public internet** or **Packages**.
 
 When you enable at least one server, the following steps apply.
 
@@ -104,8 +108,8 @@ Dynamic webhooks use no per-workspace signing secret, though Jira keeps an optio
 The daemon verifies Zoho `X-ZDesk-JWT` headers against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
 
 Jira Cloud dynamic webhooks expire after 30 days.
-The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
-If a renewal fails, the 1-hour claim window lets a replica retry on the next sweep.
+The `connector:webhook_refresh` worker sleeps until a webhook is 15 days old, then renews it.
+If a renewal fails, whichever replica comes to it first tries it again an hour later.
 
 The daemon looks up the route's ID in the list. An ID that names no app returns 404 `UZ-CONN-004`.
 If the system workspace lacks a valid `app-<provider>` entry for a listed app, the daemon returns 503 `UZ-CONN-001`.
@@ -240,7 +244,7 @@ The registry already defines the signature check for `linear` and `slack`, so th
 
 | `verifier_scheme` | Reads | Needs `verifier_header` |
 |---|---|---|
-| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token of 1 to 128 characters. |
+| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token. |
 | `slack-v0` | Slack's fixed signature and timestamp headers | No, refused |
 | `svix-v1` | Svix's fixed headers | No, refused |
 
@@ -257,7 +261,7 @@ Connection setup and Transport Layer Security (TLS) negotiation count toward tha
 Separate clients keep slow sign-ins from delaying requests for credentials.
 
 The daemon releases its Postgres connection after loading credentials and before calling the provider.
-Set Slack deadlines for posting, reading threads and checking earlier answers under `[connectors.slack]` in the [configuration reference](config_reference.md#connectors).
+Set Slack deadlines for posting, reading threads and checking earlier answers under `[connectors.slack]` in the [configuration reference](config_reference.md#connectors-and-webhooks).
 
 ### Adding a provider
 
@@ -305,9 +309,9 @@ Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) veri
 
 A `retired` app accepts no new sign-in, and only workspaces that are connected still list it. Their connections keep working, and their tokens keep renewing.
 
-A replica locks the server row, reads the database clock and claims the expired grant for 30 seconds. Other replicas wait and reuse the saved token.
+A replica locks the server row, reads the database clock and claims the expired grant for 60 seconds. Other replicas wait and reuse the saved token.
 
-The owner rereads the grant and limits the exchange to the first 15 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
+The owner rereads the grant and limits the exchange to the first 30 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
 
 An abandoned claim expires automatically. If the provider rotated the token before a crash prevented saving it, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
 

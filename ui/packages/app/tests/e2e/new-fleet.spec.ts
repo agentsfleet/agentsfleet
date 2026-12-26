@@ -133,6 +133,8 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   let payload: FormData | undefined;
   await page.route(`**${direct}`, async route => {
     const request = route.request();
+    // The sidebar reads the fleet list from the same path.
+    if (request.method() !== "POST") return route.fallback();
     const raw = request.postDataBuffer();
     if (!raw) throw new Error("Expected multipart request body");
     payload = await new Response(Uint8Array.from(raw), {headers: request.headers()}).formData();
@@ -185,7 +187,7 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
     name = renamed;
     await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: '"renamed"'}});
   });
-  await page.route(url => url.pathname === CREATE_PATH && url.searchParams.has("limit"), route =>
+  await page.route(url => url.pathname === CREATE_PATH, route => route.request().method() !== "GET" ? route.fallback() :
     route.fulfill({json: {items: [{...FLEET_DETAIL, id: NEW_FLEET.id, name}], total: null, next_cursor: null}}));
   const requested = Promise.withResolvers<void>();
   await page.route(url => url.pathname === `${resource}/memories` && url.search === "", async route => {

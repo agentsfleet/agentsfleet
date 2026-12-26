@@ -14,7 +14,7 @@ function activity(operation: string, phase: string) {
 }
 
 it.each([
-  ["Work is blocked because someone stopped its run.", "Someone stopped the run."],
+  ["Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.", "Someone stopped the run."],
   ["Work is blocked because its run ended without a result: The summary was cut off. Resume the task to try again from its last saved progress.", "The summary was cut off."],
   ["Work is blocked because its run ended without a result: The summary was cut off Resume the task to try again from its last saved progress.", "The summary was cut off."],
   ["Work is blocked because its completion or recovery evidence could not be verified.", "The run ended before the goal could be confirmed."],
@@ -62,7 +62,7 @@ it("reads recorded reply text when the outcome has no stop reason", () => {
   const view = render(<TaskRunProgress data={{...empty, stopped: true}} />);
   expect(screen.getByText("The run ended before the goal could be confirmed.")).toBeTruthy();
   view.rerender(<TaskRunProgress data={{...empty, stopped: true, content: [
-    {type: "text", text: "Work is blocked because someone stopped its run."},
+    {type: "text", text: "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress."},
   ]}} />);
   expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
 });

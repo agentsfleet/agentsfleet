@@ -17,6 +17,7 @@ mod row;
 
 /// Candidate ceiling shared by discovery and its measurement, when the
 /// deployment's `[runners] turns_per_assignment_pass` names no other.
+// limit: RN24
 pub const MAX_CANDIDATES_PER_POLL: usize = 64;
 
 #[derive(Debug, Default)]

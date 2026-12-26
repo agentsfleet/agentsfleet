@@ -40,6 +40,7 @@
 //! `Z`, so the first `Z:` ends it whatever the identifier holds.
 
 pub mod struct_cursor;
+mod walk;
 
 pub(crate) use af_validate::Ceiling;
 use af_validate::Limit;
@@ -54,9 +55,11 @@ pub const QUERY_LIMIT: &str = "limit";
 pub const QUERY_SORT: &str = "sort";
 
 /// The page size when the caller names none.
+// limit: DM05
 pub const DEFAULT_LIMIT: u32 = 50;
 
 /// The largest page any caller may ask for.
+// limit: DM05
 pub const MAX_LIMIT: u32 = 100;
 
 /// The keyset lists' bound on `?limit`, for [`Page::parse`].
@@ -136,6 +139,7 @@ pub trait Boundary<S: SortOrder> {
 mod cursor;
 
 pub use self::cursor::{BoundaryKind, Comparator, Cursor, InvalidCursor};
+pub use self::walk::{After, Walk, Walked};
 
 /// One list request's paging, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]

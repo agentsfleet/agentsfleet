@@ -97,14 +97,19 @@ impl Error {
             // outage and an envelope that will not open are three different
             // answers: one table, read here, never copied.
             ErrorKind::Vault { source } => (source.code(), source.detail()),
-            // The provider family answers one code for the whole of it. The
-            // finer `UZ-PROVIDER-*` codes belong to the tenant plane's handler;
+            // Its own code, so a task whose goal check needs this key says
+            // that nobody set it.
+            ErrorKind::DecisionCredentialMissing { .. } => (
+                error_code::PROVIDER_PLATFORM_KEY_MISSING,
+                DETAIL_DECISION_KEY_MISSING,
+            ),
+            // The rest of the provider family answers one code. The finer
+            // `UZ-PROVIDER-*` codes belong to the tenant plane's handler;
             // declaring them on a path that cannot emit them would be an
             // unreferenced code that looks like coverage.
             ErrorKind::ProviderMalformed { .. }
             | ErrorKind::ProviderSecretMissing
             | ErrorKind::ProviderEndpoint { .. }
-            | ErrorKind::DecisionCredentialMissing { .. }
             | ErrorKind::DecisionCredentialInvalid { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 DETAIL_PROVIDER_UNRESOLVED,
@@ -210,6 +215,7 @@ impl Error {
 use af_core::error::DETAIL_DATABASE_UNAVAILABLE as DETAIL_UNAVAILABLE;
 const DETAIL_DATABASE_ERROR: &str = "The operation could not be completed";
 const DETAIL_PROVIDER_UNRESOLVED: &str = "The model provider could not be resolved";
+const DETAIL_DECISION_KEY_MISSING: &str = "No key is set for the goal check's model provider";
 const DETAIL_VAULT_INVALID: &str = "The stored credential is not a readable shape";
 const DETAIL_CREDENTIAL_MISSING: &str =
     "The fleet declared a credential this workspace does not hold";

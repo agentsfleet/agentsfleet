@@ -2,7 +2,7 @@
 // Accepts `<fleet_id>` positional or `--fleet <id>` flag; `--limit`
 // (default 20) and `--cursor` for pagination.
 
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
 import { HttpClient } from "../../services/http-client.ts";
@@ -11,8 +11,13 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { wsFleetSubagentsPath, wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { cliErrorCode } from "../../lib/cli-error-render.ts";
+import { readEveryPage } from "../../lib/every-page.ts";
+import { nextPageCommand } from "../../lib/next-page.ts";
 import { validateRequiredId } from "../../lib/id.ts";
-import { formatSubagentSummary, type SubagentSummaryRow } from "./lifecycle-activity.ts";
+import { formatSubagentSummary } from "./lifecycle-activity.ts";
+import { decodeSubagentPage } from "./read.ts";
+import { previewText } from "./turns.ts";
 import { ui, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
   ValidationError,
@@ -39,10 +44,6 @@ interface TurnRow {
 interface LogsResponse {
   readonly items?: ReadonlyArray<TurnRow>;
   readonly next_cursor?: string | null;
-}
-
-interface SubagentsResponse {
-  readonly subagents?: ReadonlyArray<SubagentSummaryRow>;
 }
 
 export interface LogsEffectFlags {
@@ -95,20 +96,25 @@ export const logsEffectFromFlags = (
     const path = `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`;
 
     const token = yield* resolveAuthToken;
-    const subagentsRes = yield* http
-      .request<SubagentsResponse>({ path: wsFleetSubagentsPath(wsId, fleetId), token })
-      .pipe(Effect.catch(() => Effect.succeed<SubagentsResponse>({ subagents: [] })));
-    const subagents = subagentsRes.subagents ?? [];
+    // The turns are what was asked for, so a failed subagent read is said
+    // beside them rather than taking them down with it.
+    const read = yield* Effect.result(
+      readEveryPage("subagent", wsFleetSubagentsPath(wsId, fleetId), token, decodeSubagentPage),
+    );
+    const subagents = Result.isSuccess(read) ? read.success.items : [];
+    const unread = Result.isFailure(read) ? read.failure : undefined;
     const res = yield* http.request<LogsResponse>({ path, token });
 
     if (output.format !== OUTPUT_FORMAT.text) {
       yield* output.success(LOGS_LISTED, {
         ...res,
-        ...(subagents.length > 0 ? { subagents } : {}),
+        ...(Result.isSuccess(read) && subagents.length > 0 ? { subagents: read.success.body.items } : {}),
+        ...(unread === undefined ? {} : { subagents_error: { code: cliErrorCode(unread), message: unread.detail } }),
       });
       return;
     }
 
+    if (unread !== undefined) yield* output.warn(`Subagents could not be read: ${unread.detail}`);
     const turns = res.items ?? [];
     if (turns.length === 0 && subagents.length === 0) {
       yield* output.info("No turns yet.");
@@ -119,9 +125,7 @@ export const logsEffectFromFlags = (
       yield* output.printSection("Turn Stream");
       for (const turn of turns) {
         const ts = instantCell(turn.created_at);
-        const summary = turn.response_text
-          ? turn.response_text.slice(0, 80)
-          : (turn.status ?? "");
+        const summary = previewText(turn.response_text) || (turn.status ?? "");
         yield* output.info(
           `  ${ui.dim(ts)}  ${turn.actor ?? EMPTY_CELL}  ${summary}`,
         );
@@ -137,7 +141,9 @@ export const logsEffectFromFlags = (
 
     if (res.next_cursor) {
       yield* output.info(
-        ui.dim(`  More: agentsfleet fleet logs --cursor=${res.next_cursor}`),
+        ui.dim(`  More: ${nextPageCommand("agentsfleet fleet logs", {
+          "--fleet": fleetId, "--limit": flags.limit, "--cursor": res.next_cursor,
+        })}`),
       );
     }
   });

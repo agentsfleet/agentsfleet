@@ -90,8 +90,8 @@ struct Harness {
     current: watch::Sender<Option<Arc<SessionSender>>>,
     running: Arc<Running>,
     policies: watch::Sender<Option<Arc<OwnedFrame>>>,
-    assignments: mpsc::Sender<Assigned>,
-    _assigned: mpsc::Receiver<Assigned>,
+    assignments: mpsc::UnboundedSender<Assigned>,
+    _assigned: mpsc::UnboundedReceiver<Assigned>,
 }
 
 impl Harness {
@@ -100,7 +100,7 @@ impl Harness {
         let (current, session) = watch::channel(None);
         let (policies, watching) = watch::channel(None);
         let stream = StreamHandle::new(session, Arc::clone(&running), watching);
-        let (assignments, assigned) = mpsc::channel(af_wire::protocol::RUNS_MAX);
+        let (assignments, assigned) = mpsc::unbounded_channel();
         Self {
             plane: ControlPlane::new(Box::new(NoHttp), stream),
             current,

@@ -4,6 +4,12 @@ import { artifactPath } from "@/lib/api/turn-download";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// The hosting platform ends a response, a streaming one included, after 300
+// seconds unless the route asks for longer. 800 is the most it allows on our
+// plan (vercel.com/docs/functions/limitations). A literal, because Next reads
+// route settings without running the file.
+// limit: EX08
+export const maxDuration = 800;
 
 type Params = {params: Promise<Parameters<typeof artifactPath>[0]>};
 

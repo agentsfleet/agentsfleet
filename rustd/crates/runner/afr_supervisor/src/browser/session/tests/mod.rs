@@ -23,6 +23,7 @@ use self::guest::BrowserGuest;
 use super::{Egress, Peer, Session};
 
 mod guest;
+mod launch;
 mod lifecycle;
 mod network;
 mod pages;

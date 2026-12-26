@@ -45,8 +45,6 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub checkpoint: Checkpoint,
     #[garde(dive)]
-    pub context: super::tuning::ContextTuning,
-    #[garde(dive)]
     pub billing: super::tuning::BillingTuning,
     #[garde(dive)]
     pub durable_tasks: super::tuning::DurableTasksTuning,

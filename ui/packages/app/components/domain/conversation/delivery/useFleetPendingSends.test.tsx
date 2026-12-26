@@ -35,7 +35,7 @@ describe("useFleetPendingSends", () => {
     ]);
     expect(second.result.current.writers.find("op-1")?.text).toBe("retry after navigation");
     act(() => second.result.current.writers.dismiss("op-1"));
-    expect(second.result.current.pending).toEqual([]);
+    expect(second.result.current.pending).toMatchObject([{ operationId: "op-1", text: "", state: PENDING_SEND_STATE.DISMISSED }]);
   });
 
   it("keeps its writers stable across ledger writes, so a callback built on them is not rebuilt", () => {

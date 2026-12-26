@@ -13,7 +13,7 @@ mod types;
 use std::borrow::Cow;
 
 use af_core::clock;
-use af_wire::credentials::MintCredentialRequest;
+use af_wire::{credentials::MintCredentialRequest, durable_task::DurableTaskEffectInput};
 use afd_api_wire::access::namespace;
 
 use super::DurableTaskRun;
@@ -21,9 +21,17 @@ use crate::{Result, policy::access::is_restricted_on, run::RunService};
 
 pub(in crate::durable_task) use http::{Reader, Session};
 pub(in crate::durable_task) use preflight::LiveHead;
-pub(super) use publish::{Published, Reconciled};
+pub(super) use publish::{Published, ReceiptIdentity, Reconciled};
 pub(super) use types::BoundPr;
 pub(in crate::durable_task) use types::StoredTarget;
+
+/// What a session may do, and for one that publishes, whether GitHub makes its
+/// credential `anew`.
+#[derive(Clone, Copy)]
+enum Access {
+    Read,
+    Publish { anew: bool },
+}
 
 /// Trusted publisher transport; credentials never reach the coding model.
 #[derive(Debug, Clone)]
@@ -57,8 +65,21 @@ impl Github {
         Self { plane, client }
     }
 
-    pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<Session<'_>> {
-        self.session_with(run, false).await
+    /// A session that publishes `input`. When the credential held may not edit
+    /// the workflow files `input` changes, GitHub is asked for another: an owner
+    /// may have allowed it since.
+    pub(super) async fn publisher(
+        &self,
+        run: DurableTaskRun<'_>,
+        input: &DurableTaskEffectInput,
+    ) -> Result<Session<'_>> {
+        let held = self
+            .session_with(run, Access::Publish { anew: false })
+            .await?;
+        if held.withheld(input).is_none() {
+            return Ok(held);
+        }
+        self.session_with(run, Access::Publish { anew: true }).await
     }
 
     /// A read session from a credential an earlier read kept.
@@ -67,7 +88,7 @@ impl Github {
     }
 
     pub(super) async fn read_session(&self, run: DurableTaskRun<'_>) -> Result<Session<'_>> {
-        self.session_with(run, true).await
+        self.session_with(run, Access::Read).await
     }
 
     /// Mints a read-only GitHub session for a `ready` or `waiting` task.
@@ -83,21 +104,24 @@ impl Github {
         Ok(Session::new(&self.client, credential, installation, true))
     }
 
-    async fn session_with(&self, run: DurableTaskRun<'_>, read_only: bool) -> Result<Session<'_>> {
+    async fn session_with(&self, run: DurableTaskRun<'_>, access: Access) -> Result<Session<'_>> {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
             fencing_token: run.fencing_token,
             integration: Cow::Borrowed("github"),
             scope: None,
         };
-        let credential = if read_only {
-            self.plane
-                .mint_durable_task_reader(run.runner_id, &request, clock::now())
-                .await?
-        } else {
-            self.plane
-                .mint_durable_task_publisher(run.runner_id, &request, clock::now())
-                .await?
+        let credential = match access {
+            Access::Read => {
+                self.plane
+                    .mint_durable_task_reader(run.runner_id, &request, clock::now())
+                    .await?
+            }
+            Access::Publish { anew } => {
+                self.plane
+                    .mint_durable_task_publisher(run.runner_id, &request, clock::now(), anew)
+                    .await?
+            }
         };
         let scope = self
             .plane
@@ -110,7 +134,7 @@ impl Github {
             &self.client,
             credential,
             installation,
-            read_only,
+            matches!(access, Access::Read),
         ))
     }
 

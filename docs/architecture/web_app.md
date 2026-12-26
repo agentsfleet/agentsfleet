@@ -29,7 +29,7 @@ Each fleet has one conversation, which starts when you send your first message o
 | Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
 | Live chat transport | direct `fetch` SSE over CORS on canonical origins (`FleetRoute::TurnsStream`); `/live/v1/workspaces/{workspaceId}/…` fallback elsewhere | `lib/streaming/chat-connection.ts`, `lib/auth/browser-api.ts`, `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
-| Stream lifetime | Allow 30 seconds to connect. Renew the stream after 240 seconds. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
+| Stream lifetime | Renew the stream after 240 seconds. No other clock ends it. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
 | Chat library | `@assistant-ui/react`, pinned exactly and patched; `@assistant-ui/store`, pinned by an override | `package.json` and the root `package.json` |
 
 ```text
@@ -160,7 +160,7 @@ Select **Try again** to repeat the lookup.
 The [approval summary](../../ui/packages/app/components/domain/approvals/FleetApprovalSummary.tsx) stays open and clears the notice when the API confirms the list is empty.
 
 Changing the model in the header sends one `PATCH F` with `model_ref`.
-New fleets start with **Allow all** on and **Packages** off.
+New fleets start with **Public internet** on and **Packages** off.
 Changing either switch sends one `PATCH F`.
 
 ### Files and run details in chat
@@ -179,7 +179,7 @@ Only an exact match in that answer’s `artifacts` array enables the same filena
 While files are pending, the thread refreshes progress with one abortable read per reply.
 
 **Cancel** and **Retry** act inline. A ready filename saves directly.
-The proxy limits time to response headers and streams the body until completion or disconnect.
+The proxy sets no time limit of its own and streams the body until completion, disconnect or the [host's limit](./config_reference.md#app).
 
 Markdown image destinations use the control too. The browser never fetches a guest path.
 Reopening the conversation uses the bindings on the history page.
@@ -238,7 +238,7 @@ When you press **Send**, the browser tracks the message by its operation identif
 If the response gets lost, **Resend** uses the same identifier.
 The daemon returns the original turn if it already accepted the message.
 
-`lib/streaming/pending-sends.ts` keeps pending messages in `localStorage` for up to a day across tabs and reloads.
+`lib/streaming/pending-sends.ts` keeps pending messages in `localStorage` across tabs and reloads until you send or dismiss them.
 It separates messages by person, workspace and fleet.
 Dismissing a message leaves a record so another tab cannot bring it back.
 

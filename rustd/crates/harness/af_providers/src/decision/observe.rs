@@ -126,15 +126,13 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             AnswerOutcome::Answered { .. } => DecisionOutcome::Completed,
             AnswerOutcome::Refused => DecisionOutcome::Refused,
             AnswerOutcome::Invalid {
-                reason: DecisionInvalid::Model,
-            } => DecisionOutcome::InvalidModel,
-            AnswerOutcome::Invalid {
                 reason: DecisionInvalid::Usage,
             } => DecisionOutcome::InvalidUsage,
             AnswerOutcome::Invalid {
                 reason: DecisionInvalid::Answers,
             } => DecisionOutcome::InvalidAnswers,
         },
+        Err(error) if error.decision_timed_out() => DecisionOutcome::Timeout,
         Err(error) => match error.kind() {
             ErrorKind::DecisionEndpoint { .. }
             | ErrorKind::DecisionBuild { .. }
@@ -152,13 +150,6 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             ErrorKind::DecisionStatus { .. } => DecisionOutcome::ProviderFailure,
             ErrorKind::DecisionOversize => DecisionOutcome::Oversize,
             ErrorKind::Unreadable { .. } => DecisionOutcome::Malformed,
-            ErrorKind::Lost { source }
-                if source
-                    .downcast_ref::<reqwest::Error>()
-                    .is_some_and(reqwest::Error::is_timeout) =>
-            {
-                DecisionOutcome::Timeout
-            }
             ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
             | ErrorKind::Ended { .. }
@@ -166,7 +157,7 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             | ErrorKind::Oversize { .. }
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Conversation { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Client { .. } => DecisionOutcome::Unknown,

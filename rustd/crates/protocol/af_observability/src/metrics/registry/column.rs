@@ -62,19 +62,13 @@ impl Number {
     }
 }
 
-/// Whether a reported number is the running total or the window's increment.
-///
-/// The SDK selects this at the EXPORTER, never per family — which is the whole
-/// reason it is a column. One provider would silently rewrite the cost
-/// families' temporality, so the registry routes each family to the cumulative
-/// or the delta provider by what it declares here.
+/// What a reported number counts. Every family reports its running total, the
+/// one kind Grafana takes, so a row that declares another is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Temporality {
     /// Every export carries the running total; a dropped batch self-heals.
     Cumulative,
-    /// Every export carries only its window; a dropped batch is lost traffic.
-    Delta,
 }
 
 /// The operator legend a family is read under on a dashboard.

@@ -207,6 +207,14 @@ impl Error {
         }
     }
 
+    /// Whether the provider refused the request as longer than its model reads:
+    /// the same one is refused again, and a shorter one may be answered.
+    #[must_use]
+    pub fn is_context_full(&self) -> bool {
+        matches!(self.kind(), ErrorKind::Provider { source }
+            if source.report().is_context_overflow())
+    }
+
     /// Whether the reply passed the byte bound the embedder set
     /// ([`Connected::with_reply_bound`](crate::wire::Connected::with_reply_bound)).
     #[must_use]

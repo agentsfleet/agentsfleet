@@ -1,23 +1,47 @@
 use crate::tools::outbound::{RESPONSE_MAX_BYTES, Response};
 
-#[test]
-fn should_omit_a_truncated_body_without_hiding_its_incomplete_status() {
-    let body = "x".repeat(RESPONSE_MAX_BYTES);
-    let response = Response {
+fn answered(body: String, truncated: bool) -> String {
+    super::render(&Response {
         status: 200,
-        body: body.clone(),
-        truncated: true,
-        content_type: Some("text/plain".to_owned()),
+        body,
+        truncated,
         ..Response::default()
-    };
+    })
+}
 
-    let output = super::render(&response);
+// Value: protects=a long reply is read in part instead of being hidden, and
+// never fills the model's window; fails_when=any length is withheld whole, or
+// one past the output budget is handed over uncut; seam=what the model reads.
+#[test]
+fn a_body_is_shown_whole_up_to_the_output_budget_and_in_part_past_it() {
+    let whole = "x".repeat(40_000);
+    assert_eq!(
+        answered(whole.clone(), false),
+        format!("Status: 200\n\nResponse Body:\n{whole}")
+    );
 
-    assert!(output.starts_with("Status: 200\nContent-Type: text/plain\n"));
-    assert!(output.contains(&format!(
-        "[Response truncated at {RESPONSE_MAX_BYTES} bytes]"
-    )));
-    assert!(output.contains("Incomplete response body omitted"));
-    assert!(!output.contains(&body));
-    assert!(output.len() < 1024);
+    for length in [40_001, 1024 * 1024 + 1, RESPONSE_MAX_BYTES] {
+        let half = "x".repeat(20_000);
+        assert_eq!(
+            answered("x".repeat(length), false),
+            format!(
+                "Status: 200\n\nResponse Body:\n{half}\n... {} bytes omitted ...\n{half}",
+                length - 40_000
+            )
+        );
+    }
+}
+
+#[test]
+fn a_reply_longer_than_the_hook_reads_says_where_reading_stopped() {
+    let output = answered("x".repeat(RESPONSE_MAX_BYTES), true);
+
+    assert!(
+        output.starts_with(
+            "Status: 200\n[Response truncated at 5242880 bytes]\n\nResponse Body:\nxxxx"
+        ),
+        "{}",
+        output.get(..100).unwrap_or_default()
+    );
+    assert!(output.contains("\n... 5202880 bytes omitted ...\n"));
 }

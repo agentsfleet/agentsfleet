@@ -33,6 +33,8 @@ pub use self::request::{Installed, TokenRequest};
 /// The one permission GitHub attaches to every installation token unasked,
 /// always at read. [`Granted::verify`] admits it and no other stranger.
 const AMBIENT_READ: &str = "metadata";
+/// The permission to add or change a workflow file.
+const WORKFLOWS: &str = "workflows";
 
 /// Run-mode permission ceiling for a GitHub App installation token.
 ///

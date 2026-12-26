@@ -1,7 +1,7 @@
 //! One bounded Streamable HTTP session, from initialization to the final tool page.
 
 use super::{
-    MAX_PROBE_BODY_BYTES, ProbeTarget, ProbedTool, Result, apply_auth, extract_tools,
+    MAX_PROBE_BODY_BYTES, ProbeTarget, ProbedTool, Result, apply_auth, detail, extract_tools,
     parse_rpc_body, raise,
 };
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
@@ -32,9 +32,9 @@ impl Session<'_> {
             .json(payload)
             .send()
             .await
-            .map_err(|_io| raise::mcp_probe_failed("MCP server unreachable or timed out"))?;
+            .map_err(|_io| raise::mcp_probe_failed(detail::MCP_PROBE_UNREACHABLE))?;
         if !reply.status().is_success() {
-            return Err(raise::mcp_probe_failed("MCP server rejected the request"));
+            return Err(raise::mcp_probe_failed(detail::MCP_PROBE_REJECTED));
         }
         if self.id.is_none() {
             self.id = reply
@@ -56,19 +56,17 @@ impl Session<'_> {
         while let Some(chunk) = reply
             .chunk()
             .await
-            .map_err(|_body| raise::mcp_probe_failed("MCP response body could not be read"))?
+            .map_err(|_body| raise::mcp_probe_failed(detail::MCP_PROBE_BODY_UNREAD))?
         {
             self.remaining = self
                 .remaining
                 .checked_sub(chunk.len())
-                .ok_or_else(|| raise::mcp_probe_failed("MCP response body exceeded limit"))?;
+                .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_PROBE_TOO_LONG))?;
             body.extend_from_slice(&chunk);
         }
         let answer = parse_rpc_body(&content_type, &body)?;
         if answer.get("id") != payload.get("id") || answer.get("error").is_some() {
-            return Err(raise::mcp_probe_failed(
-                "MCP server returned an unsuccessful RPC response",
-            ));
+            return Err(raise::mcp_probe_failed(detail::MCP_PROBE_RPC_FAILED));
         }
         Ok(answer)
     }
@@ -91,7 +89,7 @@ pub(super) async fn list_tools(
     session.version = Some(
         init.pointer("/result/protocolVersion")
             .and_then(Value::as_str)
-            .ok_or_else(|| raise::mcp_probe_failed("MCP protocol negotiation failed"))?
+            .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_PROBE_NO_VERSION))?
             .to_owned(),
     );
     session
@@ -100,7 +98,7 @@ pub(super) async fn list_tools(
     let mut params = json!({});
     let mut tools = Vec::new();
     let mut cursors = std::collections::HashSet::new();
-    for id in 2..=257 {
+    for id in 2_u64.. {
         let page = session
             .post(&json!({"jsonrpc":"2.0","id":id,"method":"tools/list","params":params}))
             .await?;
@@ -113,7 +111,9 @@ pub(super) async fn list_tools(
         }
         params = json!({"cursor":cursor});
     }
-    Err(raise::mcp_probe_failed(
-        "MCP tool pagination exceeded its limit",
-    ))
+    Err(raise::mcp_probe_failed(detail::MCP_PROBE_PAGE_REPEATED))
 }
+
+#[cfg(test)]
+#[path = "probe_session_tests.rs"]
+mod tests;

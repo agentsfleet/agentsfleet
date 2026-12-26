@@ -46,6 +46,7 @@ export {
 // merged through the id-deduping mergeBackfill.
 
 
+// limit: AP05
 const IDLE_RELEASE_MS = 30_000;
 
 // Module-level, not per-entry: a pending send's optimistic row deliberately

@@ -66,12 +66,10 @@ impl std::fmt::Debug for ProviderSecret {
     }
 }
 
-/// Upper bound on a user document, in bytes.
-///
-/// Smaller than the key set's cap because a user document is smaller, and the
-/// bound exists for the same reason: the response is not this daemon's to
-/// trust.
-pub const USER_MAX_RESPONSE_BYTES: usize = 64 * 1024;
+/// The most the daemon reads of one reply from the identity provider: the size
+/// of one small request, since the reply is not this daemon's to trust.
+// limit: AU05
+pub const USER_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// The claim a subject resolves to when the provider knows them and an operator
 /// has provisioned nothing.

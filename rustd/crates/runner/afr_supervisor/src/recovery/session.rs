@@ -8,8 +8,8 @@ use crate::{Result, error};
 use af_chunk_store::READ_WINDOW;
 use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::{
-    CheckpointAuthorizationInput, CheckpointObjectsInput, CheckpointPinInput, CheckpointPlaintext,
-    CheckpointTransferPurpose, CheckpointUploadsInput,
+    CHECKPOINT_BATCH, CheckpointAuthorizationInput, CheckpointObjectsInput, CheckpointPinInput,
+    CheckpointPlaintext, CheckpointTransferPurpose, CheckpointUploadsInput,
 };
 use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
@@ -57,7 +57,7 @@ impl Session<'_> {
         descriptors: Vec<CheckpointPlaintext>,
     ) -> Result<Vec<Object>> {
         self.renew().await?;
-        if descriptors.is_empty() || descriptors.len() > 256 {
+        if descriptors.is_empty() || descriptors.len() > CHECKPOINT_BATCH {
             return Err(error::config("checkpoint registration batch is invalid"));
         }
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;

@@ -85,7 +85,7 @@ test("an interrupted send offers inline retry and reuses the original operation"
 
 test("the workspace picker inserts only active fleets and keeps the unsent words", async ({page, chatProbe}, info) => {
   let reads = 0;
-  await page.route(`**/live/v1/workspaces/${WORKSPACE}/fleets?limit=*`, route => {
+  await page.route(url => url.pathname === `/live/v1/workspaces/${WORKSPACE}/fleets` && !url.searchParams.has("name"), route => {
     reads++;
     return route.fulfill({json: {items: fleets, next_cursor: null, total: null}});
   });
@@ -120,7 +120,7 @@ test("the workspace picker inserts only active fleets and keeps the unsent words
 });
 
 test("the @ toolbar opens the workspace picker and can replace the current recipient", async ({page, chatProbe}) => {
-  await page.route(`**/live/v1/workspaces/${WORKSPACE}/fleets?limit=*`, route =>
+  await page.route(url => url.pathname === `/live/v1/workspaces/${WORKSPACE}/fleets` && !url.searchParams.has("name"), route =>
     route.fulfill({json: {items: fleets, next_cursor: null, total: null}}));
   await page.goto(chatProbe + "?address=1");
   const input = page.getByRole("textbox", {name: "Message your fleet…"});

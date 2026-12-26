@@ -60,9 +60,10 @@ fn every_sentence_is_one_of_the_declared_details() {
         detail::MCP_SLUG_TAKEN,
         detail::MCP_URL_INVALID,
         detail::MCP_VAULT_ENTRY_NOT_FOUND,
-        detail::MCP_PROBE_FAILED,
         detail::MCP_VERSION_CONFLICT,
-        detail::MCP_INVALID_INPUT,
+        // The reasons the samples below were raised with.
+        "MCP probe timed out",
+        detail::MCP_SLUG,
     ];
     for (label, error) in one_of_each_kind() {
         assert!(

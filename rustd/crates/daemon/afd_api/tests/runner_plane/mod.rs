@@ -252,6 +252,7 @@ mod retired;
 mod memory;
 
 mod satellites;
+mod timer_pages;
 
 mod integration_schedule_guard;
 

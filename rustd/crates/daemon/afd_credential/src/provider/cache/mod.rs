@@ -71,6 +71,7 @@ pub const PLATFORM_KEY_ENTRIES: u64 = 1_024;
 /// resolution read per replica per interval. It holds while the replica
 /// resolves keys, because the cache frees an expired entry only inside its own
 /// calls and [`PlatformKeys::sweep`] makes one before each read.
+// limit: AU08
 pub const PLATFORM_KEY_TTL: Duration = Duration::from_mins(5);
 
 /// The catalogue version, the platform secret's id and the digest of what it

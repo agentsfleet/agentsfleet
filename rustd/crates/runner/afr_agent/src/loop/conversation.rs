@@ -218,6 +218,10 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         }
     }
 
+    fn refit(&mut self, failure: &af_providers::Error) -> bool {
+        self.refits(failure)
+    }
+
     fn model(&self) -> &af_providers::Provider {
         self.shared.provider
     }

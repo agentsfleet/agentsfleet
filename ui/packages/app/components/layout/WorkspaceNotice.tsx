@@ -1,50 +1,42 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import {
-  Toast,
-  useResettableTimeout,
-  type ToastSeverity,
-} from "@agentsfleet/design-system";
+import { useCallback, useMemo, useState } from "react";
+import { Toast, cn, type ToastSeverity } from "@agentsfleet/design-system";
+import { useNoticeTimer } from "./use-notice-timer";
 
-const WORKSPACE_NOTICE_MS = 2800;
-
-export type WorkspaceNoticeValue = {
+export type WorkspaceNoticeState = {
+  /** Counts up, so a second notice with the same words gets its own time. */
+  id: number;
   message: string;
   severity: ToastSeverity;
+  visible: boolean;
+  dismiss: () => void;
 };
 
-type WorkspaceNoticeState = {
-  value: WorkspaceNoticeValue;
-  visible: boolean;
-};
+const NO_NOTICE = { id: 0, message: "", severity: "info", visible: false } as const;
 
 export function useWorkspaceNotice() {
-  const [notice, setNotice] = useState<WorkspaceNoticeState | null>(null);
-  const timer = useResettableTimeout();
-  const showNotice = useCallback(
-    (severity: ToastSeverity, message: string) => {
-      const value = { severity, message };
-      setNotice({ value, visible: true });
-      timer.start(
-        () => setNotice({ value, visible: false }),
-        WORKSPACE_NOTICE_MS,
-      );
-    },
-    [timer],
-  );
+  const [shown, setShown] = useState<Omit<WorkspaceNoticeState, "dismiss">>(NO_NOTICE);
+  const showNotice = useCallback((severity: ToastSeverity, message: string) => {
+    setShown(({ id }) => ({ id: id + 1, message, severity, visible: true }));
+  }, []);
+  const dismiss = useCallback(() => setShown((current) => ({ ...current, visible: false })), []);
+  const notice = useMemo<WorkspaceNoticeState>(() => ({ ...shown, dismiss }), [shown, dismiss]);
   return { notice, showNotice };
 }
 
-export function WorkspaceNotice({ notice }: { notice: WorkspaceNoticeState | null }) {
+/** Stays long enough to read, and for as long as the pointer rests on it. */
+export function WorkspaceNotice({ notice }: { notice: WorkspaceNoticeState }) {
+  const held = useNoticeTimer(notice);
   return (
     <Toast
-      visible={notice?.visible ?? false}
-      severity={notice?.value.severity ?? "info"}
-      className="pointer-events-none fixed right-4 top-16 z-50 max-w-sm"
+      visible={notice.visible}
+      severity={notice.severity}
+      className={cn("fixed right-4 top-16 z-50 max-w-sm", !notice.visible && "pointer-events-none")}
       data-testid="workspace-toast"
+      {...held}
     >
-      {notice?.value.message ?? ""}
+      {notice.message}
     </Toast>
   );
 }

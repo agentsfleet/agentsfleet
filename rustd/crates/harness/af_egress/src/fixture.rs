@@ -72,7 +72,6 @@ pub fn policy() -> ExecutionPolicy<'static> {
             repair_branch: Some(BRANCH.into()),
         }),
         context: ContextBudget {
-            tool_window: 8,
             memory_checkpoint_every: 0,
             stage_chunk_threshold: 0.8,
             model: "m".into(),

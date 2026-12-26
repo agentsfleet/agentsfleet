@@ -19,13 +19,9 @@
 ///
 /// # Newest first, because the page is now every state at once
 ///
-/// This read was oldest-first while `status` was mandatory: the pending queue's
-/// oldest row is its most urgent, being nearest its deadline. Now that an
-/// absent `status` returns all five states, `LIMIT` picks from the whole
-/// history, and oldest-first would make page one the fifty most ANCIENT gates
-/// in the workspace — settled rows from months ago, with today's queue off the
-/// page. The row still carries `expires_at`, so urgency is readable without
-/// imposing its order on everyone.
+/// An absent `status` returns all five states, so `LIMIT` picks from the whole
+/// history. Oldest-first would fill page one with the workspace's most ancient
+/// gates, and leave today's queue off it.
 ///
 /// # The keyset predicate compares uuid to uuid
 ///
@@ -64,21 +60,16 @@
 /// instead of reading the workspace's history for the few rows that match.
 /// That holds only for a plan made with the filter's values, which is why
 /// `Inbox::page` sends this statement unprepared.
-/// `timed_out` is never stored: it is a `pending` gate past its deadline, so
-/// that page binds `pending`, sets `$10`, and reads the same index.
 ///
 /// `$1` workspace, `$2` status filter, `$3` fleet filter, `$4` type filter,
-/// `$5` has-cursor, `$6` cursor instant, `$7` cursor id, `$8` limit, `$9` the
-/// status an unanswered gate past its deadline reads as, `$10` whether only
-/// gates past their deadline are wanted.
+/// `$5` has-cursor, `$6` cursor instant, `$7` cursor id, `$8` limit.
 pub(crate) const SELECT_GATE_PAGE: &str = include_str!("select_gate_page.sql");
 
 /// One gate by row id, workspace-scoped.
 ///
 /// The scope is an AUTHORIZATION and not a filter: a valid gate id belonging to
 /// another workspace resolves to no row, so a cross-tenant lookup leaks nothing
-/// beyond "not found". `$1` gate, `$2` workspace, `$3` the status an
-/// unanswered gate past its deadline reads as.
+/// beyond "not found". `$1` gate, `$2` workspace.
 pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql");
 
 /// Resolves one gate, and lifts any access restriction an approved
@@ -87,8 +78,8 @@ pub(crate) const SELECT_GATE_BY_ID: &str = include_str!("select_gate_by_id.sql")
 /// Two things about it are load-bearing:
 ///
 /// The `WHERE resolved_at IS NULL` on the UPDATE is the whole race decision,
-/// and it admits a gate past its deadline: nothing expires a gate, so an
-/// answer two hours late lands as one on time does. A gate whose fleet is
+/// and nothing expires a gate, so an answer lands however long the gate waited.
+/// A gate whose fleet is
 /// archived is not updated; [`SELECT_GATE_BY_ACTION`] then finds it
 /// unanswered.
 /// Two operators answering one gate at the same instant both run this

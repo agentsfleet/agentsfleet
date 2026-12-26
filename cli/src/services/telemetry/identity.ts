@@ -16,6 +16,7 @@ import type { TelemetryConfig } from "./types.ts";
 
 // Pinned from Supabase's identity.ts. Inactivity past this rotates
 // `session_id`; `device_id` stays permanent.
+// not a limit: it only groups usage events
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 const CONSENT_GRANTED = "granted" as const;
 

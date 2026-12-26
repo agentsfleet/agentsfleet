@@ -19,7 +19,6 @@ use afd_turns::view::{Cursor, TurnDetailRow, TurnRow, next_cursor};
 use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use axum::response::{IntoResponse as _, Response};
-use const_format::concatcp;
 use serde::Deserialize;
 
 use afd_http::handler::{FleetPath, parse_id};
@@ -38,35 +37,17 @@ const EVENT_DETAIL: &str = "fleet_turn_detail_failed";
 /// The refusal a fleet segment that is not an identifier earns.
 const DETAIL_FLEET_ID: &str = "fleet_id must be a UUIDv7";
 
-/// The refusal an event segment this daemon will not look up earns.
-///
-/// Names the bound rather than presence: an over-long identifier was sent,
-/// and telling its sender it is missing sends them looking for the wrong fix.
-const DETAIL_TURN_ID: &str = concatcp!("turn_id must be 1-", TURN_ID_MAX_LEN, " bytes");
-
 /// The refusal an event this workspace and fleet do not hold earns.
 ///
 /// `S_EVENT_NOT_FOUND`, kept verbatim.
 const DETAIL_TURN_NOT_FOUND: &str = "Turn not found";
 
-/// The longest event identifier this surface will look up.
-///
-/// `TURN_ID_MAX_LEN`, mirrored. `turn_id` is the producer's key on `thread.turns` and
-/// arrives on the wire from the producer rather than being minted here, so
-/// there is no shape to validate. This bound only refuses an identifier long
-/// enough to be an attack on the index rather than a lookup.
-const TURN_ID_MAX_LEN: usize = 256;
-
 /// The segments the expanded read's template carries.
-#[derive(Debug, Deserialize, garde::Validate)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct TurnPath {
     /// The fleet named in the path, still text.
-    // Parsed rather than bounded: an identifier has one length.
-    #[garde(skip)]
     pub fleet_id: String,
-    /// The event named in the path. Free-form TEXT, never an identifier this
-    /// daemon minted.
-    #[garde(length(bytes, min = 1, max = TURN_ID_MAX_LEN))]
+    /// The turn named in the path, still text.
     pub turn_id: String,
 }
 
@@ -188,7 +169,6 @@ pub(crate) async fn detail<D: TenantPlane>(
     Path(path): Path<TurnPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet(&path.fleet_id)?;
-    let path = bounded_path(path)?;
 
     let found = services
         .events()
@@ -214,16 +194,6 @@ pub(crate) async fn detail<D: TenantPlane>(
     )
     .await?;
     Ok(Json(expanded_with_uploads(&event, &uploads)).into_response())
-}
-
-/// A path whose `turn_id` its bound has proved, or the refusal naming it.
-///
-/// The bound is the only one either event path declares, so any report is
-/// that one; the store is never asked for an identifier it could not hold.
-fn bounded_path<P: garde::Validate<Context = ()>>(path: P) -> Result<garde::Valid<P>, Refusal> {
-    garde::Unvalidated::new(path)
-        .validate()
-        .map_err(|_report| Refusal::malformed(DETAIL_TURN_ID))
 }
 
 /// The fleet the path names, or the refusal a non-identifier earns.

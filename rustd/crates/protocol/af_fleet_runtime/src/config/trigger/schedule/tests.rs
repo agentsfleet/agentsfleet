@@ -1,21 +1,12 @@
-//! A cron trigger's schedule: one check for a trigger list's parse and the
-//! daemon's schedule routes.
+//! A schedule's cron expression, as the daemon's schedule routes check it.
 
 use garde::Unvalidated;
-use serde_json::json;
 
 use super::{CronSchedule, REASON_INVALID_SCHEDULE, check_schedule};
-use crate::config::parse_triggers;
 use crate::error::{Error, ErrorKind};
 
 /// The minute field spans 0 to 59, so minute 61 is outside it.
 const MINUTE_61: &str = "61 * * * *";
-
-/// A trigger list whose one cron trigger fires on `schedule`.
-fn triggers(schedule: &str) -> String {
-    json!([{"type": "cron", "schedule": schedule, "timezone": "UTC", "message": "Daily check"}])
-        .to_string()
-}
 
 /// The verdict [`check_schedule`] gives `expression`, once its bound held.
 fn checked(expression: &str) -> Result<(), Error> {
@@ -47,20 +38,10 @@ fn is_schedule_refusal<T>(outcome: &Result<T, Error>) -> bool {
     )
 }
 
-/// A trigger list's parse refuses minute 61 through the same function the
-/// daemon's schedule routes call, so a trigger and a schedule route reach one
-/// verdict.
 #[test]
 fn af_fleet_runtime_refuses_an_invalid_cron_schedule() -> Result<(), Error> {
-    assert!(is_schedule_refusal(&parse_triggers(&triggers(MINUTE_61))));
     assert!(is_schedule_refusal(&checked(MINUTE_61)));
-
-    let accepted = parse_triggers(&triggers("0 9 * * *"))?;
-    assert!(matches!(
-        accepted.first(),
-        Some(crate::config::Trigger::Cron(cron)) if &*cron.schedule == "0 9 * * *"
-    ));
-    Ok(())
+    checked("0 9 * * *")
 }
 
 /// The parser reads `@daily` and `MON`; the scheduler is not handed either.
@@ -77,10 +58,6 @@ fn an_alias_or_a_named_field_is_refused_though_the_parser_reads_it() {
         assert!(
             is_schedule_refusal(&checked(expression)),
             "`{expression}` is not five numeric fields"
-        );
-        assert!(
-            is_schedule_refusal(&parse_triggers(&triggers(expression))),
-            "the trigger list parse refuses `{expression}` too"
         );
     }
 }
@@ -135,27 +112,16 @@ fn malformed_text_is_refused_by_the_parser() {
 fn a_long_cron_expression_is_judged_by_the_parser() {
     let valid = format!("{}7 * * * *", "7,".repeat(100));
     assert!(!breaks_the_bound(&valid), "300 characters hold the bound");
-    assert!(
-        parse_triggers(&triggers(&valid)).is_ok(),
-        "a long valid list parses"
-    );
+    assert!(checked(&valid).is_ok(), "a long valid list parses");
     let junk = format!("{} * * * *", "x".repeat(200));
     assert!(!breaks_the_bound(&junk));
-    assert!(is_schedule_refusal(&parse_triggers(&triggers(&junk))));
+    assert!(is_schedule_refusal(&checked(&junk)));
     assert!(breaks_the_bound(""), "an empty expression holds no bound");
 }
 
-/// A schedule past the text ceiling is refused before the parser reads it,
-/// with the same refusal an unparseable one gets, so the author is told which
-/// key to change rather than shown a bound report.
+/// A schedule past the text ceiling never reaches the parser.
 #[test]
-fn a_schedule_past_the_text_ceiling_is_refused_before_the_parser() {
+fn a_schedule_past_the_text_ceiling_breaks_the_bound() {
     let past = format!("{}7 * * * *", "7,".repeat(af_validate::TEXT_MAX_CHARS));
     assert!(breaks_the_bound(&past));
-
-    let refused = super::Cron::parse(Some(past), None, None);
-    assert!(matches!(
-        refused.as_ref().map_err(Error::kind),
-        Err(ErrorKind::InvalidTriggerSet { reason }) if *reason == REASON_INVALID_SCHEDULE
-    ));
 }

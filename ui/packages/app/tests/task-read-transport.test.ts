@@ -23,7 +23,7 @@ describe("task reads at the browser HTTP boundary", () => {
     expect(await readDurableTask("workspace/one", "fleet?two", DURABLE_TASK_IDS[0], signal)).toEqual({kind: "ready", value: expected});
     const calls = network.mock.calls;
     expect(calls.map(([path]) => path)).toEqual([
-      "/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks?limit=100",
+      "/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks",
       `/live/v1/workspaces/workspace%2Fone/fleets/fleet%3Ftwo/durable_tasks/${DURABLE_TASK_IDS[0]}`,
     ]);
     for (const [, options] of calls) expect(options).toMatchObject({cache: "no-store", redirect: "manual", signal: expect.any(AbortSignal)});
@@ -59,10 +59,10 @@ describe("task reads at the browser HTTP boundary", () => {
     expect(network).toHaveBeenCalledTimes(7);
   });
 
-  it("bounds header and body waits with the same deadline and propagates caller cancellation", async () => {
+  it("waits for headers and body without a clock, and ends both when the caller cancels", async () => {
     const nativeFetch = (globalThis as {__realFetch?: typeof fetch}).__realFetch!;
     const deadlineFactory = vi.spyOn(AbortSignal, "timeout");
-    let mode: "headers" | "body" | "caller" = "headers";
+    let mode: "headers" | "body" = "headers";
     let received = 0;
     let headers = 0;
     let closed = 0;
@@ -90,25 +90,23 @@ describe("task reads at the browser HTTP boundary", () => {
     });
     vi.stubGlobal("fetch", network);
     try {
-      for (const [index, boundary] of (["headers", "body", "caller"] as const).entries()) {
+      for (const [index, boundary] of (["headers", "body"] as const).entries()) {
         mode = boundary;
-        const deadline = new AbortController();
         const caller = new AbortController();
         callers.push(caller);
-        deadlineFactory.mockReturnValueOnce(deadline.signal);
         let completed: unknown;
         const reading = readDurableTasks("w", "f", caller.signal).then(result => {completed = result;});
         reads.push(reading);
         await vi.waitFor(() => expect(received).toBe(index + 1), {timeout: 5_000});
         if (boundary === "body") await vi.waitFor(() => expect(headers).toBe(1), {timeout: 5_000});
         expect(completed).toBeUndefined();
-        if (boundary === "caller") caller.abort();
-        else deadline.abort(new DOMException("deadline", "TimeoutError"));
-        await vi.waitFor(() => expect(completed).toEqual({kind: "failed", reason: boundary === "caller" ? "unreachable" : "timeout"}), {timeout: 5_000});
+        caller.abort();
+        await vi.waitFor(() => expect(completed).toEqual({kind: "failed", reason: "unreachable"}), {timeout: 5_000});
         await vi.waitFor(() => expect(closed).toBe(index + 1), {timeout: 5_000});
         expect(network).toHaveBeenCalledTimes(index + 1);
       }
-      expect([received, headers, closed]).toEqual([3, 1, 3]);
+      expect([received, headers, closed]).toEqual([2, 1, 2]);
+      expect(deadlineFactory).not.toHaveBeenCalled();
     } finally {
       for (const caller of callers) caller.abort();
       server.closeAllConnections();
@@ -129,9 +127,9 @@ it("reads all current task pages in order with the newest version of each task",
   vi.stubGlobal("fetch", network);
   expect(await readDurableTasks("w", "f", new AbortController().signal)).toEqual({kind: "ready", value: {items: [newer, second], next_cursor: null}});
   expect(network.mock.calls.map(([url]) => url)).toEqual([
-    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100",
-    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100&starting_after=first%2Fid",
-    "/live/v1/workspaces/w/fleets/f/durable_tasks?limit=100&starting_after=earlier%3Aid",
+    "/live/v1/workspaces/w/fleets/f/durable_tasks",
+    "/live/v1/workspaces/w/fleets/f/durable_tasks?starting_after=first%2Fid",
+    "/live/v1/workspaces/w/fleets/f/durable_tasks?starting_after=earlier%3Aid",
   ]);
 });
 

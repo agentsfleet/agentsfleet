@@ -54,11 +54,6 @@ impl DurableTaskRecovery {
             provider: provider.to_owned(),
             root,
         };
-        if !af_validate::serialized_within(&history, 64 * 1024 * 1024) {
-            return Err(crate::error::recovery_invalid(
-                "private task history exceeds its byte limit",
-            ));
-        }
         let history = Zeroizing::new(serde_json::to_vec(&history)?);
         Ok(Self {
             task,
@@ -82,11 +77,6 @@ impl DurableTaskRecovery {
         provider: &str,
         scrub: &af_secrets::Scrub,
     ) -> Result<RootRecovery> {
-        if bytes.len() > 64 * 1024 * 1024 {
-            return Err(crate::error::recovery_invalid(
-                "private task history exceeds its byte limit",
-            ));
-        }
         let mut history: History = serde_json::from_slice(bytes)
             .map_err(|source| crate::error::recovery_source("private task history", source))?;
         if history.format != 2 || history.durable_task_id != task.durable_task_id {

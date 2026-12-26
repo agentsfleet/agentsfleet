@@ -1,11 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use af_core::paging::Walk;
 use af_crypto::entropy::Entropy;
 use afd_cron::{TimerDispatcher, TimerStore, TimerType};
 use jiff::Timestamp;
 
-use super::{DISPATCHER_SERIAL, TimerFixture};
+use super::{DISPATCHER_SERIAL, TimerFixture, create_oneshot};
 
 #[derive(Debug)]
 struct ConcurrentArmHandler {
@@ -114,5 +115,30 @@ async fn integration_concurrent_arm_during_sweep_is_not_clobbered() {
         .expect("db")
         .expect_err("unheld guard refuses cancel");
     assert_eq!(cancel_refused, afd_cron::Refused::Unheld);
+    fixture.cleanup().await;
+}
+
+/// A timer another build wrote in words this one does not know fails the list:
+/// left out, a person would think it is not set.
+#[tokio::test]
+async fn integration_a_timer_that_cannot_be_read_fails_the_list_and_is_not_left_out() {
+    let fixture = TimerFixture::seed().await;
+    let bus = afd_bus::test_util::lane().await.expect("lane bus");
+    let store = TimerStore::new(fixture.database.clone(), bus, Entropy::new());
+    let at = af_core::clock::after(af_core::clock::now(), Duration::from_hours(1));
+    let timer = create_oneshot(&store, &fixture, "Check the release.", at).await;
+    let walk = Walk::first(10);
+    let listed = store.list_for_fleet(&fixture.fleet, &walk).await;
+    assert_eq!(listed.expect("one timer").rows.len(), 1);
+    sqlx::query("UPDATE loops.timers SET cancel_condition = 'from-a-newer-build' WHERE id = $1")
+        .bind(&timer.id)
+        .execute(&mut *fixture.database.acquire().await.expect("a connection"))
+        .await
+        .expect("the stored word changes");
+
+    let refused = store.list_for_fleet(&fixture.fleet, &walk).await;
+
+    let error = refused.expect_err("a timer that cannot be read");
+    assert_eq!(error.code(), af_core::error_code::INTERNAL_DB_QUERY);
     fixture.cleanup().await;
 }

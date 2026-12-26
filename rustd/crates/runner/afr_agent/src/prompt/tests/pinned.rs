@@ -56,7 +56,7 @@ fn a_runs_prompt_carries_the_fleets_name_and_pinned_memory() {
         format!(
             "{FIXED}\n\n## Pinned memory\n- evidence: Always link the evidence.\n\
              - grafana: You only read; query Grafana at grafana.example.\n\n\
-             ## Environment\nWeb search is off. A person can enable it with Allow all in Network.\n\n\
+             ## Environment\nWeb search is off. A person can turn on Public internet in Network.\n\n\
              Today is Thursday, January 1, 1970 (UTC)."
         )
     );

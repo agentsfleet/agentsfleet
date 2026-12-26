@@ -2,32 +2,25 @@ import type { AppendMessage, AttachmentAdapter, CompleteAttachment, PendingAttac
 import { v7 } from "uuid";
 import { z } from "zod";
 
-// The daemon's multipart reader enforces this ceiling on each file.
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-export const DIRECT_FILES_UNAVAILABLE = "Files need a signed-in browser session with direct API access.";
+export const DIRECT_FILES_UNAVAILABLE = "Files can be sent only while you are signed in. Reload this page and try again.";
 export const TurnUploadSchema = z.object({
   id: z.string(), name: z.string().nullish().transform((value) => value ?? null), media_type: z.string(), size_bytes: z.number().int().nonnegative(),
 });
 export type TurnUpload = z.infer<typeof TurnUploadSchema>;
 
-export function formatUploadSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Number((bytes / 1024).toFixed(1))} KiB`;
-  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MiB`;
-}
+const BYTES_PER_KIB = 1024;
+const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB;
 
-export function oversizeFileError(files: readonly File[]): string | null {
-  const oversize = files.find(file => file.size > MAX_UPLOAD_BYTES);
-  return oversize ? oversizeMessage(oversize) : null;
+export function formatUploadSize(bytes: number): string {
+  if (bytes < BYTES_PER_KIB) return `${bytes} B`;
+  if (bytes < BYTES_PER_MIB) return `${Number((bytes / BYTES_PER_KIB).toFixed(1))} KiB`;
+  return `${Number((bytes / BYTES_PER_MIB).toFixed(1))} MiB`;
 }
 
 export function buildMultipartRequest(request: object, files: readonly File[]): FormData {
   const body = new FormData();
   body.append("request", new Blob([JSON.stringify(request)], {type: "application/json"}));
-  for (const file of files) {
-    checkSize(file);
-    body.append("file", file, file.name);
-  }
+  for (const file of files) body.append("file", file, file.name);
   return body;
 }
 
@@ -49,23 +42,13 @@ export class FileAttachmentAdapter implements AttachmentAdapter {
   }
 
   async add({file}: {file: File}): Promise<PendingAttachment> {
-    checkSize(file);
     return {id: v7(), type: "file", file, name: file.name, contentType: file.type,
       status: {type: "requires-action", reason: "composer-send"}};
   }
 
   async send(attachment: PendingAttachment): Promise<CompleteAttachment> {
-    checkSize(attachment.file);
     return {...attachment, status: {type: "complete"}, content: []};
   }
 
   async remove(): Promise<void> { /* The composer owns the only staged copy. */ }
-}
-
-function oversizeMessage(file: File): string {
-  return `${file.name} exceeds the 20 MiB file limit.`;
-}
-
-function checkSize(file: File): void {
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(oversizeMessage(file));
 }

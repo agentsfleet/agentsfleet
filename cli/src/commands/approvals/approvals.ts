@@ -2,7 +2,7 @@
 //
 // A Fleet whose trigger declares a write capability parks every run behind a
 // gate until a person decides it. Before this command the gate was reachable
-// only from the dashboard, so a steer issued from a terminal could time out
+// only from the dashboard, so a steer issued from a terminal could wait
 // forever with nothing in the terminal naming what held it.
 //
 // Read and decide are separate commands because they are separate capabilities
@@ -44,7 +44,6 @@ export interface ApprovalGate {
   readonly proposed_action?: string | null;
   readonly blast_radius?: string | null;
   readonly created_at?: string | null;
-  readonly expires_at?: string | null;
   /** Who decided it. `resolved_by_name` is a display name the daemon may not
    *  have, and answers `""` when it does not; `resolved_by` is the subject and
    *  is the one that is always there. api-dev returns exactly that pair. */
@@ -214,7 +213,6 @@ export const approvalsShowEffectFromArgs = (
       proposed: cell(gate.proposed_action),
       blast_radius: cell(gate.blast_radius),
       created_at: instantCell(gate.created_at),
-      expires_at: instantCell(gate.expires_at),
       resolved_by: cell(gate.resolved_by_name || gate.resolved_by),
     });
   });

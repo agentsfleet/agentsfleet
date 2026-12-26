@@ -26,6 +26,7 @@ const WRITE_REFUSED: &str = "the write was refused";
 #[derive(Debug)]
 pub struct ScriptedProcess {
     output: Option<Bytes>,
+    stream: Stream,
     then: Then,
 }
 
@@ -63,6 +64,7 @@ impl ScriptedProcess {
     pub fn ends(output: &str, ending: Ending) -> Self {
         Self {
             output: said(output),
+            stream: Stream::Stdout,
             then: Then::Ends {
                 ending,
                 abandoned: false,
@@ -82,6 +84,7 @@ impl ScriptedProcess {
     pub fn ends_abandoned(output: &str, ending: Ending) -> Self {
         Self {
             output: said(output),
+            stream: Stream::Stdout,
             then: Then::Ends {
                 ending,
                 abandoned: true,
@@ -135,13 +138,22 @@ impl ScriptedProcess {
     pub fn vanishes(output: &str) -> Self {
         Self {
             output: said(output),
+            stream: Stream::Stdout,
             then: Then::Vanishes,
         }
+    }
+
+    /// Prints its output on standard error instead.
+    #[must_use]
+    pub const fn on_stderr(mut self) -> Self {
+        self.stream = Stream::Stderr;
+        self
     }
 
     fn open(output: &str, on_write: OnWrite) -> Self {
         Self {
             output: said(output),
+            stream: Stream::Stdout,
             then: Then::StaysOpen { on_write },
         }
     }
@@ -248,7 +260,7 @@ impl GuestAgent for ScriptedGuest {
         let id = ProcessId::new(self.ids.fetch_add(1, Ordering::SeqCst) + 1);
         let (feed, events) = Events::channel();
         if let Some(data) = script.output {
-            feed.output(Stream::Stdout, data);
+            feed.output(script.stream, data);
         }
         match script.then {
             Then::Ends { ending, abandoned } => feed.end(ending, abandoned),

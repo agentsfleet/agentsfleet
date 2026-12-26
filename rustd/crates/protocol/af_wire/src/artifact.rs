@@ -1,4 +1,5 @@
 //! A completed reply can name independently stored files in first-reference order.
+use crate::memory::INDEXED_TEXT_MAX_BYTES;
 use serde::{Deserialize, Serialize};
 
 /// Keep guest capture independent of storage and within a one MiB guest read.
@@ -9,8 +10,10 @@ pub const PART_BYTES: u64 = crate::durable_task::CHECKPOINT_OBJECT_BYTES;
 
 /// R2 supports 10,000 parts. Each request shares a runner frame with a JSON
 /// header (three u64 fields and the action fit below 256 bytes).
+// limit: FS04
 const MAX_PARTS: u64 = 10_000;
 /// Largest deliverable file under both the bucket and runner frame limits.
+// limit: FS04
 pub const MAX_FILE_BYTES: u64 = MAX_PARTS * (crate::protocol::MESSAGE_BYTES_MAX as u64 - 256);
 
 /// Use larger equal-size parts only when the file would exceed R2's part count.
@@ -20,6 +23,7 @@ pub fn part_bytes(size: u64) -> u64 {
 }
 
 /// Screenshots fit the browser tool's existing media transport.
+// limit: TL25
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Metadata bound to a single reported answer. No payload enters the report.
@@ -33,8 +37,9 @@ pub struct Manifest {
     /// Successful producing tool.
     #[garde(range(min = 1, max = 9_223_372_036_854_775_807_u64))]
     pub call_number: u64,
-    /// Full path from the answer.
-    #[garde(length(bytes, min = 12, max = 1024))]
+    /// Full path from the answer. A turn's files are unique by it, in an index
+    /// that holds a `uuid` and an eight-byte number beside it.
+    #[garde(length(bytes, min = 12, max = INDEXED_TEXT_MAX_BYTES))]
     pub reference: String,
     /// Original file size within the storage and wire limits.
     #[garde(range(max = MAX_FILE_BYTES))]
@@ -127,20 +132,23 @@ pub struct Artifact {
     pub progress: Progress,
 }
 
+/// Linux's longest name of one file or folder.
+// limit: FS05
+const NAME_MAX_BYTES: usize = 255;
+
 /// Return a normalized relative path without accepting paths in private namespaces.
+///
+/// How long the whole reference may be is [`Manifest`]'s to say.
 #[must_use]
 pub fn relative(reference: &str) -> Option<&str> {
     let path = reference.strip_prefix("/workspace/")?;
-    if reference.len() > 1024
-        || path.contains(['\\', '%', '?', '#', ':'])
-        || path.chars().any(char::is_control)
-    {
+    if path.contains(['\\', '%', '?', '#', ':']) || path.chars().any(char::is_control) {
         return None;
     }
     for part in path.split('/') {
         let lower = part.to_ascii_lowercase();
         if part.is_empty()
-            || part.len() > 255
+            || part.len() > NAME_MAX_BYTES
             || part.trim() != part
             || part.starts_with('.')
             || matches!(

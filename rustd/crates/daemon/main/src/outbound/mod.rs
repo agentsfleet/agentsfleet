@@ -205,12 +205,21 @@ pub(crate) async fn spawn(
     .with_retries(settings.outbound_retries);
     supervisor.spawn(OUTBOUND_WORKER, move |token| worker.run(token));
     supervisor.spawn(webhook_refresh::WEBHOOK_REFRESH_WORKER, move |token| {
-        webhook_refresh::run_refresh_loop(refresh_grants, refresh_tokens, refresh_client, token)
+        webhook_refresh::run_refresh_loop(
+            refresh_grants,
+            refresh_tokens,
+            refresh_client,
+            None,
+            af_core::clock::SystemClock,
+            token,
+        )
     });
     Ok(())
 }
 
 #[cfg(all(test, feature = "test-util"))]
 mod integration_rotation;
+#[cfg(all(test, feature = "test-util"))]
+mod integration_webhook_due;
 #[cfg(all(test, feature = "test-util"))]
 mod integration_webhook_refresh;

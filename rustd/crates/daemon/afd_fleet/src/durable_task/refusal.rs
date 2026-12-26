@@ -20,6 +20,8 @@ pub enum DurableTaskRefusal {
     ReplayConflict,
     /// Native target evidence is missing or invalid.
     InvalidTarget,
+    /// GitHub made another tree of a publication's changes than the tested one.
+    TreeDiffers,
     /// An admitted work or capacity allowance is exhausted.
     LimitExhausted,
     /// The saved profile, confirmed credit or platform credential is unavailable.
@@ -54,7 +56,7 @@ impl DurableTaskRefusal {
             Self::NotFound => error_code::DURABLE_TASK_NOT_FOUND,
             Self::StaleState | Self::BaseRetired => error_code::DURABLE_TASK_STALE_STATE,
             Self::ReplayConflict => error_code::DURABLE_TASK_REPLAY_CONFLICT,
-            Self::InvalidTarget => error_code::DURABLE_TASK_INVALID_TARGET,
+            Self::InvalidTarget | Self::TreeDiffers => error_code::DURABLE_TASK_INVALID_TARGET,
             Self::LimitExhausted => error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
             Self::DecisionUnavailable => error_code::DURABLE_TASK_DECISION_UNAVAILABLE,
             // The shared byte-bound code, apart from an unavailable decision,
@@ -86,6 +88,9 @@ impl DurableTaskRefusal {
             Self::StaleState => "the task generation or lifecycle state changed",
             Self::ReplayConflict => "the task operation conflicts with its saved interpretation",
             Self::InvalidTarget => "the task has no accepted native target binding",
+            Self::TreeDiffers => {
+                "The files GitHub would hold after this change are not the files that were tested. Nothing was published."
+            }
             Self::LimitExhausted => "a checkpoint storage ceiling or task counter is exhausted",
             Self::DecisionUnavailable => {
                 "the fleet cannot currently obtain a funded reviewed decision"

@@ -48,6 +48,7 @@ pub const INTERIM_EVENT_TYPE: &str = "agentsfleet_interim";
 /// three-second delivery window; the outbound worker has no such window. A
 /// repeat is this plus the poster's own post deadline, and the pair stays
 /// under the ten seconds a shutdown waits for an attempt in flight.
+// limit: CN05
 pub const ANSWER_CHECK_DEADLINE: Duration = Duration::from_secs(3);
 
 /// How far before the question's turn the read starts, in seconds.

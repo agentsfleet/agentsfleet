@@ -5,7 +5,9 @@ use af_core::test_util::trace::Capture;
 use afd_db::test_util::unreachable_db;
 use serde_json::json;
 
-use super::{Answer, Counting, IN_AN_HOUR, INTEGRATION, NOW, ask, broker, stored, workspace};
+use super::{
+    Answer, Counting, IN_AN_HOUR, INTEGRATION, NOW, ask, broker, stored, workspace, zoho_handle,
+};
 use crate::credential::broker::vendors::{EVENT_ADDRESS_UNREAD, EVENT_ADDRESS_UNUSABLE, usable};
 use crate::credential::broker::{Ask, Exchanger as _, Vendors};
 use crate::credential::github::GithubAccess;
@@ -33,6 +35,20 @@ async fn a_handle_naming_nothing_this_registry_carries_is_its_own_answer() {
         );
     }
     assert_eq!(vendor.calls(), 0, "an unresolvable handle reached a vendor");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_forgotten_token_is_made_again() {
+    let vendor = Counting::new(Answer::Token { rotates: false }, Duration::ZERO);
+    let broker = broker(&vendor);
+    let (workspace, handle) = (workspace(), zoho_handle());
+    let asked = || ask(&workspace, &handle, GithubAccess::Full);
+
+    assert!(broker.mint(asked()).await.minted().is_some());
+    assert_eq!(vendor.calls(), 1);
+    broker.forget(&asked()).await;
+    assert!(broker.mint(asked()).await.minted().is_some());
+    assert_eq!(vendor.calls(), 2, "a forgotten token is made again");
 }
 
 #[test]
@@ -132,10 +148,7 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
     let zoho = registry.resolve("zoho").expect("Zoho resolves");
     assert!(matches!(
         vendors
-            .exchange(
-                zoho,
-                ask(&workspace, &super::zoho_handle(), GithubAccess::Full)
-            )
+            .exchange(zoho, ask(&workspace, &zoho_handle(), GithubAccess::Full))
             .await,
         Outcome::MintFailed(Retry::Transient)
     ));
@@ -177,7 +190,7 @@ async fn a_cached_token_inside_the_expiry_skew_is_reminted() {
     let vendor = Counting::new(Answer::Token { rotates: false }, Duration::ZERO);
     let broker = broker(&vendor);
     let workspace = workspace();
-    let handle = super::zoho_handle();
+    let handle = zoho_handle();
 
     broker
         .mint(ask(&workspace, &handle, GithubAccess::Full))

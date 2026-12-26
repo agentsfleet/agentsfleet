@@ -14,7 +14,7 @@ pub(super) fn assignment() -> DecisionAssignment {
 }
 
 pub(super) fn inputs() -> DurableTaskInputsResponse<'static> {
-    let deadline = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(5));
+    let deadline = af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(17));
     DurableTaskInputsResponse {
         source_turn_id: CALL.into(),
         current_message: None,
@@ -139,7 +139,6 @@ pub(super) fn payload() -> af_wire::run::RunPayload<'static> {
     let mut run = crate::test_support::payload(super::RUN_ID, CALL);
     run.policy.tools.clear();
     run.policy.context.context_cap_tokens = 64_000;
-    run.policy.context.tool_window = 64;
     run.policy.model_context_tokens = 64_000;
     run.policy.context.memory_checkpoint_every = 100;
     run.durable_task = inputs().current_durable_task;

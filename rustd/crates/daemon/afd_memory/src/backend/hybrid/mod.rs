@@ -2,14 +2,18 @@
 //! `memory.entries` (`pgvector` HNSW cosine + `GIN` `tsvector` Reciprocal Rank
 //! Fusion + single-call fact extraction/reconciliation).
 
+mod cooldown;
 mod keys;
 mod mutations;
 mod openai;
 #[cfg(test)]
 mod openai_tests;
+mod prompt;
+#[cfg(test)]
+mod quota_tests;
+mod reconcile;
 mod store;
 
-use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,14 +21,17 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
+use af_observability::metrics::label::memory::MemoryOperation;
 use afd_db::Db;
 use async_trait::async_trait;
+use tokio::time::Instant;
 use tracing::Instrument as _;
 
 pub use self::keys::{HybridKeySource, KeyLookup, StaticKeySource};
 
-use self::openai::{ExistingFact, ReconcileAction};
-use self::store::PreparedMutation;
+use self::cooldown::KeyCooldown;
+use self::openai::ExistingFact;
+use self::reconcile::{collect_texts, prepare_mutations, turn_query_text};
 use super::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn, log_degraded};
 
 /// Default OpenAI-compatible base URL for embeddings and fact reconciliation.
@@ -33,11 +40,6 @@ pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_LLM_MODEL: &str = "gpt-5.4-nano";
 /// Default 1536-dimension embedding model matching `memory.entries.embedding`.
 pub const DEFAULT_EMBED_MODEL: &str = "text-embedding-3-small";
-
-const EXISTING_FACT_WINDOW: usize = 30;
-const RELATED_FACT_WINDOW: usize = 15;
-const RECENT_FACT_WINDOW: usize = 15;
-const TURN_QUERY_MAX_BYTES: usize = 2_000;
 
 /// Non-secret configuration for [`PgHybridBackend`].
 #[derive(Debug, Clone)]
@@ -58,6 +60,7 @@ pub struct PgHybridBackend {
     client: reqwest::Client,
     config: HybridConfig,
     key_source: Arc<dyn HybridKeySource>,
+    cooldown: KeyCooldown,
 }
 
 impl fmt::Debug for PgHybridBackend {
@@ -85,7 +88,20 @@ impl PgHybridBackend {
             client,
             config,
             key_source,
+            cooldown: KeyCooldown::default(),
         }
+    }
+
+    /// One provider call under `key`, with what its end says about the key
+    /// taken in.
+    async fn asked<T>(
+        &self,
+        key: &SecretString,
+        call: impl Future<Output = Result<T, BackendError>>,
+    ) -> Result<T, BackendError> {
+        let answered = call.await;
+        self.cooldown.settle(key, Instant::now(), &answered);
+        answered
     }
 
     async fn load_reconcile_candidates(
@@ -96,34 +112,71 @@ impl PgHybridBackend {
         timeout: Duration,
     ) -> Result<Vec<ExistingFact>, BackendError> {
         let query = turn_query_text(turn);
-        let related = if query.is_empty() {
-            Vec::new()
+        let embedding = if query.is_empty() {
+            None
         } else {
-            match openai::embed_one(&self.client, &self.config, api_key, &query, timeout).await {
-                Ok(embedding) => {
-                    store::search_related_facts(
-                        &self.database,
-                        scope,
-                        &query,
-                        &embedding,
-                        RELATED_FACT_WINDOW,
-                    )
-                    .await?
-                }
+            let embedding = openai::embed_one(&self.client, &self.config, api_key, &query, timeout);
+            match self.asked(api_key, embedding).await {
+                Ok(embedding) => Some(embedding),
+                // The extraction asks under the same key next, so it cannot help.
+                Err(err) if err.hold().is_some() => return Err(err),
                 Err(err) => {
-                    log_degraded("embed_reconcile", &err);
-                    store::search_related_facts_fts(
-                        &self.database,
-                        scope,
-                        &query,
-                        RELATED_FACT_WINDOW,
-                    )
-                    .await?
+                    log_degraded(MemoryOperation::EmbedReconcile, &err);
+                    None
                 }
             }
         };
-        let recent = store::list_facts(&self.database, scope, RECENT_FACT_WINDOW).await?;
-        Ok(merge_candidates(related, recent, EXISTING_FACT_WINDOW))
+        let offer = store::Offer {
+            query: &query,
+            embedding: embedding.as_deref(),
+            budget: prompt::facts_budget(turn),
+        };
+        store::offered_facts(&self.database, scope, &offer).await
+    }
+
+    /// Extracts `turn`'s facts and writes what they change: at most
+    /// [`super::INGEST_CALLS`] provider calls, one after another.
+    async fn extract(
+        &self,
+        scope: &MemoryScope,
+        api_key: &SecretString,
+        turn: &ScrubbedTurn,
+        timeout: Duration,
+    ) -> Result<(), BackendError> {
+        let settled_at = turn.settled_at();
+        // Release DB connection BEFORE calling external model endpoints.
+        let existing = self
+            .load_reconcile_candidates(scope, api_key, turn, timeout)
+            .await?;
+        let reconciled = openai::reconcile_facts(
+            &self.client,
+            &self.config,
+            api_key,
+            &existing,
+            turn,
+            settled_at,
+            timeout,
+        );
+        let actions = self.asked(api_key, reconciled).await?;
+        if actions.is_empty() {
+            return Ok(());
+        }
+        let texts_to_embed = collect_texts(&actions);
+        let embedded = openai::embed_batch(
+            &self.client,
+            &self.config,
+            api_key,
+            &texts_to_embed,
+            timeout,
+        );
+        let embeddings = self.asked(api_key, embedded).await?;
+        let mutations = prepare_mutations(
+            &existing,
+            actions,
+            embeddings,
+            (settled_at, turn.is_shared()),
+        );
+        store::apply_mutations(&self.database, &self.entropy, scope, mutations, settled_at).await
     }
 }
 
@@ -158,16 +211,26 @@ impl MemoryBackend for PgHybridBackend {
                     return store::search_fts(&self.database, scope, trimmed, limit).await;
                 }
                 KeyLookup::Failed(reason) => {
-                    log_degraded("key_lookup", &BackendError::Unavailable(reason));
+                    log_degraded(
+                        MemoryOperation::KeyLookup,
+                        &BackendError::Unavailable(reason),
+                    );
                     return store::search_fts(&self.database, scope, trimmed, limit).await;
                 }
             };
-            match openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout).await {
+            if let Some((wait, held)) = self.cooldown.wait(&api_key, Instant::now()) {
+                let (reason, wait_seconds) = (held.as_str(), wait.as_secs());
+                tracing::debug!(event = "memory_search_held", reason, wait_seconds);
+                return store::search_fts(&self.database, scope, trimmed, limit).await;
+            }
+            let embedding =
+                openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout);
+            match self.asked(&api_key, embedding).await {
                 Ok(embedding) => {
                     store::search_hybrid(&self.database, scope, trimmed, &embedding, limit).await
                 }
                 Err(err) => {
-                    log_degraded("embed_search", &err);
+                    log_degraded(MemoryOperation::EmbedSearch, &err);
                     store::search_fts(&self.database, scope, trimmed, limit).await
                 }
             }
@@ -196,40 +259,10 @@ impl MemoryBackend for PgHybridBackend {
                     )));
                 }
             };
-            // Release DB connection BEFORE calling external model endpoints.
-            let existing = self
-                .load_reconcile_candidates(scope, &api_key, turn, timeout)
-                .await?;
-            let actions = openai::reconcile_facts(
-                &self.client,
-                &self.config,
-                &api_key,
-                &existing,
-                turn,
-                timeout,
-            )
-            .await?;
-            if actions.is_empty() {
-                return Ok(());
+            if let Some((wait, held)) = self.cooldown.wait(&api_key, Instant::now()) {
+                return Err(BackendError::CoolingDown { wait, held });
             }
-            let texts_to_embed = collect_texts(&actions);
-            let embeddings = openai::embed_batch(
-                &self.client,
-                &self.config,
-                &api_key,
-                &texts_to_embed,
-                timeout,
-            )
-            .await?;
-            let mutations = prepare_mutations(&existing, actions, embeddings, turn.is_shared());
-            store::apply_mutations(
-                &self.database,
-                &self.entropy,
-                scope,
-                mutations,
-                af_core::clock::now(),
-            )
-            .await
+            self.extract(scope, &api_key, turn, timeout).await
         }
         .instrument(tracing::info_span!("memory.ingest"))
         .await
@@ -247,102 +280,6 @@ impl MemoryBackend for PgHybridBackend {
     async fn purge_workspace(&self, _workspace_id: &Uuid7) -> Result<(), BackendError> {
         Ok(())
     }
-}
-
-fn turn_query_text(turn: &ScrubbedTurn) -> String {
-    let mut combined = String::new();
-    let user = turn.user_message().trim();
-    let assistant = turn.assistant_message().trim();
-    if !user.is_empty() {
-        combined.push_str(user);
-    }
-    if !assistant.is_empty() {
-        if !combined.is_empty() {
-            combined.push(' ');
-        }
-        combined.push_str(assistant);
-    }
-    if combined.len() <= TURN_QUERY_MAX_BYTES {
-        return combined;
-    }
-    let mut end = TURN_QUERY_MAX_BYTES;
-    while end > 0 && !combined.is_char_boundary(end) {
-        end -= 1;
-    }
-    combined.truncate(end);
-    combined
-}
-
-fn merge_candidates(
-    related: Vec<ExistingFact>,
-    recent: Vec<ExistingFact>,
-    limit: usize,
-) -> Vec<ExistingFact> {
-    let mut seen = HashSet::with_capacity(limit);
-    let mut out = Vec::with_capacity(limit);
-    for fact in related.into_iter().chain(recent) {
-        if out.len() >= limit {
-            break;
-        }
-        if seen.insert(fact.id.clone()) {
-            out.push(fact);
-        }
-    }
-    out
-}
-
-fn collect_texts(actions: &[ReconcileAction]) -> Vec<String> {
-    actions
-        .iter()
-        .filter_map(|action| match action {
-            ReconcileAction::Add { text } | ReconcileAction::Update { text, .. } => {
-                Some(text.clone())
-            }
-            ReconcileAction::Delete { .. } => None,
-        })
-        .collect()
-}
-
-fn prepare_mutations(
-    existing: &[ExistingFact],
-    actions: Vec<ReconcileAction>,
-    embeddings: Vec<String>,
-    shared: bool,
-) -> Vec<PreparedMutation> {
-    let mut embed_iter = embeddings.into_iter();
-    let mut out = Vec::with_capacity(actions.len());
-    for action in actions {
-        match action {
-            ReconcileAction::Add { text } => {
-                if let Some(embedding) = embed_iter.next() {
-                    out.push(PreparedMutation::Insert {
-                        content: text,
-                        embedding,
-                        shared,
-                    });
-                }
-            }
-            ReconcileAction::Update { index, text } => {
-                let embedding = embed_iter.next();
-                if let (Some(fact), Some(embedding)) = (existing.get(index), embedding) {
-                    out.push(PreparedMutation::Update {
-                        id: fact.id.clone(),
-                        content: text,
-                        embedding,
-                        shared,
-                    });
-                }
-            }
-            ReconcileAction::Delete { index } => {
-                if let Some(fact) = existing.get(index) {
-                    out.push(PreparedMutation::Delete {
-                        id: fact.id.clone(),
-                    });
-                }
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

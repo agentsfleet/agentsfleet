@@ -184,7 +184,7 @@ VALUES ('${RESTRICTION_1}', '${FLEET_1}', 'vault', 'github', now());
 
 INSERT INTO fleet.approvals
   (id, fleet_id, workspace_id, turn_id, resource_namespace, resource_name, call_run_id, call_number, action_id,
-   tool_name, action_name, approval_type, summary, evidence, impact, expires_at,
+   tool_name, action_name, approval_type, summary, evidence, impact,
    status, detail, created_at, updated_at)
 SELECT
   uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}',
@@ -196,7 +196,7 @@ SELECT
   CASE WHEN g = 1 THEN 'github' ELSE 'slack' END,
   'access_restore', 'restore access',
   jsonb_build_object('service', CASE WHEN g = 1 THEN 'github' ELSE 'slack-' || g END, 'namespace', 'vault', 'kind', 'app', 'run_id', '${RUN_1}', 'call_number', g),
-  'workspace', now() + interval '1 hour', 'pending', '', now(), now()
+  'workspace', 'pending', '', now(), now()
 FROM generate_series(1, 1000) g;
 
 INSERT INTO loops.threads

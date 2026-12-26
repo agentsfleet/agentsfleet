@@ -11,12 +11,14 @@ mod privacy;
 mod target;
 pub use target::Target;
 
-/// The Fetch standard permits twenty continuations. This is the default when the
-/// runner's `[egress] max_redirects` names nothing else.
+/// The Fetch standard's twenty continuations: the default when the runner's
+/// `[egress] max_redirects` names nothing else.
+// limit: TL16
 pub const MAX_REDIRECTS: u8 = 20;
 
 /// The memory the automaton masking a redirect's secrets in its response may
 /// build when the runner's `[egress] max_secret_mask_mib` names nothing else.
+// limit: TL17
 pub const MASK_MATCHER_BYTES: usize = 10 * 1024 * 1024;
 
 /// Closed stopping reasons; none holds private target data.
@@ -133,7 +135,7 @@ impl Chain {
             seen: BTreeSet::from([identity(current)]),
             privacy: privacy::Privacy::new(limits.mask_matcher_bytes),
             hops: 0,
-            max_hops: limits.max_redirects.min(MAX_REDIRECTS),
+            max_hops: limits.max_redirects,
             stripped: false,
             started: false,
             ending: "interrupted",

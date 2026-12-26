@@ -112,9 +112,7 @@ fn test_every_family_is_reachable_by_its_wire_name() {
     }
 }
 
-/// A gauge carries no temporality and everything else carries one — the
-/// property that decides which meter provider owns a family. A family on the
-/// wrong side of it exports under a temporality it never declared.
+/// A gauge carries no temporality and everything else carries one.
 #[test]
 fn test_only_gauges_lack_a_temporality() {
     for family in declared().families() {

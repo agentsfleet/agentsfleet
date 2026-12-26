@@ -51,6 +51,7 @@ const ERROR_INVALID_GRANT: &str = "invalid_grant";
 /// Deliberately short. An assumed lifetime that is too long caches a dead token
 /// and a child meets a 401 mid-run; one that is too short re-mints early, which
 /// costs a round trip. The floor is the safe direction.
+// limit: AU07
 pub const DEFAULT_ACCESS_TTL: Duration = Duration::from_mins(5);
 
 /// The form body of an RFC 6749 §6 refresh grant.
@@ -259,6 +260,7 @@ fn granted(answered: &Answered, posted: &str, now: Timestamp, assumed_ttl: Durat
         // the runner reads.
         expires_at: af_core::clock::whole_millis(after(now, lifetime)),
         rotated_refresh_token: rotated(answered, posted),
+        edits_workflows: false,
     })
 }
 

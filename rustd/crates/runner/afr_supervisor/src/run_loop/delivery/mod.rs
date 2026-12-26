@@ -4,6 +4,7 @@ use super::Run;
 use crate::browser::RunBrowser;
 use af_wire::{
     artifact::{self, Manifest},
+    memory::INDEXED_TEXT_MAX_BYTES,
     tool_detail::{ItemStatus, ToolCallRecord},
     turn::TurnKind,
 };
@@ -23,7 +24,7 @@ const SCREENSHOT: &str = "screenshot.png";
 impl Run<'_> {
     pub(super) async fn deliver(
         &self,
-        output: &RunOutput,
+        output: &mut RunOutput,
         agent: &dyn AgentSource,
         browser: Option<&RunBrowser<'_>>,
     ) {
@@ -35,7 +36,11 @@ impl Run<'_> {
         {
             return;
         }
-        let paths = links::references(&output.result.content);
+        let answer = std::mem::take(&mut output.result.content);
+        let (paths, too_long): (Vec<_>, Vec<_>) = links::references(&answer)
+            .into_iter()
+            .partition(|path| path.len() <= INDEXED_TEXT_MAX_BYTES);
+        output.result.content = links::with_undelivered(&answer, &too_long).into();
         if paths.is_empty() {
             return;
         }

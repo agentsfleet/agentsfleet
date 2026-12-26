@@ -10,9 +10,6 @@ processors:
     check_interval: 1s
     limit_mib: 200
     spike_limit_mib: 50
-  delta_to_cumulative:
-    max_stale: 5m
-    max_streams: 10000
   batch:
     timeout: 5s
     send_batch_size: 8192
@@ -46,7 +43,7 @@ service:
       exporters: [otlp_http/grafana]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, delta_to_cumulative, batch]
+      processors: [memory_limiter, batch]
       exporters: [otlp_http/grafana]
   telemetry:
     logs:

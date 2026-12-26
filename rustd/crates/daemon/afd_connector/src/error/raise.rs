@@ -187,9 +187,12 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ("mcp secret not found", mcp_secret_not_found()),
         (
             "mcp probe failed",
-            mcp_probe_failed("remote server timed out"),
+            mcp_probe_failed(super::detail::MCP_PROBE_TIMED_OUT),
         ),
         ("mcp version conflict", mcp_version_conflict()),
-        ("mcp invalid input", mcp_invalid_input("invalid slug")),
+        (
+            "mcp invalid input",
+            mcp_invalid_input(super::detail::MCP_SLUG),
+        ),
     ]
 }

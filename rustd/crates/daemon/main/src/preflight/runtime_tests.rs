@@ -69,9 +69,7 @@ fn the_checkpoint_cipher_defaults_to_encryption_and_refuses_an_unknown_spelling(
 fn unsafe_clock_and_zero_or_malformed_budgets_refuse_startup() {
     for pair in [
         ("AGENTSFLEET_RUN_TTL_SECONDS", "32"),
-        ("AGENTSFLEET_RUN_TTL_SECONDS", "43200"),
         ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "0"),
-        ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "65"),
         ("AGENTSFLEET_MAX_IN_FLIGHT_REQUESTS", "0"),
         ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "yes"),
         ("AGENTSFLEET_RUN_TTL_SECONDS", "thirty-five"),

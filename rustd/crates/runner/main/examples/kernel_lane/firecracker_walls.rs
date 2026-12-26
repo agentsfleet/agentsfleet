@@ -17,10 +17,10 @@ use crate::run::{expect, run, runtime, shell, within};
 /// Where the kernel's same-page merging is switched.
 const KSM_RUN: &str = "/sys/kernel/mm/ksm/run";
 
-/// The vsock dial a guest makes at its own guest agent's port, at `$1`.
+/// The vsock dial a guest makes at port `$2` of the context `$1`.
 const VSOCK_DIAL: &str = "python3 -c 'import socket,sys; s=socket.socket(socket.AF_VSOCK, \
      socket.SOCK_STREAM); s.settimeout(2); \
-     print(\"open\" if s.connect_ex((int(sys.argv[1]), 1024)) == 0 else \"refused\")' ";
+     print(\"open\" if s.connect_ex((int(sys.argv[1]), int(sys.argv[2]))) == 0 else \"refused\")' ";
 
 /// Two guests: from one, the other's tap address and vsock are unreachable,
 /// its jail user opens nothing of the other's, and no page is merged.
@@ -64,13 +64,15 @@ async fn walls(
         )?;
     }
     for cid in [1, 2, 3] {
-        let said = run(near.agent(), shell(&format!("{VSOCK_DIAL}{cid}")))
-            .await?
-            .output;
-        expect(
-            said.trim() != "open",
-            format!("vsock {cid} is closed to a guest"),
-        )?;
+        for port in [af_guest_wire::AGENT_PORT, af_guest_wire::LOOPBACK_PORT] {
+            let said = run(near.agent(), shell(&format!("{VSOCK_DIAL}{cid} {port}")))
+                .await?
+                .output;
+            expect(
+                said.trim() != "open",
+                format!("vsock {cid}:{port} is closed to a guest"),
+            )?;
+        }
     }
     let state = &engine.config().state_dir;
     let owner = fs::metadata(state.join(near.id().as_str()).join(WORKSPACE_IMAGE))?;

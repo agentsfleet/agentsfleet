@@ -22,6 +22,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use afd_api_wire::ingress::{Accepted, MentionRequest, MentionRoute};
 use afd_connector::Provider;
+use afd_connector::slack::Unavailable;
 use afd_ingress::slack::{MentionTurn, Subscriber, compose};
 use std::borrow::Cow;
 
@@ -101,6 +102,7 @@ pub(super) async fn routed<D: IngressPlane>(
     let fleet_id = fleet.fleet.as_str();
     let turn_id = admitted.stored.id.as_str();
     let thread_unavailable = read.as_ref().err().map(|reason| reason.as_str());
+    let thread_cut = read.ok().and_then(|read| read.cut).map(Unavailable::as_str);
     {
         let (replayed, thread_fetched, message_count, event) = (
             &admitted.replayed,
@@ -117,6 +119,7 @@ pub(super) async fn routed<D: IngressPlane>(
             thread_fetched,
             message_count,
             thread_unavailable,
+            thread_cut,
             event
         );
     };

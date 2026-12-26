@@ -48,7 +48,7 @@ async fn assert_missing(reader: &Providers, fixture: &Fixture, api: DecisionApi)
         .resolve_decision_key(&fixture.workspace, api)
         .await
         .expect_err("no usable admin key");
-    assert_eq!(refused.code(), error_code::INTERNAL_OPERATION_FAILED);
+    assert_eq!(refused.code(), error_code::PROVIDER_PLATFORM_KEY_MISSING);
     assert!(!refused.is_retryable());
     assert!(!refused.is_datastore_unavailable());
     assert!(refused.source().is_none());

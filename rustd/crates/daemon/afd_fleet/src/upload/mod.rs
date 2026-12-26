@@ -27,6 +27,7 @@ use crate::error::{Error, ErrorKind};
 pub use self::sniff::detect_media_type;
 
 /// Per-file byte ceiling for uploaded conversation files (20 MiB).
+// limit: FS01
 pub const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Which endpoint owns a retried upload's `operation_id`, deciding its `409` code.

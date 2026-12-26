@@ -28,7 +28,7 @@ it("renders the recorded title comparison as a numbered hand-back and reads the 
   const content = [start, completed, tool("close_agent", CHILD, '{"previous_status":"done"}')];
   render(<FleetScopeProvider workspaceId="workspace" fleetId="fleet"><FleetRunProgress turnId="turn" running={false} progress={readRunProgress(content)} /></FleetScopeProvider>);
   expect(read).not.toHaveBeenCalled();
-  expect(screen.getByText(assignmentPreview + "…")).toBeTruthy();
+  expect(screen.getByText(assignmentPreview)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Read full assignment"}));
   expect(await screen.findByText(fullAssignment)).toBeTruthy();
   expect(read.mock.calls).toHaveLength(1);

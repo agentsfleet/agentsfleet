@@ -105,7 +105,7 @@ pub(crate) async fn list<D: RunnerPlane>(
     summary = "List one fleet's recent turns",
     description = concat!(
         "Lists one fleet's events in the running fleet's workspace, newest first. Each ",
-        "row carries at most 1024 bytes of what was asked and what was answered. ",
+        "row carries the whole text of what was asked and what was answered. ",
         "Waiting messages read `queued`. A fleet outside the workspace returns 404 ",
         "`UZ-AGT-009`.",
     ),
@@ -114,7 +114,7 @@ pub(crate) async fn list<D: RunnerPlane>(
         ("fleet_id" = String, Path, description = "The fleet to read: one in the running fleet's workspace."),
         afd_http::openapi::query::Fence,
         ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
-        ("limit" = Option<u32>, Query, description = "Page size, 1 to 25. Defaults to 20."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 25."),
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = FleetTurnsPage<'_>),

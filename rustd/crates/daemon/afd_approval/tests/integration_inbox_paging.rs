@@ -26,7 +26,7 @@ use af_core::clock::before;
 use afd_approval::{Cursor, Decision, Filter, Resolution};
 use jiff::Timestamp;
 
-use crate::lane::{Lane, NOW, Window};
+use crate::lane::{Lane, NOW};
 
 /// Who answers, when a test needs an operator.
 const OPERATOR: &str = "human:fixture";
@@ -49,8 +49,8 @@ const A_MOMENT: Duration = Duration::from_secs(1);
 #[tokio::test(flavor = "multi_thread")]
 async fn an_absent_status_reads_every_state_and_a_named_one_narrows() {
     let lane = Lane::isolated().await;
-    let answered = lane.seed_gate(Window::Open).await;
-    lane.seed_gate(Window::Open).await;
+    let answered = lane.seed_gate().await;
+    lane.seed_gate().await;
     let resolved = lane
         .inbox
         .resolve(answered.as_str(), Decision::Approved, OPERATOR, NOTE, None)
@@ -121,10 +121,10 @@ async fn the_page_reads_newest_first() {
     // Seeded oldest-first, so a page that merely echoed insertion order would
     // come back in exactly the wrong sequence and the assertion would catch it.
     let oldest = lane
-        .seed_gate_at(before(NOW, A_MOMENT.saturating_mul(2)), Window::Open)
+        .seed_gate_at(before(NOW, A_MOMENT.saturating_mul(2)))
         .await;
-    let middle = lane.seed_gate_at(before(NOW, A_MOMENT), Window::Open).await;
-    let newest = lane.seed_gate_at(NOW, Window::Open).await;
+    let middle = lane.seed_gate_at(before(NOW, A_MOMENT)).await;
+    let newest = lane.seed_gate_at(NOW).await;
 
     let page = lane
         .inbox
@@ -160,7 +160,7 @@ async fn the_cursor_walks_every_gate_raised_in_one_millisecond() {
     let mut seeded = Vec::with_capacity(SIBLINGS);
     for _ in 0..SIBLINGS {
         // The same instant every time: the tie is the whole point.
-        seeded.push(lane.seed_gate_at(NOW, Window::Open).await);
+        seeded.push(lane.seed_gate_at(NOW).await);
     }
 
     let mut walked: Vec<Uuid7> = Vec::with_capacity(SIBLINGS);
@@ -189,60 +189,4 @@ async fn the_cursor_walks_every_gate_raised_in_one_millisecond() {
         walked, seeded,
         "every sibling comes back exactly once across the walk"
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn timed_out_filter_returns_only_unanswered_past_deadline_gates() {
-    let lane = Lane::isolated().await;
-    let lapsed = lane.seed_gate(Window::Lapsed).await;
-    let open = lane.seed_gate(Window::Open).await;
-    let answered_lapsed = lane.seed_gate(Window::Lapsed).await;
-    let resolved = lane
-        .inbox
-        .resolve(
-            answered_lapsed.as_str(),
-            Decision::Approved,
-            OPERATOR,
-            NOTE,
-            None,
-        )
-        .await
-        .expect("late resolve succeeds");
-    assert!(matches!(resolved, Resolution::Resolved(_)));
-
-    let timed_out = lane
-        .inbox
-        .page(
-            &lane.workspace,
-            Filter {
-                status: Some(GateStatus::TimedOut),
-                ..Filter::default()
-            },
-            None,
-            WHOLE_PAGE,
-        )
-        .await
-        .expect("timed_out page reads");
-    assert_eq!(timed_out.len(), 1);
-    let row = timed_out.first().expect("one lapsed unanswered row");
-    assert_eq!(row.action_id, lapsed);
-    assert_eq!(row.status, GateStatus::TimedOut.as_str());
-
-    let pending = lane
-        .inbox
-        .page(
-            &lane.workspace,
-            Filter {
-                status: Some(GateStatus::Pending),
-                ..Filter::default()
-            },
-            None,
-            WHOLE_PAGE,
-        )
-        .await
-        .expect("pending page includes lapsed unanswered gates");
-    let ids: Vec<&str> = pending.iter().map(|r| r.action_id.as_str()).collect();
-    assert!(ids.contains(&lapsed.as_str()), "{ids:?}");
-    assert!(ids.contains(&open.as_str()), "{ids:?}");
-    assert!(!ids.contains(&answered_lapsed.as_str()), "{ids:?}");
 }

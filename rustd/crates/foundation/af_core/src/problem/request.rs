@@ -68,10 +68,8 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::VAULT_DATA_TOO_LARGE,
         status: 400,
         title: "Secret data too large",
-        hint: "Stringified secret data exceeds 4 KiB. Compose the secret from fewer or shorter fields.",
-        user_message: Some(
-            "That secret is too large. Keep it under 4 KiB. Trim or shorten the fields.",
-        ),
+        hint: "Stringified secret data exceeds 1 MiB. Split it into several secrets.",
+        user_message: Some("That secret is larger than 1 MiB. Split it into several secrets."),
     },
     Problem {
         code: error_code::SECRET_NOT_FOUND,
@@ -164,7 +162,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::WEBHOOK_SUBSCRIPTION_NOT_FOUND,
         status: 404,
         title: "No fleet subscription matched",
-        hint: "Bind the repository and event to an active fleet with an approved integration grant.",
+        hint: "Ask an active fleet in this workspace to watch the repository and the event.",
         user_message: None,
     },
     Problem {
@@ -215,14 +213,14 @@ pub(super) const REQUEST: &[Problem] = &[
         title: "Approval not found",
         hint: "No gate under that id in this workspace. A gate id from another workspace reads as absent on purpose \u{2014} the scope is an authorization, not a filter.",
         user_message: Some(
-            "That approval action wasn't found. It may have already timed out or been resolved elsewhere.",
+            "That approval action wasn't found. It may have been resolved elsewhere.",
         ),
     },
     Problem {
         code: error_code::APPROVAL_ALREADY_RESOLVED,
         status: 409,
         title: "Approval already resolved",
-        hint: "Already resolved by Slack, the dashboard, or a timeout. The response body carries the outcome and resolver.",
+        hint: "Already resolved in Slack or the dashboard. The response body carries the outcome and resolver.",
         user_message: Some(
             "Someone already resolved this. Refresh to see the outcome and who resolved it.",
         ),
@@ -258,7 +256,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::LIBRARY_INPUT_OUT_OF_BOUNDS,
         status: 400,
         title: "Pagination or filter input out of bounds",
-        hint: "`limit` must be 1 to 100, and a filter value at most 128 bytes. Use a smaller page or a shorter value.",
+        hint: "`limit` must be 1 to 100, and `provider` at most 64 bytes. Use a smaller page or a shorter value.",
         user_message: Some(
             "That request asked for too much at once. Try a smaller page size or a shorter filter.",
         ),

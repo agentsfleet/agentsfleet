@@ -40,17 +40,21 @@ it("prints a plain subagent hand-back with the target, newlines and no terminal 
   expect(lines.join("\n")).not.toContain("\x1b");
 });
 
-it("previews scalar inputs with the runner's clipping mark and suppresses duplicate progress", () => {
-  expect(toolInput("file_read", {path: "é".repeat(128), follow_symlinks: false, offset: 10, options: {limit: 20}}))
-    .toEqual([`  path · ${"é".repeat(128)}…`, "  follow symlinks · false", "  offset · 10"]);
+it("previews scalar inputs as the runner sent them, its own mark included, and suppresses duplicate progress", () => {
+  const whole = "é".repeat(300);
+  expect(toolInput("file_read", {path: whole})).toEqual([`  path · ${whole}`]);
+  expect(toolInput("file_read", {path: `${"é".repeat(126)}…`, follow_symlinks: false, offset: 10, options: {limit: 20}}))
+    .toEqual([`  path · ${"é".repeat(126)}…`, "  follow symlinks · false", "  offset · 10"]);
   expect(toolInput("spawn_agent", {message: "Review totals"})).toEqual(["  Review totals"]);
   const lines: string[] = [];
   const printer = new ToolActivityPrinter(text => lines.push(text));
-  for (let index = 0; index < 601; index++) {
-    printer.frame(PROGRESS, {name: "shell", call_id: String(index), elapsed_ms: 18});
+  // Every call is remembered, the first of a long turn as much as the last.
+  for (let round = 0; round < 2; round++) {
+    for (let index = 0; index < 2_000; index++) {
+      printer.frame(PROGRESS, {name: "shell", call_id: String(index), elapsed_ms: 18});
+    }
   }
-  printer.frame(PROGRESS, {name: "shell", call_id: "600", elapsed_ms: 18});
-  expect(lines).toHaveLength(601);
+  expect(lines).toHaveLength(2_000);
 });
 
 it.each([
@@ -90,9 +94,9 @@ const turn = {turn_id: "turn-7", status: "processed", created_at: scheduled.crea
 it("formats set, list, remove and empty receipts through live completion and saved turn history", () => {
   const calls = [
     {arguments: {cron_expression: scheduled.cron_expression, prompt: PROMPT}, output_head: JSON.stringify(armed)},
-    {arguments: {action: "list"}, output_head: JSON.stringify({timers: [scheduled]})},
+    {arguments: {action: "list"}, output_head: JSON.stringify({items: [scheduled], total: null, next_cursor: null})},
     {arguments: {action: "cancel", timer_id: armed.timer_id}, output_head: "done"},
-    {arguments: {action: "list"}, output_head: '{"timers":[]}'},
+    {arguments: {action: "list"}, output_head: '{"items":[],"total":null,"next_cursor":null}'},
   ].map((call, index) => ({...call, name: "schedule", call_id: String(index), ...OK}));
   const saved: string[] = [], live: string[] = [];
   new ToolActivityPrinter(line => saved.push(line)).history({calls});
@@ -124,7 +128,7 @@ it("keeps unrecognized and truncated receipts as evidence and neutralizes termin
   expect(toolReceipt("schedule", {action: "cancel"}, "done", PLAIN)).toEqual(["  Schedule removed"]);
   expect(toolReceipt("trigger_remove", {}, "done", PLAIN)).toEqual(["  Trigger removed"]);
   expect(toolReceipt("fleet_activity", {fleet_id: "fleet-1"}, '{"items":[]}', PLAIN)).toEqual(["  No recent turns"]);
-  for (const [name, raw] of [["schedule", "[]"], ["schedule", "{}"], ["schedule", '{"timers":[{}]}'], ["schedule", "done"],
+  for (const [name, raw] of [["schedule", "[]"], ["schedule", "{}"], ["schedule", '{"items":[{}]}'], ["schedule", "done"],
     ["schedule", JSON.stringify({...armed, fire_at: "soon"})], ["fleet_activity", '{"items":[null]}'], ["trigger_add", "{}"], ["trigger_remove", "{}"]] as const) {
     expect(toolReceipt(name, undefined, raw, PLAIN)).toBeUndefined();
   }

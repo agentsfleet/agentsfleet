@@ -225,7 +225,7 @@ async fn restored(files: &Files) -> Checked<(String, Tree)> {
         let page: CheckpointPage = answered(files, read, "page_read").await?;
         page.entries
             .into_iter()
-            .try_for_each(|entry| resolved.apply(entry))?;
+            .for_each(|entry| resolved.apply(entry));
     }
     let mut tree = Tree::new();
     for (path, entry) in resolved.entries() {

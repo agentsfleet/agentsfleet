@@ -71,6 +71,23 @@ fn fixture() -> crate::Result<(RunPayload<'static>, TurnRecovery)> {
     ))
 }
 
+// Value: protects=a turn on a model with a long name is saved; fails_when=the
+// saved root is refused for the length of its model's or provider's name.
+#[test]
+fn a_long_model_or_provider_name_is_saved() -> crate::Result<()> {
+    let mut run = payload();
+    run.policy.context.model = "m".repeat(1_025).into();
+    run.policy.provider = "p".repeat(129).into();
+
+    let snapshot = TurnSnapshot::capture(&run, TurnWorkspace::ApiOnly, None, root()?)?;
+
+    let saved: serde_json::Value = serde_json::from_slice(&snapshot.history)?;
+    let name = |field| saved.get(field).and_then(serde_json::Value::as_str);
+    assert_eq!(name("model"), Some(&*run.policy.context.model));
+    assert_eq!(name("provider"), Some(&*run.policy.provider));
+    Ok(())
+}
+
 fn has_replay(root: &RootRecovery) -> bool {
     root.messages.iter().any(|message| {
         matches!(message,

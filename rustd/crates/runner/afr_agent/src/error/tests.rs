@@ -74,6 +74,7 @@ fn should_refuse_a_private_persisted_endpoint_without_mistaking_it_for_an_unhost
         base_url: PRIVATE_URL.into(),
         dialect: None,
         max_output_tokens: 16_384,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
     let connector = af_providers::Connector::new().unwrap();

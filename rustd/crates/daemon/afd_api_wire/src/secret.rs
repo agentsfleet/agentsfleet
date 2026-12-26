@@ -25,7 +25,7 @@ pub struct StoreSecretRequest<'a> {
     /// `platform_key`, or `webhook_secret`).
     #[serde(borrow)]
     pub kind: Cow<'a, str>,
-    /// The JSON object to seal (at most 4 KiB canonical).
+    /// The JSON object to seal (at most 1 MiB canonical).
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     #[serde(borrow)]
     pub data: &'a RawValue,

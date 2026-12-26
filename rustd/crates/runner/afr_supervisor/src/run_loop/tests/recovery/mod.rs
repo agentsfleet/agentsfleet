@@ -19,7 +19,6 @@ fn recovery_payload() -> af_wire::run::RunPayload<'static> {
     run.decision = Some(Box::new(fixture::assignment()));
     run.policy.tools.clear();
     run.policy.context.context_cap_tokens = 64000;
-    run.policy.context.tool_window = 64;
     run.policy.model_context_tokens = 64000;
     run.policy.context.memory_checkpoint_every = 100;
     run

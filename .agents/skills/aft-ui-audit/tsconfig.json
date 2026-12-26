@@ -17,5 +17,5 @@
       "zod": ["../../../ui/packages/app/node_modules/zod"]
     }
   },
-  "include": ["scripts/*.ts"]
+  "include": ["scripts/**/*.ts"]
 }

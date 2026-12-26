@@ -19,6 +19,7 @@ use crate::{Result, error::ErrorKind};
 pub const URL_ENV: &str = "NATS_URL";
 /// Optional development namespace; empty keeps the deployed subject spelling.
 pub const NAMESPACE_ENV: &str = "AGENTSFLEET_DEV_NAMESPACE";
+// limit: DM12
 pub(crate) const MAX_NAMESPACE_BYTES: usize = 64;
 
 /// Proven connection settings; holding one means every seed parsed.

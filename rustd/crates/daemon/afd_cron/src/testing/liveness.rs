@@ -1,20 +1,12 @@
 //! Deterministic in-memory liveness monitor for testing `MIN(run_expires_at)`,
-//! reconnect supersede, replica drain, silence wakeups, and head-refresh backoff.
+//! reconnect supersede, replica drain and silence wakeups.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use af_core::id::Uuid7;
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 
 use super::FakeClock;
-
-/// Initial head-refresh retry delay (`2s`, 2x backoff, `60s` cap, max 5 tries).
-pub const HEAD_REFRESH_INITIAL_BACKOFF: Duration = Duration::from_secs(2);
-/// Maximum head-refresh retry delay.
-pub const HEAD_REFRESH_MAX_BACKOFF: Duration = Duration::from_secs(60);
-/// Maximum head-refresh attempts before marking a durable task `blocked`.
-pub const HEAD_REFRESH_MAX_RETRIES: u32 = 5;
 
 /// Tracked active run deadline inside [`FakeLivenessMonitor`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,22 +42,6 @@ pub enum LivenessEvent {
         /// Timestamp when the wake was emitted.
         at: Timestamp,
     },
-}
-
-/// Outcome of scheduling a `head_refresh_retry` after `HeadRefresh::Unavailable`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetryDecision {
-    /// Retry scheduled at `fire_at` after `delay`.
-    RetryAt {
-        /// 1-based retry attempt number.
-        attempt: u32,
-        /// Computed exponential backoff delay.
-        delay: Duration,
-        /// Scheduled fire timestamp.
-        fire_at: Timestamp,
-    },
-    /// Exhausted [`HEAD_REFRESH_MAX_RETRIES`] attempts; caller marks task `blocked`.
-    Blocked,
 }
 
 /// Deterministic liveness monitor driven by [`FakeClock`].
@@ -175,29 +151,6 @@ impl FakeLivenessMonitor {
         }
         self.reaper_armed = self.heartbeats.values().any(|heartbeat| !heartbeat.reaped);
         reaped
-    }
-
-    /// Computes bounded exponential backoff (`2s`, 2x, `60s` max, 5 retries -> `Blocked`).
-    #[must_use]
-    pub fn head_refresh_backoff(&self, prior_attempts: u32) -> RetryDecision {
-        if prior_attempts >= HEAD_REFRESH_MAX_RETRIES {
-            return RetryDecision::Blocked;
-        }
-        let factor = 1_u32.checked_shl(prior_attempts).unwrap_or(u32::MAX);
-        let delay = HEAD_REFRESH_INITIAL_BACKOFF
-            .saturating_mul(factor)
-            .min(HEAD_REFRESH_MAX_BACKOFF);
-        let signed = SignedDuration::try_from(delay).unwrap_or(SignedDuration::MAX);
-        let fire_at = self
-            .clock
-            .now()
-            .checked_add(signed)
-            .unwrap_or(Timestamp::MAX);
-        RetryDecision::RetryAt {
-            attempt: prior_attempts.saturating_add(1),
-            delay,
-            fire_at,
-        }
     }
 
     /// All liveness events recorded in chronological order.

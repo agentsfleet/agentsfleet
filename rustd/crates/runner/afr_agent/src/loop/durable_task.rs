@@ -12,8 +12,9 @@ use guffbolt::{Budget, Message, Step};
 use super::durable_task_evidence::Unassessed;
 use super::durable_task_inputs::last_assistant_answer;
 pub(super) use super::durable_task_inputs::{changed_head, reply};
+use super::stopped::{EVIDENCE_UNAVAILABLE, NO_GOAL_CHECK, SUMMARY_CUT, TIME_SPENT, unjudged};
 use super::{Ending, Harness};
-use crate::decision::goal::Judged;
+use crate::decision::{goal::Judged, is_cut};
 
 /// What becomes of a task's answer, a failure being the provider's.
 type Answer = guffbolt::Answer<af_providers::Error>;
@@ -44,7 +45,11 @@ pub(super) enum AssessedMark {
 /// A durable task's additions to its root loop: inputs and confirmed effects
 /// handled every step, with goal assessments deferred to answers, slice
 /// yields, and explicit publication boundaries.
-pub(super) struct DurableTask;
+#[derive(Debug, Default)]
+pub(super) struct DurableTask {
+    /// Whether the last step ended the run because the model's reply was cut.
+    pub(super) reply_cut: bool,
+}
 
 impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget(&self, root: &Harness<'s, 'run>) -> Budget {
@@ -58,6 +63,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget_spent(&mut self, root: &mut Harness<'s, 'run>) {
         // An interrupted group never carries a prior group's completion authority.
         root.durable_task_report = None;
+        root.stops_for(root.out_of_time);
     }
 
     async fn before_model(
@@ -69,11 +75,12 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         if matches!(root.assessed_mark, AssessedMark::ResetOnNextStep) {
             root.assessed_mark = AssessedMark::At(root.transcript.messages().len());
         }
-        if root.incorporate_durable_task_inputs().await.is_err()
-            || root.reconcile_durable_task_effects().await.is_err()
-            || root.answer_durable_task_inputs().await.is_err()
-        {
-            return Some(Ending::Stopped);
+        let taken = async {
+            root.take_task_state().await?;
+            root.answer_durable_task_inputs().await
+        };
+        if let Err(failure) = taken.await {
+            return Some(root.unread(&failure));
         }
         if root.durable_task_yield_due() {
             let last_answer = last_assistant_answer(&root.transcript);
@@ -87,14 +94,13 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     }
 
     fn after_step(&mut self, _root: &Harness<'s, 'run>, step: &Step) -> Option<Ending> {
-        (!step.finished || step.cut).then_some(Ending::Stopped)
+        self.reply_cut = !step.finished || step.cut;
+        self.reply_cut.then_some(Ending::Stopped)
     }
 
     async fn on_answer(&mut self, root: &mut Harness<'s, 'run>, answer: &str) -> Answer {
-        if root.incorporate_durable_task_inputs().await.is_err()
-            || root.reconcile_durable_task_effects().await.is_err()
-        {
-            return Answer::End(Ending::Stopped);
+        if let Err(failure) = root.take_task_state().await {
+            return Answer::End(root.unread(&failure));
         }
         if let Some(ending) = root.assess_durable_task(answer, answer).await {
             return Answer::End(ending);
@@ -110,10 +116,8 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     }
 
     async fn after_group(&mut self, root: &mut Harness<'s, 'run>) -> Option<Ending> {
-        if root.incorporate_durable_task_inputs().await.is_err()
-            || root.reconcile_durable_task_effects().await.is_err()
-        {
-            return Some(Ending::Stopped);
+        if let Err(failure) = root.take_task_state().await {
+            return Some(root.unread(&failure));
         }
         if root.group_invoked_publication() {
             return root.assess_durable_task("", "").await;
@@ -123,6 +127,17 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
 }
 
 impl Harness<'_, '_> {
+    /// Takes the task's new inputs, then its confirmed effects, until neither
+    /// read finds an input the run has not taken.
+    async fn take_task_state(&mut self) -> crate::Result<()> {
+        loop {
+            self.incorporate_durable_task_inputs().await?;
+            if !self.reconcile_durable_task_effects().await? {
+                return Ok(());
+            }
+        }
+    }
+
     /// True when the action group just completed invoked an explicit repair
     /// publication boundary (`propose_change`).
     pub(super) fn group_invoked_publication(&self) -> bool {
@@ -154,19 +169,25 @@ impl Harness<'_, '_> {
     /// A restored driver returns its saved question before it reaches the model
     /// or the regular input hook. Read the task's accepted inputs before that
     /// exit. Only `ask_user` can take a steer as its answer; access requests
-    /// continue through their own decision path.
-    pub(super) async fn take_waiting_task_input(&mut self) -> bool {
+    /// continue through their own decision path. Returns the run's end when the
+    /// inputs could not be read.
+    pub(super) async fn take_waiting_task_input(&mut self) -> Option<Ending> {
         if self.task.is_none() || !self.asks_the_person() {
-            return true;
+            return None;
         }
         let Some(budget) = self.durable_task_execution_budget() else {
-            return false;
+            return Some(self.stopped(TIME_SPENT));
         };
         let stop = self.stop.clone();
-        tokio::select! {
+        let taken = tokio::select! {
             biased;
-            () = stop.cancelled() => false,
-            result = tokio::time::timeout(budget, self.incorporate_durable_task_inputs()) => matches!(result, Ok(Ok(()))),
+            () = stop.cancelled() => return Some(Ending::Stopped),
+            taken = tokio::time::timeout(budget, self.incorporate_durable_task_inputs()) => taken,
+        };
+        match taken {
+            Ok(Ok(())) => None,
+            Ok(Err(failure)) => Some(self.unread(&failure)),
+            Err(_elapsed) => Some(self.stopped(TIME_SPENT)),
         }
     }
 
@@ -179,20 +200,34 @@ impl Harness<'_, '_> {
     ) -> Option<Ending> {
         self.task.as_ref()?;
         let Some(assignment) = self.shared.decision else {
-            return Some(Ending::Stopped);
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            tracing::warn!(
+                event = "task_goal_unavailable",
+                error_code,
+                reason = NO_GOAL_CHECK
+            );
+            return Some(self.stopped(NO_GOAL_CHECK));
         };
         let Judged { report, next } = match self.assess_group(assignment, evidence).await {
             Ok(judged) => judged,
             Err(Unassessed::Stopped) => return Some(Ending::Stopped),
             Err(Unassessed::Evidence(failure)) => {
                 self.durable_task_report = None;
-                tracing::warn!(event = "task_evidence_unavailable", error_code = %failure.code());
-                return Some(Ending::Stopped);
+                let reason = if is_cut(&failure) {
+                    SUMMARY_CUT
+                } else {
+                    EVIDENCE_UNAVAILABLE
+                };
+                let error_code = failure.code().as_str();
+                tracing::warn!(event = "task_evidence_unavailable", error_code, reason);
+                return Some(self.stopped(reason));
             }
             Err(Unassessed::Goal(failure)) => {
                 self.durable_task_report = None;
-                tracing::warn!(event = "task_goal_unavailable", error_code = %failure.code());
-                return Some(Ending::Stopped);
+                let reason = unjudged(&failure);
+                let error_code = failure.code().as_str();
+                tracing::warn!(event = "task_goal_unavailable", error_code, reason);
+                return Some(self.stopped(reason));
             }
         };
         self.durable_task_report = Some(report);

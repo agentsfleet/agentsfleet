@@ -253,7 +253,6 @@ static CLOSED: LazyLock<ExecutionPolicy<'static>> = LazyLock::new(|| ExecutionPo
     base_url: None,
     repository_binding: None,
     context: ContextBudget {
-        tool_window: 0,
         memory_checkpoint_every: 0,
         stage_chunk_threshold: 0.0,
         model: Cow::Borrowed(""),

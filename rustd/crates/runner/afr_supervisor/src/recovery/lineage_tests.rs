@@ -110,7 +110,7 @@ pub(super) fn resolve(manifests: &[&Catalog], ids: &BTreeMap<String, String>) ->
     for catalog in manifests {
         for page in catalog.pages(Some(ids), af_wire::run::TURN_CHECKPOINT_PAGE_BYTES)? {
             for entry in page.entries {
-                tree.apply(entry)?;
+                tree.apply(entry);
             }
         }
     }

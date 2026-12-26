@@ -35,6 +35,8 @@ afd_db.workspace = true
 # `compute_peppered` is the primitive: a connect signing secret is an
 # operator-supplied string rather than a fixed-width key.
 af_crypto.workspace = true
+# The runner message a server's tools travel in, which bounds what a probe reads.
+af_wire.workspace = true
 # Sign-in shapes and canonical host parsing for MCP secret checks.
 af_secrets.workspace = true
 # Where a grant is sealed. The KEY-holding half: the platform app credentials

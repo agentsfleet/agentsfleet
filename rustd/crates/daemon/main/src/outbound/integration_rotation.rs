@@ -85,6 +85,7 @@ async fn outbound_reply_persists_replacement_before_returning()
         token: String::from("fixture-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: Some(String::from("replacement").into()),
+        edits_workflows: false,
     })));
     assert!(matches!(
         source.resolve(&workspace, None, Provider::Jira).await,
@@ -182,6 +183,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
             token: String::from("rotated-token").into(),
             expires_at: NEVER_EXPIRES,
             rotated_refresh_token: Some(String::from("new-refresh").into()),
+            edits_workflows: false,
         }))),
     };
     assert!(matches!(

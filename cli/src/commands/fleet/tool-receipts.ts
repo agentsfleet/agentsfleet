@@ -5,8 +5,6 @@ import { RESOURCE_TOOLS, resourceReceipt } from "./tool-resource-receipts.ts";
 import { activityText } from "./task-activity.ts";
 
 const PLAN = "update_plan";
-// The runner clips argument strings at 256 bytes, at the nearest UTF-8 boundary.
-const LAST_UNCLIPPED_BYTES = 252;
 const STEP_STATE = new Map([
   ["pending", {label: "Pending", mark: glyph.parked}],
   ["in_progress", {label: "In progress", mark: glyph.live}],
@@ -41,18 +39,18 @@ export function toolReceipt(name: string, args: Record<string, unknown> | undefi
   return previous === undefined ? undefined : [`  ${label} · ${name === "close_agent" ? "Close requested" : "Interrupt requested"} · Previously ${previous.toLowerCase()}`];
 }
 
-/** Redacted inputs read as labels. Structured results own their own display. */
+/** Redacted inputs read as labels, with the runner's own "…" where it cut one short. Structured results own their own display. */
 export function toolInput(name: string, args: Record<string, unknown> | undefined): string[] {
   if (args === undefined || name === PLAN) return [];
   if (SUBAGENT_TOOLS.has(name)) {
     const target = agentId(args["target"]);
     const message = args["message"];
-    return [target, isString(message) ? preview(message) : undefined].flatMap(text => text ? [indent(text)] : []);
+    return [target, isString(message) ? message : undefined].flatMap(text => text ? [indent(text)] : []);
   }
   return Object.entries(args).flatMap(([field, value]) => {
     if (!isString(value) && typeof value !== "number" && typeof value !== "boolean") return [];
     const label = field.replaceAll("_", " ");
-    return [indent(`${label} · ${isString(value) ? preview(value) : value}`)];
+    return [indent(`${label} · ${value}`)];
   });
 }
 
@@ -67,10 +65,10 @@ function planReceipt(args: Record<string, unknown> | undefined, style: StyleOpts
     const state = STEP_STATE.get(step["status"]);
     if (state === undefined) return undefined;
     if (step["status"] === "completed") done++;
-    rows.push(`  ${state.mark(style).render()} ${state.label} · ${activityText(preview(step["step"])).replaceAll("\n", "\n    ")}`);
+    rows.push(`  ${state.mark(style).render()} ${state.label} · ${activityText(step["step"]).replaceAll("\n", "\n    ")}`);
   }
   const explanation = args?.["explanation"];
-  return [`  Plan · ${done}/${plan.length} complete`, ...(isString(explanation) && explanation ? [indent(preview(explanation))] : []), ...rows];
+  return [`  Plan · ${done}/${plan.length} complete`, ...(isString(explanation) && explanation ? [indent(explanation)] : []), ...rows];
 }
 
 function agentId(value: unknown): string | undefined {
@@ -104,8 +102,4 @@ function agentWaited(label: string, value: Record<string, unknown>): string[] | 
 
 function indent(text: string): string {
   return `  ${activityText(text).replaceAll("\n", "\n  ")}`;
-}
-
-function preview(text: string): string {
-  return Buffer.byteLength(text) > LAST_UNCLIPPED_BYTES ? `${text}…` : text;
 }

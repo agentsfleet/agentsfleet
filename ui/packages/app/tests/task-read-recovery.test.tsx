@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useDurableTaskRead } from "@/components/domain/tasks/use-task-read";
 afterEach(() => {cleanup(); vi.useRealTimers(); vi.restoreAllMocks();});
 
-it("retries transient read failures on a bounded cadence and cancels recovery on unmount", async () => {
+it("retries transient read failures at a paced cadence and cancels recovery on unmount", async () => {
   vi.useFakeTimers();
   vi.spyOn(Math, "random").mockReturnValue(0);
   const read = vi.fn<(signal: AbortSignal) => Promise<DurableTaskRead<string>>>()
@@ -32,7 +32,7 @@ it.each(["access", "missing"] as const)("does not poll past %s denial", async re
   expect(read).toHaveBeenCalledTimes(1);
 });
 
-it("stops after four attempts with increasing backoff and lets the person retry after exhaustion", async () => {
+it("backs off, then goes on every thirty seconds until the daemon answers, and starts over when the person retries", async () => {
   vi.useFakeTimers(); vi.setSystemTime(0);
   vi.spyOn(Math, "random").mockReturnValue(0);
   const times: number[] = [];
@@ -41,18 +41,18 @@ it("stops after four attempts with increasing backoff and lets the person retry 
   });
   const view = renderHook(() => useDurableTaskRead(read, 0));
   await act(async () => vi.advanceTimersByTimeAsync(100000));
-  expect(times).toEqual([0, 500, 1500, 3500]);
+  expect(times).toEqual([0, 500, 1500, 3500, 7500, 15_000, 22_500, 52_500, 82_500]);
   expect(view.result.current.resource).toEqual({kind: "failed", reason: "unreachable", previous: null});
   read.mockResolvedValue({kind: "ready", value: "recovered"});
   await act(async () => view.result.current.retry());
-  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenCalledTimes(10);
   expect(view.result.current.resource).toEqual({kind: "ready", value: "recovered"});
 });
 
 it.each([[0, 500], [0.5, 750], [0.999, 1000]])("spreads retries using random sample %s and a %sms first delay", async (random, delay) => {
   vi.useFakeTimers(); vi.spyOn(Math, "random").mockReturnValue(random);
   const read = vi.fn<(signal: AbortSignal) => Promise<DurableTaskRead<string>>>()
-    .mockResolvedValueOnce({kind: "failed", reason: "timeout"}).mockResolvedValueOnce({kind: "ready", value: "saved"});
+    .mockResolvedValueOnce({kind: "failed", reason: "unreachable"}).mockResolvedValueOnce({kind: "ready", value: "saved"});
   renderHook(() => useDurableTaskRead(read, 0));
   await act(async () => vi.advanceTimersByTimeAsync(delay - 1));
   expect(read).toHaveBeenCalledTimes(1);

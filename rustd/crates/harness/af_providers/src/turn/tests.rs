@@ -223,11 +223,11 @@ impl Sender for Refusing {
     }
 }
 
-// Value: an endpoint the egress guard refused is the policy's error, named by
-// its provider, and the adapter sends it once: neither the retry nor a
+// Value: an endpoint the egress guard refused is the policy's error, whose
+// address only the log names, and the adapter sends it once: neither the retry nor a
 // reopening repeats a refusal no second send changes.
 #[tokio::test]
-async fn a_send_the_guard_refused_is_not_retried_and_names_the_policys_endpoint() {
+async fn a_send_the_guard_refused_is_not_retried_and_only_the_log_names_its_address() {
     let provider = "custom:https://models.internal.example/v1";
     let route = Route::new(
         Api::Chat,
@@ -244,6 +244,7 @@ async fn a_send_the_guard_refused_is_not_retried_and_names_the_policys_endpoint(
     let mut asked = request(&messages);
     asked.single_attempt = false;
 
+    let logged = Capture::install();
     let chunks: Vec<_> = turns.stream(asked).collect().await;
 
     let refused = chunks.into_iter().find_map(Result::err).unwrap();
@@ -253,15 +254,21 @@ async fn a_send_the_guard_refused_is_not_retried_and_names_the_policys_endpoint(
     );
     assert_eq!(refused.failure_class(), None);
     assert_eq!(refused.unhosted_provider(), None);
-    assert!(
-        refused.detail().contains("custom:models.internal.example"),
-        "{}",
-        refused.detail()
+    assert_eq!(
+        refused.detail(),
+        "the model's address is private or reserved, so no request was sent to it",
+        "a person reads no address"
     );
-    assert!(
-        !refused.detail().contains("/v1"),
-        "blocked endpoint detail must strip path/query/userinfo: {}",
-        refused.detail()
+    let events = logged.events();
+    let blocked = events
+        .iter()
+        .find(|event| event.field("event") == Some("model_endpoint_blocked"))
+        .unwrap();
+    assert_eq!(blocked.field("run_id"), Some("run-refused"));
+    assert_eq!(
+        blocked.field("provider"),
+        Some("custom:models.internal.example"),
+        "an operator reads it, without its path"
     );
     assert_eq!(guard.sends.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

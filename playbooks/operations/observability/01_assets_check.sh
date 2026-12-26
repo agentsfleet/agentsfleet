@@ -20,10 +20,7 @@ ALERTS="$OBS_ASSETS_DIR/alerts.json"
 
 # The alert set is closed. A rule added without moving this number is a rule
 # nobody decided to add.
-#
-# Four rules are declared in alerts.json. Indy approved correcting this
-# stale count on Nov 04, 2026; the alert set itself is unchanged.
-EXPECTED_ALERTS=4
+EXPECTED_ALERTS=7
 
 # The family that reports a Unix epoch rather than an age. Every reader of it
 # must subtract from evaluation time, or it draws tens of thousands of years.
@@ -48,7 +45,7 @@ check_dashboard_shape() {
   [ "$(jq -r .uid "${DASHBOARDS[@]}" | sort -u | wc -l)" -eq 6 ] || fail "dashboard UIDs must be unique"
   for dashboard in "${DASHBOARDS[@]}"; do
     case "${dashboard##*/}" in
-      dashboard.json) expected='[6,7,8,20,37,101,106]' ;;
+      dashboard.json) expected='[6,7,8,20,37,101,106,107,108,109]' ;;
       dashboard-chat.json) expected='[38,40,41,42,43,44,45,46,47,103,104,105]' ;;
       dashboard-api-db.json) expected='[1,2,110,111,112,113,114,115]' ;;
       dashboard-scheduler.json) expected='[121,122,123,124,126]' ;;
@@ -99,9 +96,10 @@ check_alert_shape() {
       all(.[]; (.dashboardSuffix | type) == "string" and (.panelId | type) == "number") and
       ([.[].name] | length == (unique | length)) and
       ([.[].expr] | all(contains("agentsfleet_"))) and
-      ([.[] | select(.name == "runner-silent")] | length == 1)
+      ([.[] | select(.name == "runner-silent")] | length == 1) and
+      all(.[] | select(.expr | startswith("absent")); .noDataState == "Ok")
     ' "$ALERTS" >/dev/null ||
-    fail "alert rules drifted: count, names, expressions, or runner-silent"
+    fail "alert rules drifted: count, names, expressions, runner-silent, or an absence rule that fires on no data"
 }
 
 check_alert_links() {
@@ -197,6 +195,17 @@ check_metrics_are_source_owned() {
 }
 
 
+# The apply and the drift check both read the daemon's offline limit out of its
+# source, so a rename there stops them before they reach Grafana. This is the
+# step that runs without a credential, so it fails here first.
+check_offline_limit_reads() {
+  local seconds
+  # shellcheck source=lib.sh
+  seconds="$(source "$SCRIPT_DIR/lib.sh" && obs_runner_offline_seconds)" ||
+    fail "the runner offline limit cannot be read from the daemon's source"
+  [ "$seconds" -gt 0 ] || fail "the runner offline limit is not a positive number: $seconds"
+}
+
 check_parses
 check_dashboard_shape
 check_alert_shape
@@ -204,5 +213,6 @@ check_alert_links
 check_epoch_readers_subtract
 check_thresholds_are_derived
 check_metrics_are_source_owned
+check_offline_limit_reads
 
 echo "PASS: Grafana assets are valid and reference source-owned metrics"

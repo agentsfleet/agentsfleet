@@ -99,7 +99,11 @@ async fn a_missing_result_times_out_and_preserves_unknown_delivery() {
         result = &mut call => panic!("withheld call must await its response: {result:?}"),
     }
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(13)).await;
+    // An answer may take minutes: four and a half of them end nothing.
+    tokio::time::advance(Duration::from_secs(270)).await;
+    let waiting = tokio::time::timeout(Duration::from_secs(1), &mut call).await;
+    assert!(waiting.is_err(), "the check has five minutes: {waiting:?}");
+    tokio::time::advance(Duration::from_secs(30)).await;
     let error = tokio::time::timeout(Duration::from_secs(1), &mut call)
         .await
         .expect("physical deadline is bounded")

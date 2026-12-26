@@ -6,6 +6,7 @@
 )]
 
 mod access;
+mod context_saves;
 mod decision;
 mod durable_tasks;
 mod fleets;
@@ -22,7 +23,12 @@ use crate::error;
 use crate::test_support::{Answer, FENCING, RUN_ID, json, plane};
 
 /// The schedules page a healthy daemon answers.
-const PAGE: &str = r#"{"schedules":[]}"#;
+const PAGE: &str = r#"{"items":[],"total":null,"next_cursor":null}"#;
+
+/// The first page of the fleet's timers.
+const LIST: ScheduleCall<'_> = ScheduleCall::List {
+    starting_after: None,
+};
 
 #[tokio::test]
 async fn existing_uncertain_decisions_never_obtain_another_dispatch_or_receipt() {
@@ -76,7 +82,7 @@ async fn a_schedules_reply_reaches_the_tool_as_its_text() {
         &host.stop,
         &host.decisions,
     );
-    assert_eq!(verbs.schedules(ScheduleCall::List).await.unwrap(), PAGE);
+    assert_eq!(verbs.schedules(LIST).await.unwrap(), PAGE);
 }
 
 /// A refusal keeps the registry code its problem named, so the tool can name
@@ -121,10 +127,7 @@ async fn an_unavailable_daemon_is_unreachable_after_one_attempt() {
         &host.stop,
         &host.decisions,
     );
-    assert_eq!(
-        verbs.schedules(ScheduleCall::List).await,
-        Err(Unanswered::Unreachable)
-    );
+    assert_eq!(verbs.schedules(LIST).await, Err(Unanswered::Unreachable));
     assert_eq!(crate::test_support::drain(&mut calls).len(), 1);
 }
 
@@ -183,76 +186,6 @@ impl Host {
     }
 }
 
-/// A save the daemon refused over the stream reaches the tool with the code
-/// it named, as an HTTP refusal does.
-#[tokio::test]
-async fn a_context_save_refused_over_the_stream_keeps_its_code() {
-    let (plane, _calls) = plane(|call| {
-        assert_eq!(call.verb, Verb::ContextSave);
-        Answer::Fail(error::refused(
-            call.verb,
-            409,
-            Some(error_code::RUN_STALE_FENCING_TOKEN),
-        ))
-    });
-    let run = Uuid7::parse(RUN_ID).unwrap();
-    let host = Host::new();
-    let verbs = FencedVerbs::new(
-        &plane,
-        &run,
-        FENCING,
-        &host.halt,
-        &host.stop,
-        &host.decisions,
-    );
-    let saved = verbs
-        .context_save(af_wire::context::ContextSaveRequest {
-            fencing_token: 0,
-            resource_version: 3,
-            checkpoint: serde_json::json!({}),
-        })
-        .await;
-    assert_eq!(
-        saved.map(|response| response.resource_version),
-        Err(Unanswered::Refused(Some(
-            error_code::RUN_STALE_FENCING_TOKEN
-        )))
-    );
-}
-
-/// A save carries the run's own fence whatever the loop named, and one the
-/// daemon could not take is unreachable.
-#[tokio::test]
-async fn a_context_save_carries_the_run_fence_and_an_unavailable_one_is_unreachable() {
-    let (plane, mut calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
-    let run = Uuid7::parse(RUN_ID).unwrap();
-    let host = Host::new();
-    let verbs = FencedVerbs::new(
-        &plane,
-        &run,
-        FENCING,
-        &host.halt,
-        &host.stop,
-        &host.decisions,
-    );
-    let saved = verbs
-        .context_save(af_wire::context::ContextSaveRequest {
-            fencing_token: 0,
-            resource_version: 3,
-            checkpoint: serde_json::json!({}),
-        })
-        .await;
-    assert_eq!(
-        saved.map(|response| response.resource_version),
-        Err(Unanswered::Unreachable)
-    );
-    let sent = crate::test_support::drain(&mut calls);
-    let body: serde_json::Value =
-        serde_json::from_slice(sent.first().unwrap().body.as_ref().unwrap()).unwrap();
-    assert_eq!(body.get("fencing_token"), Some(&serde_json::json!(FENCING)));
-    assert_eq!(body.get("resource_version"), Some(&serde_json::json!(3)));
-}
-
 #[tokio::test]
 async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
     let (fail_plane, _calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
@@ -271,7 +204,11 @@ async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
         Err(Unanswered::Unreachable)
     );
     assert_eq!(
-        verbs.subagents(afr_tools::SubagentCall::List).await,
+        verbs
+            .subagents(afr_tools::SubagentCall::List {
+                starting_after: None
+            })
+            .await,
         Err(Unanswered::Unreachable)
     );
     assert_eq!(

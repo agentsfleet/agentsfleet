@@ -1,6 +1,8 @@
 // The live-frame vocabulary and the same-origin stream URLs the streaming layer shares. Dependency-free on purpose: client components read these
 // without pulling the transport.
 
+import type { ListPage } from "./list-walk";
+
 export type TurnsQuery = {
   cursor?: string;
   actor?: string;
@@ -147,9 +149,7 @@ export type SubagentSummary = {
   updated_at: string;
 };
 
-export type SubagentListResponse = {
-  subagents: SubagentSummary[];
-};
+export type SubagentListResponse = ListPage<SubagentSummary>;
 
 export type SubagentLiveFrame<Counters> =
   | ({

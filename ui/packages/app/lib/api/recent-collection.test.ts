@@ -27,7 +27,7 @@ it("coalesces simultaneous reads, validates pages, and deduplicates a continued 
   expect(current.getSnapshot()).toMatchObject({loading: false, more: true, items: [row("first")]});
   await current.load(true);
   expect(current.getSnapshot()).toMatchObject({loading: false, more: false, items: [row("first"), row("next")]});
-  expect(fetcher.mock.calls.map(call => call[0])).toEqual([`${path}?limit=50`, `${path}?limit=50&starting_after=opaque`]);
+  expect(fetcher.mock.calls.map(call => call[0])).toEqual([`${path}`, `${path}?starting_after=opaque`]);
   await current.load(true);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
@@ -102,4 +102,45 @@ it("keeps separate mounted identities independent and releases snapshot listener
   expect(second.getSnapshot().items).toEqual([]);
   expect(listener).toHaveBeenCalled(); release(); listener.mockClear(); first.remove("owner");
   expect(first.getSnapshot().items).toEqual([]); expect(listener).not.toHaveBeenCalled();
+});
+
+it("reads every remaining page for a search, and stops at a failure, a loop, a cancel or its own disposal", async () => {
+  const answers = new Map<string | null, () => Response>([
+    [null, () => Response.json({items: [row("one")], next_cursor: "a"})],
+    ["a", () => Response.json({items: [row("two")], next_cursor: "b"})],
+    ["b", () => Response.json({items: [row("three")], next_cursor: null})],
+  ]);
+  const fetcher = vi.fn(async (url: string) => (answers.get(new URL(url, "https://app.test").searchParams.get("starting_after")) ?? (() => new Response(null, {status: 503})))());
+  vi.stubGlobal("fetch", fetcher);
+  const owner = new AbortController();
+  const whole = collection();
+  void whole.load();
+  await whole.loadRest(owner.signal);
+  expect(whole.getSnapshot()).toMatchObject({more: false, error: null, items: [row("one"), row("two"), row("three")]});
+  expect(fetcher).toHaveBeenCalledTimes(3);
+
+  answers.set("b", () => new Response(null, {status: 503}));
+  const failed = collection();
+  await failed.load();
+  await failed.loadRest(owner.signal);
+  expect(failed.getSnapshot()).toMatchObject({more: true, items: [row("one"), row("two")], error: "Fleets could not be loaded."});
+
+  answers.set("b", () => Response.json({items: [row("three")], next_cursor: "a"}));
+  const looped = collection();
+  await looped.load();
+  await looped.loadRest(owner.signal);
+  expect(looped.getSnapshot()).toMatchObject({more: false, items: [row("one"), row("two"), row("three")]});
+
+  const cancelled = collection();
+  await cancelled.load();
+  owner.abort();
+  await cancelled.loadRest(owner.signal);
+  expect(cancelled.getSnapshot()).toMatchObject({more: true, items: [row("one")]});
+
+  const disposed = collection();
+  await disposed.load();
+  fetcher.mockClear();
+  disposed.dispose();
+  await disposed.loadRest(new AbortController().signal);
+  expect(fetcher).not.toHaveBeenCalled();
 });

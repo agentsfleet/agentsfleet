@@ -73,7 +73,6 @@ describe("steer recovery reads the admitted event directly", () => {
     expect(outcome).toEqual({ kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED, turnId: TURN, savedTurn: {turn_id: TURN, status: TURN_STATUS.PROCESSED} });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({path: TURN_PATH, token: TOKEN, signal: abort.signal});
-    expect(requests[0]?.timeoutMs).toBeUndefined();
   });
 
   test("encodes opaque event IDs as one path segment", async () => {

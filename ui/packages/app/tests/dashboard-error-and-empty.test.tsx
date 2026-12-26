@@ -415,7 +415,7 @@ describe("NoWorkspaceEmptyState", () => {
     expect(createWorkspaceActionMock).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces a rejected first-workspace action after Hide without navigating", async () => {
+  it("keeps a rejected first-workspace action readable, and longer under the pointer, without navigating", async () => {
     const deferred = deferCreate();
     renderEmptyState();
     await userEvent.click(screen.getByTestId("create-first-workspace"));
@@ -434,8 +434,15 @@ describe("NoWorkspaceEmptyState", () => {
       "Couldn't create workspace",
     );
     expect(routerPush).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTimeAsync(2800));
     const toast = screen.getByTestId("workspace-toast");
+    await act(async () => vi.advanceTimersByTimeAsync(7_000));
+    fireEvent.mouseEnter(toast);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(toast.getAttribute("aria-hidden")).toBe("false");
+    fireEvent.mouseLeave(toast);
+    await act(async () => vi.advanceTimersByTimeAsync(999));
+    expect(toast.getAttribute("aria-hidden")).toBe("false");
+    await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(toast.textContent).toContain("Couldn't create workspace");
     expect(toast.getAttribute("aria-hidden")).toBe("true");
     await act(async () => vi.advanceTimersByTimeAsync(250));

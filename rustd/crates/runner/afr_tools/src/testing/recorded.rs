@@ -141,7 +141,7 @@ pub(crate) enum OwnedCall {
         max_iterations: Option<u32>,
         daemon: bool,
     },
-    List,
+    List(Option<String>),
     Cancel(String),
 }
 
@@ -171,7 +171,7 @@ impl From<ScheduleCall<'_>> for OwnedCall {
                 max_iterations,
                 daemon,
             },
-            ScheduleCall::List => Self::List,
+            ScheduleCall::List { starting_after } => Self::List(owned(starting_after)),
             ScheduleCall::Cancel { timer_id } => Self::Cancel(timer_id.as_str().to_owned()),
         }
     }

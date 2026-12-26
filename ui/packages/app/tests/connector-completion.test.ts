@@ -14,6 +14,8 @@ describe("connector recovery hints", () => {
   });
   it("retains only a workspace integrations path", () => {
     expect(connectorReturnPath("/w/ws_1/integrations")).toBe("/w/ws_1/integrations");
+    const long = `/w/${"w".repeat(129)}/integrations`;
+    expect(connectorReturnPath(long)).toBe(long);
   });
   it("uses generic recovery copy for unknown or repeated reasons", () => {
     for (const reason of ["private-vendor-detail", "constructor", ["denied", "session"], undefined]) {

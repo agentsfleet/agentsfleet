@@ -20,6 +20,7 @@ use crate::tools::{Schema, code};
 /// The longest a command runs, whatever the model asks:
 /// 2^31 - 1 milliseconds, about 24.8 days. It is no working limit; it keeps
 /// a deadline from overflowing `Instant`.
+// limit: TL03
 pub const TIMEOUT_MAX: Duration = Duration::from_millis(2_147_483_647);
 /// Missing endings differ from confirmed process timeouts.
 pub const EVENT_ENDING_DEADLINE: &str = "process_ending_deadline_exceeded";

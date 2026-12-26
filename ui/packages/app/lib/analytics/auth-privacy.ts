@@ -45,6 +45,7 @@ const ALLOWED_PROP_KEYS: ReadonlySet<string> = new Set(ALLOWED_PROP_LIST);
 const AUTH_ROUTE = /(?:^|\/)(?:oauth|sign-in|sign-up)(?:\/|[?&#]|$)/i;
 // A URL nested in a redirect parameter arrives encoded once per hop; two
 // passes reach the sign-in and CLI login links, which nest one level deep.
+// not a limit: a link nested deeper is left out of usage events whole
 const MAX_DECODE_PASSES = 2;
 
 const STRIPPED_EVENT_KEYS: ReadonlySet<string> = new Set([

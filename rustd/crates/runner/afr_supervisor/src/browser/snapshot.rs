@@ -14,6 +14,7 @@ use guffbolt::tools::browser::Snapshot;
 use super::{session::Session, unavailable};
 
 /// The page output budget measured in M259 on the real guest.
+// limit: TL06
 const SNAPSHOT_MAX_BYTES: usize = 40_000;
 
 impl Session<'_> {

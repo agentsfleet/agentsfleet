@@ -13,20 +13,16 @@ use super::{DONE, Scheduler, TimerRequest, answered};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-/// Maximum one-shot delay allowed (365 days in seconds).
-const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
-/// Maximum prompt length, in characters.
-const MAX_PROMPT_CHARS: usize = 4_096;
-
-const DETAIL_PROMPT: &str = "prompt must be 1 to 4096 characters with no NUL";
+const DETAIL_PROMPT: &str = "prompt must hold text, with no NUL";
 const DETAIL_MODE: &str = "specify exactly one of duration_seconds or cron_expression";
-const DETAIL_DURATION: &str = "duration_seconds must be between 1 and 31536000";
+const DETAIL_DURATION: &str = "duration_seconds must be at least 1";
 const DETAIL_SENDER_REQUIRED: &str = "cancel_sender_id is required when timer_condition is sender";
 const DETAIL_SENDER_FORBIDDEN: &str =
     "cancel_sender_id is only allowed when timer_condition is sender";
 const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1";
 const DETAIL_TIMER_ID: &str = "timer_id must be a non-empty timer identifier";
-const DETAIL_LIST_EXTRA: &str = "list accepts no other arguments";
+const DETAIL_LIST_EXTRA: &str = "list accepts only action and starting_after";
+const DETAIL_AFTER_FORBIDDEN: &str = "starting_after is only accepted when action is list";
 const DETAIL_CANCEL_EXTRA: &str = "cancel accepts only action and timer_id";
 
 /// Action performed by the unified `schedule` tool.
@@ -78,7 +74,7 @@ pub struct ScheduleArguments {
     /// Prompt delivered when the timer or cron fires (required for `create`).
     #[serde(default)]
     pub prompt: Option<String>,
-    /// One-shot delay in seconds (`1..=31536000`, mutually exclusive with `cron_expression`).
+    /// One-shot delay in seconds, at least 1 (mutually exclusive with `cron_expression`).
     #[serde(default)]
     pub duration_seconds: Option<u64>,
     /// Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).
@@ -108,6 +104,9 @@ pub struct ScheduleArguments {
     /// Timer identifier to cancel (required for `cancel`).
     #[serde(default)]
     pub timer_id: Option<String>,
+    /// The `next_cursor` of an earlier `list`, to read the timers after it (accepted only for `list`).
+    #[serde(default)]
+    pub starting_after: Option<String>,
 }
 
 backed! {
@@ -118,7 +117,8 @@ backed! {
 impl Handler for Schedule<'_> {
     const NAME: &'static str = "schedule";
     const DESCRIPTION: &'static str = "Arm a durable one-shot sleep timer (`duration_seconds`), \
-        arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`), or \
+        arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`, a page \
+        at a time: pass a page's `next_cursor` as `starting_after` for the rest), or \
         cancel a timer (`action: \"cancel\"`, `timer_id`). One-shot timers yield the turn by \
         default so you release compute until the timer fires or an early-cancel message arrives.";
     const GUIDANCE: &'static str = "Use schedule with duration_seconds instead of sleeping in a \
@@ -133,6 +133,9 @@ impl Handler for Schedule<'_> {
     type Arguments = ScheduleArguments;
 
     async fn run(&self, arguments: ScheduleArguments, context: Context<'_>) -> ToolOutput {
+        if arguments.action != ScheduleAction::List && arguments.starting_after.is_some() {
+            return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_AFTER_FORBIDDEN);
+        }
         match arguments.action {
             ScheduleAction::List => self.run_list(&arguments).await,
             ScheduleAction::Cancel => self.run_cancel(&arguments, context).await,
@@ -146,7 +149,7 @@ impl Schedule<'_> {
         if has_non_action_fields(args) {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_LIST_EXTRA);
         }
-        answered(self.backend.list().await)
+        answered(self.backend.list(args.starting_after.as_deref()).await)
     }
 
     async fn run_cancel(&self, args: &ScheduleArguments, context: Context<'_>) -> ToolOutput {
@@ -212,7 +215,7 @@ fn validate_create<'a>(
         return Err(DETAIL_MODE);
     }
     let prompt = args.prompt.as_deref().map_or("", str::trim);
-    if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS || prompt.contains('\0') {
+    if prompt.is_empty() || prompt.contains('\0') {
         return Err(DETAIL_PROMPT);
     }
     match (args.duration_seconds, args.cron_expression.as_deref()) {
@@ -229,7 +232,7 @@ fn one_shot<'a>(
     prompt: &'a str,
     duration: u64,
 ) -> Result<TimerRequest<'a>, &'static str> {
-    if duration == 0 || duration > MAX_DURATION_SECONDS {
+    if duration == 0 {
         return Err(DETAIL_DURATION);
     }
     let condition = args.timer_condition.unwrap_or(TimerCondition::Never);

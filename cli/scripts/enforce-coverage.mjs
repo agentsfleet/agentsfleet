@@ -52,11 +52,10 @@ function runTests() {
   // under parallel test-lane load; give the built-binary spawns realistic time.
   const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000"], {
     cwd: CLI_DIR,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    // Inherited, because a pipe held here is cut when this script exits and the
+    // failing test's output is lost.
+    stdio: ["ignore", "inherit", "inherit"],
   });
-  process.stdout.write(result.stdout ?? "");
-  process.stderr.write(result.stderr ?? "");
   if (result.status !== 0) {
     console.error(`enforce-coverage: bun test exited ${result.status}`);
     process.exit(result.status ?? 1);

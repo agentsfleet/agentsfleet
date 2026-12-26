@@ -19,7 +19,9 @@ pub const DETAIL_ACTIVITY_TYPE: &str = "The billing report no longer filters by 
 const QUERY_PERIOD: &str = "period";
 const QUERY_MODEL: &str = "model";
 const QUERY_ACTIVITY_TYPE: &str = "activity_type";
+// limit: DM11
 const INSTANT_MAX_BYTES: usize = 64;
+// not a limit: `month` and `today` are the longest a period can be
 const PERIOD_MAX_BYTES: usize = 5;
 /// Removed filters are only checked for presence; this bounds what is read.
 const REMOVED_MAX_BYTES: usize = 1;

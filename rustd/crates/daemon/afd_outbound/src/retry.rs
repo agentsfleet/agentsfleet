@@ -38,13 +38,13 @@ use serde::Deserialize;
 #[serde(default, deny_unknown_fields)]
 pub struct RetrySettings {
     /// Total sends, including the first send.
-    #[garde(range(min = 1, max = 10))]
+    #[garde(range(min = 1))]
     pub max_attempts: usize,
     /// Initial jittered exponential pause.
     #[garde(range(min = 1, max = self.max_backoff_ms))]
     pub initial_backoff_ms: u64,
     /// Exponential ceiling before jitter; cancellation and claim loss still win.
-    #[garde(range(min = 1, max = 30_000))]
+    #[garde(range(min = 1))]
     pub max_backoff_ms: u64,
 }
 
@@ -99,6 +99,7 @@ impl RetryPolicy {
 ///
 /// Three, because a crash is already covered by the lapsed claim, so this
 /// budget only has to cover a transient.
+// limit: CN03
 pub const DELIVERY_ATTEMPTS: usize = 3;
 
 /// The first delay, and the base the rest double from.

@@ -38,7 +38,8 @@ pub(crate) use self::mask::{Mask, token};
 
 /// The most of a body a hook reads back; a longer one is cut and marked
 /// truncated.
-pub const RESPONSE_MAX_BYTES: usize = 1024 * 1024;
+// limit: TL14
+pub const RESPONSE_MAX_BYTES: usize = 5 * 1024 * 1024;
 
 /// One outbound call's work.
 pub type OutboundFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Refused>> + Send + 'a>>;

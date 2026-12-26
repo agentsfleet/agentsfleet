@@ -2,11 +2,16 @@
 
 use std::error::Error as StdError;
 use std::fmt;
+use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 
 use super::{Body, SendError, Sender, Sent};
+
+/// How long a provider may take to accept a connection.
+// limit: CH06
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Whether a failure is the embedder's guard refusing its destination.
 pub type IsRefused = fn(&(dyn StdError + 'static)) -> bool;
@@ -39,7 +44,7 @@ impl Reqwest {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .connect_timeout(std::time::Duration::from_secs(30))
+            .connect_timeout(CONNECT_TIMEOUT)
             .build()?;
         Ok(Self::with_client(client))
     }

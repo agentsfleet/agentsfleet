@@ -5,7 +5,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
@@ -48,7 +48,7 @@ describe("the lists' owner", () => {
     const reads = Promise.withResolvers<void>();
     serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async () => {await writes.promise; return response(null, 204);});
     serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, async () => {await writes.promise; return response(null, 204);});
-    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [SCHEDULE]});});
+    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response(pageOf([SCHEDULE]));});
     serve("GET", `${BASE}/access`, async () => {await reads.promise; return response({items: [GITHUB_ACCESS, RESTRICTED_GRAFANA]});});
     function Content({settled}: {settled: number}) {useSettledTurns(settled); return <FleetListSections />;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
@@ -102,7 +102,7 @@ describe("the lists' owner", () => {
     view.rerender(tree(2));
     view.rerender(tree(1));
     expect(calls).toHaveLength(1);
-    serve("GET", `${BASE}/schedules`, () => response({schedules: [SCHEDULE]}));
+    serve("GET", `${BASE}/schedules`, () => response(pageOf([SCHEDULE])));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/access`, () => response({items: [SENTRY_ACCESS]}));
     serve("GET", `${BASE}/repositories`, () => response({items: [REPO]}));
@@ -137,7 +137,7 @@ describe("the lists' owner", () => {
     await act(() => result.current.load());
     rerender(snapshot());
     expect(rows.size).toBe(4);
-    expect(calls.map(call => call.path)).toEqual([`${BASE}/memories?limit=100`, first, second]);
+    expect(calls.map(call => call.path)).toEqual([`${BASE}/memories`, first, second]);
     merge([saved("active")]);
     await act(async () => rerender(snapshot()));
     expect(calls).toHaveLength(8);
@@ -150,7 +150,7 @@ describe("the lists' owner", () => {
   it("discards the previous viewer's fleet detail and late reads on an identity change", async () => {
     lists();
     const oldMemory = Promise.withResolvers<Response>();
-    serve("GET", `${BASE}/memories?limit=100`, () => oldMemory.promise);
+    serve("GET", `${BASE}/memories`, () => oldMemory.promise);
     const tree = (viewer: string) => <StrictMode><TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={detail} models={[MODEL]} viewer={viewer}>
       <p>{viewer}'s conversation</p><FleetListSections />
     </FleetWorkspace></TooltipProvider></StrictMode>;
@@ -173,7 +173,7 @@ describe("the lists' owner", () => {
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     await act(async () => oldMemory.resolve(response({items: [PIN], total: 1, next_cursor: null})));
     expect(screen.queryByText(PIN.content)).toBeNull();
-    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => `${BASE}/memories?limit=100`));
+    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => `${BASE}/memories`));
   });
 
   it("checks each unseeded list on mount and shows the endpoint's refusal again after refresh", async () => {
@@ -189,7 +189,7 @@ describe("the lists' owner", () => {
     expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
     expect(await within(section("Can access")).findByText(/doesn’t have access here/)).toBeTruthy();
     expect(await within(section("Wakes on")).findByText(/doesn’t have access here/)).toBeTruthy();
-    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
+    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, `${BASE}/memories`, `${BASE}/schedules`]);
     fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
     await waitFor(() => expect(calls).toHaveLength(4));

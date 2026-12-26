@@ -11,7 +11,7 @@ export const ScheduleSchema = Schema.Struct({
   status: text, description: text, run_state: text,
   next_run_at: Schema.NullOr(instant), created_at: instant, updated_at: instant,
 });
-const SchedulePageSchema = Schema.Struct({schedules: Schema.Array(ScheduleSchema)});
+const SchedulePageSchema = Schema.Struct({items: Schema.Array(ScheduleSchema), next_cursor: Schema.NullOr(Schema.String)});
 type Schedule = typeof ScheduleSchema.Type;
 // The closed set `afd_api_wire::schedule` writes for what a row should be doing.
 export const SCHEDULE_STATUS = {active: "active", paused: "paused"} as const;
@@ -32,7 +32,7 @@ function decode<T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Eff
 }
 
 export const decodeSchedule = (value: unknown) => decode(ScheduleSchema, value);
-export const decodeSchedules = (value: unknown) => decode(SchedulePageSchema, value);
+export const decodeSchedulePage = (value: unknown) => decode(SchedulePageSchema, value);
 export const decodeEditBase = (value: unknown) => decode(EditBaseSchema, value);
 
 function scheduleState(row: Schedule): string {

@@ -15,6 +15,7 @@ mod parallel;
 pub use self::{exa::Exa, parallel::Parallel};
 
 /// The result count requested from both web search APIs.
+// limit: TL18
 const RESULT_COUNT: usize = 10;
 
 /// Safe facts about an upstream failure. Error pages and transport diagnostics

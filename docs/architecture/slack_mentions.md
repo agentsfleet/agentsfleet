@@ -8,7 +8,7 @@ executable: false
 # Slack mentions
 
 To see how a Slack message reaches a fleet, follow the [`live-connectors` example](../../tests/fixtures/fleets/live-connectors.json).
-For setup, see [Connect Slack](https://docs.agentsfleet.net/workspaces/integrations).
+For setup, see [Connect Slack](https://docs.agentsfleet.net/fleets/slack).
 
 ## What it is
 
@@ -61,6 +61,9 @@ Person           Slack                 agentsfleetd                         Post
   |               |                         |-- one slack_mention turn -------->|
   |               |<-------- 200 -----------|                                   |
 ```
+
+A thread longer than that read allows is cut.
+The fleet gets the pages that arrived and a line saying its newest messages were not read.
 
 The daemon ignores posts with a Slack `subtype`, including edits, joins, classic bot posts and webhook posts.
 It also skips mentions without a user and replies from its own bot.

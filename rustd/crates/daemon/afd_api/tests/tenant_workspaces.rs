@@ -118,9 +118,8 @@ async fn a_workspace_cursor_is_accepted() {
 
 #[tokio::test]
 async fn a_name_filter_outside_its_bounds_is_refused() {
-    let long = "a".repeat(129);
     // `%00` decodes to NUL, which no stored name can carry.
-    for wrong in ["", long.as_str(), "a%00b"] {
+    for wrong in ["", "a%00b"] {
         let path = format!("{WORKSPACES}?name={wrong}");
         let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
@@ -130,6 +129,26 @@ async fn a_name_filter_outside_its_bounds_is_refused() {
             "{path}"
         );
     }
+}
+
+/// A long name is a name: it finds its workspace or none, and is never refused.
+#[tokio::test]
+async fn a_long_name_filters_and_creates() {
+    let long = "a".repeat(2_668);
+    let path = format!("{WORKSPACES}?name={long}");
+    let response = send(FLEET_READ, Method::GET, &path, Some(TENANT_KEY), "").await;
+    assert_reached_the_verb(response, "a filter by a long name").await;
+
+    let body = format!(r#"{{"name":"{long}"}}"#);
+    let response = send(
+        WORKSPACE_ADMIN,
+        Method::POST,
+        CREATE,
+        Some(TENANT_KEY),
+        &body,
+    )
+    .await;
+    assert_reached_the_verb(response, "a create with a long name").await;
 }
 
 #[tokio::test]
@@ -236,7 +255,7 @@ async fn a_name_that_lies_about_itself_is_refused() {
 
 #[tokio::test]
 async fn a_name_past_the_cap_is_refused() {
-    let body = format!(r#"{{"name":"{}"}}"#, "a".repeat(129));
+    let body = format!(r#"{{"name":"{}"}}"#, "a".repeat(2_669));
     let response = send(
         WORKSPACE_ADMIN,
         Method::POST,

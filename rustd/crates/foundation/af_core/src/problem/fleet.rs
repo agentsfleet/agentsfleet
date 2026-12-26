@@ -63,7 +63,7 @@ pub(super) const FLEET: &[Problem] = &[
         // by status AND code, and stops the run on this pair.
         status: 402,
         title: "Run renewal blocked: no credits",
-        hint: "The tenant balance cannot cover another run slice. The run does not renew, and the run stops cleanly.",
+        hint: "The tenant balance cannot cover the run's next slice or its task's goal check. The run stops cleanly. Add credit before it starts again.",
         user_message: None,
     },
     Problem {

@@ -50,8 +50,7 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
 
-Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection or cancellation.
-Only `connector:webhook_refresh` runs an hourly sweep to renew expiring Jira dynamic webhooks.
+Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`, `connector:webhook_refresh`), a runner connection or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -59,7 +58,7 @@ Only `connector:webhook_refresh` runs an hourly sweep to renew expiring Jira dyn
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
 | `connector:outbound` | `outbound::spawn` | Lane heads of `loops.done_connector_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
-| `connector:webhook_refresh` | `serve::start_workers`, after `connector:outbound` | Hourly sweep (starting 5 minutes after boot) renewing Jira dynamic webhooks older than 15 days | `select!` on the token and interval timer, then joined |
+| `connector:webhook_refresh` | `serve::start_workers`, after `connector:outbound` | Renews each Jira dynamic webhook when it is 15 days old, claiming its row in `connector.installs` (`FOR UPDATE SKIP LOCKED`) | `select!` on the token and the exact next-due deadline, then joined |
 | `connector_webhook_drain` | `serve::start_workers` | Bounded in-flight webhook dispatch queue during graceful shutdown | Drains in-flight webhook handlers on cancellation, then joined |
 | `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
@@ -88,7 +87,7 @@ The [runner crates](./runner_execution.md#crates) communicate with the daemon an
 | Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 35 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start` on a Firecracker runner | The task boots microVMs ahead of time. A run claims one through a channel. | `WarmSlots::shutdown` stops starting new machines, waits for current starts and destroys unclaimed machines. |
-| Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
+| Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The guest agent has at most eight calls at once; the rest wait their turn. The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
 
 Workers keep unacknowledged reports in memory. If the runner process exits first, it can lose those reports.
 See [results and acknowledgements](runner_protocol.md#results-and-acknowledgements) for retries.

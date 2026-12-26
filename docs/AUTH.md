@@ -351,7 +351,7 @@ A browser that finished signing up can reach `/` with a token minted before the 
 
 When that refusal meets a token with no tenant, the entry page renders a setup screen. The daemon reads the tenant at the top level or under `metadata.tenant_id`.
 
-The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. The screen gives up after 90 s (`ui/packages/app/app/(dashboard)/AccountSetup.tsx`).
+The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. The screen gives up after 90 s (`ui/packages/app/app/(entry)/AccountSetup.tsx`).
 
 A token that carries a tenant and still lacks the scope gets the error screen. No wait brings back a scope an operator removed.
 
@@ -457,13 +457,13 @@ It falls back to the account in its claim and reaches only that one
 `503`. A `403` would tell a person their workspace had vanished during a blip
 (`test_access_check_outage_is_not_denial`).
 
-**Open streams re-check.** A fleet's event stream re-checks access on each
-15-second heartbeat, and the workspace wall on each 10-second refresh. A
-removed member's streams send `event: access_revoked` and close. A re-check
-that errs or runs past 500 ms is deferred and logged; four deferrals in a
-row close the stream without that frame, and reconnecting re-authorises at
-open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into
-the same `access_revoked` frame, so a member removed while a tab slept stops
+**Open streams re-check.** Fleet event streams and the workspace wall
+re-check access when a notice says the account's members changed, or a gap
+may have hidden one. No timer asks. A removed member's streams send
+`event: access_revoked` and close.
+
+A re-check that gets no answer closes the stream without that frame, and
+reconnecting re-authorises at open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
 
 ### One person, two credential classes
@@ -703,7 +703,7 @@ Remote sign-out refuses the current session, requires `has({reverification: "str
 
 The current device signs out through the existing client sign-out flow.
 
-`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. A single ten-second abort signal covers each operation, including both target read and revocation.
+`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. No clock of ours bounds an operation; it ends when the provider answers or the connection fails.
 
 Responses are limited to one MiB and parsed with runtime schemas. Mutations are not automatically replayed. No additional provider keys or credentials are introduced.
 
@@ -719,7 +719,9 @@ Each route mints through `credential()` (`ui/packages/app/lib/auth/credential.ts
 
 The two streams share the upstream fetch and response helpers in `lib/api/turn-stream-proxy.ts`. Each stream route still checks the session before opening its upstream connection.
 
-Both stream proxies bound the handshake to 30 seconds and rotate the body at 240 seconds from request start (`lib/api/stream-lifetime.ts`). Rotation ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
+Both stream proxies renew at 240 seconds from request start, before the hosting platform ends a response at 300 seconds (`lib/api/stream-lifetime.ts`). No clock bounds the handshake: it ends with the browser's request or at the renewal.
+
+A renewal ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
 
 The chat's steer and detail read moved here from Server Actions. Next runs a tab's actions one at a time, so a hung steer held every later read and steer behind it. A `fetch` to a route runs concurrently and aborts.
 
@@ -985,9 +987,9 @@ That lookup is where a cordon, drain, revoke or delete takes effect, because **a
 
 A per-process memo used to front this read, with entries living at most `HEARTBEAT_INTERVAL_MS`. It was removed in M143_001 because it made revocation deterministic only on the machine that served the operator's write: every *other* control-plane machine kept authenticating the runner until its own entry expired. Reading the row every time means a runner taken out of service authenticates **nowhere, immediately**, with no window to reason about and no per-machine state to reconcile.
 
-What that costs: one indexed single-row read per runner request. The run verb is not a blocking long poll. It returns 200 with `retry_after_ms` (`NO_WORK_RETRY_AFTER` = 1 s), so an idle runner authenticates about once a second per worker.
+What that costs: one indexed single-row read per runner request. An idle runner never polls for work, so it authenticates only on its [heartbeat](./architecture/config_reference.md#sandboxes-and-runners).
 
-The sizing assumes ~100 runners (`runner.runners`, `rustd/crates/daemon/afd_db/schema/20261108123100_runner_runners.sql`). That is a few hundred index probes a second against a table whose pages never leave cache. The `degraded` flag rides the same read onto the principal, so the run gate never re-reads the row it just authenticated against.
+The sizing assumes ~100 runners (`runner.runners`, `rustd/crates/daemon/afd_db/schema/20261108123100_runner_runners.sql`). While they are idle, that is a few index probes a second against a table whose pages never leave cache. The `degraded` flag rides the same read onto the principal, so the run gate never re-reads the row it just authenticated against.
 
 It also means a Postgres outage fails runner auth immediately rather than being absorbed for up to one heartbeat. That surfaces as `503 UZ-AUTH-004`, which the runner treats as retryable (`Error::is_retryable`, `rustd/crates/runner/afr_supervisor/src/error/mod.rs`), **not** as a token refusal. Only a refused token stops the runner (`rustd/crates/runner/afr_supervisor/src/halt/mod.rs`), so an outage cannot shut a healthy fleet down.
 
@@ -1157,12 +1159,8 @@ verification and every session-token request answers `503 UZ-AUTH-004` while
 sign-in itself still appears to work. That is the failure signature to
 recognise: *signed in, but nothing loads.*
 
-`MAX_RESPONSE_BYTES` (256 KiB, `rustd/crates/daemon/afd_identity/src/jwks/source.rs`) bounds the **decoded** stream, not a declared
-`Content-Length`. The body is streamed and counted as it arrives, and refused
-at the cap. A wire-byte cap taken on trust is not a bound at all here.
-
-A few hundred bytes of deflated filler inflates past any such limit. A body sent in an
-encoding the client never advertised is never decoded. It fails to parse and the fetch is refused.
+The fetch has a [time limit](./architecture/config_reference.md#sign-in-and-secrets) and no size limit.
+A body sent in an encoding the client never advertised is never decoded. It fails to parse and the fetch is refused.
 
 The Rust backend requires `aud` to equal `OIDC_AUDIENCE` on every session token it accepts: `https://api.agentsfleet.net` in production, `https://api-dev.agentsfleet.net` in development. Clerk's default session token carries no `aud` and would be refused. The customized session-token claims add it (§Why the dashboard rides one token), and the dashboard's server sends that token as a bearer.
 

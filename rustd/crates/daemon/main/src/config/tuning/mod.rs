@@ -14,8 +14,7 @@ use std::time::Duration;
 pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{CredentialsTuning, GithubTuning, MailTuning, SlackTuning};
 pub(crate) use runtime::{
-    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
-    RunnersTuning, TurnsTuning,
+    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, MESSAGE_MIB_MAX, RunnersTuning, TurnsTuning,
 };
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};
 
@@ -37,18 +36,14 @@ fn count(value: impl TryInto<u32>) -> u32 {
     value.try_into().unwrap_or(u32::MAX)
 }
 
-/// One day, in minutes.
-const DAY_MINUTES: u32 = 1_440;
-
 /// What the plane reads: every section above, checked, plus the keys of the
 /// sections that predate them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Tuning {
     pub server: ServerTimes,
     pub api: ApiTuning,
     pub runners: RunnersTuning,
     pub turns: TurnsTuning,
-    pub context: ContextTuning,
     pub billing: BillingTuning,
     pub tasks: DurableTasksTuning,
     pub fleet_create: FleetCreateTuning,
@@ -59,7 +54,7 @@ pub(crate) struct Tuning {
     pub slack: SlackTuning,
     pub mail: MailTuning,
     pub metrics: MetricTuning,
-    pub wake: afd_bus::wake::QueueBounds,
+    pub default_wake_queue_size: usize,
 }
 
 /// `[server]`'s timing, fan-out and body keys.
@@ -114,6 +109,12 @@ impl From<&super::settings::Telemetry> for MetricTuning {
     }
 }
 
+impl Default for Tuning {
+    fn default() -> Self {
+        Self::from(&super::settings::ConfigToml::default())
+    }
+}
+
 impl From<&super::settings::ConfigToml> for Tuning {
     fn from(settings: &super::settings::ConfigToml) -> Self {
         Self {
@@ -121,7 +122,6 @@ impl From<&super::settings::ConfigToml> for Tuning {
             api: ApiTuning::from(&settings.server),
             runners: RunnersTuning::from(&settings.runner),
             turns: settings.fleet.turns,
-            context: settings.context,
             billing: settings.billing,
             tasks: settings.durable_tasks.clone(),
             fleet_create: settings.fleet.create,
@@ -136,10 +136,7 @@ impl From<&super::settings::ConfigToml> for Tuning {
             slack: settings.connectors.slack,
             mail: settings.connectors.mail,
             metrics: MetricTuning::from(&settings.telemetry),
-            wake: afd_bus::wake::QueueBounds {
-                default: settings.nats.default_wake_queue_size,
-                max: settings.nats.max_wake_queue_size,
-            },
+            default_wake_queue_size: settings.nats.default_wake_queue_size,
         }
     }
 }

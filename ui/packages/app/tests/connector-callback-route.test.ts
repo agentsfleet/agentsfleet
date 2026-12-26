@@ -112,7 +112,7 @@ describe("connector callback recovery", () => {
     expect(landing(await complete()).searchParams.has("return_to")).toBe(false);
   });
 
-  it.each(["github/../evil", "Datadog", "a".repeat(65)])("refuses provider path %s before session work", async provider => {
+  it.each(["github/../evil", "Datadog", ""])("refuses provider path %s before session work", async provider => {
     const { GET } = await import("../app/api/connectors/[provider]/callback/route");
     const response = await GET(new Request(APP_ORIGIN), { params: Promise.resolve({ provider }) });
     expect(response.status).toBe(400);

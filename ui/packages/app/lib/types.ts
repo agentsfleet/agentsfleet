@@ -5,12 +5,14 @@
 import type { z } from "zod";
 import type { tenantModelEntrySchema, tenantPlatformDefaultSchema } from "./api/tenant-model-schemas";
 import type { NativeFleetDetail, NativeFleetSummary } from "./api/fleet-detail";
+import type { Schedule } from "./api/schedule-types";
 
 // ── Fleets ──
 
 export type Fleet = NativeFleetSummary;
 
-export type FleetDetail = NativeFleetDetail;
+/** A fleet as its page shows it, with every schedule and not only the first page. */
+export type FleetDetail = Omit<NativeFleetDetail, "schedules"> & {schedules: readonly Schedule[]};
 
 // A fleet's two shared-memory grants (`PATCH …/fleets/{id}/memory-access`).
 export type MemoryAccess = {

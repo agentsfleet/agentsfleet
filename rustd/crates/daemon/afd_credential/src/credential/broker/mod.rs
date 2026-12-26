@@ -52,6 +52,7 @@ use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_INTEGRATI
 ///
 /// A bound on memory — `moka` evicts least-recently used beyond it, and an
 /// evicted entry costs one re-mint.
+// limit: AU08
 pub const MAX_CACHED_TOKENS: u64 = 8192;
 
 /// The vault-handle fields that change on an ordinary rotation.
@@ -181,6 +182,7 @@ impl Broker {
                     expires_at: cached.expires_at,
                     // A hit performed no exchange, so it rotated nothing.
                     rotated_refresh_token: None,
+                    edits_workflows: cached.edits_workflows,
                 });
             }
             // Evict only if the entry is still stale under Moka's per-key lock so
@@ -227,8 +229,18 @@ impl Broker {
                 token: cached.token,
                 expires_at: cached.expires_at,
                 rotated_refresh_token: rotated,
+                edits_workflows: cached.edits_workflows,
             }),
             Err(refused) => (*refused).into(),
+        }
+    }
+
+    /// Drops the token held for `ask`, so the next mint asks the vendor again: a
+    /// token keeps the permissions it was made with, and a person may have
+    /// changed them since.
+    pub async fn forget(&self, ask: &Ask<'_>) {
+        if let Ok((_connector, key)) = self.keyed(ask) {
+            self.cache.invalidate(&key).await;
         }
     }
 

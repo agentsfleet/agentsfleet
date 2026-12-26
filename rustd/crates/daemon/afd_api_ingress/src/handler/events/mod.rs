@@ -149,6 +149,7 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
 
 /// Maximum length for an optional external provider `account_id` query hint
 /// (Jira cloud UUIDs and Zoho org IDs are well under 256 bytes).
+// limit: CN09
 const MAX_ACCOUNT_ID_BYTES: usize = 256;
 const DETAIL_EVENTS_QUERY: &str = "Malformed connector events query parameters.";
 const DETAIL_EVENTS_ACCOUNT_ID: &str = "account_id must be a NUL-free string of at most 256 bytes.";

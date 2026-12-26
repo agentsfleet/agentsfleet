@@ -18,7 +18,7 @@ it("keeps the process output while moving its recorded session to the receipt", 
 it("drops the part of the line that a clipped head stopped in", () => {
   const printed = "x".repeat(1000);
   const answer = `${printed}\n${leftRunning(67)}`;
-  const clipped = sessionReceipt({status: "succeeded", outputHead: answer.slice(0, 1024), outputTail: answer.slice(-1024)});
+  const clipped = sessionReceipt({status: "succeeded", outputHead: `${answer.slice(0, 1020)}…`, outputTail: `…${answer.slice(-1020)}`});
   expect(clipped?.output.outputHead).toBe(printed);
   expect(clipped?.output.outputTail).not.toContain("Process running");
   expect(sessionReceipt({status: "succeeded", outputTail: `Ready\n${leftRunning(67)}`})?.output).toMatchObject({outputHead: "", outputTail: "Ready"});
@@ -69,7 +69,7 @@ it("prefers the actual HTTP status receipt over a repeated status line in the ou
 it("reads when a schedule first fires and preserves every other schedule answer as literal evidence", () => {
   const outputHead = '{"timer_id":"timer-1","fire_at":"2026-12-09T09:00:00Z"}';
   expect(scheduleReceipt("schedule", {status: "succeeded", outputHead})).toEqual({fireAt: "2026-12-09T09:00:00Z", raw: outputHead});
-  for (const other of ["{bad", "{}", '{"timers":[]}', '{"timer_id":"timer-1","fire_at":"soon"}', "done"])
+  for (const other of ["{bad", "{}", '{"items":[]}', '{"timer_id":"timer-1","fire_at":"soon"}', "done"])
     expect(scheduleReceipt("schedule", {status: "succeeded", outputHead: other})).toBeUndefined();
   expect(scheduleReceipt("schedule", {status: "succeeded", outputHead, outputTail: "…"})).toBeUndefined();
   expect(scheduleReceipt("schedule", {status: "failed", outputHead})).toBeUndefined();

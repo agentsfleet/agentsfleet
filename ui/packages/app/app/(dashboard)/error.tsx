@@ -2,11 +2,10 @@
 
 import { useEffect, useId } from "react";
 import { Button, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
-import { ClockClockwiseIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { RetryCountdownRing } from "./RetryCountdownRing";
-import { useErrorRetry } from "./use-error-retry";
+import { RETRY_DELAYS_MS, useErrorRetry } from "./use-error-retry";
 
 // Dashboard error boundary. A transient failure loading a dashboard surface
 // (e.g. the workspace list on the entry redirect) renders an honest retry state
@@ -24,13 +23,11 @@ import { useErrorRetry } from "./use-error-retry";
 //      a support agent has already started investigating it.
 
 const ERROR_TITLE_RETRYING = "Trying again";
-const ERROR_TITLE_EXHAUSTED = "Still couldn’t open this page";
+const ERROR_TITLE_SLOW = "Still couldn’t open this page";
 const ERROR_DESCRIPTION_RETRYING = "We couldn’t load this page. We’ll retry automatically.";
-const ERROR_DESCRIPTION_EXHAUSTED =
-  "Try again now or come back in a few minutes.";
+const ERROR_DESCRIPTION_SLOW = "We’ll keep trying while this page is open.";
 const SUPPORT_NOTE = "If this continues, contact support.";
 const RETRY_NOW_LABEL = "Retry now";
-const RETRY_LABEL = "Try again";
 
 export default function DashboardError({
   error,
@@ -40,45 +37,44 @@ export default function DashboardError({
   reset: () => void;
 }) {
   const retry = useErrorRetry(reset);
-  const { attempt, maxAttempts, exhausted, secondsRemaining } = retry;
+  const { attempt, slow, secondsRemaining } = retry;
   const titleId = useId();
 
   useEffect(() => {
-    // One capture per failure, not per countdown tick. `attempt`/`maxAttempts`
-    // are fixed for the life of a mount (the ladder position is read once, in a
-    // useState initializer), and a remounted boundary carries a NEW Error
-    // object — so this fires exactly once per real failure.
+    // One capture per failure, not per countdown tick. `attempt` is fixed for
+    // the life of a mount (the ladder position is read once, in a useState
+    // initializer), and a remounted boundary carries a NEW Error object — so
+    // this fires exactly once per real failure. The last one counted is the
+    // first at the slow pace: past it, an open page repeats one outage at least
+    // every half minute, and each repeat says nothing new.
+    if (attempt > RETRY_DELAYS_MS.length + 1) return;
     captureProductEvent(EVENTS.dashboard_error_shown, {
       error_name: error.name,
       digest: error.digest,
-      // Reported 0-based so a first failure reads as 0, and a value equal to
-      // the budget means the automatic attempts were spent without recovering.
-      attempt: attempt === null ? maxAttempts : attempt - 1,
+      // Reported 0-based, so a first failure reads as 0.
+      attempt: attempt - 1,
     });
-  }, [error, attempt, maxAttempts]);
+  }, [error, attempt]);
 
   return (
     <PageLayout className="dashboard-recovery-layout">
       <Section aria-labelledby={titleId} data-testid="dashboard-error"
         className="mx-auto block w-full max-w-lg overflow-hidden rounded-lg border border-border bg-card">
-        <div className="dashboard-recovery-art" aria-hidden="true" data-retrying={!exhausted}>
+        <div className="dashboard-recovery-art" aria-hidden="true">
           <div className="dashboard-recovery-signal">
-            {exhausted ? <ClockClockwiseIcon className="size-7 text-info" /> :
-              <RetryCountdownRing progress={retry.progress} label={`${secondsRemaining}s`} />}
+            <RetryCountdownRing progress={retry.progress} label={`${secondsRemaining}s`} />
           </div>
         </div>
         <div className="dashboard-recovery-body grid justify-items-start gap-sm p-xl sm:p-2xl">
-          <PageTitle id={titleId}>{exhausted ? ERROR_TITLE_EXHAUSTED : ERROR_TITLE_RETRYING}</PageTitle>
-          <p className="text-body-sm text-muted-foreground">{exhausted ? ERROR_DESCRIPTION_EXHAUSTED : ERROR_DESCRIPTION_RETRYING}</p>
+          <PageTitle id={titleId}>{slow ? ERROR_TITLE_SLOW : ERROR_TITLE_RETRYING}</PageTitle>
+          <p className="text-body-sm text-muted-foreground">{slow ? ERROR_DESCRIPTION_SLOW : ERROR_DESCRIPTION_RETRYING}</p>
           <output className="font-sans text-label text-info tabular-nums">
-            {exhausted
-              ? `Stopped after ${maxAttempts} automatic attempts.`
-              : `Retrying in ${secondsRemaining}s · attempt ${attempt} of ${maxAttempts}`}
+            {`Retrying in ${secondsRemaining}s · attempt ${attempt}`}
           </output>
           <Button type="button" className="mt-sm min-h-11" onClick={retry.retryNow} data-testid="dashboard-error-retry">
-            {exhausted ? RETRY_LABEL : RETRY_NOW_LABEL}
+            {RETRY_NOW_LABEL}
           </Button>
-          {exhausted && <p className="text-label text-muted-foreground">{SUPPORT_NOTE}</p>}
+          {slow && <p className="text-label text-muted-foreground">{SUPPORT_NOTE}</p>}
         </div>
       </Section>
     </PageLayout>

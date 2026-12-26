@@ -183,11 +183,11 @@ async fn non_restore_gate_never_lifts_a_restriction() {
     sqlx::query(
         "INSERT INTO fleet.approvals
            (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-            approval_type, summary, evidence, impact, expires_at,
+            approval_type, summary, evidence, impact,
             status, detail, created_at, updated_at, turn_id,
             resource_namespace, resource_name)
          VALUES ($1, $2, $3, $4, 'github', 'github',
-                 $5, 'forged question', $6::jsonb, '', now() + interval '1 hour',
+                 $5, 'forged question', $6::jsonb, '',
                  $7, '', now(), now(), $8, $9, $10)",
     )
     .bind(mint())
@@ -240,11 +240,11 @@ async fn open_resource_unique_index_enforces_single_open_card_and_serves_plan() 
     let dup = sqlx::query(
         "INSERT INTO fleet.approvals
            (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-            approval_type, summary, evidence, impact, expires_at,
+            approval_type, summary, evidence, impact,
             status, detail, created_at, updated_at, turn_id,
             resource_namespace, resource_name)
          SELECT $1, fleet_id, workspace_id, $2, tool_name, action_name,
-                approval_type, summary, evidence, impact, expires_at,
+                approval_type, summary, evidence, impact,
                 status, detail, created_at, updated_at, turn_id,
                 resource_namespace, resource_name
            FROM fleet.approvals WHERE fleet_id = $3 LIMIT 1",

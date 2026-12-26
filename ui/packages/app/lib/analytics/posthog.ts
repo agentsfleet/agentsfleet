@@ -32,6 +32,7 @@ export type AnalyticsContext = {
 };
 
 const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
+// not a limit: past it, events load while the page is still busy
 const ANALYTICS_IDLE_TIMEOUT_MS = 1_500;
 // Lets a signed-out mount detect a prior session without PostHog internals.
 const IDENTIFIED_MARKER_KEY = "uz_analytics_identified";
@@ -39,6 +40,7 @@ const IDENTIFIED_MARKER_KEY = "uz_analytics_identified";
 const GROUP_TYPE_WORKSPACE = "workspace";
 // Distinct events queue in arrival order while the analytics client loads;
 // the bound is this tab's memory, not a server rule, if loading stalls.
+// limit: TE05
 const MAX_PENDING_EVENTS = 20;
 
 let analyticsEnabled = false;

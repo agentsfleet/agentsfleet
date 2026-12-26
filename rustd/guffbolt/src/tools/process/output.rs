@@ -12,6 +12,8 @@
 //! stays the command's own first lines, and it is worded as models are
 //! trained to read it.
 
+use std::borrow::Cow;
+
 use tokio::time::Instant;
 
 use crate::tool::ErrorCode;
@@ -22,7 +24,9 @@ use crate::tools::env::{Ending, Process, ProcessEvent};
 const BYTES_PER_TOKEN: usize = 4;
 /// The tokens of output a call reads back when the model names no budget.
 const OUTPUT_TOKENS_DEFAULT: usize = 10_000;
-/// The default tool output budget, in bytes.
+/// The default tool output budget, in bytes: what a command, a process check, a
+/// process notice, an HTTP reply and a web page each read back at most.
+// limit: TL06
 pub const DEFAULT_BYTES: usize = OUTPUT_TOKENS_DEFAULT * BYTES_PER_TOKEN;
 /// How a process that exited reads.
 const EXITED: &str = "Process exited with code";
@@ -137,18 +141,36 @@ impl Collected {
     /// The first and last halves of `whole` around one marker, which counts
     /// the bytes cut between them and every gap.
     fn cut(&self, whole: &str, budget: usize) -> String {
-        let (head, tail) = edges(whole, budget);
-        let cut = whole.len() - head.len() - tail.len();
-        let omitted = self.gaps.iter().fold(
-            u64::try_from(cut).unwrap_or(u64::MAX),
-            |sum, (_at, bytes)| sum.saturating_add(*bytes),
-        );
-        let marked = with_line(head.to_owned(), &marker(omitted));
-        if tail.is_empty() {
-            marked
-        } else {
-            format!("{marked}\n{tail}")
-        }
+        let unread = self
+            .gaps
+            .iter()
+            .fold(0_u64, |sum, (_at, bytes)| sum.saturating_add(*bytes));
+        around_marker(whole, budget, unread)
+    }
+}
+
+/// `text` as the model reads it, at most `budget` bytes of it: whole when it
+/// fits, else its first and last halves around one marker that counts what is
+/// not shown.
+#[must_use]
+pub fn shortened(text: &str, budget: usize) -> Cow<'_, str> {
+    if text.len() <= budget {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(around_marker(text, budget, 0))
+    }
+}
+
+/// The first and last halves of `whole` around one marker, which counts the
+/// bytes cut between them and `unread` more.
+fn around_marker(whole: &str, budget: usize, unread: u64) -> String {
+    let (head, tail) = edges(whole, budget);
+    let cut = u64::try_from(whole.len() - head.len() - tail.len()).unwrap_or(u64::MAX);
+    let marked = with_line(head.to_owned(), &marker(cut.saturating_add(unread)));
+    if tail.is_empty() {
+        marked
+    } else {
+        format!("{marked}\n{tail}")
     }
 }
 

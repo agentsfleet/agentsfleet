@@ -32,6 +32,7 @@ use crate::tools::env::{Env, Process, ProcessId};
 use crate::tools::process::saturating_millis;
 
 /// Maximum concurrent open background processes per run unless overridden.
+// limit: TL04
 pub const SESSIONS_PER_RUN_MAX: usize = 64;
 /// Most recently used open processes protected from capacity pruning, or all
 /// but one of a registry that holds no more than this.

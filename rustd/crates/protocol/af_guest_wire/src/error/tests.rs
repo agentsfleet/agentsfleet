@@ -57,6 +57,7 @@ fn each_refusal_answers_with_the_code_that_says_whose_it_is() {
         (connection_lost(), INTERNAL_ERROR_CODE),
     ] {
         assert_eq!(failure.rpc_code(), code, "{failure}");
+        assert_eq!(failure.is_wrong_kind(), code == INVALID_PARAMS_CODE);
     }
 }
 

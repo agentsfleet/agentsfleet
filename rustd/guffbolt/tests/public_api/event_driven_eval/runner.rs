@@ -61,6 +61,9 @@ impl StubSubagents {
     }
 }
 
+/// How many subagents one list names.
+const PAGE: usize = 2;
+
 impl SubagentBackend for StubSubagents {
     fn define<'a>(
         &'a self,
@@ -112,15 +115,20 @@ impl SubagentBackend for StubSubagents {
         })
     }
 
-    fn list(&self) -> SubagentFuture<'_> {
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> SubagentFuture<'a> {
         Box::pin(async move {
             let guard = self.state.lock().expect("lock");
-            let items: Vec<Value> = guard
-                .lanes
+            // The newest first, as a real backend lists them.
+            let mut lanes: Vec<_> = guard.lanes.iter().rev().collect();
+            lanes.retain(|(id, _role)| starting_after.is_none_or(|after| id.as_str() < after));
+            let more = lanes.len() > PAGE;
+            lanes.truncate(PAGE);
+            let next = lanes.last().filter(|_| more).map(|(id, _role)| *id);
+            let items: Vec<Value> = lanes
                 .iter()
                 .map(|(id, role)| json!({"conversation_id": id, "role": role, "status": "running"}))
                 .collect();
-            Ok(json!({"subagents": items}).to_string())
+            Ok(json!({"items": items, "next_cursor": next}).to_string())
         })
     }
 

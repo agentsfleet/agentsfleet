@@ -1,22 +1,22 @@
 //! Validated API-key names, provider key identifiers, and deactivation intents.
 
 use af_validate::charset;
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::{Unvalidated, Valid, Validate};
 
 use crate::Result;
 use crate::error::{self, ApiKeyField};
 
-/// The longest name a key may carry.
-const NAME_MAX: usize = 64;
-
 /// The longest opaque provider key identifier accepted in URLs and cursors.
+// not a limit: the provider makes these identifiers, 36 bytes long
 const ID_MAX: usize = 128;
 
 /// A key name that passed its bound and its character set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Validate)]
 #[garde(transparent)]
 pub struct KeyName<'a>(
-    #[garde(length(bytes, min = 1, max = NAME_MAX), custom(charset(is_name_char)))] &'a str,
+    #[garde(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), custom(charset(is_name_char)))]
+    &'a str,
 );
 
 impl<'a> KeyName<'a> {
@@ -26,7 +26,7 @@ impl<'a> KeyName<'a> {
         self.0
     }
 
-    /// Accepts a name of 1 to 64 characters from `[A-Za-z0-9_-]`.
+    /// Accepts a name of 1 to 2,668 characters from `[A-Za-z0-9_-]`.
     ///
     /// # Errors
     /// Refuses an empty name, one past the bound, or one holding any other character.
@@ -101,7 +101,13 @@ mod tests {
 
     #[test]
     fn a_name_is_alphanumeric_with_hyphen_and_underscore() {
-        for good in ["a", "ci-deploy", "ci_deploy", "Key9", &"k".repeat(NAME_MAX)] {
+        for good in [
+            "a",
+            "ci-deploy",
+            "ci_deploy",
+            "Key9",
+            &"k".repeat(INDEXED_TEXT_MAX_BYTES),
+        ] {
             assert_eq!(refusal(KeyName::parse(good)), None, "name {good:?}");
         }
         for bad in [
@@ -110,7 +116,7 @@ mod tests {
             "ci.deploy",
             "ci/deploy",
             "clé",
-            &"k".repeat(NAME_MAX + 1),
+            &"k".repeat(INDEXED_TEXT_MAX_BYTES + 1),
         ] {
             assert_eq!(
                 refusal(KeyName::parse(bad)),

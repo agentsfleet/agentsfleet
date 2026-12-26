@@ -10,7 +10,7 @@ function csv(value: string | number) {
   const text = String(value);
   return '"' + (/^\s*[=+@-]/.test(text) ? "'" : "") + text.replaceAll('"', '""') + '"';
 }
-const navigation = (r: Result) => r.state === "navigation" || r.state === "sidebar";
+const navigation = (r: Result) => r.state === "navigation";
 const coreCheck = (r: Result) => r.state === "check";
 const severity = (r: Result) => (r.status === "FAIL" ? "high" : r.status === "PASS" ? "none" : "review");
 const images = (r: Result) =>
@@ -49,7 +49,7 @@ export function report(
   rows: Result[],
   issues: string[],
   delta: ReturnType<typeof differences>,
-  metadata: {revision: string},
+  metadata: {revision: string; page: {commit: string; edited: boolean}},
 ) {
   const {output, manifest, mode, selected} = options;
   const save = (file: string, value: string) => writeFileSync(join(output, file), value);
@@ -68,7 +68,7 @@ export function report(
       : selected.reduce((n, c) => n + (c.kind === "receipt" && mode !== "workspace" ? 2 : 1), 0) *
         options.widths.length *
         options.themes.length;
-  const navObs = 1 + new Set(selected.map((c) => c.home)).size;
+  const navObs = new Set(selected.map((c) => c.home)).size;
   const coreObs = rows.filter(coreCheck).length;
   const required = placementObs + navObs + coreObs;
   if (new Set(rows.map((r) => r.key)).size !== required || rows.length !== required) {
@@ -88,19 +88,16 @@ export function report(
         : 0;
   const summary = {
     mode,
-    referenceSha256: manifest.sha256,
-    approvedSha256: manifest.approvedSha256,
-    sidebarFleets: manifest.fleets.length,
-    totalOriginalRoutes: manifest.cases.length,
+    page: {...metadata.page, sha256: manifest.sha256},
+    fleets: manifest.fleets.map((f) => f.name),
+    routes: manifest.cases.length,
     selectedRoutes: uniqueRoutes,
     walkthroughCases,
-    toolCoverage: {
-      guffboltBuiltIns: manifest.toolCoverage.guffboltBuiltIns.length,
-      runnerOfferedTools: manifest.toolCoverage.runnerOfferedTools.length,
-      distinctVisibleTools: manifest.toolCoverage.distinctVisibleTools.length,
-      restoreExamples: manifest.toolCoverage.restoreExamples.length,
-      privateMemoryCases: manifest.toolCoverage.privateMemoryCases.length,
-      missingTools: manifest.toolCoverage.missingTools,
+    tools: {
+      shipped: manifest.tools.shipped.length,
+      visible: manifest.tools.visible.length,
+      private: manifest.tools.private.length,
+      missing: manifest.tools.missing,
     },
     counts,
     byLayer,
@@ -185,7 +182,8 @@ summary span{margin-left:auto}details{border-top:1px solid #273e57}b{font-size:1
 .images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}img{display:block;max-width:100%;margin-top:6px}
 input,select{font:inherit;padding:7px;color:inherit;background:#17293d;border:1px solid #334b64;border-radius:6px;max-width:95%}
 </style><h1>AFT UI Audit</h1>
-<p>${mode} · ${manifest.fleets.length} sidebar fleets · ${manifest.cases.length} routes · ${manifest.toolCoverage.guffboltBuiltIns.length} Guffbolt built-ins · ${manifest.toolCoverage.distinctVisibleTools.length} visible tools · ${escape(metadata.revision.slice(0, 10))}</p>
+<p>${mode} · ${manifest.fleets.length} sidebar fleets · ${manifest.cases.length} routes · ${manifest.tools.shipped.length} shipped tools · ${manifest.tools.visible.length} visible tools · ${escape(metadata.revision.slice(0, 10))}</p>
+<p>Reference page ${escape(metadata.page.commit.slice(0, 10))}${metadata.page.edited ? " with local edits" : ""} · ${escape(manifest.sha256)}</p>
 <p>${states.map((s) => `<b class="${s}">${counts[s]} ${s}</b>`).join(" ")} · <a href="cases.csv">CSV</a> · <a href="results.json">Observations</a> · <a href="comparison.json">Baseline</a> · <a href="run.json">Run details</a></p>
 <p>Visual fixture replay and React rendering are separated from live execution. Printed tool names or replayed receipts never certify live backend execution.</p>
 <pre class="FAIL">${escape(issues.join("\n"))}</pre>

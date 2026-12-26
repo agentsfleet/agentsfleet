@@ -31,16 +31,23 @@ pub struct Limits {
 impl Limits {
     /// The bounds the tools held before an embedder could choose them.
     pub const DEFAULT: Self = Self {
+        // limit: TL01
         default_timeout: Duration::from_secs(10),
+        // limit: TL02
         max_yield: Duration::from_secs(30),
+        // limit: TL10
         default_read_lines: 2000,
         // The longest side the image wires take without scaling it again.
+        // limit: CH09
         max_image_dimension: 2048,
         // The Messages wire's cap per image, the stricter of the two wires
         // that take one.
+        // limit: CH09
         max_image_bytes: 5 * 1024 * 1024,
+        // limit: TL24
         max_sleep: Duration::from_hours(12),
         // Zero is allowed, to only look.
+        // limit: SA03
         max_wait: Duration::from_hours(1),
     };
 }

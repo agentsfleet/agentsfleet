@@ -125,6 +125,7 @@ fn model_inference_inputs_round_trip_and_refuse_invalid_lists() {
             base_url: "https://models.example.com/v1".into(),
             dialect: None,
             max_output_tokens: 4096,
+            max_input_tokens: None,
             inputs,
         };
         let report = candidate.validate().expect_err("invalid inputs refuse");

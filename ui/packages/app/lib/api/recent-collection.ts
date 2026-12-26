@@ -2,8 +2,6 @@ import type { z } from "zod";
 import { liveRequest, losesAccess } from "./live-request";
 
 type Page<T> = {items: T[]; next_cursor: string | null};
-// Rows the sidebar asks for per read.
-const LIST_PAGE_LIMIT = 50;
 type Snapshot<T> = {items: readonly T[]; more: boolean; loading: boolean; error: string | null};
 
 /** One mounted sidebar owns its requests, pagination and private rows. */
@@ -46,6 +44,23 @@ export class RecentCollection<T extends {id: string}> {
     return pending;
   }
 
+  /** Reads the pages after the loaded ones, one at a time, until the list ends, a page fails or `signal` aborts. */
+  async loadRest(signal: AbortSignal): Promise<void> {
+    await this.#loading;
+    const followed = new Set<string>();
+    while (!signal.aborted && !this.#owner.signal.aborted && this.#cursor !== null) {
+      if (followed.has(this.#cursor)) {
+        // A server that loops back has nothing new to give.
+        this.#cursor = null;
+        this.#update({more: false});
+        return;
+      }
+      followed.add(this.#cursor);
+      await this.load(true);
+      if (this.#snapshot.error !== null) return;
+    }
+  }
+
   async #read(after: string | null, append: boolean): Promise<void> {
     this.#update({loading: true, error: null});
     try {
@@ -56,9 +71,8 @@ export class RecentCollection<T extends {id: string}> {
       let cursor = after;
       let count = 0;
       do {
-        const query = new URLSearchParams({limit: String(LIST_PAGE_LIMIT)});
-        if (cursor) query.set("starting_after", cursor);
-        const page = await liveRequest({path: `${this.path}?${query}`}, this.schema, this.#owner.signal);
+        const query = cursor ? `?${new URLSearchParams({starting_after: cursor})}` : "";
+        const page = await liveRequest({path: `${this.path}${query}`}, this.schema, this.#owner.signal);
         this.#owner.signal.throwIfAborted();
         for (const item of page.items) rows.set(item.id, item);
         cursor = page.next_cursor === cursor ? null : page.next_cursor;

@@ -16,8 +16,8 @@ use afd_bus::{Command, Received, Subject};
 use afd_cron::timer::claim::claim_batch;
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{
-    DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _,
-    HEAD_REFRESH_MAX_RETRIES, HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
+    DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _, HeadRefresh,
+    HeadRefreshRetryOutcome,
 };
 use afd_fleet::test_util::github::Server;
 use jiff_sqlx::ToSqlx as _;
@@ -222,9 +222,10 @@ async fn assert_lapsed_run_billed(db: &afd_db::Db, lapsed_run: &af_core::id::Uui
     assert_eq!(runtime_lines, 1, "tail runtime slice billed once");
 }
 
-/// Dimension 4.3 — `HeadRefresh::Unavailable` schedules bounded exponential backoff timers
-/// (`2s, 4s, 8s, 16s, 32s`) stopping at 5 retries (`blocked`), and `Pause`/`Cancel` stamps
-/// `cancel_requested_at` and publishes `Command::Cancel` immediately (`M266_001` §4).
+// Value: protects=a task whose pull request GitHub will not show stays ready
+// and asks again until GitHub answers; fails_when=a run of failures blocks it,
+// or the wait grows past a minute; seam=the retry timers of one task, and a
+// person's pause or cancel beside them.
 #[tokio::test]
 async fn integration_head_refresh_backoff_and_immediate_task_cancel() {
     exercise(async |case| Box::pin(verify_backoff_and_immediate_cancel(case)).await).await;
@@ -260,19 +261,13 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
     );
     server.finish().await;
 
-    // Schedule 5 consecutive retries and verify exact delays: 2s, 4s, 8s, 16s, 32s.
     let base = clock::now();
-    for attempt in 0..HEAD_REFRESH_MAX_RETRIES {
+    for (attempt, seconds) in (0_u32..).zip([2, 4, 8, 16, 32, 60, 60, 60]) {
         let outcome = tasks
             .schedule_head_refresh_retry(case.scope.clone(), pr_task_id.clone(), base)
             .await
             .expect("schedule head refresh retry");
-        let expected_delay = head_refresh_retry_delay(attempt);
-        assert_eq!(
-            expected_delay,
-            Duration::from_secs(2u64 << attempt),
-            "exponential backoff schedule"
-        );
+        let expected_delay = Duration::from_secs(seconds);
         match outcome {
             HeadRefreshRetryOutcome::Scheduled {
                 attempt: got,
@@ -304,17 +299,11 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
         );
     }
 
-    // 6th unavailable attempt exceeds 5 retries -> transitions task to `blocked`.
-    let final_outcome = tasks
-        .schedule_head_refresh_retry(case.scope.clone(), pr_task_id.clone(), base)
-        .await
-        .expect("block after 5 retries");
-    assert_eq!(final_outcome, HeadRefreshRetryOutcome::Blocked);
     let snapshot = tasks
         .read(&case.scope, &pr_task_id)
         .await
-        .expect("read blocked task");
-    assert_eq!(snapshot.context.state, DurableTaskState::Blocked);
+        .expect("read the task GitHub kept waiting");
+    assert_eq!(snapshot.context.state, DurableTaskState::Ready);
 
     verify_immediate_pause_and_cancel(case, &tasks, pause_task_id, cancel_task_id).await;
     fixture.model.finish().await.expect("model cleanup");
@@ -322,16 +311,16 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
 
 async fn age_head_refresh_retry_timer(db: &afd_db::Db, pr_task_id: &af_core::id::Uuid7) {
     let mut conn = db.acquire().await.expect("conn");
-    sqlx::query(
+    let aged = sqlx::query(
         "UPDATE loops.timers SET fire_at = $1 \
-         WHERE durable_task_id = $2 AND timer_type = 'head_refresh_retry' \
-           AND fired_at IS NULL AND cancelled_at IS NULL",
+         WHERE durable_task_id = $2 AND timer_type = 'head_refresh_retry'",
     )
     .bind(clock::before(clock::now(), Duration::from_secs(1)).to_sqlx())
     .bind(pr_task_id)
     .execute(&mut *conn)
     .await
     .expect("age retry timer");
+    assert_eq!(aged.rows_affected(), 1, "every retry arms the same row");
 }
 
 async fn verify_immediate_pause_and_cancel(

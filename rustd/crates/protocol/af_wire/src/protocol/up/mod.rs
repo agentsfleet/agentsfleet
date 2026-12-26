@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use garde::Validate;
 use serde::Serialize;
 
-use super::{RUNS_MAX, StreamKind};
+use super::StreamKind;
 use crate::activity::ActivityRequest;
 use crate::context::{ContextLoadRequest, ContextSaveRequest};
 use crate::fold::FoldRequest;
@@ -31,10 +31,10 @@ pub enum Up<'a> {
         connection_id: Option<Cow<'a, str>>,
         /// Runs the runner still considers active.
         #[serde(borrow)]
-        #[garde(length(max = RUNS_MAX), inner(length(bytes, min = 36, max = 36)))]
+        #[garde(inner(length(bytes, min = 36, max = 36)))]
         running: Vec<Cow<'a, str>>,
         /// Idle workers available to accept assignments.
-        #[garde(range(max = RUNS_MAX))]
+        #[garde(skip)]
         credits: usize,
         /// Proposal whose final welcome may have been lost on the prior connection.
         #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
@@ -54,7 +54,7 @@ pub enum Up<'a> {
     /// Replace, rather than increment, the advertised idle-worker count.
     Ready {
         /// Current idle workers, before subtracting assignments still in flight.
-        #[garde(range(max = RUNS_MAX))]
+        #[garde(skip)]
         credits: usize,
         /// Increasing availability update on this physical connection.
         #[garde(skip)]
@@ -78,7 +78,7 @@ pub enum Up<'a> {
         host_facts: HeartbeatRequest<'a>,
         /// Attempts this runner currently holds live on this connection.
         #[serde(default, borrow)]
-        #[garde(length(max = RUNS_MAX), inner(length(bytes, min = 36, max = 36)))]
+        #[garde(inner(length(bytes, min = 36, max = 36)))]
         active_attempts: Vec<Cow<'a, str>>,
         /// Warm parked sandboxes currently retained on this host.
         #[serde(default, borrow)]

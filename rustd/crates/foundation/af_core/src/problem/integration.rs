@@ -15,7 +15,7 @@ pub(super) const INTEGRATION: &[Problem] = &[
         title: "Integration not connected",
         hint: "No connected integration matches this id in the fleet's workspace. Connect it from the dashboard first.",
         user_message: Some(
-            "That integration isn't connected. Connect it from the Integrations page, then try again.",
+            "That integration isn't connected. Connect it in Apps & tools, then try again.",
         ),
     },
     Problem {
@@ -263,7 +263,7 @@ pub(super) const INTEGRATION: &[Problem] = &[
         code: error_code::NOTIFY_NOT_CONNECTED,
         status: 409,
         title: "Pushover not connected",
-        hint: "Connect Pushover for this workspace on the Integrations page before sending notifications.",
+        hint: "Connect Pushover for this workspace in Apps & tools before sending notifications.",
         user_message: None,
     },
     Problem {

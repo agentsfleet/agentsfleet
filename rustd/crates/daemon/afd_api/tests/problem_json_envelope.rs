@@ -266,6 +266,7 @@ async fn test_an_effect_conflict_carries_the_saved_effect() {
         tested_tree: "b".repeat(40),
         commit: None,
         pull_request_url: "https://github.com/acme/widgets/pull/7".to_owned(),
+        refusal: None,
     };
     let (status, content_type, json) = render(ProblemResponse::effect_conflict(
         error_code::AUTH_UNAUTHORIZED,

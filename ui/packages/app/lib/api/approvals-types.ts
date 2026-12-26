@@ -13,16 +13,14 @@ export type ApprovalDecision = typeof APPROVAL_DECISION[keyof typeof APPROVAL_DE
 // (`afd_api_wire::approval::status`). Declared here beside the decision tags so the
 // inbox's client components can name a status without pulling the transport.
 //
-// Three are decisions a person makes. `timed_out` is the deadline passing with
-// no answer; nothing closes the gate then, so it can still be approved, denied
-// or answered. `archived` is the fleet being archived or deleted while the
-// gate waited, which closes its open questions with it.
+// A gate is `pending` until a person decides, however long that takes. Three are
+// decisions a person makes. `archived` is the fleet being archived or deleted
+// while the gate waited, which closes its open questions with it.
 export const APPROVAL_STATUS = {
   PENDING: "pending",
   APPROVED: "approved",
   DENIED: "denied",
   ANSWERED: "answered",
-  TIMED_OUT: "timed_out",
   ARCHIVED: "archived",
 } as const;
 

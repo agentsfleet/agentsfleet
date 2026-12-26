@@ -17,7 +17,7 @@ use afd_api_wire::approval::status;
 use afd_approval::{Decision, Resolution};
 use jiff::Timestamp;
 
-use crate::lane::{Lane, NOW, Window};
+use crate::lane::{Lane, NOW};
 
 /// Who answers first.
 const OPERATOR: &str = "human:fixture";
@@ -44,7 +44,7 @@ async fn resolved_at(lane: &Lane, action: &Uuid7) -> Option<Timestamp> {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_resolution_happens_once() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     assert_eq!(
         resolved_at(&lane, &action).await,
         None,
@@ -94,7 +94,7 @@ async fn test_resolution_happens_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resolved_gate_refuses_an_unguarded_rewrite() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     lane.inbox
         .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
         .await
@@ -125,7 +125,7 @@ async fn a_resolved_gate_refuses_an_unguarded_rewrite() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_archived_gate_owes_its_run_nothing() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     sqlx::query(
         "UPDATE fleet.approvals
             SET status = $2, resolution = jsonb_build_object('by', $3, 'by_name', NULL), resolved_at = now(), updated_at = now()

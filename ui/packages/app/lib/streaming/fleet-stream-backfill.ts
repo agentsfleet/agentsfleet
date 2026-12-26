@@ -1,5 +1,5 @@
 import { HistoryPage, type TurnRow, type TurnsPage } from "@/lib/api/turn-history-schema";
-import { cancelPendingReconnect, FAST_RECONNECT_ATTEMPTS, fastBackoffMs } from "./fleet-stream-reconnect";
+import { cancelPendingReconnect, FAST_RECONNECT_ATTEMPTS, retryDelayMs } from "./fleet-stream-reconnect";
 import { patchSnapshot } from "./fleet-stream-snapshot";
 import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import type { Entry } from "./fleet-stream-entry";
@@ -148,14 +148,17 @@ export async function backfillEntry(entry: Entry, fleetId: string, walk: EntryWa
     if (!stillCurrent()) return;
     if (result.ok) {
       if (entry.snapshot.historyRecovery !== null) patchSnapshot(entry, {historyRecovery: null});
-    } else if (result.permanent || attempt >= FAST_RECONNECT_ATTEMPTS) {
+    } else if (result.permanent) {
       patchSnapshot(entry, {historyRecovery: "failed"});
     } else {
-      // Reuse the stream's bounded fast retry policy. A new gap or reconnect
-      // takes over this timer and starts immediately from the same watermark.
+      // The stream's own retry policy, which never gives up: past the fast
+      // attempts the person is told messages may be missing while it goes on.
+      // A new gap or reconnect takes over this timer and starts immediately
+      // from the same watermark.
+      if (attempt >= FAST_RECONNECT_ATTEMPTS && entry.snapshot.historyRecovery === null) patchSnapshot(entry, {historyRecovery: "retrying"});
       entry.backfillRetry.reconnectTimer = setTimeout(() => {
         void backfillEntry(entry, fleetId, walk, attempt + 1);
-      }, fastBackoffMs(attempt + 1));
+      }, retryDelayMs(attempt + 1));
     }
   } finally {
     if (entry.backfillInFlight === controller) entry.backfillInFlight = null;

@@ -44,6 +44,7 @@ impl Exchanger for Counting {
             token: Zeroizing::new(COUNTED_TOKEN.to_owned()),
             expires_at: af_core::clock::after(af_core::clock::now(), RUN_WINDOW),
             rotated_refresh_token: None,
+            edits_workflows: false,
         })))
     }
 }

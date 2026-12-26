@@ -16,7 +16,6 @@ pub(in crate::run_loop) fn assignment() -> DecisionAssignment {
             api: DecisionApi::Typesafe,
             endpoint: "https://decision.fixture.test/v1".to_owned(),
             model: "decision-model".to_owned(),
-            accepted_models: vec!["decision-model".to_owned()],
             capabilities: DecisionCapabilities {
                 noul: true,
                 choice: true,

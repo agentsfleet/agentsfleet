@@ -7,6 +7,8 @@ pub(super) struct Exchange {
     installation: u32,
     key: jsonwebtoken::DecodingKey,
     write: bool,
+    /// What the installation holds, by permission.
+    installed: Value,
     reads: usize,
     mints: usize,
 }
@@ -25,9 +27,23 @@ impl Exchange {
             key: jsonwebtoken::DecodingKey::from_rsa_pem(public_key.as_bytes())
                 .expect("generated public key"),
             write,
+            installed: json!({"contents":"write","pull_requests":"write",
+                "workflows":"write","actions":"read","checks":"read","metadata":"read"}),
             reads: 0,
             mints: 0,
         }
+    }
+
+    /// Takes `permission` away from the installation.
+    pub(super) fn withhold(&mut self, permission: &str) {
+        let held = self.installed.as_object_mut().expect("a permission map");
+        assert!(held.remove(permission).is_some(), "{permission} was held");
+    }
+
+    /// Gives `permission` to the installation, to write with.
+    pub(super) fn grant(&mut self, permission: &str) {
+        let held = self.installed.as_object_mut().expect("a permission map");
+        held.insert(permission.to_owned(), json!("write"));
     }
 
     pub(super) fn respond(&mut self, request: &Request) -> Option<Value> {
@@ -41,10 +57,7 @@ impl Exchange {
             assert_eq!(request.method, "GET");
             assert_eq!(request.body.len(), 0);
             self.reads += 1;
-            return Some(
-                json!({"permissions":{"contents":"write","pull_requests":"write",
-                "workflows":"write","actions":"read","checks":"read","metadata":"read"}}),
-            );
+            return Some(json!({"permissions": self.installed}));
         }
         Some(self.mint(request))
     }
@@ -58,14 +71,6 @@ impl Exchange {
             "installation proof precedes mint"
         );
         let body: Value = serde_json::from_slice(&request.body).expect("scoped token request");
-        let installed_permissions = json!({
-            "contents": "write",
-            "pull_requests": "write",
-            "workflows": "write",
-            "actions": "read",
-            "checks": "read",
-            "metadata": "read"
-        });
         let read_only_permissions = json!({
             "actions": "read",
             "checks": "read",
@@ -78,7 +83,7 @@ impl Exchange {
                 self.write,
                 "read-only fixture must never receive a full-scope mint"
             );
-            installed_permissions
+            self.installed.clone()
         } else {
             assert_eq!(body, json!({"permissions": read_only_permissions}));
             read_only_permissions

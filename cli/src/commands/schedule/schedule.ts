@@ -1,7 +1,8 @@
 // `agentsfleet fleet schedule ...` — explicit hosted schedules for a Fleet.
 //
 // Human terminal output is concise tables/success lines. `--json` or a
-// redirected stdout emits the API envelope or schedule object verbatim.
+// redirected stdout emits every schedule under `schedules`, or one schedule
+// object, each row as the API sent it.
 
 import { Effect, type Redacted } from "effect";
 import { CliConfig } from "../../services/config.ts";
@@ -14,6 +15,7 @@ import {
   wsFleetSchedulePath,
   wsFleetSchedulesPath,
 } from "../../lib/api-paths.ts";
+import { readEveryPage } from "../../lib/every-page.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import {
   requireValidId,
@@ -24,7 +26,7 @@ import {
 import {
   decodeEditBase,
   decodeSchedule,
-  decodeSchedules,
+  decodeSchedulePage,
   SCHEDULE_STATUS,
   scheduleRows,
   scheduleSummary,
@@ -145,13 +147,9 @@ export const scheduleListEffectFromArgs = (
   Effect.gen(function* () {
     const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, USAGE_LIST);
     const ctx = yield* scheduleContext(flags);
-    const res = yield* ctx.http.request<unknown>({
-      path: wsFleetSchedulesPath(ctx.wsId, fleetId),
-      token: ctx.token,
-    });
-    const {schedules: items} = yield* decodeSchedules(res);
+    const {body, items} = yield* readEveryPage("schedule", wsFleetSchedulesPath(ctx.wsId, fleetId), ctx.token, decodeSchedulePage);
     if (machineOutput(ctx.output, flags.stdoutIsTty)) {
-      yield* ctx.output.printJson(res);
+      yield* ctx.output.printJson({schedules: body.items});
       return;
     }
     if (items.length === 0) {

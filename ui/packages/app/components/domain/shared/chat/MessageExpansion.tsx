@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 
-const LONG_MESSAGE_CHARACTERS = 1000;
+const UNFOLDED_MESSAGE_MAX_CHARACTERS = 1000;
 const MESSAGE_PREVIEW_CHARACTERS = 600;
 const fullText = (text: string) => text;
 const preview = (text: string) => text.slice(0, MESSAGE_PREVIEW_CHARACTERS).trimEnd() + "…";
@@ -15,7 +15,7 @@ export function MessageExpansion({length, running = false, children}: {length: n
   const id = useId();
   const [expanded, setExpanded] = useState(running);
   if (running && !expanded) setExpanded(true);
-  const canFold = !running && length > LONG_MESSAGE_CHARACTERS;
+  const canFold = !running && length > UNFOLDED_MESSAGE_MAX_CHARACTERS;
   const collapsed = canFold && !expanded;
   const Icon = expanded ? CaretUpIcon : CaretDownIcon;
   return <>

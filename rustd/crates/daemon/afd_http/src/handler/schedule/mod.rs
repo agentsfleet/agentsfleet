@@ -21,11 +21,13 @@ pub const DETAIL_NOT_FLEET_OWNED: &str =
 /// earns.
 ///
 /// # Errors
-/// `UZ-REQ-001` carrying the sentence of the first field that broke.
+/// `UZ-REQ-001` carrying the sentence of the first field that broke, or the
+/// text ceiling's own refusal for a message past it.
 pub fn checked(fields: validate::Fields<'_>) -> Result<(), Refusal> {
-    fields
-        .check()
-        .map_err(|invalid| Refusal::coded(error_code::INVALID_REQUEST, invalid.detail()))
+    fields.check().map_err(|invalid| match invalid {
+        validate::Invalid::MessageTooLong => Refusal::input_too_long(),
+        broken => Refusal::coded(error_code::INVALID_REQUEST, broken.detail()),
+    })
 }
 
 /// A refused create or guarded write, as the caller reads it.

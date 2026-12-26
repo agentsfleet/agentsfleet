@@ -2,6 +2,8 @@
 //! the statement's answer, how a statement that wrote nothing lets go of its
 //! connection, and where a task's notice and an unknown reply connector land.
 
+use std::borrow::Cow;
+
 use af_core::id::Uuid7;
 use sqlx::PgConnection;
 
@@ -175,7 +177,7 @@ impl Runs {
         settled: &SettledReport,
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
     ) -> Result<(
-        Option<&'static str>,
+        Option<Cow<'static, str>>,
         Option<crate::durable_task::stop_report::StopReport>,
     )> {
         if !settled.has_durable_task {
@@ -188,8 +190,10 @@ impl Runs {
             report.run_key,
             report.runner_id,
             durable_task_settlement,
-            report.outcome.verdict.waiting(),
-            report.outcome.response_text,
+            crate::durable_task::RunEnd {
+                verdict: report.outcome.verdict,
+                answer_text: report.outcome.response_text,
+            },
         )
         .await?;
         let owed = (
@@ -199,7 +203,7 @@ impl Runs {
         apply_notice(
             transaction,
             report,
-            settled_task.notice,
+            settled_task.notice.as_deref(),
             settled.resolved_tool_calls.as_deref(),
             &owed,
         )

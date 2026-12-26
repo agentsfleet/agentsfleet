@@ -65,9 +65,9 @@ struct History {
     format: u32,
     #[garde(dive)]
     scope: TurnScope,
-    #[garde(length(bytes, min = 1, max = 1024))]
+    #[garde(length(min = 1))]
     model: String,
-    #[garde(length(bytes, min = 1, max = 128))]
+    #[garde(length(min = 1))]
     provider: String,
     #[garde(skip)]
     root: RootRecovery,

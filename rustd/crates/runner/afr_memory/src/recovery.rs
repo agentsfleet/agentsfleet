@@ -4,7 +4,6 @@ use af_wire::memory::{INDEXED_TEXT_MAX_BYTES, MemoryDelta};
 use garde::Validate;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::RECALL_MISS_CAP;
 use crate::error::Result;
 use crate::loaded::{PUSH_BUDGET_BYTES, push_bytes};
 
@@ -17,8 +16,6 @@ pub struct MemoryRecovery {
     pub(crate) pending: Vec<MemoryDelta<'static>>,
     #[garde(inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), pattern(r"^[^\x00]+$")))]
     pub(crate) superseded: Vec<String>,
-    #[garde(range(max = RECALL_MISS_CAP))]
-    pub(crate) misses: usize,
 }
 
 impl std::fmt::Debug for MemoryRecovery {
@@ -26,21 +23,15 @@ impl std::fmt::Debug for MemoryRecovery {
         f.debug_struct("MemoryRecovery")
             .field("pending_count", &self.pending.len())
             .field("hidden_count", &self.superseded.len())
-            .field("recall_misses", &self.misses)
             .finish()
     }
 }
 
 impl MemoryRecovery {
-    pub(crate) const fn new(
-        pending: Vec<MemoryDelta<'static>>,
-        superseded: Vec<String>,
-        misses: usize,
-    ) -> Self {
+    pub(crate) const fn new(pending: Vec<MemoryDelta<'static>>, superseded: Vec<String>) -> Self {
         Self {
             pending,
             superseded,
-            misses,
         }
     }
 }

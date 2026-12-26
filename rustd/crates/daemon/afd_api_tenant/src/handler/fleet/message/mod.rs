@@ -48,6 +48,7 @@ const DETAIL_EVENT_TYPE: &str = "event_type must contain 1 to 64 bytes without n
 
 #[derive(Deserialize, garde::Validate)]
 pub(crate) struct TurnFilter {
+    // limit: DM11
     #[garde(inner(length(bytes, min = 1, max = 64), custom(af_validate::nul_free)))]
     event_type: Option<String>,
 }
@@ -90,9 +91,8 @@ fn parse_cursor(raw: Option<&str>) -> Result<Option<Cursor>, Refusal> {
     operation_id = "list_fleet_messages",
     summary = "List a fleet's chat thread with bodies",
     description = concat!(
-        "Lists chat events newest first with request bodies and full replies. Pages hold at ",
-        "most `limit` items and 512 KiB; the newest item is always included. Follow ",
-        "`next_cursor` for more. Older waiting messages may also appear with status ",
+        "Lists chat events newest first with request bodies and full replies. A page holds at ",
+        "most `limit` items. Follow `next_cursor` for more. Older waiting messages may also appear with status ",
         "`queued` and no reply.",
     ),
     params(

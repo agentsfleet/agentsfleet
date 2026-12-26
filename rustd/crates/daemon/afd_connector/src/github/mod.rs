@@ -66,6 +66,7 @@ const HANDLE_CONNECTED_AT: &str = "connected_at_ms";
 ///
 /// GitHub's ids are far shorter; the cap is what stops a query parameter from
 /// becoming a path.
+// limit: CN09
 pub const MAX_INSTALLATION_ID_LEN: usize = 32;
 
 /// One installation the person can reach.

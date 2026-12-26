@@ -25,7 +25,7 @@ fn settings() -> Http3Settings {
     settings.max_header_list_size = Some(u64::from(crate::HEADER_BYTES));
     settings.qpack_max_table_capacity = Some(0);
     settings.qpack_blocked_streams = Some(0);
-    settings.post_accept_timeout = Some(std::time::Duration::from_secs(5));
+    settings.post_accept_timeout = Some(crate::HANDSHAKE_TIMEOUT);
     settings.enable_extended_connect = false;
     settings.max_recv_body_buf_size = Some(crate::CHUNK_BYTES);
     settings

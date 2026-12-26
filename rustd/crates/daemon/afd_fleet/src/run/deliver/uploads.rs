@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use af_core::timing::MAX_RUN_SECONDS;
 use af_crypto::entropy::Entropy;
 use af_wire::run::{RunUpload, Turn};
 use af_wire::turn::{TurnKind, uploads_of};
@@ -17,10 +16,15 @@ use crate::upload::{StoredUpload, Uploads};
 const EVENT_UPLOAD_LOOKUP_FAILED: &str = "run_upload_lookup_failed";
 const EVENT_UPLOAD_SIGN_FAILED: &str = "run_upload_sign_failed";
 
-/// Upload download link lifetime: full restore transfer budget plus one run window.
+/// How long a run may still fetch an attached file once its restore had its
+/// whole transfer window.
+// limit: FS12
+const FETCH_WINDOW: Duration = Duration::from_hours(1);
+
+/// Upload download link lifetime: full restore transfer budget plus one fetch window.
 #[must_use]
-pub(crate) fn link_lifetime(transfer_window: Duration) -> Duration {
-    transfer_window.saturating_add(Duration::from_secs(MAX_RUN_SECONDS))
+pub(crate) const fn link_lifetime(transfer_window: Duration) -> Duration {
+    transfer_window.saturating_add(FETCH_WINDOW)
 }
 
 /// Resolves fleet-scoped uploads for an assignment, hydrating `history` in place.

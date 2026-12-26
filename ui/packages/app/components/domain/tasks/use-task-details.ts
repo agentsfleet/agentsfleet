@@ -22,9 +22,8 @@ export function useDurableTaskDetails(workspace: string, fleet: string, tasks: r
       // The reader fences every observation before invoking this synchronous callback.
       setDetails(previous => {
         const saved = retainedDetail(previous, task.id);
-        const resource: DurableTaskResource<DurableTaskDetail> = result === null ? {kind: "loading", previous: saved}
-          : result.kind === "ready" ? result : {kind: "failed", reason: result.reason,
-            previous: result.reason === "access" || result.reason === "missing" ? null : saved};
+        const resource: DurableTaskResource<DurableTaskDetail> = result.kind === "ready" ? result : {kind: "failed", reason: result.reason,
+          previous: result.reason === "access" || result.reason === "missing" ? null : saved};
         return new Map(previous).set(task.id, resource);
       });
     });

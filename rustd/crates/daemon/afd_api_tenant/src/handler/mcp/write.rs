@@ -5,7 +5,9 @@ use afd_api_wire::mcp::McpServerView;
 use std::sync::Arc;
 
 use af_core::error_code;
+use af_validate::Sentences;
 use afd_api_wire::mcp::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
+use afd_connector::error::detail;
 use afd_connector::mcp::{
     AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_auth_parts,
     validate_display_name,
@@ -21,6 +23,27 @@ use crate::auth::{Acting, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::input::{body as parse_body, expected};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
+
+/// The sentence each field out of its bounds earns.
+const BOUNDS: Sentences = Sentences::new(
+    &[
+        ("slug", detail::MCP_SLUG),
+        ("display_name", detail::MCP_DISPLAY_NAME),
+        ("endpoint_url", detail::MCP_URL_INVALID),
+        ("auth_kind", detail::MCP_AUTH_KIND),
+        ("secret_name", detail::MCP_SECRET_NAME),
+    ],
+    detail::MCP_AUTH_HEADER,
+);
+
+/// A field out of its bounds, named; an address under its own code, so the
+/// dashboard shows the person what an address must be.
+fn out_of_bounds(report: &garde::Report) -> Refusal {
+    match BOUNDS.pick(report) {
+        address @ detail::MCP_URL_INVALID => Refusal::coded(error_code::MCP_URL_INVALID, address),
+        field => Refusal::malformed(field),
+    }
+}
 
 /// `POST /v1/workspaces/{workspace_id}/mcp-servers`.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -56,17 +79,15 @@ pub(crate) async fn create<D: TenantPlane>(
     raw_body: Bytes,
 ) -> Result<Response, Refusal> {
     let req: CreateMcpServerRequest = parse_body(&raw_body)?;
-    req.validate()
-        .map_err(|_invalid| Refusal::malformed("MCP server payload violates field bounds"))?;
+    req.validate().map_err(|report| out_of_bounds(&report))?;
 
     let slug = McpSlug::parse(&req.slug).map_err(Refusal::at(EVENT_WRITE))?;
     let display_name =
         validate_display_name(&req.display_name).map_err(Refusal::at(EVENT_WRITE))?;
     let endpoint_url =
         McpEndpointUrl::parse(&req.endpoint_url).map_err(Refusal::at(EVENT_WRITE))?;
-    let auth_kind = AuthKind::parse(&req.auth_kind).ok_or_else(|| {
-        Refusal::malformed("auth_kind must be none, bearer_secret, or header_secret")
-    })?;
+    let auth_kind =
+        AuthKind::parse(&req.auth_kind).ok_or_else(|| Refusal::malformed(detail::MCP_AUTH_KIND))?;
     super::authorize_credential(&principal, auth_kind)?;
     let (secret_name, auth_header) = validate_auth_parts(
         auth_kind,
@@ -153,9 +174,7 @@ pub(crate) async fn update<D: TenantPlane>(
     let expected_version = parse_if_match(tag)?;
 
     let req: PatchMcpServerRequest = parse_body(&raw_body)?;
-    req.validate().map_err(|_invalid| {
-        Refusal::malformed("MCP server update payload violates field bounds")
-    })?;
+    req.validate().map_err(|report| out_of_bounds(&report))?;
 
     let endpoint_url = req
         .endpoint_url
@@ -166,11 +185,7 @@ pub(crate) async fn update<D: TenantPlane>(
     let auth_kind = req
         .auth_kind
         .as_deref()
-        .map(|raw| {
-            AuthKind::parse(raw).ok_or_else(|| {
-                Refusal::malformed("auth_kind must be none, bearer_secret, or header_secret")
-            })
-        })
+        .map(|raw| AuthKind::parse(raw).ok_or_else(|| Refusal::malformed(detail::MCP_AUTH_KIND)))
         .transpose()?;
 
     let secret_name = match req.secret_name {

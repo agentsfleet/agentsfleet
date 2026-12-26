@@ -1404,7 +1404,7 @@
           "Runners"
         ],
         "summary": "Delete a revoked platform runner",
-        "description": "Permanently deletes a revoked runner, its runs, and runner events. Revoke it first with a PATCH request setting `action` to `revoke`. Active runs must finish or expire before deletion. Fleets previously assigned to this runner can then use another runner.",
+        "description": "Permanently deletes a revoked runner and its events. Its past runs stay in the history and name no runner. Revoke it first with a PATCH request setting `action` to `revoke`. Active runs must finish or expire before deletion. Fleets previously assigned to this runner can then use another runner.",
         "operationId": "delete_platform_runner",
         "parameters": [
           {
@@ -5593,6 +5593,16 @@
               }
             }
           },
+          "402": {
+            "description": "The workspace's credit cannot cover this request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
           "403": {
             "description": "You do not have permission for this action",
             "content": {
@@ -5991,7 +6001,7 @@
           "Runners"
         ],
         "summary": "Publish one tested exact-head repair",
-        "description": "Records immutable expected-head and tested-tree authority before one native publication. Refuses workflow changes, unsupported file modes, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
+        "description": "Records immutable expected-head and tested-tree authority before one native publication. Refuses submodules, links, executable files, stale ownership and unresolved effects. Unknown acknowledgements require reconciliation and never repeat the mutation.",
         "operationId": "runner_publish_durable_task_effect",
         "parameters": [
           {
@@ -6016,7 +6026,7 @@
         },
         "responses": {
           "200": {
-            "description": "Saved operation replay",
+            "description": "Saved operation replay, or a refused publication whose `refusal` says why",
             "content": {
               "application/json": {
                 "schema": {
@@ -6139,7 +6149,7 @@
           "Runners"
         ],
         "summary": "Read and reconcile one publication",
-        "description": "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes through bounded exact-branch history reads; absence never authorizes another mutation.",
+        "description": "Returns the immutable publication identity and verified receipt. Reconciles unknown outcomes by reading the branch back to the commit it was written on; absence never authorizes another mutation.",
         "operationId": "runner_read_durable_task_effect",
         "parameters": [
           {
@@ -7029,7 +7039,7 @@
           "Runners"
         ],
         "summary": "List one fleet's recent turns",
-        "description": "Lists one fleet's events in the running fleet's workspace, newest first. Each row carries at most 1024 bytes of what was asked and what was answered. Waiting messages read `queued`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
+        "description": "Lists one fleet's events in the running fleet's workspace, newest first. Each row carries the whole text of what was asked and what was answered. Waiting messages read `queued`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
         "operationId": "runner_list_fleet_turns",
         "parameters": [
           {
@@ -7073,7 +7083,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Page size, 1 to 25. Defaults to 20.",
+            "description": "Page size, 1 to 100. Defaults to 25.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -8013,7 +8023,7 @@
           "Schedules"
         ],
         "summary": "List the running fleet's schedules",
-        "description": "Lists the assigned fleet's schedules oldest first. `source` is `api` for user-created schedules or `fleet` for fleet-created schedules. This runner can change only `fleet` schedules.",
+        "description": "Lists the assigned fleet's schedules oldest first. `source` is `api` for user-created schedules or `fleet` for fleet-created schedules. This runner can change only `fleet` schedules. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_schedules",
         "parameters": [
           {
@@ -8035,6 +8045,26 @@
               "format": "int64",
               "minimum": 0
             }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -8043,7 +8073,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/CursorPage_View"
                 }
               }
             }
@@ -9278,6 +9308,7 @@
           "Runners"
         ],
         "summary": "List subagent lanes in the running conversation tree",
+        "description": "Lists the subagent lanes of the conversation the run belongs to, newest first. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_subagents",
         "parameters": [
           {
@@ -9297,6 +9328,26 @@
             "schema": {
               "type": "integer",
               "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
               "minimum": 0
             }
           }
@@ -9941,6 +9992,7 @@
           "Schedules"
         ],
         "summary": "List active timers for the running fleet",
+        "description": "Lists the fleet's active timers, the next to fire first. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_timers",
         "parameters": [
           {
@@ -9960,6 +10012,26 @@
             "schema": {
               "type": "integer",
               "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its prompts pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
               "minimum": 0
             }
           }
@@ -11060,7 +11132,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Number of records to return. The default is 50. Valid values are 1 through 200.",
+            "description": "Number of records to return. The default is 50. Valid values are 1 through 100.",
             "required": false,
             "schema": {
               "type": "string"
@@ -14034,7 +14106,7 @@
           "Approvals"
         ],
         "summary": "List workspace approval requests",
-        "description": "Lists approval requests newest first, including proposed actions, evidence, potential impact, and time remaining. Filter by fleet, request kind, or status. All states are included by default. Follow the cursor to continue.",
+        "description": "Lists approval requests newest first, including proposed actions, evidence, and potential impact. Filter by fleet, request kind, or status. All states are included by default. Follow the cursor to continue.",
         "operationId": "list_workspace_approvals",
         "parameters": [
           {
@@ -14049,7 +14121,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\", \"timed_out\" or \"archived\". Omit it for every state.",
+            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\", \"archived\" or \"answered\". Omit it for every state.",
             "required": false,
             "schema": {
               "type": "string"
@@ -14290,7 +14362,7 @@
           "Approvals"
         ],
         "summary": "Approve, reject or answer a pending request",
-        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
+        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request never expires. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
         "operationId": "approve_workspace_approval",
         "parameters": [
           {
@@ -16098,7 +16170,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Page size; defaults to 20.",
+            "description": "Page size; defaults to 50.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -16957,7 +17029,7 @@
           "Fleets"
         ],
         "summary": "List a fleet's chat thread with bodies",
-        "description": "Lists chat events newest first with request bodies and full replies. Pages hold at most `limit` items and 512 KiB; the newest item is always included. Follow `next_cursor` for more. Older waiting messages may also appear with status `queued` and no reply.",
+        "description": "Lists chat events newest first with request bodies and full replies. A page holds at most `limit` items. Follow `next_cursor` for more. Older waiting messages may also appear with status `queued` and no reply.",
         "operationId": "list_fleet_messages",
         "parameters": [
           {
@@ -17612,7 +17684,7 @@
           "Schedules"
         ],
         "summary": "List hosted schedules",
-        "description": "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets and fleets in other workspaces return an empty list.",
+        "description": "Lists the fleet's hosted schedules and armed one-shot timers, oldest first. Continue with `starting_after` and `limit`. Missing fleets and fleets in other workspaces return an empty list.",
         "operationId": "list_fleet_schedules",
         "parameters": [
           {
@@ -17632,6 +17704,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -17640,7 +17732,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/CursorPage_View"
                 }
               }
             }
@@ -18301,7 +18393,7 @@
           "Fleets"
         ],
         "summary": "List asynchronous subagent lanes for a fleet",
-        "description": "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first.",
+        "description": "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first. Continue with `starting_after` and `limit`.",
         "operationId": "list_fleet_subagents",
         "parameters": [
           {
@@ -18320,6 +18412,26 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -18798,7 +18910,7 @@
           "Fleets"
         ],
         "summary": "Stream live fleet activity",
-        "description": "Streams fleet activity using Server-Sent Events (SSE). Each message has `id`, `event`, and JSON `data`; `event` matches `data.kind`.\n\nThe first message is `hello`, with `fleet_ids` containing this fleet and empty `counters`. It confirms subscription readiness. No `hello` means the live subscription is unavailable.\n\nActivity includes:\n- `durable_task_changed`: committed `durable_task_id` and `resource_version`. Read the task collection or detail for confirmed progress; also reconcile tasks on `hello` and gap recovery.\n- `turn_admitted`: accepted chat message, with `turn_id`, `actor`, `event_type`, `message`, and `created_at`.\n- `turn_received`: run started, with the same fields; `message` appears for user messages.\n- `run_restarted`: a replacement attempt committed, with `turn_id`, decimal-string `fencing_token`, and `restarted_at`. It is best-effort and may be lost.\n- `turn_complete`: the saved turn without fleet or workspace identifiers, plus `fleet_status`, `pending_approvals`, and optional `continued_by_turn_id` when a waiting turn already has a queued continuation. `final_reply` appears up to 64 KiB; otherwise fetch turn details.\n- `gate_opened` and `gate_resolved`: `gate_id`, `turn_id`, and `pending_approvals`. Requests outside a run use null `turn_id`. Resolutions add `status` and `resolved_by`.\n- `chunk`, `tool_call_started`, `tool_call_progress`, `tool_call_completed`, and `context_progress`: live reply and tool activity. Every attempt output includes a decimal-string `fencing_token`; discard lower attempts and reset provisional output once on a greater attempt. Tool messages include `turn_id` and `name`. Newer runners add a unique `call_id` per call, shared across its messages.\n- `durable_task_decision_started`, `durable_task_decision_completed`, and `durable_task_transfer_progress`: `turn_id` and a `progress` object with operation identity, phase, selected model and bounded object counts. Turn details keep the latest step of each activity, operation and phase in `durable_task_activity`. These observations never establish task completion or expose private recovery contents.\n- `subagent_spawned`, `subagent_messaged`, and `subagent_settled`: cross-turn asynchronous subagent lifecycle events carrying `turn_id`, `parent_lane_id`, `child_lane_id`, `role`, `workspace_mode`, and `status`.\n- `process_started` and `process_exited`: background guest process lifecycle events carrying `turn_id`, `parent_lane_id`, `process_id`, `role`, `workspace_mode`, and `status`.\n- Completed tools from newer runners add `status` (`succeeded`, `failed`, or `interrupted`), the first and last five output lines, and `output_line_count`. These lines are `output_head` and `output_tail`; process calls also include `exit_code`.\n\n`catching_up` reports missed messages through `dropped`; zero means the count is unknown. Reload saved turns after this signal. Identifiers restart at zero per connection; `Last-Event-ID` is ignored. `hello` and `catching_up` use zero without advancing activity identifiers. Heartbeats arrive after 15 idle seconds, with `kind: heartbeat` and no identifier.\n\nAccess is checked again when the account's members change. `access_revoked` sends `data: {\"kind\":\"access_revoked\",\"error_code\":\"UZ-AUTH-001\"}` and closes; do not reconnect. An access check that cannot be answered closes the stream with no frame; recover as after a disconnect. At capacity, 503 `UZ-API-002` includes `Retry-After`. Fetch missed turns before reconnecting.",
+        "description": "Streams fleet activity using Server-Sent Events (SSE). Each message has `id`, `event`, and JSON `data`; `event` matches `data.kind`.\n\nThe first message is `hello`, with `fleet_ids` containing this fleet and empty `counters`. It confirms subscription readiness. No `hello` means the live subscription is unavailable.\n\nActivity includes:\n- `durable_task_changed`: committed `durable_task_id` and `resource_version`. Read the task collection or detail for confirmed progress; also reconcile tasks on `hello` and gap recovery.\n- `turn_admitted`: accepted chat message, with `turn_id`, `actor`, `event_type`, `message`, and `created_at`.\n- `turn_received`: run started, with the same fields; `message` appears for user messages.\n- `run_restarted`: a replacement attempt committed, with `turn_id`, decimal-string `fencing_token`, and `restarted_at`. It is best-effort and may be lost.\n- `turn_complete`: the saved turn without fleet or workspace identifiers, plus `fleet_status`, `pending_approvals`, and optional `continued_by_turn_id` when a waiting turn already has a queued continuation. `final_reply` appears up to 64 KiB; otherwise fetch turn details.\n- `gate_opened` and `gate_resolved`: `gate_id`, `turn_id`, and `pending_approvals`. Requests outside a run use null `turn_id`. Resolutions add `status` and `resolved_by`.\n- `chunk`, `tool_call_started`, `tool_call_progress`, `tool_call_completed`, and `context_progress`: live reply and tool activity. Every attempt output includes a decimal-string `fencing_token`; discard lower attempts and reset provisional output once on a greater attempt. Tool messages include `turn_id` and `name`. Newer runners add a unique `call_id` per call, shared across its messages.\n- `durable_task_decision_started`, `durable_task_decision_completed`, and `durable_task_transfer_progress`: `turn_id` and a `progress` object with operation identity, phase, selected model and bounded object counts. Turn details keep the latest step of each activity, operation and phase in `durable_task_activity`. These observations never establish task completion or expose private recovery contents.\n- `subagent_spawned`, `subagent_messaged`, and `subagent_settled`: cross-turn asynchronous subagent lifecycle events carrying `turn_id`, `parent_lane_id`, `child_lane_id`, `role`, `workspace_mode`, and `status`.\n- `process_started` and `process_exited`: background guest process lifecycle events carrying `turn_id`, `parent_lane_id`, `process_id`, `role`, `workspace_mode`, and `status`.\n- Completed tools from newer runners add `status` (`succeeded`, `failed`, or `interrupted`), the first and last five output lines, and `output_line_count`. These lines are `output_head` and `output_tail`, with `…` where 1024 bytes cut one; process calls also include `exit_code`.\n\n`catching_up` reports missed messages through `dropped`; zero means the count is unknown. Reload saved turns after this signal. Identifiers restart at zero per connection; `Last-Event-ID` is ignored. `hello` and `catching_up` use zero without advancing activity identifiers. Heartbeats arrive after 15 idle seconds, with `kind: heartbeat` and no identifier.\n\nAccess is checked again when the account's members change. `access_revoked` sends `data: {\"kind\":\"access_revoked\",\"error_code\":\"UZ-AUTH-001\"}` and closes; do not reconnect. An access check that cannot be answered closes the stream with no frame; recover as after a disconnect. At capacity, 503 `UZ-API-002` includes `Retry-After`. Fetch missed turns before reconnecting.",
         "operationId": "stream_fleet_turns",
         "parameters": [
           {
@@ -20953,7 +21065,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
+        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 1 MiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -22205,7 +22317,6 @@
           "status",
           "detail",
           "created_at",
-          "expires_at",
           "resolved_by",
           "resolved_by_name"
         ],
@@ -22237,11 +22348,6 @@
               "null"
             ],
             "description": "The evidence behind the proposal, verbatim."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it stops waiting."
           },
           "fleet_id": {
             "type": "string",
@@ -24273,7 +24379,6 @@
         "type": "object",
         "description": "Context-budget knobs. `model` and `context_cap_tokens` are upstream-populated\npassthrough — the runner does not interpret `model`.",
         "required": [
-          "tool_window",
           "memory_checkpoint_every",
           "stage_chunk_threshold",
           "model",
@@ -24301,12 +24406,6 @@
             "format": "float",
             "description": "Fill fraction at which a stage chunks rather than growing: 0 to 1 of\nthe context window.",
             "maximum": 1,
-            "minimum": 0
-          },
-          "tool_window": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Tool results retained in the working window.",
             "minimum": 0
           }
         }
@@ -24487,7 +24586,7 @@
           },
           "display_name": {
             "type": "string",
-            "description": "Human-readable server display name (1–128 chars)."
+            "description": "Human-readable server display name (1 to 1,048,576 characters)."
           },
           "enabled": {
             "type": "boolean",
@@ -24495,7 +24594,7 @@
           },
           "endpoint_url": {
             "type": "string",
-            "description": "Remote public `https://` endpoint URL."
+            "description": "Remote public `https://` endpoint URL (at most 1,048,576 characters)."
           },
           "secret_name": {
             "type": [
@@ -24645,6 +24744,136 @@
           "user_id": {
             "type": "string",
             "description": "Your own identifier. Stable for the life of the account."
+          }
+        }
+      },
+      "CursorPage_View": {
+        "type": "object",
+        "description": "One page of results. `total` is null when unavailable; `next_cursor` is null on the last\npage.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One schedule, as the tenant surface renders it.",
+              "required": [
+                "schedule_id",
+                "fleet_id",
+                "cron",
+                "timezone",
+                "message",
+                "source",
+                "once",
+                "exact_timing",
+                "daemon",
+                "status",
+                "etag",
+                "description",
+                "run_state",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was created."
+                },
+                "cron": {
+                  "type": "string",
+                  "description": "The expression it fires on."
+                },
+                "daemon": {
+                  "type": "boolean",
+                  "description": "Whether this schedule outlives its owning durable task."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "The expression in words, with the zone it is read in, for example\n`At 9:00 AM (Asia/Kolkata)`."
+                },
+                "etag": {
+                  "type": "string",
+                  "description": "The schedule's current `ETag`; send it in `If-Match` to change it."
+                },
+                "exact_timing": {
+                  "type": "boolean",
+                  "description": "When true, fires on the exact cron boundary without jitter."
+                },
+                "fleet_id": {
+                  "type": "string",
+                  "description": "The fleet it wakes."
+                },
+                "max_iterations": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Optional cap on total recurring fires before stopping automatically."
+                },
+                "message": {
+                  "type": "string",
+                  "description": "What the fleet is asked to do."
+                },
+                "next_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When it next runs, computed by the server from the expression and its\nzone. Null unless `run_state` is `scheduled`."
+                },
+                "once": {
+                  "type": "boolean",
+                  "description": "Whether it retires after its first fire."
+                },
+                "run_state": {
+                  "$ref": "#/components/schemas/RunState",
+                  "description": "Whether the schedule will run, as the server reads it now."
+                },
+                "schedule_id": {
+                  "type": "string",
+                  "description": "Its identity."
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Who made it: `api` for a person, `fleet` for the fleet while it ran.\nOnly a `fleet` schedule can be changed by the fleet."
+                },
+                "status": {
+                  "type": "string",
+                  "description": "What the operator wants it to be doing."
+                },
+                "timezone": {
+                  "type": "string",
+                  "description": "The zone that expression is read in."
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was last changed."
+                }
+              }
+            },
+            "description": "Current bounded rows."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Use this value unchanged for the next page, or stop when null."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Known total, or null.",
+            "minimum": 0
           }
         }
       },
@@ -24953,7 +25182,7 @@
           },
           "assessment_id": {
             "type": "string",
-            "description": "Stable logical assessment shared by its at most two physical calls."
+            "description": "Stable logical assessment shared by every physical call it takes."
           },
           "assignment": {
             "$ref": "#/components/schemas/DecisionAssignment",
@@ -24962,7 +25191,7 @@
           "attempt": {
             "type": "integer",
             "format": "int32",
-            "description": "Zero for the original call, one for its approved throttling retry.",
+            "description": "Zero for the original call, and one more for each throttling retry.",
             "minimum": 0
           },
           "expires_at": {
@@ -25002,7 +25231,6 @@
         "type": "string",
         "description": "Why a readable provider response cannot drive a native transition.",
         "enum": [
-          "model",
           "usage",
           "answers"
         ]
@@ -25014,25 +25242,11 @@
           "revision",
           "api",
           "endpoint",
-          "accepted_models",
           "capabilities",
           "input_max_bytes",
-          "goal",
-          "evaluation_digest",
-          "evaluation_source_url",
-          "evaluated_at"
+          "goal"
         ],
         "properties": {
-          "accepted_models": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 1048576,
-              "minLength": 1
-            },
-            "description": "Provider-reported names supported by this revision's evaluation evidence.",
-            "minItems": 1
-          },
           "api": {
             "$ref": "#/components/schemas/DecisionApi",
             "description": "Native decision API; never inferred from a provider or model name."
@@ -25044,22 +25258,6 @@
           "endpoint": {
             "type": "string",
             "description": "Exact reviewed HTTPS endpoint, including its API path.",
-            "maxLength": 1048576,
-            "minLength": 1
-          },
-          "evaluated_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Recorded evaluation instant; actual activation proof remains an operator duty."
-          },
-          "evaluation_digest": {
-            "type": "string",
-            "description": "Digest of the frozen evaluation inputs and graded outcomes.",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "evaluation_source_url": {
-            "type": "string",
-            "description": "Evidence location reviewed before activation; it carries no credentials.",
             "maxLength": 1048576,
             "minLength": 1
           },
@@ -25166,18 +25364,10 @@
           "api",
           "endpoint",
           "model",
-          "accepted_models",
           "capabilities",
           "input_max_bytes"
         ],
         "properties": {
-          "accepted_models": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Reviewed reported model names; activation owns alias/version evidence."
-          },
           "api": {
             "$ref": "#/components/schemas/DecisionApi",
             "description": "Native API selected by its catalogue entry."
@@ -25198,7 +25388,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Requested model; an alias is not evidence of a resolved serving version.",
+            "description": "The model asked for: the catalogue entry's own identifier.",
             "maxLength": 2595,
             "minLength": 1
           },
@@ -25547,7 +25737,7 @@
               "string",
               "null"
             ],
-            "description": "First physical call when requesting its one permitted throttling retry."
+            "description": "The throttled physical call this one sends again; none for the first."
           },
           "source_turn_id": {
             "type": "string",
@@ -25634,7 +25824,7 @@
               "string",
               "null"
             ],
-            "description": "Provider-reported name, without claiming an observable serving revision."
+            "description": "The model name the provider answered with, kept as information: any\nname, or none, is accepted."
           },
           "result": {
             "$ref": "#/components/schemas/DecisionOutcome",
@@ -26551,7 +26741,7 @@
       },
       "DurableTaskEffect": {
         "type": "object",
-        "description": "No token or arbitrary remote response is exposed in this receipt.",
+        "description": "No token is exposed in this receipt, and of a remote response only GitHub's\nown sentence about a change it refused.",
         "required": [
           "effect_id",
           "ordinal",
@@ -26585,6 +26775,14 @@
           "pull_request_url": {
             "type": "string",
             "description": "Exact accepted PR URL."
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a publication just refused wrote nothing, as the fleet and a person\nread it. A later read of the same receipt does not repeat it. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "state": {
             "$ref": "#/components/schemas/DurableTaskEffectState",
@@ -27195,7 +27393,7 @@
           "id": {
             "type": "string",
             "description": "Stable key a person's edit keeps when it rewords the statement.",
-            "maxLength": 64,
+            "maxLength": 1048576,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9_.-]+$"
           },
@@ -27890,11 +28088,8 @@
             "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Stored schedule observations."
+            "$ref": "#/components/schemas/CursorPage_View",
+            "description": "The first page of its schedules, oldest first, as\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules` lists\nthem; `next_cursor` continues there."
           },
           "status": {
             "type": "string",
@@ -27998,11 +28193,8 @@
             "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Stored schedule observations."
+            "$ref": "#/components/schemas/CursorPage_View",
+            "description": "The first page of its schedules, oldest first, as\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules` lists\nthem; `next_cursor` continues there."
           },
           "status": {
             "type": "string",
@@ -29504,6 +29696,15 @@
             },
             "description": "Input kinds this model reads directly; absent means text and image."
           },
+          "max_input_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longest prompt the provider takes, where it refuses one before the\ncontext window is full. Absent means the window alone bounds a prompt.",
+            "minimum": 0
+          },
           "max_output_tokens": {
             "type": "integer",
             "format": "int32",
@@ -29562,7 +29763,7 @@
       },
       "NetworkPolicy": {
         "type": "object",
-        "description": "Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).\n\nRestricted mode blocks public HTTPS requests unless `package_manager_domains`\nadmits curated package registries. Sandbox network access also depends on\nthe runner's network policy and registry allowlist.",
+        "description": "Outbound HTTP egress posture (`Public internet`, `Packages`, or neither).\n\nRestricted mode blocks public HTTPS requests unless `package_manager_domains`\nadmits curated package registries. Sandbox network access also depends on\nthe runner's network policy and registry allowlist.",
         "properties": {
           "http_egress": {
             "oneOf": [
@@ -29696,22 +29897,6 @@
           "model_configured": {
             "type": "boolean",
             "description": "A model resolves — the tenant's own selection, or the platform default."
-          }
-        }
-      },
-      "Page": {
-        "type": "object",
-        "description": "A page of schedules.",
-        "required": [
-          "schedules"
-        ],
-        "properties": {
-          "schedules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/View"
-            },
-            "description": "The fleet's schedules, oldest first."
           }
         }
       },
@@ -30147,7 +30332,7 @@
               "string",
               "null"
             ],
-            "description": "Replacement display name."
+            "description": "Replacement display name (1 to 1,048,576 characters)."
           },
           "enabled": {
             "type": [
@@ -30161,7 +30346,7 @@
               "string",
               "null"
             ],
-            "description": "Replacement public `https://` endpoint URL."
+            "description": "Replacement public `https://` endpoint URL (at most 1,048,576 characters)."
           },
           "secret_name": {
             "type": [
@@ -32580,7 +32765,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "description": "The JSON object to seal (at most 4 KiB canonical)."
+            "description": "The JSON object to seal (at most 1 MiB canonical)."
           },
           "kind": {
             "type": "string",
@@ -32862,17 +33047,36 @@
       },
       "SubagentListResponse": {
         "type": "object",
-        "description": "Response from `GET /v1/runners/me/runs/{run_id}/subagents` and\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.",
+        "description": "One page from `GET /v1/runners/me/runs/{run_id}/subagents` or\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.",
         "required": [
-          "subagents"
+          "items"
         ],
         "properties": {
-          "subagents": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SubagentSummary"
             },
-            "description": "Subagent lanes in creation order."
+            "description": "The subagent lanes on this page, newest first. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `starting_after` for the next page; null on the last one. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unknown without a separate count; always null. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         }
       },
@@ -33242,7 +33446,7 @@
             ],
             "format": "int64",
             "description": "One-shot timer delay in seconds (mutually exclusive with `cron_expression`).",
-            "minimum": 0
+            "minimum": 1
           },
           "exact_timing": {
             "type": "boolean",
@@ -33265,11 +33469,14 @@
             ],
             "format": "int32",
             "description": "Optional maximum recurring fire count before the cron retires.",
-            "minimum": 0
+            "minimum": 1
           },
           "prompt": {
             "type": "string",
-            "description": "Prompt delivered to the fleet when the timer fires."
+            "description": "Prompt delivered to the fleet when the timer fires.",
+            "maxLength": 1048576,
+            "minLength": 1,
+            "pattern": "\\S"
           },
           "timer_condition": {
             "oneOf": [
@@ -33313,17 +33520,36 @@
       },
       "TimerListResponse": {
         "type": "object",
-        "description": "`200 OK` body answered by `GET /v1/runners/me/runs/{run_id}/timers`.",
+        "description": "One page answered by `GET /v1/runners/me/runs/{run_id}/timers`.",
         "required": [
-          "timers"
+          "items"
         ],
         "properties": {
-          "timers": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TimerSummary"
             },
-            "description": "Active user-visible timers for the fleet, ordered earliest fire first."
+            "description": "The active timers on this page, the next to fire first. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `starting_after` for the next page; null on the last one. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unknown without a separate count; always null. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         }
       },
@@ -33698,7 +33924,7 @@
         "properties": {
           "arguments": {
             "type": "object",
-            "description": "The arguments the call was made with, secret values masked. At most\n2048 bytes encoded, no string or key inside longer than 256 bytes, and\nno NUL character anywhere."
+            "description": "The arguments the call was made with, secret values masked. At most\n2048 bytes encoded, no string or key inside longer than 256 bytes, and\nno NUL character anywhere. A longer string or key is cut to those 256\nbytes and ends with `…`."
           },
           "call_id": {
             "type": "string",
@@ -33734,7 +33960,7 @@
               "string",
               "null"
             ],
-            "description": "The output's first lines, at most 5 lines and 1024 bytes. Absent when\nthe call returned nothing."
+            "description": "The output's first lines, at most 5 lines and 1024 bytes, ending with\n`…` when the bytes cut them. Absent when the call returned nothing."
           },
           "output_line_count": {
             "type": [
@@ -33750,7 +33976,7 @@
               "string",
               "null"
             ],
-            "description": "The output's last lines, at most 5 lines and 1024 bytes. Absent when\nthe head already holds the whole output."
+            "description": "The output's last lines, at most 5 lines and 1024 bytes, starting with\n`…` when the bytes cut them. Absent when the head already holds the\nwhole output."
           },
           "recovered": {
             "type": "boolean",

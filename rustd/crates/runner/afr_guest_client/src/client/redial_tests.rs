@@ -14,7 +14,7 @@ use crate::{GuestAgent as _, ProcessEvent, Spawn};
 use af_guest_wire::AgentStream;
 use af_guest_wire::{Ending, Sizes};
 
-const BROWSER_PORT: u32 = 9223;
+const BROWSER_PORT: u16 = 9223;
 
 /// How long a test waits for anything that should be prompt.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -47,7 +47,7 @@ impl AgentRoute for WithBrowser {
         self.agent.dial().await
     }
 
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
+    async fn dial_loopback(&self, port: u16) -> io::Result<Box<dyn AgentStream>> {
         assert_eq!(port, BROWSER_PORT);
         self.browser
             .lock()
@@ -72,7 +72,7 @@ async fn a_browser_port_uses_a_separate_stream_from_the_guest_control_link() {
     .await
     .expect("connected guest agent");
     let mut link = client
-        .dial_port(BROWSER_PORT)
+        .dial_loopback(BROWSER_PORT)
         .await
         .expect("connected browser");
     browser_far
@@ -112,7 +112,7 @@ async fn guest_routes_without_a_port_transport_refuse_the_requested_port() {
     let fixed = Client::over(agent, PATIENCE, Sizes::DEFAULT);
     for client in [routed, fixed] {
         let refused = client
-            .dial_port(BROWSER_PORT)
+            .dial_loopback(BROWSER_PORT)
             .await
             .err()
             .expect("no port transport");

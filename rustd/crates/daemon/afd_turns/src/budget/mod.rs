@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use crate::Turns;
 
 /// Deployment backlog ceiling checked against a sampled estimate.
+// limit: CH11
 pub const DEPLOYMENT_BACKLOG_BUDGET: u64 = 100_000;
 
 const _: () = assert!(

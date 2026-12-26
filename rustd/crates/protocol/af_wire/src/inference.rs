@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// `uuid`s, the name's 4-byte varlena header and a `secret_ref` at the vault's
 /// 64-byte name bound with its 1-byte header, 2,595 remain. The catalogue's
 /// UNIQUE (`provider`, `model_name`) holds more.
+// limit: DB10
 pub const MODEL_ID_MAX_BYTES: usize = 2704 - 8 - 16 - 16 - 4 - 65;
 
 /// Static refusal marker when an `inference.inputs` entry is not a known kind.
@@ -131,6 +132,11 @@ pub struct ModelInference {
     /// Model's configured maximum completion length, including reasoning.
     #[garde(range(min = 1))]
     pub max_output_tokens: u32,
+    /// Longest prompt the provider takes, where it refuses one before the
+    /// context window is full. Absent means the window alone bounds a prompt.
+    #[garde(inner(range(min = 1)))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_tokens: Option<u32>,
     /// Input kinds this model reads directly; absent means text and image.
     #[garde(custom(validate_inputs))]
     #[serde(default = "default_inputs", skip_serializing_if = "is_default_inputs")]

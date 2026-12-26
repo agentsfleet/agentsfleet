@@ -8,10 +8,10 @@ import type { FetchImpl } from "../../lib/http.ts";
 
 import { HTTP_METHOD } from "../../constants/http-method.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
+import { isSafeEndpointUrl } from "./login-oauth-endpoint.ts";
 import {
   MAX_OAUTH_RESPONSE_BYTES,
   OAUTH_REQUEST_TIMEOUT_MS,
-  isSafeEndpointUrl,
   readBoundedText,
   trimSlash,
 } from "./login-oauth.ts";

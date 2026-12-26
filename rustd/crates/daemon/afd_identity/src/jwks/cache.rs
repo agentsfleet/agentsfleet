@@ -16,9 +16,11 @@ use crate::jwks::source::KeySetSource;
 ///
 /// Six hours, matching `docs/AUTH.md`'s "Cached for 6 h, refreshed on `kid`
 /// miss".
+// limit: AU03
 pub const DEFAULT_TTL: Duration = Duration::from_hours(6);
 
 /// Maximum outage tolerance after the normal refresh window.
+// limit: AU03
 pub const STALE_GRACE: Duration = Duration::from_mins(15);
 
 /// Shortest interval between fetch ATTEMPTS, successful or not.
@@ -26,6 +28,7 @@ pub const STALE_GRACE: Duration = Duration::from_mins(15);
 /// It bounds two different storms with one number: key-id misses during a
 /// rotation, and retries while the provider is down. The six-hour refresh is
 /// always far above it, so it only ever bites the miss path.
+// limit: AU03
 pub const REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Why a refresh was attempted. Carried for the log line, and to decide whether

@@ -1,13 +1,5 @@
 //! The three signal pipelines, built from an accepted configuration.
 //!
-//! # Why two meter providers
-//!
-//! The SDK asks the EXPORTER which temporality it wants and aggregates to
-//! match. Daemon families declare running totals before the shared collector
-//! endpoint; runner histograms can declare windows for their isolated host
-//! collector. Two providers let the instrument set preserve each census's
-//! declared temporality without rewriting another family's aggregation.
-//!
 //! # The signal path is appended here, and that is not optional
 //!
 //! A programmatic endpoint is used verbatim. **Do not "simplify" this by
@@ -29,8 +21,7 @@ use std::time::Duration;
 use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::registry::Registry;
 use opentelemetry::metrics::MeterProvider as _;
-use opentelemetry_sdk::metrics::Temporality;
-use opentelemetry_sdk::trace::{ShouldSample, SpanData};
+use opentelemetry_sdk::trace::ShouldSample;
 
 use crate::config::OtlpConfig;
 use crate::error::Result;
@@ -56,6 +47,7 @@ pub(crate) const LOGS_PATH: &str = "/v1/logs";
 /// process environment, so a host variable or an SDK bump would move the
 /// number a span budget is sized against with nothing to say so. The value is
 /// the SDK's own default, so pinning it changes nothing a deployment sees.
+// limit: TE04
 pub const SPAN_QUEUE: usize = 2048;
 
 /// Spans one export carries at most. The SDK's default, pinned.
@@ -63,6 +55,7 @@ pub const SPAN_BATCH: usize = 512;
 
 /// How often the batch processor sends what it holds. The SDK's default,
 /// pinned.
+// limit: TE02
 pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 
 /// How often the metric reader collects and exports.
@@ -71,35 +64,21 @@ pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 /// sample per minute per series, so a shorter interval multiplies the bill.
 /// Dashboard rates use `$__rate_interval`, which the data source's 60 s scrape
 /// setting keeps at four samples or more.
+// limit: TE02
 pub const COLLECT_INTERVAL: Duration = Duration::from_secs(60);
-
-/// Sees each recorded span the moment it ends, before the batch exporter
-/// takes it.
-///
-/// An observer rather than a second
-/// [`SpanProcessor`](opentelemetry_sdk::trace::SpanProcessor): with one processor the
-/// SDK MOVES each ended span into it, and with two it deep-clones the span for
-/// each — every attribute string a fresh allocation, on every exported span.
-/// An observer reads the span by reference inside the one processor, so the
-/// span is moved once whatever is watching.
-pub trait SpanEnd: Send + Sync + core::fmt::Debug {
-    /// `span` ended and was recorded; it goes to the exporter next.
-    fn ended(&self, span: &SpanData);
-}
 
 /// Builds every pipeline for one process, installs the process-wide handles,
 /// and claims the instrument set.
 ///
 /// Struct-driven so the two binaries say what differs between them and
-/// nothing else: the daemon adds a log pipeline, the runner a span sampler
-/// and an observer of its own. What they share — the exporters, the counting
-/// wrappers, the two meter providers, the globals — is built once, here.
+/// nothing else: the daemon adds a log pipeline, the runner a span sampler of
+/// its own. What they share — the exporters, the counting
+/// wrappers, the meter provider, the globals — is built once, here.
 pub struct Builder<'a> {
     config: &'a OtlpConfig,
     service: Service,
     registry: Registry,
     sampler: Option<Box<dyn ShouldSample>>,
-    observers: Vec<Box<dyn SpanEnd>>,
     logs: bool,
     globals: bool,
 }
@@ -111,7 +90,6 @@ impl core::fmt::Debug for Builder<'_> {
             .field("service", &self.service)
             .field("families", &self.registry.len())
             .field("sampled", &self.sampler.is_some())
-            .field("observers", &self.observers.len())
             .field("log_pipeline", &self.logs)
             .field("globals", &self.globals)
             .finish()
@@ -128,7 +106,6 @@ impl<'a> Builder<'a> {
             service,
             registry,
             sampler: None,
-            observers: Vec::new(),
             logs: false,
             globals: false,
         }
@@ -138,13 +115,6 @@ impl<'a> Builder<'a> {
     #[must_use]
     pub fn with_sampler(mut self, sampler: impl ShouldSample + 'static) -> Self {
         self.sampler = Some(Box::new(sampler));
-        self
-    }
-
-    /// Sees every recorded span as it ends, ahead of the batch exporter.
-    #[must_use]
-    pub fn with_span_end(mut self, observer: impl SpanEnd + 'static) -> Self {
-        self.observers.push(Box::new(observer));
         self
     }
 
@@ -183,41 +153,28 @@ impl<'a> Builder<'a> {
             service,
             registry,
             sampler,
-            observers,
             logs,
             globals,
         } = self;
         let resource = service.describe();
         let headers: HashMap<String, String> = config.headers().iter().cloned().collect();
 
-        let (tracer, spans_lost) = tracer(config, &resource, &headers, sampler, observers)?;
+        let (tracer, spans_lost) = tracer(config, &resource, &headers, sampler)?;
         let (logger, records_lost) = logger(config, &resource, &headers, logs)?;
-        let (cumulative, cycles_lost) = meter_provider(
-            config,
-            &resource,
-            &registry,
-            Temporality::Cumulative,
-            &headers,
-        )?;
-        let (delta, _delta_drops) =
-            meter_provider(config, &resource, &registry, Temporality::Delta, &headers)?;
+        let (metrics, cycles_lost) = meter_provider(config, &resource, &registry, &headers)?;
 
         if globals {
             opentelemetry::global::set_tracer_provider(tracer.clone());
-            opentelemetry::global::set_meter_provider(cumulative.clone());
+            opentelemetry::global::set_meter_provider(metrics.clone());
         }
 
         let scope = service.name();
-        let instruments = Instruments::new(registry, cumulative.meter(scope), delta.meter(scope));
+        let instruments = Instruments::new(registry, metrics.meter(scope));
         let exports = Exports {
             tracer,
-            cumulative,
-            delta,
+            metrics,
             logger,
             spans_lost,
-            // The cumulative provider's; the delta provider keeps its own. One
-            // number because the question it answers is whether the collector
-            // is taking metrics at all, and both readers post to one endpoint.
             cycles_lost,
             records_lost,
         };

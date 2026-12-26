@@ -37,18 +37,20 @@ use crate::workspace::{Grants, Workspace, delta};
 const START_AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_100_000, 0);
 const DIM: usize = 1536;
 
-/// Serializes tests draining the shared `memory.ingest_jobs` table.
+/// Serializes every test that runs an ingest worker. They drain the shared
+/// `memory.ingest_jobs` table, and a worker publishes its gauges to the whole
+/// process, which a lane running one process per binary shares between tests.
 pub(crate) static INGEST_QUEUE_LOCK: Mutex<()> = Mutex::const_new(());
 
 #[derive(Clone, Default)]
-struct StubState {
-    seen_chat_prompts: Arc<Mutex<Vec<String>>>,
+pub(crate) struct StubState {
+    pub(crate) seen_chat_prompts: Arc<Mutex<Vec<String>>>,
     fail_embeddings: Arc<std::sync::atomic::AtomicBool>,
     embed_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// Deterministic 1536-dim embedding mapping synonymous engineering concepts to shared axes.
-fn concept_embedding(text: &str) -> Vec<f32> {
+pub(crate) fn concept_embedding(text: &str) -> Vec<f32> {
     let lower = text.to_ascii_lowercase();
     let mut vec = vec![0.0_f32; DIM];
     let buckets: &[&[&str]] = &[
@@ -160,7 +162,7 @@ async fn handle_chat(
     }))
 }
 
-async fn start_stub() -> (String, StubState, tokio::task::JoinHandle<()>) {
+pub(crate) async fn start_stub() -> (String, StubState, tokio::task::JoinHandle<()>) {
     let state = StubState::default();
     let app = Router::new()
         .route("/v1/embeddings", post(handle_embeddings))
@@ -174,7 +176,7 @@ async fn start_stub() -> (String, StubState, tokio::task::JoinHandle<()>) {
     (format!("http://{addr}/v1"), state, handle)
 }
 
-fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBackend> {
+pub(crate) fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBackend> {
     let cfg = HybridConfig {
         openai_base_url: base_url,
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
@@ -473,93 +475,6 @@ async fn integration_hybrid_enforces_tenant_isolation_and_pinned_priority() {
     assert!(loaded.memory.iter().any(|m| m.category == RULES_CATEGORY));
     ws_a.cleanup().await;
     ws_b.cleanup().await;
-}
-
-async fn seed_unrelated_fillers(ws: &Workspace, fleet: &af_core::id::Uuid7, count: u32) {
-    let filler_vec = format!(
-        "[{}]",
-        concept_embedding("unrelated filler note")
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    let mut conn = ws.database.acquire().await.expect("db conn");
-    let mut tx = sqlx::Connection::begin(&mut *conn).await.expect("begin tx");
-    sqlx::query("SET LOCAL ROLE memory_runtime")
-        .execute(&mut *tx)
-        .await
-        .expect("memory role");
-    for idx in 0..count {
-        let content = format!("Unrelated operational filler fact #{idx} about printers.");
-        let later = jiff_sqlx::ToSqlx::to_sqlx(af_core::clock::after(
-            af_core::clock::now(),
-            Duration::from_secs(u64::from(idx) + 10),
-        ));
-        sqlx::query(
-            "INSERT INTO memory.entries (id, fleet_id, workspace_id, key, content, category, workspace_visible, embedding, content_hash, tsv, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, 'semantic', false, $6::text::public.vector, $7, to_tsvector('simple', $5), $8, $8)",
-        )
-        .bind(mint_id())
-        .bind(fleet)
-        .bind(&ws.id)
-        .bind(format!("fact:filler-{idx}"))
-        .bind(&content)
-        .bind(&filler_vec)
-        .bind(format!("hash-{idx}"))
-        .bind(later)
-        .execute(&mut *tx)
-        .await
-        .expect("insert filler");
-    }
-    tx.commit().await.expect("commit fillers");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn integration_hybrid_reconciles_old_fact_past_newest_thirty() {
-    let _guard = INGEST_QUEUE_LOCK.lock().await;
-    let (base_url, _state, _handle) = start_stub().await;
-    let ws = Workspace::create().await;
-    let fleet = ws.fleet("hybrid-old-fact", Grants::default()).await;
-    let backend = hybrid_backend(&ws, base_url);
-    let scope = MemoryScope {
-        workspace_id: ws.id.clone(),
-        fleet_id: fleet.clone(),
-        include_shared: false,
-    };
-    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
-
-    let old_turn = ScrubbedTurn::scrub(
-        mint_id(),
-        &scrub,
-        "Staging runs in eu-west.".into(),
-        "Noted.".into(),
-        false,
-    );
-    backend
-        .ingest_turn(&scope, &old_turn, Duration::from_secs(5))
-        .await
-        .expect("ingest old staging fact");
-    seed_unrelated_fillers(&ws, &fleet, 35).await;
-
-    let correction = ScrubbedTurn::scrub(
-        mint_id(),
-        &scrub,
-        "staging moved to us-east".into(),
-        "Updated staging.".into(),
-        false,
-    );
-    backend
-        .ingest_turn(&scope, &correction, Duration::from_secs(5))
-        .await
-        .expect("update old fact");
-    let hits = backend
-        .search(&scope, "staging region", 10, Duration::from_secs(2))
-        .await
-        .expect("search updated");
-    assert!(hits.iter().any(|h| h.content == "Staging runs in us-east."));
-    assert!(!hits.iter().any(|h| h.content == "Staging runs in eu-west."));
-    ws.cleanup().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

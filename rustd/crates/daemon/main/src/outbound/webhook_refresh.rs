@@ -1,34 +1,51 @@
-//! Provider-agnostic periodic renewal of expiring dynamic webhooks.
+//! Provider-agnostic renewal of expiring dynamic webhooks.
 //!
-//! Starts 5 minutes after boot (keeping startup idle windows at zero queries
-//! while preventing daily deploys from starving renewal) and sweeps hourly
-//! using atomic `FOR UPDATE SKIP LOCKED` metadata leases so multi-replica
-//! rollouts never race single-use OAuth refresh tokens.
+//! Sleeps until the next webhook is due, and looks again no later than a
+//! webhook made meanwhile could be. Each renewal is claimed with an atomic
+//! `FOR UPDATE SKIP LOCKED` metadata lease, so replicas never race a
+//! single-use OAuth refresh token.
 
 use std::time::Duration;
 
-use af_core::clock::before;
+use af_core::clock::{Clock, before, elapsed};
+use afd_connector::webhook_reg::REGISTRATION_TIMEOUT;
 use afd_connector::{Grants, Provider, StaleWebhook, refresher_for};
 use afd_outbound::{TokenLookup, TokenSource};
 use jiff::Timestamp;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::credentials::EXCHANGE_TIMEOUT;
+
 /// Supervised background task name for dynamic webhook TTL renewal.
 pub(super) const WEBHOOK_REFRESH_WORKER: &str = "connector:webhook_refresh";
 
-/// Post-boot delay: sits past the idle-boot window while still running well
-/// inside short deployment lifecycles so expiring webhooks never starve.
-const SWEEP_INITIAL_DELAY: Duration = Duration::from_mins(5);
+/// How long after a renewal that failed it is tried again, by whichever replica
+/// comes to it, so a vendor that is down is not asked in a loop. Also the wait
+/// after a read of what is due that Postgres did not answer.
+pub(super) const RETRY_AFTER: Duration = Duration::from_hours(1);
 
-/// Hourly sweep interval; also serves as the claim lease window so a transient
-/// vendor failure retries automatically an hour later instead of waiting 15 days.
-const SWEEP_INTERVAL: Duration = Duration::from_hours(1);
+/// The wait before what is due is read again when some still is: another
+/// replica holds it, or it was past [`CLAIM_BATCH_LIMIT`].
+const NEXT_BATCH_AFTER: Duration = Duration::from_mins(1);
 
-const _: () = assert!(SWEEP_INITIAL_DELAY.as_secs() < SWEEP_INTERVAL.as_secs());
-
-/// Maximum stale webhook rows claimed per replica sweep.
+/// Webhooks one replica claims in a pass: they are renewed one after another,
+/// and a claim held past [`RETRY_AFTER`] would be taken by another replica.
 const CLAIM_BATCH_LIMIT: i64 = 50;
+// The longest one renewal takes: a token exchange, then the vendor's renewal.
+const _: () = assert!(
+    CLAIM_BATCH_LIMIT.unsigned_abs()
+        * (EXCHANGE_TIMEOUT.as_secs() + REGISTRATION_TIMEOUT.as_secs())
+        < RETRY_AFTER.as_secs()
+);
+
+/// Each provider whose webhooks expire, and how old one is when it is renewed.
+fn expiring() -> impl Iterator<Item = (Provider, Duration)> {
+    Provider::ALL.iter().filter_map(|&provider| {
+        let age = provider.event_ingress()?.refresh_after_secs?;
+        Some((provider, Duration::from_secs(age.unsigned_abs())))
+    })
+}
 
 pub(super) struct RefreshCtx<'a, T> {
     pub(super) grants: &'a Grants,
@@ -57,17 +74,10 @@ pub(super) async fn refresh_due_webhooks<T: TokenSource>(
         shutdown,
     };
     let mut total = 0_usize;
-    for &provider in Provider::ALL {
+    for (provider, age) in expiring() {
         if ctx.shutdown.is_cancelled() {
             break;
         }
-        let Some(age_secs) = provider
-            .event_ingress()
-            .and_then(|ingress| ingress.refresh_after_secs)
-        else {
-            continue;
-        };
-        let age = Duration::from_secs(age_secs.unsigned_abs());
         total = total.saturating_add(refresh_provider_webhooks(&ctx, provider, now, age).await);
     }
     total
@@ -80,7 +90,7 @@ async fn refresh_provider_webhooks<T: TokenSource>(
     age: Duration,
 ) -> usize {
     let cutoff = before(now, age);
-    let lease_cutoff = before(now, SWEEP_INTERVAL);
+    let lease_cutoff = before(now, RETRY_AFTER);
     let claimed = tokio::select! {
         biased;
         () = ctx.shutdown.cancelled() => return 0,
@@ -162,41 +172,54 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
     }
 }
 
-/// Runs the dynamic-webhook refresh loop until `shutdown` is cancelled.
+/// How long until a webhook is due: none is due sooner than it is old enough,
+/// so a sleep of that long misses none a person connects meanwhile. `None`
+/// when no provider's webhooks expire.
+pub(super) async fn next_wait(grants: &Grants, now: Timestamp) -> Option<Duration> {
+    let mut wait: Option<Duration> = None;
+    for (provider, age) in expiring() {
+        let until = match grants
+            .next_webhook_refresh(provider, age, RETRY_AFTER)
+            .await
+        {
+            Ok(due) => due.map_or(age, |due| elapsed(now, due).min(age)),
+            Err(fault) => {
+                let (provider, error_code, event) = (
+                    provider.id(),
+                    fault.code().as_str(),
+                    "connector_webhook_refresh_due_failed",
+                );
+                tracing::warn!(provider, error_code, event);
+                RETRY_AFTER
+            }
+        };
+        wait = Some(wait.map_or(until, |wait| wait.min(until)));
+    }
+    wait
+}
+
+/// Renews each dynamic webhook when it is due until `shutdown` is cancelled.
+///
+/// `pinned` stands in for every vendor's own address in tests.
 pub(super) async fn run_refresh_loop<T: TokenSource>(
     grants: Grants,
     tokens: T,
     client: reqwest::Client,
+    pinned: Option<String>,
+    clock: impl Clock,
     shutdown: CancellationToken,
 ) {
-    run_refresh_loop_with(
-        SWEEP_INITIAL_DELAY,
-        SWEEP_INTERVAL,
-        grants,
-        tokens,
-        client,
-        shutdown,
-    )
-    .await;
-}
-
-pub(super) async fn run_refresh_loop_with<T: TokenSource>(
-    initial_delay: Duration,
-    interval: Duration,
-    grants: Grants,
-    tokens: T,
-    client: reqwest::Client,
-    shutdown: CancellationToken,
-) {
-    let mut tick = tokio::time::interval_at(Instant::now() + initial_delay, interval);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut soonest = Duration::ZERO;
     loop {
+        let wait = next_wait(&grants, clock.now()).await;
+        let until = wait.map(|wait| Instant::now() + wait.max(soonest));
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,
-            _ = tick.tick() => {
-                let _ = refresh_due_webhooks(&grants, &tokens, &client, None, af_core::clock::now(), &shutdown).await;
-            }
+            () = afd_bus::sleep_until_some(until) => {}
         }
+        let now = clock.now();
+        refresh_due_webhooks(&grants, &tokens, &client, pinned.as_deref(), now, &shutdown).await;
+        soonest = NEXT_BATCH_AFTER;
     }
 }

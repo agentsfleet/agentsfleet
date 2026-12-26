@@ -12,6 +12,7 @@ import {
 } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { QUERY_STARTING_AFTER, wsFleetsPath } from "../../lib/api-paths.ts";
+import { nextPageCommand } from "../../lib/next-page.ts";
 import { ui, AGE_KEY } from "../../output/index.ts";
 import { decodeFleetPage } from "./read.ts";
 
@@ -81,7 +82,9 @@ export const listEffectFromFlags = Effect.fn("fleet.list")(function* (
   );
   if (res.next_cursor) {
     yield* output.info(
-      ui.dim(`More available. Next: agentsfleet fleet list --starting-after ${res.next_cursor}`),
+      ui.dim(`More available. Next: ${nextPageCommand("agentsfleet fleet list", {
+        "--workspace": flags.workspaceId, "--limit": flags.limit, "--starting-after": res.next_cursor,
+      })}`),
     );
   }
 });

@@ -5,22 +5,33 @@ import { renderToReadableStream } from "react-dom/server";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { ModelLabelsProvider } from "@/components/domain/models/ModelLabels";
 import { mockAuthOnce } from "./helpers/dashboard-mocks";
+import { OWN_ACCOUNT } from "./helpers/workspace-fixtures";
 import { BILLING_AT, BILLING_FLEET, BILLING_MODEL, BILLING_MODEL_NAME, billingReport } from "./helpers/billing-report";
 import type { BillingSearch } from "@/app/(dashboard)/settings/billing/lib/report-query";
 
 vi.mock("@clerk/nextjs/server", async () => (await import("./helpers/dashboard-mocks")).clerkServerMock());
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
 import BillingSettingsPage from "@/app/(dashboard)/settings/billing/page";
-import { loadBillingReport } from "@/app/(dashboard)/settings/billing/lib/load-report";
+import { accountStart, loadBillingReport } from "@/app/(dashboard)/settings/billing/lib/load-report";
 import { UsageReport } from "@/app/(dashboard)/settings/billing/components/UsageReport";
 
 type Backend = { reportStatus?: number; report?: unknown; reportGate?: Promise<void>; reportFailure?: Error };
 const requests: URL[] = [];
 const LABELS = { [BILLING_MODEL]: BILLING_MODEL_NAME };
+const INVITER = { account: { tenant_id: "tenant_inviter", owner_name: "Ada" }, role: "member" };
+const WORKSPACES = [
+  { id: "ws_invited", name: "Invited", created_at: "2025-01-05T00:00:00.000Z", ...INVITER },
+  { id: "ws_second", name: "Second", created_at: "2026-10-05T00:00:00.000Z", ...OWN_ACCOUNT },
+  { id: "ws_first", name: "First", created_at: "2026-02-05T00:00:00.000Z", ...OWN_ACCOUNT },
+];
 
 function backend(options: Backend = {}) {
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, "https://example.test");
+    // The dashboard layout's own read, which a real render shares.
+    if (url.pathname.endsWith("/tenants/me/workspaces")) {
+      return Response.json({ items: WORKSPACES, tenant_id: OWN_ACCOUNT.account.tenant_id, total: null, next_cursor: null });
+    }
     requests.push(url);
     if (url.pathname.endsWith("/reports/current")) {
       await options.reportGate;
@@ -76,6 +87,11 @@ describe("served billing page composition", () => {
     expect(unlabelled).not.toContain(BILLING_MODEL_NAME);
     expect(unlabelled).toContain("$0.0001");
     expect(requests).toHaveLength(1);
+  });
+
+  it("dates the account from its own first workspace, never from an account the person was invited to", async () => {
+    backend();
+    expect(await accountStart("fixture-token")).toBe("2026-02-05T00:00:00.000Z");
   });
 
   it("serves an initial period and fleet link through the page with one report read", async () => {

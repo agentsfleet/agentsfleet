@@ -10,12 +10,10 @@ use afd_vault::SecretName;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
-use super::model::{
-    AuthKind, MAX_PROBE_ERROR_LEN, McpServerRecord, ProbeOutcome, ProbedTool, extract_secret_token,
-};
+use super::model::{AuthKind, McpServerRecord, ProbeOutcome, ProbedTool, extract_secret_token};
 use super::probe::ProbeTarget;
 use super::store::McpServers;
-use crate::error::{Result, query, raise};
+use crate::error::{Result, detail, query, raise};
 
 const RECORD_PROBE: &str = include_str!("sql/record_probe.sql");
 
@@ -33,7 +31,7 @@ impl McpServers {
         let refresh = self
             .hosted
             .as_ref()
-            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
+            .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_OAUTH_APP_UNAVAILABLE))?;
         refresh.ensure(self, workspace, provider, now).await
     }
 
@@ -88,9 +86,8 @@ impl McpServers {
             }
             Err(err) => {
                 mcp_metrics::probe_observed(McpOutcome::Failed, probe_started.elapsed());
-                let summary: String = err.detail().chars().take(MAX_PROBE_ERROR_LEN).collect();
-                if let Err(record_err) = self.persist_probe(record, None, now, Some(&summary)).await
-                {
+                let recorded = self.persist_probe(record, None, now, Some(err.detail()));
+                if let Err(record_err) = recorded.await {
                     let (event, error_code, message) = (
                         &"mcp_probe_record_failed",
                         record_err.code().as_str(),
@@ -134,7 +131,7 @@ impl McpServers {
                     return Err(raise::mcp_secret_not_found());
                 }
                 let token = extract_secret_token(opened.bytes.expose())
-                    .ok_or_else(|| raise::mcp_probe_failed("Vault secret has no token field"))?;
+                    .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_SECRET_HAS_NO_TOKEN))?;
                 Ok(Some(token))
             }
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, None) => {

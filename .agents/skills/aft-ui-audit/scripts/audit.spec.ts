@@ -1,10 +1,11 @@
 import type {Browser, Locator, Page} from "@playwright/test";
 import type {Placement} from "./manifest";
-import type {Options, Result} from "./model";
+import type {Options, Result, Theme} from "./model";
 import {appendFileSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {test} from "@/tests/e2e/fixtures/chat-probe";
 import {runCoreChecks} from "./checks";
+import {context} from "./checks/harness";
 import {capture, compareImages} from "./evidence";
 import {FIXED_TIME, message, recordError, result} from "./model";
 import {audit, mount, openReference, sample, verifyReference} from "./reference";
@@ -19,7 +20,7 @@ function emit(row: Result) {
   appendFileSync(join(DIR, "observations.jsonl"), JSON.stringify(row) + "\n");
 }
 
-test("exact 3-fleet sidebar, home routes, 5 walkthrough chapters, keyboard navigation, and draft retention", async ({page, browser}) => {
+test("every sidebar fleet: keyboard navigation, sections, walkthrough turns, and draft retention", async ({page, browser}) => {
   writeFileSync(join(DIR, "browser.txt"), browser.version());
   await page.setViewportSize({width: 1440, height: 900});
   await page.clock.setFixedTime(new Date(FIXED_TIME));
@@ -32,14 +33,14 @@ if (OPTIONS.mode === "fixtures") {
       await runCoreChecks(browser, OPTIONS, emit, chatProbe);
     });
   }
-  test("compare app fixtures against approved reference", async ({browser, chatProbe}) => replay(browser, chatProbe));
+  test("compare app fixtures against the reference", async ({browser, chatProbe}) => replay(browser, chatProbe));
 } else if (OPTIONS.mode === "reference") {
   if (!OPTIONS.skipCoreChecks) {
     test("core reference checks: search web replay, 3-tier errors, chrome/shortcuts/usage", async ({browser}) => {
       await runCoreChecks(browser, OPTIONS, emit);
     });
   }
-  test("inspect approved reference placements", async ({browser}) => replay(browser));
+  test("inspect reference placements", async ({browser}) => replay(browser));
 } else if (OPTIONS.mode === "workspace") {
   test("inspect live workspace conversations", async ({browser}) => replay(browser));
 }
@@ -47,17 +48,10 @@ if (OPTIONS.mode === "fixtures") {
 async function replay(browser: Browser, probe?: string) {
   const canvas = await browser.newPage();
   const errors: string[] = [];
-  const context = {
-    timezoneId: "UTC",
-    locale: "en-US",
-    deviceScaleFactor: 1,
-    serviceWorkers: "block" as const,
-    reducedMotion: OPTIONS.motion ? ("no-preference" as const) : ("reduce" as const),
-  };
-  const ref = await browser.newPage(context);
+  const ref = await browser.newPage(context(OPTIONS));
   await mount(ref, OPTIONS.reference);
   const app = await browser.newPage({
-    ...context,
+    ...context(OPTIONS),
     storageState: OPTIONS.target ? (process.env.AFT_UI_AUDIT_STORAGE_STATE ?? process.env.PRISM_STORAGE_STATE) : undefined,
   });
   if (OPTIONS.target) await readOnly(app, OPTIONS.target);
@@ -86,17 +80,18 @@ async function replay(browser: Browser, probe?: string) {
 }
 
 type Surfaces = {ref: Page; app: Page; canvas: Page; probe?: string; errors: string[]};
-async function inspect(c: Placement, theme: "dark" | "light", width: number, view: Surfaces) {
+async function inspect(c: Placement, theme: Theme, width: number, view: Surfaces) {
+  const colors = OPTIONS.manifest.colors[theme];
   const layer = view.probe ? (c.tool ? "visual-replay" : "react-render") : OPTIONS.target ? "live-execution" : "reference";
   let r = result(c, theme, width, c.kind === "receipt" ? "closed" : "visible", layer);
   try {
     const body = await openReference(view.ref, c, theme);
-    await verifyReference(body, c, theme);
+    await verifyReference(body, c, colors);
     const reference = sample(body, c);
     r.reference = await capture(reference, DIR, r.key, "reference");
     if (!r.observed) r.observed = `Reference verified for #${c.route} (${theme} ${width}px)`;
     let actual: Locator | undefined;
-    if (view.probe) actual = await fixture(view.app, view.probe, c, r, theme);
+    if (view.probe) actual = await fixture(view.app, view.probe, c, r, colors);
     if (OPTIONS.target) await workspace(view.app, OPTIONS, c, r);
     if (actual) r.actual = await capture(actual, DIR, r.key, "target");
     await compareImages(view.canvas, DIR, r, OPTIONS.baseline, BEFORE.get(r.key));

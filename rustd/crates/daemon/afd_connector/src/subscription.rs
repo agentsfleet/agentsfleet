@@ -40,6 +40,7 @@ pub const PARAM_USER_KEY: &str = "pushover_user_key";
 pub const PARAM_UNSUBSCRIBED: &str = "pushover_unsubscribed";
 
 /// Timeout for validating a returned user key at `users/validate.json`.
+// limit: CN08
 const VALIDATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const JSON_MEDIA_TYPE: &str = "application/json";

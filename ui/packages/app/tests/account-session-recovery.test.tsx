@@ -128,7 +128,7 @@ it("removes confirmed bulk sign-outs even when the subsequent list refresh fails
     error: "The session list could not be refreshed. Try refreshing it again."});
 });
 
-it("refuses bulk writes before a complete list exists and bounds a provider that never ends paging", async () => {
+it("refuses bulk writes before a complete list exists, reads past a hundred pages, and ends on a repeated page", async () => {
   const api = client();
   vi.mocked(api.listSessions).mockResolvedValueOnce({ok: false, error: "List unavailable"});
   const hook = renderHook(() => useAccountSessions(api));
@@ -136,9 +136,10 @@ it("refuses bulk writes before a complete list exists and bounds a provider that
   await waitFor(() => expect(hook.result.current.state.kind).toBe("failed"));
   expect(await hook.result.current.revokeOthers()).toBe(false);
   await act(() => hook.result.current.refresh());
-  vi.mocked(api.listSessions).mockImplementation(async (offset = 0) => ({ok: true, data: {sessions: [SESSION], nextOffset: offset + 1}}));
+  // The provider loops back to a page already read, 300 pages in.
+  vi.mocked(api.listSessions).mockImplementation(async (offset = 0) => ({ok: true, data: {sessions: [SESSION], nextOffset: offset === 300 ? 7 : offset + 1}}));
   await act(async () => expect(await hook.result.current.revokeOthers()).toBe(false));
-  expect(api.listSessions).toHaveBeenCalledTimes(102);
+  expect(api.listSessions).toHaveBeenCalledTimes(303);
   expect(api.revokeSession).not.toHaveBeenCalled();
 });
 

@@ -6,11 +6,14 @@
 use af_core::id::Uuid7;
 use af_secrets::Scrub;
 
-use super::{
-    ExistingFact, PreparedMutation, TURN_QUERY_MAX_BYTES, collect_texts, merge_candidates, openai,
-    prepare_mutations, turn_query_text,
-};
+use super::openai::{self, ExistingFact, ReconcileAction};
+use super::prompt;
+use super::reconcile::{TURN_QUERY_MAX_BYTES, collect_texts, prepare_mutations, turn_query_text};
+use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
+
+/// When every fixture turn settled.
+const SETTLED: jiff::Timestamp = jiff::Timestamp::UNIX_EPOCH;
 
 #[test]
 fn turn_query_text_handles_empty_and_multibyte_truncation() {
@@ -32,26 +35,44 @@ fn turn_query_text_handles_empty_and_multibyte_truncation() {
     long_utf8.push_str(&"é".repeat(TURN_QUERY_MAX_BYTES));
     let long = ScrubbedTurn::scrub(turn_id, &scrub, long_utf8, "done".into(), false);
     let trimmed = turn_query_text(&long);
-    assert!(trimmed.len() < TURN_QUERY_MAX_BYTES);
-    assert_ne!(trimmed, "");
+    assert_eq!(
+        trimmed.len(),
+        8_191,
+        "whole characters, inside 8,192 tokens"
+    );
 }
 
+// Value: protects=an extraction request always fits the model that reads it;
+// fails_when=the facts may fill more than the turn and the instructions leave;
+// seam=the prompt built from as many of the longest lines as the budget admits.
 #[test]
-fn merge_candidates_dedupes_and_stops_at_limit() {
-    let f1 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
-        content: "one".into(),
+fn the_facts_a_turn_leaves_room_for_never_overfill_the_request() {
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let turn_of = |said: String| {
+        let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
+        ScrubbedTurn::scrub(id, &scrub, said, "Noted.".into(), false)
     };
-    let f2 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
-        content: "two".into(),
+    let turn = turn_of("Staging moved. ".repeat(1_000));
+    let budget = prompt::facts_budget(&turn);
+    let fact = ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7"),
+        content: "f".into(),
+        updated_at: SETTLED + jiff::SignedDuration::from_secs(1),
     };
-    let f3 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e03").expect("id3"),
-        content: "three".into(),
-    };
-    let merged = merge_candidates(vec![f1.clone(), f2], vec![f1, f3], 2);
-    assert_eq!(merged.len(), 2);
+    let most = budget / (prompt::FACT_LINE_EXTRA_BYTES + fact.content.len());
+
+    let prompt = prompt::build_reconcile_prompt(&vec![fact; most], &turn, SETTLED);
+
+    assert!(
+        most > 5_000,
+        "{most} short facts fit beside an ordinary turn"
+    );
+    assert!(prompt.len() <= 272_000, "{} bytes", prompt.len());
+    assert_eq!(
+        prompt::facts_budget(&turn_of("x".repeat(272_000))),
+        0,
+        "a turn that fills the request leaves no room"
+    );
 }
 
 #[test]
@@ -60,10 +81,12 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
         ExistingFact {
             id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
             content: "old".into(),
+            updated_at: SETTLED,
         },
         ExistingFact {
             id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
             content: "remove".into(),
+            updated_at: SETTLED,
         },
     ];
     let actions = openai::parse_actions(
@@ -72,7 +95,12 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
     )
     .expect("actions parse");
     assert_eq!(collect_texts(&actions), vec!["fresh", "newer"]);
-    let mutations = prepare_mutations(&existing, actions, vec!["[1]".into(), "[2]".into()], true);
+    let mutations = prepare_mutations(
+        &existing,
+        actions,
+        vec!["[1]".into(), "[2]".into()],
+        (SETTLED, true),
+    );
     assert!(matches!(
         mutations.as_slice(),
         [
@@ -84,19 +112,73 @@ fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
     let skipped = prepare_mutations(
         &existing,
         vec![
-            super::ReconcileAction::Add {
+            ReconcileAction::Add {
                 text: "no-embed".into(),
             },
-            super::ReconcileAction::Update {
+            ReconcileAction::Update {
                 index: 99,
                 text: "oob".into(),
             },
-            super::ReconcileAction::Delete { index: 99 },
+            ReconcileAction::Delete { index: 99 },
         ],
         Vec::new(),
-        false,
+        (SETTLED, false),
     );
     assert_eq!(skipped.len(), 0);
+}
+
+// Value: protects=a turn that waited out an outage does not undo what was
+// learned since; fails_when=its change to a newer fact is written, or the model
+// is not told which facts are newer; seam=the prompt and the prepared writes.
+#[test]
+fn a_late_turn_leaves_newer_facts_alone() {
+    let fact = |content: &str, updated_at| ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7"),
+        content: content.into(),
+        updated_at,
+    };
+    let later = SETTLED + jiff::SignedDuration::from_secs(1);
+    let existing = [
+        fact("Staging is eu-west.", later),
+        fact("CI is slow.", SETTLED),
+    ];
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
+    let turn = ScrubbedTurn::scrub(
+        id,
+        &scrub,
+        "Staging is us-east.".into(),
+        String::new(),
+        false,
+    );
+
+    let prompt = prompt::build_reconcile_prompt(&existing, &turn, SETTLED);
+    assert!(prompt.contains("0 (newer than this turn): Staging is eu-west.\n1: CI is slow."));
+
+    // A turn nothing was forgotten since says nothing of it.
+    assert!(!prompt.contains("- Staging is eu-west."));
+    let mut told = turn.clone();
+    told.forgotten = vec![scrub.clean("Staging is eu-west.".to_owned())];
+    let prompt = prompt::build_reconcile_prompt(&existing, &told, SETTLED);
+    assert!(prompt.contains(
+        "</existing_memories>\n\n<forgotten>\n- Staging is eu-west.\n</forgotten>\n\n<turn>"
+    ));
+    assert!(prompt::facts_budget(&told) < prompt::facts_budget(&turn));
+
+    let change = |index| ReconcileAction::Update {
+        index,
+        text: "changed".into(),
+    };
+    let mutations = prepare_mutations(
+        &existing,
+        vec![change(0), ReconcileAction::Delete { index: 0 }, change(1)],
+        vec!["[1]".into(), "[2]".into()],
+        (SETTLED, false),
+    );
+    assert!(matches!(
+        mutations.as_slice(),
+        [PreparedMutation::Update { embedding, .. }] if embedding == "[2]"
+    ));
 }
 
 #[tokio::test]
@@ -202,11 +284,11 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     .expect("empty mutations short-circuit");
     assert!(matches!(
         super::store::db_err(sqlx::Error::PoolTimedOut),
-        BackendError::Unavailable(_)
+        BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::RowNotFound),
-        BackendError::BadResponse(_)
+        BackendError::Datastore { refused: true, .. }
     ));
 }
 
@@ -246,10 +328,16 @@ impl sqlx::error::DatabaseError for StubDbError {
 fn db_err_classifies_sqlstate_codes() {
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("53300")))),
-        crate::BackendError::Unavailable(_)
+        crate::BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
-        crate::BackendError::BadResponse(_)
+        crate::BackendError::Datastore { refused: true, .. }
     ));
+    // A read-only server during a failover, and a privilege missing after a
+    // deploy: neither is the turn's fault, so neither gives it up.
+    for passing in ["25006", "42501"] {
+        let failure = super::store::db_err(sqlx::Error::Database(Box::new(StubDbError(passing))));
+        assert!(!failure.is_final(), "{passing}: {failure}");
+    }
 }

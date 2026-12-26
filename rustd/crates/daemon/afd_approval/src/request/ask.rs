@@ -1,6 +1,6 @@
 //! Checks `fleet.access_restrictions` and raises at most one restore card.
 
-use super::{CONTEXT_REQUEST, RESTORE_DECISION_WINDOW, Requested, Wanted};
+use super::{CONTEXT_REQUEST, Requested, Wanted};
 use crate::{Result, error, restriction::AccessRestrictions, restriction_sql};
 use af_core::id::Uuid7;
 use afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE;
@@ -61,7 +61,6 @@ impl AccessRestrictions {
             .bind(proposal)
             .bind(wanted.evidence())
             .bind(radius)
-            .bind(RESTORE_DECISION_WINDOW)
             .bind(afd_api_wire::approval::status::PENDING)
             .bind(call.map(|(run, _)| run))
             .bind(call.map(|(_, number)| number))

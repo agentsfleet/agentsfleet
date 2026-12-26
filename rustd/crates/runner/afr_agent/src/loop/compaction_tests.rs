@@ -165,6 +165,13 @@ impl guffbolt::Model for Model {
 }
 
 async fn run(failure: SummaryFailure) -> (crate::RunOutput, Arc<Seen>, Meter) {
+    run_of(compaction_run(), failure).await
+}
+
+async fn run_of(
+    run: RunPayload<'static>,
+    failure: SummaryFailure,
+) -> (crate::RunOutput, Arc<Seen>, Meter) {
     let seen = Arc::new(Seen::default());
     let engine = Loop::new(
         afr_tools::Catalog::new(vec![Canned::boxed(&UPDATE_PLAN, "completed step")]),
@@ -173,7 +180,6 @@ async fn run(failure: SummaryFailure) -> (crate::RunOutput, Arc<Seen>, Meter) {
             failure,
         },
     );
-    let run = compaction_run();
     let meter = Meter::default();
     let frames = Frames::default();
     let output = engine
@@ -242,6 +248,22 @@ fn assert_progress(frames: &[ActivityFrame<'_>], summaries: usize, reject: bool)
         notices, expected,
         "each root summary announces one guarded outcome"
     );
+}
+
+/// A provider that takes a shorter prompt than its window: the run summarizes
+/// for that prompt, as it would for a window of that size.
+#[tokio::test]
+async fn a_shorter_longest_prompt_starts_the_summaries_the_window_would_not() {
+    let mut run = compaction_run();
+    run.policy.model_context_tokens = 1_000_000;
+    run.policy.context.context_cap_tokens = 1_000_000;
+    let inference = run.policy.inference.as_mut().unwrap();
+    inference.max_input_tokens = Some(10_000);
+
+    let (output, seen, _meter) = run_of(run, SummaryFailure::None).await;
+
+    assert_eq!(output.result.content, "all steps finished");
+    assert!(seen.summaries.load(Ordering::SeqCst) > 1);
 }
 
 #[tokio::test]
@@ -412,6 +434,7 @@ fn compaction_run() -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 2_048,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
     run

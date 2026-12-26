@@ -6,13 +6,27 @@ use super::goal_fixture::*;
 use super::*;
 use af_core::test_util::trace::Capture;
 
-/// Results that authorize no report: an answer the goal rule cannot read, and
-/// a record nobody may trust, even with every statement held.
-fn refused_goals() -> Vec<DecisionEvaluation> {
+/// What a person reads when the goal check answered nothing they can use.
+const UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
+/// What a person reads when the goal check could not be made at all.
+const NOT_MADE: &str =
+    "we could not check whether the goal is met, because the check could not be made";
+/// What a person reads when the check's provider took no key of ours.
+const KEY_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused its key";
+/// What a person reads when nobody set the check's key.
+const NO_KEY: &str = "we could not check whether the goal is met, because no key is set for the check's model provider";
+/// What a person reads when the goal check never answered.
+const LATE: &str =
+    "we could not check whether the goal is met, because the check did not answer in time";
+
+/// Results that authorize no report, each with the reason a person reads: an
+/// answer the goal rule cannot read, and a record nobody may trust, even with
+/// every statement held.
+fn refused_goals() -> Vec<(DecisionEvaluation, &'static str)> {
     let mut stale = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut stale).disposition = DecisionRecordDisposition::Stale;
-    let mut unknown = evaluation("DONE", Some(1.0), 1.0);
-    unknown.recorded = None;
+    let mut erased = evaluation("DONE", Some(1.0), 1.0);
+    erased.recorded = None;
     let mut refused = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut refused).result.result = DecisionOutcome::Refused;
     let mut unchosen = evaluation("WAIT", Some(1.0), 0.0);
@@ -23,18 +37,56 @@ fn refused_goals() -> Vec<DecisionEvaluation> {
         ]),
     };
     vec![
-        evaluation("WAIT", None, 0.0),
-        picked("ESCALATE", 1.0, 1.0, 0.0),
-        unchosen,
-        stale,
-        unknown,
-        refused,
+        (evaluation("WAIT", None, 0.0), UNREADABLE),
+        (picked("ESCALATE", 1.0, 1.0, 0.0), UNREADABLE),
+        (unchosen, UNREADABLE),
+        (stale, UNREADABLE),
+        (erased, UNREADABLE),
+        (refused, UNREADABLE),
     ]
 }
 
+/// Checks that got no answer, each with the reason its own receipt gives.
+fn unanswered_goals() -> Vec<(DecisionEvaluation, &'static str)> {
+    use DecisionCallState::{Issued, NotSent, Unknown};
+    let failed = |state, failure| DecisionEvaluation {
+        call_id: PENDING.to_owned(),
+        state,
+        recorded: None,
+        failure,
+    };
+    let unknown = |cause| failed(Unknown, Some(DecisionReceipt::Unknown { cause }));
+    let status = |status| {
+        unknown(DecisionUnavailableCause::ProviderStatus {
+            status,
+            retry_delay: DecisionRetryDelay::Unspecified,
+        })
+    };
+    let cause = DecisionNotSentCause::Preflight;
+    vec![
+        (failed(Issued, None), LATE),
+        (failed(Unknown, None), LATE),
+        (unknown(DecisionUnavailableCause::Timeout), LATE),
+        (status(401), KEY_REFUSED),
+        (status(403), KEY_REFUSED),
+        (status(404), NOT_MADE),
+        (status(500), NOT_MADE),
+        (unknown(DecisionUnavailableCause::Transport), NOT_MADE),
+        (
+            failed(NotSent, Some(DecisionReceipt::NotSent { cause })),
+            NOT_MADE,
+        ),
+        (failed(NotSent, None), NOT_MADE),
+    ]
+}
+
+// Value: protects=a person reads why the goal check gave no judgment;
+// fails_when=a refused key or a call that was never made reads as a check that
+// did not answer in time; seam=the check's own receipt, through the root loop
+// and its report's detail.
 #[tokio::test]
 async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
-    for result in refused_goals() {
+    for (result, reason) in refused_goals().into_iter().chain(unanswered_goals()) {
         let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
         let engine = super::super::super::tests::engine(vec![], &script);
         let this_run = assigned_run(&[], 16_384);
@@ -50,7 +102,7 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
             output.result.outcome,
             crate::ResultOutcome::Failed(crate::Failure {
                 class: None,
-                detail: "the run was stopped before it finished".into(),
+                detail: reason.into(),
             })
         );
         assert!(output.result.content.is_empty());
@@ -61,6 +113,69 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
                 .expect("fixture mutex is unpoisoned")
                 .len(),
             1
+        );
+    }
+    Ok(())
+}
+
+// Value: protects=a task run assigned no decision model says so instead of
+// claiming it was stopped; fails_when=the missing assignment ends the run
+// unnamed; seam=the assigned run and the loop's own goal assessment.
+#[tokio::test]
+async fn a_run_with_no_decision_model_says_its_goal_check_could_not_run() -> crate::Result<()> {
+    let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let mut this_run = assigned_run(&[], 16_384);
+    this_run.decision = None;
+    let native = goals([]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the task's goal check could not run, because no decision model is assigned to this run"
+                .into(),
+        })
+    );
+    Ok(())
+}
+
+// Value: protects=a task whose check the daemon refused says why: the workspace
+// is out of credit, nobody set the check's key, or it could not be made;
+// fails_when=a refusal reads as a check that gave no answer in time;
+// seam=the daemon's own code on the goal check's reservation.
+#[tokio::test]
+async fn a_goal_check_the_daemon_refuses_says_why() -> crate::Result<()> {
+    use af_core::error_code;
+    for (refusal, reason) in [
+        (
+            error_code::RUN_RENEWAL_NO_CREDITS,
+            "the task's goal check could not run, because the workspace is out of credit (add credit first)",
+        ),
+        (error_code::PROVIDER_PLATFORM_KEY_MISSING, NO_KEY),
+        (error_code::DURABLE_TASK_DECISION_UNAVAILABLE, NOT_MADE),
+    ] {
+        let script = Script::new([vec![say("I claim this is complete."), ended(false)]]);
+        let engine = super::super::super::tests::engine(vec![], &script);
+        let mut native = goals([]);
+        native.refusal = Some(refusal);
+        let prepared = PreparedDurableTask {
+            execution_deadline: native.inputs.execution_deadline,
+            inputs: native.inputs.clone(),
+        };
+        let output = run(&engine, &assigned_run(&[], 16_384), &native, &prepared).await?;
+        assert!(output.task.is_none());
+        assert_eq!(
+            output.result.outcome,
+            crate::ResultOutcome::Failed(crate::Failure {
+                class: None,
+                detail: reason.into(),
+            })
         );
     }
     Ok(())

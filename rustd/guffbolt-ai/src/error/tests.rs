@@ -122,6 +122,33 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
     );
 }
 
+// Value: protects=a conversation the estimate counted short is shortened and
+// sent again; fails_when=a refusal for length reads as any other, or one a
+// shorter request would not change reads as one for length.
+#[test]
+fn only_a_refusal_for_length_says_the_context_is_full() {
+    let refused = |status, body: &str| {
+        Error::provider(ProviderError::from_http_response(status, body)).is_context_full()
+    };
+    let bad = http::StatusCode::BAD_REQUEST;
+    for body in [
+        r#"{"error":{"code":"context_length_exceeded"}}"#,
+        r#"{"error":{"message":"This model's maximum context length is 128000 tokens."}}"#,
+        r#"{"error":{"message":"prompt is too long: 213000 tokens > 200000 maximum"}}"#,
+        r#"{"error":{"message":"The input token count (1200000) exceeds the maximum number"}}"#,
+    ] {
+        assert!(refused(bad, body), "{body}");
+        let ended = Error::provider(ProviderError::from_provider_body(body));
+        assert!(ended.is_context_full(), "after the reply began: {body}");
+    }
+    let busy = r#"{"error":{"message":"rate limit; maximum context length is 1"}}"#;
+    assert!(!refused(http::StatusCode::TOO_MANY_REQUESTS, busy));
+    assert!(!refused(bad, r#"{"error":{"message":"bad tool"}}"#));
+    assert!(!refused(bad, ""));
+    assert!(!Error::provider(ProviderError::Truncated).is_context_full());
+    assert!(!Error::unsendable("call-1").is_context_full());
+}
+
 #[test]
 fn a_silent_model_is_named_by_whether_its_limit_cut_it_short() {
     assert_eq!(

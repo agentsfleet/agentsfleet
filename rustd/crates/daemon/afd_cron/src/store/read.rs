@@ -1,40 +1,50 @@
 //! Reads share the schedule decoder and never reach the external scheduler.
 
-use super::{CONTEXT_READ, Schedules};
+use super::{CONTEXT_READ, PAGE_TEXT_BYTES, Schedules};
 use crate::{Result, Schedule, error, sql};
 use af_core::id::Uuid7;
+use af_core::paging::{After, Walk, Walked};
+use jiff_sqlx::ToSqlx as _;
+
+#[derive(sqlx::FromRow)]
+struct ListedRow {
+    #[sqlx(flatten)]
+    schedule: Schedule,
+    has_next: bool,
+}
 
 impl Schedules {
-    /// This fleet's schedules, oldest first.
+    /// One page of this fleet's schedules, oldest first, when `fleet` belongs
+    /// to `workspace`, or an empty one otherwise, checked in the same statement
+    /// with no extra round trip.
     ///
     /// # Errors
     /// Reports a datastore that would not answer and a row this build cannot
     /// read.
-    pub async fn list(&self, fleet: &Uuid7) -> Result<Vec<Schedule>> {
-        self.list_scoped(fleet, None).await
-    }
-
-    /// This fleet's schedules when `fleet` belongs to `workspace`, or an empty
-    /// list otherwise — checked in the same statement with no extra round trip.
-    ///
-    /// # Errors
-    /// As [`Self::list`].
-    pub async fn list_in_workspace(
+    pub async fn list(
         &self,
         workspace: &Uuid7,
         fleet: &Uuid7,
-    ) -> Result<Vec<Schedule>> {
-        self.list_scoped(fleet, Some(workspace)).await
-    }
-
-    async fn list_scoped(&self, fleet: &Uuid7, workspace: Option<&Uuid7>) -> Result<Vec<Schedule>> {
+        walk: &Walk,
+    ) -> Result<Walked<Schedule>> {
         let mut connection = self.database.acquire().await?;
-        sqlx::query_as::<_, Schedule>(sql::LIST_FOR_FLEET)
+        let after = walk.after.as_ref();
+        let rows: Vec<ListedRow> = sqlx::query_as(sql::LIST_FOR_FLEET)
             .bind(fleet)
             .bind(workspace)
+            .bind(after.map(|after| after.at.to_sqlx()))
+            .bind(after.map(|after| &after.id))
+            .bind(i64::from(walk.limit))
+            .bind(PAGE_TEXT_BYTES)
             .fetch_all(connection.as_mut())
             .await
-            .map_err(error::query(CONTEXT_READ))
+            .map_err(error::query(CONTEXT_READ))?;
+        let more = rows.last().is_some_and(|row| row.has_next);
+        let schedules = rows.into_iter().map(|row| row.schedule).collect();
+        Ok(Walked::new(schedules, more, |last: &Schedule| After {
+            at: last.created_at,
+            id: last.schedule_id.clone(),
+        }))
     }
 
     /// One schedule of this fleet's.

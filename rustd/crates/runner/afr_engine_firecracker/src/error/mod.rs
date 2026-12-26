@@ -70,11 +70,8 @@ pub(crate) enum ErrorKind {
 
     /// Every jail user this host hands out is held.
     #[cfg(target_os = "linux")]
-    #[error("every one of the {held} jail users of this host is held by a microVM")]
-    JailsHeld {
-        /// How many there are.
-        held: u32,
-    },
+    #[error("every jail user of this host is held by a microVM")]
+    JailsHeld,
 
     /// The monitor exited before its guest answered.
     #[cfg(target_os = "linux")]
@@ -176,8 +173,8 @@ pub(crate) fn bound_reached(resource: Resource, sandboxes_max: u32) -> afr_engin
 
 /// Refuses a microVM when every jail user is held.
 #[cfg(target_os = "linux")]
-pub(crate) fn jails_held(held: u32) -> afr_engine::Error {
-    Error::from(ErrorKind::JailsHeld { held }).into()
+pub(crate) fn jails_held() -> afr_engine::Error {
+    Error::from(ErrorKind::JailsHeld).into()
 }
 
 /// Reports a monitor that exited before its guest answered.

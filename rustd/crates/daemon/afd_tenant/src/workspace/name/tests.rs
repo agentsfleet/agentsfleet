@@ -9,10 +9,9 @@
 )]
 use af_crypto::entropy::Entropy;
 
-use super::{
-    Chosen, FALLBACK_WORD, MAX_NAME_CODEPOINTS, SEPARATOR, SUFFIX_ALPHABET, SUFFIX_LEN, generate,
-    pick,
-};
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
+
+use super::{Chosen, FALLBACK_WORD, SEPARATOR, SUFFIX_ALPHABET, SUFFIX_LEN, generate, pick};
 use crate::error;
 
 #[test]
@@ -20,7 +19,7 @@ fn test_blank_workspace_name_still_generates_one() {
     // The bound is garde's now, and it is declared on the trimmed value, so a
     // blank name never reaches it: blank still means "generate one".
     assert_eq!(Chosen::parse("  ").ok(), Some(None));
-    let refused = Chosen::parse(&"名".repeat(MAX_NAME_CODEPOINTS + 1))
+    let refused = Chosen::parse(&"名".repeat(INDEXED_TEXT_MAX_BYTES / 3 + 1))
         .err()
         .map(|refusal| (refusal.code(), refusal.to_string()));
     let too_long = error::workspace_name_too_long();
@@ -51,18 +50,22 @@ fn choosing_nothing_in_any_spelling_means_generate() {
 }
 
 #[test]
-fn the_cap_counts_code_points_at_the_boundary() {
-    let at_cap = "é".repeat(MAX_NAME_CODEPOINTS);
+fn the_cap_counts_the_bytes_an_index_entry_holds() {
+    let at_cap = "é".repeat(INDEXED_TEXT_MAX_BYTES / 2);
     assert!(
         Chosen::parse(&at_cap)
             .expect("the cap itself passes")
             .is_some(),
-        "128 code points is within the rule"
+        "1,334 letters of two bytes fit"
     );
-    let past_cap = "é".repeat(MAX_NAME_CODEPOINTS + 1);
-    assert!(
-        Chosen::parse(&past_cap).is_err(),
-        "129 code points is past it, whatever the byte count"
+    let refused = Chosen::parse(&format!("{at_cap}a"))
+        .err()
+        .map(|refusal| (refusal.code(), refusal.to_string()));
+    let too_long = error::workspace_name_too_long();
+    assert_eq!(
+        refused,
+        Some((too_long.code(), too_long.to_string())),
+        "one byte past it is refused"
     );
 }
 
@@ -91,13 +94,13 @@ fn a_character_that_lets_a_name_lie_is_refused() {
 #[test]
 fn the_character_refusal_runs_before_blankness_and_blankness_before_the_cap() {
     let invalid = error::workspace_name_invalid();
-    let long_and_lying = format!("{}\u{0007}", "a".repeat(MAX_NAME_CODEPOINTS + 1));
+    let long_and_lying = format!("{}\u{0007}", "a".repeat(INDEXED_TEXT_MAX_BYTES + 1));
     let refused = Chosen::parse(&long_and_lying)
         .err()
         .map(|refusal| (refusal.code(), refusal.to_string()));
     assert_eq!(refused, Some((invalid.code(), invalid.to_string())));
 
-    let long_blank = "\u{3000}".repeat(MAX_NAME_CODEPOINTS + 72);
+    let long_blank = "\u{3000}".repeat(INDEXED_TEXT_MAX_BYTES);
     assert_eq!(Chosen::parse(&long_blank).ok(), Some(None));
 }
 

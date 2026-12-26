@@ -231,21 +231,7 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
             delete_batch_size: tasks.checkpoints.objects_per_delete_call,
             build_cache: tasks.checkpoints.build_cache.caps(),
         },
-        tool_windows: tool_windows(&tuning.context),
         save_ceilings: tuning.save_ceilings,
-    }
-}
-
-/// The context tiers from the deployment file's `[context]`.
-const fn tool_windows(
-    context: &crate::config::tuning::ContextTuning,
-) -> afd_fleet::policy::context::ToolWindows {
-    afd_fleet::policy::context::ToolWindows {
-        small_model_max_tokens: context.small_model_max_tokens,
-        large_model_min_tokens: context.large_model_min_tokens,
-        small: context.small_tool_window_count,
-        default: context.default_tool_window_count,
-        large: context.large_tool_window_count,
     }
 }
 

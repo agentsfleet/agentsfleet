@@ -20,7 +20,7 @@ export function resourceReceipt(name: string, value: unknown, args: Record<strin
   }
   if (!isRecord(value)) return undefined;
   switch (name) {
-    case "schedule": return "timers" in value ? listed(value["timers"], "No schedules", timer) : timerCreated(value, args?.["prompt"]);
+    case "schedule": return "items" in value ? listed(value["items"], "No schedules", timer) : timerCreated(value, args?.["prompt"]);
     case "trigger_add": return trigger(value);
     case "trigger_list": return listed(value["items"], "No triggers", trigger);
     case "fleet_activity": return listed(value["items"], args?.["fleet_id"] ? "No recent turns" : "No fleets", fleetOrTurn);

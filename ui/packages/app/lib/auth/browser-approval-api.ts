@@ -3,7 +3,7 @@ import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ResolveOutcome } from "@/lib/api/approvals";
 import type { ApprovalIdentity, CheckedApproval } from "@/lib/api/approval-resolution";
 import { checkedApproval, confirmedApprovalResolution } from "@/lib/api/approval-resolution";
-import { DEFAULT_APPROVAL_READ_TIMEOUT_MS, DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
+import { refusalText } from "@/lib/api/refusal";
 import { directRequestOrAction, parseDirectProblem, readProblemFields } from "./browser-api";
 
 /** Direct browser -> API approval status check with Server Action fallback. */
@@ -14,7 +14,7 @@ export function checkApprovalDirectOrAction(
   const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
   return directRequestOrAction(
     path,
-    { method: "GET", cache: "no-store", signal: AbortSignal.timeout(DEFAULT_APPROVAL_READ_TIMEOUT_MS) },
+    { method: "GET", cache: "no-store" },
     fallback,
     async (res) => {
       if (!res.ok) return parseDirectProblem(res);
@@ -43,11 +43,7 @@ export function resolveApprovalDirectOrAction(
   const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/approvals/${encodeURIComponent(gateId)}/${decision}`;
   return directRequestOrAction(
     path,
-    {
-      method: "POST",
-      body: JSON.stringify(fields),
-      signal: AbortSignal.timeout(DEFAULT_PROXY_WRITE_TIMEOUT_MS),
-    },
+    { method: "POST", body: JSON.stringify(fields) },
     fallback,
     async (res) => {
       const body = await readJsonOrRethrowInterrupt(res);
@@ -70,7 +66,7 @@ export function resolveApprovalDirectOrAction(
       const err = readProblemFields(body);
       return {
         ok: false,
-        error: err.user_message ?? err.detail ?? err.title ?? `Resolve failed: HTTP ${res.status}`,
+        error: refusalText(err) ?? `Resolve failed: HTTP ${res.status}`,
         status: res.status,
         errorCode: err.error_code ?? "UZ-UNKNOWN",
       };

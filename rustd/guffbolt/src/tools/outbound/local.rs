@@ -29,7 +29,9 @@ use crate::tools::code;
 
 pub use super::local_sign_in::Allowlist;
 
+// limit: TL16
 const REDIRECTS_MAX: u8 = 20;
+// limit: TL15
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const METHODS: [Method; 7] = [
     Method::GET,

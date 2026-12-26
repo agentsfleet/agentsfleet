@@ -1,6 +1,6 @@
 //! A runner's parked sandboxes on the wire: a beat names them every time,
 //! the daemon's answer names its releases every time, a report can name no
-//! park, and the list a runner sends is bounded.
+//! park, and every entry of the list is an identifier's length.
 #![expect(
     clippy::unwrap_used,
     reason = "test target: a body that will not decode is an unmet precondition"
@@ -9,9 +9,7 @@
 use std::borrow::Cow;
 
 use af_wire::report::ReportRequest;
-use af_wire::runner::{
-    FLEET_ID_TEXT_BYTES, HeartbeatRequest, HeartbeatResponse, PARKED_MAX, ParkedFleets,
-};
+use af_wire::runner::{FLEET_ID_TEXT_BYTES, HeartbeatRequest, HeartbeatResponse, ParkedFleets};
 use garde::Validate as _;
 
 /// A fleet identifier as a runner sends it.
@@ -124,10 +122,8 @@ fn test_a_parked_deadline_round_trips() {
 }
 
 #[test]
-fn test_a_runner_parks_at_most_one_fleet_per_worker() {
-    parked(PARKED_MAX, FLEET).validate().unwrap();
-
-    assert!(parked(PARKED_MAX + 1, FLEET).validate().is_err());
+fn test_a_runner_parks_as_many_fleets_as_it_has_workers() {
+    parked(65, FLEET).validate().unwrap();
 }
 
 #[test]
@@ -150,15 +146,15 @@ fn a_heartbeat_names_its_parked_fleets_and_refuses_an_unknown_field() {
     let _ = serde_json::from_str::<HeartbeatRequest<'_>>(r#"{"future":1}"#).unwrap_err();
 }
 
-/// The bounds garde enforces on a runner's parked list, as a schema publishes them:
-/// at most [`PARKED_MAX`] entries, each exactly an identifier's length.
+/// The bound garde enforces on a runner's parked list, as a schema publishes
+/// it: any number of entries, each exactly an identifier's length.
 #[cfg(feature = "openapi")]
 fn assert_parked_bounded(body: &str, schema: &serde_json::Value) {
     let bound = |pointer: &str| schema.pointer(pointer).and_then(serde_json::Value::as_u64);
     let entry = u64::try_from(FLEET_ID_TEXT_BYTES).ok();
     assert_eq!(
         bound("/properties/parked/maxItems"),
-        u64::try_from(PARKED_MAX).ok(),
+        None,
         "{body}: {schema}"
     );
     assert_eq!(
@@ -173,7 +169,7 @@ fn assert_parked_bounded(body: &str, schema: &serde_json::Value) {
     );
 }
 
-/// The heartbeat publishes the same bounds it enforces on a runner's parked list.
+/// The heartbeat publishes the same bound it enforces on a runner's parked list.
 #[cfg(feature = "openapi")]
 #[test]
 fn test_the_published_parked_bound_is_the_enforced_one() {

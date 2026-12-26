@@ -337,7 +337,7 @@ async fn verify_timer_create_list_cancel(
     let listed: Value = json_body(list_resp).await;
     assert_eq!(
         listed
-            .get("timers")
+            .get("items")
             .and_then(Value::as_array)
             .expect("timers array")
             .len(),

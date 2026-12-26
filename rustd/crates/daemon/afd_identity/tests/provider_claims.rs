@@ -239,19 +239,19 @@ fn test_a_404_is_the_person_being_gone() {
     });
 }
 
-/// A document past the cap is refused rather than accumulated.
+/// A long profile, 300 KiB here, is read; one past the cap is refused.
 #[test]
-fn test_a_user_document_past_the_cap_is_refused() {
+fn test_a_long_user_document_is_read_and_one_past_the_cap_is_refused() {
     af_core::test_util::trace::install_subscriber();
     block_on(async {
-        let (base, server) = serve_once(200, vec![b'x'; USER_MAX_RESPONSE_BYTES + 1]).await;
-        let refused = ProviderClaims::new(base, secret(), TIMEOUT, DIRECT)
-            .expect("a client")
-            .claim(&subject())
-            .await
-            .expect_err("past the cap");
-        assert_eq!(refused, ClaimUnavailable::Unreachable);
-        server.await.expect("the server task");
+        let long = format!(r#"{{"bio":"{}"}}"#, "x".repeat(300 * 1024)).into_bytes();
+        let past = vec![b'x'; USER_MAX_RESPONSE_BYTES + 1];
+        for (document, refusal) in [(long, None), (past, Some(ClaimUnavailable::Unreachable))] {
+            let (base, server) = serve_once(200, document).await;
+            let reader = ProviderClaims::new(base, secret(), TIMEOUT, DIRECT).expect("a client");
+            assert_eq!(reader.claim(&subject()).await.err(), refusal);
+            server.await.expect("the server task");
+        }
     });
 }
 

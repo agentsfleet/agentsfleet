@@ -10,25 +10,29 @@ use std::time::Duration;
 #[serde(default, deny_unknown_fields)]
 pub struct RetrySettings {
     /// HTTP sends within one opening, before any response body is consumed.
-    #[garde(range(min = 1, max = 10))]
+    #[garde(range(min = 1))]
     pub max_attempts: usize,
     /// Reopenings are allowed only before visible output or known spend.
-    #[garde(range(min = 1, max = 10))]
+    #[garde(range(min = 1))]
     pub max_stream_open_attempts: usize,
     /// Initial exponential delay, with jitter.
-    #[garde(range(min = 1, max = 60_000))]
+    #[garde(range(min = 1))]
     pub initial_backoff_ms: u64,
     /// A larger Retry-After ends the attempt instead of sleeping.
-    #[garde(range(min = 1, max = 300))]
+    #[garde(range(min = 1))]
     pub max_retry_after_seconds: u64,
 }
 
 impl Default for RetrySettings {
     fn default() -> Self {
         Self {
-            max_attempts: 3,
-            max_stream_open_attempts: 3,
+            // limit: CH02
+            max_attempts: 5,
+            // limit: CH03
+            max_stream_open_attempts: 6,
+            // limit: CH04
             initial_backoff_ms: 1000,
+            // limit: CH05
             max_retry_after_seconds: 60,
         }
     }
@@ -46,7 +50,7 @@ impl Default for RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// Preserves the existing three sends and three eligible openings.
+    /// The wire's own five sends and six eligible openings.
     pub const DEFAULT: Self = Self(Retry::DEFAULT);
 
     /// Constructs the policy after startup validation.

@@ -23,6 +23,7 @@ use crate::run::usage::Pricing;
 
 /// The price books one replica holds: a host's renewal prices every run of
 /// one model from one read, and the next tick reads none.
+// limit: BL02
 pub const PRICE_BOOK_CAPACITY: u64 = 1_024;
 
 /// A model's price book, by the catalogue version it was read at: an edit

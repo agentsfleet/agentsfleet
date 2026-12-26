@@ -1,7 +1,7 @@
 "use client";
 
 import type { ThreadMessage } from "@assistant-ui/react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 import { GitPullRequestIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { Alert, Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
@@ -9,6 +9,7 @@ import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import { ChatThread } from "../shared/chat/ChatThread";
+import { useSlowRequest } from "../shared/chat/use-slow-request";
 import { SteerComposer } from "../conversation/composer/SteerComposer";
 import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelContext";
 import { useNewFleetModels } from "./use-new-fleet-models";
@@ -17,7 +18,6 @@ import { FileAttachmentAdapter } from "@/lib/api/message-files";
 
 const STARTERS: readonly {title: string; prompt: string}[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
-const NAVIGATION_RECOVERY_MS = 5_000;
 const WORKSPACE_DEFAULT = {ref: "@workspace-default", label: "Workspace default"};
 const ignore = (): void => undefined;
 
@@ -27,13 +27,9 @@ export function NewFleetChat({workspace}: {workspace: string}) {
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const defaultModel = models.find(model => model.is_default && model.eligibility.runtime);
   const creation = useFleetCreation(workspace, modelOverride);
-  const [recoveryHref, setRecoveryHref] = useState<string | null>(null);
   const {destination} = creation;
-  useEffect(() => {
-    if (!destination) return;
-    const timer = window.setTimeout(() => setRecoveryHref(destination), NAVIGATION_RECOVERY_MS);
-    return () => window.clearTimeout(timer);
-  }, [destination]);
+  const slowCreate = useSlowRequest(creation.creating && destination === null);
+  const slowOpen = useSlowRequest(destination !== null);
   const choice = useMemo<FleetModelChoice>(() => ({
     models, selected: modelOverride ?? WORKSPACE_DEFAULT.ref,
     label: modelOverride === null ? WORKSPACE_DEFAULT.label : runtimeModelLabel(models, modelOverride),
@@ -49,7 +45,8 @@ export function NewFleetChat({workspace}: {workspace: string}) {
   // The marker gives New fleet the fleet chat's edge-to-edge canvas (`app/globals.css`).
   return <AssistantRuntimeProvider runtime={runtime}><FleetModelContext value={choice}>
     {creation.creating ? <RouteLoading label="Starting your fleet…">
-      {recoveryHref ? <Button asChild variant="outline"><a href={recoveryHref}>Open fleet conversation</a></Button> : null}
+      {slowCreate ? <Button type="button" variant="outline" onClick={creation.cancel}>Cancel</Button> : null}
+      {destination && slowOpen ? <Button asChild variant="outline"><a href={destination}>Open fleet conversation</a></Button> : null}
     </RouteLoading> : null}
     <div data-fleet-workspace hidden={creation.creating} className="flex min-h-0 flex-1 flex-col">
     <ChatThread label="New fleet" centered footer={<>

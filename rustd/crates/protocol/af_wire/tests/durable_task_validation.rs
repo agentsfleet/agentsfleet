@@ -120,7 +120,7 @@ fn manifest_byte_bound_applies_even_when_individual_entries_are_valid() -> serde
 }
 
 #[test]
-fn publication_accepts_workflow_paths() -> serde_json::Result<()> {
+fn publication_accepts_workflow_and_deep_paths() -> serde_json::Result<()> {
     let mut input: DurableTaskEffectInput = serde_json::from_value(
         json!({"operation_id":ID,"fencing_token":7,
         "durable_task":{"durable_task_id":ID,"generation":2},"source_item_id":ID,"covered_input_sequence":3,
@@ -128,7 +128,12 @@ fn publication_accepts_workflow_paths() -> serde_json::Result<()> {
         "changes":[{"path":".github/README.md","contents":"eA=="}]}),
     )?;
     assert_eq!(errors(input.validate()), vec![]);
-    for path in [".GiThUb/WORKFLOWS/check.yml", ".github/workflows/check.yml"] {
+    let deep = format!("{}/leaf.rs", ["d"; 40].join("/"));
+    for path in [
+        ".GiThUb/WORKFLOWS/check.yml",
+        ".github/workflows/check.yml",
+        &deep,
+    ] {
         path.clone_into(&mut required(input.changes.first_mut())?.path);
         assert_eq!(errors(input.validate()), vec![], "{path}");
     }
@@ -152,7 +157,6 @@ fn values_past_the_retired_caps_are_accepted() -> serde_json::Result<()> {
     let past = "m".repeat(2049);
     let profile: DecisionProfile = serde_json::from_value(json!({"model_id":ID,
         "revision":"r".repeat(129),"api":"typesafe","endpoint":past,"model":"decision-model",
-        "accepted_models":vec![past.clone(); 9],
         "capabilities":{"noul":true,"choice":true,"score":true},"input_max_bytes":24_577}))?;
     assert_eq!(errors(profile.validate()), vec![]);
     let activity: DurableTaskActivity = serde_json::from_value(json!({"activity_id":ID,
@@ -202,13 +206,10 @@ fn the_published_text_bounds_are_the_ceiling() -> serde_json::Result<()> {
     let schema = serde_json::to_value(
         <af_wire::decision::DecisionModelSettings as utoipa::PartialSchema>::schema(),
     )?;
-    for field in ["endpoint", "evaluation_source_url"] {
-        assert_eq!(
-            schema.pointer(&format!("/properties/{field}/maxLength")),
-            Some(&json!(af_validate::TEXT_MAX_CHARS)),
-            "{field}"
-        );
-    }
+    assert_eq!(
+        schema.pointer("/properties/endpoint/maxLength"),
+        Some(&json!(af_validate::TEXT_MAX_CHARS))
+    );
     assert_eq!(
         schema.pointer("/properties/revision/maxLength"),
         Some(&json!(af_wire::decision::REVISION_MAX_BYTES))
@@ -225,7 +226,6 @@ fn a_revision_past_its_index_row_is_refused() -> serde_json::Result<()> {
     let profile = |revision: String| {
         serde_json::from_value::<DecisionProfile>(json!({"model_id":ID,"revision":revision,
             "api":"typesafe","endpoint":"https://example.test/decide","model":"decision-model",
-            "accepted_models":["decision-model"],
             "capabilities":{"noul":true,"choice":true,"score":true},"input_max_bytes":1}))
     };
     assert_eq!(

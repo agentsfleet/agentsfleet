@@ -32,7 +32,8 @@ it("reads fresh, bounded, current-person session pages and maps only app-owned f
   expect(mocks.fetch.mock.calls[0]?.[1]?.headers["Clerk-API-Version"]).toBe("2026-05-12");
   expect(JSON.stringify(result)).not.toContain("private_ip");
   mocks.fetch.mockResolvedValue(Response.json({data: [], total_count: 0}));
-  expect(await listAccountSessionsAction("user_owner")).toEqual({ok: true, data: {sessions: [], nextOffset: null}});
+  expect(await listAccountSessionsAction("user_owner", 10_050)).toEqual({ok: true, data: {sessions: [], nextOffset: null}});
+  expect(new URL(String(mocks.fetch.mock.calls[1]?.[0])).searchParams.get("offset")).toBe("10050");
   expect(mocks.fetch).toHaveBeenCalledTimes(2);
 });
 
@@ -79,6 +80,19 @@ it("confirms revocation only after the provider records a terminal result", asyn
   expect(await revokeAccountSessionAction("user_owner", "sess_other")).toEqual({ok: true, data: {id: "sess_other"}});
   expect(String(mocks.fetch.mock.calls[1]?.[0])).toContain("/sessions/sess_other/revoke");
   expect(mocks.fetch.mock.calls[1]?.[1]?.method).toBe("POST");
+});
+
+it("takes the provider's own identifiers at any length, and still refuses characters that could leave the path", async () => {
+  const owner = `user_${"a".repeat(300)}`, other = `sess_${"b".repeat(300)}`;
+  mocks.auth.mockResolvedValue({userId: owner, sessionId: "sess_current", has: () => true});
+  mocks.fetch.mockResolvedValueOnce(Response.json({data: [session(other, owner)], total_count: 1}));
+  expect(await listAccountSessionsAction(owner)).toMatchObject({ok: true, data: {sessions: [{id: other}]}});
+  mocks.fetch.mockResolvedValueOnce(Response.json(session(other, owner)))
+    .mockResolvedValueOnce(Response.json({...session(other, owner), status: "revoked"}));
+  expect(await revokeAccountSessionAction(owner, other)).toEqual({ok: true, data: {id: other}});
+  mocks.fetch.mockClear();
+  for (const id of ["", `${other}/../users`]) expect(await revokeAccountSessionAction(owner, id)).toMatchObject({ok: false, status: 400});
+  expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
 it("reconciles an already-ended session without repeating its revocation", async () => {

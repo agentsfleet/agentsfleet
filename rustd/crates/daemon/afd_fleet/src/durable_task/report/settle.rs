@@ -12,15 +12,29 @@ use crate::{
         waits,
     },
     error::query,
+    run::Verdict,
 };
 use af_core::id::Uuid7;
+use af_observability::metrics::label::durable_task::DurableTaskOutcome;
 use af_wire::durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState};
 use sqlx::PgConnection;
+use std::borrow::Cow;
+
+/// How the task's run ended, as its report says it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunEnd<'a> {
+    /// How it ended, with its runner's words for a failure.
+    pub verdict: Verdict<'a>,
+    /// What it answered.
+    pub answer_text: &'a str,
+}
 
 /// Outcome of settling a task run's semantic disposition.
 #[derive(Debug, Default)]
 pub(crate) struct SettledTask {
-    pub notice: Option<&'static str>,
+    pub notice: Option<Cow<'static, str>>,
+    /// What the settlement counts as, when its report did not decide it.
+    pub outcome: Option<DurableTaskOutcome>,
     pub stop_report: Option<StopReport>,
 }
 
@@ -54,20 +68,20 @@ pub(crate) async fn apply(
     run: &Uuid7,
     runner: &Uuid7,
     settlement: Option<DurableTaskSettlement<'_>>,
-    waiting_question: bool,
-    answer_text: &str,
+    end: RunEnd<'_>,
 ) -> Result<SettledTask> {
     let Some(current) = read_current(connection, run, runner).await? else {
         return Ok(SettledTask::default());
     };
     if is_stale(&current) {
         return Ok(SettledTask {
-            notice: Some(STALE),
+            notice: Some(STALE.into()),
+            outcome: Some(DurableTaskOutcome::Stale),
             stop_report: None,
         });
     }
     let Some(settlement) = settlement else {
-        return settle_missing(connection, &current, waiting_question, answer_text).await;
+        return settle_missing(connection, &current, end).await;
     };
     if is_moved_restart(&current, &settlement) {
         if let Some((expected_head, moved)) = &settlement.plan.moved_head {
@@ -76,16 +90,9 @@ pub(crate) async fn apply(
         return settle_ready(connection, &current, settlement, "head_moved").await;
     }
     if !current.matches_snapshot(&settlement) {
-        return stop_blocked(connection, &current, "goal_evidence_changed").await;
+        return stop_blocked(connection, &current, "goal_evidence_changed", None).await;
     }
-    settle_with_evidence(
-        connection,
-        &current,
-        settlement,
-        waiting_question,
-        answer_text,
-    )
-    .await
+    settle_with_evidence(connection, &current, settlement, end).await
 }
 
 async fn read_current(
@@ -123,22 +130,19 @@ async fn settle_with_evidence(
     connection: &mut PgConnection,
     current: &Current,
     settlement: DurableTaskSettlement<'_>,
-    waiting_question: bool,
-    answer_text: &str,
+    end: RunEnd<'_>,
 ) -> Result<SettledTask> {
     if current.input_sequence > current.covered_input_sequence {
         return settle_ready(connection, current, settlement, "unread_input").await;
     }
-    let decided = evidence::decide(connection, current, &settlement)
-        .await?
-        .filter(|(state, _)| *state != DurableTaskState::Ready || settlement.turn.is_some());
+    let decided = evidence::decide(connection, current, &settlement).await?;
     let Some((state, reason)) = decided else {
-        return stop_blocked(connection, current, "recovery_or_completion_unverified").await;
+        let unverified = "recovery_or_completion_unverified";
+        return stop_blocked(connection, current, unverified, None).await;
     };
-    if state == DurableTaskState::Ready
-        && let Some(turn) = settlement.turn
-    {
-        return continue_ready(connection, current, settlement.plan, turn, reason).await;
+    if state == DurableTaskState::Ready {
+        let (plan, turn) = (settlement.plan, settlement.turn);
+        return continue_ready(connection, current, plan, turn, reason).await;
     }
     transition(connection, current, state, reason).await?;
     // Only `Waiting` arms a pull-request head wait; `Blocked` stays stopped.
@@ -159,10 +163,11 @@ async fn settle_with_evidence(
     }
     let notice = (state == DurableTaskState::Blocked && reason == Some("wait_already_settled"))
         .then_some(ALREADY_SETTLED);
-    let report_text = notice.unwrap_or(answer_text);
+    let report_text = notice.unwrap_or(end.answer_text);
     Ok(SettledTask {
-        notice,
-        stop_report: report_for(current, state, reason, waiting_question, report_text),
+        notice: notice.map(Cow::Borrowed),
+        outcome: notice.map(|_settled| DurableTaskOutcome::Unavailable),
+        stop_report: report_for(current, state, reason, end.verdict.waiting(), report_text),
     })
 }
 
@@ -172,36 +177,66 @@ async fn settle_ready(
     settlement: DurableTaskSettlement<'_>,
     reason: &'static str,
 ) -> Result<SettledTask> {
-    let Some(turn) = settlement.turn else {
-        return stop_blocked(connection, current, "continuation_unavailable").await;
-    };
-    continue_ready(connection, current, settlement.plan, turn, Some(reason)).await
+    let (plan, turn) = (settlement.plan, settlement.turn);
+    continue_ready(connection, current, plan, turn, Some(reason)).await
 }
 
+/// Blocks the task under `reason`. `failure` is why its run failed, which is
+/// what the person and the fleet read; without one the evidence is the cause.
 async fn stop_blocked(
     conn: &mut PgConnection,
     cur: &Current,
     reason: &'static str,
+    failure: Option<&str>,
+) -> Result<SettledTask> {
+    let (notice, outcome) = (blocked_notice(failure), DurableTaskOutcome::Unverified);
+    block(conn, cur, reason, notice, outcome).await
+}
+
+/// Blocks the task under `reason`, telling the person and the fleet `notice`.
+async fn block(
+    conn: &mut PgConnection,
+    cur: &Current,
+    reason: &'static str,
+    notice: Cow<'static, str>,
+    outcome: DurableTaskOutcome,
 ) -> Result<SettledTask> {
     transition(conn, cur, DurableTaskState::Blocked, Some(reason)).await?;
     Ok(SettledTask {
-        notice: Some(UNVERIFIED),
         stop_report: Some(cur.stop_report(
             DurableTaskState::Blocked.as_str(),
             Some(reason),
-            Some(UNVERIFIED),
+            Some(&notice),
         )),
+        notice: Some(notice),
+        outcome: Some(outcome),
     })
+}
+
+/// What a blocked task says: the failure that ended its run, when there was one.
+fn blocked_notice(failure: Option<&str>) -> Cow<'static, str> {
+    failure
+        .map(|detail| detail.trim().trim_end_matches('.'))
+        .filter(|detail| !detail.is_empty())
+        .map_or(Cow::Borrowed(UNVERIFIED), |detail| {
+            Cow::Owned(format!(
+                "Work is blocked because its run ended without a result: {detail}. \
+                 Resume the task to try again from its last saved progress."
+            ))
+        })
 }
 
 async fn settle_missing(
     conn: &mut PgConnection,
     cur: &Current,
-    waiting_question: bool,
-    answer_text: &str,
+    end: RunEnd<'_>,
 ) -> Result<SettledTask> {
-    if !waiting_question {
-        return stop_blocked(conn, cur, "completion_unverified").await;
+    if end.verdict.stopped() {
+        let (notice, outcome) = (RUN_STOPPED.into(), DurableTaskOutcome::Accepted);
+        return block(conn, cur, "run_stopped", notice, outcome).await;
+    }
+    if !end.verdict.waiting() {
+        return stop_blocked(conn, cur, "completion_unverified", end.verdict.detail()).await;
     }
     let next_generation = cur.generation.saturating_add(1);
     let resumed: Vec<Uuid7> = sqlx::query_scalar(include_str!("sql/advance_question_answer.sql"))
@@ -228,7 +263,8 @@ async fn settle_missing(
     transition(conn, cur, DurableTaskState::Blocked, Some("question")).await?;
     Ok(SettledTask {
         notice: None,
-        stop_report: Some(cur.stop_report(STATE_QUESTION, Some("question"), Some(answer_text))),
+        outcome: None,
+        stop_report: Some(cur.stop_report(STATE_QUESTION, Some("question"), Some(end.answer_text))),
     })
 }
 
@@ -296,4 +332,5 @@ const STALE: &str =
     "This task changed while the run was finishing. Its current state is preserved.";
 const UNVERIFIED: &str =
     "Work is blocked because its completion or recovery evidence could not be verified.";
+const RUN_STOPPED: &str = "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.";
 const ALREADY_SETTLED: &str = "Work is blocked because the pull request checks on this commit already settled without a new change.";
