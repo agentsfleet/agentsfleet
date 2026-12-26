@@ -107,7 +107,6 @@ async fn a_status_other_than_ok_or_created_is_a_remote_status() {
     }
 }
 
-/// An exhausted primary limit answers `403` and names the second it resets.
 // Value: protects=a renamed or transferred repository is still read and written,
 // and the credential never leaves GitHub's host; fails_when=a redirect is an
 // error, is followed to another host, or is followed without end; seam=one
@@ -155,6 +154,7 @@ async fn a_moved_repository_is_followed_once_and_only_on_the_same_host() {
     );
 }
 
+/// An exhausted primary limit answers `403` and names the second it resets.
 #[tokio::test]
 async fn an_exhausted_rate_limit_cools_down_until_its_reset() {
     let reset = clock::now().as_second() + 600;

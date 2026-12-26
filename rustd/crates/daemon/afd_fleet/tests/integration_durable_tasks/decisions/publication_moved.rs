@@ -3,6 +3,7 @@
 //! uncertain.
 
 use af_core::error_code;
+use af_core::test_util::trace::Capture;
 use af_wire::durable_task::{
     DurableTaskEffectInput, DurableTaskEffectState, DurableTaskFileChange,
 };
@@ -15,7 +16,7 @@ use super::{
     super::fixture::{Case, exercise, id},
     fixture::Decisions,
     github_authority,
-    publication_refusal::prepared,
+    publication_refusal::{prepared, recorded_reason},
     publication_transport::{preparation, script},
 };
 
@@ -55,6 +56,9 @@ async fn integration_publish_head_mismatch_refuses_and_timeout_stays_unknown() {
 const WORKFLOW: &str = ".github/workflows/check.yml";
 /// What a workflow file reads without the Workflows permission.
 const WITHHELD: &str = "This change edits a workflow file, and the agentsfleet GitHub App does not have the Workflows permission for this account. An owner can allow it in GitHub: Settings, then GitHub Apps, then agentsfleet, then Configure. Nothing was published.";
+/// What a change GitHub itself refuses reads.
+const FORBIDDEN: &str =
+    "GitHub refused this change: Resource not accessible by integration. Nothing was published.";
 
 // Value: protects=a change GitHub will not take, or this installation may not
 // make, is refused with its reason, and the task publishes its next one;
@@ -67,6 +71,10 @@ async fn integration_a_refused_change_says_why_and_leaves_the_next_one_free() {
     exercise(refused).await;
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
+)]
 async fn refused(case: &Case) {
     let fixture = Decisions::create(case).await;
     let task = fixture.bind_goal().await;
@@ -86,26 +94,25 @@ async fn refused(case: &Case) {
             "path":["createCommitOnBranch"],"message":"Resource not accessible by integration"}]}}),
     );
     script(&server);
+    let withheld = ("workflow_permission_withheld", WITHHELD);
     for (input, state, refusal) in [
-        (workflow, DurableTaskEffectState::Refused, Some(WITHHELD)),
+        (workflow, DurableTaskEffectState::Refused, Some(withheld)),
         (
             forbidden,
             DurableTaskEffectState::Refused,
-            Some(
-                "GitHub refused this change: Resource not accessible by integration. Nothing was published.",
-            ),
+            Some(("github_refused", FORBIDDEN)),
         ),
         (ordinary, DurableTaskEffectState::Confirmed, None),
     ] {
+        let capture = Capture::install();
         let (receipt, replayed) = tasks
             .publish_effect(case.run(), &valid(input))
             .await
             .expect("a refusal is answered with its receipt");
         assert!(!replayed);
-        assert_eq!(
-            (receipt.state, receipt.refusal.as_deref()),
-            (state, refusal)
-        );
+        let reason = recorded_reason(&capture);
+        assert_eq!(receipt.state, state);
+        assert_eq!(reason.as_deref().zip(receipt.refusal.as_deref()), refusal);
     }
     server.finish().await;
     fixture.model.finish().await.expect("fixture cleanup");

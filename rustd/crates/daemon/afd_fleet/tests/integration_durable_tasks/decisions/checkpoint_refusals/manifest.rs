@@ -4,8 +4,8 @@
 use af_core::error_code;
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
-    CheckpointCipher, CheckpointCommitInput, CheckpointObjectsInput, CheckpointPlaintext,
-    CheckpointPlan, DecisionDurableTaskVersion,
+    CheckpointCipher, CheckpointCommitInput, CheckpointObjectsInput, CheckpointObjectsPage,
+    CheckpointPlaintext, CheckpointPlan, DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 
@@ -227,15 +227,17 @@ async fn chained(case: &Case) {
 // Value: protects=a long task saves its whole conversation; fails_when=the
 // commit refuses a history past a size nothing forces; seam=the production task
 // verbs over live Postgres, nine verified chunks of the largest size one chunk
-// may have, a chunk past the 64 MiB that once ended it.
+// may have.
 #[tokio::test]
 async fn a_commit_takes_a_history_of_any_length() {
     exercise(long_history).await;
 }
 
+/// The largest size one chunk may have, and how many the long history holds.
+const CHUNK: u64 = 8 * 1024 * 1024;
+const CHUNKS: u64 = 9;
+
 async fn long_history(case: &Case) {
-    const CHUNK: u64 = 8 * 1024 * 1024;
-    const CHUNKS: u64 = 9;
     let fixture = Decisions::create(case).await;
     let task = fixture.bind_goal().await;
     api_only(case, &task).await;
@@ -244,6 +246,46 @@ async fn long_history(case: &Case) {
     request.new_bytes = CHUNKS * af_chunk_store::stored_ceiling(CHUNK, CheckpointCipher::default());
     request.entry_count = 0;
     let plan = planned(&tasks, case, request).await;
+    let registered = verified_chunks(&tasks, case, &task, &plan).await;
+    let history = checkpoint_digest::history_root(registered.items.iter().map(|object| {
+        (
+            object.object_id.as_str(),
+            object.plaintext.sha256.as_str(),
+            object.plaintext.size,
+        )
+    }));
+    let chunks = registered
+        .items
+        .iter()
+        .map(|object| object.object_id.clone());
+    let pages = [write(
+        &tasks,
+        case,
+        &task,
+        &plan,
+        page(0, vec![], chunks.collect()),
+    )
+    .await];
+    let mut input = commit(case, &task, &plan, &pages).into_inner();
+    input.history_digest.clone_from(&history);
+
+    let saved = tasks
+        .commit_checkpoint(case.run(), &id(&plan.checkpoint_id), &valid(input))
+        .await
+        .expect("a history of nine chunks commits");
+
+    assert_eq!(saved.history_digest, Some(history));
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// The history's chunks, registered for `plan` and each accepted as an upload
+/// leaves it.
+async fn verified_chunks(
+    tasks: &DurableTasks,
+    case: &Case,
+    task: &DecisionDurableTaskVersion,
+    plan: &CheckpointPlan,
+) -> CheckpointObjectsPage {
     let registered = tasks
         .register_checkpoint_objects(
             case.run(),
@@ -275,35 +317,7 @@ async fn long_history(case: &Case) {
         .expect("the chunk is accepted as an upload leaves it");
         assert_eq!(accepted.rows_affected(), 1);
     }
-    let history = checkpoint_digest::history_root(registered.items.iter().map(|object| {
-        (
-            object.object_id.as_str(),
-            object.plaintext.sha256.as_str(),
-            object.plaintext.size,
-        )
-    }));
-    let chunks = registered
-        .items
-        .iter()
-        .map(|object| object.object_id.clone());
-    let pages = [write(
-        &tasks,
-        case,
-        &task,
-        &plan,
-        page(0, vec![], chunks.collect()),
-    )
-    .await];
-    let mut input = commit(case, &task, &plan, &pages).into_inner();
-    input.history_digest.clone_from(&history);
-
-    let saved = tasks
-        .commit_checkpoint(case.run(), &id(&plan.checkpoint_id), &valid(input))
-        .await
-        .expect("a history of nine chunks commits");
-
-    assert_eq!(saved.history_digest, Some(history));
-    fixture.model.finish().await.expect("fixture cleanup");
+    registered
 }
 
 /// A two-page overlay of two directories.

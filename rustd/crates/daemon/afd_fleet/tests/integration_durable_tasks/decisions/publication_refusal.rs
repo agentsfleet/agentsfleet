@@ -5,6 +5,7 @@ use super::{
     github_authority,
 };
 use af_core::id::Uuid7;
+use af_core::test_util::trace::Capture;
 use af_wire::durable_task::{
     DecisionDurableTaskVersion, DurableTaskEffectInput, DurableTaskEffectState,
     DurableTaskFileChange,
@@ -134,6 +135,13 @@ pub(super) async fn prepared(
     }
 }
 
+/// Why the refusal `capture` heard was recorded, as an operator reads it.
+pub(super) fn recorded_reason(capture: &Capture) -> Option<String> {
+    let mut events = capture.events().into_iter();
+    let refused = events.find(|event| event.field("event") == Some("dt_effect_refused"))?;
+    refused.field("reason").map(str::to_owned)
+}
+
 pub(super) fn endpoint(branch: &str) -> serde_json::Value {
     json!({"ref":branch,"sha":"0".repeat(40),"repo":{"id":101,"full_name":"example/linkwarden","default_branch":"main"}})
 }
@@ -158,11 +166,13 @@ async fn integration_a_change_github_makes_differently_says_so_and_publishes_not
         // GitHub answers the tree `2…`, and no write of the branch is scripted.
         super::publication_transport::preparation(&server);
 
+        let capture = Capture::install();
         let (receipt, _replayed) = tasks
             .publish_effect(case.run(), &input)
             .await
             .expect("a refused receipt");
 
+        assert_eq!(recorded_reason(&capture).as_deref(), Some("tree_differs"));
         assert_eq!(receipt.state, DurableTaskEffectState::Refused);
         assert_eq!(
             receipt.refusal.as_deref(),

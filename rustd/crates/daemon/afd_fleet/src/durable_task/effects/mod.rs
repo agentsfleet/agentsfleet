@@ -38,7 +38,8 @@ pub(super) async fn publish(
     };
     if let Some(withheld) = session.withheld(input) {
         record::refuse(tasks, &effect).await?;
-        return refused(tasks, run, &effect, withheld.to_owned()).await;
+        let reason = "workflow_permission_withheld";
+        return refused(tasks, run, &effect, (reason, withheld.to_owned())).await;
     }
     match session.prepare_tree(effect.target()?, input).await {
         Ok(None) => {}
@@ -52,7 +53,8 @@ pub(super) async fn publish(
             let differs = DurableTaskRefusal::TreeDiffers;
             if matches!(error.kind(), ErrorKind::DurableTaskRefused { reason } if *reason == differs)
             {
-                return refused(tasks, run, &effect, differs.detail().to_owned()).await;
+                let said = ("tree_differs", differs.detail().to_owned());
+                return refused(tasks, run, &effect, said).await;
             }
             return Err(error);
         }
@@ -87,7 +89,7 @@ async fn settle(
         Ok(Published::Stale) => record::refuse_issued(tasks, effect).await?,
         Ok(Published::Refused(said)) => {
             record::refuse_issued(tasks, effect).await?;
-            return refused(tasks, run, effect, said).await;
+            return refused(tasks, run, effect, ("github_refused", said)).await;
         }
         Err(error) => {
             record::unknown(tasks, effect).await?;
@@ -101,13 +103,21 @@ async fn settle(
     Ok((read::one(tasks, run, &effect.id).await?, false))
 }
 
-/// The receipt of a refused publication, saying why.
+/// The receipt of a refused publication, saying why: `reason` in the record an
+/// operator reads, `refusal` to the fleet.
 async fn refused(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     effect: &row::Effect,
-    refusal: String,
+    (reason, refusal): (&'static str, String),
 ) -> Result<(DurableTaskEffect, bool)> {
+    let (effect_id, durable_task_id) = (effect.id.as_str(), effect.durable_task_id.as_str());
+    tracing::info!(
+        event = "dt_effect_refused",
+        effect_id,
+        durable_task_id,
+        reason
+    );
     let mut receipt = read::one(tasks, run, &effect.id).await?;
     receipt.refusal = Some(refusal);
     Ok((receipt, false))

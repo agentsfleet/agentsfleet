@@ -164,10 +164,11 @@ impl<'a> Session<'a> {
             .transpose()
             .map_err(af_core::json::Unreadable::from)?;
         let asked = (method, body.as_deref(), patience);
-        let mut response = self.send(url, &asked).await?;
-        if let Some(moved) = moved_to(&response) {
-            response = self.send(moved, &asked).await?;
-        }
+        let first = self.send(url, &asked).await?;
+        let response = match moved_to(&first) {
+            Some(moved) => self.send(moved, &asked).await?,
+            None => first,
+        };
         if !matches!(response.status(), StatusCode::OK | StatusCode::CREATED) {
             return Err(refused(&response));
         }

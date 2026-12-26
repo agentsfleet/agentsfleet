@@ -180,8 +180,8 @@ fn build_cache_caps_are_enforced_independently_of_required_entries() {
 }
 
 // Value: protects=a workspace of any number of files saves; fails_when=a count
-// of files refuses the checkpoint; seam=one entry past the 400,000 that once
-// ended it, checked whole.
+// of files refuses the checkpoint; seam=a tree of 400,001 entries,
+// checked whole.
 #[test]
 fn a_workspace_of_any_number_of_files_is_verified() {
     let files = 0..=400_000_u32;

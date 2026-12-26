@@ -92,17 +92,27 @@ fn an_unknown_field_or_a_body_that_is_not_an_object_is_malformed() {
 fn a_storage_address_may_be_long_and_must_be_an_https_origin() {
     let label = "storage".repeat(7);
     let long = format!("https://{label}.{label}.{label}.{label}.example.test");
-    for (endpoint, taken) in [
-        (long.as_str(), true),
-        ("http://storage.example.test", false),
-        ("https://storage.example.test/bucket", false),
+    let refused = [(
+        "endpoint".to_owned(),
+        "must be an https:// origin naming a host, with no credentials, path, query or fragment"
+            .to_owned(),
+    )];
+    for (endpoint, broken) in [
+        (long.as_str(), &[][..]),
+        ("http://storage.example.test", &refused),
+        ("https://storage.example.test/bucket", &refused),
     ] {
         let config = super::super::CheckpointStorageConfig {
             endpoint: endpoint.to_owned(),
             bucket: "test-bucket".to_owned(),
             credential_name: "r2".to_owned(),
         };
-        let checked = garde::Unvalidated::new(config).validate();
-        assert_eq!(checked.is_ok(), taken, "{endpoint}");
+        let report = garde::Unvalidated::new(config).validate().err();
+        let named: Vec<_> = report
+            .iter()
+            .flat_map(garde::Report::iter)
+            .map(|(path, error)| (path.to_string(), error.to_string()))
+            .collect();
+        assert_eq!(named, broken, "{endpoint}");
     }
 }
