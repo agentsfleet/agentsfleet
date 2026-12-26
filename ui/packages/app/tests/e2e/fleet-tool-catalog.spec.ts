@@ -21,9 +21,9 @@ test("the title comparison hand-back, wait receipt and sidebar preserve the reco
     const chat = page.getByRole("log", {name: "Chat"});
     const progress = chat.getByRole("region", {name: "Subagents"});
     const sidebar = page.getByRole("complementary", {name: "Summary"}).getByRole("region", {name: "Subagents"});
-    await expect(progress.getByText("Subagent 1", {exact: true})).toBeVisible();
+    await expect(progress.getByText("Agent 1 · Assignment", {exact: true})).toBeVisible();
     await expect(sidebar.locator("summary")).toContainText("Subagent 1");
-    await progress.getByText("Read hand-back", {exact: true}).click();
+    await progress.getByText("Result", {exact: true}).click();
     await sidebar.locator("summary").click();
     await chat.getByRole("button", {name: /^Tool activity:/}).click();
     const receipt = chat.locator('[data-tool="wait_agent"]');

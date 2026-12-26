@@ -243,6 +243,10 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
 test("an answer saves only the verified generated file from its recorded turn", async ({page, chatProbe, isMobile}) => {
   await page.goto(`${chatProbe}?newFleet=1`);
   const input = page.getByRole("textbox", {name: "What would you like your fleet to do?"});
+  let previewRequests = 0;
+  page.on("request", request => {
+    if (request.resourceType() === "image" && request.url().includes("/artifacts/")) previewRequests++;
+  });
   await input.fill("Prepare the domains report.");
   await input.press("Enter");
   const chat = page.getByRole("log", {name: "Chat"});
@@ -264,6 +268,27 @@ test("an answer saves only the verified generated file from its recorded turn", 
   expect(saved.suggestedFilename()).toBe("domains.csv");
   await expect(chat.locator('img[src*="workspace/"]')).toHaveCount(0);
   const screenshot = chat.getByRole("link", {name: "Save as… screenshot.png"});
+  const preview = chat.getByRole("button", {name: "Preview screenshot.png"});
+  await expect(preview).toBeVisible();
+  expect(previewRequests).toBe(0);
+  await preview.press("Enter");
+  const picture = chat.getByRole("img", {name: "screenshot.png"});
+  await expect(picture).toBeVisible();
+  await expect.poll(() => picture.evaluate(node => node instanceof HTMLImageElement && node.naturalWidth)).toBe(1);
+  expect(previewRequests).toBe(1);
+  const downloadUrl = await screenshot.evaluate(link => link instanceof HTMLAnchorElement && link.href);
+  expect(downloadUrl).toBeTruthy();
+  expect(await picture.evaluate(image => image instanceof HTMLImageElement && image.src)).toBe(downloadUrl);
+  const close = chat.getByRole("button", {name: "Hide preview of screenshot.png"});
+  await close.click();
+  await expect(picture).toHaveCount(0);
+  const route = "**/artifacts/*/download";
+  await page.route(route, request => request.fulfill({status: 403, body: ""}));
+  await preview.click();
+  await expect(chat.getByText("Preview unavailable. Try downloading the file.")).toBeVisible();
+  await expect(picture).toHaveCount(0);
+  await close.click();
+  await page.unroute(route);
   const [image] = await Promise.all([page.waitForEvent("download"), screenshot.click()]);
   expect(image.suggestedFilename()).toBe("screenshot.png");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");

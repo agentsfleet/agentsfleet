@@ -142,6 +142,31 @@ it("makes retry and save actions distinct for image, archive and code downloads"
   expect(screen.getByRole("link", {name: "Save as… chart.py"}).hasAttribute("download")).toBe(true);
 });
 
+it("previews a saved image only on request and keeps the download after a failed preview", async () => {
+  const file = {id: uploadId, reference: "/workspace/screenshot.png", available: true, size_bytes: 12, sha256: "0".repeat(64)};
+  render(<FleetScopeProvider {...scope}>
+    <ReplyFiles turnId={turnId} files={[file]}>
+      <ReplyFile href={file.reference}>Page capture</ReplyFile>
+    </ReplyFiles>
+  </FleetScopeProvider>);
+  const link = screen.getByRole("link", {name: "Save as… screenshot.png"});
+  const toggle = screen.getByRole("button", {name: "Preview screenshot.png"});
+  expect(screen.queryByRole("img")).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getByText("Loading preview…")).toBeTruthy();
+  const preview = screen.getByRole("img");
+  if (!(preview instanceof HTMLImageElement && link instanceof HTMLAnchorElement)) throw new Error("Missing preview or download");
+  expect(preview.src).toBe(link.href);
+  await act(async () => {fireEvent.load(preview);});
+  expect(screen.queryByText("Loading preview…")).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("img")).toBeNull();
+  fireEvent.click(toggle);
+  fireEvent.error(screen.getByRole("img"));
+  expect(screen.getByText("Preview unavailable. Try downloading the file.")).toBeTruthy();
+  expect(screen.getByRole("link")).toBe(link);
+});
+
 it("rejects invalid artifact ids and preserves the upstream unsatisfied byte range", async () => {
   const {GET: generated} = await import("../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId]/artifacts/[artifactId]/download/route");
   const download = (artifactId: string) => generated(new Request(request, {headers: {Range: "bytes=9-"}}),

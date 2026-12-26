@@ -57,6 +57,21 @@ it("returns a rejected file with the draft and clears both on a matching retry",
   expect(screen.queryByTitle(file.name)).toBeNull();
 });
 
+it("names the failed upload and preserves the original draft while editing", async () => {
+  mockStream([]);
+  postSteerMock.mockResolvedValueOnce({ok: false, status: 503, error: "Storage unavailable", errorCode: ERROR_CODE.UPLOAD_STORAGE_UNAVAILABLE});
+  renderThread();
+  await choose(new File(["notes"], "release-notes.txt"));
+  await send("Review the notes");
+  const notice = await screen.findByRole("list", {name: "Unsent messages"});
+  expect(notice.textContent).toContain("Couldn’t upload release-notes.txt.");
+  expect(notice.textContent).toContain("Your draft is saved in this tab.");
+  expect(composerInput().value).toBe("Review the notes");
+  fireEvent.change(composerInput(), {target: {value: "A new question"}});
+  await waitFor(() => expect(notice.textContent).toContain("Review the notes"));
+  expect(screen.getByRole("button", {name: "Try again"})).toBeTruthy();
+});
+
 it("keeps the Summary toggle in the workspace header with the thread mounted", () => {
   mockStream([]);
   const {container} = render(<div data-fleet-workspace><header data-summary-slot />{threadElement()}</div>);

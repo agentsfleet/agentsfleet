@@ -13,6 +13,7 @@ import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { mintOperationId } from "@/lib/streaming/operation-id";
+import { ERROR_CODE, UPLOAD_UNAVAILABLE } from "@/lib/errors";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
 import { sendsOut } from "@/lib/streaming/sends-out";
 import { untilAborted } from "@/lib/until-aborted";
@@ -314,6 +315,7 @@ function answerOf<T>(signal: AbortSignal, ask: () => Promise<T>): Promise<T | nu
 // Why the daemon said no, in its own words. A send nothing answered has none.
 function refusedFor(result: Extract<SteerResult, { ok: false }>, files?: readonly File[]): string | undefined {
   if (result.status === undefined) return undefined;
+  if (files?.length && result.errorCode === ERROR_CODE.UPLOAD_STORAGE_UNAVAILABLE) return UPLOAD_UNAVAILABLE;
   return files?.length || outcomeOf(result) === PENDING_SEND_STATE.REFUSED ? result.error : undefined;
 }
 

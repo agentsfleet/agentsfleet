@@ -280,8 +280,8 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await progress.locator(":scope > summary").press("Enter");
   await expect(progress.getByRole("listitem")).toHaveCount(3);
   const verifier = chat.getByRole("region", {name: "Subagent 1", exact: true});
-  await expect(verifier.locator(".helper-heading strong")).toHaveText("Subagent 1");
-  const handBack = verifier.locator("summary").filter({hasText: "Read hand-back"});
+  await expect(verifier.locator(".helper-heading strong")).toHaveText("Agent 1 · Assignment");
+  const handBack = verifier.locator("summary").filter({hasText: "Result"});
   const report = verifier.locator(".subagent-report");
   await expect(verifier.getByText("Done", {exact: true})).toBeVisible();
   await expect(report).toBeHidden();

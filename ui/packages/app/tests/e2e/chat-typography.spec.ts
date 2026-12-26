@@ -250,9 +250,9 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await page.goto(`${chatProbe}?activity=1`);
   const group = page.getByRole("button", {name: /^Tool activity:/});
-  await expect(group).toContainText("Opening pull request");
-  await expect(group).not.toContainText("agentsfleet/linkwarden");
-  await expect(group).toHaveAccessibleName("Tool activity: Opening pull request agentsfleet/linkwarden · 2 active");
+  await expect(group).toContainText("Writing file");
+  await expect(group).not.toContainText("notes.md");
+  await expect(group).toHaveAccessibleName("Tool activity: Writing file notes.md · 2 active");
   await group.focus(); await page.keyboard.press("Enter");
   const tools = page.getByRole("list", {name: "Tool activity"});
   await expect(tools.getByText("Checked environment", {exact: true})).toBeVisible();

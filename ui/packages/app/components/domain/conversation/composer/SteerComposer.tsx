@@ -1,5 +1,6 @@
 "use client";
 
+import { UPLOAD_UNAVAILABLE } from "@/lib/errors";
 import { sameFiles } from "@/lib/api/message-files";
 import type { TurnStop } from "./useTurnStop";
 import { FleetAddressInput } from "./FleetAddressInput";
@@ -269,6 +270,12 @@ function PendingPreview({entry, sendError, held, filesUnavailable, textId}: {
   entry: PendingSend; sendError?: string | null; held?: readonly File[]; filesUnavailable?: boolean; textId: string;
 }) {
   const draftMatches = useComposerPayload() === entry.text;
+  if (held?.length && entry.errorDetail === UPLOAD_UNAVAILABLE) return <span id={textId} className="min-w-0 wrap-anywhere">
+    Couldn’t upload{" "}
+    <bdi className="text-foreground">{held.map(file => file.name).join(", ")}</bdi>.
+    <span className="block">Your draft is saved in this tab.</span>
+    {!draftMatches && <span className="block whitespace-pre-wrap text-foreground">{entry.text}</span>}
+  </span>;
   return <span className="min-w-0">
     <span className="block">{sentenceFor(entry)}</span>
     {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}

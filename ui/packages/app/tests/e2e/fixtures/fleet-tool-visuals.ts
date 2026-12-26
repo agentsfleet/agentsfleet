@@ -47,7 +47,7 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     expect(listInset).toBeCloseTo(36, 0);
     await captureFleetReceipt(plan, info, `${scenario}-plan`);
     const agents = column.getByRole("region", {name: "Subagents"});
-    await agents.getByText("Read hand-back").click();
+    await agents.getByText("Result").click();
     await expect(agents.getByText("The digests match. Untracked files were included.")).toBeVisible();
     await expect(agents.locator("details p br")).toHaveCount(1);
     await captureFleetReceipt(agents, info, `${scenario}-subagents`);
@@ -111,7 +111,7 @@ async function verifyHeading(cell: Locator, control: Locator, sample: Locator | 
   }
   await expect(control.locator("[data-tool-bullet]")).toBeVisible();
   if (scenario === "catalog") {
-    if (tool.name === "manage_process") await expect(control).toContainText("session 67");
+    if (tool.name === "manage_process") await expect(control).not.toContainText("session 67");
     if (tool.name === "file_read" || tool.name === "file_write" || tool.name === "file_edit") await expect(control).toContainText("CAUSE.md");
     if (tool.name === "schedule") await expect(control).toContainText("Check Linkwarden pull request #11.");
   }
@@ -139,7 +139,12 @@ async function verifyExpandedSample(cell: Locator, sample: Locator, tool: ToolCa
   await expect(sample.locator(".trace-detail > *").first()).toBeVisible();
   if (tool.name === "screenshot") {
     for (const row of [cell, sample]) {
-      await expect(row).toContainText("Attached a screenshot (75610 bytes, image/png)");
+      const capture = row.getByText("Capture details");
+      const receipt = row.getByText("Attached a screenshot (75610 bytes, image/png)", {exact: false});
+      await expect(receipt).toBeHidden();
+      await capture.click();
+      await expect(receipt).toBeVisible();
+      await capture.click();
       await expect(row.getByRole("img")).toHaveCount(0);
     }
   }

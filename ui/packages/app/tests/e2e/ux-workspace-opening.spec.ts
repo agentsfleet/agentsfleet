@@ -1,4 +1,5 @@
-import {expect, test} from "@playwright/test";
+import {expect} from "@playwright/test";
+import {test} from "./fixtures/chat-probe";
 import {CONNECTOR_FAILURE_COPY} from "@/lib/connectors/completion";
 
 function prototype(route: string): string {
@@ -243,4 +244,39 @@ test("recovery waits for the workspace switcher to close", async ({page}) => {
   await page.clock.runFor(100);
   await expect(page).toHaveURL(prototype("empty"));
   await expect(page.locator("#message")).toBeFocused();
+});
+
+test.describe("Standalone recovery", () => {
+  // Use a whole number of device pixels per CSS pixel for the full-viewport comparison.
+  test.use({deviceScaleFactor: 2});
+
+  test("the standalone outage matches the review and keeps recovery open during Orbit", async ({page, chatProbe, isMobile}) => {
+    await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1473, height: 463});
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await page.clock.install({time: CLOCK});
+    await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1000));
+    await page.goto(chatProbe + "/?entryOutage");
+    await expect(page.getByRole("heading", {name: "We’re reconnecting"})).toBeVisible();
+    const timer = page.getByRole("timer");
+    const countdown = await timer.innerText();
+    const actual = await page.screenshot();
+    const [game] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.getByRole("link", {name: /Play Orbit/}).click(),
+    ]);
+    await game.getByRole("button", {name: "Serve", exact: true}).click();
+    await expect(game.getByRole("status")).toHaveText("In play");
+    await game.close();
+    await expect(timer).toBeVisible();
+
+    await page.goto(prototype("workspace-outage"));
+    // The design shows a fixed sample. Production staggers the actual wait per browser.
+    await page.getByRole("timer").evaluate((node, text) => { node.textContent = text; }, countdown);
+    const design = await page.screenshot();
+    if (!actual.equals(design)) {
+      await test.info().attach("entry", {body: actual, contentType: "image/png"});
+      await test.info().attach("design", {body: design, contentType: "image/png"});
+    }
+    expect(actual.equals(design)).toBe(true);
+  });
 });

@@ -138,7 +138,8 @@ async function serveApi(
   const sent = ctx.created.get(NEW_FLEET.id);
   if (request.method === "GET" && sent?.message === "Prepare the domains report." &&
       url.pathname === `${FLEET_LIST}/${NEW_FLEET.id}/turns/${NEW_FLEET.turnId}/artifacts/${imageId}/download`) {
-    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="screenshot.png"'});
+    response.writeHead(200, {"Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="screenshot.png"',
+      "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"});
     response.end(png);
     return true;
   }

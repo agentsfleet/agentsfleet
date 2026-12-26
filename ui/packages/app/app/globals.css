@@ -6,6 +6,7 @@
 @import "../components/shared/overflow-label.css";
 @import "@agentsfleet/design-system/night-watch.css";
 @import "./(auth)/account-scene.css";
+@import "./(entry)/recovery.css";
 @import "./fleet-chrome.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used

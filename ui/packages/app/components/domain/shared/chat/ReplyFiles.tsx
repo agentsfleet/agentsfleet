@@ -1,11 +1,13 @@
 "use client";
 
+import Image from "next/image";
+import { Button } from "@agentsfleet/design-system";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { artifactPath, ArtifactSchema, type Artifact } from "@/lib/api/turn-download";
 import { readTurnDetailRoute } from "@/lib/streaming/fleet-stream-detail-reader";
 import { retryDelayMs } from "@/lib/streaming/fleet-stream-reconnect";
-import { FileIcon } from "../../conversation/composer/UploadAttachments";
-import { useFleetScope } from "../../conversation/stream/FleetScope";
+import { FileIcon } from "@/components/domain/conversation/composer/UploadAttachments";
+import { useFleetScope } from "@/components/domain/conversation/stream/FleetScope";
 
 type Bindings = Map<string, Artifact>;
 type Change = (file: Artifact, action: "cancel" | "retry" | "check") => void;
@@ -135,8 +137,36 @@ export function ReplyFile({href, children}: {href: string; children: ReactNode})
   const name = reference.split("/").at(-1);
   if (!path || !file || !name || !saved) return <span>{children}</span>;
   if (!file.available) return <Pending key={file.progress?.state} file={file} name={name} path={path} change={saved.change} nextSignal={nextSignal} />;
-  return <a className="upload-chip" href={`/live${path}`} download aria-label={`Save as… ${name}`}>
+  const url = "/live" + path;
+  const download = <a className="upload-chip" href={url} download aria-label={`Save as… ${name}`}>
     <FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
     <span className="file-save" aria-hidden="true">Save as…</span>
   </a>;
+  if (!/\.(png|jpe?g|webp)$/i.test(name)) return download;
+  return <span className="inline-flex max-w-full flex-wrap items-center gap-x-md align-middle">
+    {download}
+    <ImagePreview key={url} name={name} url={url} />
+  </span>;
+}
+
+// Only mount a saved image on request. The browser reads the same authenticated
+// route as Save as, without sending private files through the image optimizer.
+function ImagePreview({name, url}: {name: string; url: string}) {
+  const [state, setState] = useState<"closed" | "loading" | "ready" | "failed">("closed");
+  const open = state !== "closed";
+  return <>
+    <Button type="button" variant="link" size="sm" className="px-sm pointer-coarse:min-h-11"
+      aria-expanded={open} aria-label={`${open ? "Hide preview of" : "Preview"} ${name}`}
+      onClick={() => setState(open ? "closed" : "loading")}>
+      {open ? "Hide preview" : "Preview"}
+    </Button>
+    {open && <span className="my-sm block w-full basis-full">
+      {state === "ready" ? null : <output data-chat-loading={state === "loading"} className="text-label text-muted-foreground">
+        {state === "loading" ? "Loading preview…" : "Preview unavailable. Try downloading the file."}
+      </output>}
+      {state !== "failed" && <Image unoptimized loading="eager" src={url} alt={name} decoding="async" width={640} height={360} referrerPolicy="no-referrer"
+        className="max-h-80 h-auto w-auto max-w-full rounded-md object-contain object-left"
+        onLoad={() => setState("ready")} onError={() => setState("failed")} />}
+    </span>}
+  </>;
 }

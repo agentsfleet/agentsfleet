@@ -133,8 +133,8 @@ test("delegated assignment and hand-back retain reference typography and disclos
   const agents = page.getByRole("log",{name:"Chat"}).getByRole("region",{name:"Subagents",exact:true});
   const helper = ref.getByRole("region",{name:"Subagent 1",exact:true});
   const heading = agents.locator("li > div:first-child span:first-child");
-  await expect(heading).toHaveText("Subagent 1");
-  await expect(helper.locator(".helper-heading strong")).toHaveText("Subagent 1");
+  await expect(heading).toHaveText("Agent 1 · Assignment");
+  await expect(helper.locator(".helper-heading strong")).toHaveText("Agent 1 · Assignment");
   await expect(heading.locator("svg")).toHaveCSS("width","16px");
   await expect(heading.locator("svg")).toHaveCSS("height","16px");
   await agents.locator("summary").press("Enter");

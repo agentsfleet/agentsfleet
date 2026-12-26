@@ -5,7 +5,7 @@ const STARTING_LIVES = 3;
 function orbitMarkup() {
   return `<section class="orbit-preview" aria-label="Orbit game">
     <header class="orbit-hud"><h2>Orbit</h2><dl>
-      <div><dt>Score</dt><dd data-points>00000</dd></div><div><dt>Best</dt><dd data-best>00000</dd></div><div><dt>Lives</dt><dd class="orbit-lives"><span class="sr-only" data-lives>3</span><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></dd></div>
+      <div><dt>Score</dt><dd data-points>00000</dd></div><div><dt>Best</dt><dd data-best>00000</dd></div><div><dt>Lives</dt><dd class="orbit-lives"><span class="sr-only" data-lives></span>${'<i aria-hidden="true"></i>'.repeat(STARTING_LIVES)}</dd></div>
     </dl></header>
     <canvas tabindex="0" aria-label="Orbit court. Move the paddle to return the ball and collect the gold star." aria-describedby="orbit-keys">Orbit paddle game</canvas>
     <p class="orbit-hint" role="status">Ready to serve</p>
@@ -62,26 +62,35 @@ function bindControls(root,canvas,act,opts){
   root.addEventListener('click',e=>{const button=e.target.closest('[data-game]');if(button){act(button.dataset.game);if(canvas.isConnected)canvas.focus({preventScroll:true});}},opts);
 }
 
+function scoreboard(root) {
+  const $ = selector => root.querySelector(selector);
+  const scoreLabel=$('[data-points]'),highScore=$('[data-best]'),lives=$('[data-lives]'),serve=$('[data-game=serve]');
+  const pips=root.querySelectorAll('.orbit-lives i');
+  let best=0;
+  return function showScore(game) {
+    best=Math.max(game.score,best);
+    scoreLabel.textContent=String(game.score).padStart(5,'0');
+    highScore.textContent=String(best).padStart(5,'0');
+    lives.textContent=game.lives;
+    serve.disabled=game.playing || game.lives===0;
+    pips.forEach((pip,i)=>pip.classList.toggle('spent',i>=game.lives));
+  };
+}
+
 function startRound(stage) {
   stage.innerHTML = orbitMarkup();
   const $ = (selector, parent = stage) => parent.querySelector(selector);
   const root=$('.orbit-preview'),canvas=$('canvas',root),hint=$('.orbit-hint',root);
+  const showScore = scoreboard(root);
+  let size=canvas.getBoundingClientRect();
   const controls=new AbortController(),opts={signal:controls.signal};
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),backdrop=orbitBackdrop();
-  let game,next,last,best=0,frame=0,previous=0,opening=null,effects=[];
+  let game,next,last,frame=0,previous=0,opening=null,effects=[];
   const {chime, toggleSound, closeAudio} = soundControls($('[data-game=sound]',root));
   const tickMs=()=>[135,115,95,80][Math.min(3,Math.floor(game.returns/4))];
   function announce(text,tone='') {
     if(hint.textContent!==text)hint.textContent=text;
     hint.dataset.tone=tone;
-  }
-  function scores(){
-    best=Math.max(game.score,best);
-    $('[data-points]',root).textContent=String(game.score).padStart(5,'0');
-    $('[data-best]',root).textContent=String(best).padStart(5,'0');
-    $('[data-lives]',root).textContent=game.lives;
-    $('[data-game=serve]',root).disabled=game.playing || game.lives===0;
-    root.querySelectorAll('.orbit-lives i').forEach((pip,i)=>pip.classList.toggle('spent',i>=game.lives));
   }
   function flash(kind,x,y,at) {
     if(!reduced.matches)effects.push({kind,x,y,at,duration:kind==='star'?340:180});
@@ -91,16 +100,16 @@ function startRound(stage) {
     game={...game,...next};
     if(game.y>=8){
       game.lives--;game.streak=0;game.playing=false;game.x=15;game.y=3;game.contact=null;game.contactX=null;
-      effects=[];announce(game.lives?'Missed · Serve again':'Game over · Restart to play','miss');chime(160);scores();
+      effects=[];announce(game.lives?'Missed · Serve again':'Game over · Restart to play','miss');chime(160);showScore(game);
       if(!game.lives)stage.dispatchEvent(new CustomEvent("orbit-over",{detail:game.score}));
     } else if(game.contact==='paddle'){
       game.returns++;game.streak++;const points=10*game.streak;game.score+=points;
-      flash('paddle',game.contactX,6,t);announce('Rally ×'+game.streak+' · +'+points,'return');chime(330);scores();
+      flash('paddle',game.contactX,6,t);announce('Rally ×'+game.streak+' · +'+points,'return');chime(330);showScore(game);
     } else if(game.contact==='ceiling'){
       flash('ceiling',game.x,0,t);
     } else if(Math.round(game.x)===orbitStars[game.target][0] && game.y===orbitStars[game.target][1]){
       const [x,y]=orbitStars[game.target];flash('star',x,y,t);
-      game.target=(game.target+1)%orbitStars.length;game.score+=50;announce('Star collected · +50','star');chime(780);scores();
+      game.target=(game.target+1)%orbitStars.length;game.score+=50;announce('Star collected · +50','star');chime(780);showScore(game);
     }
     next=nextOrbitStep(game);
   }
@@ -110,7 +119,7 @@ function startRound(stage) {
     if(reduced.matches || age>=launchDuration){opening=null;age=null;}
     effects=effects.filter(fx=>t-fx.at<fx.duration);
     const fraction=game.playing && !reduced.matches?Math.max(0,Math.min(1,(t-previous)/tickMs())):0;
-    drawOrbitCourt(canvas,backdrop,game,{next,last,fraction,now:t,effects,motion:!reduced.matches,opening:age});
+    drawOrbitCourt(canvas,backdrop,game,{size,next,last,fraction,now:t,effects,motion:!reduced.matches,opening:age});
     if(!frame && (game.playing || opening!==null))frame=requestAnimationFrame(draw);
   }
   function draw(t) {
@@ -124,7 +133,7 @@ function startRound(stage) {
   function reset(){
     game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:STARTING_LIVES,target:0,score:0,returns:0,streak:0,playing:false,contact:'serve',contactX:null};
     effects=[];next=game;last=game;previous=performance.now();
-    opening=reduced.matches?null:previous;announce('Ready to serve');scores();paint();
+    opening=reduced.matches?null:previous;announce('Ready to serve');showScore(game);paint();
   }
   function act(action){
     if(action==='quit'){
@@ -139,7 +148,7 @@ function startRound(stage) {
     if(!game.lives)return;
     if(action==='serve' && !game.playing){
       if(game.lives===STARTING_LIVES)stage.dispatchEvent(new Event("orbit-start"));
-      opening=null;game.playing=true;game.dx=1;game.dy=-1;last={...game};previous=performance.now();announce('In play');$('[data-game=serve]',root).disabled=true;
+      opening=null;game.playing=true;game.dx=1;game.dy=-1;last={...game};previous=performance.now();announce('In play');showScore(game);
     } else if(action==='left' || action==='right'){
       game.paddle=Math.max(0,Math.min(26,game.paddle+(action==='left'?-1:1)));
       if(!game.playing && game.lives===STARTING_LIVES)game.x=game.paddle+2;
@@ -152,7 +161,11 @@ function startRound(stage) {
     cancelAnimationFrame(frame);frame=0;previous=performance.now();opening=null;effects=[];
     if(!document.hidden)paint();
   },opts);
-  const observer=new ResizeObserver(()=>paint());observer.observe(canvas);
+  const observer=new ResizeObserver(([entry])=>{
+    size=entry.contentRect;
+    paint();
+  });
+  observer.observe(canvas);
   stage.stop=()=>{cancelAnimationFrame(frame);controls.abort();observer.disconnect();closeAudio();};
   reset();
   canvas.focus({preventScroll:true});

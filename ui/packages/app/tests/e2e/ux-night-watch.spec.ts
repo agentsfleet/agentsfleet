@@ -291,7 +291,7 @@ test("the recorded Linkwarden title comparison preserves the assignment and form
   await helper.locator("summary").filter({hasText: "Read full assignment"}).click();
   const assignment = helper.locator("details .assignment-text");
   await expect(assignment).toHaveText("Compare two strings exactly, with no tools. ACTUAL (output of the candidate transformation that removes colons from the input \"Research: notes\"): \"Research notes\". EXPECTED: \"Research: notes\". Report: (1) whether they are byte-identical (yes/no), (2) the first differing character position (1-based) and both characters there, (3) the character lengths of each string. Be terse and precise.");
-  const disclosure = helper.locator("summary").filter({hasText: "Read hand-back"});
+  const disclosure = helper.locator("summary").filter({hasText: "Result"});
   await disclosure.focus();
   await page.keyboard.press("Enter");
   const rows = helper.getByRole("listitem");

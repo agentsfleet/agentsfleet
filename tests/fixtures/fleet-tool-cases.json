@@ -129,7 +129,7 @@
       "name": "manage_process",
       "fleetName": "Test session follow-up",
       "prompt": "Read the latest output from session 67. Did the title check pass?",
-      "label": "Read session output",
+      "label": "Checked background job",
       "arguments": {"action": "status", "process_id": 67},
       "output": ["PASS  title regression", "1 test passed"],
       "exitCode": 0
@@ -542,7 +542,7 @@
       "caseId": "restore-result",
       "fleetName": "Restored test result",
       "prompt": "Read the final title check output from session 67.",
-      "label": "Read session output",
+      "label": "Checked background job",
       "arguments": {"action": "status", "process_id": 67},
       "output": ["PASS  title regression", "1 test passed"],
       "status": "succeeded",

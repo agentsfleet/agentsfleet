@@ -185,12 +185,12 @@ it("distinguishes a successful status poll from the process outcome", () => {
   expect(cells.map(cell => cell.querySelector("[data-command-outcome]")?.textContent)).toEqual([
     "Process running when recorded · session 7", "Recovered (exit 9)", undefined, undefined,
   ]);
-  expect(cells[1]?.textContent).toContain("Read session output session 7");
+  expect(cells[1]?.textContent).toContain("Checked background job");
   // A whole status shows what the process printed, not the JSON that carried it.
   expect(cells[0]?.textContent).toContain("Testing");
   expect(cells[0]?.textContent).not.toContain("output_tail");
-  expect(cells[2]?.textContent).toContain("Sent session input session 8");
-  expect(cells[3]?.textContent).toContain("Stopped command session 8");
+  expect(cells[2]?.textContent).toContain("Sent input to background job");
+  expect(cells[3]?.textContent).toContain("Stopped background job");
 });
 
 it("says what each schedule call did, when a new one fires, and leaves its raw response available", () => {

@@ -1,28 +1,29 @@
 "use client";
 
-import { createContext, memo, useContext, useDeferredValue, useLayoutEffect, useId, useState, type ReactNode } from "react";
-import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
+import type { ComponentType, ReactNode } from "react";
+import type { Components } from "react-markdown";
+import type { StreamdownProps } from "streamdown/core";
+import { createContext, lazy, memo, Suspense, useContext, useDeferredValue, useLayoutEffect, useId, useState } from "react";
 import { Section, cn } from "@agentsfleet/design-system";
 import Image from "next/image";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { useFleetScope } from "../../conversation/stream/FleetScope";
-import { useOptionalFleetStreams } from "../../conversation/stream/FleetStreamProvider";
+import { useFleetScope } from "@/components/domain/conversation/stream/FleetScope";
+import { useOptionalFleetStreams } from "@/components/domain/conversation/stream/FleetStreamProvider";
 import { MessageExpansion } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
-import { CodeBlock, CodeBlockFrame } from "@/components/assistant-ui/CodeBlock";
+import { CodeBlockFrame } from "@/components/assistant-ui/CodeBlock";
 
-/**
- * A fleet's reply, as markdown.
- *
- * Assistant messages use the library's streaming text-part renderer. Standalone
- * text, including user messages, uses the same markdown engine and elements.
- * Raw HTML is never parsed: models and users are untrusted authors.
- *
- * Every element maps to a design-system token rather than to prose defaults, so
- * a reply sits in the same type scale as the surface around it.
- */
+// Keep the streaming parser off the initial route. Saved history needs no
+// incomplete-token repair, and the same elements render both paths.
+const Streamdown = lazy<ComponentType<StreamdownProps>>(() => import("streamdown/core").then(
+  module => ({default: module.Streamdown}),
+  // A stale or unavailable chunk must leave the conversation and composer usable.
+  () => ({default: SavedReply}),
+));
+// No raw HTML parser for untrusted messages. Keep react-markdown's URL policy.
+const NO_REHYPE_PLUGINS: [] = [];
 
 /** Set by `pre`, so a fenced block's `code` does not also render as a chip. */
 const Fenced = createContext(false);
@@ -108,7 +109,6 @@ const COMPONENTS = {
       </Section>
     </Fenced>
   ),
-  code: ({ children }) => <Code>{children}</Code>,
   // No design-system primitive fits a markdown table: `DataTable` is a sortable,
   // paginated data grid, and this is prose the model wrote. Kept raw, and kept
   // scrollable so a wide table never widens the conversation column.
@@ -118,9 +118,9 @@ const COMPONENTS = {
     </Section>
   ),
   th: ({ children, style }) => (
-    <th style={style} className="border border-border px-sm py-xs text-left font-medium">{children}</th>
+    <th style={style} className="border border-border px-md py-sm text-left font-medium">{children}</th>
   ),
-  td: ({ children, style }) => <td style={style} className="border border-border px-sm py-xs">{children}</td>,
+  td: ({ children, style }) => <td style={style} className="border border-border px-md py-sm">{children}</td>,
 } satisfies Components;
 const STANDALONE_COMPONENTS = {
   ...COMPONENTS,
@@ -160,13 +160,35 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
   return <>{text.slice(0, arrival.from)}<span key={arrival.from} className="fleet-text-suffix">{text.slice(arrival.from)}</span></>;
 }
 
-const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS,
+const REPLY_COMPONENTS = {
+  ...STANDALONE_COMPONENTS,
+  p: ReplyParagraph,
+  strong: ({children}) => <strong>{children}</strong>,
   img: props => typeof props.src === "string" && workspaceRef(props.src)
     ? <ReplyFile href={props.src}>{props.alt || "Image"}</ReplyFile> : COMPONENTS.img(props),
   a: props => workspaceRef(props.href) && props.href ? <ReplyFile href={props.href}>{props.children}</ReplyFile> : <COMPONENTS.a {...props} />,
-  p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
+} satisfies Components;
 
-/** Keep the library's text-part renderer mounted through streaming and completion. */
+function SavedReply({className, children}: StreamdownProps) {
+  return <div className={className}>
+    <Markdown components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS}>{children}</Markdown>
+  </div>;
+}
+
+function ReplyText({text, streaming}: {text: string; streaming: boolean}) {
+  // Keep the same block nodes when a live reply settles, including any selection.
+  const [live, setLive] = useState(streaming);
+  if (streaming && !live) setLive(true);
+  const className = streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS;
+  const saved = <SavedReply className={className}>{text}</SavedReply>;
+  if (!live) return saved;
+  return <Suspense fallback={saved}>
+    <Streamdown className={className} mode="streaming" isAnimating={streaming} parseIncompleteMarkdown={streaming}
+      components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} rehypePlugins={NO_REHYPE_PLUGINS}
+      urlTransform={defaultUrlTransform}>{text}</Streamdown>
+  </Suspense>;
+}
+
 export function FleetReplyMarkdown({text, turnId, running, streaming}: {
   text: string;
   turnId: string;
@@ -177,7 +199,6 @@ export function FleetReplyMarkdown({text, turnId, running, streaming}: {
   const streams = useOptionalFleetStreams();
   const fleet = useFleetScope();
   // Keep the deferred text and its commit measurement in the same render.
-  // The primitive still owns Markdown parsing and block identity.
   const deferred = useDeferredValue(text);
   useLayoutEffect(() => {
     if (streaming && fleet) streams?.answerRendered(fleet.fleetId, turnId, deferred.length);
@@ -186,8 +207,7 @@ export function FleetReplyMarkdown({text, turnId, running, streaming}: {
     <DocumentId value={scope}>
       <Streaming value={streaming}>
         <MessageExpansion length={text.length} running={running}>{display =>
-          <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS}
-            components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} preprocess={streaming ? () => deferred : display} smooth={false} />
+          <ReplyText text={streaming ? deferred : display(text)} streaming={streaming} />
         }</MessageExpansion>
       </Streaming>
     </DocumentId>

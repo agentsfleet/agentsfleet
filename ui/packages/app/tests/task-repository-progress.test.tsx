@@ -19,6 +19,8 @@ it("distinguishes active dependency, consumed check evidence, and confirmed publ
   expect(screen.getByText("Waiting for checks").getAttribute("data-chat-loading")).not.toBe("true");
   rerender(<DurableTaskRepositoryProgress detail={task} tracking />);
   expect(screen.getByText("Waiting for checks").getAttribute("data-chat-loading")).toBe("true");
+  expect(screen.getByText("Publication hasn’t been confirmed.")).toBeTruthy();
+  expect(screen.getByText("Repository details").closest("details")?.open).toBe(false);
   expect(screen.getByText(/Publication unknown · no confirmed published head/)).toBeTruthy();
   expect(screen.queryByText(PUBLISHED)).toBeNull();
   rerender(<DurableTaskRepositoryProgress tracking detail={{...task, dependency: {...task.dependency, active: false},
@@ -26,7 +28,8 @@ it("distinguishes active dependency, consumed check evidence, and confirmed publ
   expect(screen.queryByText("Waiting for checks")).toBeNull();
   expect(screen.getByText("Saved check results")).toBeTruthy();
   expect(screen.getByText("Saved check results").getAttribute("data-chat-loading")).not.toBe("true");
-  expect(screen.getByText(PUBLISHED)).toBeTruthy();
+  expect(screen.getByText("Changes published")).toBeTruthy();
+  expect(screen.getByText(PUBLISHED).closest("details")?.open).toBe(false);
   expect(screen.getByText(/completed · success/)).toBeTruthy();
   rerender(<DurableTaskRepositoryProgress detail={{...task, context: {...task.context, state: "done"},
     publication: {...task.publication, state: "confirmed", pull_request_url: "https://github.com/agentsfleet/agentsfleet/pull/804"}}} />);

@@ -2,45 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { EVENTS } from "@/lib/analytics/events";
+import { captureProductEvent } from "@/lib/analytics/posthog";
 import { jitter } from "@/lib/streaming/fleet-stream-reconnect";
 
-// Automatic recovery for the dashboard error boundary.
-//
-// The boundary's own copy calls the failure transient, and a transient failure
-// that waits for a human to click Retry is one the product could have cleared
-// itself. This owns the waiting: it counts down, calls `reset()`, and — when a
-// retry fails, remounting the boundary — resumes at the NEXT delay rather than
-// restarting the ladder, so a persistently broken route backs off instead of
-// hammering the server every few seconds. Past the ladder it goes on at least
-// every half minute, for as long as the page is open: an outage that outlasts
-// the first attempts is usually minutes long, and nobody should have to press a
-// button to come back from it. Every wait is jittered, so the pages one outage
-// broke do not all retry at the same moment.
-//
-// Attempt state survives the remount because the boundary is re-created on each
-// failure: a plain `useState` would reset to zero every time and the backoff
-// would never actually grow. The counter therefore lives at module scope —
-// there is one dashboard boundary mounted at a time.
-//
-// Which raises the question the counter cannot answer on its own: a boundary
-// that unmounts because the retry WORKED looks exactly like one that unmounts
-// because it is about to remount on a new failure. Left alone, the counter
-// would stay elevated after every successful recovery, and later failures would
-// start at the slow pace.
-//
-// Two signals decide it, and BOTH are needed:
-//
-//   - **route** — a failure on a different pathname is a different incident,
-//     full stop. This is the exact signal elapsed time cannot supply: a
-//     successful retry followed seconds later by an unrelated route breaking is
-//     common, and time alone reads it as a continuation of the ladder.
-//   - **elapsed time** — the same route failing again long after the last is a
-//     new incident too, not a continuation of one that already resolved.
-//
-// The remaining ambiguity — same route, failing again within the window — is
-// deliberately read as one incident. A route that flaps twice in half a minute
-// is one problem, and backing off is the right response to it.
+export type RecoveryProps = {error: unknown; retry: () => void};
 
+// The boundary remounts on failure. Keep its position across mounts, scoped to
+// the current page and incident. Next's retry() also refetches the server data.
 /** Longest delay before each of the first automatic attempts. */
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 
@@ -81,7 +50,7 @@ export type ErrorRetry = {
   slow: boolean;
 };
 
-export function useErrorRetry(reset: () => void): ErrorRetry {
+export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
   const pathname = usePathname();
 
   // Read once per mount: this mount represents one failure, and the value must
@@ -100,9 +69,10 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     return { attemptIndex: attemptsUsed, delay: jitter(RETRY_DELAYS_MS[attemptsUsed] ?? STEADY_RETRY_MS) };
   });
 
+  useFailureReport(error, attemptIndex);
   const [remainingMs, setRemainingMs] = useState(delay);
-  const resetRef = useRef(reset);
-  resetRef.current = reset;
+  const retryRef = useRef(retry);
+  retryRef.current = retry;
 
   const retryNow = useCallback(() => {
     // A manual retry restarts the ladder: the user has taken over, and making
@@ -111,7 +81,7 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     attemptsUsed = 0;
     lastFailureAt = 0;
     lastFailurePath = null;
-    resetRef.current();
+    retryRef.current();
   }, []);
 
   useEffect(() => {
@@ -125,7 +95,7 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
       // ladder never advances.
       attemptsUsed = attemptIndex + 1;
       lastFailureAt = Date.now();
-      resetRef.current();
+      retryRef.current();
     }, delay);
 
     return () => {
@@ -141,4 +111,16 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     retryNow,
     slow: attemptIndex >= RETRY_DELAYS_MS.length,
   };
+}
+
+function useFailureReport(error: unknown, attemptIndex: number) {
+  useEffect(() => {
+    // Count the first steady retry once. Never send raw messages or thrown data.
+    if (attemptIndex > RETRY_DELAYS_MS.length) return;
+    captureProductEvent(EVENTS.dashboard_error_shown, {
+      error_name: error instanceof Error ? error.name : "Error",
+      digest: error instanceof Error && "digest" in error && typeof error.digest === "string" ? error.digest : undefined,
+      attempt: attemptIndex,
+    });
+  }, [error, attemptIndex]);
 }

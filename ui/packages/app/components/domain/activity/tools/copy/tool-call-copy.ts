@@ -39,7 +39,7 @@ const VERBS = {
   EDIT: { running: "Editing", done: "Edited" },
   REQUEST: { running: "Requesting", done: "Requested" },
   SEARCH: {running: "Searching the web", done: "Searched the web"},
-  READ_PAGE: {running: "Reading page", done: "Read page"},
+  READ_PAGE: {running: "Reading the page", done: "Read page"},
   REMEMBER: { running: "Remembering", done: "Remembered" },
   FORGET: { running: "Forgetting", done: "Forgot" },
   RUN: { running: "Running", done: "Ran" },

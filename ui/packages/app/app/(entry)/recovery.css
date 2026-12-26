@@ -1,0 +1,116 @@
+body:has(.entry-recovery) { background: var(--surface-deep); }
+
+/* Equal space above and below keeps the card centered independently of Orbit. */
+.entry-recovery {
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  min-height: 100dvh;
+  padding: clamp(12px, 3dvh, 24px) 16px;
+  background: var(--surface-deep);
+  color: var(--text);
+  text-align: center;
+  font: 500 13px/20px var(--ff-sans);
+}
+.entry-recovery section {
+  grid-row: 2;
+  width: min(100%, 28rem);
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--surface-deep) 75%, transparent);
+}
+[data-theme="light"] .entry-recovery section {
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.entry-recovery a {
+  grid-row: 3;
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+  color: var(--brand-ray);
+  font-weight: 650;
+  text-decoration: none;
+}
+.entry-recovery a:hover { text-decoration: underline; }
+.entry-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 20px;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -.045em;
+  color: var(--brand-wordmark);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.entry-art {
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+  height: clamp(7rem, 18dvh, 9rem);
+  background:
+    radial-gradient(ellipse at center, var(--sky-tint), var(--bg) 88%),
+    linear-gradient(var(--horizon-line) 1px, transparent 1px) center / 24px 24px,
+    linear-gradient(90deg, var(--horizon-line) 1px, transparent 1px) center / 24px 24px,
+    var(--bg);
+}
+.entry-signal {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 5.75rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--brand-ray);
+}
+.entry-signal::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  rotate: 110deg;
+  border: 2px solid transparent;
+  border-top-color: var(--info);
+  border-radius: inherit;
+}
+.entry-signal svg:first-child { width: 80%; rotate: -90deg; border-radius: 50%; }
+.entry-signal svg:last-child { position: absolute; }
+.entry-signal circle { stroke: var(--aurora); stroke-width: 3; stroke-linecap: round; }
+.entry-message {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: clamp(16px, 3dvh, 24px);
+  text-wrap: balance;
+}
+.entry-message h1 { font-size: clamp(1.375rem, 4vw, 1.75rem); font-weight: 750; letter-spacing: -.035em; line-height: 1.2; }
+.entry-message p { color: var(--text-muted); max-width: 23rem; font-size: .9375rem; line-height: 1.5; }
+.entry-message output { color: var(--info); margin-top: 8px; font-weight: 750; font-variant-numeric: tabular-nums; }
+@media (max-height: 540px) {
+  .entry-brand { padding-block: 12px; }
+  .entry-message { gap: 4px; }
+}
+@media (max-height: 400px) {
+  .entry-art { display: none; }
+  .entry-message { padding-block: 8px; }
+  .entry-message h1 { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .entry-signal { animation: entry-arrive .75s ease-out both; }
+  .entry-signal::before { animation: entry-sweep 1.15s ease-out; }
+  .entry-art:hover .entry-signal::before { animation: entry-hover .85s ease-out; }
+  .entry-signal circle { transition: stroke-dashoffset .25s ease-out; }
+  @keyframes entry-arrive { from { opacity: .25; scale: .83; } }
+  @keyframes entry-sweep { from { rotate: -250deg; } }
+  @keyframes entry-hover { to { rotate: 470deg; } }
+}

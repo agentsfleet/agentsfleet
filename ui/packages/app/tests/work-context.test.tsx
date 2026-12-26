@@ -75,10 +75,10 @@ it("explains saved dependencies without inventing a next action from status", ()
   expect(screen.getByText("Waiting for the fleet to confirm the checks.")).toBeTruthy();
   const check = {id: 42, name: "check-42", app: "github-actions", status: "queued", conclusion: null};
   view.rerender(renderStep({...value, dependency: {...dependency, checks: [check]}}));
-  expect(screen.getByText("Waiting for check-42 on aaaaaaa.")).toBeTruthy();
+  expect(screen.getByText("Waiting for check-42.")).toBeTruthy();
   const vercel = {id: 43, name: "Vercel – agentsfleet-app", app: "vercel", status: "in_progress", conclusion: null};
   view.rerender(renderStep({...value, dependency: {...dependency, checks: [check, vercel]}}));
-  expect(screen.getByText("Waiting for check-42, Vercel – agentsfleet-app on aaaaaaa.")).toBeTruthy();
+  expect(screen.getByText("Waiting for check-42, Vercel – agentsfleet-app.")).toBeTruthy();
 });
 
 it("hydrates the server-rendered Summary without mounting another reader", async () => {

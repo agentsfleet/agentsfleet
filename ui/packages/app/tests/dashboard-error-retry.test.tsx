@@ -48,7 +48,7 @@ const SECOND_DELAY_MS = RETRY_DELAYS_MS[1] ?? 0;
 const ONE_TICK_MS = 1_000;
 
 function renderBoundary(reset: () => void, error: Error = new Error("boom")) {
-  return render(React.createElement(DashboardError, { error, reset }));
+  return render(React.createElement(DashboardError, { error, retry: reset }));
 }
 
 describe("dashboard error boundary — automatic recovery", () => {
@@ -119,7 +119,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     }
     renderBoundary(reset, new Error("still broken"));
     expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
-    expect(screen.getByText("If this continues, contact support.")).toBeTruthy();
+    expect(screen.queryByText(/contact support/i)).toBeNull();
   });
 
   it("spreads the retries of pages that failed together, at every step", () => {

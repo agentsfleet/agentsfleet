@@ -45,10 +45,16 @@ test("streamed Markdown settles and reopens with the same structure and no autom
     answer.indexOf("[reference]") + 3, answer.length];
   for (const [i, end] of cuts.slice(1).entries()) {
     await send("chunk", {text_kind: "answer", text: answer.slice(cuts[i], end), stream_start: i === 0, stream_contiguous: true, stream_seq: i});
-    if (i === 2) await expect(reply.locator("h1")).toHaveText("Release notes");
+    if (i === 2) {
+      await expect(reply.locator("h1")).toHaveText("Release notes");
+      await expect(reply.locator("strong")).toHaveText("Rea");
+    }
   }
   await expect(reply.locator("table")).toHaveCount(2);
   await expect(reply.locator("pre").last()).toContainText("viewport");
+  await expect(reply.locator("strong").first()).toHaveText("Ready");
+  await expect(reply.locator("th").first()).toHaveCSS("padding", "4px 8px");
+  await expect(reply.locator("td").first()).toHaveCSS("padding", "4px 8px");
   const heading = await reply.locator("h1").first().elementHandle();
   const live = await structure(reply);
   const composer = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
