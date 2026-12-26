@@ -79,7 +79,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
   - Clean completion summary grounded in tool receipts.
   - **Long logs:** the task prints and reads at least 60 outputs of 40,000 bytes before one goal check. It is still checked and goes on, never blocked for size.
   - **Real stop reason:** stop two tasks on purpose, one with a wrong model key and one by revoking its GitHub access. Each names that cause and what to do, never "could not be verified" or "did not answer in time".
-  - **Browser in the sandbox:** the task opens a page it serves on its own `localhost`, clicks, and takes a screenshot. The screenshot shows in the chat, and no browser process is left after the run.
+  - **Browser in the sandbox:** on a runner in a Firecracker sandbox, the task opens `https://docs.agentsfleet.net`, follows a link and takes a screenshot. The screenshot shows the second page, and the session closes with the run.
 
 ### E.2 Multi-hour steady + burst soak test (7 hours, 100 fleets, 10 users, ≥50% durable tasks)
 - Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B`.
