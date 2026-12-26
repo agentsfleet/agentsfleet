@@ -213,7 +213,7 @@ Other settings:
 | Setting in the daemon file | Default | Change it when… |
 |---|---|---|
 | `[memory.hybrid] openai_base_url` | `https://api.openai.com/v1` | You point memory extraction and embeddings at an OpenAI-compatible proxy |
-| `[memory.hybrid] llm_model` | `gpt-5.4-nano` | You switch the model used by `memory:ingest` to draw memories |
+| `[memory.hybrid] llm_model` | `gpt-5.4-nano` | You switch the model used by `memory:ingest` to draw memories; it must read at least 272,000 tokens (ME05) |
 | `[memory.hybrid] embed_model` | `text-embedding-3-small` | You switch the embedding model; its width must match EX03 |
 
 The settings under `[memory.hybrid]` govern extraction (`memory:ingest`) and lookup (`memory_recall`) over Postgres `pgvector` and full-text search.
