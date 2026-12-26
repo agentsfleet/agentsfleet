@@ -10,10 +10,10 @@ export type ConnectorFetchError = { code: string; status: number | null };
 export function AppsUnavailable({ error }: { error: ConnectorFetchError }) {
   const detail = ` (${error.code}${error.status === null ? "" : ` · ${error.status}`})`;
   return <EmptyState
-    data-testid="connectors-empty"
+    data-testid="apps-empty"
     icon={<PlugsConnectedIcon size={32} />}
-    title="Couldn't load connectors"
-    description={`Something went wrong fetching the connector list${detail} — refresh to try again.`}
+    title="Couldn't load apps"
+    description={`Something went wrong fetching the app list${detail} — refresh to try again.`}
     action={<RetryConnectors />}
   />;
 }

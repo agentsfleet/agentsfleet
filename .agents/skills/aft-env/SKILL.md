@@ -306,7 +306,7 @@ Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
    Look up `$FIXTURE_EMAIL` in Clerk (`GET https://api.clerk.com/v1/users?email_address=$FIXTURE_EMAIL`), sign a `user.created` event with `cli/test/acceptance/fixtures/svix.ts` and `op://$VAULT/clerk-dev/webhook-secret`, post it to `"$API_URL/v1/auth/identity-events/clerk"`, and wait until Clerk `public_metadata.tenant_id` is populated.
 
    Also check existing Clerk users, including the platform admin and fixture accounts.
-   Replace retired scope tokens (`grant:write` → `access:write`, `grant:read` → `access:read`) in `public_metadata.scopes`.
+   Replace retired scope tokens (`grant:write` → `access:write`, `grant:read` → `access:read`, `connector:write` → `app:write`, `connector:read` → `app:read`) in `public_metadata.scopes`.
    Preserve existing platform scopes (`runner:write`, `model:admin`, `platform-key:admin`, `workspace:any`).
 3. Invite `$FIXTURE_EMAIL` to the owner's account and accept the invite autonomously as `$FIXTURE_EMAIL` (no Clerk password reset needed):
    - Create the invite with the owner's signed-in CLI (`<INVITE_ID>` is `.id`):

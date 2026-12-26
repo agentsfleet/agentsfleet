@@ -11,11 +11,41 @@ use af_wire::run::{
 use afd_fleet::durable_task::{CheckpointMaintenanceCursor, DurableTaskLifecycle as _};
 use sqlx::Connection as _;
 
+async fn verify_writer_release(files: &Files, head: &TurnResume, abandon: bool) -> Checked {
+    let pending = Pending::allocate(
+        files,
+        &[],
+        TurnWorkspace::ApiOnly,
+        Some(head.checkpoint_id.clone()),
+    )
+    .await?;
+    assert_eq!(writer_state(files, &pending).await?, (false, false, false));
+    if abandon {
+        assert!(matches!(
+            files
+                .execute(Action::Abandon(TurnCheckpointAbandon {
+                    checkpoint: pending.reference.clone(),
+                }))
+                .await?,
+            Response::Abandoned
+        ));
+    } else {
+        assert!(matches!(
+            files
+                .execute(Action::PinRelease(TurnCheckpointPinRelease {
+                    checkpoint: pending.reference.clone(),
+                }))
+                .await?,
+            Response::PinReleased
+        ));
+    }
+    assert_eq!(writer_state(files, &pending).await?, (false, abandon, true));
+    assert_preserved_head_and_refused_commit(files, &pending, head).await
+}
+
 #[tokio::test]
 async fn uncaptured_read_abandon_and_pin_release_preserve_previous_head() -> Checked {
     let files = isolated().await?;
-
-    // 1. Reading an uncaptured assignment allocates no recovery state.
     assert!(
         files
             .store
@@ -26,52 +56,8 @@ async fn uncaptured_read_abandon_and_pin_release_preserve_previous_head() -> Che
     assert_eq!(private_rows(&files).await?, (0, 0, 0));
 
     let head = committed(&files).await?;
-
-    // 2. Abandon releases writer and keeps the previous head.
-    let abandoned = Pending::allocate(
-        &files,
-        &[],
-        TurnWorkspace::ApiOnly,
-        Some(head.checkpoint_id.clone()),
-    )
-    .await?;
-    assert_eq!(
-        writer_state(&files, &abandoned).await?,
-        (false, false, false)
-    );
-    assert!(matches!(
-        files
-            .execute(Action::Abandon(TurnCheckpointAbandon {
-                checkpoint: abandoned.reference.clone(),
-            }))
-            .await?,
-        Response::Abandoned
-    ));
-    assert_eq!(writer_state(&files, &abandoned).await?, (false, true, true));
-    assert_preserved_head_and_refused_commit(&files, &abandoned, &head).await?;
-
-    // 3. Releasing a writer pin preserves both the pending plan and the previous head.
-    let released = Pending::allocate(
-        &files,
-        &[],
-        TurnWorkspace::ApiOnly,
-        Some(head.checkpoint_id.clone()),
-    )
-    .await?;
-    assert_eq!(
-        writer_state(&files, &released).await?,
-        (false, false, false)
-    );
-    assert!(matches!(
-        files
-            .execute(Action::PinRelease(TurnCheckpointPinRelease {
-                checkpoint: released.reference.clone(),
-            }))
-            .await?,
-        Response::PinReleased
-    ));
-    assert_eq!(writer_state(&files, &released).await?, (false, false, true));
-    assert_preserved_head_and_refused_commit(&files, &released, &head).await?;
+    verify_writer_release(&files, &head, true).await?;
+    verify_writer_release(&files, &head, false).await?;
 
     files.finish().await;
     Ok(())

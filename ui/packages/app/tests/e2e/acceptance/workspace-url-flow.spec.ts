@@ -45,7 +45,7 @@ test.describe("workspace in the URL", () => {
     // The original bug: the connectors region failed to load ("Couldn't load
     // connectors"). It must render, with no load-failure banner.
     await expect(page.getByTestId("apps-catalog")).toBeVisible();
-    await expect(page.getByText(/couldn'?t load connectors/i)).toHaveCount(0);
+    await expect(page.getByText(/couldn'?t load apps/i)).toHaveCount(0);
   });
 
   test("switching workspace changes the URL and preserves the sub-page", async ({ page }) => {

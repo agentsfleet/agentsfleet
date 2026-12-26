@@ -201,9 +201,9 @@ pub(super) const APP: &[Problem] = &[
     Problem {
         code: error_code::APP_NOT_CONFIGURED,
         status: 503,
-        title: "Connector not configured",
-        hint: "An operator must configure this provider app before workspaces can connect.",
-        user_message: Some("This connector isn't set up yet. Contact your operator to enable it."),
+        title: "App not configured",
+        hint: "An operator must configure this provider app before organizations can connect.",
+        user_message: Some("This app isn't set up yet. Contact your operator to enable it."),
     },
     Problem {
         code: error_code::APP_STATE_INVALID,
@@ -217,7 +217,7 @@ pub(super) const APP: &[Problem] = &[
     Problem {
         code: error_code::APP_VENDOR_DEADLINE,
         status: 502,
-        title: "Connector vendor call exceeded its deadline",
+        title: "App vendor call exceeded its deadline",
         hint: "An outbound provider call timed out or could not reach the provider. Retry once; if it continues, check provider status and network access.",
         user_message: Some("We couldn't reach that service right now. Try again shortly."),
     },
@@ -225,7 +225,7 @@ pub(super) const APP: &[Problem] = &[
         code: error_code::APP_OAUTH_EXCHANGE_FAILED,
         status: 502,
         title: "App OAuth exchange failed",
-        hint: "The connector's OAuth exchange was rejected. Start the connect again; if it repeats, check the provider app credentials and redirect URL.",
+        hint: "The app's OAuth exchange was rejected. Start the connect again; if it repeats, check the provider app credentials and redirect URL.",
         user_message: Some(
             "That connection didn't go through. Try connecting again from the dashboard.",
         ),

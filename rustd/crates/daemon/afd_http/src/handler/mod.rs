@@ -139,7 +139,7 @@ pub fn provider_of(segment: &str) -> Result<afd_app::Provider, Refusal> {
 /// tells a dashboard rendering a card that the card is stale.
 #[must_use]
 pub fn unknown_provider() -> Refusal {
-    Refusal::coded(af_core::error_code::APP_UNKNOWN, "Unknown connector")
+    Refusal::coded(af_core::error_code::APP_UNKNOWN, "Unknown app")
 }
 
 /// The fleet named in a path, still text.

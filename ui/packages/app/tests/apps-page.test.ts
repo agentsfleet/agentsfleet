@@ -44,12 +44,12 @@ describe("organization apps loading", () => {
     expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token");
     expect(markup).toContain("Support Jira");
     expect(markup).toContain("slack");
-    expect(markup).not.toContain("load connectors");
+    expect(markup).not.toContain("load apps");
   });
 
   it("does not report an empty app list as a load failure", async () => {
     getCatalog.mockResolvedValueOnce([]);
-    expect(renderToStaticMarkup((await load()).props.children[0])).not.toContain("load connectors");
+    expect(renderToStaticMarkup((await load()).props.children[0])).not.toContain("load apps");
   });
 
   it.each([new Error("unavailable"), new ApiError("unavailable", 503, "UZ-INTERNAL-003")])("shows a retryable load failure, never invented connection data: %s", async error => {

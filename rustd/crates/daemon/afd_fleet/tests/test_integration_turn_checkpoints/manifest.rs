@@ -138,19 +138,25 @@ fn incompatible(result: Checked<Response>) -> Checked {
     Ok(())
 }
 
-#[tokio::test]
-async fn manifest_validation_rejects_bad_ordinals_and_invalid_graphs_before_committing_valid_links()
--> Checked {
-    let files = Files::new().await?;
+async fn write_all_pages(
+    pending: &Pending,
+    files: &Files,
+    pages: Vec<Vec<CheckpointEntry>>,
+) -> Checked<Vec<(String, String)>> {
+    let mut digests = Vec::new();
+    for (number, (id, entries)) in pending.plan.page_ids.iter().zip(pages).enumerate() {
+        digests.push(
+            pending
+                .write(files, id.clone(), u32::try_from(number)?, entries)
+                .await?,
+        );
+    }
+    Ok(digests)
+}
 
-    // 1. A page cannot change its preallocated ordinal.
-    let bad_ordinal = Pending::new(&files, &[Vec::new()]).await?;
-    let id = bad_ordinal
-        .plan
-        .page_ids
-        .first()
-        .ok_or("page identity")?
-        .clone();
+async fn reject_bad_ordinal(files: &Files) -> Checked {
+    let bad = Pending::new(files, &[Vec::new()]).await?;
+    let id = bad.plan.page_ids.first().ok_or("page identity")?.clone();
     let page = CheckpointPage {
         page_number: 1,
         entries: Vec::new(),
@@ -160,17 +166,24 @@ async fn manifest_validation_rejects_bad_ordinals_and_invalid_graphs_before_comm
     incompatible(
         files
             .execute(Action::PageWrite(TurnCheckpointPageWrite {
-                checkpoint: bad_ordinal.reference.clone(),
+                checkpoint: bad.reference.clone(),
                 page_id: id,
                 digest: af_core::etag::sha256_hex(&serde_json::to_vec(&page)?),
                 contents: page,
             }))
             .await,
     )?;
-    no_head(&files).await?;
-    bad_ordinal.abandon(&files).await?;
+    no_head(files).await?;
+    bad.abandon(files).await
+}
 
-    // 2. Cyclic, escaping, and cross-page descending link graphs never replace the ready head.
+#[tokio::test]
+async fn manifest_validation_rejects_bad_ordinals_and_invalid_graphs_before_committing_valid_links()
+-> Checked {
+    let files = Files::new().await?;
+    reject_bad_ordinal(&files).await?;
+
+    // Cyclic, escaping, and cross-page descending link graphs never replace the ready head.
     for pages in [
         vec![vec![link("a", "a")]],
         vec![vec![link("a", "b")], vec![link("b", "a")]],
@@ -178,30 +191,16 @@ async fn manifest_validation_rejects_bad_ordinals_and_invalid_graphs_before_comm
         vec![vec![link("b", ".")], vec![link("a", ".")]],
     ] {
         let pending = Pending::new(&files, &pages).await?;
-        let mut digests = Vec::new();
-        for (number, (id, entries)) in pending.plan.page_ids.iter().zip(pages).enumerate() {
-            digests.push(
-                pending
-                    .write(&files, id.clone(), u32::try_from(number)?, entries)
-                    .await?,
-            );
-        }
+        let digests = write_all_pages(&pending, &files, pages).await?;
         incompatible(pending.commit(&files, &digests).await)?;
         no_head(&files).await?;
         pending.abandon(&files).await?;
     }
 
-    // 3. Contained link chains remain publishable on the same store once valid.
+    // Contained link chains remain publishable on the same store once valid.
     let valid_pages = vec![vec![link("a", ".")], vec![link("b", "a/saved")]];
     let pending = Pending::new(&files, &valid_pages).await?;
-    let mut digests = Vec::new();
-    for (number, (id, entries)) in pending.plan.page_ids.iter().zip(valid_pages).enumerate() {
-        digests.push(
-            pending
-                .write(&files, id.clone(), u32::try_from(number)?, entries)
-                .await?,
-        );
-    }
+    let digests = write_all_pages(&pending, &files, valid_pages).await?;
     assert!(matches!(
         pending.commit(&files, &digests).await?,
         Response::Committed(_)

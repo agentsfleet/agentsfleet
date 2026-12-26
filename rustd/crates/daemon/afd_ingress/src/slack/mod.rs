@@ -119,7 +119,7 @@ impl Ingress {
     }
 
     /// Checks whether Slack user `(team_id, user_id)` is linked to a current
-    /// member of `workspace` in `app.person_links` (`M269_002` §3).
+    /// member of `workspace` in `app.person_links`.
     ///
     /// # Errors
     /// Reports a datastore failure.

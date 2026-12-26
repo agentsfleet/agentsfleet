@@ -14,12 +14,12 @@
 //! the value comes from a fixed allowlist would be a promise a reader has to
 //! verify by following the value back.
 //!
-//! Here it is not a promise. [`SortOrder::order_by`] is a method on a `Copy`
-//! enum, and the only way to obtain one of those enums is
-//! [`SortOrder::parse`], which answers `None` for anything it does not
-//! recognise. There is no expression anywhere that turns a query string into an
-//! ORDER BY clause, so there is nothing to audit — a caller-supplied sort is
-//! not a value this module can produce.
+//! Here it is not a promise. Every ordering is a `Copy` enum implementing
+//! [`SortOrder`], obtained only from [`SortOrder::parse`], which answers
+//! `None` for anything it does not recognise, and decoded through
+//! [`SortOrder::boundary`]. There is no expression anywhere that turns a query
+//! string into an ORDER BY clause, so there is nothing to audit — a
+//! caller-supplied sort is not a value this module can produce.
 //!
 //! # Why this is in the value layer and not beside the handlers
 //!

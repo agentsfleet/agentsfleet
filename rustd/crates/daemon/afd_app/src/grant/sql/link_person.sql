@@ -1,5 +1,5 @@
 INSERT INTO app.person_links (tenant_id, connection_id, team_id, external_user_id, user_id, created_at, updated_at)
-SELECT m.tenant_id, i.id, $2, $3, u.id, clock_timestamp(), clock_timestamp()
+SELECT m.tenant_id, i.id, $2, $3, u.id, now(), now()
 FROM identity.users u
 JOIN identity.memberships m ON m.tenant_id = $1 AND m.user_id = u.id
 JOIN app.connections i ON i.tenant_id = $1 AND i.provider = 'slack' AND i.external_account_id = $2

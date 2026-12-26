@@ -129,3 +129,62 @@ async fn assert_managed_server_refusals(fx: &Fixture) {
         .expect_err("managed delete must fail");
     assert_eq!(managed_del.code(), error_code::INVALID_REQUEST);
 }
+
+#[tokio::test]
+async fn deleting_a_custom_server_removes_only_its_own_tenant_token() {
+    let (owner, other) = (Fixture::setup().await, Fixture::setup().await);
+    let server = owner
+        .servers
+        .create(
+            &owner.tenant,
+            sample_server("docs", Some("fixture-token")),
+            NOW,
+        )
+        .await
+        .expect("create token-backed server");
+    let key = server.secret_name.as_deref().expect("inline token key");
+    let kind = afd_vault::Kind::McpToken;
+    other
+        .seed_tenant_secret(key, kind, r#"{"token":"other-fixture"}"#)
+        .await;
+
+    let exists = |tenant| owner.vault.tenant_exists_with_kind(tenant, key, kind);
+    assert!(
+        !other
+            .servers
+            .delete(&other.tenant, &server.id)
+            .await
+            .expect("foreign id")
+    );
+    assert!(
+        exists(&owner.tenant)
+            .await
+            .expect("owner token survived foreign deletion")
+    );
+    assert!(
+        owner
+            .servers
+            .delete(&owner.tenant, &server.id)
+            .await
+            .expect("authorized removal")
+    );
+    assert!(
+        !exists(&owner.tenant)
+            .await
+            .expect("deleted server must leave no token")
+    );
+    assert!(
+        exists(&other.tenant)
+            .await
+            .expect("same key in another tenant is independent")
+    );
+    assert!(
+        !owner
+            .servers
+            .delete(&owner.tenant, &server.id)
+            .await
+            .expect("repeat removal")
+    );
+    other.cleanup().await;
+    owner.cleanup().await;
+}

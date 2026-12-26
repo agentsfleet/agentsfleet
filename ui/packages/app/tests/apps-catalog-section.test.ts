@@ -75,7 +75,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
     {
       label: "surfaces fetch error code and HTTP status when captured (test_connector_fetch_error_logged)",
       catalogError: { code: "UZ-INTERNAL-003", status: 500 },
-      include: ["Couldn't load connectors", "UZ-INTERNAL-003", "500"],
+      include: ["Couldn't load apps", "UZ-INTERNAL-003", "500"],
       exclude: [],
     },
     {
@@ -88,7 +88,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
     render(React.createElement(AppsCatalogSection, {
       workspaceId: WS, catalog: [], unavailable: React.createElement(AppsUnavailable, { error: catalogError }),
     }));
-    const empty = screen.getByTestId("connectors-empty");
+    const empty = screen.getByTestId("apps-empty");
     expect(screen.queryByText("No matching apps")).toBeNull();
     expect(screen.queryByTestId("app-github")).toBeNull();
     for (const text of include) expect(empty.textContent).toContain(text);
