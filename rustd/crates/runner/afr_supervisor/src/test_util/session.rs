@@ -23,7 +23,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 #[derive(Debug)]
 pub struct Session {
     plane: ControlPlane,
-    assignments: tokio::sync::Mutex<mpsc::Receiver<Assigned>>,
+    assignments: tokio::sync::Mutex<mpsc::UnboundedReceiver<Assigned>>,
     held: Mutex<HashMap<Uuid7, RunRegistration>>,
     halt: Arc<Halt>,
     owner: AbortOnDropHandle<Result<()>>,

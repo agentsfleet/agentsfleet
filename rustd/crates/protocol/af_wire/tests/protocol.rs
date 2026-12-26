@@ -1,6 +1,6 @@
 //! Bounds and billing acknowledgements are identical on either carrier.
 
-use af_wire::protocol::{Answer, Down, RUNS_MAX, StreamKind, Up};
+use af_wire::protocol::{Answer, Down, StreamKind, Up};
 use garde::Validate as _;
 use serde::de::Error as _;
 use serde_json::{error::Category, json};
@@ -32,7 +32,7 @@ fn a_request_identifier_cannot_be_zero_or_negative() -> serde_json::Result<()> {
 }
 
 #[test]
-fn a_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
+fn a_heartbeat_names_every_run_a_host_holds() -> serde_json::Result<()> {
     let host_facts = json!({
         "capability_report": null,
         "selftest": null,
@@ -40,7 +40,7 @@ fn a_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
         "closing": false,
         "host": { "cpu_count": null, "memory_bytes": null, "free_disk_bytes": null }
     });
-    for (count, allowed) in [(0, true), (RUNS_MAX, true), (RUNS_MAX + 1, false)] {
+    for count in [0, 65, 1_000] {
         let body = json!({
             "type": "heartbeat",
             "request_id": 1,
@@ -51,41 +51,23 @@ fn a_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
             "closing": false
         });
         let encoded = body.to_string();
+        assert!(encoded.len() < StreamKind::Control.message_bytes_max());
         let decoded: Up<'_> = serde_json::from_str(&encoded)?;
-        if allowed {
-            decoded.validate().map_err(serde_json::Error::custom)?;
-        } else {
-            let report = required(decoded.validate().err())?;
-            assert!(report.to_string().contains("active_attempts"));
-        }
+        decoded.validate().map_err(serde_json::Error::custom)?;
     }
     Ok(())
 }
 
 #[test]
-fn hello_bounds_running_runs_and_credits() -> serde_json::Result<()> {
-    for (running, credits, allowed) in [
-        (RUNS_MAX, RUNS_MAX, true),
-        (RUNS_MAX + 1, 0, false),
-        (0, RUNS_MAX + 1, false),
-    ] {
+fn a_hello_names_every_run_and_every_idle_worker() -> serde_json::Result<()> {
+    for (running, credits) in [(65, 0), (0, 65)] {
         let body = json!({
             "type": "hello", "request_id": 1,
             "running": vec![RUN; running], "credits": credits,
         });
         let encoded = body.to_string();
         let decoded: Up<'_> = serde_json::from_str(&encoded)?;
-        if allowed {
-            decoded.validate().map_err(serde_json::Error::custom)?;
-        } else {
-            let report = required(decoded.validate().err())?;
-            let field = if running > RUNS_MAX {
-                "running"
-            } else {
-                "credits"
-            };
-            assert!(report.to_string().contains(field));
-        }
+        decoded.validate().map_err(serde_json::Error::custom)?;
     }
     Ok(())
 }

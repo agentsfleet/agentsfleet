@@ -92,7 +92,7 @@ pub(crate) struct Runner {
     /// The daemon.
     pub(crate) plane: ControlPlane,
     pub(crate) downlink: downlink::Downlink,
-    pub(crate) assignments: tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    pub(crate) assignments: tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     /// The storage root.
     pub(crate) home: StorageHome,
     /// Builds each run's sandbox.
@@ -257,7 +257,7 @@ async fn serve_from_with(
 
 type BuiltLessee = (
     downlink::Downlink,
-    tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     Arc<Lessee>,
 );
 
@@ -302,7 +302,7 @@ fn build_lessee(
 async fn serve_composed(
     lessee: Arc<Lessee>,
     downlink: downlink::Downlink,
-    assignments: tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    assignments: tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     (probe, sandboxes): (&HostProbe, &std::path::Path),
 ) -> Result<()> {
     let (assignment, watching) = watch::channel(Assignment::initial());

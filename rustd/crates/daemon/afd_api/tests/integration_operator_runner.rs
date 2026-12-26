@@ -197,8 +197,8 @@ async fn assert_runner_policy_and_actions(router: &axum::Router, token: &str, pa
             .await
             .pointer("/assigned_policy/worker_count")
             .and_then(Value::as_u64),
-        Some(64),
-        "the shared policy bound is reflected on the wire"
+        Some(99),
+        "the stored worker count is on the wire"
     );
 
     let selftest = patch(router, token, path, r#"{"action":"self_test"}"#).await;
@@ -283,8 +283,8 @@ async fn enrol(router: &axum::Router, token: &str, host: &str) -> Uuid7 {
         enrolled
             .pointer("/assigned_policy/worker_count")
             .and_then(Value::as_u64),
-        Some(64),
-        "the HTTP reply carries the clamped policy that was stored"
+        Some(99),
+        "the HTTP reply carries the policy that was stored"
     );
     enrolled_runner
 }

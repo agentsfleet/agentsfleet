@@ -219,9 +219,6 @@ pub async fn earliest_outstanding_run_expiry(
 }
 
 /// Triggers the production departure hook for a connection holding `runs` (`M266_001` §4).
-///
-/// # Errors
-/// Propagates cache insertion bounds failures.
 pub fn depart_with_runs(
     gateway: &Gateway,
     runner: Uuid7,
@@ -229,11 +226,10 @@ pub fn depart_with_runs(
     runs: Vec<afd_fleet::run::AssignedRun>,
     superseded: bool,
     draining: bool,
-) -> Result<()> {
+) {
     let cache = Arc::new(RunCache::default());
-    let now = gateway.inner.dependencies.wall_clock.now();
     for run in runs {
-        cache.insert(run, now)?;
+        cache.insert(run);
     }
     let handle = make_handle(
         runner,
@@ -249,7 +245,6 @@ pub fn depart_with_runs(
         handle.drain.cancel();
     }
     crate::connection::departure::depart(gateway, &handle, &cache);
-    Ok(())
 }
 
 /// Runs the production silence visit for `runner`, publishing `Subject::ThreadWake`

@@ -14,10 +14,9 @@ use serde::Deserialize;
 
 use super::tuning::SandboxTuning;
 
-/// The last first jail user and group the range still fits under: one id per
-/// worker follows it, and `(uid_t) -1` means "no change" to every identity
-/// call, so the range stops below it.
-const FIRST_JAIL_ID_MAX: u32 = u32::MAX - 1 - af_core::limits::MAX_WORKERS;
+/// The last user and group Linux has: `(uid_t) -1` means "no change" to every
+/// identity call.
+const FIRST_JAIL_ID_MAX: u32 = u32::MAX - 1;
 /// The microVMs booted ahead of their runs, by default: 4 is Indy's number
 /// (Indy, Nov 26, 2026: "Build now, pool of 4").
 const WARM_POOL: u32 = 4;

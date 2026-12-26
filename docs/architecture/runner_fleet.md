@@ -159,9 +159,9 @@ Under `agentsfleet platform runners`, use `history <RUNNER_ID> --event-type runn
 
 ### Capacity and parked sandboxes
 
-The daemon sets `worker_count` from 1 to 64 (`af_core::limits::MAX_WORKERS`). To assign work, it locks the runner row, counts live runs and inserts the new run in one transaction. A parked sandbox holds no worker.
+The daemon sends `worker_count`, which is 1 or more. To assign work, it locks the runner row, counts live runs and inserts the new run in one transaction. A parked sandbox holds no worker.
 
-The runner sets its [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) to the lowest of `worker_count`, `sandboxes_max` and the frame's run limit.
+The runner sets its [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) to the lower of `worker_count` and `sandboxes_max`.
 Memory or disk limits can stop new assignments even when workers are free.
 
 If `worker_count` falls below the number of live runs, the daemon stops new assignments until active runs finish. See [Concurrency](concurrency.md) for lock order.

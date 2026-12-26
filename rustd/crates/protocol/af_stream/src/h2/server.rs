@@ -151,7 +151,7 @@ where
             result = workers.join_next(), if !workers.is_empty() => {
                 if let Some(Err(source)) = result { crate::server::observe(Err(source.into()), Transport::H2); }
             }
-            accepted = listener.accept(), if workers.len() < 512 => {
+            accepted = listener.accept() => {
                 let (socket, peer) = match accepted {
                     Ok(accepted) => accepted,
                     Err(source) => break Err(source.into()),

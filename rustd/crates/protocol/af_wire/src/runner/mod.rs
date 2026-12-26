@@ -24,7 +24,7 @@ mod selftest;
 
 pub use self::capability::{CapabilityReport, HostFacts};
 pub use self::engine::{Isolation, Kvm, SandboxEngine};
-pub use self::parked::{FLEET_ID_TEXT_BYTES, PARKED_MAX, ParkedFleets};
+pub use self::parked::{FLEET_ID_TEXT_BYTES, ParkedFleets};
 use self::rules::registry_entry;
 pub use self::rules::{
     HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES, REGISTRY_PORT_MAX_DIGITS, label_list,
@@ -189,7 +189,7 @@ pub struct HeartbeatRequest<'a> {
     #[serde(borrow)]
     #[cfg_attr(
         feature = "openapi",
-        schema(value_type = Vec<String>, max_items = 64, min_length = 36, max_length = 36)
+        schema(value_type = Vec<String>, min_length = 36, max_length = 36)
     )]
     pub parked: ParkedFleets<'a>,
     /// True when the runner's parked-sandbox list is final. Any previously parked sandbox missing

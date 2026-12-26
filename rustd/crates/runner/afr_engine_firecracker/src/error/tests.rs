@@ -72,8 +72,8 @@ fn a_booting_failure_says_what_happened_and_carries_its_cause() {
 
     let failures = [
         (
-            jails_held(4),
-            "every one of the 4 jail users of this host is held by a microVM",
+            jails_held(),
+            "every jail user of this host is held by a microVM",
         ),
         (
             exited(status),

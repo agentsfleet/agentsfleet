@@ -10,13 +10,13 @@
 //! credits as it admits.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     num::NonZeroU64,
     sync::Arc,
 };
 
 use af_core::id::Uuid7;
-use af_wire::protocol::{RUNS_MAX, Up};
+use af_wire::protocol::Up;
 use afr_engine::AdmissionBound;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
@@ -38,7 +38,7 @@ pub(crate) struct Running {
     pub(crate) bases_ready: Notify,
 }
 
-/// Capacity and registrations share one snapshot and one insertion bound.
+/// Capacity and registrations share one snapshot.
 #[derive(Debug)]
 struct State {
     runs: HashMap<Uuid7, CancellationToken>,
@@ -49,8 +49,8 @@ struct State {
     /// Registered runs whose inbox received an `InboxReady` wakeup since their last check.
     fold_waits: HashSet<Uuid7>,
     /// `InboxReady` wakeups (keyed by lane or run id) that arrived ahead of `Down::Run`,
-    /// bounded FIFO so stale entries evict rather than saturating permanently.
-    early_fold_waits: VecDeque<Uuid7>,
+    /// dropped with their session.
+    early_fold_waits: HashSet<Uuid7>,
     capacity: usize,
     assignments_seen: u64,
     next_ready: NonZeroU64,
@@ -63,7 +63,7 @@ impl Default for State {
             lanes: HashMap::new(),
             stopped: HashSet::new(),
             fold_waits: HashSet::new(),
-            early_fold_waits: VecDeque::new(),
+            early_fold_waits: HashSet::new(),
             capacity: 0,
             assignments_seen: 0,
             next_ready: NonZeroU64::MIN,
@@ -72,14 +72,14 @@ impl Default for State {
 }
 
 impl Running {
-    /// Offers `workers` credits, or fewer: no more than the frame carries,
-    /// and no more than `bound` admits sandboxes. A bound below the worker
-    /// count is logged each time it changes what is offered.
+    /// Offers `workers` credits, or as many as `bound` admits sandboxes when
+    /// that is fewer. A bound below the worker count is logged each time it
+    /// changes what is offered.
     pub(crate) fn capacity(&self, workers: usize, bound: Option<AdmissionBound>) {
         let admitted = bound.map_or(usize::MAX, |bound| {
             usize::try_from(bound.sandboxes_max).unwrap_or(usize::MAX)
         });
-        let capacity = workers.min(admitted).min(RUNS_MAX);
+        let capacity = workers.min(admitted);
         let mut state = self.state.lock();
         if state.capacity != capacity {
             state.capacity = capacity;
@@ -132,7 +132,7 @@ impl Running {
         cancelled: bool,
     ) -> Result<RunRegistration> {
         let mut state = self.state.lock();
-        if state.runs.len() >= RUNS_MAX || state.runs.contains_key(&run) {
+        if state.runs.contains_key(&run) {
             return Err(ErrorKind::StreamProtocol.into());
         }
         state.assignments_seen = state
@@ -144,9 +144,9 @@ impl Running {
             stop.cancel();
         }
         state.runs.insert(run.clone(), stop.clone());
-        let mut woke = take_early_wait(&mut state.early_fold_waits, &run);
+        let mut woke = state.early_fold_waits.remove(&run);
         if let Some(lane_id) = lane {
-            woke |= take_early_wait(&mut state.early_fold_waits, &lane_id);
+            woke |= state.early_fold_waits.remove(&lane_id);
             state.lanes.insert(run.clone(), lane_id);
         }
         if woke {
@@ -184,7 +184,7 @@ impl Running {
     }
 
     /// Records that a foldable turn arrived for `lane_id` (matching any active run
-    /// on that lane, or retained up to `RUNS_MAX` until `assign_lane` registers it).
+    /// on that lane, or retained until `assign_lane` registers it).
     pub(crate) fn mark_inbox_ready(&self, lane_id: &Uuid7) {
         let mut state = self.state.lock();
         let matching: Vec<Uuid7> = state
@@ -200,11 +200,8 @@ impl Running {
         } else if state.runs.contains_key(lane_id) {
             state.fold_waits.insert(lane_id.clone());
             woke = true;
-        } else if !state.early_fold_waits.contains(lane_id) {
-            if state.early_fold_waits.len() >= RUNS_MAX {
-                state.early_fold_waits.pop_front();
-            }
-            state.early_fold_waits.push_back(lane_id.clone());
+        } else {
+            state.early_fold_waits.insert(lane_id.clone());
         }
         drop(state);
         if woke {
@@ -236,13 +233,6 @@ impl Running {
             stop.cancel();
         }
     }
-}
-
-/// Removes all queued early wakeups matching `target` and returns whether any were present.
-fn take_early_wait(queue: &mut VecDeque<Uuid7>, target: &Uuid7) -> bool {
-    let before = queue.len();
-    queue.retain(|item| item != target);
-    queue.len() < before
 }
 
 /// Logs the host's bound holding its credits below `worker_count`: the

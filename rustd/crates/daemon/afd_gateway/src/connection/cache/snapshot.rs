@@ -3,7 +3,6 @@
 use crate::{Result, error::ErrorKind};
 use af_core::id::Uuid7;
 use af_observability::metrics::label::fleet::DeliveryLane;
-use af_wire::protocol::RUNS_MAX;
 use afd_db::Db;
 use afd_fleet::run::{AssignedRun, Reported, Target};
 use jiff::Timestamp;
@@ -79,22 +78,14 @@ impl TryFrom<&LiveRunRow> for RunRecord {
     }
 }
 
-#[derive(garde::Validate)]
-struct BoundedRows {
-    #[garde(length(max = RUNS_MAX))]
-    rows: Vec<LiveRunRow>,
-}
-
-/// Constructed only after every row fits the protocol's host bound and typed target shape.
+/// Constructed only after every row fits the typed target shape.
 pub(super) struct RunSnapshot(HashMap<Uuid7, RunRecord>);
 
 impl TryFrom<Vec<LiveRunRow>> for RunSnapshot {
     type Error = crate::Error;
 
     fn try_from(rows: Vec<LiveRunRow>) -> Result<Self> {
-        let rows = garde::Unvalidated::new(BoundedRows { rows }).validate()?;
         let records = rows
-            .rows
             .iter()
             .map(|row| {
                 let record = RunRecord::try_from(row)?;
@@ -106,13 +97,12 @@ impl TryFrom<Vec<LiveRunRow>> for RunSnapshot {
 }
 
 impl RunSnapshot {
-    /// Limit plus one detects inconsistent excess rows without truncating valid ownership silently.
+    /// Every run the durable issuer gave this runner and that has not lapsed.
     pub(super) async fn load(database: &Db, runner: &Uuid7) -> Result<Self> {
         let rows =
             sqlx::query_as::<_, LiveRunRow>(include_str!("../sql/select_runner_live_runs.sql"))
                 .bind(runner)
                 .bind(afd_state::sql::RUN_STATUS_ACTIVE)
-                .bind(i64::try_from(RUNS_MAX + 1)?)
                 .fetch_all(&mut *database.acquire().await?)
                 .await?;
         rows.try_into()

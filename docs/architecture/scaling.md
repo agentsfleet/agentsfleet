@@ -18,7 +18,7 @@ If the build finished but its result arrived late, start with [API and database 
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
 | Idle scheduler statements | None: every background task (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`) sleeps on NATS wake + exact next-due deadline (0 idle SQL queries/min) | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
 | Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
-| Workers per runner host | 1 by default, at most 64 | `worker_count`; `MAX_WORKERS` in `af_core/src/limits.rs` |
+| Workers per runner host | 1 by default, as many as the host's memory and disk admit | `worker_count`; `DEFAULT_WORKERS` in `af_core/src/limits.rs` |
 | What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |
 
 ## Why it exists

@@ -10,12 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::{error_code::ErrorCode, id::Uuid7};
-use af_wire::protocol::RUNS_MAX;
 use dashmap::{DashMap, mapref::entry::Entry};
 use jiff::Timestamp;
 use parking_lot::Mutex;
 use tokio::{
-    sync::{Notify, OwnedSemaphorePermit, Semaphore, watch},
+    sync::{Notify, watch},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -36,7 +35,6 @@ struct Run {
 
 pub(crate) struct Renewals {
     runs: DashMap<Uuid7, Arc<Run>>,
-    slots: Arc<Semaphore>,
     /// Most recent host-connection heartbeat deadline confirmed by `Down::Welcome` or `Down::HeartbeatAck`.
     host_heartbeat: Mutex<Option<Timestamp>>,
     /// Each round's wake for the host heartbeat loop.
@@ -47,7 +45,6 @@ impl Default for Renewals {
     fn default() -> Self {
         Self {
             runs: DashMap::new(),
-            slots: Arc::new(Semaphore::new(RUNS_MAX)),
             host_heartbeat: Mutex::new(None),
             beat: Notify::new(),
         }
@@ -85,9 +82,6 @@ impl Renewals {
         deadline: Instant,
         updates: watch::Sender<Option<Renewed>>,
     ) -> Result<Lifetime> {
-        let slot = Arc::clone(&self.slots)
-            .try_acquire_owned()
-            .map_err(crate::error::stream_protocol)?;
         let deadline = Arc::new(Mutex::new(deadline));
         match self.runs.entry(run.clone()) {
             Entry::Occupied(_) => return Err(ErrorKind::StreamProtocol.into()),
@@ -102,7 +96,6 @@ impl Renewals {
             registry: Arc::clone(self),
             run: run.clone(),
             deadline,
-            _slot: slot,
         })
     }
 
@@ -213,7 +206,6 @@ pub(crate) struct Lifetime {
     registry: Arc<Renewals>,
     run: Uuid7,
     deadline: Arc<Mutex<Instant>>,
-    _slot: OwnedSemaphorePermit,
 }
 
 impl Lifetime {

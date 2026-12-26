@@ -5,7 +5,7 @@ use std::{collections::HashSet, sync::Arc};
 use af_core::id::Uuid7;
 use af_stream::OwnedFrame;
 use af_wire::{
-    protocol::{Down, RUNS_MAX, StreamKind},
+    protocol::{Down, StreamKind},
     run::TaggedRun,
 };
 use garde::Validate as _;
@@ -18,10 +18,12 @@ use crate::{Result, error::ErrorKind};
 pub(crate) struct Dispatch<'a> {
     pub(crate) requests: &'a Requests,
     pub(crate) running: &'a Arc<Running>,
-    pub(crate) assignments: &'a mpsc::Sender<Assigned>,
+    pub(crate) assignments: &'a mpsc::UnboundedSender<Assigned>,
     pub(crate) assignment_budget: &'a af_stream::Budget,
     pub(crate) policies: &'a watch::Sender<Option<Arc<OwnedFrame>>>,
     pub(crate) stop: &'a CancellationToken,
+    /// Cancels that came before their assignment, or after their run ended; the
+    /// set goes with its session.
     pub(crate) early_cancel: HashSet<Uuid7>,
 }
 
@@ -74,9 +76,6 @@ impl Dispatch<'_> {
                 // A reconciliation's Cancel names another code and is no Stop.
                 let stopped = error_code == af_core::error_code::RUN_CANCELLED.as_str();
                 if !self.running.cancel(&id, stopped) {
-                    if self.early_cancel.len() == RUNS_MAX && !self.early_cancel.contains(&id) {
-                        return Ok(Progress::Reconnect);
-                    }
                     self.early_cancel.insert(id);
                 }
             }
@@ -147,7 +146,7 @@ impl Dispatch<'_> {
         if pending_folds {
             self.running.mark_inbox_ready(&registration.run);
         }
-        // The fixed run-count bound admits at most one maximum-sized frame per registration.
+        // The run keeps its frame, so the frame leaves the budget the next one is read into.
         frame.try_rebudget(self.assignment_budget, StreamKind::Work)?;
         let assignment = Assigned {
             frame,
@@ -155,7 +154,7 @@ impl Dispatch<'_> {
             session: self.stop.clone(),
         };
         self.assignments
-            .try_send(assignment)
+            .send(assignment)
             .map_err(crate::error::stream_protocol)?;
         Ok(())
     }
@@ -176,10 +175,12 @@ mod tests {
     use tokio::time::Instant;
 
     #[tokio::test]
-    async fn late_cancellation_overflow_recovers_without_halting_the_runner() -> Result<()> {
+    async fn any_number_of_late_cancels_keeps_the_session() -> Result<()> {
+        /// More late cancels than any one host has runs.
+        const LATE: usize = 65;
         let requests = Requests::new();
         let running = Arc::new(Running::default());
-        let (assignments, _receiver) = mpsc::channel(RUNS_MAX);
+        let (assignments, _receiver) = mpsc::unbounded_channel();
         let (policies, _watching) = watch::channel(None);
         let stop = CancellationToken::new();
         let mut dispatch = Dispatch {
@@ -191,7 +192,7 @@ mod tests {
             stop: &stop,
             early_cancel: HashSet::new(),
         };
-        for index in 1..=RUNS_MAX + 1 {
+        for index in 1..=LATE {
             let run = format!("019f0000-0000-7000-8000-{index:012x}");
             let message: Down<'_> = Down::Cancel {
                 run_id: run.into(),
@@ -206,13 +207,9 @@ mod tests {
             )
             .await?;
             let progress = dispatch.frame(StreamKind::Control, frame)?;
-            if index <= RUNS_MAX {
-                assert!(matches!(progress, Progress::Continue));
-            } else {
-                assert!(matches!(progress, Progress::Reconnect));
-            }
+            assert!(matches!(progress, Progress::Continue), "{index}");
         }
-        assert_eq!(dispatch.early_cancel.len(), RUNS_MAX);
+        assert_eq!(dispatch.early_cancel.len(), LATE);
         assert!(!stop.is_cancelled());
         Ok(())
     }
@@ -228,7 +225,7 @@ mod tests {
             FakeAgent::new(Behaviour::Answer),
         );
         let requests = Requests::new();
-        let (assignments, assigned) = mpsc::channel(RUNS_MAX);
+        let (assignments, assigned) = mpsc::unbounded_channel();
         let (policies, _) = watch::channel(None);
         let stop = CancellationToken::new();
         let mut dispatch = Dispatch {
@@ -268,7 +265,7 @@ mod tests {
         use crate::test_support::RUN_ID;
         let running = Arc::new(Running::default());
         let requests = Requests::new();
-        let (assignments, _assigned) = mpsc::channel(RUNS_MAX);
+        let (assignments, _assigned) = mpsc::unbounded_channel();
         let (policies, _) = watch::channel(None);
         let stop = CancellationToken::new();
         let mut dispatch = Dispatch {

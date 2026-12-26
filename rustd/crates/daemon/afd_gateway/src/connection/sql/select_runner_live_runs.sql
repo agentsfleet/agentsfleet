@@ -39,4 +39,3 @@ WHERE l.runner_id = $1 AND l.status = $2
          WHEN tc.closed_at IS NULL THEN tc.heartbeat_expires_at
          ELSE LEAST(tc.closed_at, tc.heartbeat_expires_at)
        END) > statement_timestamp()
-LIMIT $3
