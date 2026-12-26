@@ -94,7 +94,7 @@ async fn refused(case: &Case) {
             "path":["createCommitOnBranch"],"message":"Resource not accessible by integration"}]}}),
     );
     script(&server);
-    let withheld = ("workflow_permission_withheld", WITHHELD);
+    let withheld = ("permission_withheld", WITHHELD);
     for (input, state, refusal) in [
         (workflow, DurableTaskEffectState::Refused, Some(withheld)),
         (

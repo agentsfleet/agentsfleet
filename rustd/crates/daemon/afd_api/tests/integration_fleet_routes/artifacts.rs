@@ -357,8 +357,7 @@ async fn generated_file_invalid_requests_never_reserve_a_slot() {
             &[invalid],
         )
         .await;
-        let refused = reserved.err().map(|refused| refused.code().as_str());
-        assert_eq!(refused, Some("UZ-REQ-001"));
+        assert!(reserved.is_err_and(|refused| refused.code().as_str() == "UZ-REQ-001"));
     }
     assert_eq!(objects.lock().expect("bucket").len(), 0);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.artifacts WHERE turn_id=$1")

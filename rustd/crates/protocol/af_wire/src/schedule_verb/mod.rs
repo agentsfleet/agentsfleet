@@ -144,7 +144,7 @@ pub struct TimerCreateRequest<'a> {
         schema(min_length = 1, max_length = 1_048_576, pattern = "\\S")
     )]
     #[serde(borrow)]
-    #[garde(pattern(r"\S"), custom(nul_free))]
+    #[garde(custom(nonblank), custom(nul_free))]
     pub prompt: Cow<'a, str>,
     /// One-shot timer delay in seconds (mutually exclusive with `cron_expression`).
     #[cfg_attr(feature = "openapi", schema(minimum = 1))]
@@ -180,6 +180,14 @@ pub struct TimerCreateRequest<'a> {
     #[serde(default)]
     #[garde(skip)]
     pub daemon: bool,
+}
+
+/// Refuses a prompt that would wake the fleet with nothing to do.
+fn nonblank<C: ?Sized>(value: &str, _: &C) -> garde::Result {
+    if value.trim().is_empty() {
+        return Err(garde::Error::new("prompt must hold text"));
+    }
+    Ok(())
 }
 
 /// `201 Created` body answered by `POST /v1/runners/me/runs/{run_id}/timers`.

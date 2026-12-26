@@ -102,11 +102,7 @@ pub(super) async fn routed<D: IngressPlane>(
     let fleet_id = fleet.fleet.as_str();
     let turn_id = admitted.stored.id.as_str();
     let thread_unavailable = read.as_ref().err().map(|reason| reason.as_str());
-    let thread_cut = read
-        .as_ref()
-        .ok()
-        .and_then(|replies| replies.cut)
-        .map(Unavailable::as_str);
+    let thread_cut = read.ok().and_then(|read| read.cut).map(Unavailable::as_str);
     {
         let (replayed, thread_fetched, message_count, event) = (
             &admitted.replayed,

@@ -38,8 +38,7 @@ pub(super) async fn publish(
     };
     if let Some(withheld) = session.withheld(input) {
         record::refuse(tasks, &effect).await?;
-        let reason = "workflow_permission_withheld";
-        return refused(tasks, run, &effect, (reason, withheld.to_owned())).await;
+        return refused(tasks, run, &effect, ("permission_withheld", withheld)).await;
     }
     match session.prepare_tree(effect.target()?, input).await {
         Ok(None) => {}
@@ -53,8 +52,7 @@ pub(super) async fn publish(
             let differs = DurableTaskRefusal::TreeDiffers;
             if matches!(error.kind(), ErrorKind::DurableTaskRefused { reason } if *reason == differs)
             {
-                let said = ("tree_differs", differs.detail().to_owned());
-                return refused(tasks, run, &effect, said).await;
+                return refused(tasks, run, &effect, ("tree_differs", differs.detail())).await;
             }
             return Err(error);
         }
@@ -89,7 +87,7 @@ async fn settle(
         Ok(Published::Stale) => record::refuse_issued(tasks, effect).await?,
         Ok(Published::Refused(said)) => {
             record::refuse_issued(tasks, effect).await?;
-            return refused(tasks, run, effect, ("github_refused", said)).await;
+            return refused(tasks, run, effect, ("github_refused", &said)).await;
         }
         Err(error) => {
             record::unknown(tasks, effect).await?;
@@ -109,7 +107,7 @@ async fn refused(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     effect: &row::Effect,
-    (reason, refusal): (&'static str, String),
+    (reason, refusal): (&'static str, &str),
 ) -> Result<(DurableTaskEffect, bool)> {
     let (effect_id, durable_task_id) = (effect.id.as_str(), effect.durable_task_id.as_str());
     tracing::info!(
@@ -119,7 +117,7 @@ async fn refused(
         reason
     );
     let mut receipt = read::one(tasks, run, &effect.id).await?;
-    receipt.refusal = Some(refusal);
+    receipt.refusal = Some(refusal.to_owned());
     Ok((receipt, false))
 }
 

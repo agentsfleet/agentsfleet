@@ -186,10 +186,10 @@ async fn a_thread_cut_short_is_recorded_with_its_reason() {
     let body = mention(&fixture.team, "EvThread07", PERSON, &asked());
     assert_eq!(deliver(&router, &body).await.status(), StatusCode::OK);
 
-    let routed = records.only("slack_mention_routed");
-    assert_eq!(routed.field("thread_cut"), Some("unexpected_status"));
-    assert_eq!(routed.field("thread_unavailable"), None);
-    assert_eq!(routed.field("message_count"), Some("1"));
+    let record = records.only("slack_mention_routed");
+    assert_eq!(record.field("thread_cut"), Some("unexpected_status"));
+    assert_eq!(record.field("thread_unavailable"), None);
+    assert_eq!(record.field("message_count"), Some("1"));
     fixture.cleanup().await;
 }
 
