@@ -1,6 +1,7 @@
 //! Opened grant handle wrapper, webhook secret reader, and install renewal claims.
 
 use std::fmt;
+use std::time::Duration;
 
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
@@ -202,6 +203,29 @@ impl Grants {
             .fetch_all(&mut *conn)
             .await
             .map_err(query("claim stale connector webhooks"))
+    }
+
+    /// When the next dynamic webhook of `provider` is due for renewal: `age`
+    /// after it was last renewed, and `lease` after a renewal that did not
+    /// finish was claimed. `None` when no workspace holds one.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while reading `connector.installs`.
+    pub async fn next_webhook_refresh(
+        &self,
+        provider: Provider,
+        age: Duration,
+        lease: Duration,
+    ) -> Result<Option<Timestamp>> {
+        let mut conn = self.database.acquire().await?;
+        let due: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::NEXT_WEBHOOK_REFRESH)
+            .bind(provider.id())
+            .bind(age.as_secs_f64())
+            .bind(lease.as_secs_f64())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(query("read the next connector webhook renewal"))?;
+        Ok(due.map(jiff_sqlx::Timestamp::to_jiff))
     }
 }
 

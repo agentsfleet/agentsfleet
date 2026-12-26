@@ -108,8 +108,8 @@ Dynamic webhooks use no per-workspace signing secret, though Jira keeps an optio
 The daemon verifies Zoho `X-ZDesk-JWT` headers against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
 
 Jira Cloud dynamic webhooks expire after 30 days.
-The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
-If a renewal fails, the 1-hour claim window lets a replica retry on the next sweep.
+The `connector:webhook_refresh` worker sleeps until a webhook is 15 days old, then renews it.
+If a renewal fails, whichever replica comes to it first tries it again an hour later.
 
 The daemon looks up the route's ID in the list. An ID that names no app returns 404 `UZ-CONN-004`.
 If the system workspace lacks a valid `app-<provider>` entry for a listed app, the daemon returns 503 `UZ-CONN-001`.
