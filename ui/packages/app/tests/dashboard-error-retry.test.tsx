@@ -73,6 +73,8 @@ describe("dashboard error boundary — automatic recovery", () => {
     const first = renderBoundary(reset);
     act(() => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
+      // The timer fired, but React hasn't painted the disabled button yet.
+      screen.getByTestId("dashboard-error-retry").click();
     });
     expect(reset).toHaveBeenCalledOnce();
     first.unmount();

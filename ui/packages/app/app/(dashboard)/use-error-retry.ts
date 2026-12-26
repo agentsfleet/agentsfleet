@@ -60,6 +60,8 @@ export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
   const timersRef = useRef<RetryTimers>({ tick: null, fire: null });
 
   const retryNow = useCallback(() => {
+    // A click can arrive after the timer fires but before React disables the button.
+    if (timersRef.current.fire === null) return;
     // Next keeps this boundary mounted while retry() refreshes the route.
     // Cancel the pending countdown before it can start another refresh.
     clearRetryTimers(timersRef.current);
