@@ -190,7 +190,7 @@ A successful callback saves both records on one database connection.
 | Record | Holds | Used for |
 |---|---|---|
 | Organization vault entry `github` (`vault.tenant_secrets`) | The installation ID | Creating tokens for GitHub calls |
-| `app.connections` row | The organization (`tenant_id`) for `installation_id` and public `metadata` (display labels, routing fields), with no secret | Routing incoming events and rendering connector cards without placing public strings in `vault.tenant_secrets` |
+| `app.connections` row | The organization (`tenant_id`) for `installation_id` and public `metadata` (display labels, routing fields), with no secret | Routing incoming events and rendering app cards without placing public strings in `vault.tenant_secrets` |
 
 **Disconnect** leaves the App and its repository permissions in place on GitHub.
 After a database rebuild, select **Connect** to restore the workspace link.

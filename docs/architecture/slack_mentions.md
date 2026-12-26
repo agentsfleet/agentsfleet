@@ -36,12 +36,12 @@ One bot serves every fleet, so the first word after the bot can tell the daemon 
 
 ### Three things a channel needs
 
-| | Slack connector | Notice owner | Subscription |
+| | Slack app | Notice owner | Subscription |
 |---|---|---|---|
 | What it is | The workspace's Slack credential and link to a Slack team | The fleet the daemon uses to send fixed notices | A fleet's `mention` trigger row |
 | Where it lives | Vault handle and `app.connections` | The existing `app.channels` row | `fleet.triggers` with kind `mention`, source `slack` and one channel ID |
 | Who creates it | A workspace administrator selects **Connect** | The daemon picks an existing subscriber on the first notice | The fleet calls `trigger_add`. You can remove it under **Wakes on**. |
-| What it proves | The daemon can use the workspace's connector | The fleet can carry notices. That alone gives it no right to start a turn or call a model. | The fleet can receive mentions in this channel |
+| What it proves | The daemon can use the workspace's Slack app | The fleet can carry notices. That alone gives it no right to start a turn or call a model. | The fleet can receive mentions in this channel |
 
 The daemon looks up the channel by ID, so you can rename it without changing the subscription.
 
@@ -148,7 +148,7 @@ If Slack cannot return the thread, the worker posts again.
 
 ## Related pages
 
-- [Connectors](apps.md) explains how to connect Slack and where to find the signing secret.
+- [Apps](apps.md) explains how to connect Slack and where to find the signing secret.
 - [Fleets](user_flow.md) explains how a fleet adds a `mention` row and reaches other fleets by name.
 - [Data flow](data_flow.md) follows an event from receipt to reply.
 - [Memory](memory.md) describes what a subscribed fleet keeps across threads.

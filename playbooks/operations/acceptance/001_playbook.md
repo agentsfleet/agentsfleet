@@ -82,7 +82,7 @@ The `redirect_uri` parameter in the address bar is the value under test.
 
 | What you see | Meaning |
 |---|---|
-| The provider's consent screen, or a return to Integrations | The registration matches. |
+| The provider's consent screen, or a return to **Apps & tools** | The registration matches. |
 | `redirect_uri is not associated with this application` (GitHub), `Invalid Redirect Uri` (Zoho), or any wording naming the redirect | Stale. Fix the provider's App settings, not the code. The daemon mints `https://<APP_HOST>/api/apps/<provider>/callback`; stale ones usually hold `https://<API_HOST>/v1/apps/<provider>/callback`. |
 | A provider page saying the app is unavailable | The platform app bag is missing or wrong for this environment; see `credentials_test.sh`. |
 | The provider's sign-in page | Nothing is proved. Sign in and read the next page, or record the provider as unclassified. Never read sign-in as a pass. |

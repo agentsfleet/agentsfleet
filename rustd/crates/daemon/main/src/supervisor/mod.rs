@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-/// How long a task may take to notice cancellation before it is reported,
+/// Shared wall-clock shutdown deadline for all supervised tasks once cancelled,
 /// when `[server] background_task_join_timeout_seconds` names nothing else.
 ///
 /// A deadline at the call site, per Invariant 4, and it exists because the
@@ -102,7 +102,7 @@ impl ShutdownReport {
 pub struct Supervisor {
     token: CancellationToken,
     tasks: Vec<Supervised>,
-    /// How long each task gets to stop once cancelled.
+    /// Shared wall-clock budget for all supervised tasks to stop once cancelled.
     join_timeout: Duration,
 }
 
@@ -117,14 +117,14 @@ impl Supervisor {
         }
     }
 
-    /// Gives each task `timeout` to stop once cancelled, in place of [`JOIN_TIMEOUT`].
+    /// Sets the shared shutdown deadline `timeout` across all supervised tasks, in place of [`JOIN_TIMEOUT`].
     #[must_use]
     pub const fn with_join_timeout(mut self, timeout: Duration) -> Self {
         self.join_timeout = timeout;
         self
     }
 
-    /// How long each task gets to stop once cancelled.
+    /// Shared wall-clock budget for all supervised tasks to stop once cancelled.
     #[must_use]
     pub const fn join_timeout(&self) -> Duration {
         self.join_timeout

@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one platform-owned Pushover application and subscription URL. Any workspace can then enable phone notifications on the Integrations page without registering its own Pushover app.
+Creates one platform-owned Pushover application and subscription URL. Any workspace can then enable phone notifications on the **Apps & tools** page without registering its own Pushover app.
 
 ## Before you begin
 
@@ -42,9 +42,9 @@ Creates one platform-owned Pushover application and subscription URL. Any worksp
 
 ## Verify it works
 
-1. Open the Integrations page for a workspace on the dashboard.
+1. Open the **Apps & tools** page for a workspace on the dashboard.
 2. Confirm the **Pushover** card shows **Not connected** (not **Requires platform setup**) and its **Connect** button is enabled.
-3. Click **Connect**, complete subscription on Pushover, and verify the browser returns to the Integrations page with the card showing **Connected**.
+3. Click **Connect**, complete subscription on Pushover, and verify the browser returns to **Apps & tools** with the card showing **Connected**.
 
 ## Common problems
 

@@ -84,7 +84,7 @@ The runner builds the sandbox while the model starts answering. A tool that need
 The `run_completed` record shows that wait as `sandbox_wait_ms`.
 
 If the build fails, the turn can continue, but sandbox tools return `sandbox_unavailable`.
-The runner never moves a command onto the host. It stops any unfinished build 20 seconds after the turn ends.
+The runner never moves a command onto the host. It cancels any unfinished build as soon as the turn ends.
 
 The final report includes memory changes and the time spent on each part of the run. The worker keeps the report in memory and [retries delivery](runner_protocol.md#results-and-acknowledgements) until the daemon acknowledges it or rejects it permanently.
 

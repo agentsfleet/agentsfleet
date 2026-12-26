@@ -138,12 +138,12 @@ The disposition tells the sender what happens next.
 A message sent by another fleet gets no disposition and always runs separately.
 
 When a task asks a question, the answer belongs to the turn that asked it.
-In one transaction the daemon records the task's stop notification as complete and queues any connector delivery.
+In one transaction the daemon records the task's stop notification as complete and queues any app delivery.
 Replaying the report keeps the existing question and delivery.
 
 Webhook routes verify signatures and ignore the `Authorization` header.
 A webhook's `event_id` is the SHA-256 hash of the signed body, or the Svix delivery ID for `svix-v1`.
-[Connectors](apps.md#github-app-from-install-to-a-routed-event) explains how the daemon finds the fleets for a GitHub App event.
+[Apps](apps.md#github-app-from-install-to-a-routed-event) explains how the daemon finds the fleets for a GitHub App event.
 
 For [rejected deliveries](https://docs.agentsfleet.net/api-reference/error-codes#UZ-WH-020), `UZ-WH-020` indicates a configuration problem.
 `UZ-WH-010` indicates a bad signature and `UZ-WH-011` a stale timestamp.
@@ -233,7 +233,7 @@ When a run asks a question or calls `request_access` for an unapproved credentia
 A card links the question to that turn.
 The fleet can handle later turns while it waits.
 
-If the workspace already has a connection for the integration, that connection resolves the card during `request_access`.
+If the workspace already has a connection for the app, that connection resolves the card during `request_access`.
 The run ends in `waiting` without a message or a fallback question card.
 The daemon wakes runners for the answer turn.
 

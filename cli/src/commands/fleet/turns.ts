@@ -102,7 +102,8 @@ export const turnsEffectFromFlags = (
     const output = yield* Output;
     const http = yield* HttpClient;
 
-    if (!flags.fleetId) {
+    const fleetId = flags.fleetId;
+    if (!fleetId) {
       return yield* Effect.fail(
         new ValidationError({
           detail: "fleet_id is required",
@@ -129,7 +130,7 @@ export const turnsEffectFromFlags = (
           cursor,
         });
         return http
-          .request<unknown>({ path: `${wsFleetTurnsPath(wsId, flags.fleetId!)}?${query}`, token })
+          .request<unknown>({ path: `${wsFleetTurnsPath(wsId, fleetId)}?${query}`, token })
           .pipe(
             Effect.flatMap(checkTurnPage),
             Effect.map((page) => (cursor && since ? cutToWindow(page, since) : page)),

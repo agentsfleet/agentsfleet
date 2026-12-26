@@ -234,6 +234,40 @@ describe("Credentials service", () => {
       Effect.flatMap(Credentials, (c) => c.withRefreshLock!(Effect.succeed("ok"))),
     );
     expect(out).toBe("ok");
+
+    // A waiter that acquires after waiting refreshes the lock mtime at link time
+    // instead of keeping the stale mtime from when waiting began.
+    const holderRelease = await acquireCredentialsLock(process.env, {
+      retryDelayMs: 5,
+      timeoutMs: 500,
+      staleMs: 60_000,
+    });
+    const waiterPromise = acquireCredentialsLock(process.env, {
+      retryDelayMs: 5,
+      timeoutMs: 1_000,
+      staleMs: 60_000,
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    const releasedAt = Date.now();
+    await holderRelease();
+    const waiterRelease = await waiterPromise;
+    expect(statSync(lockPath).mtimeMs).toBeGreaterThanOrEqual(releasedAt - 15);
+    await waiterRelease();
+
+    // A fresh .reclaim guard paces retries until it expires instead of burning
+    // all attempts immediately, then recovers both stale .reclaim and stale lock.
+    const reclaimPath = `${lockPath}.reclaim`;
+    writeFileSync(lockPath, "999999:dead\n");
+    utimesSync(lockPath, past, past);
+    writeFileSync(reclaimPath, "");
+    const reclaimWaitStarted = Date.now();
+    const releaseAfterReclaim = await acquireCredentialsLock(process.env, {
+      retryDelayMs: 10,
+      timeoutMs: 1_000,
+      staleMs: 45,
+    });
+    expect(Date.now() - reclaimWaitStarted).toBeGreaterThanOrEqual(35);
+    await releaseAfterReclaim();
   });
 
   test("acquireCredentialsLock fails fast on stale directory and non-EEXIST open errors", async () => {

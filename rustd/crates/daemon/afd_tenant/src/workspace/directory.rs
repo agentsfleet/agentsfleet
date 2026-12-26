@@ -39,11 +39,12 @@ const TENANT_CONSTRAINT: &str = "fk_workspaces_tenant_id";
 /// conflict into a 500.
 const NAME_CONSTRAINT: &str = "uq_workspaces_tenant_id_name";
 
-/// How many generated names the create tries before reporting the collision.
+/// How many short generated names the create tries before falling back to
+/// appending the workspace `UUIDv7`'s last 12 hex characters.
 ///
-/// The suffix makes a collision roughly one in a million per attempt, so a
-/// third loss in a row is evidence of something broken — an entropy source
-/// gone flat — and worth surfacing rather than retrying forever.
+/// The short suffix makes a collision roughly one in a million per attempt; if
+/// all three collide (for instance, a flat entropy source), the `UUIDv7`-tail
+/// fallback still finishes workspace creation without failing the caller.
 // limit: DM12
 const GENERATED_ATTEMPTS: u32 = 3;
 

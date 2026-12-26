@@ -148,7 +148,7 @@ pub(super) fn finish_plain(
     }
 }
 
-/// Logs a stored reply connector no connector of this build names: the
+/// Logs a stored reply app no app of this build names: the
 /// answer is owed nowhere, as the read used to log.
 pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     let Some(stored) = stored else {
@@ -162,7 +162,7 @@ pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     {
         let (event, message) = (
             &EVENT_REPLY_PROVIDER_UNKNOWN,
-            format_args!("the recorded connector names no connector; the answer is owed nowhere"),
+            format_args!("the recorded app names no app; the answer is owed nowhere"),
         );
         tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
     };

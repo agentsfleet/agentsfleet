@@ -84,17 +84,15 @@ impl Runs {
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(query(CONTEXT_REPLY))?;
-        Ok(stored.and_then(|(connector, address)| {
+        Ok(stored.and_then(|(app, address)| {
             let parsed =
-                Provider::parse(&connector).map(|provider| ReplyDestination { provider, address });
+                Provider::parse(&app).map(|provider| ReplyDestination { provider, address });
             if parsed.is_none() {
                 let (fleet_id, agentsfleet_turn_id, event, message) = (
                     fleet_id.as_str(),
                     turn_id.as_str(),
                     EVENT_REPLY_PROVIDER_UNKNOWN,
-                    format_args!(
-                        "the recorded connector names no connector; the answer is owed nowhere"
-                    ),
+                    format_args!("the recorded app names no app; the answer is owed nowhere"),
                 );
                 tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
             }

@@ -95,7 +95,7 @@ Triggers on `loops.active_turns` and `loops.done_turns` count each opened turn o
 On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
 Every wake-up source drops work into `loops.active_turns` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
-Those sources include user chat, connector webhooks, scheduled timers, subagent rollups, and approval decisions.
+Those sources include user chat, app webhooks, scheduled timers, subagent rollups, and approval decisions.
 Once the answer exists, the daemon deletes that row from `loops.active_turns` and inserts it into append-only `loops.done_turns` with the same `id`.
 
 Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.done_app_turns`, and `billing.usage_events` stays stable forever.
@@ -171,16 +171,16 @@ Deleting the lane removes its items through `thread_id` ([item schema](../../rus
 
 ### loops.done_app_turns
 
-One row per outbound reply owed to an external connector destination (`20261108122700_loops_done_app_turns.sql`).
+One row per outbound reply owed to an external app destination (`20261108122700_loops_done_app_turns.sql`).
 Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
-Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
+App turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
 
 Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
 Every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
 
 Deleting the fleet removes its deliveries through `fleet_id`.
 `UNIQUE (fleet_id, turn_id)` allows one delivery per turn so retries never double-post.
-`turn_id` has no foreign key because a connector notice can need delivery without a corresponding turn.
+`turn_id` has no foreign key because an app notice can need delivery without a corresponding turn.
 
 ### loops.compactions and loops.replay_receipts
 

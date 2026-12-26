@@ -229,7 +229,7 @@ const canAutoRetryRateLimit = (method: HttpMethod, rawBody: unknown): boolean =>
     typeof rawBody.operation_id === "string" &&
     rawBody.operation_id.trim().length > 0);
 
-// limit: CH05
+// limit: CL05
 const MAX_RETRY_AFTER_MS = 60_000;
 
 const waitRetryDelay = async (ms: number, signal: AbortSignal): Promise<void> => {

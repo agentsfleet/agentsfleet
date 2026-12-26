@@ -84,7 +84,7 @@ The [runner crates](./runner_execution.md#crates) communicate with the daemon an
 |---|---|---|---|
 | Native connection | `afr_supervisor::run` | Four streams carry requests and matching replies. Channels and permits limit work in flight. | The connection stays open until workers finish accepted work. The supervisor then joins the task. |
 | Heartbeat policy | `afr_supervisor::run` | The current assignment, in a `watch` channel | Halt, then joined |
-| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 35 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
+| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 275 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start` on a Firecracker runner | The task boots microVMs ahead of time. A run claims one through a channel. | `WarmSlots::shutdown` stops starting new machines, waits for current starts and destroys unclaimed machines. |
 | Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The guest agent has at most eight calls at once; the rest wait their turn. The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
@@ -142,7 +142,7 @@ Opening the wake subscription covers runs that have already expired.
 1. **Identify the shutdown trigger.** `Daemon::run` uses a `biased` `select!` to handle a shutdown signal or a server exit.
    If both are ready during startup, the signal wins (`test_boot_window_sigterm`).
 2. **Cancel and join tasks.** The outer `run` calls `Supervisor::shutdown` even on early return.
-   The supervisor cancels the token and waits up to ten seconds per task by default (`JOIN_TIMEOUT`).
+   The supervisor cancels the token and waits up to ten seconds across all tasks by default (`JOIN_TIMEOUT`).
 3. **Close subscriptions.** `Bus::shutdown` stops each message pump, waking waiting readers with `Closed`.
    The client drains after all pumps finish.
 4. **Release connections.** The caller drops its pools after `Supervisor::shutdown` returns.

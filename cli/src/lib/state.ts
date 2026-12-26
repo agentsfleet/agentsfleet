@@ -132,7 +132,7 @@ async function isLockReclaimable(lockPath: string, staleMs: number): Promise<boo
   return POSITIVE_PID_PATTERN.test(pidText) && isPidDead(Number(pidText));
 }
 
-async function tryReclaimLock(lockPath: string, staleMs: number): Promise<void> {
+async function tryReclaimLock(lockPath: string, staleMs: number): Promise<boolean> {
   const reclaimPath = `${lockPath}.reclaim`;
   let handle: fs.FileHandle;
   try {
@@ -142,9 +142,11 @@ async function tryReclaimLock(lockPath: string, staleMs: number): Promise<void> 
     const stat = await fs.lstat(reclaimPath).catch(ignoreFsError);
     if (stat !== undefined && Date.now() - stat.mtimeMs >= staleMs) {
       await fs.unlink(reclaimPath).catch(ignoreFsError);
+      return true;
     }
-    return;
+    return false;
   }
+  let reclaimed = false;
   try {
     if (await isLockReclaimable(lockPath, staleMs)) {
       try {
@@ -152,11 +154,13 @@ async function tryReclaimLock(lockPath: string, staleMs: number): Promise<void> 
       } catch (unlinkErr) {
         if (errorCode(unlinkErr) !== "ENOENT") throw unlinkErr;
       }
+      reclaimed = true;
     }
   } finally {
     await handle.close();
     await fs.unlink(reclaimPath).catch(ignoreFsError);
   }
+  return reclaimed;
 }
 
 export async function acquireCredentialsLock(
@@ -177,6 +181,8 @@ export async function acquireCredentialsLock(
   try {
     for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt += 1) {
       try {
+        const now = new Date();
+        await fs.utimes(tmpPath, now, now);
         await fs.link(tmpPath, lockPath);
         return async () => {
           const current = await fs.readFile(lockPath, "utf8").catch(ignoreFsError);
@@ -187,8 +193,9 @@ export async function acquireCredentialsLock(
       } catch (err) {
         if (errorCode(err) !== "EEXIST") throw err;
         if (await isLockReclaimable(lockPath, staleMs)) {
-          await tryReclaimLock(lockPath, staleMs);
-          continue;
+          if (await tryReclaimLock(lockPath, staleMs)) {
+            continue;
+          }
         }
         if (Date.now() >= deadline) break;
         const backoff = Math.min(retryDelayMs * (attempt + 1), LOCK_MAX_RETRY_DELAY_MS);

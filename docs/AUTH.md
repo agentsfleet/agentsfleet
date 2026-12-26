@@ -351,7 +351,7 @@ A browser that finished signing up can reach `/` with a token minted before the 
 
 When that refusal meets a token with no tenant, the entry page renders a setup screen. The daemon reads the tenant at the top level or under `metadata.tenant_id`.
 
-The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. The screen gives up after 90 s (`ui/packages/app/app/(entry)/AccountSetup.tsx`).
+The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. After 90 s, the screen shows slower-than-usual guidance with **Try again** and continues polling every 30 s (`ui/packages/app/app/(entry)/AccountSetup.tsx`).
 
 A token that carries a tenant and still lacks the scope gets the error screen. No wait brings back a scope an operator removed.
 
@@ -1439,7 +1439,7 @@ The provider returns to `GET https://<APP_HOST>/api/apps/{provider}/callback`. T
 
 It verifies those three checks before consuming the nonce, exchanging a code, or writing rows. On success, it redirects the browser to `/settings/apps#app-{provider}`. A copied URL cannot bind another person's provider account, and the API host serves no `GET` there.
 
-A missing state is malformed (`UZ-REQ-001`). A forged, expired, replayed, or identity-mismatched state returns `UZ-APP-002 connector_state_invalid`.
+A missing state is malformed (`UZ-REQ-001`). A forged, expired, replayed, or identity-mismatched state returns `UZ-APP-002` (`APP_STATE_INVALID`).
 
 Vendor exchanges and ownership probes run deadline-armed ([`architecture/apps.md`](./architecture/apps.md#bounded-outbound-calls) §"Bounded outbound calls"); a stalled vendor returns 502 `UZ-APP-003` with no vault write. The authenticated callbacks endpoint then hands provider-specific storage to the registry hook:
 
@@ -1559,7 +1559,7 @@ An installation id is a short integer, not a secret. The platform App's key sign
 
 A miss answers `UZ-GH-001`, the same reconnect a handle naming no installation gets. The refusal therefore never reveals whether another workspace holds that installation. The connect flow stores installation ids unpadded, so the row and the mint spell one installation one way.
 
-**A refresh handle posts only where its connect flow points it**. A refresh grant carries the deployment's `<provider>-app` client secret, and a Zoho handle's `accounts_base` names the server it is posted to. The SSRF guard admits any public `https` host, so it does not keep the secret with the provider.
+**A refresh handle posts only where its connect flow points it**. A refresh grant carries the deployment's `app-<provider>` client secret, and a Zoho handle's `accounts_base` names the server it is posted to. The SSRF guard admits any public `https` host, so it does not keep the secret with the provider.
 
 The exchange does. `steer::endpoint` (`rustd/crates/daemon/afd_credential/src/credential/oauth/steer.rs`) dials only the `token_url` in the app's `app.catalog` row or one of `af_core::credential::ZOHO_ACCOUNTS_SERVERS`, the list the connect flow writes from. It refuses anything else before a request is built.
 
@@ -1567,7 +1567,7 @@ The mint check reads the same predicate first, so a forged handle answers `UZ-AP
 
 ### Broker refresh-mint (M108: Zoho, Jira, Linear)
 
-The credential broker (`rustd/crates/daemon/afd_credential/`) resolves a workspace's `<provider>` refresh handle to a short-lived access token on demand. It posts a `grant_type=refresh_token` form to the provider's token endpoint using the `<provider>-app` client id and secret. It then caches the result until expiry minus skew, mirroring the GitHub installation-token mint.
+The credential broker (`rustd/crates/daemon/afd_credential/`) resolves a workspace's `<provider>` refresh handle to a short-lived access token on demand. It posts a `grant_type=refresh_token` form to the provider's token endpoint using the `app-<provider>` client id and secret. It then caches the result until expiry minus skew, mirroring the GitHub installation-token mint.
 
 A revoked token (`invalid_grant`) degrades to `reconnect_required`. It never causes a crash, and a raw refresh token never reaches the runner.
 
@@ -1604,7 +1604,7 @@ The dropped-delivery check is `a_deployment_status_delivery_is_acknowledged_and_
 
 Slack posts channel mentions here. This is **not** the fleet-trigger webhook path. The route template is `/v1/apps/{provider}/events`, with `Guard::WebhookSignature` and no plane (`rustd/crates/daemon/afd_http/src/route/app.rs`).
 
-The route verifies **in the handler** (`verified_connector_events`, `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verify_platform.rs`), because the signing secret is the *platform-app* secret, not a per-fleet workspace credential. Order of operations:
+The route verifies **in the handler** (`verified_app_events`, `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verify_platform.rs`), because the signing secret is the *platform-app* secret, not a per-fleet workspace credential. Order of operations:
 
 1. Resolve `{provider}` to an app with an event ingress (else 404 `UZ-APP-004`) and hold the body to the size cap.
 2. **Read `signing_secret`** from the system workspace's `app-slack` entry on every request (`rustd/crates/daemon/afd_app/src/app.rs`), so a rotated secret needs no restart. No system workspace, no `app-slack` bag, or no `signing_secret` → 401 `UZ-WH-020`. The read precedes the verify because you cannot verify without the secret.
@@ -1643,15 +1643,15 @@ Slack's signature failures share the webhook codes (`UZ-WH-010`, `UZ-WH-011`, §
 
 - Platform shape (registry, archetypes, bounded outbound, add-a-provider recipe, terminology): [`architecture/apps.md`](./architecture/apps.md).
 - Implementation:
-  - `app.catalog` (every app's words, addresses and permissions), `afd_app` (`rustd/crates/daemon/afd_app/src/provider.rs`, the apps with their own code) and `rustd/crates/daemon/afd_credential/src/secrets/connector/mod.rs` (the mint-side registry).
+  - `app.catalog` (every app's words, addresses and permissions), `afd_app` (`rustd/crates/daemon/afd_app/src/provider.rs`, the apps with their own code) and `rustd/crates/daemon/afd_credential/src/secrets/app/mod.rs` (the mint-side registry).
   - The generic connect, callback and status routes in `rustd/crates/daemon/afd_http/src/route/app.rs`.
   - The signed connect state in `rustd/crates/daemon/afd_app/src/state/mod.rs`.
-  - The mint-side `<provider>-app` credentials in `rustd/crates/daemon/afd_credential/src/credential/platform/mod.rs`, and the refresh-token grant in `rustd/crates/daemon/afd_credential/src/credential/oauth/mod.rs`. The GitHub App exchange in `rustd/crates/daemon/afd_credential/src/credential/github/exchange.rs`. The mint cache in `rustd/crates/daemon/afd_credential/src/credential/broker/mod.rs`.
+  - The mint-side `app-<provider>` credentials in `rustd/crates/daemon/afd_credential/src/credential/platform/mod.rs`, and the refresh-token grant in `rustd/crates/daemon/afd_credential/src/credential/oauth/mod.rs`. The GitHub App exchange in `rustd/crates/daemon/afd_credential/src/credential/github/exchange.rs`. The mint cache in `rustd/crates/daemon/afd_credential/src/credential/broker/mod.rs`.
   - `afd_credential` owns the bounded outbound. The Slack and GitHub App ingress live in `afd_api_ingress`.
   - Per-connection/webhook handles are vaulted under their bare provider/source name, with no storage-key prefix (M121).
 - Scopes, in `rustd/crates/daemon/afd_http/src/route/app.rs`:
   - `AppRoute::Connect` and `Complete` → `app:write`
   - `Status` GET → `app:read`, DELETE → `app:write`
   - `Catalog` → `app:read`
-  - The compatibility `Callback` and `Events` routes take no bearer by design.
+  - `Events` takes no bearer by design; `AppRoute::Complete` requires `Guard::Bearer` and `app:write`.
 - Error registry: `rustd/crates/foundation/af_core/src/error_code/app.rs`, statuses in `rustd/crates/foundation/af_core/src/problem/app.rs`.

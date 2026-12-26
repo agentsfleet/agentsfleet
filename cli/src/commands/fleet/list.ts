@@ -61,7 +61,7 @@ export const listEffectFromFlags = Effect.fn("fleet.list")(function* (
           token,
         });
         yield* decodeFleetPage(pageBody);
-        return pageBody as Record<string, unknown> & { next_cursor?: string | null };
+        return pageBody;
       }),
   );
   const res = yield* decodeFleetPage(body);

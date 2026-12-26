@@ -196,6 +196,6 @@ A run that starts from a GitHub event does not receive that history.
 
 - [Fleets](user_flow.md): access, triggers and talking to a fleet.
 - [Data flow](data_flow.md): intake, assignment, reports and deliveries for every producer.
-- [Connectors](apps.md): the GitHub App and how a delivery finds its fleets.
+- [Apps](apps.md): the GitHub App and how a delivery finds its fleets.
 - [Runner runtime](runner_execution.md): the sandbox, egress rules and repository writes.
 - [Durable tasks](durable_tasks.md): work on an existing PR that continues across runs.

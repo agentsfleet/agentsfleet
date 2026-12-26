@@ -26,6 +26,9 @@ const CURSOR_REPEATED = Object.freeze({
   subagent: "SUBAGENT_LIST_CURSOR_REPEATED",
 });
 
+const readRecordField = (env: object, key: string): unknown =>
+  new Map<string, unknown>(Object.entries(env)).get(key);
+
 /**
  * Fetches one page when `requestedLimit` fits within the server's per-page
  * ceiling (or is omitted), or walks consecutive cursors up to `requestedLimit`
@@ -39,7 +42,7 @@ export const readLimitedPages = <
   requestedLimit: number | undefined,
   initialCursor: string | undefined,
   fetchPage: (pageLimit: number | undefined, cursor: string | undefined) => Effect.Effect<Env, CliError, R>,
-  itemsKey: keyof Env & string = "items" as keyof Env & string,
+  itemsKey = "items",
 ): Effect.Effect<Env, CliError, R> => Effect.gen(function* () {
   if (requestedLimit === undefined || requestedLimit <= SERVER_PAGE_MAX) {
     return yield* fetchPage(requestedLimit, initialCursor);
@@ -50,10 +53,10 @@ export const readLimitedPages = <
   for (;;) {
     const pageLimit = Math.min(requestedLimit - rows.length, SERVER_PAGE_MAX);
     const env = yield* fetchPage(pageLimit, cursor);
-    const raw = (env as Record<string, unknown>)[itemsKey];
+    const raw = readRecordField(env, itemsKey);
     const added = Array.isArray(raw) ? raw.length : 0;
     if (Array.isArray(raw)) rows.push(...raw);
-    const nextRaw = (env as Record<string, unknown>)["next_cursor"];
+    const nextRaw = readRecordField(env, "next_cursor");
     const next = typeof nextRaw === "string" && nextRaw.length > 0 ? nextRaw : null;
     if (rows.length >= requestedLimit || next === null || added === 0) {
       return { ...env, [itemsKey]: rows, next_cursor: next };
@@ -100,7 +103,8 @@ export const readEveryPage = <Row>(
     const query = next && `?${new URLSearchParams({ [QUERY_STARTING_AFTER]: next }).toString()}`;
     const body = yield* http.request<Record<string, unknown>>({ path: `${path}${query}`, token });
     const page = yield* decode(body);
-    rows.push(...(body["items"] as ReadonlyArray<unknown>));
+    const rawItems = body["items"];
+    rows.push(...(Array.isArray(rawItems) ? rawItems : page.items));
     items.push(...page.items);
     if (!page.next_cursor) return { body: { ...body, items: rows }, items };
     next = page.next_cursor;
