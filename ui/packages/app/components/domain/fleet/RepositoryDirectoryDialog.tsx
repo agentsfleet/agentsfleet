@@ -1,18 +1,19 @@
 "use client";
 
-import { ConfigureBranchesDialog } from "./RepositoryDialogs";
 import type { DraftRepository } from "./new-fleet-drafts";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent } from "react";
+import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
+import { RepositoryChoices, navigateDirectory } from "./RepositoryChoices";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, DialogTitle, Input, Spinner, cn,
+  Alert, Button, Dialog, DialogContent, DialogFooter, DialogTitle, Input, Spinner, cn,
 } from "@agentsfleet/design-system";
 import { listGithubRepositories, type GithubRepositoriesPage } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { appsSettingsHref } from "@/lib/apps/completion";
 import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
-import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
+import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS } from "@/components/shared/switcher-styles";
 
 const DIRECTORY_TIMEOUT_MS = 15_000;
 const SEARCH_DEBOUNCE_MS = 200;
@@ -39,7 +40,7 @@ export function RepositoryDirectoryDialog({
 }: RepositoryDirectoryProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined} className={SWITCHER_DIALOG_CLASS}>
+      <DialogContent aria-describedby={undefined} className={cn(SWITCHER_DIALOG_CLASS, "flex h-[25rem] flex-col data-[state=open]:animate-none [&_button]:transform-none!")}>
         <DialogTitle className={SWITCHER_DIALOG_TITLE_CLASS}>Choose repositories</DialogTitle>
         {open && <RepositoryDirectoryBody key={props.workspace} {...props} close={() => onOpenChange(false)} />}
       </DialogContent>
@@ -82,6 +83,7 @@ function RepositoryDirectoryBody({
     setSearchResults(null);
     void listGithubRepositories(workspace, {}, signal)
       .then((page) => {
+        controller.signal.throwIfAborted();
         onConnectionStatus?.(page.connected);
         setDirectory({ kind: "ready", ...page });
       })
@@ -204,31 +206,23 @@ function RepositoryDirectoryBody({
   };
 
   const disconnected = directory.kind === "ready" && !directory.connected;
-  // With saved checkouts Radix would otherwise focus a checkbox before the directory resolves.
   const connected = directory.kind === "ready" && directory.connected;
-  const showSearch = connected || selected.length > 0;
+  const showSearch = directory.kind === "loading" || connected || selected.length > 0;
   const hasAnyRepositories = options.length > 0 || (connected && directory.items.length > 0);
   const page = needle ? searchResults : directory.kind === "ready" ? directory : null;
 
   const cursor = page?.next_cursor;
   return (
     <>
-    <form className="flex flex-col" onSubmit={(event) => { void submit(event); }}>
-      {disconnected ? (
-        <div className="mb-md space-y-sm text-label text-muted-foreground">
-          <p>Connect GitHub to choose repositories.</p>
-          <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
-            <Link href={appsSettingsHref(workspace, "app-github")} onClick={close}>Open Apps &amp; tools</Link>
-          </Button>
-        </div>
-      ) : null}
-
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { void submit(event); }}>
       {showSearch ? (
         <Input
           ref={searchRef}
           id={`${baseId}-search`}
           type="search"
           autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
           aria-label="Search GitHub repositories"
           placeholder="Search GitHub repositories"
           value={query}
@@ -237,64 +231,53 @@ function RepositoryDirectoryBody({
         />
       ) : null}
 
-      {directory.kind === "loading" ? (
-        <div className="mt-md py-md"><Spinner size="sm" label="Loading repositories…" /></div>
-      ) : null}
+      <div className="mt-lg min-h-14 flex-1 overflow-y-auto overscroll-contain p-0.5">
+        {disconnected ? (
+          <div className="space-y-sm text-label text-muted-foreground">
+            <p>Connect GitHub to choose repositories.</p>
+            <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
+              <Link href={appsSettingsHref(workspace, "app-github")} onClick={close}>Open Apps &amp; tools</Link>
+            </Button>
+          </div>
+        ) : null}
 
-      {directory.kind === "failed" ? (
-        <Alert variant="warning" className="mt-md block text-label">
-          <p>{directory.message}</p>
-          <Button type="button" variant="outline" size="compact" className="mt-sm" onClick={() => setReloadNonce((n) => n + 1)}>
-            Try again
+        {directory.kind === "failed" ? (
+          <Alert variant="warning" className="mt-md block text-label">
+            <p>{directory.message}</p>
+            <Button type="button" variant="outline" size="compact" className="mt-sm" onClick={() => setReloadNonce((n) => n + 1)}>
+              Try again
+            </Button>
+          </Alert>
+        ) : null}
+
+        {options.length > 0 ? (
+          <RepositoryChoices baseId={baseId} visible={visible} checked={checked} disabled={saving || stale}
+            search={searchRef} toggle={toggle} />
+        ) : directory.kind === "ready" && directory.connected && !hasAnyRepositories ? (
+          <output className="mt-md block text-label text-muted-foreground">
+            No repositories available for this GitHub installation.
+          </output>
+        ) : null}
+
+        {directory.kind === "loading" ? (
+          <div className="flex min-h-11 items-center px-lg"><Spinner size="sm" label="Loading repositories…" /></div>
+        ) : null}
+
+        {searching ? (
+          <div className="mt-sm"><Spinner size="sm" label="Searching repositories…" /></div>
+        ) : null}
+
+        {showSearch && directory.kind !== "loading" && !searching && hasAnyRepositories && visible.length === 0 ? (
+          <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
+        ) : null}
+
+        {page && cursor && !searching ? (
+          <Button type="button" variant="ghost" size="compact" disabled={loadingMore} className="mt-sm"
+            onClick={() => loadMore(page, cursor)}>
+            {loadingMore ? "Loading more…" : "Load more repositories"}
           </Button>
-        </Alert>
-      ) : null}
-
-      {options.length > 0 ? (
-        <ul aria-label="GitHub repositories" className="mt-lg max-h-[min(50dvh,18rem)] list-none overflow-y-auto p-0.5">
-          {visible.map((name, index) => {
-            const itemId = `${baseId}-repo-${index}`;
-            const isChecked = checked.some((item) => isSameRepository(item, name));
-            return (
-              <li key={name} className="relative flex items-center">
-                <Checkbox
-                  id={itemId}
-                  data-repo-checkbox="true"
-                  onKeyDown={event => navigateDirectory(event, searchRef.current, index)}
-                  checked={isChecked}
-                  disabled={saving || stale}
-                  onCheckedChange={() => toggle(name)}
-                  className="absolute left-lg size-4 rounded-xs data-[state=unchecked]:border-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0"
-                />
-                <label htmlFor={itemId} className={cn(SWITCHER_ROW_CLASS,
-                  "w-full cursor-pointer wrap-anywhere py-sm pl-10 peer-focus:bg-muted peer-focus-visible:outline-2 peer-focus-visible:outline-foreground",
-                )}>
-                  {name}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      ) : directory.kind === "ready" && directory.connected && !hasAnyRepositories ? (
-        <output className="mt-md block text-label text-muted-foreground">
-          No repositories available for this GitHub installation.
-        </output>
-      ) : null}
-
-      {searching ? (
-        <div className="mt-sm"><Spinner size="sm" label="Searching repositories…" /></div>
-      ) : null}
-
-      {showSearch && directory.kind !== "loading" && !searching && hasAnyRepositories && visible.length === 0 ? (
-        <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
-      ) : null}
-
-      {page && cursor && !searching ? (
-        <Button type="button" variant="ghost" size="compact" disabled={loadingMore} className="mt-sm self-start"
-          onClick={() => loadMore(page, cursor)}>
-          {loadingMore ? "Loading more…" : "Load more repositories"}
-        </Button>
-      ) : null}
+        ) : null}
+      </div>
 
       {confirmedRemoval && removed.length > 0 ? (
         <p role="alert" className="mt-md text-label text-attention">
@@ -305,7 +288,7 @@ function RepositoryDirectoryBody({
       {(problem || saveError) && <Alert variant="destructive" className="mt-md wrap-anywhere text-label">{problem ?? saveError}</Alert>}
 
       {stale && !saving ? (
-        <DialogFooter className="items-center pt-lg">
+        <DialogFooter className="flex-wrap items-center pt-lg">
           <output className="text-label">Saved checkouts changed.</output>
           <Button type="button" onClick={() => {
             setOpened(selected);
@@ -315,17 +298,17 @@ function RepositoryDirectoryBody({
             setSaveError(null);
           }}>Review saved repositories</Button>
         </DialogFooter>
-      ) : hasAnyRepositories ? (
-        <DialogFooter className="items-center pt-lg">
+      ) : (
+        <DialogFooter className="flex-wrap items-center pt-lg">
           <span aria-live="polite" className="mr-auto text-label tabular-nums text-muted-foreground">{checked.length} selected</span>
           {mode === "existing" && checked.length > 0 && <Button type="button" variant="ghost"
             disabled={saving || !!problem} aria-haspopup="dialog" onClick={() => setConfiguring(true)}>Configure branches</Button>}
-          <Button type="submit" disabled={saving || !!problem} aria-busy={saving || undefined}>
+          <Button type="submit" disabled={!hasAnyRepositories || saving || !!problem} aria-busy={saving || undefined}>
             {saving ? <Spinner size="sm" aria-hidden="true" /> : null}
             {confirmedRemoval ? "Confirm removal" : "Done"}
           </Button>
         </DialogFooter>
-      ) : null}
+      )}
     </form>
     {configuring && <ConfigureBranchesDialog open onOpenChange={setConfiguring} workspace={workspace}
       repositories={selection} onCommit={setBranches} />}
@@ -347,13 +330,4 @@ function mergeRepositoryOptions(
   if (page?.connected) for (const item of page.items) push(item.full_name);
   for (const name of searchPicks) push(name);
   return [...names.values()];
-}
-function navigateDirectory(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, search: HTMLInputElement | null, index: number | null) {
-  if (event.nativeEvent.isComposing) return;
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && !(index === null && event.key === "Enter")) return;
-  event.preventDefault();
-  const boxes = event.currentTarget.form?.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]');
-  const down = event.key !== "ArrowUp";
-  const next = index === null ? boxes?.[down ? 0 : boxes.length - 1] : boxes?.[index + (down ? 1 : -1)];
-  (next ?? search)?.focus();
 }

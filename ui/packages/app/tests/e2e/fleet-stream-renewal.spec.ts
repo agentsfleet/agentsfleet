@@ -4,6 +4,7 @@
 // Playwright workers run under Node, so its child-process and HTTP APIs own
 // this fixture's process/socket lifecycle; Bun only builds the browser entry.
 import { execFile } from "node:child_process";
+import { createReadStream } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -17,7 +18,7 @@ const TEST_TIMEOUT_MS = 100_000;
 const HEARTBEAT_SPACING_MS = 15_100;
 const BUNDLE_TIMEOUT_MS = 20_000;
 const APP_ROOT = path.resolve(import.meta.dirname, "../..");
-let bundle: string;
+let bundlePath: string;
 let css: string;
 let server: http.Server;
 let origin: string;
@@ -27,13 +28,15 @@ let peakActive: number;
 let historyReads: number;
 
 test.beforeAll(async () => {
-  const built = await promisify(execFile)("bun", [
-    "build", "tests/e2e/fixtures/fleet-stream-browser-probe.ts", "--target=browser", "--format=esm", "--minify",
+  // Stream the generated module from Playwright's output directory. A larger
+  // chat bundle must not overflow execFile's stdout before the browser opens.
+  bundlePath = test.info().outputPath("probe.js");
+  await promisify(execFile)("bun", [
+    "build", "tests/e2e/fixtures/fleet-stream-browser-probe.ts", "--target=browser", "--format=esm", "--minify", "--outfile", bundlePath,
     "--define", "process.env={}",
     "--define", 'process.env.NEXT_PUBLIC_API_URL="https://api-test.agentsfleet.net"',
     "--define", 'process.env.NODE_ENV="production"',
-  ], { cwd: APP_ROOT, maxBuffer: 2_000_000, timeout: BUNDLE_TIMEOUT_MS });
-  bundle = built.stdout;
+  ], { cwd: APP_ROOT, timeout: BUNDLE_TIMEOUT_MS });
   css = await applicationCss(APP_ROOT);
 });
 
@@ -56,7 +59,7 @@ test.beforeEach(async () => {
       res.end(JSON.stringify({ items: [], next_cursor: null }));
     } else if (req.url === "/probe.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
-      res.end(bundle);
+      createReadStream(bundlePath).on("error", error => res.destroy(error)).pipe(res);
     } else {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(`<html data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><button id="start">Start</button><button id="stop">Stop</button><output id="transport-status"></output><pre></pre><div id="reply-root"></div><script type="module" src="/probe.js"></script></body></html>`);

@@ -489,19 +489,29 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 #modal:has(.switcher) .switch-field { scroll-margin:var(--s2); }
 .workspace-options > button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--s2); text-align:start; border-radius:var(--radius); }
 .workspace-options > button:is(:hover,:focus-visible) { background:var(--raised); }
-.repo-choices { list-style:none; max-height:min(50dvh,18rem); }
+#modal[open]:has(#repo-form) { display:flex; flex-direction:column; height:25rem; }
+#modal:has(#repo-form) #modal-content, #repo-form { display:flex; flex-direction:column; min-height:0; flex:1; }
+.repo-choices { list-style:none; min-height:56px; flex:1; overscroll-behavior:contain; }
+.repo-choices label:has(:focus-visible) { outline:2px solid var(--text); }
+.repo-choices input:focus-visible { outline:none; box-shadow:none; }
+#repo-form .modal-actions { flex-wrap:wrap; align-items:center; }
+#repo-count { margin-right:auto; color:var(--secondary); }
+@media (width < 22rem) {
+  .composer-repositories button .short-label { display:none; }
+  .composer-repositories [data-action=configure-branches] { justify-content:center; min-width:44px; }
+}
 .repo-choices label { display:flex; align-items:center; gap:var(--s3); min-height:44px; font-weight:400; padding:var(--s1) var(--s3); border-radius:var(--radius-sm); overflow-wrap:anywhere; cursor:pointer; }
 .repo-choices label:is(:focus-within,:hover) { background:var(--raised); }
 .repo-choices input { flex:none; width:16px; min-height:0; height:16px; margin:0; accent-color:var(--accent); }
 .repo-blocked { margin-block:var(--s2); }
 .composer-repositories {
-  display:flex; align-items:center; gap:var(--s1); min-width:0; padding:3px var(--s2) var(--radius-lg);
+  display:flex; align-items:center; gap:var(--s3); min-width:0; padding:var(--s2) var(--s2) calc(var(--radius-lg) + var(--s2));
   margin-bottom:calc(-1 * var(--radius-lg)); color:var(--secondary); background:color-mix(in oklab,var(--panel) 55%,var(--surface));
   border:1px solid var(--line); border-bottom:0; border-radius:var(--radius-lg) var(--radius-lg) 0 0;
 }
 .composer-repositories + .composer { position:relative; }
 .composer-repositories button {
-  display:flex; gap:6px; align-items:center; min-height:34px; min-width:0; padding:0 var(--s2);
+  display:flex; gap:6px; align-items:center; min-height:36px; min-width:0; padding:0 var(--s2);
   border-radius:var(--radius-sm); font-size:var(--fs-control); font-weight:500; white-space:nowrap;
 }
 .composer-repositories button:first-child { max-width:58%; }
@@ -546,7 +556,6 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 #modal :is(#repo-form,#branch-options) .modal-actions { margin-top:var(--s3); }
 @media (max-width:680px) {
   #modal:has(.switcher) { padding:var(--s4); }
-  .composer-repositories { padding-inline:var(--s1); }
   .composer-repositories button { gap:4px; padding:0 6px; }
   .composer-repositories button:first-child { max-width:none; flex:1; }
   .composer-repositories .long-label { display:none; }
@@ -2922,17 +2931,26 @@ function openRepositoryDirectory() {
   dialog('Choose repositories', `<form id="repo-form" class="switcher">
     ${connect}
     ${connected ? searchField('repo-search', 'Search GitHub repositories') : ''}
-    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}</ul>
-    <p id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</p>
-    ${appState.view !== 'empty' ? '<div class="modal-actions"><button type="button" data-action="edit-selected-branches">Configure branches</button></div>' : ''}
-    ${options.length ? repoDone : ''}
+    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}
+      <li id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</li>
+    </ul>
+    <div class="modal-actions">
+      <span id="repo-count" aria-live="polite">${selected.length} selected</span>
+      ${appState.view !== 'empty' ? `<button type="button" data-action="edit-selected-branches"${selected.length ? '' : ' hidden'}>Configure branches</button>` : ''}
+      <button class="primary" type="submit"${options.length ? '' : ' disabled'}>Done</button>
+    </div>
   </form>`);
   const field = $('#repo-search');
   if (!field) return;
-  field.onkeydown = event => {
-    if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
+  field.form.onkeydown = event => {
+    if (event.isComposing || !['ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) return;
+    const boxes = $$('.repo-choices li:not([hidden]) input');
+    const index = boxes.indexOf(event.target);
+    if (event.target !== field && (index < 0 || event.key === 'Enter')) return;
     event.preventDefault();
-    $('.repo-choices li:not([hidden]) input')?.focus();
+    const down = event.key !== 'ArrowUp';
+    const next = index < 0 ? boxes[down ? 0 : boxes.length - 1] : boxes[index + (down ? 1 : -1)];
+    (next ?? field).focus();
   };
   field.focus();
 }
@@ -3000,7 +3018,7 @@ function saveRepositorySelection(form) {
 
 function filterRepositories(input) {
   const query = input.value.trim().toLowerCase();
-  const choices = $$('.repo-choices li', input.form);
+  const choices = $$('.repo-choices li:has(input)', input.form);
   for (const choice of choices) choice.hidden = !$('input', choice).value.toLowerCase().includes(query);
   $('#repo-no-matches').hidden = choices.some(choice => !choice.hidden);
 }
@@ -6483,6 +6501,12 @@ document.addEventListener('submit',e=>{
     currentWorkspace().secrets.push({name, host, shape:e.target.elements.shape.value});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
+  if (e.target.matches('#repo-form [name=repositories]')) {
+    const count = $$('#repo-form input:checked').length;
+    $('#repo-count').textContent = count + ' selected';
+    const branches = $('#repo-form [data-action=edit-selected-branches]');
+    if (branches) branches.hidden = count === 0;
+  }
   if (e.target.matches('#repo-form [name=repositories]') && e.target.form.dataset.confirmed) {
     const form = e.target.form;
     delete form.dataset.confirmed;

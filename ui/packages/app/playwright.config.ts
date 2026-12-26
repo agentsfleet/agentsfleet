@@ -49,6 +49,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/mobile-dashboard\.spec\.ts$/,
   /\/new-fleet\.spec\.ts$/,
   /\/oauth-facade\.spec\.ts$/,
+  /\/repo-picker-parity\.spec\.ts$/,
   /\/resource-settings\.spec\.ts$/,
   /\/smoke\.spec\.ts$/,
   /\/turn-surfaces\.spec\.ts$/,

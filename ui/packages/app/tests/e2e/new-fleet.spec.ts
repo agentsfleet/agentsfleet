@@ -341,7 +341,7 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
   await repoTrigger.click();
   const picker = page.getByRole("dialog", {name: "Choose repositories"});
   const search = picker.getByRole("searchbox", {name: "Search GitHub repositories"});
-  await expect(search).toBeVisible();
+  await expect(picker.getByLabel("agentsfleet/linkwarden")).toBeVisible();
   await search.press("ArrowDown");
   await expect(picker.getByLabel("agentsfleet/linkwarden")).toBeFocused();
   await page.keyboard.press("Space");
@@ -392,7 +392,7 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
   // Reconnect GitHub and send -> carries exact repo and base choices into POST /fleets.
   githubConnected = true;
   await repoTrigger.click();
-  await expect(page.getByRole("searchbox", {name: "Search GitHub repositories"})).toBeVisible();
+  await expect(picker.getByLabel("agentsfleet/very-long-service-name-with-branches")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", {name: "Send", exact: true}).click();
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/fleets/${NEW_FLEET.id}`));
