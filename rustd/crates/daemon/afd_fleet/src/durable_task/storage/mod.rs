@@ -28,12 +28,14 @@ pub struct CheckpointStorageConfig {
     #[garde(custom(af_validate::https_origin))]
     pub endpoint: String,
     /// Deployment's private bucket.
+    // not a limit: S3 bucket naming format (3-63 chars), documented under [checkpoint.storage]
     #[garde(
         length(bytes, min = 3, max = 63),
         pattern(r"^[a-z0-9][a-z0-9.-]+[a-z0-9]$")
     )]
     pub bucket: String,
     /// Existing platform-admin vault row holding scoped R2 access credentials.
+    // not a limit: vault secret names are already capped at 64 bytes (DM12); 255 only guards config parsing
     #[garde(length(bytes, min = 1, max = 255), custom(af_validate::nul_free))]
     pub credential_name: String,
 }

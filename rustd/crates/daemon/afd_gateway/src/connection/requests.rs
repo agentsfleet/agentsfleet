@@ -11,6 +11,14 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 // limit: RN17
 const WORK_REQUESTS: usize = 64;
 
+/// Of the [`PENDING_MAX`] requests one session keeps, how many carry run reports.
+// limit: RN17
+const REPORT_REQUESTS: usize = 8;
+
+/// Of the [`PENDING_MAX`] requests one session keeps, how many carry live progress notes.
+// limit: RN17
+const PROGRESS_REQUESTS: usize = 16;
+
 /// Separate operation slots preserve control capacity when reports or progress are slow.
 pub(super) struct RequestSlots {
     control: Arc<Semaphore>,
@@ -22,10 +30,12 @@ pub(super) struct RequestSlots {
 impl Default for RequestSlots {
     fn default() -> Self {
         Self {
-            control: Arc::new(Semaphore::new(PENDING_MAX - WORK_REQUESTS - 24)),
-            reports: Arc::new(Semaphore::new(8)),
+            control: Arc::new(Semaphore::new(
+                PENDING_MAX - WORK_REQUESTS - REPORT_REQUESTS - PROGRESS_REQUESTS,
+            )),
+            reports: Arc::new(Semaphore::new(REPORT_REQUESTS)),
             work: Arc::new(Semaphore::new(WORK_REQUESTS)),
-            progress: Arc::new(Semaphore::new(16)),
+            progress: Arc::new(Semaphore::new(PROGRESS_REQUESTS)),
         }
     }
 }

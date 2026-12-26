@@ -15,7 +15,9 @@ use crate::backend::{BackendError, known_provider_code};
 /// resets inside the one deadline the caller gave the whole call.
 // limit: ME01
 const INLINE_RETRY_MAX_TIMES: usize = 1;
+// limit: ME01
 const INLINE_RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
+// limit: ME01
 const INLINE_RETRY_MAX_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Deserialize)]

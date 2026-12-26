@@ -17,11 +17,11 @@ struct Capacity {
     value: usize,
 }
 
-/// The capacity [`ENV_WAKE_QUEUE_CAPACITY`] names, or `default` when it is unset.
-pub(super) fn resolve(env: &(impl EnvSource + ?Sized), default: usize) -> Result<usize> {
+/// The capacity [`ENV_WAKE_QUEUE_CAPACITY`] names, or [`DEFAULT_WAKE_QUEUE_CAPACITY`] when unset.
+pub(super) fn resolve(env: &(impl EnvSource + ?Sized)) -> Result<usize> {
     let value = match env.get(ENV_WAKE_QUEUE_CAPACITY) {
         Some(raw) => raw.parse()?,
-        None => default,
+        None => DEFAULT_WAKE_QUEUE_CAPACITY,
     };
     Ok(Unvalidated::new(Capacity { value }).validate()?.value)
 }

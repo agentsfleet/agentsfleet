@@ -16,6 +16,7 @@ use crate::error::{self, Result};
 use crate::ingest::sql;
 
 /// The first wait between two tries of one job.
+// limit: ME02
 const FIRST_BACKOFF: Duration = Duration::from_secs(2);
 
 /// The wait after a job's `attempts` failures: each doubles the last, with no

@@ -48,6 +48,7 @@ const LO_NAME_SIZE: usize = 64;
 const LO_KEY_SIZE: usize = 32;
 /// How many more free devices to try after the first: another process may
 /// take the one the kernel offered before this one configures it.
+// limit: RN22
 const ATTACH_RETRIES: usize = 7;
 /// How long the node of a device `LOOP_CTL_GET_FREE` just made is waited on:
 /// udev may create it, or give it its owner, after the call returns. The

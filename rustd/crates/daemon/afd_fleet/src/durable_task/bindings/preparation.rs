@@ -27,10 +27,6 @@ pub(super) async fn prepare(
             statements,
         } => {
             let parsed = decision::compile::statements(statements)?;
-            tasks
-                .dependencies
-                .policy
-                .new_work(title, objective, &parsed)?;
             let questions = decision::compile::questions(&parsed)?;
             let target = self::target(tasks, run, target).await?;
             let goal_digest = af_core::etag::sha256_hex(

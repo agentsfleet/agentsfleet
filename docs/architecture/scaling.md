@@ -82,7 +82,7 @@ Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY
 
 Per-lane checkpoint commits take a shared workspace lock plus an exclusive lane or repository lock (`identity.lock_thread_storage`). Parallel fleets in one workspace commit concurrently, while key rotation and orphan Garbage Collection (GC) serialize through `identity.lock_workspace_storage`.
 
-`RunCache` partitions misses per run so tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries. `[nats] default_wake_queue_size` defaults to `1,024` (broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts.
+`RunCache` partitions misses per run so tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries. `[nats] wake_queue_capacity_fleets` defaults to `1,024` (broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts.
 
 ### Assignment cost
 

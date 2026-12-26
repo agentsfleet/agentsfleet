@@ -52,7 +52,9 @@ impl Default for RetrySettings {
     fn default() -> Self {
         Self {
             max_attempts: DELIVERY_ATTEMPTS,
+            // limit: CN03
             initial_backoff_ms: 200,
+            // limit: CN03
             max_backoff_ms: 800,
         }
     }
@@ -103,10 +105,12 @@ impl RetryPolicy {
 pub const DELIVERY_ATTEMPTS: usize = 3;
 
 /// The first delay, and the base the rest double from.
+// limit: CN03
 const FIRST_DELAY: Duration = Duration::from_millis(200);
 
 /// The ceiling one delay may reach.
 ///
 /// Two sleeps come to 600ms before jitter and under a second with it. Delivery
 /// is serial, so this wait is paid by every answer queued behind this one.
+// limit: CN03
 const MAX_DELAY: Duration = Duration::from_millis(800);

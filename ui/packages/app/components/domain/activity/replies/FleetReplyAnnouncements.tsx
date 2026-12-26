@@ -6,8 +6,7 @@ export const SETTLED_REPLY_STATUS = "settled-reply-status";
 // Long enough for a screen reader to queue what the status says; any longer and
 // the copy only repeats the reply to someone browsing the page.
 export const ANNOUNCEMENT_HOLD_MS = 7_000;
-// A settled reply is announced as a summary: the row holds the whole answer,
-// and a screen reader reading an essay from a status cannot be skimmed.
+// not a limit: screen-reader summary only; the chat row keeps the whole reply
 export const SPOKEN_REPLY_MAX_CHARS = 200;
 // The markdown a summary drops, cheaply: fences, link and image targets, block
 // markers, and emphasis marks. An underscore inside a word is kept, so

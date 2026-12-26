@@ -24,6 +24,7 @@ const KILL_ALL: &str = "1";
 /// State name reported when a killed sub-cgroup never drained to empty.
 const EMPTY_STATE: &str = "empty";
 /// Poll interval while waiting for `cgroup.events` to reach `populated 0`.
+// limit: RN22
 const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// Bounded poll budget (2 seconds total) so an uninterruptible task never stalls
 /// teardown forever.
@@ -31,6 +32,7 @@ const DRAIN_POLL: Duration = Duration::from_millis(5);
 const DRAIN_TRIES: usize = 400;
 /// Brief retry budget for `rmdir` after `populated 0` in case kernel release
 /// lags by one scheduler tick.
+// limit: RN22
 const RMDIR_TRIES: usize = 40;
 
 /// Reads the recursive `populated` key from an open `cgroup.events` file.

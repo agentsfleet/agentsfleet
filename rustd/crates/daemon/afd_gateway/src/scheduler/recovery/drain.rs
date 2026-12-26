@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Kept: with none a gated page ends the drain while recovery stays pending,
 /// and unbounded pages can cycle the revisited prefix forever.
+// limit: RN25
 const EXTRA_PAGES_PER_HOST: usize = 4;
 
 struct Host {

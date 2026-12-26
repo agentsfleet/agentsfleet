@@ -35,6 +35,7 @@ use af_guest_wire::{Ending, Stream};
 /// Chunks of output that may wait for the task forwarding them; past this the
 /// reader stops reading and the process blocks on its own writes. At one
 /// read each, a process that outruns its forwarder holds at most a mebibyte.
+// limit: TL13
 pub(super) const OUTPUT_BACKLOG: usize = 64;
 /// The variable a program is looked up through.
 const PATH_VARIABLE: &str = "PATH";

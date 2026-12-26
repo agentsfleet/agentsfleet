@@ -24,6 +24,7 @@ const INSTANT_MAX_BYTES: usize = 64;
 // not a limit: `month` and `today` are the longest a period can be
 const PERIOD_MAX_BYTES: usize = 5;
 /// Removed filters are only checked for presence; this bounds what is read.
+// not a limit: removed query parameters are always rejected regardless of length
 const REMOVED_MAX_BYTES: usize = 1;
 const SENTENCES: Sentences = Sentences::new(
     &[

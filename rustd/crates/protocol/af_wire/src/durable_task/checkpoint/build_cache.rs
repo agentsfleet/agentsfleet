@@ -63,6 +63,7 @@ pub struct BuildCacheSettings {
     #[garde(skip)]
     pub enabled: bool,
     /// Untracked directory names classified into the build-cache tier.
+    // limit: FS09
     #[garde(inner(length(bytes, min = 1, max = 255), custom(cache_directory_name)))]
     pub directories: Vec<String>,
     /// Maximum logical bytes retained in the build-cache tier.

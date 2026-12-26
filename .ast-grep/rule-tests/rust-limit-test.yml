@@ -9,29 +9,26 @@ valid:
   - |
     // not a limit: the app reads the list again after it
     const TOOLS_TTL: Duration = Duration::from_secs(60);
-  # A buffer, a pace, a batch, a cache, a unit, an error code, a text, a second
-  # use of a constant, and the ends of a number's type.
+  # A buffer, a unit, an error code, a text, a second use of a constant,
+  # the ends of a number's type, and explicitly justified non-limits.
   - |
     const READ_CHUNK_BYTES: usize = 16 * 1024;
-    const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
-    const FIRST_DELAY: Duration = Duration::from_millis(200);
-    const MAX_DELAY: Duration = Duration::from_millis(800);
-    const CLAIM_BATCH_LIMIT: i64 = 64;
-    const MAX_CACHED_KEYS: u64 = 10_000;
     const LIMIT_REACHED: ErrorCode = ErrorCode::declare("UZ-RUN-004");
     const MAX_NAME: &str = "at most 64";
     const COPIED_MAX: u64 = OTHER_MAX as u64;
     const MAX_ROWS: u64 = 9_223_372_036_854_775_807;
-    const RETRY_LIMIT: u32 = 1;
   - |
     fn go() {
         let (sender, receiver) = mpsc::channel(16);
-        let slots = Semaphore::new(8);
+        let (signal, _) = mpsc::channel(1);
+        let slots = Semaphore::new(1);
         tokio::time::sleep(Duration::from_millis(25)).await;
         task.groups.truncate(task.groups.len().div_euclid(2));
         let quoted = bytes.len() > 2;
+        let _ = opt.take();
+        let _ = window.take(5, 1);
     }
-  # An exact length, a floor, a minted value, a status, and a marked rule.
+  # An exact length, a floor, a status, and a marked rule on any struct.
   - |
     #[derive(Deserialize, ToSchema)]
     struct Asked {
@@ -47,13 +44,18 @@ valid:
     }
     #[derive(Deserialize)]
     struct Minted {
+        // limit: RN18
         #[garde(length(min = 1, max = 256))]
         scope: String,
     }
   - |
     impl Default for Settings {
         fn default() -> Self {
-            Self { initial_backoff_ms: 250, log_batch_size: 512, max_attempts: DELIVERY_ATTEMPTS }
+            Self {
+                initial_backoff_ms: 250,
+                log_batch_size: 512,
+                max_attempts: DELIVERY_ATTEMPTS,
+            }
         }
     }
   - |
@@ -72,6 +74,22 @@ invalid:
     const LOCK_TIMEOUT: &str = "2000ms";
   - |
     pub(crate) const MAX_FILE_BYTES: u64 = MAX_PARTS * (MESSAGE_BYTES as u64 - 256);
+  - |
+    const INLINE_RETRY_MAX_TIMES: usize = 1;
+  - |
+    const MAX_CACHED_KEYS: u64 = 10_000;
+  - |
+    const CALLS_AT_ONCE: usize = 8;
+  - |
+    const CALL_BACKLOG: usize = 64;
+  - |
+    const LEASE: Duration = Duration::from_secs(DEFAULT_PROBE_TIMEOUT.as_secs() * 2);
+  - |
+    const EXTRA_PAGES_PER_HOST: usize = 4;
+  - |
+    const PAGE_TEXT_BYTES: i64 = 1024 * 1024;
+  - |
+    const RETRY_AFTER: Duration = Duration::from_hours(1);
   # The mark of the constant before is not this one's.
   - |
     // limit: DT01
@@ -81,6 +99,12 @@ invalid:
     struct Tuning {
         #[garde(range(min = 1, max = 300))]
         timeout_seconds: u32,
+    }
+  - |
+    #[derive(garde::Validate)]
+    struct Origin<'a> {
+        #[garde(length(bytes, min = 1, max = 4096))]
+        text: &'a str,
     }
   - |
     #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -95,6 +119,14 @@ invalid:
             Self { max_attempts: 5 }
         }
     }
+  - |
+    fn go() { let slots = Semaphore::new(8); }
+  - |
+    fn go() { let (tx, _rx) = mpsc::channel(16); let _ = tx.try_send(1); }
+  - |
+    fn go() { let cache = Cache::builder().max_capacity(100).build(); }
+  - |
+    fn go() { let head: Vec<_> = items.iter().take(7).collect(); }
   - |
     fn go() { builder.connect_timeout(std::time::Duration::from_secs(30)); }
   - |

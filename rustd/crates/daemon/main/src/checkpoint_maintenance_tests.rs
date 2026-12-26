@@ -129,7 +129,6 @@ async fn run_logs_and_backs_off_when_database_is_unreachable() {
         runs,
         turns,
         DurableTaskDependencies {
-            policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
             admin_workspace: None,
             biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
             providers: afd_credential::provider::Providers::new(

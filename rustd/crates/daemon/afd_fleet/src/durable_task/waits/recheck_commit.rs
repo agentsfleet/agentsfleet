@@ -203,7 +203,6 @@ mod test_integration_races {
         let runs = Runs::new(db.clone(), bus.clone(), Entropy::new());
         let turns = Turns::new(db.clone(), bus, Entropy::new());
         let deps = DurableTaskDependencies {
-            policy: crate::durable_task::policy::DurableTaskPolicy::default(),
             admin_workspace: None,
             biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
             providers: afd_credential::provider::Providers::new(
