@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import type { FleetTurn, FleetToolCall } from "@/lib/streaming/fleet-stream-row";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { observeRunTool, type RunResource } from "../../conversation/summary/recorded-run-resources";
@@ -6,15 +6,15 @@ import { TOOL_NAME } from "../tools/presentation/tool-call-shape";
 import { firstLine, pathArg, stringArg } from "../tools/presentation/tool-call-text";
 
 export const ACTIVITY_TRACE_PART = "fleet-work-activity";
-const TRACE_ROW = v.object({kind: v.picklist(["files", "images", "agent", "edits", "integration", "process", "check"]),
-  label: v.string(), detail: v.string(), outcome: v.optional(v.picklist(["failed", "interrupted"]))});
-export type ActivityTraceRow = v.InferOutput<typeof TRACE_ROW>;
+const TRACE_ROW = z.object({kind: z.enum(["files", "images", "agent", "edits", "integration", "process", "check"]),
+  label: z.string(), detail: z.string(), outcome: z.optional(z.enum(["failed", "interrupted"]))});
+export type ActivityTraceRow = z.infer<typeof TRACE_ROW>;
 export function activityTracePart(rows: ActivityTraceRow[]) {
   return {type: "data" as const, name: ACTIVITY_TRACE_PART, data: rows};
 }
 export function readActivityTrace(data: unknown): ActivityTraceRow[] {
-  const result = v.safeParse(v.array(TRACE_ROW), data);
-  return result.success ? result.output : [];
+  const result = z.array(TRACE_ROW).safeParse(data);
+  return result.success ? result.data : [];
 }
 
 type BatchKind = "files" | "images" | "edits";
@@ -92,5 +92,5 @@ function githubRow(tool: FleetToolCall): ActivityTraceRow | undefined {
   const method = stringArg(tool.args, "method") ?? "GET";
   const checks = method === "GET" && /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)\/check-runs$/.exec(url.pathname);
   const detail = checks ? `Requested check runs for ${checks[1]} at ${checks[2]}.` : `${method} ${url.origin}${url.pathname}`;
-  return {kind: "integration", label: "Used GitHub integration", detail};
+  return {kind: "integration", label: "Used GitHub app", detail};
 }

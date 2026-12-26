@@ -62,7 +62,7 @@ pub(crate) fn message_no_channel() -> Error {
 /// The ten builders below are the mint's, and they share the shape the six
 /// above have: each names ONE outcome of one guarded step, the step has already
 /// decided it, and there is nothing left for a call site to add.
-pub(crate) fn integration_not_connected() -> Error {
+pub(crate) fn app_not_connected() -> Error {
     Error::new(ErrorKind::IntegrationNotConnected)
 }
 
@@ -82,7 +82,7 @@ pub(crate) fn github_mint_failed() -> Error {
 }
 
 /// Refuses a mint whose stored connector authorization is no longer redeemable.
-pub(crate) fn connector_reconnect_required() -> Error {
+pub(crate) fn app_reconnect_required() -> Error {
     Error::new(ErrorKind::ConnectorReconnectRequired)
 }
 

@@ -1,7 +1,7 @@
 import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { useState } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -12,10 +12,10 @@ import { UsageLayout } from "@/app/(dashboard)/settings/billing/components/Usage
 import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsList";
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
-import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
-import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
+import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
+import { AppsUnavailable } from "@/app/(dashboard)/settings/apps/components/AppsUnavailable";
+import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
+import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { sampleMcpServer } from "./mcp-browser-actions";
 import { BillingReportView } from "@/app/(dashboard)/settings/billing/components/BillingReportView";
@@ -30,7 +30,7 @@ const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, ref
 const PAGES = [
   {key: "usage", path: "/settings/billing", label: "Usage"},
   {key: "secrets", path: `/w/${WORKSPACE}/secrets`, label: "Secrets"},
-  {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Apps & tools"},
+  {key: "integrations", path: "/settings/apps", label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
 const published = (id: string, state: Pick<ConnectorCatalogEntry, "connected" | "label">) =>
@@ -65,7 +65,7 @@ export function ResourcePagesFixture() {
 }
 
 function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
-  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} /></PageLayout>;
+  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat account="fixture-account" workspace={WORKSPACE} /></PageLayout>;
   if (kind === "usage") return <ModelLabelsProvider labels={{[BILLING_MODEL]: BILLING_MODEL_NAME}}><UsageLayout>
     <BillingReportView report={billingReport({from_at: "2026-11-01T00:00:00Z", through_at: "2026-11-12T11:44:00Z"})} />
   </UsageLayout></ModelLabelsProvider>;
@@ -81,7 +81,7 @@ function ConnectedAppsFixture() {
   const [servers, setServers] = useState<McpServer[] | null>(() => {
     if (query.get("mcp") === "unavailable") return null;
     if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
-      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true}];
+      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", has_token: true, enabled: true}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
   const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
@@ -101,8 +101,8 @@ function ConnectedAppsFixture() {
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
-      ? <ConnectorsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
+    <AppsCatalogSection workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
+      ? <AppsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>

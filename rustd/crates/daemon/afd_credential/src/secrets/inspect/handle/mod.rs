@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 #[derive(Deserialize)]
 pub(super) struct Handle<'a> {
     #[serde(borrow)]
-    integration: Option<&'a RawValue>,
+    app: Option<&'a RawValue>,
     #[serde(borrow)]
     installation_id: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -25,8 +25,8 @@ pub(super) struct Handle<'a> {
 }
 
 impl Handle<'_> {
-    pub(super) fn integration(&self) -> Option<String> {
-        let raw = self.integration?;
+    pub(super) fn app(&self) -> Option<String> {
+        let raw = self.app?;
         serde_json::from_str(raw.get()).ok()
     }
 
@@ -39,10 +39,10 @@ impl Handle<'_> {
     }
 
     pub(super) fn usable(&self, name: &str, supply: Supply, exchange: Option<Exchange>) -> bool {
-        if self.integration().as_deref() == Some(crate::secrets::connector::SLACK_INTEGRATION) {
+        if self.app().as_deref() == Some(crate::secrets::connector::SLACK_APP) {
             return false;
         }
-        if supply != Supply::Inline && self.integration().as_deref() != Some(name) {
+        if supply != Supply::Inline && self.app().as_deref() != Some(name) {
             return false;
         }
         match exchange {

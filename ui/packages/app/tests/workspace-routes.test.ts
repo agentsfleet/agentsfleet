@@ -65,7 +65,7 @@ describe("workspaceSwitchSubpath", () => {
   it("preserves generic pages and maps an empty route to the workspace home", () => {
     expect(workspaceSwitchSubpath("fleets")).toBe("fleets");
     expect(workspaceSwitchSubpath("fleets/new")).toBe("fleets/new");
-    expect(workspaceSwitchSubpath("integrations")).toBe("integrations");
+    expect(workspaceSwitchSubpath("secrets")).toBe("secrets");
     expect(workspaceSwitchSubpath("settings/models")).toBe("settings/models");
     expect(workspaceSwitchSubpath("")).toBe(DEFAULT_WORKSPACE_SUBPATH);
   });

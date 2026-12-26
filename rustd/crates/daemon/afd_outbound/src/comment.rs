@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use af_core::id::Uuid7;
-use afd_connector::{Grants, Provider};
+use afd_app::{Grants, Provider};
 use serde::de::DeserializeOwned;
 
 use crate::delivery::Outgoing;
@@ -132,7 +132,7 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         let provider = P::PROVIDER.id();
         match self
             .tokens
-            .resolve(&job.workspace_id, Some(&job.fleet_id), P::PROVIDER)
+            .resolve(&job.tenant_id, Some(&job.fleet_id), P::PROVIDER)
             .await
         {
             TokenLookup::Ready(auth) => Ok(auth),

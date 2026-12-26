@@ -131,7 +131,7 @@ fn test_every_reading_of_an_id_is_the_same_text() {
 }
 
 /// A guarded path a request without a credential is refused on.
-const REFUSING_PATH: &str = "/v1/connectors/github/callback";
+const REFUSING_PATH: &str = "/v1/apps/github/callback";
 
 /// The response's `x-request-id` and its problem body's `request_id`.
 async fn ids(incoming: Option<&str>) -> (String, String) {

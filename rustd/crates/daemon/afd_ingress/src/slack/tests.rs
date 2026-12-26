@@ -14,23 +14,25 @@ fn fleet() -> Uuid7 {
 
 #[test]
 fn subscriber_carries_name_and_runnable_status() {
-    let active =
-        subscribed(fleet(), "responder", FleetStatus::Active.as_str()).expect("a readable row");
+    let active = subscribed(fleet(), fleet(), "responder", FleetStatus::Active.as_str())
+        .expect("a readable row");
     assert_eq!(
         active,
         Subscriber {
             fleet: fleet(),
+            workspace: fleet(),
             name: "responder".to_owned(),
             runnable: true,
         }
     );
 
-    let archived =
-        subscribed(fleet(), "repairer", FleetStatus::Archived.as_str()).expect("a readable row");
+    let archived = subscribed(fleet(), fleet(), "repairer", FleetStatus::Archived.as_str())
+        .expect("a readable row");
     assert!(!archived.runnable);
 }
 
 #[test]
 fn unreadable_status_is_refused() {
-    let _ = subscribed(fleet(), "incident", "installing").expect_err("unknown status is refused");
+    let _ = subscribed(fleet(), fleet(), "incident", "installing")
+        .expect_err("unknown status is refused");
 }

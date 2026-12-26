@@ -93,21 +93,6 @@ impl R2CheckpointStore {
         })
         .await
     }
-
-    /// Signs a GET download URL for `workspaces/<workspace>/objects/<upload_id>` valid for `lifetime`.
-    pub(crate) async fn sign_upload_download(
-        &self,
-        workspace: &Uuid7,
-        upload_id: &Uuid7,
-        lifetime: Duration,
-    ) -> Result<String> {
-        let auth = self
-            .session()
-            .await?
-            .download(workspace, upload_id, lifetime)
-            .await?;
-        Ok(auth.url)
-    }
 }
 
 impl StorageSession<'_> {

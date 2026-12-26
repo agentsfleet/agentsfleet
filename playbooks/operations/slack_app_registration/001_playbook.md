@@ -37,7 +37,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
        always_online: true
    oauth_config:
      redirect_urls:
-       - https://<APP_HOST>/api/connectors/slack/callback
+       - https://<APP_HOST>/api/apps/slack/callback
      scopes:
        bot:
          - app_mentions:read
@@ -50,7 +50,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
          - im:read
    settings:
      event_subscriptions:
-       request_url: <API_BASE>/v1/connectors/slack/events
+       request_url: <API_BASE>/v1/apps/slack/events
        bot_events:
          - app_mention
          - message.im

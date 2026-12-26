@@ -15,7 +15,7 @@ use super::{config, platform};
 #[derive(Debug)]
 pub(super) struct Outbound {
     pub(super) schedules: afd_http::services::SchedulePlane,
-    pub(super) connectors: afd_connector::Connectors,
+    pub(super) connectors: afd_app::Connectors,
     pub(super) interjector: afd_outbound::Interjector,
 }
 
@@ -64,7 +64,7 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
 pub(super) struct Login {
     pub(super) cli_oauth: Option<afd_api_tenant::services::CliOAuthConfig>,
     pub(super) mcp: Option<afd_api_tenant::services::McpConfig>,
-    pub(super) app_url: afd_connector::Dashboard,
+    pub(super) app_url: afd_app::Dashboard,
     pub(super) api_url: Box<str>,
 }
 

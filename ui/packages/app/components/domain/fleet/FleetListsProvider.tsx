@@ -1,11 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { DraftRepository } from "./new-fleet-drafts";
 import type { FleetAccessEntry, FleetRepository, FleetTrigger, NativeFleetDetail } from "@/lib/api/fleet-detail";
 import type { PinnedMemory } from "@/lib/api/fleet-client";
 import type { Schedule } from "@/lib/api/schedule-types";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addRepository,
   allowAccess,
   forgetPinnedMemory,
   readAccess,
@@ -16,9 +18,11 @@ import {
   removeRepository,
   removeTrigger,
   restrictAccess,
+  updateRepository,
 } from "@/lib/api/fleet-client";
 import { ACCESS_STATUS } from "@/lib/api/fleet-detail";
-import { requestErrorMessage } from "@/lib/api/live-request";
+import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
+import { definiteRefusal, requestErrorMessage } from "@/lib/api/live-request";
 import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
@@ -29,7 +33,6 @@ export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "trigg
 export type Removal =
   | {kind: "schedule"; schedule: Schedule}
   | {kind: "trigger"; trigger: FleetTrigger}
-  | {kind: "repository"; repository: FleetRepository}
   | {kind: "memory"; memory: PinnedMemory};
 export type AccessToggle =
   | {kind: "restrict"; entry: FleetAccessEntry}
@@ -50,6 +53,8 @@ export type FleetLists = FleetListCommands & {
   remove: (removal: Removal) => Promise<string | null>;
   /** Restricts or restores one workspace resource on this fleet. */
   toggleAccess: (action: AccessToggle) => Promise<string | null>;
+  /** Reconciles this fleet's configured checkout repositories (adds new, removes unchecked). */
+  syncRepositories: (next: readonly DraftRepository[]) => Promise<string | null>;
 };
 
 const LOADING = {kind: "loading"} as const;
@@ -99,12 +104,12 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       const {signal} = owner.current;
       const left = await removeRemotely(workspace, fleet, removal, signal);
       signal.throwIfAborted();
-      dropRow(removal, left, {setSchedules, setTriggers, setRepositories, setPinned});
+      dropRow(removal, left, {setSchedules, setTriggers, setPinned});
       return null;
     } catch (cause) {
       return requestErrorMessage(cause);
     }
-  }, [workspace, fleet, setSchedules, setTriggers, setRepositories, setPinned]);
+  }, [workspace, fleet, setSchedules, setTriggers, setPinned]);
   const toggleAccess = useCallback(async (action: AccessToggle) => {
     const current = access.kind === "ready" && access.items.find(row => sameEntry(row, action.entry));
     if (!current || current.status !== action.entry.status || current.restriction_id !== action.entry.restriction_id || current.pending_gate_id)
@@ -133,8 +138,67 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     if (!error && access.items.some(row => row.namespace === "mcp")) reloadAccess();
     return error;
   }, [workspace, fleet, access, setAccess, reloadAccess]);
-  const value = useMemo(() => ({schedules, triggers, access, repositories, pinned, ...commands, remove, toggleAccess}),
-    [schedules, triggers, access, repositories, pinned, commands, remove, toggleAccess]);
+  const savingRepositories = useRef(false);
+  const syncRepositories = useCallback(async (next: readonly DraftRepository[]): Promise<string | null> => {
+    if (repositories.kind !== "ready") return "Reload repositories before saving.";
+    if (savingRepositories.current) return "A repository update is already in progress.";
+    const current = repositories.items.filter(row => row.provider === "github");
+    const toRemove = current.filter(row => !next.some(item => isSameRepository(item.repository, row.repository)));
+    const toAdd = next.filter(item => !current.some(row => isSameRepository(row.repository, item.repository)));
+    // There is no atomic swap on this API. Never free a slot or folder by
+    // deleting a working checkout before its replacement has been accepted.
+    const problem = repositorySelectionProblem([...repositories.items, ...toAdd].map(row => row.repository));
+    if (problem) return problem + " No changes saved. Remove a checkout separately before adding its replacement.";
+    const {signal} = owner.current;
+    const saved: string[] = [];
+    savingRepositories.current = true;
+    try {
+      const fresh = await readRepositories(workspace, fleet, signal);
+      signal.throwIfAborted();
+      if (fresh.length !== repositories.items.length || fresh.some(row => !repositories.items.some(
+        old => old.id === row.id && old.provider === row.provider && old.repository === row.repository && old.base_branch === row.base_branch,
+      ))) {
+        setRepositories(() => ({kind: "ready", items: fresh}));
+        return "Repositories changed. Review the latest checkouts before saving.";
+      }
+      for (const item of toAdd) {
+        const created = await addRepository(workspace, fleet, {
+          provider: item.provider, repository: item.repository,
+          ...(item.base_branch ? {base_branch: item.base_branch} : {}),
+        }, signal);
+        signal.throwIfAborted();
+        saved.push("Added " + created.repository);
+        setRepositories(state => state.kind === "ready" && !state.items.some(row => row.id === created.id)
+          ? {kind: "ready", items: [...state.items, created]} : state);
+      }
+      for (const item of next) {
+        const existing = current.find(row => isSameRepository(row.repository, item.repository));
+        if (!existing || existing.base_branch === item.base_branch) continue;
+        const updated = await updateRepository(workspace, fleet, existing.id, {base_branch: item.base_branch}, signal);
+        signal.throwIfAborted();
+        saved.push("Updated " + updated.repository);
+        setRepositories(state => replace(state, row => row.id === existing.id, () => updated));
+      }
+      for (const row of toRemove) {
+        await removeRepository(workspace, fleet, row.id, signal);
+        signal.throwIfAborted();
+        saved.push("Removed " + row.repository);
+        setRepositories(state => replace(state, existing => existing.id === row.id, () => null));
+      }
+      return null;
+    } catch (cause) {
+      if (!signal.aborted && (saved.length || !definiteRefusal(cause))) {
+        await loadRepositories(readRepositories(workspace, fleet, signal), signal);
+      }
+      return [...saved, requestErrorMessage(cause)].join(". ");
+    } finally {
+      savingRepositories.current = false;
+    }
+  }, [workspace, fleet, repositories, setRepositories, loadRepositories]);
+  const value = useMemo(
+    () => ({schedules, triggers, access, repositories, pinned, ...commands, remove, toggleAccess, syncRepositories}),
+    [schedules, triggers, access, repositories, pinned, commands, remove, toggleAccess, syncRepositories],
+  );
   return <Commands value={commands}><Context value={value}>{children}</Context></Commands>;
 }
 
@@ -183,7 +247,6 @@ type Change<T> = (resource: ListResource<T>) => ListResource<T>;
 type Setters = {
   setSchedules: (change: Change<Schedule>) => void;
   setTriggers: (change: Change<FleetTrigger>) => void;
-  setRepositories: (change: Change<FleetRepository>) => void;
   setPinned: (change: Change<PinnedMemory>) => void;
 };
 
@@ -196,7 +259,6 @@ async function removeRemotely(workspace: string, fleet: string, removal: Removal
   switch (removal.kind) {
     case "schedule": return deleteSchedule(workspace, removal.schedule, signal);
     case "trigger": await removeTrigger(workspace, fleet, removal.trigger.id, signal); return null;
-    case "repository": await removeRepository(workspace, fleet, removal.repository.id, signal); return null;
     case "memory": await forgetPinnedMemory(workspace, fleet, removal.memory.key, signal); return null;
   }
 }
@@ -205,7 +267,6 @@ function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void 
   switch (removal.kind) {
     case "schedule": lists.setSchedules(current => replace(current, row => row.schedule_id === removal.schedule.schedule_id, () => left)); break;
     case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, () => null)); break;
-    case "repository": lists.setRepositories(current => replace(current, row => row.id === removal.repository.id, () => null)); break;
     case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, () => null)); break;
   }
 }

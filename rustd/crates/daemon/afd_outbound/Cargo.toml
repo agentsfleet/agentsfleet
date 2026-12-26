@@ -22,7 +22,7 @@ test-util = [
     "af_crypto/test-util",
     "af_observability/test-util",
     "afd_bus/test-util",
-    "afd_connector/test-util",
+    "afd_app/test-util",
     "afd_db/test-util",
 ]
 
@@ -40,7 +40,7 @@ af_observability.workspace = true
 afd_bus.workspace = true
 # THE dependency that makes this crate the boundary it is: `Provider` is
 # resolved here and nowhere else on the delivery path (Invariant 9).
-afd_connector.workspace = true
+afd_app.workspace = true
 # The retry LOOP. The counter and the terminal rule are the part a hand-rolled
 # loop gets wrong, in a way that leaves the last delay unreachable.
 backon.workspace = true
@@ -72,7 +72,7 @@ afd_bus = { workspace = true, features = ["test-util"] }
 # `test_util::FakeSlack`, the loopback Slack the poster is proven against: a
 # real HTTP server reads the request, where a raw socket would need its own
 # parser, and it is the same fake the thread reader and the mention suites use.
-afd_connector = { workspace = true, features = ["test-util"] }
+afd_app = { workspace = true, features = ["test-util"] }
 # `SlackPoster` is the one poster this build ships and none of it was covered:
 # the worker suite drives a stub `Deliver`, so the real reads never run. Proving
 # it needs the two stores it actually holds — the pool the destination is read

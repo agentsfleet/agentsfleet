@@ -6,6 +6,9 @@ use serde::Deserialize;
 /// The longest fleet name, in bytes: `af_fleet_runtime::name`'s bound, which
 /// the name's URL segments, log scopes and datastore keys share.
 const NAME_MAX_BYTES: usize = 64;
+/// Bounded by single-transaction Postgres repository inserts and Firecracker
+/// checkout disk/startup budgets on fleet create.
+const MAX_INITIAL_REPOSITORIES: usize = 50;
 
 /// `POST /v1/workspaces/{workspace_id}/fleets`: a person's first message makes
 /// an active fleet and its first turn in one transaction.
@@ -41,6 +44,10 @@ pub struct CreateFleetRequest {
     )]
     #[garde(inner(length(bytes, min = 1, max = NAME_MAX_BYTES)))]
     pub name: Option<String>,
+    /// Optional checkout repositories bound atomically before the first run starts.
+    #[serde(default)]
+    #[garde(length(max = MAX_INITIAL_REPOSITORIES), dive)]
+    pub repositories: Vec<crate::access::InitialFleetRepository>,
 }
 
 /// Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading

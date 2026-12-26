@@ -67,7 +67,7 @@ const RESOURCE_DETAIL_SECTIONS = new Set(["fleets"]);
  * An empty path lands on New fleet instead of the redirect-only root.
  * A resource-detail path (`fleets/<id>`) collapses to its
  * section root (`fleets`) — the target workspace doesn't own that
- * resource. Generic pages (`fleets/new`, `settings/models`, `integrations`, …)
+ * resource. Generic pages (`fleets/new`, `settings/models`, `secrets`, …)
  * are preserved verbatim so switching keeps you in the same section.
  */
 export function workspaceSwitchSubpath(subpath: string): string {

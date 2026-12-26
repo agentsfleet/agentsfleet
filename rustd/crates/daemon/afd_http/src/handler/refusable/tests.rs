@@ -50,7 +50,7 @@ grades_every_kind!(
 );
 grades_every_kind!(
     the_connector_adapter_grades_every_kind_that_crate_raises,
-    afd_connector::error::one_of_each_kind
+    afd_app::error::one_of_each_kind
 );
 grades_every_kind!(
     the_ingress_adapter_grades_every_kind_that_crate_raises,

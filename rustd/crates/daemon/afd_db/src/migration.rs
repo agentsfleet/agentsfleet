@@ -2,7 +2,7 @@
 //!
 //! # The version IS the file's timestamp
 //!
-//! `20261108122200_connector_installs.sql` applies as version 20261108122200. [`version_of`]
+//! `20261108122200_app_connections.sql` applies as version 20261108122200. [`version_of`]
 //! derives the number from the filename during constant evaluation, so a
 //! version that disagrees with the file it names is not a mistake anyone can
 //! make. A filename that does not open with a UTC `yyyymmddHHMMSS` timestamp
@@ -129,6 +129,7 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108120500_identity_memberships.sql"),
     migration!("20261108120600_identity_invites.sql"),
     migration!("20261108121000_vault_secrets.sql"),
+    migration!("20261108121050_vault_tenant_secrets.sql"),
     migration!("20261108121100_model_platform_models.sql"),
     migration!("20261108121150_model_decision_revisions.sql"),
     migration!("20261108121200_model_platform_model_prices.sql"),
@@ -138,10 +139,10 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108121900_fleet_fleets.sql"),
     migration!("20261108122100_fleet_access_restrictions.sql"),
     migration!("20261108122150_fleet_repositories.sql"),
-    migration!("20261108122200_connector_installs.sql"),
-    migration!("20261108122300_connector_channels.sql"),
+    migration!("20261108122200_app_connections.sql"),
+    migration!("20261108122300_app_channels.sql"),
     migration!("20261108122600_fleet_approvals.sql"),
-    migration!("20261108122700_loops_done_connector_turns.sql"),
+    migration!("20261108122700_loops_done_app_turns.sql"),
     migration!("20261108122800_fleet_schedules.sql"),
     migration!("20261108123000_fleet_activity_counters.sql"),
     migration!("20261108123100_runner_runners.sql"),
@@ -164,8 +165,8 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108125500_runner_decision_calls.sql"),
     migration!("20261108125600_runner_decision_payloads.sql"),
     migration!("20261108125900_fleet_task_commits.sql"),
-    migration!("20261108131900_connector_person_links.sql"),
-    migration!("20261108193000_connector_oauth_nonces.sql"),
+    migration!("20261108131900_app_person_links.sql"),
+    migration!("20261108193000_app_oauth_nonces.sql"),
     migration!("20261122090100_runner_checkpoint_bases.sql"),
     migration!("20261122090200_runner_checkpoints.sql"),
     migration!("20261122090205_runner_checkpoint_heads.sql"),
@@ -179,11 +180,11 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261127164600_loops_run_web_calls.sql"),
     migration!("20261207120000_loops_timers.sql"),
     migration!("20261207140000_loops_subagent_roles.sql"),
-    migration!("20261210120000_connector_mcp_servers.sql"),
+    migration!("20261210120000_app_mcp_servers.sql"),
     migration!("20261210130000_memory_ingest_jobs.sql"),
     migration!("20261218110000_fleet_uploads.sql"),
     migration!("20261223090000_fleet_artifacts.sql"),
-    migration!("20261224044700_connector_apps.sql"),
+    migration!("20261224044700_app_catalog.sql"),
     migration!("20261224050000_identity_api_keys.sql"),
 ];
 

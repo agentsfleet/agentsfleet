@@ -68,10 +68,9 @@ use tower::util::MapRequestLayer;
 use tower::{BoxError, ServiceBuilder};
 use tower_http::request_id::{PropagateRequestIdLayer, SetRequestIdLayer};
 
-use crate::auth::{Gate, Owner, own, plane_of, prove};
+use crate::auth::{Gate, Owner, own, own_tenant, plane_of, prove};
 use crate::in_flight::shed;
-use crate::route::RouteClass;
-use crate::route::{Route, RouteMeta};
+use crate::route::{Ownership, Route, RouteClass, RouteMeta};
 use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
@@ -245,11 +244,17 @@ fn owned<D: Serving>(
     meta: RouteMeta,
     dependencies: &Arc<D>,
 ) -> MethodRouter<Arc<D>> {
-    if !meta.ownership.is_checked() {
-        return handler;
+    match meta.ownership {
+        Ownership::None => handler,
+        Ownership::Workspace => {
+            let owner = Owner::new(Arc::clone(dependencies), meta);
+            handler.layer(from_fn_with_state(owner, own::<D>))
+        }
+        Ownership::CurrentTenant => {
+            let owner = Owner::new(Arc::clone(dependencies), meta);
+            handler.layer(from_fn_with_state(owner, own_tenant::<D>))
+        }
     }
-    let owner = Owner::new(Arc::clone(dependencies), meta);
-    handler.layer(from_fn_with_state(owner, own::<D>))
 }
 
 /// `router`'s routes counted against one in-flight ceiling of `limit`.

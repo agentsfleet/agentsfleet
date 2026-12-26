@@ -1,6 +1,6 @@
 {
-  "commit": "a21fee44533751bdd8787abfa525039d2f1a3a27",
-  "sha256": "429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8",
+  "commit": "5202d86153375138e7cc29c6a1317fc9e2e9edd81",
+  "sha256": "2cc13bd90373266dce3eb55827495e16d2b88a1461b2bb459a9ca588b465be32",
   "fleets": [
     [
       "Restore and verify",
@@ -342,8 +342,8 @@
       "Set up test fleets",
       10,
       3,
-      "live-connectors",
-      "live-connectors"
+      "live-apps",
+      "live-apps"
     ],
     [
       "chat-outcomes",

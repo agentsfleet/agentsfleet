@@ -1,4 +1,4 @@
-import type { AppendMessage, AttachmentAdapter, CompleteAttachment, PendingAttachment } from "@assistant-ui/react";
+import type { AttachmentAdapter, CompleteAttachment, PendingAttachment } from "@assistant-ui/react";
 import { v7 } from "uuid";
 import { z } from "zod";
 
@@ -31,7 +31,7 @@ export function buildMultipartRequest(request: object, files: readonly File[]): 
   return body;
 }
 
-export function messageFiles(message: AppendMessage): File[] {
+export function messageFiles(message: {attachments?: readonly {file?: File}[]}): File[] {
   return (message.attachments ?? []).flatMap(({file}) => file ? [file] : []);
 }
 

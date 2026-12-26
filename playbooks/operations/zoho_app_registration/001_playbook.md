@@ -15,8 +15,8 @@ Indy owns Zoho settings and 1Password; the agent syncs and verifies.
 
 | Environment | Client name | Callback URL |
 |---|---|---|
-| Development | `agentsfleet-dev` | `https://app-dev.agentsfleet.net/api/connectors/zoho/callback` |
-| Production | `agentsfleet` | `https://app.agentsfleet.net/api/connectors/zoho/callback` |
+| Development | `agentsfleet-dev` | `https://app-dev.agentsfleet.net/api/apps/zoho/callback` |
+| Production | `agentsfleet` | `https://app.agentsfleet.net/api/apps/zoho/callback` |
 
 ## Before you begin
 
@@ -31,10 +31,10 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
 The connect request asks for `Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE`; the client registration stores no scopes.
-On Connect, the callback discovers the organization ID and regional Zoho Desk host (`desk.zoho.<tld>`), then records `connector.installs`.
-A background task registers the tenant webhook targeting `<API_BASE>/v1/connectors/zoho/events?account_id=<org_id>` without a `"secret"` field.
+On Connect, the callback discovers the organization ID and regional Zoho Desk host (`desk.zoho.<tld>`), then records `app.connections`.
+A background task registers the tenant webhook targeting `<API_BASE>/v1/apps/zoho/events?account_id=<org_id>` without a `"secret"` field.
 
-Zoho Desk validates the callback URL via `GET /v1/connectors/zoho/events` (`200 OK`).
+Zoho Desk validates the callback URL via `GET /v1/apps/zoho/events` (`200 OK`).
 Inbound deliveries carry an `X-ZDesk-JWT` RSA-SHA256 (`RS256`) JSON Web Token (JWT).
 `agentsfleetd` verifies the token against the regional `https://desk.zoho.<tld>/.well-known/jwks.json` JSON Web Key Set (JWKS).
 

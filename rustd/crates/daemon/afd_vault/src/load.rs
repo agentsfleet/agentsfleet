@@ -100,22 +100,6 @@ impl Vault {
             .map(|opened| opened.bytes))
     }
 
-    /// As [`Self::load`], on a caller-held connection.
-    ///
-    /// # Errors
-    /// As [`Self::load_with_kind`].
-    pub async fn load_on(
-        &self,
-        connection: &mut sqlx::PgConnection,
-        workspace: &Uuid7,
-        name: &SecretName,
-    ) -> Result<Option<SecretBytes>> {
-        Ok(self
-            .load_on_with_kind(connection, workspace, name)
-            .await?
-            .map(|opened| opened.bytes))
-    }
-
     /// As [`Self::load_with_kind`] for a name from data rather than a constant.
     ///
     /// # Errors
@@ -154,22 +138,6 @@ impl Vault {
     pub async fn find(&self, workspace: &Uuid7, name: &str) -> Result<Option<SecretBytes>> {
         Ok(self
             .find_with_kind(workspace, name)
-            .await?
-            .map(|opened| opened.bytes))
-    }
-
-    /// As [`Self::find`], on a caller-held connection.
-    ///
-    /// # Errors
-    /// As [`Self::load`].
-    pub async fn find_on(
-        &self,
-        connection: &mut sqlx::PgConnection,
-        workspace: &Uuid7,
-        name: &str,
-    ) -> Result<Option<SecretBytes>> {
-        Ok(self
-            .find_on_with_kind(connection, workspace, name)
             .await?
             .map(|opened| opened.bytes))
     }

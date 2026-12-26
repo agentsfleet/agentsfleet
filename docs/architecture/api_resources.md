@@ -254,7 +254,7 @@ A stale tag on a fleet edit returns `412 UZ-FLEET-002`.
 
 - [User flow](./user_flow.md) explains what a fleet does.
 - [Data flow](./data_flow.md) covers fleet creation and recovery.
-- [Connectors](./connectors.md) explains connected apps and triggers.
+- [Connectors](./apps.md) explains connected apps and triggers.
 - [Durable tasks](./durable_tasks.md) covers task verbs and reads.
 - [Runner protocol](./runner_protocol.md) describes the runner connection.
 - [`../AUTH.md`](../AUTH.md) covers scopes and tokens.

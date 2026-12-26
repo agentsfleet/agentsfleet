@@ -54,31 +54,31 @@
     "evidence": "Record server and fleet IDs, tool discovery and probe outcomes and revocation observations by fleet."
   },
   {
-    "id": "H3", "name": "Slack delivery", "prime": "live-connectors", "reference": "tool-message",
+    "id": "H3", "name": "Slack delivery", "prime": "live-apps", "reference": "tool-message",
     "goal": "Follow a Slack mention through its fleet reply and human approval.",
     "human": "Send the mention, confirm the thread and complete the approval.",
     "evidence": "Record the Slack thread permalink, turn ID, approval ID and outbound message receipt."
   },
   {
-    "id": "H4", "name": "Notion handoff", "prime": "live-connectors", "reference": "mcp-scout",
+    "id": "H4", "name": "Notion handoff", "prime": "live-apps", "reference": "mcp-scout",
     "goal": "Read and update the authorized Notion test page and observe connection refresh.",
     "human": "Authorize the test page and verify the saved change in Notion.",
     "evidence": "Record the turn ID, page URL, observed revision and redacted refresh outcome."
   },
   {
-    "id": "H5a", "name": "Zoho Desk triage", "prime": "live-connectors", "reference": "tool-request_access",
+    "id": "H5a", "name": "Zoho Desk triage", "prime": "live-apps", "reference": "tool-request_access",
     "goal": "Verify an authorized Zoho Desk ticket read, reply and disconnect.",
     "human": "Connect the test account and inspect the reply in the ticket.",
     "evidence": "Record the ticket ID, turn ID, reply URL and disconnect outcome."
   },
   {
-    "id": "H5b", "name": "GitHub scoped access", "prime": "live-connectors", "reference": "recorded-changes",
+    "id": "H5b", "name": "GitHub scoped access", "prime": "live-apps", "reference": "recorded-changes",
     "goal": "Verify GitHub activity against the approved test repository and confirm revocation.",
     "human": "Confirm the repository binding and inspect the recorded change on GitHub.",
     "evidence": "Record the repository and turn IDs, PR or comment URL and revocation outcome."
   },
   {
-    "id": "H6", "name": "Pushover delivery", "prime": "live-connectors", "reference": "tool-notify",
+    "id": "H6", "name": "Pushover delivery", "prime": "live-apps", "reference": "tool-notify",
     "goal": "Verify the notification offer before connection, after connection and after disconnect.",
     "human": "Connect the test device and confirm the number of notifications actually received.",
     "evidence": "Record the turn ID, delivery receipt, timestamps and observed device count."

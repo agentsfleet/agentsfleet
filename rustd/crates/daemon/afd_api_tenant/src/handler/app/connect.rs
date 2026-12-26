@@ -1,0 +1,100 @@
+//! `POST /v1/tenants/me/apps/{provider}/connect` — sending
+//! a person to consent.
+//!
+//! Mints this round-trip's single-use nonce, signs a state binding it to the
+//! workspace and to whoever pressed the button, and answers where the browser
+//! should go. Nothing is stored under the provider's name and no token exists
+//! yet: the round-trip finishes at [`super::callback`].
+//!
+//! # Both archetypes answer one field
+//!
+//! A consent screen and an App installation page are different destinations and
+//! the same instruction — send the browser here — so `install_url` carries
+//! either. Building the URL differs per archetype, and that is
+//! `afd_app`'s registry job, not this handler's.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use afd_api_wire::app::ConsentRedirect;
+use afd_app::callback::relay_uri;
+use afd_app::{Started, Starting};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::response::{IntoResponse as _, Response};
+
+use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
+use crate::auth::{OrgContext, PersonIdentity};
+use crate::handler::{Refusal, unknown_provider};
+use crate::services::{TenantPlane, WorkspaceApps as _};
+
+/// `POST …/apps/{provider}/connect`.
+///
+/// # Errors
+/// `UZ-APP-004` for a provider no published app is, `UZ-APP-001` for one this
+/// deployment has configured no app for or retired, and the store refusals a
+/// nonce mint can raise.
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post,
+    path = "/v1/tenants/me/apps/{provider}/connect",
+    tag = afd_http::openapi::tag::APPS,
+    operation_id = "app_connect",
+    summary = "Get a provider connection URL",
+    description = concat!(
+        "Returns a URL for connecting the organization to the provider. Open the ",
+        "URL in a browser. An unknown provider returns 404 `UZ-APP-004`. An ",
+        "unavailable provider returns 503 `UZ-APP-001`. ",
+    ),
+    params(
+        afd_http::openapi::path::Provider,
+        afd_http::openapi::query::OptionalWorkspace,
+    ),
+    responses(
+        (status = 200, description = afd_http::openapi::OK, body = ConsentRedirect<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
+        (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 409, description = afd_http::openapi::CONFLICT),
+        afd_http::openapi::GuardedFailures,
+    ),
+))]
+pub(crate) async fn start<D: TenantPlane>(
+    State(services): State<Arc<D>>,
+    OrgContext(owned): OrgContext,
+    person: PersonIdentity,
+    Path(provider_segment): Path<String>,
+) -> Result<Response, Refusal> {
+    let provider = provider_of(services.as_ref(), &provider_segment).await?;
+    // Before the secret read and before the nonce: a deployment with no admin
+    // workspace can configure no app, so there is nothing for the rest of this
+    // to be doing. It is also the cheapest of the three refusals.
+    let Some(admin) = services.platform_admin_workspace() else {
+        return Err(unconfigured());
+    };
+    let secret = state_secret(&services, admin).await?;
+    let redirect_uri = relay_uri(services.dashboard(), provider);
+
+    let started = services
+        .connectors()
+        .start(
+            Starting {
+                admin,
+                tenant: &owned.tenant,
+                provider,
+                subject: person.subject(),
+                redirect_uri: &redirect_uri,
+                secret: &secret,
+            },
+            services.now(),
+        )
+        .await
+        .map_err(Refusal::at(EVENT_WRITE))?;
+
+    match started {
+        Started::Consent(install_url) => Ok(Json(ConsentRedirect {
+            install_url: Cow::Owned(install_url),
+        })
+        .into_response()),
+        Started::NotConfigured => Err(unconfigured()),
+        Started::Unlisted => Err(unknown_provider()),
+    }
+}

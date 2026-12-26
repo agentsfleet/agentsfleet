@@ -51,9 +51,9 @@ impl StopReport {
         format!("{REPORT_ACTOR}{}", self.durable_task_id.as_str())
     }
 
-    fn destination(&self) -> Option<(afd_connector::Provider, &str)> {
+    fn destination(&self) -> Option<(afd_app::Provider, &str)> {
         Some((
-            afd_connector::Provider::parse(self.reply_provider.as_deref()?)?,
+            afd_app::Provider::parse(self.reply_provider.as_deref()?)?,
             self.reply_address.as_deref()?,
         ))
     }

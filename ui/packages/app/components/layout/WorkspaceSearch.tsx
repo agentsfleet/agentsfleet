@@ -10,7 +10,9 @@ import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { workspacePath } from "@/lib/workspace-routes";
-import { serviceDestinations } from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
+import { appsSettingsHref } from "@/lib/apps/completion";
+import { serviceDestinations } from "@/app/(dashboard)/settings/apps/app-actions";
+import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 import { SearchIcon } from "./RailIcons";
 import { AppsIcon } from "./AppsIcon";
 import { ACCOUNT_NAV } from "./account-menu-data";
@@ -20,7 +22,7 @@ import { ArchivedDate, PickFleet } from "./FleetSelection";
 const subscribePlatform = () => () => {};
 const shortcutKey = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 const PAGES = [...PRIMARY_NAV, ...WORKSPACE_NAV, ...ACCOUNT_NAV];
-const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label font-normal hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
+const ROW = SWITCHER_ROW_CLASS;
 
 export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
   const key = useSyncExternalStore(subscribePlatform, shortcutKey, () => "Ctrl K");
@@ -51,8 +53,8 @@ export function WorkspaceSearch({workspace, collapsed}: {workspace: string; coll
           const index = rows.findIndex(row => row === event.target);
           rows[(index + (event.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length]?.focus();
         }
-      }} aria-describedby={undefined} className="ph-no-capture ph-no-record gap-md">
-      <DialogTitle>Go to</DialogTitle>
+      }} aria-describedby={undefined} className={SWITCHER_DIALOG_CLASS}>
+      <DialogTitle className={SWITCHER_DIALOG_TITLE_CLASS}>Go to</DialogTitle>
       <Results workspace={workspace} close={() => setOpen(false)} />
     </DialogContent>
   </Dialog>;
@@ -71,13 +73,13 @@ function Results({workspace, close}: {workspace: string; close: () => void}) {
     return () => {current = false;};
   }, [workspace]);
   const destinations = services.filter(service => query && service.name.toLowerCase().includes(query));
-  const pages = PAGES.filter(page => (page.label + (page.path === "integrations" ? " connected apps integrations mcp" : "")).toLowerCase().includes(query));
+  const pages = PAGES.filter(page => (page.label + (page.path === "/settings/apps" ? " connected apps integrations mcp" : "")).toLowerCase().includes(query));
   return <>
     <Input type="search" placeholder="Find a fleet, page or app" aria-label="Search fleets and pages" value={term} onChange={event => setTerm(event.target.value)} />
-    <div className="mt-md max-h-[50dvh] overflow-auto p-xs">
+    <div className="mt-lg max-h-[50dvh] overflow-auto p-xs">
       {fleets && <Matches collection={fleets} workspace={workspace} query={query} close={close} hasPages={pages.length + destinations.length > 0} />}
       {destinations.map(service => <Link key={service.id} className={ROW} prefetch={false}
-        href={workspacePath(workspace, "integrations") + "#" + encodeURIComponent(service.id)} onClick={close}>
+        href={appsSettingsHref(workspace, service.id)} onClick={close}>
         <AppsIcon size={18} aria-hidden="true" /><span className="truncate">{service.name}</span>
         <span className="ml-auto shrink-0 text-eyebrow text-text-dim">{service.detail}</span>
       </Link>)}

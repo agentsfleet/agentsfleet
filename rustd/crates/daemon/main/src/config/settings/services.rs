@@ -1,4 +1,4 @@
-//! `[nats]`, `[identity]`, `[mcp]` and `[connectors]`.
+//! `[nats]`, `[identity]`, `[mcp]` and `[apps]`.
 
 use garde::Validate;
 use serde::Deserialize;

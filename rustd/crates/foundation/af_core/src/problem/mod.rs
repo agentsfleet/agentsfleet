@@ -110,12 +110,12 @@ impl Problem {
     }
 }
 
+mod app;
 mod auth;
 mod checkpoint;
 mod durable_task;
 mod fleet;
 mod fleet_access;
-mod integration;
 mod invite;
 mod lifecycle;
 mod mcp;
@@ -135,7 +135,7 @@ const FAMILIES: [&[Problem]; 11] = [
     startup::STARTUP,
     auth::AUTH,
     fleet::FLEET,
-    integration::INTEGRATION,
+    app::APP,
     invite::INVITE,
     lifecycle::LIFECYCLE,
     web::WEB,

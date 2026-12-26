@@ -118,21 +118,25 @@ export const tenantMemberPath = (userId: string): string =>
 export const inviteAcceptPath = (inviteId: string): string =>
   `${USERS_ME_PATH}/invites/${enc(inviteId)}/accept`;
 
-export const wsConnectorsPath = (wsId: string): string =>
-  `${WORKSPACES_PATH}${enc(wsId)}/connectors`;
+const withWorkspaceQuery = (path: string, wsId?: string): string =>
+  wsId ? `${path}?workspace_id=${enc(wsId)}` : path;
 
-export const wsConnectorPath = (wsId: string, provider: string): string =>
-  `${WORKSPACES_PATH}${enc(wsId)}/connectors/${enc(provider)}`;
+// Organization-scoped Apps & tools connectors (`/v1/tenants/me/apps*`).
+export const tenantAppsPath = (wsId?: string): string =>
+  withWorkspaceQuery("/v1/tenants/me/apps", wsId);
 
-// Workspace-scoped remote HTTP MCP servers (M268_002).
-export const wsMcpServersPath = (wsId: string): string =>
-  `${WORKSPACES_PATH}${enc(wsId)}/mcp-servers`;
+export const tenantAppPath = (provider: string, wsId?: string): string =>
+  withWorkspaceQuery(`/v1/tenants/me/apps/${enc(provider)}`, wsId);
 
-export const wsMcpServerPath = (wsId: string, serverId: string): string =>
-  `${wsMcpServersPath(wsId)}/${enc(serverId)}`;
+// Organization-scoped remote HTTPS MCP servers (`/v1/tenants/me/mcp-servers*`).
+export const tenantMcpServersPath = (wsId?: string): string =>
+  withWorkspaceQuery("/v1/tenants/me/mcp-servers", wsId);
 
-export const wsMcpServerProbePath = (wsId: string, serverId: string): string =>
-  `${wsMcpServerPath(wsId, serverId)}/probe`;
+export const tenantMcpServerPath = (serverId: string, wsId?: string): string =>
+  withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${enc(serverId)}`, wsId);
+
+export const tenantMcpServerProbePath = (serverId: string, wsId?: string): string =>
+  withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${enc(serverId)}/probe`, wsId);
 
 // Workspace-scoped approval gates. The decision rides its own path segment
 // rather than a colon suffix on the identifier: the daemon's router binds one

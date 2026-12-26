@@ -13,9 +13,9 @@ import {
   apiKeyDeleteEffectFromId,
 } from "../src/commands/api-key/api-key.ts";
 import {
-  connectorListEffectFromArgs,
-  connectorStatusEffectFromArgs,
-} from "../src/commands/connector/connector.ts";
+  appListEffectFromArgs,
+  appStatusEffectFromArgs,
+} from "../src/commands/app/app.ts";
 import {
   scheduleListEffectFromArgs,
   scheduleUpdateEffectFromArgs,
@@ -89,7 +89,7 @@ describe("api_key floor arms", () => {
   });
 });
 
-// ── src/commands/connector/connector.ts ───────────────────────────────────────────────
+// ── src/commands/app/app.ts ───────────────────────────────────────────────
 
 describe("connector floor arms", () => {
   const ENTRY = {
@@ -101,7 +101,7 @@ describe("connector floor arms", () => {
 
   test("JSON mode prints connector summaries verbatim", async () => {
     const cap = newCapture();
-    const exit = await runWith(connectorListEffectFromArgs(undefined), {
+    const exit = await runWith(appListEffectFromArgs(undefined), {
       cap,
       http: httpLayerReturning([ENTRY], []),
       jsonMode: true,
@@ -112,12 +112,12 @@ describe("connector floor arms", () => {
 
   test("an empty catalog reports itself in human mode", async () => {
     const cap = newCapture();
-    const exit = await runWith(connectorListEffectFromArgs(undefined), {
+    const exit = await runWith(appListEffectFromArgs(undefined), {
       cap,
       http: httpLayerReturning([], []),
     });
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.infos.join("\n")).toContain("no connectors found");
+    expect(cap.infos.join("\n")).toContain("no apps found");
   });
 
   test("status renders numeric and boolean detail cells through the primitive normalizer", async () => {
@@ -130,7 +130,7 @@ describe("connector floor arms", () => {
           : [{ id: "github", name: "GitHub", configured: true, connected: true }],
       paths,
     );
-    const exit = await runWith(connectorStatusEffectFromArgs(undefined, "github"), { cap, http });
+    const exit = await runWith(appStatusEffectFromArgs(undefined, "github"), { cap, http });
     expect(Exit.isSuccess(exit)).toBe(true);
     // The detail table carries the number and the boolean as rendered cells.
     const cells = JSON.stringify(cap.tables);
@@ -140,13 +140,13 @@ describe("connector floor arms", () => {
 
   test("status of a provider absent from the catalog is a typed refusal", async () => {
     const cap = newCapture();
-    const exit = await runWith(connectorStatusEffectFromArgs(undefined, "gitlab"), {
+    const exit = await runWith(appStatusEffectFromArgs(undefined, "gitlab"), {
       cap,
       http: httpLayerReturning([ENTRY], []),
     });
     const err = failureOf(exit);
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err?.detail).toContain("unknown connector provider");
+    expect(err?.detail).toContain("unknown app provider");
   });
 });
 

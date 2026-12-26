@@ -9,8 +9,17 @@ export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
 export const SUMMARY_PREVIEW_ROWS = 3;
 const LIST_LABEL = {
+  tasks: "Saved tasks",
+  subagents: "Recorded subagents",
+  "pull requests": "Related pull requests",
+  outputs: "Published outputs",
+  "wake-ups": "Schedule and trigger list",
+  memories: "Pinned memories",
+  attachments: "Attached file names",
+  "policy repositories": "Policy repositories",
   files: "Changed file paths",
   sources: "Web sources",
+  repositories: "Checkout repositories",
   "access entries": "Access entries",
   "background processes": "Recorded processes",
 };
@@ -29,10 +38,19 @@ export function SummaryPreview({kind, count, children}: {
       "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
       {children(!showAll)}
     </Section>
-    {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
+    {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-md px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
       aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
-      <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
+      <CaretDownIcon aria-hidden="true" className={cn("size-4 shrink-0", showAll && "rotate-180")} />
       {showAll ? `Show fewer ${kind}` : `View all ${count} ${kind}`}
     </Button>}
   </>;
+}
+
+/** Slice before constructing row elements, so collapsed lists only mount three rows. */
+export function SummaryItems<T>({kind, items, children}: {
+  kind: SummaryPreviewKind; items: readonly T[]; children: (visible: readonly T[]) => ReactNode;
+}) {
+  return <SummaryPreview kind={kind} count={items.length}>
+    {preview => children(preview ? items.slice(0, SUMMARY_PREVIEW_ROWS) : items)}
+  </SummaryPreview>;
 }

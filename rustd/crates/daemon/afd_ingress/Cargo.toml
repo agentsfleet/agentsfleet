@@ -32,9 +32,9 @@ test-util = ["afd_turns/test-util", "af_core/test-util", "af_crypto/test-util", 
 afd_turns.workspace = true
 # The Slack thread a mention's fleet is told: the read and its reasons live
 # with the connector that holds the token, and this crate composes the result.
-afd_connector.workspace = true
+afd_app.workspace = true
 # The delivery ledger a notice is owed through: the one module that owns
-# `loops.done_connector_turns`, so a notice and an answer are owed alike.
+# `loops.done_app_turns`, so a notice and an answer are owed alike.
 afd_outbound.workspace = true
 # Identifiers, the instant a delivery is stamped with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }

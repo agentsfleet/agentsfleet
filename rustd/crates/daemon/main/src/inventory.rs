@@ -32,7 +32,7 @@ pub const ANALYTICS_FLUSH: &str = "analytics_flush";
 /// The task that delivers a fleet's answer back through the connector the
 /// question arrived on.
 ///
-/// It claims rows of `loops.done_connector_turns`; see [`crate::outbound`].
+/// It claims rows of `loops.done_app_turns`; see [`crate::outbound`].
 pub const OUTBOUND_WORKER: &str = crate::outbound::OUTBOUND_WORKER;
 
 /// The hourly sweep that renews finite-TTL dynamic provider webhooks (Jira Cloud).

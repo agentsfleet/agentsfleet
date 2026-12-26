@@ -29,6 +29,7 @@ fn job(number: u32) -> Job {
         outgoing: Outgoing {
             provider: "slack".to_owned(),
             destination: "thread".to_owned(),
+            tenant_id: id("0199a0b0-0001-7000-8000-000000000001"),
             workspace_id: id("0199a0b0-0001-7000-8000-000000000001"),
             fleet_id: id("0199a0b0-0001-7000-8000-000000000002"),
             turn_id: answer(number),

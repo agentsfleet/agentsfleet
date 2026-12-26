@@ -75,8 +75,8 @@ pub const SELECT_RUN_SCOPE_FOR_MINT: &str = include_str!("select_run_scope_for_m
 /// `(provider, external_account_id)` makes the answer one row or none.
 ///
 /// A reader only: the rows are written and released by the connect flow
-/// (`afd_connector::sql::CLAIM_INSTALL` and its siblings), whose GitHub claim is
+/// (`afd_app::sql::CLAIM_INSTALL` and its siblings), whose GitHub claim is
 /// exclusive per installation.
 ///
 /// `$1` provider, `$2` external account, `$3` workspace.
-pub const SELECT_CONNECTOR_INSTALL_HELD: &str = include_str!("select_connector_install_held.sql");
+pub const SELECT_APP_CONNECTION_HELD: &str = include_str!("select_app_connection_held.sql");

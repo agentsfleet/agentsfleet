@@ -152,6 +152,36 @@ pub async fn record_access_on(
     Ok(Announcement { fleets })
 }
 
+/// Records organization-scoped access storage on active fleets that receive `service`.
+///
+/// Writes to unrestricted active fleets across `tenant` when `org_default` is true, and
+/// always to active fleets holding a trigger signed by `service`.
+///
+/// # Errors
+/// Returns the statement refusal so storing access and its receipt roll back together.
+pub async fn record_tenant_access_on(
+    connection: &mut PgConnection,
+    tenant: &Uuid7,
+    service: &str,
+    org_default: bool,
+) -> Result<Announcement, sqlx::Error> {
+    let fleets = sqlx::query_scalar(crate::view::sql::INSERT_TENANT_ACCESS_ACTIVITY)
+        .bind(tenant)
+        .bind(service)
+        .bind(ACTOR_ACTIVITY)
+        .bind(EVENT_TYPE_ACTIVITY)
+        .bind(RECORDED)
+        .bind(sqlx::types::Json(FleetActivity::AccessSaved {
+            service: service.into(),
+        }))
+        .bind(afd_state::FleetStatus::Active.as_str())
+        .bind(afd_api_wire::access::namespace::VAULT)
+        .bind(org_default)
+        .fetch_all(connection)
+        .await?;
+    Ok(Announcement { fleets })
+}
+
 /// One save's size, against the ceiling the daemon holds for its scope.
 #[derive(Debug, Clone, Copy)]
 pub struct SaveSize<'a> {

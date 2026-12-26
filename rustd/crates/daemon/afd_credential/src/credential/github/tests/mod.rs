@@ -148,12 +148,12 @@ fn installation_ids_accept_only_unsigned_numbers_and_decimal_strings() {
 #[test]
 fn a_handle_names_its_installation_only_through_the_installation_field() {
     assert_eq!(
-        installation(&json!({"integration": "github", "installation_id": "42"})),
+        installation(&json!({"app": "github", "installation_id": "42"})),
         Some(42)
     );
     assert_eq!(installation(&json!({"installation_id": 42})), Some(42));
     for unreadable in [
-        json!({"integration": "github"}),
+        json!({"app": "github"}),
         json!({"installation_id": "not-a-number"}),
         json!({"installation_id": {"id": 42}}),
         json!({"installation": 42}),

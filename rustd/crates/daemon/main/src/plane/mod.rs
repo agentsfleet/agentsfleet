@@ -29,6 +29,8 @@ use afd_sse::Live;
 use crate::identity::Identity;
 use crate::probes::LiveDependencies;
 
+pub use self::github::LiveGithubDirectory;
+
 /// The authenticator this daemon serves every plane through.
 pub type Authenticator = Planes<afd_state::Credentials, Identity, Identity, Identity, Identity>;
 
@@ -43,6 +45,7 @@ pub struct ServingPlane {
     admin: stores::Admin,
     activity: stores::Activity,
     outbound: surfaces::Outbound,
+    github: LiveGithubDirectory,
     login: surfaces::Login,
     probes: LiveDependencies,
     identity: Identity,
@@ -103,7 +106,7 @@ impl ServingPlane {
 
     /// The connector plane whose in-flight background webhook registrations drain on shutdown.
     #[must_use]
-    pub const fn connectors(&self) -> &afd_connector::Connectors {
+    pub const fn connectors(&self) -> &afd_app::Connectors {
         &self.outbound.connectors
     }
 
@@ -194,6 +197,16 @@ impl ServingPlane {
                 cfg.credential_name.as_str()
             })
             .into();
+        let github = LiveGithubDirectory::new(
+            afd_vault::Vault::new(
+                database.clone(),
+                Arc::clone(&kek),
+                af_crypto::entropy::Entropy::new(),
+            ),
+            outbound.connectors.clone(),
+            Arc::clone(&parts.broker),
+            common.github_client.clone(),
+        );
         let native = construction::NativeInputs {
             mcp: outbound.connectors.mcp(),
             runtime: parts.runtime,
@@ -218,7 +231,7 @@ impl ServingPlane {
             database,
             common.creations,
             stores,
-            (outbound, native),
+            (outbound, github, native),
             storage_credential_name,
             &tuning,
             PlaneTail {
@@ -237,7 +250,11 @@ impl ServingPlane {
         database: afd_db::Db,
         creations: afd_fleet_lifecycle::Creations,
         (tenant, admin, activity): (stores::Tenant, stores::Admin, stores::Activity),
-        (outbound, native): (surfaces::Outbound, construction::Native),
+        (outbound, github, native): (
+            surfaces::Outbound,
+            LiveGithubDirectory,
+            construction::Native,
+        ),
         storage_credential_name: Box<str>,
         tuning: &crate::config::tuning::Tuning,
         tail: PlaneTail,
@@ -249,6 +266,7 @@ impl ServingPlane {
             admin,
             activity,
             outbound,
+            github,
             login: surfaces::login(tail.login),
             probes: LiveDependencies::new(database.clone(), tail.bus.clone()),
             subagents: afd_fleet::subagent::SubagentReads::new(database),
@@ -311,6 +329,7 @@ fn authenticator(runners: afd_state::Credentials, identity: Identity) -> Authent
 
 mod config;
 mod construction;
+mod github;
 mod memory_key;
 mod platform;
 mod run_plane;

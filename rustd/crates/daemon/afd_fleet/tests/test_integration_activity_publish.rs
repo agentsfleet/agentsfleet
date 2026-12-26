@@ -1,0 +1,299 @@
+//! The live tail is best-effort, and this suite proves it.
+//!
+//! One claim, and it is the one a runner's whole run depends on: a bus that
+//! will not take a telemetry frame must not fail the verb that forwarded it.
+//! The runner counts consecutive rejections toward a self-termination ceiling,
+//! so a publish failure answered as an error walks a healthy fleet's hosts to
+//! shutdown one beat at a time — for a frame nobody was necessarily reading.
+//!
+//! # How the outage is injected
+//!
+//! `Fixtures::plane_with_dead_bus` hands this suite a store over LIVE
+//! Postgres and a bus that will not answer (`afd_bus::test_util::unreachable`).
+//! That combination is the shape a partial outage actually takes, and it is the
+//! only one that reaches the publish at all: a fixture with both gone would
+//! refuse at the first row read, never get a target, and prove nothing about
+//! the publish. The dead bus is this test's own, so no other suite notices.
+//!
+//! Named `test_integration_*` so `make test-unit` compiles and lints these without
+//! needing datastores, and `make test-integration` is the only lane that
+//! executes them.
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "test target: an unmet precondition should fail the test loudly"
+)]
+
+use crate::report_seed;
+use std::borrow::Cow;
+
+use af_core::id::Uuid7;
+use af_core::turn::label;
+use af_observability::test_util::Capture;
+use af_wire::activity::{ActivityFrame, FleetResponseChunk};
+use afd_fleet::run::Ended;
+use afd_fleet::run::start_check::Refusal;
+
+use self::report_seed::held;
+
+#[path = "test_integration_activity_publish/durable_task_history.rs"]
+mod durable_task_history;
+#[path = "test_integration_activity_publish/history_bounds.rs"]
+mod history_bounds;
+
+/// How long the backdated run still has to run, so the stages read as live.
+const RUN_LEFT: std::time::Duration = std::time::Duration::from_secs(60);
+use crate::rows::{LAPSE, Row};
+
+/// The text the forwarded frame carries. Never read back — the bus it would
+/// have gone to is not answering, which is the point.
+const CHUNK_TEXT: &str = "the fleet said this into a bus that is not there";
+
+/// The four closed stages share one histogram family.
+const DELIVERY_STAGE: &str = "agentsfleet_fleet_delivery_stage_seconds";
+
+/// Held by every test whose accepted frame records delivery stages: the
+/// histogram is the process's, so one test's sample would land inside
+/// another's before-and-after window.
+static DELIVERY_STAGES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// An active run's first marked frame records all three receipt/runtime stages.
+#[tokio::test]
+async fn test_first_chunk_records_active_run_stages() {
+    let _stages = DELIVERY_STAGES.lock().await;
+    let capture = Capture::install();
+    let run = held().await;
+    backdate_run(&run).await;
+
+    let stages = [
+        "run_to_first_chunk",
+        "event_to_first_chunk",
+        "run_to_first_chunk",
+    ];
+    let before: Vec<_> = stages
+        .iter()
+        .map(|stage| capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]))
+        .collect();
+    run.fixtures
+        .plane()
+        .activity_for_target(
+            &run.runner,
+            &run.issued.run_id,
+            &run.activity_target().await,
+            &[chunk()],
+        )
+        .await
+        .expect("active holder's frame is accepted");
+    for (stage, baseline) in stages.into_iter().zip(before.iter()) {
+        assert_eq!(
+            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]),
+            *baseline + 1,
+            "the active run records exactly one {stage} sample"
+        );
+    }
+    let expired = assert_expired_not_timed(&capture, stages, before).await;
+    run.fixtures.cleanup().await;
+    expired.fixtures.cleanup().await;
+}
+
+/// An unreachable bus does not fail the verb.
+///
+/// The runner is told the frames were RECEIVED, because they were: the run
+/// resolved, the runner owns it, and everything after that is telemetry. What
+/// happened to the frames afterwards is the daemon's problem and is accounted
+/// in its log, not on the runner's wire.
+#[tokio::test]
+async fn test_activity_publish_bus_down() {
+    let _stages = DELIVERY_STAGES.lock().await;
+    let run = held().await;
+    let plane = run.fixtures.plane_with_dead_bus();
+
+    let forwarded = plane
+        .activity_for_target(
+            &run.runner,
+            &run.issued.run_id,
+            &run.activity_target().await,
+            &[chunk()],
+        )
+        .await;
+
+    assert!(
+        forwarded.is_ok(),
+        "a bus that would not take the frame is NOT an error: the runner \
+         counts consecutive rejections toward self-termination, so a telemetry \
+         outage answered as a refusal walks healthy hosts to shutdown"
+    );
+}
+
+/// The daemon's own closing bracket is best-effort for the reason the
+/// runner's frames are.
+///
+/// The refusal is written over live Postgres and answers the closing it
+/// wrote; announcing that closing on a bus that will not take it must cost
+/// the tail one frame and the verb nothing — the row stands, and the client's
+/// reconnect backfill carries it. A panic or a hang here would turn a telemetry
+/// outage into a run verb that never answers its runner.
+#[tokio::test]
+async fn test_bracket_publish_bus_down_does_not_fail_the_closing() {
+    let run = held().await;
+    let plane = run.fixtures.plane_with_dead_bus();
+
+    let ended = plane
+        .runs
+        .block(&run.acquired, Refusal::labelled(label::BALANCE_EXHAUSTED))
+        .await
+        .expect("the refusal writes over live Postgres whatever the bus does");
+    let closed = match ended {
+        Ended::Now(closed) => closed,
+        Ended::Already => unreachable!("a held run's row is still open"),
+    };
+    assert_eq!(closed.row.status, af_core::turn::status::GATE_BLOCKED);
+
+    // Returns, rather than erroring or hanging: the bus is asked once and its
+    // refusal is accounted in the log, not on the verb.
+    let publication = plane.runs.publish_completion(&closed, None).await;
+    assert!(
+        publication.is_err(),
+        "the unavailable bus must remain an explicit publication error"
+    );
+    afd_bus::observe_notification(
+        &afd_bus::Subject::ThreadItems(closed.row.fleet_id.clone()),
+        publication,
+    );
+}
+
+/// The closing counts the fleet's pending gates, and only those.
+///
+/// The count on a completion is what the strip shows beside "approvals
+/// waiting", so it is proven off zero: one pending gate and one answered gate
+/// on the held fleet, and the closing says ONE. A mis-bound status, a wrong
+/// correlation column or a bind in the wrong slot would all read zero and
+/// pass the bracket suite, which closes a fleet with no gates at all.
+#[tokio::test]
+async fn test_a_closing_counts_the_fleets_pending_gates() {
+    let run = held().await;
+    seed_gate(&run, afd_api_wire::approval::status::PENDING).await;
+    seed_gate(&run, afd_api_wire::approval::status::DENIED).await;
+
+    let ended = run
+        .fixtures
+        .plane()
+        .runs
+        .block(&run.acquired, Refusal::labelled(label::BALANCE_EXHAUSTED))
+        .await
+        .expect("the refusal writes over live Postgres");
+    let closed = match ended {
+        Ended::Now(closed) => closed,
+        Ended::Already => unreachable!("a held run's row is still open"),
+    };
+    assert_eq!(
+        closed.pending_approvals, 1,
+        "the pending gate counts and the answered one does not"
+    );
+    assert_eq!(
+        closed.fleet_status, "active",
+        "the closing joins the fleet's own status"
+    );
+}
+
+/// One gate row on the held fleet, in `status`, shaped as the park writes it.
+async fn seed_gate(run: &report_seed::Held, status: &str) {
+    let mut connection = run
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    let workspace: Uuid7 =
+        sqlx::query_scalar("SELECT workspace_id FROM fleet.fleets WHERE id = $1")
+            .bind(&run.fleet)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the held fleet has a workspace");
+    sqlx::query(
+        "INSERT INTO fleet.approvals
+           (id, fleet_id, workspace_id, action_id, tool_name, action_name,
+            approval_type, summary, evidence, impact, expires_at,
+            status, detail, created_at, updated_at, turn_id)
+         VALUES ($1, $2, $3, $4, 'git', 'push',
+                 'repository_write', 'open a pull request', '{}'::jsonb,
+                 'one repository', now(), $5, '', now(), now(), $6)",
+    )
+    .bind(afd_db::test_util::mint_id())
+    .bind(&run.fleet)
+    .bind(&workspace)
+    .bind(afd_db::test_util::mint_id())
+    .bind(status)
+    .bind(&run.turn_id)
+    .execute(&mut *connection)
+    .await
+    .expect("the gate row must insert");
+}
+
+/// One chunk frame, which is the smallest thing the tail carries.
+const fn chunk() -> ActivityFrame<'static> {
+    ActivityFrame::FleetResponseChunk(FleetResponseChunk {
+        text: Cow::Borrowed(CHUNK_TEXT),
+        text_kind: af_wire::activity::StreamTextKind::Answer,
+        first_chunk_after_ms: Some(42),
+        stream_start: true,
+        stream_contiguous: true,
+        stream_seq: 0,
+    })
+}
+
+async fn assert_expired_not_timed(
+    capture: &Capture,
+    stages: [&str; 3],
+    before: Vec<u64>,
+) -> report_seed::Held {
+    let expired = held().await;
+    // Lapsed: its deadline is now behind the clock the activity target reads.
+    expired
+        .fixtures
+        .age(Row::Run(&expired.issued.run_id), "run_expires_at", LAPSE)
+        .await;
+    let target = expired.activity_target().await;
+    assert!(
+        !target.timing_eligible,
+        "the lapsed run is not eligible for timing"
+    );
+    expired
+        .fixtures
+        .plane()
+        .activity_for_target(&expired.runner, &expired.issued.run_id, &target, &[chunk()])
+        .await
+        .expect("an expired holder can still publish a cosmetic frame");
+    for (stage, baseline) in stages.into_iter().zip(before) {
+        assert_eq!(
+            capture.histogram_count(DELIVERY_STAGE, &[("stage", stage)]),
+            baseline + 1,
+            "an expired holder adds no {stage} sample"
+        );
+    }
+    expired
+}
+
+async fn backdate_run(run: &report_seed::Held) {
+    let mut connection = run
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("database connection");
+    sqlx::query(
+        "UPDATE loops.runs
+         SET created_at = clock_timestamp() - $2::interval,
+             turn_created_at = clock_timestamp() - $3::interval,
+             run_expires_at = clock_timestamp() + $4::interval
+         WHERE id = $1",
+    )
+    .bind(&run.issued.run_id)
+    .bind(std::time::Duration::from_millis(100))
+    .bind(std::time::Duration::from_millis(200))
+    .bind(RUN_LEFT)
+    .execute(&mut *connection)
+    .await
+    .expect("run timings are current");
+    drop(connection);
+}

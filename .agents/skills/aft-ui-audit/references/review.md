@@ -2,7 +2,7 @@
 
 ## Independent review instructions
 
-Review the Fleet Conversation UI, `docs/human_app.html`, and `.agents/skills/aft-ui-audit/` read-only against the approved baseline (`a21fee44533751bdd8787abfa525039d2f1a3a27`, SHA-256 `429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8`). Do not modify the application, reference HTML, or source fixtures to make comparisons pass.
+Review the Fleet Conversation UI, `docs/human_app.html`, and `.agents/skills/aft-ui-audit/` read-only against the approved baseline (`5202d86153375138e7cc29c6a1317fc9e2e9edd81`, SHA-256 `2cc13bd90373266dce3eb55827495e16d2b88a1461b2bb459a9ca588b465be32`). Do not modify the application, reference HTML, or source fixtures to make comparisons pass.
 
 1. Run the skill tests, typecheck, and `--inventory`. Confirm exact SHA-256 match and 3 sidebar fleets (`Restore and verify`, `Chat outcomes`, `Tool walkthrough`). Verify 120 original routes, 71 walkthrough cases in 5 chapters (57 visible tools, 10 restore examples, 4 private memory), and 39/39 Guffbolt built-ins.
 2. Run `--local` across dark and light themes at `1440×900`, `390×844`, and `320×844` (plus `--workflows` and `make test-unit-app`). Inspect actual screenshots and JSON results.

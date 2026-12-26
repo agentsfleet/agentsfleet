@@ -139,7 +139,7 @@ pub(crate) async fn event_column(scene: &Scenario, event: &Uuid7, column: &str) 
 /// One column of ANY fleet's event row, read over the scenario's pool.
 ///
 /// The fleet is a parameter because a scenario can hold more than its own:
-/// `integration_unreadable_config` seeds a neighbour it expects the daemon to
+/// `test_integration_unreadable_config` seeds a neighbour it expects the daemon to
 /// refuse, and the row proving that refusal is the neighbour's.
 pub(crate) async fn event_column_of(
     scene: &Scenario,

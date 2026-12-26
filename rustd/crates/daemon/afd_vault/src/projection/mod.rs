@@ -46,11 +46,13 @@ pub enum Kind {
     Connection,
     /// A per-workspace checkpoint encryption key written only by the daemon.
     EncryptionKey,
+    /// An organization-scoped inline token for a custom remote HTTPS MCP server.
+    McpToken,
 }
 
 impl Kind {
     /// Every vault row kind known to this daemon.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::CustomSecret,
         Self::ProviderKey,
         Self::CustomEndpoint,
@@ -58,6 +60,7 @@ impl Kind {
         Self::WebhookSecret,
         Self::Connection,
         Self::EncryptionKey,
+        Self::McpToken,
     ];
 
     /// The stored spelling — the bytes in `meta_kind`, and on the wire.
@@ -71,6 +74,7 @@ impl Kind {
             Self::WebhookSecret => "webhook_secret",
             Self::Connection => "connection",
             Self::EncryptionKey => "encryption_key",
+            Self::McpToken => "mcp_token",
         }
     }
 
@@ -154,7 +158,8 @@ impl Projection {
             | Kind::PlatformKey
             | Kind::WebhookSecret
             | Kind::Connection
-            | Kind::EncryptionKey => Self {
+            | Kind::EncryptionKey
+            | Kind::McpToken => Self {
                 kind,
                 provider: None,
                 base_url: None,

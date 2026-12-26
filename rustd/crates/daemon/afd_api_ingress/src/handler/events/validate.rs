@@ -1,4 +1,4 @@
-//! `GET /v1/connectors/{provider}/events` — webhook URL liveness probe.
+//! `GET /v1/apps/{provider}/events` — webhook URL liveness probe.
 
 use af_core::error_code;
 use afd_api_wire::ingress::EventsAnswer;
@@ -11,18 +11,18 @@ use crate::handler::{Refusal, provider_of, webhook};
 
 use super::DETAIL_NO_EVENT_INGRESS;
 
-/// `GET /v1/connectors/{provider}/events` — responds `200 OK` to URL validation
+/// `GET /v1/apps/{provider}/events` — responds `200 OK` to URL validation
 /// probes for providers that verify new webhook URLs on registration (`Zoho Desk`).
 ///
 /// # Errors
-/// `UZ-CONN-004` for unknown connectors or providers that do not send `GET`
+/// `UZ-APP-004` for unknown connectors or providers that do not send `GET`
 /// validation probes.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
-    path = "/v1/connectors/{provider}/events",
-    tag = afd_http::openapi::tag::CONNECTORS,
-    operation_id = "connector_events_validate",
-    summary = "Validate connector webhook endpoint",
+    path = "/v1/apps/{provider}/events",
+    tag = afd_http::openapi::tag::APPS,
+    operation_id = "app_events_validate",
+    summary = "Validate app webhook endpoint",
     description = "Responds 200 OK to GET URL validation probes for providers that verify webhook URLs on registration (Zoho Desk). Refuses other providers with 404.",
     params(
         afd_http::openapi::path::Provider,
@@ -51,7 +51,7 @@ pub(crate) async fn validate(Path(segment): Path<String>) -> Result<Response, Re
             .into_response());
     }
     Err(Refusal::coded(
-        error_code::CONNECTOR_UNKNOWN,
+        error_code::APP_UNKNOWN,
         DETAIL_NO_EVENT_INGRESS,
     ))
 }

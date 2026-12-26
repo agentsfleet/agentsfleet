@@ -6,8 +6,8 @@
 //! 3. Enabled workspace MCP server slug (`ResourceKind::Mcp`, `mcp` namespace)
 
 use af_core::id::Uuid7;
+use afd_app::Provider;
 use afd_approval::ResourceKind;
-use afd_connector::Provider;
 use afd_credential::secrets::connector;
 use afd_vault::Kind;
 use serde_json::Value;
@@ -32,9 +32,9 @@ impl RunService {
         name: &str,
     ) -> Result<Asked> {
         let enabled_mcp =
-            afd_connector::mcp::McpServers::list_enabled_on(connection, &standing.workspace_id)
+            afd_app::mcp::McpServers::list_enabled_on(connection, &standing.tenant_id)
                 .await
-                .map_err(query("list enabled workspace mcp servers"))?;
+                .map_err(query("list enabled organization mcp servers"))?;
         let matched_mcp = enabled_mcp.iter().find(|server| server.slug == name);
         if let Some(server) = matched_mcp
             && let Some(resolved) = self.asked_mcp(connection, standing, name, server).await?
@@ -43,11 +43,19 @@ impl RunService {
         }
 
         let connectors = self.broker.connectors();
-        let Some(opened) = self
+        let workspace_secret = self
             .vault
             .find_on_with_kind(connection, &standing.workspace_id, name)
-            .await?
-        else {
+            .await?;
+        let opened = match workspace_secret {
+            Some(entry) if entry.kind == Kind::CustomSecret => Some(entry),
+            other => self
+                .vault
+                .tenant_load_on_with_kind(connection, &standing.tenant_id, name)
+                .await?
+                .or(other),
+        };
+        let Some(opened) = opened else {
             if matched_mcp.is_some() {
                 return Ok(Asked {
                     target_name: name.to_owned(),
@@ -77,7 +85,7 @@ impl RunService {
         connection: &mut PgConnection,
         standing: &Standing,
         name: &str,
-        server: &afd_connector::mcp::EnabledMcpServer,
+        server: &afd_app::mcp::EnabledMcpServer,
     ) -> Result<Option<Asked>> {
         let mcp_restricted = crate::policy::access::is_restricted_on(
             connection,
@@ -142,7 +150,7 @@ impl RunService {
             }
             Kind::Connection => {
                 if let Some(connector) = connector::mintable(connectors, stored) {
-                    self.require_connected(connection, &standing.workspace_id, name, stored)
+                    self.require_connected(connection, &standing.tenant_id, name, stored)
                         .await?;
                     let hosts = connector
                         .allowed_hosts()
@@ -168,7 +176,8 @@ impl RunService {
             | Kind::ProviderKey
             | Kind::CustomEndpoint
             | Kind::WebhookSecret
-            | Kind::EncryptionKey => Err(rejected(DETAIL_CANNOT_SIGN_IN)),
+            | Kind::EncryptionKey
+            | Kind::McpToken => Err(rejected(DETAIL_CANNOT_SIGN_IN)),
         }
     }
 

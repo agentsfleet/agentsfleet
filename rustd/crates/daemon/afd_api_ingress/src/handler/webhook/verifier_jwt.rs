@@ -12,7 +12,7 @@ use std::time::Duration;
 use af_core::clock::after;
 use af_core::error_code;
 use af_webhook::{MAX_DRIFT_SECONDS, Refusal as WallRefusal, Scheme};
-use afd_connector::{Provider, zoho};
+use afd_app::{Provider, zoho};
 use axum::body::Bytes;
 use http::header::AUTHORIZATION;
 use jiff::Timestamp;
@@ -24,7 +24,7 @@ use crate::handler::Refusal;
 use crate::handler::webhook::text;
 use crate::handler::webhook::verify::wall;
 use crate::handler::webhook::verify_platform::{EVENT_PLATFORM, ProvenEvent, checked};
-use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceApps as _};
 
 /// Upper bound on how far in the future a provider JWT `iat` claim may sit,
 /// matching [`af_webhook::MAX_DRIFT_SECONDS`] (5 minutes).
@@ -145,7 +145,7 @@ async fn verify_workspace_hmac<D: IngressPlane>(
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let secret = services
         .connectors()
-        .workspace_webhook_secret(&workspace, request.provider)
+        .tenant_webhook_secret(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;

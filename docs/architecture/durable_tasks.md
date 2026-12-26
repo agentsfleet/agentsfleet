@@ -396,4 +396,4 @@ Related APIs can also return fleet, request and runner errors.
 - [How usage affects a wallet](./billing.md)
 - [Monitoring task events](./observability.md) with `dt_transition`, `dt_decision_recorded`, `dt_decision_funding_refused` and `dt_effect_uncertain`
 - [The task panel in fleet chat](./web_app.md)
-- [GitHub grants](./connectors.md) and why durable task runs get read-only access while the daemon publishes commits
+- [GitHub grants](./apps.md) and why durable task runs get read-only access while the daemon publishes commits

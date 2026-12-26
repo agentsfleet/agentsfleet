@@ -9,15 +9,15 @@
 
 use af_core::id::Uuid7;
 use afd_api_wire::ingress::Accepted;
-use afd_connector::Provider;
-use afd_connector::grant::BotIdentity;
-use afd_connector::slack::Thread;
+use afd_app::Provider;
+use afd_app::grant::BotIdentity;
+use afd_app::slack::Thread;
 use afd_ingress::slack::{Route, route};
 
 use super::events::REASON_UNREADABLE;
 use crate::handler::Refusal;
 use crate::services::{
-    IngressPlane, MentionIngress as _, WebhookDelivery as _, WorkspaceConnectors as _,
+    IngressPlane, MentionIngress as _, WebhookDelivery as _, WorkspaceApps as _,
 };
 
 mod admit;
@@ -102,7 +102,7 @@ pub(super) async fn admit<D: IngressPlane>(
         services,
         provider,
         Routed {
-            workspace: &workspace,
+            workspace: &fleet.workspace,
             asked,
             token: &identity.token,
             fleet,

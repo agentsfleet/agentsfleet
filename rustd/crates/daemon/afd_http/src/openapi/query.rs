@@ -109,7 +109,7 @@ pub struct CatalogueFilter {
 /// The one-time value a connector flow is resumed by.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct ConnectorState {
+pub struct AppState {
     /// Signed one-time value supplied through the connection URL.
     pub state: String,
 }
@@ -117,7 +117,7 @@ pub struct ConnectorState {
 /// What a provider hands back on the consent redirect.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct ConnectorCallback {
+pub struct AppCallback {
     /// Authorization code supplied by the provider when required.
     pub code: Option<String>,
     /// Installation identifier supplied by providers such as GitHub.
@@ -146,4 +146,34 @@ pub struct ScheduleRunsPage {
     pub starting_after: Option<String>,
     /// Number of runs to return. The default is 50. Valid values are 1 through 100.
     pub limit: Option<String>,
+}
+
+/// Optional workspace selector for multi-organization callers on `/v1/tenants/me/*` routes.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OptionalWorkspace {
+    /// Optional workspace `UUIDv7` selecting which organization's resources to target.
+    pub workspace_id: Option<String>,
+}
+
+/// Query parameters for `GET /v1/tenants/me/apps/github/repositories`.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GithubRepositories {
+    /// Optional case-insensitive substring filter over `owner/name`.
+    pub q: Option<String>,
+    /// Opaque pagination cursor returned as `next_cursor` by the previous page.
+    pub cursor: Option<String>,
+    /// Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.
+    pub workspace_id: Option<String>,
+}
+
+/// Query parameters for `GET /v1/tenants/me/apps/github/repositories/{owner}/{name}/branches`.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GithubBranches {
+    /// Opaque pagination cursor returned as `next_cursor` by the previous page.
+    pub cursor: Option<String>,
+    /// Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.
+    pub workspace_id: Option<String>,
 }

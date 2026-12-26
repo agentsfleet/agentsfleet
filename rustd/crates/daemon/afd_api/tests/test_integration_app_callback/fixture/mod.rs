@@ -1,0 +1,259 @@
+//! The rows and the sealed secrets a completed connect needs.
+//!
+//! Three things have to exist before a callback can land a grant, and the route
+//! answers the SAME refusal for each of them missing: this deployment's app
+//! credentials for the provider, the secret its connect states are signed with,
+//! and a workspace the person presenting the callback holds.
+//!
+//! # The signing secret is the approval one, and that is not a copy
+//!
+//! `connector::state_secret` reads `afd_vault::platform::APPROVAL_SIGNING` — one deployment secret
+//! serves both the approval callbacks and the connect states. A fixture sealing
+//! two would be inventing a split the daemon does not have.
+
+use af_core::id::Uuid7;
+use afd_app::Provider;
+use afd_auth::scope::{Scope, ScopeSet};
+use afd_db::Db;
+use afd_db::config::DbRole;
+use afd_db::test_util::shared_table::change;
+use afd_db::test_util::{TestDatabase, mint_id};
+use afd_tenant::workspace::access::Grant;
+use afd_vault::{Kind, SecretBody, SecretName};
+
+use super::fake_provider::FakeProvider;
+use super::harness;
+
+/// The vault key this deployment's connect-state signing secret is held under.
+const STATE_KEY: &str = afd_vault::platform::APPROVAL_SIGNING;
+
+/// The field a stored webhook credential carries its secret in.
+const SECRET_FIELD: &str = "webhook_secret";
+
+/// What this deployment's connect states are signed with.
+pub(crate) const STATE_SECRET: &str = "fixture-connect-state-secret";
+
+/// The client identity this deployment registered with the provider.
+const CLIENT_ID: &str = "fixture-client-id";
+
+/// Its secret half.
+const CLIENT_SECRET: &str = "fixture-client-secret";
+
+/// What every fixture person's subject starts with.
+///
+/// Minted per fixture rather than named once for the file: the column is unique
+/// deployment-wide and these tests seed in parallel, so a shared spelling makes
+/// the first fixture to commit win and the rest fail their seed.
+const SUBJECT_PREFIX: &str = "user_live_connector_callback_";
+
+/// A workspace, its owner, and a deployment configured to connect Slack.
+pub(crate) struct Fixture {
+    pub(super) lane: TestDatabase,
+    pub(crate) database: Db,
+    pub(crate) bus: afd_bus::Handle,
+    pub(crate) subject: String,
+    /// The provider account this fixture's grant is scoped to.
+    ///
+    /// Minted per fixture for the same reason [`SUBJECT_PREFIX`] is:
+    /// `app.connections` is unique on `(provider, external_account_id)`
+    /// deployment-wide, and these tests run in parallel against one database.
+    /// A team id named once for the file makes every fixture contend for a
+    /// single row — the first to land holds it, and a sibling asserting that
+    /// ITS connect left no row reads the neighbour's instead of its own.
+    pub(crate) team: String,
+    /// A second authenticated person, who did not start the connect.
+    pub(crate) bystander: String,
+    pub(crate) tenant: Uuid7,
+    other_tenant: Uuid7,
+    pub(crate) workspace: Uuid7,
+    admin: Uuid7,
+    user: Uuid7,
+    pub(crate) token: String,
+    /// The bystander's own home account, user row and credential — see [`Self::bystander`].
+    bystander_tenant: Uuid7,
+    bystander_user: Uuid7,
+    pub(crate) bystander_token: String,
+}
+
+impl Fixture {
+    pub(crate) async fn create() -> Self {
+        Self::over(TestDatabase::shared()).await
+    }
+
+    /// [`Fixture::create`] over a migrated database of its own, where a test
+    /// may publish and withdraw apps the shared lane needs.
+    pub(crate) async fn create_private() -> Self {
+        let lane = TestDatabase::create().await;
+        let migrator = lane.open(DbRole::Migrator, &[]).await;
+        afd_db::Migrator::new()
+            .run(&migrator)
+            .await
+            .expect("the private database must migrate");
+        Self::over(lane).await
+    }
+
+    async fn over(lane: TestDatabase) -> Self {
+        let bits = format!("{}{}", mint_id(), mint_id()).replace('-', "");
+        Self {
+            database: lane.open(DbRole::Api, &[]).await,
+            bus: harness::bus().await,
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
+            team: format!(
+                "T0FIX{}",
+                mint_id().as_str().replace('-', "").to_uppercase()
+            ),
+            bystander: format!("{SUBJECT_PREFIX}bystander_{}", mint_id()),
+            tenant: mint_id(),
+            other_tenant: mint_id(),
+            workspace: mint_id(),
+            admin: mint_id(),
+            user: mint_id(),
+            token: format!("ak_{bits}"),
+            bystander_tenant: mint_id(),
+            bystander_user: mint_id(),
+            bystander_token: format!(
+                "ak_{}{}",
+                mint_id().as_str().replace('-', ""),
+                mint_id().as_str().replace('-', "")
+            ),
+            lane,
+        }
+    }
+
+    /// The production router over live stores, with `provider` standing in
+    /// for the real one's token endpoint.
+    pub(crate) fn router(&self, provider: &FakeProvider) -> axum::Router {
+        self.router_as(provider, &self.subject)
+    }
+
+    /// The same daemon, with `subject` as the person holding the bearer.
+    ///
+    /// The bystander case: another authenticated person, who even OWNS the
+    /// workspace, presenting the starter's callback. Everything else about
+    /// the daemon is identical, so the one refusal that fires is the state's.
+    pub(crate) fn router_as(&self, provider: &FakeProvider, subject: &str) -> axum::Router {
+        harness::Fleet::live(
+            self.database.clone(),
+            subject,
+            ScopeSet::from_scopes(&Scope::ALL),
+        )
+        .with_live_api_key(&self.token, &self.subject)
+        .with_live_api_key(&self.bystander_token, &self.bystander)
+        .with_owned_workspace(self.workspace.clone())
+        .with_platform_admin(self.admin.clone())
+        .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url())
+        .router()
+    }
+
+    /// The owner's daemon, with the workspace held as a platform operator
+    /// crossing into another account rather than as its owner.
+    pub(crate) fn router_crossing(&self, provider: &FakeProvider) -> axum::Router {
+        let fleet = harness::Fleet::live(
+            self.database.clone(),
+            &self.subject,
+            ScopeSet::from_scopes(&Scope::ALL),
+        )
+        .with_live_api_key(&self.token, &self.subject)
+        .with_owned_workspace(self.workspace.clone())
+        .with_platform_admin(self.admin.clone())
+        .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url());
+        fleet.ownership().hold_as(Grant::Platform);
+        fleet.router()
+    }
+
+    /// The organizations `app.connections` routes `account` to, for
+    /// `provider` — empty when nothing routes it.
+    pub(crate) async fn routed_to(&self, provider: Provider, account: &str) -> Vec<Uuid7> {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query_scalar(
+            "SELECT tenant_id FROM app.connections \
+             WHERE provider = $1 AND external_account_id = $2 ORDER BY tenant_id",
+        )
+        .bind(provider.id())
+        .bind(account)
+        .fetch_all(&mut *connection)
+        .await
+        .expect("the routing rows read")
+    }
+
+    /// The admin workspace's id.
+    pub(crate) fn admin_workspace(&self) -> &str {
+        self.admin.as_str()
+    }
+
+    /// The other organization's id — the "other tenant" of the exclusive
+    /// claim's refusal.
+    pub(crate) fn other_tenant(&self) -> &str {
+        self.other_tenant.as_str()
+    }
+
+    /// Routes `account` to another organization — as an earlier connect in
+    /// another org would have.
+    pub(crate) async fn route_elsewhere(&self, provider: Provider, account: &str) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query(
+            "INSERT INTO app.connections \
+               (id, provider, external_account_id, tenant_id, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, now(), now())",
+        )
+        .bind(mint_id())
+        .bind(provider.id())
+        .bind(account)
+        .bind(&self.other_tenant)
+        .execute(&mut *connection)
+        .await
+        .expect("the foreign routing row seeds");
+    }
+
+    /// Makes the vault refuse every seal for THIS organization, as a datastore
+    /// that fails mid-transaction would.
+    pub(crate) async fn refuse_seals(&self) -> RefusedSeals {
+        let name = format!(
+            "fixture_refuse_seal_{}",
+            mint_id().as_str().replace('-', "")
+        );
+        let install = [
+            format!(
+                "CREATE FUNCTION {name}() RETURNS trigger AS $$ BEGIN \
+                   IF NEW.tenant_id = '{}'::uuid THEN \
+                     RAISE EXCEPTION 'fixture: the vault refuses this seal'; \
+                   END IF; \
+                   RETURN NEW; \
+                 END $$ LANGUAGE plpgsql",
+                self.tenant.as_str()
+            ),
+            format!(
+                "CREATE TRIGGER {name} BEFORE INSERT ON vault.tenant_secrets \
+                 FOR EACH ROW EXECUTE FUNCTION {name}()"
+            ),
+        ];
+        let url = self.lane.url();
+        change(&url, &install)
+            .await
+            .expect("the refusing trigger installs");
+        RefusedSeals { url, name }
+    }
+}
+
+/// A vault refusal in force — see [`Fixture::refuse_seals`]. Lifted by
+/// [`Self::lift`], which a test calls before its cleanup.
+pub(crate) struct RefusedSeals {
+    url: String,
+    name: String,
+}
+
+impl RefusedSeals {
+    /// Removes the trigger and its function.
+    pub(crate) async fn lift(self) {
+        let Self { url, name } = self;
+        let lift = [
+            format!("DROP TRIGGER IF EXISTS {name} ON vault.tenant_secrets"),
+            format!("DROP FUNCTION IF EXISTS {name}()"),
+        ];
+        change(&url, &lift)
+            .await
+            .expect("the refusing trigger lifts");
+    }
+}
+
+mod seeding;

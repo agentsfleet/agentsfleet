@@ -2,19 +2,19 @@
 
 use af_core::id::Uuid7;
 use af_observability::Analytics;
+use afd_app::Dashboard;
 use afd_auth::scope_grant::MCP_GRANT_SCOPES;
-use afd_connector::Dashboard;
 use afd_http::auth::Challenge;
 use afd_http::route::{MCP_DISCOVERY_PATH, MCP_PATH};
 use afd_http::services::{
-    FleetSchedules, FleetSteering, Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
+    FleetSchedules, FleetSteering, Shared, WebhookIngress, WorkspaceApprovals, WorkspaceApps,
     WorkspaceFleets, WorkspaceTurns,
 };
 use afd_sse::Live;
 
 use super::{
-    FleetAccess, FleetMemories, FleetRepositories, InviteMail, ModelCatalogue, TenantBilling,
-    TenantKeys, TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces,
+    FleetAccess, FleetMemories, FleetRepositories, GithubDirectory, InviteMail, ModelCatalogue,
+    TenantBilling, TenantKeys, TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces,
     WorkspaceOnboarding, WorkspaceSecrets,
 };
 
@@ -192,9 +192,14 @@ pub trait TenantPlane: Shared {
     fn ingress(&self) -> &Self::Ingress;
 
     /// What the connector routes act through.
-    type Connectors: WorkspaceConnectors;
+    type Connectors: WorkspaceApps;
     /// What a connect is started, finished, read and forgotten through.
     fn connectors(&self) -> &Self::Connectors;
+
+    /// Organization-scoped GitHub App repository and branch discovery.
+    type Github: GithubDirectory;
+    /// Authorized GitHub repository and branch directory for the organization.
+    fn github(&self) -> &Self::Github;
 
     /// What the steer verb acts through.
     type Steering: FleetSteering;

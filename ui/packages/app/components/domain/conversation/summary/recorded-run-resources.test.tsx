@@ -5,7 +5,7 @@ import {ev} from "@/tests/fleet-thread/harness";
 import {recordedRunResources} from "./recorded-run-resources";
 import {readSavedTrace, readToolOutcome} from "@/lib/streaming/fleet-stream-tool-trace";
 import {WorkSources} from "./WorkContextSections";
-import {AttachedSources, PreviewOutputs, RunResources} from "./RunResources";
+import {AttachedSources, PreviewOutputs, RunResources, WebSources} from "./RunResources";
 import {FleetListsProvider} from "@/components/domain/fleet/FleetListsProvider";
 import {assignmentPreview, titleReport} from "@/tests/helpers/subagent-title-comparison";
 import {daemonLeftRunning, leftRunning} from "@/tests/helpers/background-process";
@@ -20,7 +20,7 @@ const preview = (detail: string) => call("run_command", {command_line: "bun run 
 const status = (id: number, word: string, extra?: Partial<FleetToolCall>) =>
   call("manage_process", {action: "status", process_id: id}, JSON.stringify({process_id: id, status: word, output_tail: "Earlier output"}), extra);
 
-it("keeps a repository in Sources until Repositories already names it", () => {
+it("merges policy access into matching GitHub checkouts and keeps attachments", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
   const attachedRepo = {
     id: "0199a801-1000-7000-8000-0000000000e9",
@@ -37,12 +37,14 @@ it("keeps a repository in Sources until Repositories already names it", () => {
   expect(screen.queryByText("agentsfleet/linkwarden", {exact: true})).toBeNull();
   expect(screen.getByText("agentsfleet/docs", {exact: true})).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"]));
-  expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
+  fireEvent.click(screen.getByText("Agentsfleet/Linkwarden"));
+  expect(screen.getByText("Read-only access")).toBeTruthy();
+  expect(screen.getByText("main")).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"], [{id: "log", name: "check.log"}]));
   expect(screen.getByRole("region", {name: "Sources"})).toBeTruthy();
   expect(screen.getByText("1 attached file")).toBeTruthy();
   view.rerender(source());
-  expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
+  expect(screen.getByRole("link", {name: /Agentsfleet\/Linkwarden/})).toBeTruthy();
 });
 
 it("tracks native subagent IDs, follow-ups and hand-backs under the same run", () => {
@@ -95,7 +97,7 @@ it("correlates observed children and sessions with their own run, and links a pr
   for (const label of ["UI reviewer","Preview server","2 attached files"]) screen.getByText(label).closest("summary")!.click();
   expect(screen.getByText("Reviewed desktop and mobile")).toBeTruthy();
   expect(screen.getByText("mobile.png")).toBeTruthy();
-  view.rerender(<><RunResources rows={[]} /><PreviewOutputs links={[]} /><AttachedSources files={[{id:"one",name:"brief.md"}]} /></>);
+  view.rerender(<><RunResources rows={[]} /><PreviewOutputs links={[]} /><WebSources pages={[]} /><AttachedSources files={[{id:"one",name:"brief.md"}]} /></>);
   expect(screen.getByText("1 attached file")).toBeTruthy();
   expect(screen.queryByRole("region",{name:"Subagents"})).toBeNull();
   expect(screen.queryByRole("region",{name:"Background processes"})).toBeNull();

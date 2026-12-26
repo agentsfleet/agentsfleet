@@ -468,6 +468,151 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 })();
 
 </script>
+<style>
+/* Shared search dialogs and fleet repository picker. */
+#modal:has(.switcher) .modal-heading { margin-bottom:var(--s3); }
+#modal:has(.switch-field) .modal-heading { margin-bottom:var(--s5); }
+#switch-results, .repo-choices { margin:var(--s3) 0 0; padding:2px; overflow:auto; scrollbar-width:thin; }
+#modal:has(.switcher) .switch-field { scroll-margin:var(--s2); }
+.workspace-options > button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--s2); padding:var(--s2); text-align:start; border-radius:var(--radius); }
+.workspace-options > button:is(:hover,:focus-visible) { background:var(--raised); }
+.repo-choices { list-style:none; max-height:min(50dvh,18rem); }
+.repo-choices label { display:flex; align-items:center; gap:var(--s3); min-height:44px; font-weight:400; padding:var(--s1) var(--s3); border-radius:var(--radius-sm); overflow-wrap:anywhere; cursor:pointer; }
+.repo-choices label:is(:focus-within,:hover) { background:var(--raised); }
+.repo-choices input { flex:none; width:16px; min-height:0; height:16px; margin:0; accent-color:var(--accent); }
+.repo-blocked { margin-block:var(--s2); }
+.composer-repositories {
+  display:flex; align-items:center; gap:var(--s1); min-width:0; padding:3px var(--s2) var(--radius-lg);
+  margin-bottom:calc(-1 * var(--radius-lg)); color:var(--secondary); background:color-mix(in oklab,var(--panel) 55%,var(--surface));
+  border:1px solid var(--line); border-bottom:0; border-radius:var(--radius-lg) var(--radius-lg) 0 0;
+}
+.composer-repositories + .composer { position:relative; }
+.composer-repositories button {
+  display:flex; gap:6px; align-items:center; min-height:34px; min-width:0; padding:0 var(--s2);
+  border-radius:var(--radius-sm); font-size:var(--fs-control); font-weight:500; white-space:nowrap;
+}
+.composer-repositories button:first-child { max-width:58%; }
+.composer-repositories button:last-child { flex:none; }
+.composer-repositories button:is(:hover,:focus-visible) { background:var(--raised); color:var(--text); }
+.composer-repositories button span { overflow:hidden; text-overflow:ellipsis; }
+.composer-repositories button small { color:var(--muted); font-size:var(--fs-meta); }
+.composer-repositories i, .branch-option i { width:15px; height:15px; flex:none; }
+.composer-repositories .short-label { display:none; }
+.branch-option {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,40%); align-items:center;
+  gap:var(--s2); min-height:44px; font-size:var(--fs-control);
+}
+.branch-option + .branch-option { border-top:1px solid var(--soft-line); }
+.branch-repo, .branch-picker { display:flex; align-items:center; gap:var(--s2); min-width:0; }
+.branch-repo { overflow-wrap:anywhere; }
+.branch-repo i { color:var(--muted); }
+.branch-picker {
+  position:relative; justify-self:end; max-width:100%; gap:var(--s1); min-height:34px;
+  color:var(--secondary); padding:0 var(--s1); border-radius:var(--radius-sm);
+}
+.branch-picker:is(:hover,:has(select:open)) { background:var(--raised); color:var(--text); }
+.branch-picker select {
+  position:absolute; inset:0; opacity:0; width:100%; height:100%; min-height:0; cursor:pointer;
+}
+.branch-picker option { background:var(--panel); color:var(--text); }
+@supports (appearance:base-select) {
+  .branch-picker select, .branch-picker select::picker(select) { appearance:base-select; }
+  .branch-picker select::picker(select) {
+    min-width:10rem; max-width:min(20rem,calc(100vw - 32px)); padding:var(--s1);
+    border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); box-shadow:var(--raised-shadow);
+    inset-inline:auto anchor(right); margin-block:var(--s1);
+  }
+  .branch-picker option { padding:var(--s2) var(--s3); border-radius:var(--radius-sm); overflow-wrap:anywhere; }
+  .branch-picker option:checked::checkmark { color:var(--accent); }
+  .branch-picker option:is(:hover,:focus-visible) { background:var(--raised); }
+}
+.branch-picker:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px; }
+.branch-picker span { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.branch-picker i:last-child { width:12px; }
+.branch-option input { grid-column:1/-1; width:100%; margin-bottom:var(--s2); }
+#modal :is(#repo-form,#branch-options) .modal-actions { margin-top:var(--s3); }
+@media (max-width:680px) {
+  #modal:has(.switcher) { padding:var(--s4); }
+  .composer-repositories { padding-inline:var(--s1); }
+  .composer-repositories button { gap:4px; padding:0 6px; }
+  .composer-repositories button:first-child { max-width:none; flex:1; }
+  .composer-repositories .long-label { display:none; }
+  .composer-repositories .short-label { display:inline; }
+  .branch-option { grid-template-columns:minmax(0,1fr) fit-content(48%); }
+  .branch-repo i { display:none; }
+  .mcp-form .mcp-auth-fields { grid-template-columns:minmax(0,1fr); }
+}
+@media (pointer:coarse), (max-width:680px) {
+  .composer-repositories button, .branch-picker, .branch-picker option, #modal:has(.switcher) #close-modal { min-height:44px; min-width:44px; }
+  .branch-option input { font-size:16px; }
+}
+.summary-label-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-block:0}
+.summary-label-row .summary-label{margin:0}
+.summary-add-action{display:inline-flex;align-items:center;gap:2px;min-height:28px;padding:0 var(--s1);border:0;border-radius:var(--radius);background:transparent;color:var(--secondary);font-size:var(--fs-meta);font-weight:600;cursor:pointer}
+.summary-add-action:is(:hover,:focus-visible){background:var(--raised);color:var(--text)}
+@media(pointer:coarse){
+  .workspace-options > button,.summary-add-action { min-height:44px; }
+  .summary-add-action { min-width:44px; }
+}
+.workspace .summary .summary-add-action { font-size:13px; font-weight:500; min-height:var(--access-control); gap:var(--s2); color:var(--aurora); }
+.workspace .summary .summary-add-action { width:100%; padding:0; }
+.summary .summary-add-action > i:last-child { margin-left:auto; }
+.summary .repo-row details[open] > summary .overflow-label > span { width:100%; white-space:normal; overflow-wrap:anywhere; transform:none; }
+.summary .repo-row summary, .summary-results summary { cursor:pointer; list-style:none; }
+.summary .repo-row details[open] > summary > i:last-child, .summary-results details[open] > summary > i:last-child { transform:rotate(90deg); }
+.summary .task-label { font-weight:650; line-height:20px; }
+.workspace .summary :is(.summary-results, [aria-label="Sources"]) .summary-row > i:first-child { color:var(--aurora); }
+.summary .summary-results .changed-file { padding-inline-start:24px; border:0; }
+.workspace .summary .summary-section[aria-label="Sources"] { display:block; container:sources / inline-size; }
+@container sources (width < 268px) { .manage-long { display:none; } }
+@container sources (width < 230px) {
+  .manage-prefix { display:none; }
+  .summary-add-action > span::first-letter { text-transform:uppercase; }
+}
+.summary .summary-add-action > span { white-space:nowrap; }
+@media (hover:none), (prefers-reduced-motion:reduce) {
+  .summary :is(button, summary):not(:focus) :is(.task-label, .repo-row .overflow-label) > span { width:100%; overflow:hidden; text-overflow:ellipsis; }
+}
+.summary .summary-results .diff-stat { font-size:12px; line-height:16px; color:var(--success); white-space:nowrap; }
+.summary .summary-results .diff-stat b { color:var(--error); font-weight:400; }
+.summary .repo-list { margin:0; padding:0; list-style:none; }
+.summary .fleet-environment .wake-strip { display:block; min-height:0; border:0; padding:0; background:transparent; margin:0; }
+.summary .wake-strip > summary { cursor:pointer; list-style:none; }
+.summary .wake-strip > summary > span { flex:1; min-width:0; container-type:inline-size; }
+.summary .wake-strip > summary > i:first-child { color:var(--aurora); }
+.summary .wake-strip[open] > summary > i:last-child { transform:rotate(90deg); }
+.summary .wake-strip .wake-actions { margin:0; gap:0; }
+.summary .wake-strip .icon-button { width:var(--access-control); height:var(--access-control); margin:0; }
+.summary .example-plan { overflow-wrap:anywhere; }
+.summary .example-plan + div { display:flex; gap:4px; height:4px; }
+.summary .example-plan + div span { flex:1; border-radius:4px; background:var(--muted); }
+.summary .example-plan summary small { color:var(--aurora); }
+.summary-example-choice { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:0 12px; border:0; border-radius:8px; font-size:13px; background:transparent; }
+.summary-example-choice:is(:hover,[aria-pressed=true]) { background:var(--raised); color:var(--aurora); }
+.summary .example-list { padding:0; margin:0; list-style:none; }
+.summary .example-list.example-files { padding-inline-start:24px; overflow-wrap:anywhere; font-size:13px; line-height:24px; }
+.summary .example-list summary { cursor:pointer; list-style:none; }
+.summary .example-list .summary-resource .access-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.summary .example-list .summary-row > i:first-child { color:var(--aurora); }
+.summary .example-list details[open] > summary > i:last-child { transform:rotate(180deg); }
+.summary .example-list details[open] > summary > i[data-icon="caret-right"]:last-child { transform:rotate(90deg); }
+.workspace .summary button.file-list-action { gap:8px; }
+.summary .summary-fold > summary { cursor:pointer; list-style:none; font-weight:600; }
+.summary .summary-fold > summary > i:last-child { margin-left:auto; }
+.summary .summary-fold[open] > summary > i:last-child { transform:rotate(90deg); }
+.summary .summary-fold > .summary-section { padding-block:var(--s2) var(--s1); }
+.summary .summary-fold > .summary-section > .summary-label { margin-block:0 var(--s1); }
+.summary .fleet-environment { border-top:1px solid var(--horizon-line); padding-block-start:var(--s1); }
+.workspace .summary .summary-results > .summary-section { border:0; padding:0; }
+.workspace .summary .summary-results > .summary-section > h2 { font-size:12px; font-weight:500; margin:0; }
+.workspace .summary .summary-results > .summary-section + .summary-section { margin-top:var(--s1); }
+@media(prefers-reduced-motion:no-preference) {
+  .summary .file-path[aria-expanded=false]:is(:hover,:focus-visible) > span,
+  .summary .overflow-label > span { transition-duration:4s; transition-delay:.5s; }
+}
+@media(max-width:680px) { .repo-owner { display:none; } }
+.repo-row i { flex:none; width:16px; height:16px; color:var(--secondary); }
+</style>
 </head>
 <body>
 <template id="watch-landscape">
@@ -595,6 +740,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 </svg>Play Orbit</button><div class="rule"></div><button data-action="sign-out"><i data-icon="sign-out"></i>Sign out</button></div>
 <div class="popover fleet-menu" id="fleet-menu" role="menu" aria-labelledby="fleet-more" hidden>
   <button role="menuitem" tabindex="-1" data-action="rename-fleet"><i data-icon="pencil-simple"></i>Rename fleet</button>
+  <button role="menuitem" tabindex="-1" data-action="summary-examples" hidden><i data-icon="stack"></i>Summary examples</button>
   <div class="rule" role="separator"></div>
   <div role="group" aria-labelledby="memory-menu-label">
     <p class="fleet-menu-label" id="memory-menu-label">Workspace memory</p>
@@ -625,7 +771,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
   </form>
 </dialog>
 <script type="application/json" id="fleet-verification-fixtures">
-{"primes":[{"name":"live-connectors","first_message":"You handle live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.","follow_ups":[],"proves":["Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.","A real GitHub pull request wakes the fleet once, posts an outbound PR comment carrying the turn marker, and does not self-loop.","A Slack public-channel mention wakes the fleet and posts the reply in the originating thread.","Slack private-channel mentions and direct messages wake the fleet and post the reply in the originating thread or DM.","A real Linear issue wakes the subscribed fleet once and posts an outbound Linear comment carrying the turn marker without self-looping.","A real Jira issue wakes the subscribed fleet once and posts an outbound Jira comment carrying the turn marker without self-looping.","A real Zoho Desk ticket wakes the subscribed fleet once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.","Forged Slack, GitHub, Linear, Jira, and Zoho webhook signatures fail closed before parsing without creating a turn."]},{"name":"release-scout","first_message":"Reply in one short line that you are ready. When asked, set a timer with schedule, register webhook triggers with trigger_add, coordinate with research-chat via fleet_steer, and launch durable background tasks with task_start using GitHub and Slack.","follow_ups":["Set a timer for the next minute. Wake up once and say what woke you.","Add a webhook named owl-post, signed with the secret owl-post-key.","Ask research-chat for today's word and tell me what it said.","Call task_start once with target api_only. Use the paragraph after the blank line, word for word, as the task objective. This message holds everything task_start needs, so do not ask a question. In this chat turn, do not call memory_store or memory_recall. After task_start succeeds, reply \"Task started.\" and end this chat turn. Write exactly one completion check in your own words. It passes if the completed action group has a tool result named memory_recall whose output contains \"count-to-three (note): three\". It fails if that tool result is absent. Judge the tool output alone.\n\nIn the started task run, first call memory_store with key count-to-three, content three, category note and visibility private. Make the write exactly once. After it succeeds, call memory_recall with query count-to-three and verify the stored value is three. If the goal check tells the task to continue after the read, call memory_recall again with the same query.","Call task_start once with target api_only. Use the paragraph after the blank line, word for word, as the task objective. This message holds everything task_start needs, so do not ask a question. After task_start succeeds, reply \"Task started.\" and end this chat turn. Write two completion checks in your own words: one passes when the task has read the pull request on agentsfleet/linkwarden via GitHub, and one passes when the task has reported the status summary to the Slack channel.\n\nInspect the pull request named in this message on GitHub repository agentsfleet/linkwarden using the workspace GitHub integration, and post a one-line status summary naming the pull request number and this run's token to the configured Slack channel using the workspace Slack integration. Store a short note of the pull request number in memory and recall it to confirm completion."],"proves":["The fleet sets a timer and answers in its chat when it wakes.","A schedule a person creates wakes the fleet and appears in its chat.","The person keeps chatting after a scheduled wake.","A signed delivery to its webhook wakes it once, replays wake nothing, and a wrong signature is refused.","One fleet steers research-chat with its sender identity and reports the answer in its own chat.","The fleet starts a durable task carrying its own completion checks and runs until done.","Plain chat beside the durable task triggers no completion check and connected GitHub/Slack durable tasks run end to end."]},{"name":"research-chat","first_message":"You are a concise research and chat fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word you were given. When asked to research public documentation, call web_search then web_fetch and cite the page. When given an attached file or picture, read its contents and answer from what is inside it. When asked to inspect a webpage interactively, use browser_open, browser click, and screenshot. Remember standing rules and operational changes we mention so you can recall them later.","follow_ups":["Say hello to the team.","Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.","What 5-digit verification code is in the attached PDF file? Reply with the number.","Use browser_open to open https://www.iana.org/help/example-domains. Use the browser click action with the reference for the IANA-managed Reserved Domains link. Take a screenshot of the destination page. Tell me its exact title and the two colours of the symbol next to the IANA logo. Read the colours from the screenshot.","Staging currently deploys to us-east.","Staging moved to eu-west.","Where do we deploy staging?"],"file_cases":[{"file":"sample.png","question":"What 5-digit number is shown in the attached picture? Reply with the number.","answer":"48291"},{"file":"sample.pdf","question":"What 5-digit verification code is in the attached PDF file? Reply with the number.","answer":"73915"},{"file":"sample.txt","question":"What 5-digit audit reference number is in the attached text file? Reply with the number.","answer":"61428"},{"file":"sample.docx","question":"What 5-digit milestone receipt number is in the attached Word document? Reply with the number.","answer":"52804"},{"file":"sample.xlsx","question":"What 5-digit invoice code is in the attached spreadsheet? Reply with the number.","answer":"89346"},{"generated":true,"question":"What 5-digit number is printed in the center of the attached photo? Reply with the number.","answer":"31764"}],"proves":["One message creates an active fleet and its first turn.","The reply streams into that fleet's chat.","The same works from the browser and from `agentsfleet fleet create`.","A later message is answered in the same chat.","On a public fleet, web_search and web_fetch cite the first page, keep sources across reload, and reserve one search and one extract.","A sent PDF renders its saved name and size chip across reload, and the fleet answers from its contents.","A public fleet follows a browser element reference, inspects the screenshot, and semantic memory supersedes and recalls operational facts."]},{"name":"vault-sandbox","first_message":"Acknowledge this instruction in one short line. Requests to hosts listed under Signed in to are authenticated automatically; send plain requests and never write or print credential values. When asked to verify a workspace secret, call request_access and never print its value. When asked to verify a disposable sandbox receipt, run the file and command tools explicitly. When asked to use a remote workspace MCP tool, discover it with tool_search before invoking it.","follow_ups":["Use the secret named in this message and tell me whether you could read it.","Run a restore receipt check inside this fleet's disposable workspace. Call file_write with path CAUSE.md and content \"Linkwarden restore acceptance receipt\\n\". Call file_read on CAUSE.md and verify the recorded line. Call run_command with command_line \"cat CAUSE.md\" to independently verify that it exited successfully. Use those three tools explicitly before replying. Leave the result in this workspace. Do not open any URLs, connect to any app, access any repository, or publish anything.","Use tool_search to find the ticket-listing tool on the workspace MCP server, call it once, and summarize the open tickets it returns."],"proves":["Workspace host-bound secret access is inherited immediately by default without raising an approval card.","Restricting the secret on this fleet blocks access so a later request waits on a human access_restore card, and Deny resumes without it.","A live disposable sandbox probe records its command and changed file inline.","The complete tool catalog replays against the production Fleet chat renderer."]}],"tracks":[{"id":"E1","name":"Goal recovery","prime":"release-scout","reference":"linkwarden-restore","goal":"Resume the same durable goal after a clarification and a controlled runner restart.","human":"Answer the question and authorize the restart in the dev workspace.","evidence":"Record the goal, turn and checkpoint IDs, before and after file comparison, effect count, final Summary and billing entry."},{"id":"E2","name":"Multi-workspace soak","prime":"research-chat","reference":"chat-history","goal":"Exercise concurrent chats, tools and cancellations across workspaces for the agreed soak window.","human":"Confirm the test window and observe resource recovery after the burst.","evidence":"Record start and end times, workload, latency percentiles, failure count and runner, Postgres and core NATS dashboards."},{"id":"F1","name":"Analytics verification","prime":"research-chat","reference":"posthog-sources","goal":"Observe the declared analytics events while completing the UI and CLI journeys.","human":"Watch the PostHog live stream and inspect event properties and replay redaction.","evidence":"Record event IDs, declared event names, timestamps and redacted privacy observations."},{"id":"F2","name":"Overnight scheduler","prime":"release-scout","reference":"scheduled","goal":"Observe three schedule cadences, a one-shot timer and a cancellation through a full 24-hour window.","human":"Confirm the schedule times and the morning delivery.","evidence":"Record schedule and turn IDs, expected and observed fire times in IST and UTC, duplicate or missed fires and delivery receipts."},{"id":"G1","name":"Subagent fan-out","prime":"release-scout","reference":"guffbolt-review","goal":"Coordinate three parallel subagents and collect their reports into one parent reply.","human":"Inspect the child lanes, hand-backs and final parent Summary.","evidence":"Record parent and child IDs, completion states, hand-backs and usage totals."},{"id":"G2","name":"Subagent access scope","prime":"vault-sandbox","reference":"mcp-scout","goal":"Verify the effective tool offer and access policy for a non-MCP child fleet.","human":"Confirm the approved workspace connection and review the redacted policy.","evidence":"Record the child run ID, tool names and policy decision with credential values excluded."},{"id":"G3","name":"Background process cleanup","prime":"vault-sandbox","reference":"tool-manage_process","goal":"Follow a background process through input, cancellation and parent shutdown.","human":"Observe the stop action and final process state.","evidence":"Record run and process IDs, cancellation receipt and runner cleanup metrics."},{"id":"H1","name":"Live web search","prime":"research-chat","reference":"curious-otter","goal":"Run a public search and inspect the citation and provider outcome.","human":"Open the cited result and verify the visible source and error handling.","evidence":"Record the turn ID, search and fetch receipts and citation URL."},{"id":"H2","name":"MCP connection lifecycle","prime":"vault-sandbox","reference":"mcp-scout","goal":"Verify discovery, calls, probe recovery and scoped revocation for the configured MCP servers.","human":"Complete the required sign-ins and approve each connection change.","evidence":"Record server and fleet IDs, tool discovery and probe outcomes and revocation observations by fleet."},{"id":"H3","name":"Slack delivery","prime":"live-connectors","reference":"tool-message","goal":"Follow a Slack mention through its fleet reply and human approval.","human":"Send the mention, confirm the thread and complete the approval.","evidence":"Record the Slack thread permalink, turn ID, approval ID and outbound message receipt."},{"id":"H4","name":"Notion handoff","prime":"live-connectors","reference":"mcp-scout","goal":"Read and update the authorized Notion test page and observe connection refresh.","human":"Authorize the test page and verify the saved change in Notion.","evidence":"Record the turn ID, page URL, observed revision and redacted refresh outcome."},{"id":"H5a","name":"Zoho Desk triage","prime":"live-connectors","reference":"tool-request_access","goal":"Verify an authorized Zoho Desk ticket read, reply and disconnect.","human":"Connect the test account and inspect the reply in the ticket.","evidence":"Record the ticket ID, turn ID, reply URL and disconnect outcome."},{"id":"H5b","name":"GitHub scoped access","prime":"live-connectors","reference":"recorded-changes","goal":"Verify GitHub activity against the approved test repository and confirm revocation.","human":"Confirm the repository binding and inspect the recorded change on GitHub.","evidence":"Record the repository and turn IDs, PR or comment URL and revocation outcome."},{"id":"H6","name":"Pushover delivery","prime":"live-connectors","reference":"tool-notify","goal":"Verify the notification offer before connection, after connection and after disconnect.","human":"Connect the test device and confirm the number of notifications actually received.","evidence":"Record the turn ID, delivery receipt, timestamps and observed device count."},{"id":"H7","name":"Host sign-in scope","prime":"vault-sandbox","reference":"tool-http_request","goal":"Verify the approved host sign-in and replacement flow with the configured test service.","human":"Authorize replacement and inspect the redacted host-boundary verification.","evidence":"Record the host binding, conflict and replacement status and redacted boundary-check result."},{"id":"I1","name":"Incident response","prime":"release-scout","reference":"chief","goal":"Follow one synthetic incident through intake, investigation, human decision, a verified PR and follow-up.","human":"Confirm the incident scope, inspect the Slack and Pushover brief and approve the proposed repository action.","evidence":"Correlate the incident, parent and child turn IDs, decision, PR, independent check, Slack thread, Notion update and follow-up fire.","steps":["Agree on the dev incident, test repository and delivery destinations. Send a synthetic alert and confirm it wakes the owning fleet.","Follow the investigation in chat. Open the subagent hand-backs and compare their sources with the Slack thread and Notion runbook.","Confirm the Pushover brief arrived on your device. Review the proposed fix and make the approval decision.","After approval, open the pull request and verify the test run independently. Check that the Slack and Notion updates point to the same result.","Wait for the scheduled follow-up to fire. Record its actual time, turn ID and outcome."]}],"conversations":[{"route":"linkwarden-restore","name":"Restore and verify","expected":"Restore drill","exercise":"Use a disposable checkpointed PR task. Compare the restored file digest list, resume the same task and inspect the recorded check and Summary."},{"route":"linkwarden-question","name":"Restore decision","expected":"Should saved titles keep their punctuation","exercise":"Ask the title task to stop for a punctuation decision. Answer through its composer and verify the same task resumes."},{"route":"guffbolt-review","name":"Pull request review","expected":"Original task stopped at the goal check","exercise":"Open a recorded PR run with a subagent report. Expand the assignment and compare its hand-back with the actual child result."},{"route":"linkwarden-tools","name":"Tool examples","expected":"Search tools","exercise":"Review each configured tool case in the shared receipt inventory. Expand the action and compare its inputs and outcome with the saved turn."},{"route":"linkwarden-retry","name":"Model retry","expected":"The model timed out.","exercise":"Use an observed provider timeout in the test workspace. Keep an unsent draft, retry the original request and inspect the new attempt."},{"route":"mcp-scout","name":"MCP tools","expected":"Linear has two open issues","exercise":"With an authorized Linear test connection, find open Linkwarden issues. Compare discovery and the returned issues with the provider."},{"route":"posthog-sources","name":"PostHog research","expected":"How do I connect PostHog?","exercise":"Ask for current PostHog connection documentation. Open the cited sources and confirm they support the reply."},{"route":"recorded-changes","name":"Linkwarden change review","expected":"Check the title regression on Linkwarden PR #49","exercise":"Inspect a test PR with a recorded changed file. Compare the path and line delta with the actual diff."},{"route":"many-changed-files","name":"Checkpoint change review","expected":"Review the files changed in the checkpoint update","exercise":"Use a checkout with a known multi-file change set. Expand the list and compare every path and count with that checkout."},{"route":"chat-queued","name":"Waiting for the title check to start","expected":"Waiting to start","exercise":"Send the title-regression request on a fleet with work awaiting admission. Observe the accepted turn before receipt. Record a missed transient if the runner starts too fast to see it."},{"route":"chat-running","name":"Runner picked up the title check","expected":"Run started","exercise":"Observe the title-check turn after runner receipt and before the first tool or text. Check the start cue and Summary against the event timestamps."},{"route":"chat-context","name":"Compacting the conversation","expected":"Compacting conversation context","exercise":"Use a long test thread that actually emits a compaction event. Confirm the compaction cue appears only during that event."},{"route":"chat-active","name":"Title regression in progress","expected":"Re-running the title regression","exercise":"Ask the fleet to run the title regression. While the command is running, compare the visible activity and target with the actual command receipt."},{"route":"chat-writing","name":"Streaming the title check result","expected":"The title regression passed","exercise":"Ask for a written summary of the title check. Observe the first visible text, continued arrival and composer responsiveness."},{"route":"chat-question","name":"Choose how to save punctuation","expected":"Reply in chat.","exercise":"Ask the fleet to clarify whether saved titles should preserve punctuation. Answer in chat and verify the reply reaches the waiting turn."},{"route":"chat-failure","name":"Runner stopped during validation","expected":"The test runner stopped responding","exercise":"Use a disposable failing title check. Read the cause, use the offered recovery action and verify the original failed attempt remains in history."},{"route":"chat-reconnect","name":"Live updates disconnected","expected":"The last update was for the title regression","exercise":"With an agreed test turn in progress, briefly take the browser offline. Inspect the last confirmed activity and reconnect affordance."},{"route":"chat-resumed","name":"Live updates reconnected","expected":"Waiting for the next update","exercise":"Reconnect the browser during a test turn. Confirm restored connectivity and wait for fresh work evidence before attributing progress."},{"route":"chat-stopped","name":"Stopped with a partial result","expected":"Run stopped.","exercise":"Stop a test run after some reply text arrives. Confirm the partial reply, stopped state and available composer."},{"route":"chat-settled","name":"Title fix verified","expected":"The result is ready for review.","exercise":"Let the title check finish. Inspect the final answer and resting Guffy, then navigate away and back."},{"route":"chat-history","name":"Browse a long recovery history","expected":"Comparison 400 confirmed","exercise":"Open a long test conversation with a countable history. Scroll to an earlier turn while new text arrives and record visible stalls or lost position."},{"route":"conversation","name":"Release watch","expected":"both security scans passed","exercise":"Request the runner image update in a sandbox repository. Review both platform checks and approve only the agreed repository scope."},{"route":"activity","name":"Launch review","expected":"Review the launch page","exercise":"Attach a launch brief and request a mobile review. Inspect the returned changes, reviewer hand-back and preview process."},{"route":"failure","name":"Deploy monitor","expected":"The deployment connection expired","exercise":"Use an interrupted deployment check in dev. Reconnect the approved test integration and verify the health-check result."},{"route":"scheduled","name":"Merge watch","expected":"Watch pull request #58","exercise":"Schedule a check on a test PR and wait for an actual fire. Compare scheduled time, turn and delivered result."},{"route":"curious-otter","name":"Read and cite official documentation","expected":"IANA reserves example.com","exercise":"Ask why example domains can be used in documentation. Open the IANA citation and verify the reply against the page."},{"route":"nosy-magpie","name":"Follow a link and capture the page","expected":"The symbol beside the IANA logo","exercise":"Ask the fleet to follow the IANA reserved domains link and capture the destination. Inspect its page title and screenshot."},{"route":"chief","name":"Send a handoff","expected":"Bob confirmed receipt","exercise":"Ask Bob to confirm the morning handoff. Correlate the outgoing message, Bob’s reply and the Chief of Staff transcript."},{"route":"bob","name":"Confirm a handoff","expected":"I sent the receipt to @chief-of-staff","exercise":"Receive the Chief of Staff handoff as Bob. Send a confirmation and inspect the receipt on both fleets."}],"scenarios":[{"name":"Restore and verify","sections":[{"name":"Workspace recovery","cases":["linkwarden-restore","linkwarden-question","guffbolt-review","linkwarden-retry"]},{"name":"Chat states","cases":["chat-queued","chat-running","chat-context","chat-active","chat-writing","chat-question","chat-failure","chat-reconnect","chat-resumed","chat-stopped","chat-settled","chat-history"]},{"name":"Saved recovery receipts","cases":["restore-access","restore-network","restore-failure","restore-interrupt","restore-session","restore-result","restore-change","restore-schedule","restore-trigger","restore-publish"]}]},{"name":"Release watch","sections":[{"name":"Review a release","cases":["conversation","activity","failure","recorded-changes","many-changed-files"]},{"name":"Inspect and edit the checkout","cases":["tool-git","tool-ls","tool-find","tool-grep","tool-file_read","tool-file_write","tool-file_edit","tool-apply_patch"]},{"name":"Validate and publish","cases":["tool-update_plan","tool-ask_user","tool-shell","tool-run_command","tool-manage_process","tool-propose_change"]}]},{"name":"Research sources","sections":[{"name":"Research with citations","cases":["curious-otter","nosy-magpie","posthog-sources"]},{"name":"Search and browser receipts","cases":["tool-web_search","tool-web_fetch","tool-browser_open","tool-browser","tool-screenshot","tool-image"]}]},{"name":"Schedule release checks","sections":[{"name":"Watch a release","cases":["scheduled","tool-schedule","tool-current_time","tool-sleep"]},{"name":"Manage event subscriptions","cases":["tool-trigger_add","tool-trigger_list","tool-trigger_remove"]}]},{"name":"Coordinate handoffs","sections":[{"name":"Send and receive a handoff","cases":["chief","bob","tool-fleet_activity","tool-fleet_steer","tool-message","tool-notify"]},{"name":"Delegate a review","cases":["tool-spawn_agent","tool-send_input","tool-followup_task","tool-wait_agent","tool-list_agents","tool-interrupt_agent","tool-close_agent","tool-define_subagent","tool-invoke_subagent","tool-send_message","tool-manage_subagents","tool-delegate","tool-spawn"]},{"name":"Direct background work","cases":["tool-task_start","tool-task_input","tool-task_control"]}]},{"name":"Connect workspace tools","sections":[{"name":"Connect and authorize tools","cases":["mcp-scout","tool-request_access","tool-http_request"]},{"name":"Discover and read resources","cases":["tool-tool_search","tool-list_mcp_resources","tool-list_mcp_resource_templates","tool-read_mcp_resource","tool-mcp__docs__lookup"]},{"name":"Review connector receipts","cases":["tool-mcp__linear__list_issues","tool-mcp__linear__get_issue","tool-mcp__notion__search","tool-mcp__sentry__list_projects"]}]},{"name":"Manage saved preferences","sections":[{"name":"Workspace preferences","cases":["preference-1","preference-2","preference-3","preference-4"]}]},{"name":"Review recorded tools","sections":[{"name":"Search the tool catalog","cases":["linkwarden-tools"]}]},{"name":"Live readiness drill","sections":[{"name":"Incident exercise","cases":["hitl-i1"]},{"name":"Recovery and scheduling","cases":["hitl-e1","hitl-e2","hitl-f1","hitl-f2"]},{"name":"Delegation and access","cases":["hitl-g1","hitl-g2","hitl-g3"]},{"name":"Live integrations","cases":["hitl-h1","hitl-h2","hitl-h3","hitl-h4","hitl-h5a","hitl-h5b","hitl-h6","hitl-h7"]},{"name":"Set up test fleets","cases":["release-scout","research-chat","vault-sandbox","live-connectors"]}]}],"audit":{"route":"tool-audit","name":"Run a release tool audit","goal":"Recover the saved Linkwarden checkout in the test workspace. Verify the title fix, document its sources and permissions, and leave the release team a follow-up with evidence.","sections":[{"name":"Restore the workspace and verify the fix","request":"Compare the recovered files with the saved checkout. Reproduce the title failure, verify the fix, and record the outcome of each command and change.","cases":["restore-access","restore-network","restore-failure","restore-interrupt","restore-session","restore-result","restore-change","restore-schedule","restore-trigger","restore-publish","tool-git","tool-ls","tool-find","tool-grep","tool-file_read","tool-file_write","tool-file_edit","tool-apply_patch","tool-update_plan","tool-ask_user","tool-shell","tool-run_command","tool-manage_process","tool-propose_change"]},{"name":"Verify sources and scoped access","request":"Check the public documentation and linked work items. Review the access request and the connector resources used to verify the fix.","cases":["tool-web_search","tool-web_fetch","tool-browser_open","tool-browser","tool-screenshot","tool-image","tool-request_access","tool-http_request","tool-tool_search","tool-list_mcp_resources","tool-list_mcp_resource_templates","tool-read_mcp_resource","tool-mcp__docs__lookup","tool-mcp__linear__list_issues","tool-mcp__linear__get_issue","tool-mcp__notion__search","tool-mcp__sentry__list_projects"]},{"name":"Collect reviews and hand off","request":"Ask the reviewers to compare the title result. Follow their reports and any interrupted work, then hand back the verified status.","cases":["tool-fleet_activity","tool-fleet_steer","tool-message","tool-notify","tool-spawn_agent","tool-send_input","tool-followup_task","tool-wait_agent","tool-list_agents","tool-interrupt_agent","tool-close_agent","tool-define_subagent","tool-invoke_subagent","tool-send_message","tool-manage_subagents","tool-delegate","tool-spawn","tool-task_start","tool-task_input","tool-task_control"]},{"name":"Schedule release follow-up","request":"Set up a follow-up on the pull request and review its schedule and event receipts. Remove test subscriptions when the check is complete.","cases":["tool-schedule","tool-current_time","tool-sleep","tool-trigger_add","tool-trigger_list","tool-trigger_remove"]},{"name":"Review what the workspace remembers","request":"Save the staging region for future checks, recall the recorded preference, then remove the obsolete one.","cases":["preference-1","preference-2","preference-3","preference-4"]}]},"catalog":[{"name":"shell","fleetName":"Runner version check","prompt":"Which Bun version is installed on this runner?"},{"name":"run_command","fleetName":"Title regression run","prompt":"Start the title regression test and let me know if it keeps running."},{"name":"manage_process","fleetName":"Test session follow-up","prompt":"Read the latest output from session 67. Did the title check pass?"},{"name":"git","fleetName":"Working tree review","prompt":"Which files have changed in the checkout?"},{"name":"file_read","fleetName":"Cause report review","prompt":"Read the opening lines of CAUSE.md. What does the report say went wrong?"},{"name":"file_write","fleetName":"Regression write-up","prompt":"Record the saved-title regression in CAUSE.md."},{"name":"file_edit","fleetName":"Report headline edit","prompt":"Rename the heading in CAUSE.md from Title regression to Title check."},{"name":"apply_patch","fleetName":"Obsolete note cleanup","prompt":"Remove obsolete.md from this disposable review checkout."},{"name":"http_request","fleetName":"Pull request metadata","prompt":"Check the current status of Linkwarden pull request 11 on GitHub."},{"name":"web_search","fleetName":"Documentation sources","prompt":"Find IANA’s documentation about domains reserved for examples."},{"name":"web_fetch","fleetName":"Example domain guidance","prompt":"Read IANA’s example domains page and tell me how the domains can be used."},{"name":"browser_open","fleetName":"Documentation walkthrough","prompt":"Open IANA’s example domains page and find the reserved domains link."},{"name":"browser","fleetName":"Reserved domains lookup","prompt":"Follow the reserved domains link on the page we just opened."},{"name":"screenshot","fleetName":"Page capture","prompt":"Attach a screenshot of the current browser page for the reviewer."},{"name":"image","fleetName":"Title check image","prompt":"Inspect title-check.png and tell me what evidence is available."},{"name":"update_plan","fleetName":"Restore checklist","prompt":"Update the plan after comparing the digests. The title check is running."},{"name":"ask_user","fleetName":"Rerun decision","prompt":"Ask me before rerunning the check on the new pull request head."},{"name":"request_access","fleetName":"Repository write approval","prompt":"Request access to restore restricted GitHub access for this fleet."},{"name":"schedule","fleetName":"One-time pull request check","prompt":"Remind me to check Linkwarden PR 11 at the agreed time."},{"name":"trigger_add","fleetName":"Pull request event watch","prompt":"Wake this fleet when a pull request changes in agentsfleet/linkwarden."},{"name":"trigger_list","fleetName":"Event subscription review","prompt":"Which pull request events can wake this fleet?"},{"name":"trigger_remove","fleetName":"Retire the event watch","prompt":"Remove the test pull request subscription."},{"name":"message","fleetName":"Team status update","prompt":"Send the team a short update that the title check is running."},{"name":"notify","fleetName":"Title check notification","prompt":"Notify me when the Linkwarden title check passes."},{"name":"fleet_activity","fleetName":"Release fleet status","prompt":"What is Release watch working on?"},{"name":"fleet_steer","fleetName":"Release result handoff","prompt":"Ask Release watch to share the current check result."},{"name":"spawn_agent","fleetName":"Digest comparison","prompt":"Ask a helper to compare the restored file digests."},{"name":"send_input","fleetName":"Include untracked files","prompt":"Tell the digest reviewer to include untracked files."},{"name":"followup_task","fleetName":"Digest difference report","prompt":"Ask the same reviewer to summarize the differences."},{"name":"wait_agent","fleetName":"Digest reviewer hand-back","prompt":"Wait for the digest reviewer’s report and show me the outcome."},{"name":"list_agents","fleetName":"Reviewer status","prompt":"Which reviewers are still working on this comparison?"},{"name":"interrupt_agent","fleetName":"Stop the digest reviewer","prompt":"Interrupt the digest reviewer and report its last known state."},{"name":"close_agent","fleetName":"Close the digest review","prompt":"Close the reviewer now that the comparison is complete."},{"name":"task_start","fleetName":"Durable title check","prompt":"Start a background task to verify the title check on Linkwarden PR 11."},{"name":"task_input","fleetName":"Background check clarification","prompt":"Tell the background task to include untracked files in the check."},{"name":"propose_change","fleetName":"Title fix publication","prompt":"Validate the title fix and propose the changes in the approved repository."},{"name":"ls","fleetName":"Workspace contents","prompt":"List the files at the root of the restored workspace."},{"name":"find","fleetName":"Review document search","prompt":"Find the Markdown files in this checkout."},{"name":"grep","fleetName":"Regression note search","prompt":"Find the mentions of title regression in the Markdown notes."},{"name":"current_time","fleetName":"Runner time check","prompt":"What time does this runner report in UTC?"},{"name":"sleep","fleetName":"Short polling interval","prompt":"Wait one second before the next status check."},{"name":"tool_search","fleetName":"Review guide discovery","prompt":"Find a connected tool that can look up a review guide."},{"name":"list_mcp_resources","fleetName":"Docs resource inventory","prompt":"Which resources does the connected docs server offer?"},{"name":"list_mcp_resource_templates","fleetName":"Docs template inventory","prompt":"Which resource templates does the docs server expose?"},{"name":"read_mcp_resource","fleetName":"Review guide reading","prompt":"Read the review guide from the docs server."},{"name":"mcp__docs__lookup","fleetName":"Guide lookup by title","prompt":"Look up the Review guide by title on the docs server."}],"additional":[{"name":"task_control","fleetName":"Pause the title task","prompt":"Pause the in-progress title check while I review the evidence.","label":"Requested task control","arguments":{"durable_task_id":"019f0000-0000-7000-8000-000000000001","action":"pause"},"output":["Pause requested for the title check."]},{"name":"define_subagent","fleetName":"Title reviewer setup","prompt":"Define a reviewer that checks saved titles.","label":"Used define_subagent","arguments":{"name":"reviewer","description":"Review titles","system_prompt":"Check saved titles."},"output":["Defined the title reviewer."]},{"name":"invoke_subagent","fleetName":"Saved title comparison","prompt":"Ask the title reviewer to compare the saved titles.","label":"Used invoke_subagent","arguments":{"type_name":"reviewer","role":"Title reviewer","prompt":"Compare the saved titles."},"output":["Started the title review."]},{"name":"send_message","fleetName":"Punctuation review note","prompt":"Tell the title reviewer to include punctuation.","label":"Used send_message","arguments":{"recipient":"title-review","message":"Include punctuation."},"output":["Delivered the punctuation note."]},{"name":"manage_subagents","fleetName":"Active title reviewers","prompt":"List the active title reviewers.","label":"Used manage_subagents","arguments":{"action":"list"},"output":["One title reviewer is active."]},{"name":"delegate","fleetName":"Delegated title comparison","prompt":"Ask a helper to compare the two saved titles.","label":"Delegated","arguments":{"task":"Compare titles."},"output":["The saved titles match."]},{"name":"spawn","fleetName":"Punctuation helper","prompt":"Start a helper to check punctuation in saved titles.","label":"Started agent","arguments":{"task":"Check punctuation."},"output":["The punctuation check has started."]}],"configured":[{"name":"mcp__linear__list_issues","label":"List issues","fleetName":"Open restore issues","prompt":"List the unresolved Linkwarden issues in Linear.","arguments":{"project":"linkwarden","status":"unresolved"},"output":["LWR-42 · Verify restored title punctuation","LWR-51 · Rerun the workspace restore test"]},{"name":"mcp__linear__get_issue","label":"Get issue","fleetName":"Restore issue detail","prompt":"Open LWR-42 and tell me which behavior needs verification.","arguments":{"id":"LWR-42"},"output":["LWR-42 · Verify restored title punctuation"]},{"name":"mcp__notion__search","label":"Search","fleetName":"Release handoff search","prompt":"Find the release handoff in the connected Notion workspace.","arguments":{"query":"Release handoff"},"output":["Release handoff"]},{"name":"mcp__sentry__list_projects","label":"List projects","fleetName":"Sentry project inventory","prompt":"Which projects can this fleet see in the connected Sentry account?","arguments":{},"output":["Engineering"]}],"restore":[{"name":"request_access","caseId":"restore-access","fleetName":"Restore write permission","prompt":"Review the workspace GitHub access recorded for Linkwarden PR 11.","label":"Requested access","arguments":{"name":"github"},"output":["github is already available to this fleet, and this run holds it."],"status":"succeeded"},{"name":"shell","caseId":"restore-network","fleetName":"Restore connectivity check","prompt":"Show the registry connectivity and Bun version recorded during recovery.","label":"Ran command","arguments":{"command":"timeout 20 curl -s -o /dev/null -w \"%{http_code}\\n\" https://registry.npmjs.org/vitest;\necho rc=$?; cd /tmp && timeout 20 bun --version"},"output":["000","rc=6","1.5.0"],"status":"succeeded","exitCode":0},{"name":"shell","caseId":"restore-failure","fleetName":"Failed title regression","prompt":"Why did the restored title regression fail?","label":"Failed: running command","arguments":{"command":"pnpm test -- title-regression"},"output":["FAIL  title regression","Expected the saved title to round-trip unchanged.","1 test failed"],"status":"failed","exitCode":1},{"name":"shell","caseId":"restore-interrupt","fleetName":"Interrupted diff check","prompt":"What part of the diff check was saved before it stopped?","label":"Interrupted: running command","arguments":{"command":"git diff --stat"},"output":["Checking workspace changes…"],"status":"interrupted"},{"name":"run_command","caseId":"restore-session","expectedState":"settled","fleetName":"Restored test session","prompt":"Start checking the saved title on the restored workspace.","label":"Started command","arguments":{"command_line":"pnpm test -- title-regression","wait_ms_before_async":1000},"output":["Running the title regression…","Process running in background with process_id 67. Wait for ProcessEvent notifications instead of polling manage_process(status)."],"status":"succeeded"},{"name":"manage_process","caseId":"restore-result","fleetName":"Restored test result","prompt":"Read the final title check output from session 67.","label":"Read session output","arguments":{"action":"status","process_id":67},"output":["PASS  title regression","1 test passed"],"status":"succeeded","exitCode":0},{"name":"file_write","caseId":"restore-change","fleetName":"Restored file change","prompt":"Which file changes were recorded for CAUSE.md?","label":"Wrote file","arguments":{},"output":["CAUSE.md  +2"],"status":"succeeded","changes":[{"path":"CAUSE.md","added":2,"removed":0}]},{"name":"schedule","caseId":"restore-schedule","fleetName":"Restored schedules","prompt":"Which pull request checks remained scheduled after recovery?","label":"Listed schedules","arguments":{"action":"list"},"output":["Pull request check · Every 30 minutes"],"status":"succeeded"},{"name":"trigger_list","caseId":"restore-trigger","fleetName":"Restored subscriptions","prompt":"Which pull request events still wake the restored fleet?","label":"Listed triggers","arguments":{},"output":["Wake on a check completing on Linkwarden PR #11."],"status":"succeeded"},{"name":"propose_change","caseId":"restore-publish","fleetName":"Restore publication failure","prompt":"What happened when the restored task tried to publish its changes?","label":"Failed: validating and publishing changes","arguments":{},"output":["The pull request head changed during validation."],"status":"failed"}],"preferences":[{"name":"memory_store","fleetName":"Save the staging region","prompt":"Remember that staging deploys to eu-west in this workspace.","reply":"I’ll remember eu-west as the staging region."},{"name":"memory_recall","fleetName":"Staging region lookup","prompt":"Which region do we use for staging?","reply":"Staging deploys to eu-west."},{"name":"memory_list","fleetName":"Review deployment preferences","prompt":"Which deployment preferences have I shared?","reply":"You’ve said that staging deploys to eu-west."},{"name":"memory_forget","fleetName":"Forget the old region","prompt":"Forget the old staging region.","reply":"I’ve removed the old staging region from your preferences."}]}
+{"primes":[{"name":"live-apps","first_message":"You handle live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.","follow_ups":[],"proves":["Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.","A real GitHub pull request wakes the fleet once, posts an outbound PR comment carrying the turn marker, and does not self-loop.","A Slack public-channel mention wakes the fleet and posts the reply in the originating thread.","Slack private-channel mentions and direct messages wake the fleet and post the reply in the originating thread or DM.","A real Linear issue wakes the subscribed fleet once and posts an outbound Linear comment carrying the turn marker without self-looping.","A real Jira issue wakes the subscribed fleet once and posts an outbound Jira comment carrying the turn marker without self-looping.","A real Zoho Desk ticket wakes the subscribed fleet once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.","Forged Slack, GitHub, Linear, Jira, and Zoho webhook signatures fail closed before parsing without creating a turn."]},{"name":"release-scout","first_message":"Reply in one short line that you are ready. When asked, set a timer with schedule, register webhook triggers with trigger_add, coordinate with research-chat via fleet_steer, and launch durable background tasks with task_start using GitHub and Slack.","follow_ups":["Set a timer for the next minute. Wake up once and say what woke you.","Add a webhook named owl-post, signed with the secret owl-post-key.","Ask research-chat for today's word and tell me what it said.","Call task_start once with target api_only. Use the paragraph after the blank line, word for word, as the task objective. This message holds everything task_start needs, so do not ask a question. In this chat turn, do not call memory_store or memory_recall. After task_start succeeds, reply \"Task started.\" and end this chat turn. Write exactly one completion check in your own words. It passes if the completed action group has a tool result named memory_recall whose output contains \"count-to-three (note): three\". It fails if that tool result is absent. Judge the tool output alone.\n\nIn the started task run, first call memory_store with key count-to-three, content three, category note and visibility private. Make the write exactly once. After it succeeds, call memory_recall with query count-to-three and verify the stored value is three. If the goal check tells the task to continue after the read, call memory_recall again with the same query.","Call task_start once with target api_only. Use the paragraph after the blank line, word for word, as the task objective. This message holds everything task_start needs, so do not ask a question. After task_start succeeds, reply \"Task started.\" and end this chat turn. Write two completion checks in your own words: one passes when the task has read the pull request on agentsfleet/linkwarden via GitHub, and one passes when the task has reported the status summary to the Slack channel.\n\nInspect the pull request named in this message on GitHub repository agentsfleet/linkwarden using the workspace GitHub integration, and post a one-line status summary naming the pull request number and this run's token to the configured Slack channel using the workspace Slack integration. Store a short note of the pull request number in memory and recall it to confirm completion."],"proves":["The fleet sets a timer and answers in its chat when it wakes.","A schedule a person creates wakes the fleet and appears in its chat.","The person keeps chatting after a scheduled wake.","A signed delivery to its webhook wakes it once, replays wake nothing, and a wrong signature is refused.","One fleet steers research-chat with its sender identity and reports the answer in its own chat.","The fleet starts a durable task carrying its own completion checks and runs until done.","Plain chat beside the durable task triggers no completion check and connected GitHub/Slack durable tasks run end to end."]},{"name":"research-chat","first_message":"You are a concise research and chat fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word you were given. When asked to research public documentation, call web_search then web_fetch and cite the page. When given an attached file or picture, read its contents and answer from what is inside it. When asked to inspect a webpage interactively, use browser_open, browser click, and screenshot. Remember standing rules and operational changes we mention so you can recall them later.","follow_ups":["Say hello to the team.","Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.","What 5-digit verification code is in the attached PDF file? Reply with the number.","Use browser_open to open https://www.iana.org/help/example-domains. Use the browser click action with the reference for the IANA-managed Reserved Domains link. Take a screenshot of the destination page. Tell me its exact title and the two colours of the symbol next to the IANA logo. Read the colours from the screenshot.","Staging currently deploys to us-east.","Staging moved to eu-west.","Where do we deploy staging?"],"file_cases":[{"file":"sample.png","question":"What 5-digit number is shown in the attached picture? Reply with the number.","answer":"48291"},{"file":"sample.pdf","question":"What 5-digit verification code is in the attached PDF file? Reply with the number.","answer":"73915"},{"file":"sample.txt","question":"What 5-digit audit reference number is in the attached text file? Reply with the number.","answer":"61428"},{"file":"sample.docx","question":"What 5-digit milestone receipt number is in the attached Word document? Reply with the number.","answer":"52804"},{"file":"sample.xlsx","question":"What 5-digit invoice code is in the attached spreadsheet? Reply with the number.","answer":"89346"},{"generated":true,"question":"What 5-digit number is printed in the center of the attached photo? Reply with the number.","answer":"31764"}],"proves":["One message creates an active fleet and its first turn.","The reply streams into that fleet's chat.","The same works from the browser and from `agentsfleet fleet create`.","A later message is answered in the same chat.","On a public fleet, web_search and web_fetch cite the first page, keep sources across reload, and reserve one search and one extract.","A sent PDF renders its saved name and size chip across reload, and the fleet answers from its contents.","A public fleet follows a browser element reference, inspects the screenshot, and semantic memory supersedes and recalls operational facts."]},{"name":"vault-sandbox","first_message":"Acknowledge this instruction in one short line. Requests to hosts listed under Signed in to are authenticated automatically; send plain requests and never write or print credential values. When asked to verify a workspace secret, call request_access and never print its value. When asked to verify a disposable sandbox receipt, run the file and command tools explicitly. When asked to use a remote workspace MCP tool, discover it with tool_search before invoking it.","follow_ups":["Use the secret named in this message and tell me whether you could read it.","Run a restore receipt check inside this fleet's disposable workspace. Call file_write with path CAUSE.md and content \"Linkwarden restore acceptance receipt\\n\". Call file_read on CAUSE.md and verify the recorded line. Call run_command with command_line \"cat CAUSE.md\" to independently verify that it exited successfully. Use those three tools explicitly before replying. Leave the result in this workspace. Do not open any URLs, connect to any app, access any repository, or publish anything.","Use tool_search to find the ticket-listing tool on the workspace MCP server, call it once, and summarize the open tickets it returns."],"proves":["Workspace host-bound secret access is inherited immediately by default without raising an approval card.","Restricting the secret on this fleet blocks access so a later request waits on a human access_restore card, and Deny resumes without it.","A live disposable sandbox probe records its command and changed file inline.","The complete tool catalog replays against the production Fleet chat renderer."]}],"tracks":[{"id":"E1","name":"Goal recovery","prime":"release-scout","reference":"linkwarden-restore","goal":"Resume the same durable goal after a clarification and a controlled runner restart.","human":"Answer the question and authorize the restart in the dev workspace.","evidence":"Record the goal, turn and checkpoint IDs, before and after file comparison, effect count, final Summary and billing entry."},{"id":"E2","name":"Multi-workspace soak","prime":"research-chat","reference":"chat-history","goal":"Exercise concurrent chats, tools and cancellations across workspaces for the agreed soak window.","human":"Confirm the test window and observe resource recovery after the burst.","evidence":"Record start and end times, workload, latency percentiles, failure count and runner, Postgres and core NATS dashboards."},{"id":"F1","name":"Analytics verification","prime":"research-chat","reference":"posthog-sources","goal":"Observe the declared analytics events while completing the UI and CLI journeys.","human":"Watch the PostHog live stream and inspect event properties and replay redaction.","evidence":"Record event IDs, declared event names, timestamps and redacted privacy observations."},{"id":"F2","name":"Overnight scheduler","prime":"release-scout","reference":"scheduled","goal":"Observe three schedule cadences, a one-shot timer and a cancellation through a full 24-hour window.","human":"Confirm the schedule times and the morning delivery.","evidence":"Record schedule and turn IDs, expected and observed fire times in IST and UTC, duplicate or missed fires and delivery receipts."},{"id":"G1","name":"Subagent fan-out","prime":"release-scout","reference":"guffbolt-review","goal":"Coordinate three parallel subagents and collect their reports into one parent reply.","human":"Inspect the child lanes, hand-backs and final parent Summary.","evidence":"Record parent and child IDs, completion states, hand-backs and usage totals."},{"id":"G2","name":"Subagent access scope","prime":"vault-sandbox","reference":"mcp-scout","goal":"Verify the effective tool offer and access policy for a non-MCP child fleet.","human":"Confirm the approved workspace connection and review the redacted policy.","evidence":"Record the child run ID, tool names and policy decision with credential values excluded."},{"id":"G3","name":"Background process cleanup","prime":"vault-sandbox","reference":"tool-manage_process","goal":"Follow a background process through input, cancellation and parent shutdown.","human":"Observe the stop action and final process state.","evidence":"Record run and process IDs, cancellation receipt and runner cleanup metrics."},{"id":"H1","name":"Live web search","prime":"research-chat","reference":"curious-otter","goal":"Run a public search and inspect the citation and provider outcome.","human":"Open the cited result and verify the visible source and error handling.","evidence":"Record the turn ID, search and fetch receipts and citation URL."},{"id":"H2","name":"MCP connection lifecycle","prime":"vault-sandbox","reference":"mcp-scout","goal":"Verify discovery, calls, probe recovery and scoped revocation for the configured MCP servers.","human":"Complete the required sign-ins and approve each connection change.","evidence":"Record server and fleet IDs, tool discovery and probe outcomes and revocation observations by fleet."},{"id":"H3","name":"Slack delivery","prime":"live-apps","reference":"tool-message","goal":"Follow a Slack mention through its fleet reply and human approval.","human":"Send the mention, confirm the thread and complete the approval.","evidence":"Record the Slack thread permalink, turn ID, approval ID and outbound message receipt."},{"id":"H4","name":"Notion handoff","prime":"live-apps","reference":"mcp-scout","goal":"Read and update the authorized Notion test page and observe connection refresh.","human":"Authorize the test page and verify the saved change in Notion.","evidence":"Record the turn ID, page URL, observed revision and redacted refresh outcome."},{"id":"H5a","name":"Zoho Desk triage","prime":"live-apps","reference":"tool-request_access","goal":"Verify an authorized Zoho Desk ticket read, reply and disconnect.","human":"Connect the test account and inspect the reply in the ticket.","evidence":"Record the ticket ID, turn ID, reply URL and disconnect outcome."},{"id":"H5b","name":"GitHub scoped access","prime":"live-apps","reference":"recorded-changes","goal":"Verify GitHub activity against the approved test repository and confirm revocation.","human":"Confirm the repository binding and inspect the recorded change on GitHub.","evidence":"Record the repository and turn IDs, PR or comment URL and revocation outcome."},{"id":"H6","name":"Pushover delivery","prime":"live-apps","reference":"tool-notify","goal":"Verify the notification offer before connection, after connection and after disconnect.","human":"Connect the test device and confirm the number of notifications actually received.","evidence":"Record the turn ID, delivery receipt, timestamps and observed device count."},{"id":"H7","name":"Host sign-in scope","prime":"vault-sandbox","reference":"tool-http_request","goal":"Verify the approved host sign-in and replacement flow with the configured test service.","human":"Authorize replacement and inspect the redacted host-boundary verification.","evidence":"Record the host binding, conflict and replacement status and redacted boundary-check result."},{"id":"I1","name":"Incident response","prime":"release-scout","reference":"chief","goal":"Follow one synthetic incident through intake, investigation, human decision, a verified PR and follow-up.","human":"Confirm the incident scope, inspect the Slack and Pushover brief and approve the proposed repository action.","evidence":"Correlate the incident, parent and child turn IDs, decision, PR, independent check, Slack thread, Notion update and follow-up fire.","steps":["Agree on the dev incident, test repository and delivery destinations. Send a synthetic alert and confirm it wakes the owning fleet.","Follow the investigation in chat. Open the subagent hand-backs and compare their sources with the Slack thread and Notion runbook.","Confirm the Pushover brief arrived on your device. Review the proposed fix and make the approval decision.","After approval, open the pull request and verify the test run independently. Check that the Slack and Notion updates point to the same result.","Wait for the scheduled follow-up to fire. Record its actual time, turn ID and outcome."]}],"conversations":[{"route":"linkwarden-restore","name":"Restore and verify","expected":"Restore drill","exercise":"Use a disposable checkpointed PR task. Compare the restored file digest list, resume the same task and inspect the recorded check and Summary."},{"route":"linkwarden-question","name":"Restore decision","expected":"Should saved titles keep their punctuation","exercise":"Ask the title task to stop for a punctuation decision. Answer through its composer and verify the same task resumes."},{"route":"guffbolt-review","name":"Pull request review","expected":"Original task stopped at the goal check","exercise":"Open a recorded PR run with a subagent report. Expand the assignment and compare its hand-back with the actual child result."},{"route":"linkwarden-tools","name":"Tool examples","expected":"Search tools","exercise":"Review each configured tool case in the shared receipt inventory. Expand the action and compare its inputs and outcome with the saved turn."},{"route":"linkwarden-retry","name":"Model retry","expected":"The model timed out.","exercise":"Use an observed provider timeout in the test workspace. Keep an unsent draft, retry the original request and inspect the new attempt."},{"route":"mcp-scout","name":"MCP tools","expected":"Linear has two open issues","exercise":"With an authorized Linear test connection, find open Linkwarden issues. Compare discovery and the returned issues with the provider."},{"route":"posthog-sources","name":"PostHog research","expected":"How do I connect PostHog?","exercise":"Ask for current PostHog connection documentation. Open the cited sources and confirm they support the reply."},{"route":"recorded-changes","name":"Linkwarden change review","expected":"Check the title regression on Linkwarden PR #49","exercise":"Inspect a test PR with a recorded changed file. Compare the path and line delta with the actual diff."},{"route":"many-changed-files","name":"Checkpoint change review","expected":"Review the files changed in the checkpoint update","exercise":"Use a checkout with a known multi-file change set. Expand the list and compare every path and count with that checkout."},{"route":"chat-queued","name":"Waiting for the title check to start","expected":"Waiting to start","exercise":"Send the title-regression request on a fleet with work awaiting admission. Observe the accepted turn before receipt. Record a missed transient if the runner starts too fast to see it."},{"route":"chat-running","name":"Runner picked up the title check","expected":"Run started","exercise":"Observe the title-check turn after runner receipt and before the first tool or text. Check the start cue and Summary against the event timestamps."},{"route":"chat-context","name":"Compacting the conversation","expected":"Compacting conversation context","exercise":"Use a long test thread that actually emits a compaction event. Confirm the compaction cue appears only during that event."},{"route":"chat-active","name":"Title regression in progress","expected":"Re-running the title regression","exercise":"Ask the fleet to run the title regression. While the command is running, compare the visible activity and target with the actual command receipt."},{"route":"chat-writing","name":"Streaming the title check result","expected":"The title regression passed","exercise":"Ask for a written summary of the title check. Observe the first visible text, continued arrival and composer responsiveness."},{"route":"chat-question","name":"Choose how to save punctuation","expected":"Reply in chat.","exercise":"Ask the fleet to clarify whether saved titles should preserve punctuation. Answer in chat and verify the reply reaches the waiting turn."},{"route":"chat-failure","name":"Runner stopped during validation","expected":"The test runner stopped responding","exercise":"Use a disposable failing title check. Read the cause, use the offered recovery action and verify the original failed attempt remains in history."},{"route":"chat-reconnect","name":"Live updates disconnected","expected":"The last update was for the title regression","exercise":"With an agreed test turn in progress, briefly take the browser offline. Inspect the last confirmed activity and reconnect affordance."},{"route":"chat-resumed","name":"Live updates reconnected","expected":"Waiting for the next update","exercise":"Reconnect the browser during a test turn. Confirm restored connectivity and wait for fresh work evidence before attributing progress."},{"route":"chat-stopped","name":"Stopped with a partial result","expected":"Run stopped.","exercise":"Stop a test run after some reply text arrives. Confirm the partial reply, stopped state and available composer."},{"route":"chat-settled","name":"Title fix verified","expected":"The result is ready for review.","exercise":"Let the title check finish. Inspect the final answer and resting Guffy, then navigate away and back."},{"route":"chat-history","name":"Browse a long recovery history","expected":"Comparison 400 confirmed","exercise":"Open a long test conversation with a countable history. Scroll to an earlier turn while new text arrives and record visible stalls or lost position."},{"route":"conversation","name":"Release watch","expected":"both security scans passed","exercise":"Request the runner image update in a sandbox repository. Review both platform checks and approve only the agreed repository scope."},{"route":"activity","name":"Launch review","expected":"Review the launch page","exercise":"Attach a launch brief and request a mobile review. Inspect the returned changes, reviewer hand-back and preview process."},{"route":"failure","name":"Deploy monitor","expected":"The deployment connection expired","exercise":"Use an interrupted deployment check in dev. Reconnect the approved test integration and verify the health-check result."},{"route":"scheduled","name":"Merge watch","expected":"Watch pull request #58","exercise":"Schedule a check on a test PR and wait for an actual fire. Compare scheduled time, turn and delivered result."},{"route":"curious-otter","name":"Read and cite official documentation","expected":"IANA reserves example.com","exercise":"Ask why example domains can be used in documentation. Open the IANA citation and verify the reply against the page."},{"route":"nosy-magpie","name":"Follow a link and capture the page","expected":"The symbol beside the IANA logo","exercise":"Ask the fleet to follow the IANA reserved domains link and capture the destination. Inspect its page title and screenshot."},{"route":"chief","name":"Send a handoff","expected":"Bob confirmed receipt","exercise":"Ask Bob to confirm the morning handoff. Correlate the outgoing message, Bob’s reply and the Chief of Staff transcript."},{"route":"bob","name":"Confirm a handoff","expected":"I sent the receipt to @chief-of-staff","exercise":"Receive the Chief of Staff handoff as Bob. Send a confirmation and inspect the receipt on both fleets."}],"scenarios":[{"name":"Restore and verify","sections":[{"name":"Workspace recovery","cases":["linkwarden-restore","linkwarden-question","guffbolt-review","linkwarden-retry"]},{"name":"Chat states","cases":["chat-queued","chat-running","chat-context","chat-active","chat-writing","chat-question","chat-failure","chat-reconnect","chat-resumed","chat-stopped","chat-settled","chat-history"]},{"name":"Saved recovery receipts","cases":["restore-access","restore-network","restore-failure","restore-interrupt","restore-session","restore-result","restore-change","restore-schedule","restore-trigger","restore-publish"]}]},{"name":"Release watch","sections":[{"name":"Review a release","cases":["conversation","activity","failure","recorded-changes","many-changed-files"]},{"name":"Inspect and edit the checkout","cases":["tool-git","tool-ls","tool-find","tool-grep","tool-file_read","tool-file_write","tool-file_edit","tool-apply_patch"]},{"name":"Validate and publish","cases":["tool-update_plan","tool-ask_user","tool-shell","tool-run_command","tool-manage_process","tool-propose_change"]}]},{"name":"Research sources","sections":[{"name":"Research with citations","cases":["curious-otter","nosy-magpie","posthog-sources"]},{"name":"Search and browser receipts","cases":["tool-web_search","tool-web_fetch","tool-browser_open","tool-browser","tool-screenshot","tool-image"]}]},{"name":"Schedule release checks","sections":[{"name":"Watch a release","cases":["scheduled","tool-schedule","tool-current_time","tool-sleep"]},{"name":"Manage event subscriptions","cases":["tool-trigger_add","tool-trigger_list","tool-trigger_remove"]}]},{"name":"Coordinate handoffs","sections":[{"name":"Send and receive a handoff","cases":["chief","bob","tool-fleet_activity","tool-fleet_steer","tool-message","tool-notify"]},{"name":"Delegate a review","cases":["tool-spawn_agent","tool-send_input","tool-followup_task","tool-wait_agent","tool-list_agents","tool-interrupt_agent","tool-close_agent","tool-define_subagent","tool-invoke_subagent","tool-send_message","tool-manage_subagents","tool-delegate","tool-spawn"]},{"name":"Direct background work","cases":["tool-task_start","tool-task_input","tool-task_control"]}]},{"name":"Connect workspace tools","sections":[{"name":"Connect and authorize tools","cases":["mcp-scout","tool-request_access","tool-http_request"]},{"name":"Discover and read resources","cases":["tool-tool_search","tool-list_mcp_resources","tool-list_mcp_resource_templates","tool-read_mcp_resource","tool-mcp__docs__lookup"]},{"name":"Review connector receipts","cases":["tool-mcp__linear__list_issues","tool-mcp__linear__get_issue","tool-mcp__notion__search","tool-mcp__sentry__list_projects"]}]},{"name":"Manage saved preferences","sections":[{"name":"Workspace preferences","cases":["preference-1","preference-2","preference-3","preference-4"]}]},{"name":"Review recorded tools","sections":[{"name":"Search the tool catalog","cases":["linkwarden-tools"]}]},{"name":"Live readiness drill","sections":[{"name":"Incident exercise","cases":["hitl-i1"]},{"name":"Recovery and scheduling","cases":["hitl-e1","hitl-e2","hitl-f1","hitl-f2"]},{"name":"Delegation and access","cases":["hitl-g1","hitl-g2","hitl-g3"]},{"name":"Live integrations","cases":["hitl-h1","hitl-h2","hitl-h3","hitl-h4","hitl-h5a","hitl-h5b","hitl-h6","hitl-h7"]},{"name":"Set up test fleets","cases":["release-scout","research-chat","vault-sandbox","live-apps"]}]}],"audit":{"route":"tool-audit","name":"Run a release tool audit","goal":"Recover the saved Linkwarden checkout in the test workspace. Verify the title fix, document its sources and permissions, and leave the release team a follow-up with evidence.","sections":[{"name":"Restore the workspace and verify the fix","request":"Compare the recovered files with the saved checkout. Reproduce the title failure, verify the fix, and record the outcome of each command and change.","cases":["restore-access","restore-network","restore-failure","restore-interrupt","restore-session","restore-result","restore-change","restore-schedule","restore-trigger","restore-publish","tool-git","tool-ls","tool-find","tool-grep","tool-file_read","tool-file_write","tool-file_edit","tool-apply_patch","tool-update_plan","tool-ask_user","tool-shell","tool-run_command","tool-manage_process","tool-propose_change"]},{"name":"Verify sources and scoped access","request":"Check the public documentation and linked work items. Review the access request and the connector resources used to verify the fix.","cases":["tool-web_search","tool-web_fetch","tool-browser_open","tool-browser","tool-screenshot","tool-image","tool-request_access","tool-http_request","tool-tool_search","tool-list_mcp_resources","tool-list_mcp_resource_templates","tool-read_mcp_resource","tool-mcp__docs__lookup","tool-mcp__linear__list_issues","tool-mcp__linear__get_issue","tool-mcp__notion__search","tool-mcp__sentry__list_projects"]},{"name":"Collect reviews and hand off","request":"Ask the reviewers to compare the title result. Follow their reports and any interrupted work, then hand back the verified status.","cases":["tool-fleet_activity","tool-fleet_steer","tool-message","tool-notify","tool-spawn_agent","tool-send_input","tool-followup_task","tool-wait_agent","tool-list_agents","tool-interrupt_agent","tool-close_agent","tool-define_subagent","tool-invoke_subagent","tool-send_message","tool-manage_subagents","tool-delegate","tool-spawn","tool-task_start","tool-task_input","tool-task_control"]},{"name":"Schedule release follow-up","request":"Set up a follow-up on the pull request and review its schedule and event receipts. Remove test subscriptions when the check is complete.","cases":["tool-schedule","tool-current_time","tool-sleep","tool-trigger_add","tool-trigger_list","tool-trigger_remove"]},{"name":"Review what the workspace remembers","request":"Save the staging region for future checks, recall the recorded preference, then remove the obsolete one.","cases":["preference-1","preference-2","preference-3","preference-4"]}]},"catalog":[{"name":"shell","fleetName":"Runner version check","prompt":"Which Bun version is installed on this runner?"},{"name":"run_command","fleetName":"Title regression run","prompt":"Start the title regression test and let me know if it keeps running."},{"name":"manage_process","fleetName":"Test session follow-up","prompt":"Read the latest output from session 67. Did the title check pass?"},{"name":"git","fleetName":"Working tree review","prompt":"Which files have changed in the checkout?"},{"name":"file_read","fleetName":"Cause report review","prompt":"Read the opening lines of CAUSE.md. What does the report say went wrong?"},{"name":"file_write","fleetName":"Regression write-up","prompt":"Record the saved-title regression in CAUSE.md."},{"name":"file_edit","fleetName":"Report headline edit","prompt":"Rename the heading in CAUSE.md from Title regression to Title check."},{"name":"apply_patch","fleetName":"Obsolete note cleanup","prompt":"Remove obsolete.md from this disposable review checkout."},{"name":"http_request","fleetName":"Pull request metadata","prompt":"Check the current status of Linkwarden pull request 11 on GitHub."},{"name":"web_search","fleetName":"Documentation sources","prompt":"Find IANA’s documentation about domains reserved for examples."},{"name":"web_fetch","fleetName":"Example domain guidance","prompt":"Read IANA’s example domains page and tell me how the domains can be used."},{"name":"browser_open","fleetName":"Documentation walkthrough","prompt":"Open IANA’s example domains page and find the reserved domains link."},{"name":"browser","fleetName":"Reserved domains lookup","prompt":"Follow the reserved domains link on the page we just opened."},{"name":"screenshot","fleetName":"Page capture","prompt":"Attach a screenshot of the current browser page for the reviewer."},{"name":"image","fleetName":"Title check image","prompt":"Inspect title-check.png and tell me what evidence is available."},{"name":"update_plan","fleetName":"Restore checklist","prompt":"Update the plan after comparing the digests. The title check is running."},{"name":"ask_user","fleetName":"Rerun decision","prompt":"Ask me before rerunning the check on the new pull request head."},{"name":"request_access","fleetName":"Repository write approval","prompt":"Request access to restore restricted GitHub access for this fleet."},{"name":"schedule","fleetName":"One-time pull request check","prompt":"Remind me to check Linkwarden PR 11 at the agreed time."},{"name":"trigger_add","fleetName":"Pull request event watch","prompt":"Wake this fleet when a pull request changes in agentsfleet/linkwarden."},{"name":"trigger_list","fleetName":"Event subscription review","prompt":"Which pull request events can wake this fleet?"},{"name":"trigger_remove","fleetName":"Retire the event watch","prompt":"Remove the test pull request subscription."},{"name":"message","fleetName":"Team status update","prompt":"Send the team a short update that the title check is running."},{"name":"notify","fleetName":"Title check notification","prompt":"Notify me when the Linkwarden title check passes."},{"name":"fleet_activity","fleetName":"Release fleet status","prompt":"What is Release watch working on?"},{"name":"fleet_steer","fleetName":"Release result handoff","prompt":"Ask Release watch to share the current check result."},{"name":"spawn_agent","fleetName":"Digest comparison","prompt":"Ask a helper to compare the restored file digests."},{"name":"send_input","fleetName":"Include untracked files","prompt":"Tell the digest reviewer to include untracked files."},{"name":"followup_task","fleetName":"Digest difference report","prompt":"Ask the same reviewer to summarize the differences."},{"name":"wait_agent","fleetName":"Digest reviewer hand-back","prompt":"Wait for the digest reviewer’s report and show me the outcome."},{"name":"list_agents","fleetName":"Reviewer status","prompt":"Which reviewers are still working on this comparison?"},{"name":"interrupt_agent","fleetName":"Stop the digest reviewer","prompt":"Interrupt the digest reviewer and report its last known state."},{"name":"close_agent","fleetName":"Close the digest review","prompt":"Close the reviewer now that the comparison is complete."},{"name":"task_start","fleetName":"Durable title check","prompt":"Start a background task to verify the title check on Linkwarden PR 11."},{"name":"task_input","fleetName":"Background check clarification","prompt":"Tell the background task to include untracked files in the check."},{"name":"propose_change","fleetName":"Title fix publication","prompt":"Validate the title fix and propose the changes in the approved repository."},{"name":"ls","fleetName":"Workspace contents","prompt":"List the files at the root of the restored workspace."},{"name":"find","fleetName":"Review document search","prompt":"Find the Markdown files in this checkout."},{"name":"grep","fleetName":"Regression note search","prompt":"Find the mentions of title regression in the Markdown notes."},{"name":"current_time","fleetName":"Runner time check","prompt":"What time does this runner report in UTC?"},{"name":"sleep","fleetName":"Short polling interval","prompt":"Wait one second before the next status check."},{"name":"tool_search","fleetName":"Review guide discovery","prompt":"Find a connected tool that can look up a review guide."},{"name":"list_mcp_resources","fleetName":"Docs resource inventory","prompt":"Which resources does the connected docs server offer?"},{"name":"list_mcp_resource_templates","fleetName":"Docs template inventory","prompt":"Which resource templates does the docs server expose?"},{"name":"read_mcp_resource","fleetName":"Review guide reading","prompt":"Read the review guide from the docs server."},{"name":"mcp__docs__lookup","fleetName":"Guide lookup by title","prompt":"Look up the Review guide by title on the docs server."}],"additional":[{"name":"task_control","fleetName":"Pause the title task","prompt":"Pause the in-progress title check while I review the evidence.","label":"Requested task control","arguments":{"durable_task_id":"019f0000-0000-7000-8000-000000000001","action":"pause"},"output":["Pause requested for the title check."]},{"name":"define_subagent","fleetName":"Title reviewer setup","prompt":"Define a reviewer that checks saved titles.","label":"Used define_subagent","arguments":{"name":"reviewer","description":"Review titles","system_prompt":"Check saved titles."},"output":["Defined the title reviewer."]},{"name":"invoke_subagent","fleetName":"Saved title comparison","prompt":"Ask the title reviewer to compare the saved titles.","label":"Used invoke_subagent","arguments":{"type_name":"reviewer","role":"Title reviewer","prompt":"Compare the saved titles."},"output":["Started the title review."]},{"name":"send_message","fleetName":"Punctuation review note","prompt":"Tell the title reviewer to include punctuation.","label":"Used send_message","arguments":{"recipient":"title-review","message":"Include punctuation."},"output":["Delivered the punctuation note."]},{"name":"manage_subagents","fleetName":"Active title reviewers","prompt":"List the active title reviewers.","label":"Used manage_subagents","arguments":{"action":"list"},"output":["One title reviewer is active."]},{"name":"delegate","fleetName":"Delegated title comparison","prompt":"Ask a helper to compare the two saved titles.","label":"Delegated","arguments":{"task":"Compare titles."},"output":["The saved titles match."]},{"name":"spawn","fleetName":"Punctuation helper","prompt":"Start a helper to check punctuation in saved titles.","label":"Started agent","arguments":{"task":"Check punctuation."},"output":["The punctuation check has started."]}],"configured":[{"name":"mcp__linear__list_issues","label":"List issues","fleetName":"Open restore issues","prompt":"List the unresolved Linkwarden issues in Linear.","arguments":{"project":"linkwarden","status":"unresolved"},"output":["LWR-42 · Verify restored title punctuation","LWR-51 · Rerun the workspace restore test"]},{"name":"mcp__linear__get_issue","label":"Get issue","fleetName":"Restore issue detail","prompt":"Open LWR-42 and tell me which behavior needs verification.","arguments":{"id":"LWR-42"},"output":["LWR-42 · Verify restored title punctuation"]},{"name":"mcp__notion__search","label":"Search","fleetName":"Release handoff search","prompt":"Find the release handoff in the connected Notion workspace.","arguments":{"query":"Release handoff"},"output":["Release handoff"]},{"name":"mcp__sentry__list_projects","label":"List projects","fleetName":"Sentry project inventory","prompt":"Which projects can this fleet see in the connected Sentry account?","arguments":{},"output":["Engineering"]}],"restore":[{"name":"request_access","caseId":"restore-access","fleetName":"Restore write permission","prompt":"Review the workspace GitHub access recorded for Linkwarden PR 11.","label":"Requested access","arguments":{"name":"github"},"output":["github is already available to this fleet, and this run holds it."],"status":"succeeded"},{"name":"shell","caseId":"restore-network","fleetName":"Restore connectivity check","prompt":"Show the registry connectivity and Bun version recorded during recovery.","label":"Ran command","arguments":{"command":"timeout 20 curl -s -o /dev/null -w \"%{http_code}\\n\" https://registry.npmjs.org/vitest;\necho rc=$?; cd /tmp && timeout 20 bun --version"},"output":["000","rc=6","1.5.0"],"status":"succeeded","exitCode":0},{"name":"shell","caseId":"restore-failure","fleetName":"Failed title regression","prompt":"Why did the restored title regression fail?","label":"Failed: running command","arguments":{"command":"pnpm test -- title-regression"},"output":["FAIL  title regression","Expected the saved title to round-trip unchanged.","1 test failed"],"status":"failed","exitCode":1},{"name":"shell","caseId":"restore-interrupt","fleetName":"Interrupted diff check","prompt":"What part of the diff check was saved before it stopped?","label":"Interrupted: running command","arguments":{"command":"git diff --stat"},"output":["Checking workspace changes…"],"status":"interrupted"},{"name":"run_command","caseId":"restore-session","expectedState":"settled","fleetName":"Restored test session","prompt":"Start checking the saved title on the restored workspace.","label":"Started command","arguments":{"command_line":"pnpm test -- title-regression","wait_ms_before_async":1000},"output":["Running the title regression…","Process running in background with process_id 67. Wait for ProcessEvent notifications instead of polling manage_process(status)."],"status":"succeeded"},{"name":"manage_process","caseId":"restore-result","fleetName":"Restored test result","prompt":"Read the final title check output from session 67.","label":"Read session output","arguments":{"action":"status","process_id":67},"output":["PASS  title regression","1 test passed"],"status":"succeeded","exitCode":0},{"name":"file_write","caseId":"restore-change","fleetName":"Restored file change","prompt":"Which file changes were recorded for CAUSE.md?","label":"Wrote file","arguments":{},"output":["CAUSE.md  +2"],"status":"succeeded","changes":[{"path":"CAUSE.md","added":2,"removed":0}]},{"name":"schedule","caseId":"restore-schedule","fleetName":"Restored schedules","prompt":"Which pull request checks remained scheduled after recovery?","label":"Listed schedules","arguments":{"action":"list"},"output":["Pull request check · Every 30 minutes"],"status":"succeeded"},{"name":"trigger_list","caseId":"restore-trigger","fleetName":"Restored subscriptions","prompt":"Which pull request events still wake the restored fleet?","label":"Listed triggers","arguments":{},"output":["Wake on a check completing on Linkwarden PR #11."],"status":"succeeded"},{"name":"propose_change","caseId":"restore-publish","fleetName":"Restore publication failure","prompt":"What happened when the restored task tried to publish its changes?","label":"Failed: validating and publishing changes","arguments":{},"output":["The pull request head changed during validation."],"status":"failed"}],"preferences":[{"name":"memory_store","fleetName":"Save the staging region","prompt":"Remember that staging deploys to eu-west in this workspace.","reply":"I’ll remember eu-west as the staging region."},{"name":"memory_recall","fleetName":"Staging region lookup","prompt":"Which region do we use for staging?","reply":"Staging deploys to eu-west."},{"name":"memory_list","fleetName":"Review deployment preferences","prompt":"Which deployment preferences have I shared?","reply":"You’ve said that staging deploys to eu-west."},{"name":"memory_forget","fleetName":"Forget the old region","prompt":"Forget the old staging region.","reply":"I’ve removed the old staging region from your preferences."}]}
 </script>
 <script>// Local interaction model for design review. Credential values are never retained.
 const modelPreview = {
@@ -1031,6 +1177,8 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
 Object.assign(window.FLEET_ICONS, {
+  'brain': '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M248,124a56.11,56.11,0,0,0-32-50.61V72a48,48,0,0,0-88-26.49A48,48,0,0,0,40,72v1.39a56,56,0,0,0,0,101.2V176a48,48,0,0,0,88,26.49A48,48,0,0,0,216,176v-1.41A56.09,56.09,0,0,0,248,124ZM88,208a32,32,0,0,1-31.81-28.56A55.87,55.87,0,0,0,64,180h8a8,8,0,0,0,0-16H64A40,40,0,0,1,50.67,86.27,8,8,0,0,0,56,78.73V72a32,32,0,0,1,64,0v68.26A47.8,47.8,0,0,0,88,128a8,8,0,0,0,0,16,32,32,0,0,1,0,64Zm104-44h-8a8,8,0,0,0,0,16h8a55.87,55.87,0,0,0,7.81-.56A32,32,0,1,1,168,144a8,8,0,0,0,0-16,47.8,47.8,0,0,0-32,12.26V72a32,32,0,0,1,64,0v6.73a8,8,0,0,0,5.33,7.54A40,40,0,0,1,192,164Zm16-52a8,8,0,0,1-8,8h-4a36,36,0,0,1-36-36V80a8,8,0,0,1,16,0v4a20,20,0,0,0,20,20h4A8,8,0,0,1,208,112ZM60,120H56a8,8,0,0,1,0-16h4A20,20,0,0,0,80,84V80a8,8,0,0,1,16,0v4A36,36,0,0,1,60,120Z"></path></svg>',
+  'sliders-horizontal': '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"></path></svg>',
   'wrench': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0,88,96,72.34,72.34,0,0,0,94,124.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0,226.76,69ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"></path></svg>',
   'moon': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg>',
   'clock-counter-clockwise': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"></path></svg>',
@@ -1103,15 +1251,29 @@ const appState = {
   statements: {},
   memoryAccess: {conversation: {read:true, publish:true}},
   connections: {github:true,slack:true,linear:false,jira:false,zoho:false},
-  restricted: {},
-  secrets: [
-    {name: 'REGISTRY_TOKEN', host:'registry.example.com', restricted: []},
-    {name: 'SUPPORT_API_KEY', host:'support.example.com', restricted: ['Release watch']},
-    {name: 'incident-key', host:'', restricted: []},
-  ],
+  restricted: {}, fleetRepositories: {},
+  workspace: 'release',
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
   files: {}, models: {}, lifecycle: {}, accessDenied: false,
 };
+const previewWorkspaces = {
+  release: {
+    name:'Release',
+    repositories:[{name:'agentsfleet/linkwarden', base:'main'}, {name:'agentsfleet/platform-images', base:'main'}],
+    secrets:[
+      {name:'REGISTRY_TOKEN', host:'registry.example.com'},
+      {name:'SUPPORT_API_KEY', host:'support.example.com'},
+    ],
+  },
+  eng: {
+    name:'Engineering',
+    repositories:[{name:'agentsfleet/agentsfleet', base:'main'}, {name:'agentsfleet/orly', base:''}],
+    secrets:[],
+  },
+  staging: {name:'Staging', repositories:[], secrets:[]},
+};
+const orgRepositories = ['acme/app', 'agentsfleet/agentsfleet', 'agentsfleet/docs', 'agentsfleet/linkwarden', 'agentsfleet/orly', 'agentsfleet/platform-images'];
+function currentWorkspace() { return previewWorkspaces[appState.workspace]; }
 function scheduleFor(view=appState.view) { return appState.schedules[view] ||= {state:'none',wake:'12:30'}; }
 function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z`).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'}); }
 let lastFocus;
@@ -1152,6 +1314,12 @@ function scenarioFleet(view) {
 }
 function fleetView(view) {
   return scenarioFleet(view)?.view ?? view;
+}
+function workspaceForFleet(view) {
+  return workspaceFleets.find(fleet => fleet.view === fleetView(view))?.workspace || 'release';
+}
+function fleetsInWorkspace() {
+  return workspaceFleets.filter(({workspace = 'release'}) => workspace === appState.workspace);
 }
 function fleetTitle(view) {
   return scenarioFleet(view)?.name ?? fleetNames[view];
@@ -1429,17 +1597,20 @@ function icons(root = document) {
   }
 }
 // Search the current workspace, including newly created, renamed and archived fleets.
+function searchField(id, label, placeholder = label) {
+  return `<input class="switch-field" id="${id}" type="search" autocomplete="off" aria-label="${esc(label)}" placeholder="${esc(placeholder)}">`;
+}
 function openSwitcher() {
-  dialog('Go to', `<div class="switcher"><input class="switch-field" id="switch-query" type="search" autocomplete="off" aria-label="Search fleets and pages" placeholder="Find a fleet, page or app" />
+  dialog('Go to', `<div class="switcher">${searchField('switch-query', 'Search fleets and pages', 'Find a fleet, page or app')}
     <div id="switch-results"></div></div>`);
   const field = $('#switch-query');
   const render = () => {
     const query = field.value.trim().toLowerCase();
-    const fleets = workspaceFleets.filter(item => appState.lifecycle[item.view] !== 'deleted')
+    const fleets = fleetsInWorkspace().filter(item => appState.lifecycle[item.view] !== 'deleted')
       .map(({view, name, address, activity}) => [view, name, 'chat-circle-text',
         '@' + address + ' ' + fleetNames[view], null,
         appState.lifecycle[view] === 'archived' ? 'Archived · ' + (activity || 'Today') : '']);
-    const scenarios = query ? [...fleetByScenario].flatMap(([view, fleet]) =>
+    const scenarios = query && appState.workspace === 'release' ? [...fleetByScenario].flatMap(([view, fleet]) =>
       view === fleet.view || appState.lifecycle[view] || appState.lifecycle[fleet.view] ? [] :
         [[view, fleetNames[view], 'chat-circle-text', view + ' ' + (receiptFleets.get(view)?.name || ''), null, fleet.name]]) : [];
     const pages = [
@@ -1603,7 +1774,7 @@ function setFleetListOpen(open) {
   if (open) $('.fleet-row[aria-current="page"]')?.scrollIntoView({block:'nearest'});
 }
 function eligibleFleets() {
-  return workspaceFleets.filter(fleet => !appState.lifecycle[fleet.view]);
+  return fleetsInWorkspace().filter(fleet => !appState.lifecycle[fleet.view]);
 }
 let addressIndex=0;
 let dismissedAddress=null;
@@ -1697,7 +1868,18 @@ function closePreviewDialog() {
 function previewNote(text='Preview only. These actions change sample data in this page.') { return `<p class="preview-note">${text}</p>`; }
 function modalActions(html) { return `<div class="modal-actions"><button class="secondary" type="button" data-action="close">Cancel</button>${html}</div>`; }
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
-function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view) {
+function activateWorkspace(id) {
+  if (id === appState.workspace) return;
+  const {inputs, files, models} = appState;
+  currentWorkspace().draft = {text:inputs.empty, files:files.empty, model:models.empty};
+  appState.workspace = id;
+  const draft = currentWorkspace().draft;
+  inputs.empty = draft?.text || '';
+  files.empty = draft?.files || [];
+  models.empty = draft?.model || '';
+  delete currentWorkspace().draft;
+}
+function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view, workspaceId=appState.workspace) {
   rememberStatusFleet();
   clearConversationSample();
   if ($('#restore-jump')) restoreScrollPort().removeEventListener('scroll',syncRestoreJump);
@@ -1714,7 +1896,9 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (appState.lifecycle[home] === 'deleted') { view='empty'; route=view; }
   else if (appState.lifecycle[home] === 'archived') { view=home; route=view; }
   if (workspaceFleets.some(fleet => fleet.view === home)) archiveMode = appState.lifecycle[home] === 'archived';
+  activateWorkspace(Object.hasOwn(fleetNames, view) ? workspaceForFleet(view) : workspaceId);
   appState.view = view; appState.route = route; closeMenus();
+  syncAccountWorkspace();
   document.title = view === 'workspace-setup' ? 'Workspace animation · agentsfleet' : prototypeTitle;
   const loadingLabel = appLoadingViews.get(view);
   const appLoading = loadingLabel !== undefined;
@@ -1771,6 +1955,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if(canRename){title.tabIndex=0;title.title='Click to rename fleet';}
   else{title.removeAttribute('tabindex');title.removeAttribute('title');}
   for (const item of $('#fleet-menu').children) item.hidden = !canRename && item.dataset.action !== 'delete';
+  $('[data-action="summary-examples"]').hidden = view !== 'linkwarden-restore' || !canRename;
   syncMemoryAccess(view);
   syncFleetList();
   const reviewView = account ? view.replace('-loading', '') : appLoading ? 'app-loading'
@@ -1860,8 +2045,10 @@ function activityRow(id, glyph, label, output, result = '') {
 function activityConversation() {
   return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40',[{name:'launch-brief.md',size:1843}])}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><ul class="activity-stream web-steps" aria-label="Work activity">${activityRow('launch-read-3-files', 'file-text', 'Read 3 files', 'LaunchPage.tsx, theme.css, and launch-brief.md.')} ${activityRow('launch-viewed-2-images', 'images', 'Viewed 2 images', 'Desktop and mobile reference images.')} ${activityRow('launch-ui-reviewer-started', 'users', 'UI reviewer started', 'Checking text clarity, spacing, and responsive behavior.')} ${activityRow('launch-edited-files-ran-3-commands', 'pencil-simple', 'Edited files, ran 3 commands', 'Updated layout styles. Build and layout checks passed.')} ${activityRow('launch-ui-reviewer-finished', 'users', 'UI reviewer finished', 'Review complete. Two spacing issues found and corrected.')}</ul><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><ul class="activity-stream web-steps">${activityRow('launch-used-github-integration', 'plugs-connected', 'Used GitHub integration', 'Read the current pull request checks. No changes were pushed.')} ${activityRow('launch-started-preview-server', 'terminal-window', 'Started preview server', 'The preview process is running. Open its output from Summary.')} ${activityRow('launch-checked-desktop-and-mobile-layouts', 'check-circle', 'Checked desktop and mobile layouts', 'Text, focus, and overflow checks passed at the sample widths.')}</ul><p><strong>The changes are ready.</strong> The file names and preview are in Summary.</p>${actions()}</article>${localMessages('activity')}`;
 }
-function summarySection(title, body, tone = '', count = '') {
-  return `<section class="summary-section" aria-label="${esc(title)}"><h2 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h2>${body}</section>`;
+function summarySection(title, body, tone = '', count = '', action = '', displayTitle = title) {
+  const heading = `<h2 class="summary-label ${tone}">${esc(displayTitle)}${count ? `<span class="section-count">${count}</span>` : ''}</h2>`;
+  const header = action ? `<div class="summary-label-row">${heading}${action}</div>` : heading;
+  return `<section class="summary-section" aria-label="${esc(title)}">${header}${body}</section>`;
 }
 function summaryButton(action, glyph, label, tail = icon('caret-right')) {
   return `<button class="summary-row" data-action="${action}" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${tail}</button>`;
@@ -1946,7 +2133,7 @@ function changeTotals(groups) {
   };
 }
 const summaryPreviewRows = 3;
-function fileGroupList(groups, preview, interactive) {
+function fileGroupList(groups, preview, interactive, compact = false) {
   let offset = 0;
   return groups.map(group => {
     const start = offset;
@@ -1961,13 +2148,13 @@ function fileGroupList(groups, preview, interactive) {
       const path = interactive && file.path.includes('/')
         ? `<button type="button" class="file-path" data-action="show-path" aria-expanded="false" title="${esc(file.path)}"><span>${segments}</span></button>`
         : `<span class="file-path">${segments}</span>`;
-      return `<li class="changed-file">${icon('file-text')}${path}${changeStat(file)}</li>`;
+      return `<li class="changed-file">${compact ? '' : icon('file-text')}${path}${changeStat(file)}</li>`;
     }).join('');
     return `<div class="file-group">${heading}
       <ul class="changed-file-list" aria-label="${group.repository ? `Files changed in ${esc(group.repository)}` : 'Changed files'}">${rows}</ul></div>`;
   }).join('');
 }
-function inlineChangedFiles(source, placement) {
+function inlineChangedFiles(source, placement, compact = false) {
   const groups = conversationChanges[source];
   const count = groups.reduce((total, group) => total + group.files.length, 0);
   if (placement === 'composer' && evidenceViews.has(source)) return `<div class="changed-files"><button class="work-flap" type="button"
@@ -1977,7 +2164,7 @@ function inlineChangedFiles(source, placement) {
   const id = `changed-paths-${esc(source)}`;
   const toggle = count > summaryPreviewRows ? `<button type="button" class="text-button file-list-action"
       data-all-changes="${esc(source)}" aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${count} files</span></button>` : '';
-  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true, source !== 'pr-895')}</section>` + toggle;
+  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true, source !== 'pr-895', compact)}</section>` + toggle;
 }
 function recordedWorkSections({subagents = [], processes = []}) {
   function section(title, glyph, records) {
@@ -1985,24 +2172,30 @@ function recordedWorkSections({subagents = [], processes = []}) {
     const rows = records.map(([label, state, detail]) =>
       `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}" data-chat-loading="${state === 'Running'}">${esc(state)}</small></summary>
         <pre class="summary-detail">${esc(detail)}</pre></details>`);
-    const body = title === 'Background processes'
-      ? summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-processes', 'Recorded processes', 'background processes', 'summary-process-list')
-      : rows.join('');
+    const agents = title === 'Subagents';
+    const body = summaryListPreview(rows.map(row => `<li>${row}</li>`), agents ? 'summary-agents' : 'summary-processes',
+      agents ? 'Recorded subagents' : 'Recorded processes', title.toLowerCase(), 'summary-process-list');
     return summarySection(title, body, '', records.length);
   }
   return section('Subagents', 'users', subagents) + section('Background processes', 'terminal-window', processes);
 }
+function summaryChanges(source) {
+  const groups = conversationChanges[source];
+  const count = groups.reduce((total, group) => total + group.files.length, 0);
+  return `<section aria-label="Changes"><details open><summary class="summary-row">${icon('file-text')}${overflowLabel('Changes')}
+    <small>${count} ${count === 1 ? 'file' : 'files'} ${changeStat(changeTotals(groups))}</small>${icon('caret-right')}</summary>
+    ${inlineChangedFiles(source, 'summary', true)}</details></section>`;
+}
 function activitySummary() {
-  const changes = inlineChangedFiles('activity', 'summary');
   const work = recordedWorkSections({
     subagents: [['UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.']],
     processes: [['Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']],
   });
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
-    ${summarySection('Changes', changes)}
-    ${summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`)}
-    ${work}
-    ${summarySection('Sources', summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>'))}
+    ${summaryFold('Run activity', 'terminal-window', work, 'run-activity', 2)}
+    ${summaryResults(summaryChanges('activity') +
+      summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`))}
+    ${repositoriesSection('activity')}
   </aside>`;
 }
 function handoffWork(seconds,steps) {
@@ -2140,7 +2333,7 @@ function summaryListPreview(rows, id, label, kind, listClass) {
 function reviewEvidenceSummary(view) {
   const sources = view === 'posthog-sources';
   const content = sources
-    ? summarySection('Sources', summaryWebSources(posthogSources))
+    ? repositoriesSection(view)
     : summarySection('Changes', inlineChangedFiles(view, 'summary')) + (view === 'many-changed-files'
       ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul class="summary-attachments" role="list">' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
       : '');
@@ -2152,7 +2345,7 @@ function reviewEvidenceSummary(view) {
   const access = view === 'many-changed-files' ? '' : summarySection('Can access', fleetAccessPreview([sources
     ? summaryFact('key', 'posthog-analytics', '<p>Workspace secret</p>')
     : summaryFact('key', 'GitHub', '<p>Workspace app</p>')], [{id:'notion', name:'Notion'}, {id:'sentry', name:'Sentry'}]));
-  const repositories = !sources && view !== 'many-changed-files' ? summarySection('Repositories', repo) : '';
+  const repositories = !sources && view !== 'many-changed-files' ? summarySection('Sources', repo) : '';
   return `<div class="summary-stack"><aside class="summary compact-summary review-evidence-summary" aria-label="Fleet summary">
     ${tasks}${content}${fleetList('Wakes on', [], 'Messages only')}${access}${repositories}${pinnedMemories(view)}
   </aside></div>`;
@@ -2378,9 +2571,9 @@ function runningIndicator(label) {
 }
 function repositorySources() {
   const repository = 'agentsfleet/platform-images';
-  return summarySection('Sources', `<details><summary class="summary-row">${icon('git-branch')}
-    <strong class="overflow-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-down')}</summary>
-    <div class="summary-detail"><p>Set up for write access.</p><a href="https://github.com/agentsfleet/platform-images" aria-label="Open ${repository} on GitHub" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div></details>`);
+  return `<details><summary class="summary-row">${icon('folder-simple')}
+    <strong class="overflow-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-right')}</summary>
+    <div class="summary-detail"><p>Set up for write access.</p><a href="https://github.com/agentsfleet/platform-images" aria-label="Open ${repository} on GitHub" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div></details>`;
 }
 function summaryTask(view) {
   const scheduled = view === 'scheduled';
@@ -2408,12 +2601,12 @@ function summaryTask(view) {
   </div>` : '';
   const taskAction = resume ? ['ready','Resume task'] : ['paused','Pause task'];
   const stopGlyph = '<span class="compact-stop-glyph" aria-hidden="true"></span>';
-  return `<section class="${restore ? 'inline-task-details task-journey' : 'summary-section'}" aria-labelledby="task-section-label">
-    <h2 id="task-section-label" class="${restore ? 'sr-only' : 'summary-label'}">${restore ? 'Task details' : 'Durable tasks'}</h2>
+  return `<section class="${restore ? 'inline-task-details task-journey' : 'summary-section'}" ${restore ? 'aria-labelledby="task-section-label"' : 'aria-label="Durable tasks"'}>
+    <h2 id="task-section-label" class="${restore ? 'sr-only' : 'summary-label'}">${restore ? 'Task details' : 'Current work'}</h2>
     <details class="summary-task${restore ? ' trace' : ''}" data-state="${state}" ${restore ? 'id="restore-task-details" open' : ''}>
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
         ${icon(restore ? 'stack' : glyph)}
-        <span id="task-title" class="task-title">${esc(title)}</span>
+        ${restore ? `<span id="task-title" class="task-title">${esc(title)}</span>` : `<span id="task-title" class="task-label overflow-label"><span>${esc(title)}</span></span>`}
         <small id="task-status" class="row-state${blocked ? ' attention' : ''}">${restore && blocked ? 'Blocked' : trackingTask(view) ? runningIndicator(status) : status}</small>
         ${icon('caret-down')}
       </summary>
@@ -2603,6 +2796,170 @@ function finishForgetMemory(confirmation) {
     target.focus({preventScroll:true});
   }
 }
+function syncAccountWorkspace() {
+  const heading = $('#account-menu .account-heading');
+  const name = currentWorkspace().name + ' workspace';
+  $('small', heading).textContent = name;
+  heading.setAttribute('aria-label', 'Switch workspace: ' + name);
+}
+function openWorkspacePicker() {
+  const choices = Object.entries(previewWorkspaces).map(([id, workspace]) =>
+    `<button type="button" data-switch-workspace="${id}" aria-pressed="${id === appState.workspace}">${esc(workspace.name)}${id === appState.workspace ? icon('check-circle') : ''}</button>`).join('');
+  dialog('Switch workspace', `<div class="workspace-options">${choices}</div>`);
+  lastFocus = $('#account-toggle');
+  $('#modal [aria-pressed="true"]').focus();
+}
+function fleetRepositories(view = appState.view) {
+  const workspace = currentWorkspace();
+  const selected = view === 'empty' ? workspace.draftRepositories : appState.fleetRepositories[view];
+  return selected ?? (view === 'activity' || view === 'posthog-sources' ? [] : workspace.repositories);
+}
+function draftRepositories() {
+  const repos = fleetRepositories();
+  const label = repos[0]?.name || 'Choose repositories';
+  const names = repos.map(repo => repo.name).join(', ');
+  const extra = repos.length > 1 ? `<small>+${repos.length - 1}</small>` : '';
+  return `<div class="composer-repositories">
+    <button type="button" data-action="choose-repos" aria-haspopup="dialog" title="${esc(names || label)}"
+      aria-label="Choose repositories${names ? ', selected ' + esc(names) : ''}">
+      ${icon('folder-simple')}<span>${repos.length ? repositoryName(label) : esc(label)}</span>${extra}${icon('caret-down')}
+    </button>
+    ${repos.length ? `<button type="button" data-action="configure-branches" aria-label="Configure branches" aria-haspopup="dialog">
+      ${icon('git-branch')}<span class="long-label">Configure branches</span><span class="short-label">Branches</span>
+    </button>` : ''}
+  </div>`;
+}
+function repositoryName(name) {
+  const start = name.lastIndexOf('/') + 1;
+  return `<span class="repo-owner">${esc(name.slice(0,start))}</span>${esc(name.slice(start))}`;
+}
+function repositoryRow(repo, policy) {
+  const name = esc(repo.name);
+  const base = esc(repo.base || 'Repo default');
+  const permission = policy && repo.name === 'agentsfleet/platform-images' ? '<p>Write access</p>' : '';
+  return `<li class="repo-row"><details><summary class="summary-row">${icon('folder-simple')}${overflowLabel(repo.name)}${icon('caret-right')}</summary>
+    <div class="summary-detail"><p>Base branch · ${base}</p>${permission}
+    <a href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" aria-label="Open ${name} on GitHub">Open on GitHub</a></div>
+  </details></li>`;
+}
+function summaryFold(label, glyph, body, kind, count = '') {
+  return `<details class="summary-fold ${kind}"><summary class="summary-row">${icon(glyph)}<span>${label}</span>${count ? `<small>${count}</small>` : ''}${icon('caret-right')}</summary>${body}</details>`;
+}
+function summaryResults(body) {
+  return body ? `<section class="summary-section summary-results" aria-label="Results"><h2 class="summary-label">Results</h2>${body}</section>` : '';
+}
+function repositoriesSection(view) {
+  const attachments = view === 'posthog-sources' ? summaryFold('Files and links', 'paperclip', summaryWebSources(posthogSources), 'chat-evidence', '7 links')
+    : view === 'activity' ? summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>') : '';
+  const repos = fleetRepositories(view);
+  const action = repos.length ? 'Manage repositories and branches' : 'Add repositories';
+  const manage = `<button type="button" class="summary-row summary-add-action" aria-label="${action}" data-action="choose-repos" aria-haspopup="dialog">
+    ${icon('git-branch')}<span>${repos.length ? '<span class="manage-prefix">Manage </span>repos<span class="manage-long">itories</span> and branches' : action}</span>${icon('caret-right')}</button>`;
+  const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
+    : !appState.connections.github && repos.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
+  const policy = view === 'conversation' || view === 'scheduled';
+  const extra = policy && !repos.some(repo => repo.name === 'agentsfleet/platform-images') ? repositorySources() : '';
+  const links = view === 'linkwarden-restore' ? exampleDomainPages.slice(0,1)
+    : ['curious-otter','nosy-magpie'].includes(view) ? exampleDomainPages : [];
+  const references = links.length ? summaryFold('Files and links','paperclip',
+    `<ul class="web-sources">${webSourceRows(links)}</ul>`, 'chat-evidence', `${links.length} link${links.length === 1 ? '' : 's'}`) : '';
+  const rows = repos.length ? summaryListPreview(repos.map(repo => repositoryRow(repo, policy)), 'summary-repos', 'Checkout repositories', 'repositories', 'repo-list')
+    : extra || references || attachments ? '' : '<p class="summary-empty">No sources configured.</p>';
+  return summarySection('Sources', rows + (issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : '') + extra + references + attachments + manage);
+}
+const repoDone = '<div class="modal-actions"><button class="primary" type="submit">Done</button></div>';
+function openRepositoryDirectory() {
+  const repos = fleetRepositories();
+  const selected = repos.map(repo => repo.name);
+  const connected = appState.connections.github;
+  const options = connected ? [...new Set([...selected, ...orgRepositories])] : selected;
+  const connect = connected ? '' : `<p>Connect GitHub to choose repositories.</p>
+    <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>`;
+  dialog('Choose repositories', `<form id="repo-form" class="switcher">
+    ${connect}
+    ${connected ? searchField('repo-search', 'Search GitHub repositories') : ''}
+    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}</ul>
+    <p id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</p>
+    ${appState.view !== 'empty' ? '<div class="modal-actions"><button type="button" data-action="edit-selected-branches">Configure branches</button></div>' : ''}
+    ${options.length ? repoDone : ''}
+  </form>`);
+  const field = $('#repo-search');
+  if (!field) return;
+  field.onkeydown = event => {
+    if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    $('.repo-choices li:not([hidden]) input')?.focus();
+  };
+  field.focus();
+}
+function branchOption({name, base}) {
+  const branches = new Set(['', 'main', 'dev', 'staging', base]);
+  const options = [...branches].map(branch =>
+    `<option value="${esc(branch)}"${branch === base ? ' selected' : ''}>${esc(branch || 'Repo default')}</option>`);
+  return `<div class="branch-option">
+    <span class="branch-repo">${icon('folder-simple')}<span>${esc(name).replace('/', '/<wbr>')}</span></span>
+    <div class="branch-picker">${icon('git-branch')}<span>${esc(base || 'Repo default')}</span>${icon('caret-down')}
+      <select aria-label="Base branch for ${esc(name)}" title="${esc(base || 'Repo default')}">
+        ${options.join('')}<option data-custom>Other branch…</option>
+      </select>
+    </div>
+    <input type="text" aria-label="Custom branch for ${esc(name)}" placeholder="Branch name" required
+      pattern="\\S+" title="Use a branch name without spaces" spellcheck="false" autocapitalize="none" disabled hidden>
+  </div>`;
+}
+function validateBranch(input) {
+  const name = input.value;
+  const invalid = name === 'HEAD' || name.startsWith('-') || name.endsWith('.')
+    || name.includes('..') || name.includes('@{') || /[\x00-\x20\x7f~^:?*\\\[]/.test(name)
+    || name.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.lock'));
+  input.setCustomValidity(name && invalid ? 'Enter a Git branch name such as main or feature/login.' : '');
+}
+function openBranchOptions() {
+  dialog('Configure branches', `<form id="branch-options" class="switcher">
+    ${fleetRepositories().map(branchOption).join('')}
+    ${repoDone}
+  </form>`);
+}
+function saveFleetRepositories(repos, action) {
+  const view = appState.view;
+  const draft = view === 'empty';
+  if (draft) {
+    currentWorkspace().draftRepositories = repos;
+    $('#composer-status').hidden = true;
+  } else appState.fleetRepositories[view] = repos;
+  const selector = draft ? '.composer-repositories' : '#fleet-summary [aria-label="Sources"]';
+  $(selector).outerHTML = draft ? draftRepositories() : repositoriesSection(view);
+  const updated = $(selector);
+  icons(updated);
+  lastFocus = $(`[data-action="${action}"]`, updated);
+  $('#modal').close();
+  lastFocus.focus();
+  $('#action-announcement').textContent = action === 'choose-repos' ? 'Repository selection updated.' : 'Base branches updated.';
+}
+function saveRepositorySelection(form) {
+  const previous = fleetRepositories();
+  const names = new FormData(form).getAll('repositories');
+  const removed = previous.filter(repo => !names.includes(repo.name));
+  if (appState.view !== 'empty' && removed.length && !form.dataset.confirmed) {
+    const message = removed.map(repo => esc(repo.name)).join(', ');
+    $('.modal-actions', form).insertAdjacentHTML('beforebegin',
+      `<p role="alert">Future runs of this fleet will skip ${message}. Work in progress keeps its checkout.</p>`);
+    form.dataset.confirmed = 'true';
+    $('button[type=submit]', form).textContent = 'Confirm removal';
+    return;
+  }
+  const repos = names.map(name => previous.find(repo => repo.name === name)
+    ?? currentWorkspace().repositories.find(repo => repo.name === name) ?? {name, base:''});
+  const selected = $$('input[name=repositories]:checked', form);
+  saveFleetRepositories(repos.map((repo, i) => ({...repo, base:selected[i].dataset.base ?? repo.base})), 'choose-repos');
+}
+
+function filterRepositories(input) {
+  const query = input.value.trim().toLowerCase();
+  const choices = $$('.repo-choices li', input.form);
+  for (const choice of choices) choice.hidden = !$('input', choice).value.toLowerCase().includes(query);
+  $('#repo-no-matches').hidden = choices.some(choice => !choice.hidden);
+}
 function fleetLists(view) {
   const schedule = scheduleFor(view);
   const hidden = appState.removed[view] || new Set();
@@ -2610,13 +2967,10 @@ function fleetLists(view) {
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? `Next wake-up at ${wakeupTime(schedule)} UTC` : 'The schedule is paused.', 'Delete schedule: Every 30 minutes','trash',schedule.state === 'paused' ? 'Paused' : '']);
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
-  const access = release ? summarySection('Can access', resourceAccessRow('github', 'GitHub', 'key', 'Workspace app · Connected in Apps & tools', !appState.approved && !appState.accessDenied)) : '';
-  const repositories = release ? summarySection('Repositories', '<a class="summary-row" href="https://github.com/agentsfleet/platform-images" target="_blank" rel="noopener noreferrer">' + icon('git-branch') + overflowLabel('agentsfleet/platform-images · main') + icon('arrow-up-right') + '</a>') : '';
-  return fleetList('Wakes on',wake,'Messages only')
-    + (access || fleetList('Can access', [], 'No workspace access configured'))
-    + repositories
+  return repositoriesSection(view) + summaryFold('Environment', 'sliders-horizontal', fleetList('Wakes on',wake,'Messages only')
+    + fleetAccessSection(view)
     + pinnedMemories(view)
-    + networkSummary(view);
+    + networkSummary(view), 'fleet-environment');
 }
 function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
@@ -2636,6 +2990,7 @@ function summary(view) {
   if (evidenceViews.has(view)) return reviewEvidenceSummary(view);
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
     ${mcpAccessSection()}
+    ${repositoriesSection(view)}
     ${networkSummary(view)}
   </aside>`;
   if (view === 'linkwarden-question') return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
@@ -2649,24 +3004,23 @@ function summary(view) {
       ${summarySection('In this chat',`<div class="outcome-jumps">${jumps}</div>`)}
       ${summarySection('Plan',planList(steps))}${networkSummary(view)}</aside></div>`;
   }
-  if (statusFleets.has(view) || receiptFleets.has(view) || view === 'linkwarden-tools' || view === 'linkwarden-retry')
+  if (view === 'linkwarden-tools' || view === 'linkwarden-retry')
+    return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">${fleetLists(view)}</aside></div>`;
+  if (statusFleets.has(view) || receiptFleets.has(view))
     return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">${fleetList('Wakes on', [], 'Messages only')}${networkSummary(view)}</aside></div>`;
   if(view==='curious-otter'||view==='nosy-magpie'){
-    const links = webSourceRows(exampleDomainPages);
-    return `<aside class="summary" aria-label="Fleet summary">
-      <section class="summary-section" aria-label="Sources"><h2 class="summary-label">Sources</h2><ul class="web-sources">${links}</ul></section>
-      ${fleetLists(view)}</aside>`;
+    return `<aside class="summary" aria-label="Fleet summary">${fleetLists(view)}</aside>`;
   }
   if(view==='activity') return activitySummary();
   const work = [];
   if (view === 'conversation') {
     work.push(releaseApprovalSummary(), summaryTask(view));
-    work.push(summarySection('Changes', inlineChangedFiles(view, 'summary')));
-    if (appState.publication) work.push(summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
-      ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`));
-    work.push(repositorySources());
+    let results = summaryChanges(view);
+    if (appState.publication) results += summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
+      ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`);
+    work.push(summaryResults(results));
   } else if (view === 'scheduled') {
-    work.push(summaryTask(view), repositorySources());
+    work.push(summaryTask(view));
   } else if (view === 'failure') {
     const recovered = appState.retried;
     work.push(summarySection(recovered ? 'Recovered' : 'Needs attention', summaryFact(
@@ -2677,7 +3031,7 @@ function summary(view) {
     const first = appState.messages[view]?.[0];
     if (first) work.push(summarySection('First request',
       `<button class="initial-request" data-action="initial-request" title="Go to first message"><span>${esc(first.text)}</span>${icon('arrow-up')}</button>`));
-    work.push(summarySection('Sources','<p>No sources configured.</p>'));
+
   }
   return `<aside class="summary" aria-label="Fleet summary">${work.join('')}${fleetLists(view)}</aside>`;
 }
@@ -2692,14 +3046,14 @@ function composerModel(view) {
   const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
   const inheritsDefault = view === 'empty';
   const selected = appState.models[view] || (inheritsDefault || followsRuntime ? '' : previewPlatformModel);
-  const placeholder = inheritsDefault ? 'Workspace default' : 'Runtime model';
+  const placeholder = inheritsDefault ? 'Default model' : 'Runtime model';
   const currentLabel = esc(selected || placeholder);
   const models = new Set([previewPlatformModel,...modelPreview.entries.map(entry=>entry.model)]);
   const defaultModel = previewWorkspaceDefaultModel();
   if (inheritsDefault) models.delete(defaultModel);
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
-    ${inheritsDefault?`<option value="" data-label="Workspace default" ${selected===''?'selected':''}>Workspace default<span class="default-model-name"> · ${esc(defaultModel)}</span></option>`:''}
+    ${inheritsDefault?`<option value="" data-label="${placeholder}" ${selected===''?'selected':''}>Default<span class="default-model-name"> model · ${esc(defaultModel)}</span></option>`:''}
     ${followsRuntime?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
     ${[...models].map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
   </select>${icon('caret-down')}</span>`;
@@ -2718,18 +3072,26 @@ function connectionFlap(view) {
 function reviewQuestionPending(view) {
   return isRestoreTask(view) && appState.taskStates[view] === 'blocked';
 }
-function wakeStrip(view) {
+function wakeStrip(view, summary = false) {
   const wakeup = scheduleFor(view);
   if (!['active','paused'].includes(wakeup.state)) return '';
   const paused = wakeup.state === 'paused';
   const nextWakeup = wakeupTime(wakeup);
-  return `<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`;
+  const time = `<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span>`;
+  const actions = `<div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div>`;
+  if (summary) return `<details class="wake-strip"><summary class="summary-row">${icon('clock')}${time}${icon('caret-right')}</summary>
+    <div class="summary-detail">Every 30 minutes${actions}</div></details>`;
+  return `<div class="wake-strip">${icon('clock')}${time}${actions}</div>`;
 }
 function composer(empty=false) {
   const view=appState.view;
-  const attachLabel='Attach files';
+  const addressed = empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view));
+  const mention = addressed ? (empty ? 'Mention a fleet' : 'Address a workspace fleet') : 'Mention a source';
+  const inputActions = `<button type="button" class="icon-button" data-action="attach" aria-label="Attach files" title="Attach files (up to 20 MiB each)">${icon('paperclip')}</button>
+    <button type="button" class="icon-button" data-action="mention" aria-label="${mention}" title="${mention}">${icon('at')}</button>`;
+  const controls = empty ? `${composerModel(view)}${inputActions}` : `${inputActions}${composerModel(view)}`;
   const showStop = !empty && turnRuns(view) && !appState.files[view]?.length;
-  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===fleetView(view)))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}${empty ? draftRepositories() : ''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${addressed?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${addressed?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*">${controls}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -3353,6 +3715,7 @@ function refreshRestoreJourney(follow=false) {
 
 function refreshRestoreSummary() {
   const button = $('.restore-summary-task');
+  if (!button) return;
   button.querySelector('.row-state').outerHTML = restoreSummaryStatus(appState.view);
   syncPlanProgress();
   icons(button);
@@ -3362,7 +3725,8 @@ function syncRestoreJump() {
   const button = $('#restore-jump');
   if (!button) return;
   const scrollPort = restoreScrollPort();
-  button.hidden = scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
+  const readingSummary = phoneLayout.matches && $('#transcript').getBoundingClientRect().top >= scrollPort.getBoundingClientRect().bottom;
+  button.hidden = readingSummary || scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
 }
 
 function restoreScrollPort() {
@@ -3854,30 +4218,125 @@ function resourceAccessRow(key, label, glyph, detail, pending = false, id = '') 
     <button class="text-button" type="button" ${control}>${action}</button></div>`;
 }
 function restoreAccessRow() {
-  return resourceAccessRow('github','GitHub','key','Primary destination api.github.com',appState.restoreWriteDecision === null,'restore-access');
+  return resourceAccessRow('github','GitHub','key','Organization app · Primary destination api.github.com',appState.restoreWriteDecision === null,'restore-access');
 }
 function secretAccessRows() {
-  return appState.secrets.filter(secret => secret.host).map(secret =>
-    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Sends to ' + secret.host));
+  return currentWorkspace().secrets.filter(secret => secret.host).map(secret =>
+    resourceAccessRow('secret/' + secret.name, secret.name, 'key', 'Workspace secret · Sends to ' + secret.host));
 }
+function fleetAccessSection(view) {
+  const github = !appState.connections.github ? [] : [view === 'linkwarden-restore' ? restoreAccessRow()
+    : resourceAccessRow('github', 'GitHub', 'key', 'Organization app · Connected in Apps & tools',
+      view === 'conversation' && !appState.approved && !appState.accessDenied)];
+  const apps = previewConnections.filter(app => app.id !== 'github' && appState.connections[app.id])
+    .map(app => resourceAccessRow(app.id, app.name, 'key', 'Organization app · Connected in Apps & tools'));
+  const access = fleetAccessPreview([...github, ...secretAccessRows(), ...apps]);
+  return summarySection('Can access', access || '<p class="summary-empty">No access configured</p>');
+}
+/* Restore and verify → fleet menu → Summary examples. These fixtures only replace the rail. */
+const summaryExamples = new Map([
+  ['default','Restore and verify'], ['0','No data'], ['1','One row'], ['3','Three rows'],
+  ['4','Four rows · first overflow'], ['10','Ten rows'], ['long','Long names'],
+  ['error','Load errors and retry'], ['archive','Archived work'],
+]);
+function chooseSummaryExample() {
+  const selected = $('#fleet-summary').dataset.example || 'default';
+  dialog('Summary examples', [...summaryExamples].map(([value, title]) =>
+    `<button type="button" class="summary-example-choice" data-summary-example="${value}" aria-pressed="${value === selected}">
+      ${title}${icon(value === selected ? 'check' : 'caret-right')}</button>`).join(''));
+}
+function showSummaryExample(value) {
+  if (!summaryExamples.has(value)) return;
+  const panel = $('#fleet-summary');
+  const rail = $('aside.summary', panel);
+  if ($('#modal').open) $('#modal').close();
+  const ordinary = value === 'default';
+  panel.dataset.example = value;
+  const plan = $('.plan-snapshot', panel);
+  if (plan) plan.hidden = !ordinary;
+  if (ordinary) {
+    const original = document.createElement('template');
+    original.innerHTML = linkwardenSummary(appState.view);
+    rail.replaceWith($('aside.summary', original.content));
+  } else rail.innerHTML = sampleSummaryContents(value);
+  icons(panel);
+  summaryCollapsed = false;
+  syncSummaryToggle();
+  if (phoneLayout.matches) toggleSummary();
+  panel.scrollTop = 0;
+  syncRestoreJump();
+  $('.summary-banner', panel).focus({preventScroll:true});
+}
+function sampleSummaryContents(value) {
+  const view = 'linkwarden-restore';
+  const names = value === 'long' ? ['platform-observability-dashboard-and-workspace-restoration']
+    : ['callback','workspace','sessions','permissions','exports','bookmarks','collections','search','imports','redirects'].slice(0, Number(value));
+  const count = names.length;
+  const plural = count === 1 ? '' : 's';
+  const list = (kind, rows, css = 'example-list') => summaryListPreview(rows.map(row => `<li>${row}</li>`),
+    'example-' + kind.replaceAll(' ','-'), 'Recorded ' + kind, kind, css);
+  const empty = label => `<p class="summary-empty">${label}</p>`;
+  const fold = (label, glyph, body) => summaryFold(label, glyph, body, 'fleet-environment').replace('<details ', '<details open ');
+  const retry = label => summaryFact('warning-circle', label, '<p>Couldn’t load this section.</p><button class="text-button" data-summary-example="1">Try again</button>');
+  const environment = (wakes, access, memories) => fold('Environment','sliders-horizontal',
+    summarySection('Wakes on',wakes) + summarySection('Can access',access) + summarySection('Remembers',memories) + networkSummary(view));
+  if (value === 'error') return retry('Current work unavailable') + summarySection('Sources',retry('Repositories unavailable'))
+    + environment(retry('Wake-ups unavailable'),retry('Access list unavailable'),retry('Memory list unavailable'));
+  if (value === 'archive') return summarySection('Status', summaryFact('archive', 'Archived',
+    '<p>Permanently stopped. This fleet cannot resume.</p>' + summaryChanges(view)));
+  const manage = summaryButton('choose-repos','git-branch',count ? 'Manage repositories and branches' : 'Add repositories');
+  if (!count) return summarySection('Sources', empty('No sources configured.') + manage)
+    + environment(empty('Messages only'),empty('No workspace access configured'),empty('No pinned memories'));
+  const plan = summarySection('Plan', `<details class="example-plan">
+    <summary class="summary-row">${overflowLabel('Verify ' + names[0] + ' compatibility')}<small>0 of ${count} step${plural}</small></summary>
+    <ol>${names.map(name => '<li>Verify ' + esc(name) + ' compatibility</li>').join('')}</ol>
+    </details><div aria-hidden="true">${'<span></span>'.repeat(count)}</div>`);
+  const approval = summarySection('Needs a response', '<div class="summary-approval"><a href="#fleet-approvals" data-action="view-restore-approval">Review in chat' + icon('caret-right') + '</a><small>Pending</small></div>', 'attention', String(count));
+  const tasks = summarySection('Durable tasks', list('tasks', names.map(name => summaryFact('stack',
+    'Validate the ' + name + ' migration','<p>Check the restored workspace and verify the title regression.</p>','Waiting'))), '', '', '', 'Current work');
+  const activity = summaryFold('Run activity','terminal-window', recordedWorkSections({
+    subagents: names.map(name => ['Verify the ' + name + ' migration','Done','All checks passed.']),
+    processes: names.map((name,i) => [i ? 'pnpm test ' + name : 'Preview server','Unconfirmed','No exit status was recorded.']),
+  }), 'run-activity', 2 * count);
+  conversationChanges['summary-example'] = [{files:names.map((name,i) => ({path:'src/' + name + '.ts', added:i+3, removed:1})).reverse()}];
+  const results = summaryResults(summaryChanges('summary-example') + '<section aria-label="Pull requests">' + list('pull requests', names.map((name,i) =>
+    `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden/pull/${58+i}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Pull request #' + (58+i))}<small>Related</small>${icon('caret-right')}</a>`)) + '</section>' +
+    summarySection('Output', list('outputs',names.map(name => `<a href="./human_web.html" class="summary-row">${icon('globe')}${overflowLabel(count === 1 ? 'Launch preview' : name + '.preview.example.test')}${icon('arrow-up-right')}</a>`))));
+  const repos = summaryListPreview(names.map(name => repositoryRow({name:'agentsfleet/' + name, base:'main'},false)), 'example-repos','Checkout repositories','repositories','repo-list');
+  const files = list('attachments',names.map(name => overflowLabel(name + '-migration.md')), 'example-list example-files');
+  const links = summaryWebSources(names.map(name => ({title:'Migration guide for ' + name,url:'https://docs.example.test/' + name})));
+  const sources = summarySection('Sources',repos + summaryFold('Files and links','paperclip',files + links,'chat-evidence',
+    count + ' file' + plural + ' · ' + count + ' link' + plural) + manage);
+  const wakes = list('wake-ups',names.map((name,i) => i ? summaryFact('lightning','Webhook · ' + name + '-deployment',
+    '<p>https://example.test/hooks/' + esc(name) + '</p>') : wakeStrip(view,true)));
+  const access = list('access entries',names.map((name,i) => i ? resourceAccessRow('mcp/' + name,name + ' tools','plugs-connected','') : resourceAccessRow('github','GitHub','key','Primary destination api.github.com')));
+  const memory = list('memories',names.map(name => {
+    const text = 'Include ' + name + ' checks in the release report.';
+    return summaryFact('brain',text,'<p>' + esc(text) + '</p>');
+  }));
+  return plan + approval + tasks + activity + results + sources + environment(wakes,access,memory);
+}
+
 function linkwardenSummary(view) {
   const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
-    ${icon('stack')}<span class="task-title">${esc(linkwardenTask.title)}</span>${restoreSummaryStatus(view)}${icon('caret-right')}
-  </button>`);
+    ${icon('stack')}<span class="task-label overflow-label"><span>${esc(linkwardenTask.title)}</span></span>${restoreSummaryStatus(view)}${icon('caret-right')}
+  </button>`, '', '', '', 'Current work');
   const work = recordedWorkSections({
     subagents: [[exampleChildName, 'Done', exampleChildReport]],
     processes: [['Title regression', 'Done', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
   });
-  const access = summarySection('Can access', fleetAccessPreview([restoreAccessRow(), ...secretAccessRows()]));
-  const repositories = summarySection('Repositories', `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden" target="_blank" rel="noopener noreferrer">${icon('git-branch')}${overflowLabel('agentsfleet/linkwarden · main')}${icon('arrow-up-right')}</a>`);
-  const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
+  const access = fleetAccessSection(view);
+  const repositories = repositoriesSection(view);
+  const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view, true)) : '';
   const output = summarySection('Output', `
     <button class="summary-row" data-outcome="files-restored">${icon('file-text')}title-check.txt · 2 versions${icon('caret-right')}</button>
     <a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
-  const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
+  const related = `<section aria-label="Pull requests"><a class="summary-row" href="${restorePull}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Pull request #11')}<small>Related</small>${icon('caret-right')}</a></section>`;
+  const results = summaryChanges(view) + related + output;
   return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">
-    ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${access}${repositories}${output}${sources}
+    ${task}${summaryFold('Run activity', 'terminal-window', work, 'run-activity', 2)}
+    ${summaryResults(results)}${repositories}
+    ${summaryFold('Environment', 'sliders-horizontal', wake + access + pinnedMemories(view) + networkSummary(view), 'fleet-environment')}
   </aside></div>`;
 }
 function linkwardenLiveAccess() {
@@ -4006,7 +4465,7 @@ function recordedPrWorkspace() {
     <p class="summary-detail">Goal check stopped attempt 10 of 12.</p>
     <div class="summary-row">${icon('stack')}${overflowLabel('Follow-up title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
     <p class="summary-detail">Fix published. The task stopped on an uncertain wait.</p>`, '', 2);
-  const pullRequest = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
+  const pullRequest = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
   return `<div class="workspace recorded-run"><section class="chat" aria-label="Fleet conversation">
     <div class="transcript" id="transcript"><div class="conversation">
       ${recordedPrTurns()}${fleetExamples('guffbolt-review')}
@@ -4024,7 +4483,7 @@ const previewConnections = [
     about:'Follow and answer issues',keywords:['issues','tickets','atlassian'],hint:'Subscribed fleets can reply on Jira issues.'},
   {id:'zoho',name:'Zoho Desk',icon:'support',account:'Support',
     about:'Answer support tickets',keywords:['support','tickets','helpdesk'],hint:'Subscribed fleets can reply on support tickets.'},
-  {id:'github',name:'GitHub',icon:'source',account:'Release workspace',
+  {id:'github',name:'GitHub',icon:'source',account:'agentsfleet',
     about:'Open and review pull requests',keywords:['code','git','repositories','issues'],hint:'Review code and track pull requests.'},
   {id:'pushover',name:'Pushover',icon:'bell',account:'Pushover',
     about:'Send alerts to your phone',keywords:['notifications','alerts','mobile'],hint:pushoverHint},
@@ -4058,9 +4517,9 @@ const mcpPresets = mcpProviders.filter(item => item.token).map(item => ({...item
 const mcpAuthKinds = {none: 'No authentication', bearer_secret: 'Bearer token', header_secret: 'Custom header', oauth: 'Browser sign-in (OAuth)'};
 const mcpAuthHints = {
   none: 'Use for servers that allow access without credentials.',
-  bearer_secret: 'Select a saved token or API key accepted by this server.',
-  header_secret: 'Enter the header name from the server’s setup guide and select its secret.',
-  oauth: 'Sign in on the provider’s website to give this workspace access.',
+  bearer_secret: 'Use the bearer token or API key from your provider.',
+  header_secret: 'Use the header name and value from your provider.',
+  oauth: 'Sign in on the provider’s website to connect for your organization.',
 };
 const connectedMcpSample = new Set(['hubspot', 'notion', 'sentry', 'x']);
 const mcpServers = mcpScenario === 'empty' ? [] : [
@@ -4068,38 +4527,32 @@ const mcpServers = mcpScenario === 'empty' ? [] : [
     const connected = mcpScenario === 'connected' && connectedMcpSample.has(provider.id);
     return {...provider, hosted:true, slug:provider.id + '-mcp', auth:'oauth', enabled:connected, connected, needsSignIn:!connected};
   }),
-  {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'incident-key',
+  {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', hasToken:true,
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
-    secret:'incident-key', enabled:false, connected:true},
-  {id:'grafana', name:'Grafana', slug:'grafana', endpoint:'https://grafana.example.test/mcp', auth:'bearer_secret', secret:'incident-key', enabled:false, connected:false},
-  {id:'elastic', name:'Elastic', slug:'elastic', endpoint:'https://elastic.example.test/mcp', auth:'bearer_secret', secret:'incident-key', enabled:false, connected:false},
+    hasToken:true, enabled:false, connected:true},
+  {id:'grafana', name:'Grafana', slug:'grafana', endpoint:'https://grafana.example.test/mcp', auth:'bearer_secret', hasToken:true, enabled:false, connected:false},
+  {id:'elastic', name:'Elastic', slug:'elastic', endpoint:'https://elastic.example.test/mcp', auth:'bearer_secret', hasToken:true, enabled:false, connected:false},
   {id:'status', name:'Incident tools', slug:'incident-tools', endpoint:'https://status.example.test/mcp', auth:'header_secret',
-    secret:'incident-key', header:'X-API-Key', enabled:true, connected:false,
+    hasToken:true, header:'X-API-Key', enabled:true, connected:false,
     probeError:'The endpoint timed out. Check its availability and retry.'},
 ];
 let mcpNewId = 0;
 let mcpStaleUpdate = mcpScenario === 'conflict';
-const existingSecretCount = appState.secrets.length;
-function mcpVaultNames(endpoint) {
-  const host = URL.canParse(endpoint) ? new URL(endpoint).hostname : '';
-  return appState.secrets.slice(mcpScenario === 'empty-vault' ? existingSecretCount : 0)
-    .filter(secret => (!secret.host || secret.host === host) && (!secret.shape || secret.shape === 'token')).map(secret => secret.name);
-}
 // Keep a manually saved connection visible in place of an unused sign-in suggestion.
 function mcpDirectory() {
   const custom = new Set(mcpServers.filter(server => !server.hosted).map(server => server.endpoint));
   return mcpServers.filter(server => !server.needsSignIn || !custom.has(server.endpoint));
 }
-const mcpUsesVaultSecret = auth => auth === 'bearer_secret' || auth === 'header_secret';
-const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
+const mcpUsesToken = auth => auth === 'bearer_secret' || auth === 'header_secret';
+const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable in all workspaces after sign-in' : 'Enable for fleets in all workspaces';
 
 function mcpAccessSection() {
   return summarySection('Can access', fleetAccessPreview([]) || '<p class="summary-empty">No enabled MCP servers</p>');
 }
 function fleetAccessPreview(resources, enabled = mcpServers.filter(server => server.enabled)) {
   const rows = [...resources, ...enabled.map(server => resourceAccessRow('mcp/' + server.id, server.name,
-    serverGlyphs[server.id] || 'plugs-connected'))];
+    serverGlyphs[server.id] || 'plugs-connected', 'Organization MCP server · Managed in Apps & tools'))];
   if (!rows.length) return '';
   const list = summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-access', 'Access entries', 'access entries', 'summary-access-list');
   const manage = enabled.length ? `<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a>` : '';
@@ -4222,7 +4675,6 @@ function refreshMcpList() {
 }
 function mcpDialogForm(server) {
   const auth = server?.auth || 'none';
-  const secrets = mcpVaultNames(server?.endpoint);
   return `<form class="mcp-form" id="mcp-server-form" data-server="${server?.id || ''}" novalidate>
     ${server ? '' : `<label class="field">Quick setup<select name="preset"><option value="">Custom server</option>
       ${mcpPresets.map(item => `<option value="${item.name}">${item.name}${item.name === 'X' ? ' (read-only)' : ''}</option>`).join('')}</select></label>
@@ -4244,21 +4696,19 @@ function mcpDialogForm(server) {
         </ul>
       </details>
     </div>
-    <div id="mcp-secret-fields"${mcpUsesVaultSecret(auth) ? '' : ' hidden'}>
+    <div id="mcp-secret-fields"${mcpUsesToken(auth) ? '' : ' hidden'}>
       <div class="mcp-auth-fields">
         <label class="field" id="mcp-header-field"${auth !== 'header_secret' ? ' hidden' : ''}>
           Header name<input class="mono" name="header" value="${esc(server?.header || '')}" placeholder="X-API-Key" autocomplete="off" spellcheck="false">
         </label>
-        <div class="field"><label for="mcp-secret">Workspace secret</label>
-          <select id="mcp-secret" class="mono" name="secret"${secrets.length ? '' : ' disabled'}>
-            <option value="">${secrets.length ? 'Select a secret' : 'No secrets available'}</option>
-            ${secrets.map(name => `<option value="${esc(name)}"${server?.secret === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}
-          </select>
+        <div class="field"><label for="mcp-token">${auth === 'header_secret' ? 'Header value' : 'Token or API key'}</label>
+          <input id="mcp-token" type="password" class="mono ph-no-capture ph-no-record" name="token" aria-describedby="mcp-token-hint mcp-token-preview" autocomplete="off" spellcheck="false">
+          <small id="mcp-token-hint"></small>
+          <small id="mcp-token-preview">Use a sample value in this preview.</small>
         </div>
       </div>
-      <button class="secondary" type="button" data-mcp-action="token">Add a workspace secret</button>
     </div>
-    <label class="field mcp-enabled-field"><input type="checkbox" name="enabled" ${(!server || server.enabled) ? 'checked' : ''}><span id="mcp-enable-label">${server && !server.needsSignIn ? 'Enable for all fleets' : mcpEnableLabel(auth)}</span></label>
+    <label class="field mcp-enabled-field"><input type="checkbox" name="enabled" ${(!server || server.enabled) ? 'checked' : ''}><span id="mcp-enable-label">${mcpEnableLabel(server?.connected ? 'none' : auth)}</span></label>
     <details class="mcp-advanced" id="mcp-advanced">
       <summary class="chat-disclosure"><span>Advanced</span>${icon('caret-down')}</summary>
       <div class="field"><label for="mcp-slug">Slug</label>
@@ -4272,19 +4722,43 @@ function mcpDialogForm(server) {
 }
 function openMcpForm(server, preset) {
   dialog(server ? 'Edit MCP server' : 'Add MCP server', mcpDialogForm(server));
-  const fields = $('#mcp-server-form').elements;
+  const form = $('#mcp-server-form');
+  const fields = form.elements;
   if (preset) {
     fields.preset.value = preset;
-    fields.preset.dispatchEvent(new Event('input', {bubbles:true}));
-  }
+    changeMcpPreset(form, preset);
+  } else updateMcpCredentialFields(form);
   (fields.preset || fields.name).focus();
 }
-function updateMcpTokens(form, selected = '') {
+function sameMcpDestination(server, endpoint, auth, header) {
+  return server?.auth === auth && URL.canParse(endpoint) &&
+    new URL(server.endpoint).href === new URL(endpoint).href &&
+    (auth !== 'header_secret' || server.header?.toLowerCase() === header.toLowerCase());
+}
+function updateMcpCredentialFields(form, clearValue = false) {
   const fields = form.elements;
-  const names = mcpVaultNames(fields.endpoint.value);
-  fields.secret.replaceChildren(new Option(names.length ? 'Choose a secret' : 'No matching tokens', ''), ...names.map(name => new Option(name, name)));
-  fields.secret.disabled = !names.length;
-  fields.secret.value = names.includes(selected) ? selected : '';
+  const server = mcpServers.find(item => item.id === form.dataset.server);
+  const auth = fields.auth.value;
+  const usesToken = mcpUsesToken(auth);
+  const header = auth === 'header_secret';
+  const saved = usesToken && server?.hasToken &&
+    sameMcpDestination(server, fields.endpoint.value.trim(), auth, fields.header.value.trim());
+  $('#mcp-secret-fields', form).hidden = !usesToken;
+  $('#mcp-header-field', form).hidden = !header || Boolean(fields.preset?.value);
+  fields.header.disabled = !header;
+  fields.token.disabled = !usesToken;
+  fields.token.required = usesToken && !saved;
+  if (clearValue || !usesToken) fields.token.value = '';
+  $('label[for="mcp-token"]', form).textContent = header ? 'Header value' : 'Token or API key';
+  fields.token.placeholder = saved ? 'Leave blank to keep saved token' : header ? 'Paste header value' : 'Paste token or API key';
+  $('#mcp-token-hint', form).textContent = saved
+    ? 'Leave blank to keep the saved token. Enter a replacement to rotate it.'
+    : server?.hasToken ? 'Enter a token for the new endpoint or authentication settings.'
+    : 'Saved for your organization. The value is hidden after saving.';
+  $('#mcp-auth-hint', form).textContent = auth === 'none' && server?.hasToken
+    ? 'Saving with no authentication removes the saved token.'
+    : mcpAuthHints[auth];
+  $('#mcp-enable-label', form).textContent = mcpEnableLabel(server?.connected ? 'none' : auth);
 }
 function changeMcpPreset(form, name) {
   const fields = form.elements, preset = mcpPresets.find(item => item.name === name);
@@ -4301,33 +4775,25 @@ function changeMcpPreset(form, name) {
     summary.innerHTML = `<span class="mono">${preset.endpoint}</span><strong>${preset.header ? 'Custom header · ' + preset.header : 'Bearer token'}</strong><small>${preset.hint}</small>`;
     $('#mcp-advanced .field', form).before(fields.name.parentElement);
   } else fields.endpoint.parentElement.before(fields.name.parentElement);
-  fields.auth.dispatchEvent(new Event('input',{bubbles:true}));
-  updateMcpTokens(form);
+  updateMcpCredentialFields(form, true);
 }
-let pendingMcpForm;
-function returnToMcp(name) {
-  const form = pendingMcpForm;
-  pendingMcpForm = null;
-  dialog(form.dataset.server ? 'Edit MCP server' : 'Add MCP server', '');
-  $('#modal-content').append(form);
-  if (name) updateMcpTokens(form, name);
-  form.elements.secret.focus();
-}
-$('#modal').addEventListener('cancel', event => {
-  if (pendingMcpForm) {event.preventDefault(); returnToMcp();}
-});
-$('#modal').addEventListener('close', () => { pendingMcpForm = null; });
 function finishMcpDialog(nextControl) {
   lastFocus = null;
   $('#modal').close();
   nextControl?.focus({preventScroll:true});
 }
 function failMcpForm(form, field, message, code) {
-  $('#mcp-form-feedback').innerHTML = mcpNotice(message, code, 'mcp-form-error');
-  icons($('#mcp-form-feedback'));
+  const feedback = $('#mcp-form-feedback', form);
   const control = form.elements.namedItem(field);
-  if (control && !control.disabled) {
-    if (field === 'slug') $('#mcp-advanced', form).open = true;
+  const group = control?.closest('.field');
+  const visible = group && !control.disabled && !control.closest('[hidden]');
+  if (visible) group.append(feedback);
+  else $('.modal-actions', form).before(feedback);
+  feedback.innerHTML = mcpNotice(message, code, 'mcp-form-error');
+  icons(feedback);
+  if (visible) {
+    const details = control.closest('details');
+    if (details) details.open = true;
     control.setAttribute('aria-invalid', 'true');
     control.setAttribute('aria-errormessage', 'mcp-form-error');
     control.focus();
@@ -4347,10 +4813,12 @@ function suggestMcpSlug(name) {
 }
 function saveMcpForm(form) {
   const server = mcpServers.find(item => item.id === form.dataset.server);
-  const data = new FormData(form);
-  const values = Object.fromEntries(['name', 'slug', 'endpoint', 'auth', 'secret', 'header'].map(key => [key, String(data.get(key) || '').trim()]));
-  if (server?.hosted) values.auth = server.auth;
-  const {name, slug, endpoint, auth, secret, header} = values;
+  const fields = form.elements;
+  const name = fields.name.value.trim();
+  const slug = fields.slug.value.trim();
+  const endpoint = fields.endpoint.value.trim();
+  const auth = server?.hosted ? server.auth : fields.auth.value;
+  const header = auth === 'header_secret' ? fields.header.value.trim() : '';
   const url = URL.canParse(endpoint) ? new URL(endpoint) : null;
   if (!name) return failMcpForm(form, 'name', 'Enter a display name.', '');
   if (!/^[a-z0-9-]{1,32}$/.test(slug)) return failMcpForm(form, 'slug', 'Use 1–32 lowercase letters, digits or hyphens.', '');
@@ -4361,10 +4829,17 @@ function saveMcpForm(form) {
   if (mcpServers.some(item => item !== server && item.slug === slug)) {
     return failMcpForm(form, 'slug', 'This slug is already in use. Choose a different one.', 'UZ-MCP-002');
   }
-  if (mcpUsesVaultSecret(auth) && !mcpVaultNames(endpoint).includes(secret)) {
-    return failMcpForm(form, 'secret', 'Choose an existing workspace secret.', 'UZ-MCP-004');
+  if (auth === 'header_secret' && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(header)) {
+    return failMcpForm(form, 'header', 'Enter an HTTP header name, for example X-API-Key.', '');
   }
-  if (auth === 'header_secret' && !header) return failMcpForm(form, 'header', 'Enter the header name.', '');
+  const sameDestination = sameMcpDestination(server, endpoint, auth, header);
+  const newToken = mcpUsesToken(auth) && Boolean(fields.token.value.trim());
+  const hasToken = mcpUsesToken(auth) && (newToken || Boolean(server?.hasToken && sameDestination));
+  if (mcpUsesToken(auth) && !hasToken) {
+    const message = server?.hasToken ? 'Enter a token for the changed endpoint or authentication settings.'
+      : auth === 'header_secret' ? 'Enter the header value.' : 'Enter a token or API key.';
+    return failMcpForm(form, 'token', message, 'UZ-MCP-004');
+  }
   if (server && mcpStaleUpdate) {
     mcpStaleUpdate = false;
     failMcpForm(form, '', 'This server changed while you were editing. Load the current settings before saving.', '412');
@@ -4373,12 +4848,13 @@ function saveMcpForm(form) {
     $('[data-mcp-action="edit"]', form).focus();
     return;
   }
-  const saved = {name, slug, endpoint, auth, secret:mcpUsesVaultSecret(auth) ? secret : '', header:auth === 'header_secret' ? header : ''};
+  fields.token.value = '';
+  const saved = {name, slug, endpoint, auth, hasToken, header};
   const needsSignIn = auth === 'oauth';
   const id = server?.id || `sample-${++mcpNewId}`;
-  const enabled = data.has('enabled');
+  const enabled = fields.enabled.checked;
   if (server) {
-    if (['endpoint', 'auth', 'secret', 'header'].some(key => (server[key] ?? '') !== saved[key])) {
+    if (newToken || !sameDestination) {
       Object.assign(server, {connected:false, probeError:null, needsSignIn});
     }
     Object.assign(server, saved, {changeError:'', enabled});
@@ -4414,17 +4890,6 @@ document.addEventListener('click', event => {
   if (!control || control.getAttribute('aria-disabled') === 'true') return;
   const server = mcpServers.find(item => item.id === control.dataset.server);
   if (control.dataset.mcpAction === 'add') return openMcpForm(null, control.dataset.preset);
-  if (control.dataset.mcpAction === 'token') {
-    pendingMcpForm = $('#mcp-server-form');
-    const preset = pendingMcpForm.elements.preset?.value;
-    dialog('Add secret', `<form id="mcp-token-form" autocomplete="off">
-      <p class="subtle">Save an API token for MCP servers only. The secret stays saved if you cancel server setup.</p>
-      <label class="field">Name<input name="key" maxlength="64" pattern="[a-z0-9\\-]+" value="${preset ? esc(preset.toLowerCase()) + '-mcp-token' : ''}" required></label>
-      ${secretFields('token')}${previewNote('Use sample values. Only the name appears in this preview.')}
-      ${modalActions('<button type="submit" class="primary">Add secret</button>')}</form>`);
-    $('#mcp-token-form input').focus();
-    return;
-  }
   if (!server) return;
   switch (control.dataset.mcpAction) {
     case 'manage':
@@ -4453,7 +4918,7 @@ document.addEventListener('click', event => {
       $('#action-announcement').textContent = `${server.name} connected in the preview.`;
       break;
     case 'delete':
-      dialog(server.hosted ? `Disconnect ${server.name}?` : 'Delete MCP server?', `<p>Remove <strong>${esc(server.name)}</strong> and its tools from this workspace. Fleets lose access on their next run.</p>
+      dialog(server.hosted ? `Disconnect ${server.name}?` : 'Delete MCP server?', `<p>Remove <strong>${esc(server.name)}</strong> and its tools from your organization. Fleets in all workspaces lose access on their next run.</p>
         ${modalActions(`<button class="danger-button" type="button" data-mcp-action="confirm-delete" data-server="${server.id}">${server.hosted ? 'Disconnect' : 'Delete server'}</button>`)}`);
       $('#modal [data-action="close"]').focus();
       break;
@@ -4463,28 +4928,17 @@ document.addEventListener('click', event => {
       } else mcpServers.splice(mcpServers.indexOf(server), 1);
       refreshMcpList();
       finishMcpDialog($(`#mcp-server-${server.id} [data-mcp-action="sign-in"]`) || $('[data-mcp-action="add"]'));
-      $('#action-announcement').textContent = `${server.name} deleted from the workspace.`;
+      $('#action-announcement').textContent = `${server.name} removed from the organization.`;
       break;
   }
 });
 document.addEventListener('submit', event => {
-  if (event.target.id === 'mcp-token-form') {
-    event.preventDefault();
-    const key = event.target.elements.key;
-    if (appState.secrets.some(secret => secret.name === key.value)) {
-      key.setCustomValidity('This name already exists.'); key.reportValidity(); return;
-    }
-    appState.secrets.push({name:key.value, host:'', restricted:[]});
-    returnToMcp(key.value);
-    return;
-  }
   if (event.target.id !== 'mcp-server-form') return;
   event.preventDefault();
   saveMcpForm(event.target);
 });
 document.addEventListener('input', event => {
   const control = event.target;
-  if (control.closest('#mcp-token-form')) control.setCustomValidity('');
   const form = control.closest('#mcp-server-form');
   if (form) {
     if (!$('#mcp-form-feedback [data-mcp-action="edit"]')) {
@@ -4495,18 +4949,11 @@ document.addEventListener('input', event => {
       }
     }
     if (control.name === 'preset') changeMcpPreset(form, control.value);
-    if (control.name === 'endpoint') updateMcpTokens(form);
     if (control.name === 'slug') control.dataset.edited = 'true';
     if (control.name === 'name' && !form.dataset.server && !form.elements.slug.dataset.edited) {
       form.elements.slug.value = suggestMcpSlug(control.value);
     }
-    if (control.name === 'auth') {
-      $('#mcp-auth-hint').textContent = mcpAuthHints[control.value];
-      $('#mcp-secret-fields').hidden = !mcpUsesVaultSecret(control.value);
-      $('#mcp-header-field').hidden = !!form.elements.preset?.value || control.value !== 'header_secret';
-      const enableLabel = $('#mcp-enable-label', form);
-      if (enableLabel) enableLabel.textContent = mcpEnableLabel(control.value);
-    }
+    if (['endpoint', 'auth', 'header'].includes(control.name)) updateMcpCredentialFields(form, true);
   }
 });
 const exampleNetworks = ['Reddit','Telegram'];
@@ -4561,7 +5008,7 @@ document.addEventListener('click', event=>{
 function connectionsView() {
   const restored = appState.retried;
   const count = previewConnections.filter(item=>appState.connections[item.id]).length + Number(restored);
-  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Manage the apps and servers available to this workspace.')}
+  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Organization connections shared by every workspace. To restrict access for a fleet, open Can access in its Summary.')}
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
     <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
@@ -4623,19 +5070,22 @@ document.addEventListener('change', event => {
 document.addEventListener('input', event => {
   if (event.target.matches('#variable-host, #variable-name')) event.target.setCustomValidity('');
 });
-function secretScope(secret) {
-  if (!secret.host) return 'Configured MCP servers';
-  return secret.restricted.length ? 'All except ' + secret.restricted.join(', ') : 'All fleets';
+function secretScope(secret, all = 'All fleets') {
+  const excluded = Object.entries(appState.restricted)
+    .filter(([view, keys]) => workspaceForFleet(view) === appState.workspace
+      && appState.lifecycle[view] !== 'deleted' && keys.has('secret/' + secret.name))
+    .map(([view]) => fleetTitle(view));
+  return excluded.length ? all + ' except ' + excluded.join(', ') : all;
 }
 function secretsView() {
-  return `<div class="page">${pageHeading('Secrets','Saved values stay hidden. Fleets inherit sign-ins with a destination unless restricted. Secrets without a destination are for MCP servers only.',
+  return `<div class="page">${pageHeading('Secrets',`Secrets for the ${esc(currentWorkspace().name)} workspace. Each credential is sent only to its destination host.`,
     `<button class="primary" data-action="add-secret">${icon('plus')}Add secret</button>`)}
     <div class="panel table-scroll secrets-table" role="region" aria-label="Stored secrets" tabindex="0">
       <table class="data-table compact-table"><thead><tr><th scope="col">Name</th><th class="secret-detail" scope="col">Type</th>
         <th class="secret-detail" scope="col">Sends to</th><th class="secret-detail" scope="col">Value</th><th class="secret-detail" scope="col">Available to</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-        <tbody>${appState.secrets.map(secret=>`<tr><td><code>${esc(secret.name)}</code>
-          <small class="secret-compact">${secret.host ? 'Sends to ' + esc(secret.host) + '<br>' + esc(secretScope(secret)) : 'MCP servers only'}</small></td>
-          <td class="secret-detail">Secret</td><td class="secret-detail">${esc(secret.host || 'MCP servers only')}</td>
+        <tbody>${currentWorkspace().secrets.map(secret=>`<tr><td><code>${esc(secret.name)}</code>
+          <small class="secret-compact">Sends to ${esc(secret.host)}<br>${esc(secretScope(secret))}</small></td>
+          <td class="secret-detail">Secret</td><td class="secret-detail">${esc(secret.host)}</td>
           <td class="secret-detail muted">${hiddenValue()}</td><td class="secret-detail">${esc(secretScope(secret))}</td>
           <td><button class="text-button" data-variable="${esc(secret.name)}" aria-label="Manage ${esc(secret.name)}">Manage</button></td></tr>`).join('')}</tbody>
       </table>
@@ -5332,6 +5782,14 @@ function sendMessage() {
     $('#composer-status').textContent='Write a message or attach a file.';
     return;
   }
+  if (view === 'empty' && !appState.connections.github && fleetRepositories().length) {
+    const status = $('#composer-status');
+    status.innerHTML = 'Reconnect GitHub to start a fleet with these repositories. <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>';
+    status.hidden = false;
+    $('#action-announcement').textContent = status.textContent;
+    $('button', status).focus();
+    return;
+  }
   if ($('#review-current')) {
     const files = sentFiles(view);
     input.value = '';
@@ -5394,7 +5852,9 @@ function sendMessage() {
     const destination = 'fleet-'+number;
     const name = 'Fleet '+number;
     fleetNames[destination] = name;
-    workspaceFleets.push({view:destination, name, address:destination});
+    appState.fleetRepositories[destination] = fleetRepositories();
+    delete currentWorkspace().draftRepositories;
+    workspaceFleets.push({view:destination, name, address:destination, workspace:appState.workspace});
     appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
     delete appState.models.empty;
     appState.messages[destination] = [entry];
@@ -5461,7 +5921,9 @@ function changePreviewAccess(button) {
     const selector = '[aria-controls="summary-access"]';
     const expanded = $(selector)?.getAttribute('aria-expanded') === 'true';
     const restoreFocus = document.activeElement === button;
+    const environmentOpen = $(".fleet-environment")?.open;
     showView(view);
+    if (environmentOpen) $(".fleet-environment").open = true;
     const preview = $(selector);
     if (expanded && preview) toggleSummaryPreview(preview);
     if (restoreFocus) $$('[data-toggle-access]').find(control => control.dataset.toggleAccess === key)?.focus({preventScroll:true});
@@ -5474,6 +5936,7 @@ document.addEventListener('click', e=>{
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
   }
+  if (b.dataset.summaryExample) return showSummaryExample(b.dataset.summaryExample);
   if (b.dataset.summaryPreview) return toggleSummaryPreview(b);
   if (b.dataset.allChanges) {
     const groups = conversationChanges[b.dataset.allChanges];
@@ -5485,7 +5948,7 @@ document.addEventListener('click', e=>{
     files.classList.toggle('all-changed-files', expand);
     if (expand) files.tabIndex = 0;
     else files.removeAttribute('tabindex');
-    files.innerHTML = fileGroupList(groups, !expand, !expand && b.dataset.allChanges !== 'pr-895');
+    files.innerHTML = fileGroupList(groups, !expand, !expand && b.dataset.allChanges !== 'pr-895', !!files.closest('.summary-results'));
     icons(files);
     return;
   }
@@ -5520,7 +5983,7 @@ document.addEventListener('click', e=>{
   }
   if(b.dataset.address){selectAddress(b.dataset.address);return;}
   if(b.dataset.view){
-    if (b.closest('#switch-results')) {
+    if (b.closest('#switch-results') || (b.closest('#modal') && b.dataset.service === 'app-github')) {
       lastFocus = null;
       $('#modal').close();
     }
@@ -5582,7 +6045,15 @@ document.addEventListener('click', e=>{
     const request = $('#restore-write-request');
     request.innerHTML = restoreApprovalBody(b.dataset.restoreDecision);
     const access = $('#restore-access');
-    if (access) { access.outerHTML = restoreAccessRow(); icons($('#restore-access')); }
+    if (access) {
+      access.outerHTML = restoreAccessRow();
+      icons($('#restore-access'));
+      const repos = $('#fleet-summary [aria-label="Sources"]');
+      if (repos) {
+        repos.outerHTML = repositoriesSection(appState.view);
+        icons($('#fleet-summary'));
+      }
+    }
     icons(request);
     request.focus({preventScroll:true});
     $('#action-announcement').textContent = request.textContent;
@@ -5601,6 +6072,16 @@ document.addEventListener('click', e=>{
     filterDirectory();
     const focus = appState.connections[app.id] ? action.closest('.resource-row') : action;
     focus.focus({preventScroll:true});
+    return;
+  }
+  if (b.dataset.switchWorkspace) {
+    if (b.dataset.switchWorkspace === appState.workspace) { $('#modal').close(); return; }
+    const view = Object.hasOwn(fleetNames, appState.view) ? 'empty' : appState.view;
+    archiveMode = false;
+    lastFocus = null;
+    $('#modal').close();
+    if (phoneLayout.matches) setSidebarExpanded(false);
+    showView(view, true, view, b.dataset.switchWorkspace);
     return;
   }
   if(b.dataset.resource){
@@ -5622,9 +6103,9 @@ document.addEventListener('click', e=>{
     return;
   }
   if(b.dataset.variable){
-    const secret=appState.secrets.find(item=>item.name===b.dataset.variable);
+    const secret=currentWorkspace().secrets.find(item=>item.name===b.dataset.variable);
     if(!secret)return;
-    dialog('Manage secret',`<p><strong>${esc(secret.name)}</strong></p><p>${secret.host ? 'Sends to ' + esc(secret.host) : 'MCP servers only'}</p><p>${!secret.host ? 'Only MCP servers configured with this secret can use it.' : secret.restricted?.length ? `Restricted on ${esc(secret.restricted.join(', '))}. Available to all other fleets.` : 'Available to all fleets in this workspace.'}</p>
+    dialog('Manage secret',`<p><strong>${esc(secret.name)}</strong></p><p>Sends to ${esc(secret.host)}</p><p>Available to ${esc(secretScope(secret, 'all fleets'))} in this workspace.</p>
       <p class="subtle">Secret · ${hiddenValue()}</p><div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);
     return;
   }
@@ -5695,6 +6176,8 @@ document.addEventListener('click', e=>{
       syncSummaryToggle();
       const changes = $('#fleet-summary [aria-label="Changes"]');
       if (phoneLayout.matches) conversationPosition = $('#main').scrollHeight - $('#main').scrollTop;
+      const disclosure = changes.querySelector(":scope > details");
+      if (disclosure) disclosure.open = true;
       changes.tabIndex = -1;
       changes.focus({preventScroll:true});
       changes.scrollIntoView({block:'nearest'});
@@ -5729,10 +6212,8 @@ document.addEventListener('click', e=>{
       else setFleetListOpen(!document.body.classList.contains('fleets-open'));break;
     case 'expand-nav':setSidebarExpanded(!document.body.classList.contains('expanded'), true);break;
     case 'account-toggle':toggleMenu('account-menu',b);break;
-    case 'show-workspaces':
-      dialog('Switch workspace', '<button type="button" class="summary-row" data-action="close">Release workspace' + icon('check-circle') + '</button>');
-      lastFocus = $('#account-toggle');
-      break;
+    case 'show-workspaces': openWorkspacePicker(); break;
+    case 'summary-examples':chooseSummaryExample();break;
     case 'fleet-more':toggleMenu('fleet-menu',b);break;
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
@@ -5744,7 +6225,7 @@ document.addEventListener('click', e=>{
       }
       break;
     case 'theme-toggle':case 'appearance':document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';closeMenus();if(action==='appearance')$('#account-toggle').focus();break;
-    case 'close':case 'close-modal':if (pendingMcpForm) returnToMcp(); else $('#modal').close();break;
+    case 'close':case 'close-modal':$('#modal').close();break;
     case 'send-message':sendMessage();break;
     case 'stop-restore-helper':
       journeyFor().helperStopped = true;
@@ -5775,6 +6256,32 @@ document.addEventListener('click', e=>{
       request.focus({preventScroll:true});
       break;
     }
+    case 'edit-selected-branches': {
+      const form = $('#repo-form');
+      const inputs = $$('input[name=repositories]:checked', form);
+      if (!inputs.length) { $('input[name=repositories]', form)?.focus(); break; }
+      const repoFields = Array.from(form.children);
+      const pane = document.createElement('div');
+      pane.innerHTML = inputs.map(input => branchOption({name:input.value, base:input.dataset.base ?? fleetRepositories().find(r => r.name === input.value)?.base ?? ''})).join('') +
+        '<div class="modal-actions"><button type="button" class="primary">Done</button></div>';
+      repoFields.forEach(el => el.hidden = true);
+      form.append(pane);
+      icons(pane);
+      $('select', pane).focus();
+      $('button', pane).onclick = () => {
+        if (!form.reportValidity()) return;
+        $$('.branch-option', pane).forEach((row, index) => {
+          const input = $('input', row);
+          inputs[index].dataset.base = input.disabled ? $('select', row).value : input.value;
+        });
+        pane.remove();
+        repoFields.forEach(el => el.hidden = false);
+        b.focus();
+      };
+      break;
+    }
+    case 'choose-repos': openRepositoryDirectory(); break;
+    case 'configure-branches': openBranchOptions(); break;
     case 'confirm-resource':
       if(appState.pendingResource==='schedule')scheduleFor().state='cancelled';
       else (appState.removed[appState.view] ||= new Set()).add(appState.pendingResource);
@@ -5888,7 +6395,7 @@ document.addEventListener('click', e=>{
           <label><input type="radio" name="shape" value="basic">Username and password</label>
           <label><input type="radio" name="shape" value="headers">Custom headers</label>
         </fieldset>
-        <label class="field">Sends to<input id="variable-host" placeholder="api.example.com"><small>Leave blank if this secret is only used by an MCP server.</small></label>
+        <label class="field">Sends to<input id="variable-host" placeholder="api.example.com" required><small>Required host. A pasted HTTP or HTTPS URL is saved as its hostname.</small></label>
         <div id="secret-fields">${secretFields('token')}</div>
         ${previewNote('Use sample values. Only the name and destination appear in this preview.')}
         ${modalActions('<button class="primary" type="submit">Add secret</button>')}</form>`);
@@ -5904,22 +6411,45 @@ document.addEventListener('click', e=>{
 document.addEventListener('submit',e=>{
   if(e.target.method==='dialog')return;
   e.preventDefault();
+  if (e.target.id === 'repo-form') return saveRepositorySelection(e.target);
+  if (e.target.id === 'branch-options') {
+    const rows = $$('.branch-option', e.target);
+    const repos = fleetRepositories().map(({name}, index) => {
+      const input = $('input', rows[index]);
+      return {name, base:input.disabled ? $('select', rows[index]).value : input.value};
+    });
+    return saveFleetRepositories(repos, 'configure-branches');
+  }
   if(e.target.id==='schedule-form'){scheduleFor().wake=$('#wake-time').value;scheduleFor().state='active';$('#modal').close();showView(appState.view);}
   if(e.target.id==='key-form'){const name=$('#key-name').value.trim();if(!name)return;appState.keys.push(name);$('#modal').close();showView('security');dialog('API key created · Preview',`<p>Copy your key now. It won’t be shown again.</p><div class="tool-output"><pre>af_sample_not_a_real_key_7f2a</pre></div>${previewNote('This is a deliberately invalid sample credential.')}<div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);}
-  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}const input = $('#variable-host');
+  if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(currentWorkspace().secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}const input = $('#variable-host');
     const raw = input.value.trim();
+    if (!raw) { input.setCustomValidity('Enter a destination host.'); input.reportValidity(); return; }
     let host = '';
-    if (raw) {
-      try {
-        const bare = !raw.includes('://') && !raw.startsWith('[') && raw.split(':').length > 2;
-        const url = new URL(raw.includes('://') ? raw : 'https://' + (bare ? '[' + raw + ']' : raw));
-        host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-        if (/\s/.test(raw) || !host || host.includes('..')) throw new Error();
-      } catch { input.setCustomValidity('Enter a valid hostname.'); input.reportValidity(); return; }
-    }
-    appState.secrets.push({name, host, shape:e.target.elements.shape.value, restricted: []});$('#modal').close();showView('secrets');}
+    try {
+      const bare = !raw.includes('://') && !raw.startsWith('[') && raw.split(':').length > 2;
+      const url = new URL(raw.includes('://') ? raw : 'https://' + (bare ? '[' + raw + ']' : raw));
+      host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+          || /\s/.test(raw) || !host || host.includes('..')) throw new Error();
+    } catch { input.setCustomValidity('Enter a valid hostname.'); input.reportValidity(); return; }
+    currentWorkspace().secrets.push({name, host, shape:e.target.elements.shape.value});$('#modal').close();showView('secrets');}
 });
 document.addEventListener('change',e=>{
+  if (e.target.matches('#repo-form [name=repositories]') && e.target.form.dataset.confirmed) {
+    const form = e.target.form;
+    delete form.dataset.confirmed;
+    $('[role=alert]', form).remove();
+    $('button[type=submit]', form).textContent = 'Done';
+  }
+  if (e.target.matches('.branch-option select')) {
+    const select = e.target;
+    const option = select.selectedOptions[0];
+    const input = $('input', select.closest('.branch-option'));
+    $('span', select.parentElement).textContent = select.title = option.text;
+    input.hidden = input.disabled = !option.hasAttribute('data-custom');
+    if (!input.disabled) input.focus();
+  }
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
     appState.models[appState.view] = picker.value;
@@ -5952,6 +6482,8 @@ document.addEventListener('change',e=>{
   }
 });
 document.addEventListener('input',e=>{
+  if (e.target.id === 'repo-search') filterRepositories(e.target);
+  if (e.target.matches('.branch-option input')) validateBranch(e.target);
   if(e.target.id==='message') {
     appState.inputs[appState.view]=e.target.value;
     syncPreviewControls(appState.view);
@@ -6051,7 +6583,14 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('.popover,#fleet-toggle,#account-toggle,#fleet-more'))closeMenus();
   if(matchMedia('(max-width:680px)').matches && !e.target.closest('.rail'))setSidebarExpanded(false);
 });
-$('#modal').addEventListener('close',()=>{if(!$('#modal').open)$('#secret-form')?.reset();if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});});
+$('#modal').addEventListener('close', event => {
+  if (!event.currentTarget.open) {
+    $('#secret-form')?.reset();
+    const token = $('#mcp-token');
+    if (token) token.value = '';
+  }
+  if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
+});
 $('#forget-memory-dialog').addEventListener('close',event => finishForgetMemory(event.currentTarget));
 window.addEventListener('resize', positionFleetMenu);
 let noticeTimer, noticeFleet;
@@ -6081,7 +6620,7 @@ function syncFleetList(){
   const selected = fleetView(appState.view);
   const row=(view,label,activity)=>`<a class="fleet-row" data-view="${esc(view)}" href="#${esc(view)}" title="${esc(label)}" ${selected === view ? 'aria-current="page"' : ''}><span class="fleet-light" aria-hidden="true"></span>${overflowLabel(label)}${activity ? `<small><span class="sr-only">Archived · Last updated </span>${esc(activity)}</small>` : ''}</a>`;
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleet.name)).join('');
-  const archived=workspaceFleets.filter(fleet=>appState.lifecycle[fleet.view]==='archived');
+  const archived=fleetsInWorkspace().filter(fleet=>appState.lifecycle[fleet.view]==='archived');
   $('#archived-fleets').innerHTML=archived.map(fleet=>row(fleet.view,fleet.name,fleet.activity || 'Today')).join('');
   $('#workspace-fleets').hidden = archiveMode;
   $('#archived-fleets').hidden = !archiveMode;

@@ -14,7 +14,7 @@ use afd_tenant::workspace::access::{Grant, Role};
 /// Every other workspace-route capability is shared with members. Listed by
 /// capability rather than by route, so a new route that writes secrets or
 /// connects an integration is withheld from members the day it is mounted.
-const OWNER_ONLY: &[Scope] = &[Scope::SecretWrite, Scope::ConnectorWrite];
+const OWNER_ONLY: &[Scope] = &[Scope::SecretWrite, Scope::AppWrite];
 
 /// Whether `grant` is refused a route whose method requires `required`.
 ///
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn a_member_is_withheld_only_the_owner_grade_capabilities() {
-        for owner_grade in [Scope::SecretWrite, Scope::ConnectorWrite] {
+        for owner_grade in [Scope::SecretWrite, Scope::AppWrite] {
             assert!(withholds(MEMBER, &[owner_grade]), "{}", owner_grade.wire());
         }
         for shared in [
@@ -45,7 +45,7 @@ mod tests {
             Scope::FleetWrite,
             Scope::FleetAdmin,
             Scope::SecretRead,
-            Scope::ConnectorRead,
+            Scope::AppRead,
             Scope::ScheduleWrite,
             Scope::ApprovalResolve,
         ] {
@@ -57,7 +57,7 @@ mod tests {
     fn an_owner_and_a_platform_crossing_are_never_withheld() {
         for grant in [OWNER, Grant::Platform] {
             assert!(!withholds(grant, &[Scope::SecretWrite]));
-            assert!(!withholds(grant, &[Scope::ConnectorWrite]));
+            assert!(!withholds(grant, &[Scope::AppWrite]));
         }
     }
 

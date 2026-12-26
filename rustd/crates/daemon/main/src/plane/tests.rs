@@ -79,8 +79,7 @@ fn plane_storing(
         login: LoginConfig {
             cli_oauth: None,
             mcp: None,
-            app_url: afd_connector::Dashboard::parse(DASHBOARD)
-                .expect("the fixture dashboard is a URL"),
+            app_url: afd_app::Dashboard::parse(DASHBOARD).expect("the fixture dashboard is a URL"),
             api_url: DEPLOYMENT.into(),
         },
     })
@@ -118,6 +117,7 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     ));
     assert!(same(TenantPlane::api_keys(&plane), &plane.identity));
     assert!(same(TenantPlane::fleets(&plane), &plane.tenant.fleets));
+    assert!(same(TenantPlane::github(&plane), &plane.github));
     assert!(same(RunnerPlane::fleets(&plane), &plane.tenant.fleets));
 }
 

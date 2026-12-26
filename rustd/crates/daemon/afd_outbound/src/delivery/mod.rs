@@ -1,4 +1,4 @@
-//! `loops.done_connector_turns` — every statement that touches the table, and the
+//! `loops.done_app_turns` — every statement that touches the table, and the
 //! shapes that address it.
 //!
 //! # Why one module owns the table
@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_db::Db;
 
 use crate::error::Result;
@@ -83,8 +83,10 @@ pub struct Delivery<'a> {
 pub struct Outgoing {
     /// The fleet that produced the answer.
     pub fleet_id: Uuid7,
-    /// The workspace whose grant pays for the delivery.
+    /// The workspace that owns the fleet.
     pub workspace_id: Uuid7,
+    /// The organization whose connected app grant pays for the delivery.
+    pub tenant_id: Uuid7,
     /// Which connector carries it back, as the ledger spells it.
     pub provider: String,
     /// Where that connector posts it.

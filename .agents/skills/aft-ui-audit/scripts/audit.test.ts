@@ -67,7 +67,7 @@ test("detects newly introduced Guffbolt built-ins missing audit coverage", () =>
 });
 
 test("detects reference digest drift and missing or moved cases without accepting a new baseline", () => {
-  const missing = inventory(mutation("missing", '            "chat-stopped",', ""));
+  const missing = inventory(mutation("missing", '"chat-resumed","chat-stopped","chat-settled"', '"chat-resumed","chat-settled"'));
   const drift = changes(missing);
   expect(drift.some((n) => n.startsWith("Reference SHA-256 drift:"))).toBeTrue();
   expect(drift).toContain("Missing chat-outcomes/chat-stopped");
@@ -101,8 +101,11 @@ test("compares outcomes by stable keys, escapes HTML/CSV, and flags missing evid
 });
 
 test("Chromium catches a question heading painted as a failure", async () => {
-  const neutral = ".journey-question .inline-chat-label { color: var(--secondary);";
-  const file = mutation("question-color", neutral, neutral.replace("--secondary", "--fleet-failure"));
+  const file = mutation(
+    "question-color",
+    "</head>",
+    "<style>.journey-question .inline-chat-label { color: var(--fleet-failure) !important; }</style></head>",
+  );
   const out = join(scratch, "amber");
   const run = Bun.spawn(
     [

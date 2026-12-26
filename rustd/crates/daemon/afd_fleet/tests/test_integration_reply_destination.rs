@@ -1,0 +1,268 @@
+//! Where a turn's answer goes: recorded by its producer, copied by a
+//! continuation, and never half-written.
+//!
+//! Driven through `Turns::admit` and read back with the shipped
+//! `SELECT_REPLY_DESTINATION`, so a predicate added to the real lookup fails
+//! here instead of passing against a copy. Each test mints its own fleet and
+//! reads only that fleet's rows (ISO-1); none takes `RECOVERY_LANE`, because
+//! none runs a deployment-wide sweep.
+//!
+//! Named `test_integration_*` so `make test-unit` compiles and lints these without
+//! datastores, and `make test-integration` is the only lane that executes them.
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "test target: an unmet precondition should fail the test loudly"
+)]
+
+use af_core::id::Uuid7;
+use af_wire::turn::TurnKind;
+use afd_db::test_util::mint_id;
+use afd_turns::{Admitted, IncomingTurn, Key, Producer, Reply, sql};
+
+use crate::recovery_seed::{incoming_turn, ledger, producer_key};
+use crate::seed::seeded_parts;
+use crate::support::Fixtures;
+
+/// A connector id as a producer owning a reply surface states it.
+const CONNECTOR: &str = "slack";
+
+/// Two thread addresses that differ only in the thread.
+const THREAD_A: &str =
+    r#"{"team_id":"T024BE7LD","channel_id":"C0123456789","thread_ts":"1700000000.000100"}"#;
+const THREAD_B: &str =
+    r#"{"team_id":"T024BE7LD","channel_id":"C0123456789","thread_ts":"1700000000.000200"}"#;
+
+/// The check `loops.active_turns` enforces.
+const BOTH_OR_NEITHER: &str = "ck_active_turns_reply_both_or_neither";
+
+/// Every producer that owns no reply surface, which is every one but the
+/// continuation.
+const NO_SURFACE: [Producer; 4] = [
+    Producer::Steer,
+    Producer::Webhook,
+    Producer::WebhookApp,
+    Producer::ScheduleFire,
+];
+
+/// A webhook turn that states `reply`.
+fn replying<'a>(
+    fleet: &'a Uuid7,
+    workspace: &'a Uuid7,
+    key: &'a str,
+    reply: Reply<'a>,
+) -> IncomingTurn<'a> {
+    IncomingTurn {
+        reply,
+        ..incoming_turn(fleet, workspace, key)
+    }
+}
+
+/// The destination one event was admitted with, read by the shipped lookup.
+async fn destination(
+    fixtures: &Fixtures,
+    fleet: &Uuid7,
+    turn_id: &Uuid7,
+) -> Option<(String, String)> {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query_as(sql::SELECT_REPLY_DESTINATION)
+        .bind(fleet)
+        .bind(turn_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .expect("the lookup runs")
+}
+
+/// Admits and answers the ledger's reply, failing loudly on a refusal.
+async fn admit(fixtures: &Fixtures, turn: IncomingTurn<'_>) -> Admitted {
+    ledger(fixtures)
+        .admit(turn)
+        .await
+        .expect("the ledger admits")
+}
+
+/// A producer that owns no reply surface records none.
+///
+/// Every production call site states its `Reply` because the field has no
+/// default; this proves what the ledger does with the answer they all give.
+#[tokio::test(flavor = "multi_thread")]
+async fn existing_producers_record_no_reply_destination() {
+    let fixtures = Fixtures::create().await;
+    let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
+
+    for producer in NO_SURFACE {
+        let key = producer_key(&fleet, producer.as_str());
+        let admitted = admit(
+            &fixtures,
+            IncomingTurn {
+                producer,
+                key: Key::Repeated(&key),
+                ..incoming_turn(&fleet, &workspace, &key)
+            },
+        )
+        .await;
+        assert_eq!(
+            destination(&fixtures, &fleet, &admitted.stored.id).await,
+            None,
+            "{producer:?} owns no reply surface and must record none"
+        );
+    }
+
+    fixtures.cleanup().await;
+}
+
+/// A stated destination round-trips whole; half of one is
+/// refused by the check.
+#[tokio::test(flavor = "multi_thread")]
+async fn reply_destination_is_both_or_neither() {
+    let fixtures = Fixtures::create().await;
+    let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
+    let key = producer_key(&fleet, "stated");
+    let stated = Reply::To {
+        connector: CONNECTOR,
+        address: THREAD_A,
+    };
+
+    let admitted = admit(&fixtures, replying(&fleet, &workspace, &key, stated)).await;
+    assert_eq!(
+        destination(&fixtures, &fleet, &admitted.stored.id).await,
+        Some((CONNECTOR.to_owned(), THREAD_A.to_owned())),
+        "the stated pair is stored exactly"
+    );
+
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    let refused = sqlx::query("UPDATE loops.active_turns SET reply_address = NULL WHERE id = $1")
+        .bind(&admitted.stored.id)
+        .execute(&mut *connection)
+        .await
+        .expect_err("a connector without an address must be refused");
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|failure| failure.constraint()),
+        Some(BOTH_OR_NEITHER),
+        "the refusal is the named both-or-neither check: {refused}"
+    );
+
+    fixtures.cleanup().await;
+}
+
+/// A continuation copies the destination of the event it
+/// resumes, and copies nothing from an event that had none or that the ledger
+/// never minted.
+#[tokio::test(flavor = "multi_thread")]
+async fn continuation_inherits_the_resumed_destination() {
+    let fixtures = Fixtures::create().await;
+    let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
+
+    let asked_key = producer_key(&fleet, "asked-in-a-thread");
+    let asked = admit(
+        &fixtures,
+        replying(
+            &fleet,
+            &workspace,
+            &asked_key,
+            Reply::To {
+                connector: CONNECTOR,
+                address: THREAD_A,
+            },
+        ),
+    )
+    .await;
+    let silent_key = producer_key(&fleet, "asked-nowhere");
+    let silent = admit(&fixtures, incoming_turn(&fleet, &workspace, &silent_key)).await;
+
+    // An id this ledger never minted.
+    let foreign = mint_id();
+    let resumed = [
+        (
+            &asked.stored.id,
+            Some((CONNECTOR.to_owned(), THREAD_A.to_owned())),
+        ),
+        (&silent.stored.id, None),
+        (&foreign, None),
+    ];
+    for (turn_id, expected) in resumed {
+        let key = producer_key(&fleet, &format!("continues:{turn_id}"));
+        let continuation = admit(
+            &fixtures,
+            IncomingTurn {
+                producer: Producer::QuestionAnswer,
+                key: Key::Repeated(&key),
+                event_type: TurnKind::Continuation,
+                reply: Reply::Inherit { turn_id },
+                ..incoming_turn(&fleet, &workspace, &key)
+            },
+        )
+        .await;
+        assert_eq!(
+            destination(&fixtures, &fleet, &continuation.stored.id).await,
+            expected,
+            "a continuation of {turn_id} answers where it would have"
+        );
+    }
+
+    fixtures.cleanup().await;
+}
+
+/// A retried key naming another thread keeps the first
+/// turn's, and is seen as drift.
+#[tokio::test(flavor = "multi_thread")]
+async fn retried_key_with_a_new_destination_keeps_the_first() {
+    let fixtures = Fixtures::create().await;
+    let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
+    let key = producer_key(&fleet, "retried");
+    let first_reply = Reply::To {
+        connector: CONNECTOR,
+        address: THREAD_A,
+    };
+    let retry = replying(
+        &fleet,
+        &workspace,
+        &key,
+        Reply::To {
+            connector: CONNECTOR,
+            address: THREAD_B,
+        },
+    );
+
+    let first = admit(&fixtures, replying(&fleet, &workspace, &key, first_reply)).await;
+    let again = admit(&fixtures, retry).await;
+    assert!(again.replayed, "the same key is the same event");
+    assert_eq!(
+        again.stored.id, first.stored.id,
+        "the first call's id stands"
+    );
+    assert_eq!(
+        destination(&fixtures, &fleet, &first.stored.id).await,
+        Some((CONNECTOR.to_owned(), THREAD_A.to_owned())),
+        "the first destination stands, as the first payload does"
+    );
+
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    let stored: String =
+        sqlx::query_scalar("SELECT payload_digest FROM loops.active_turns WHERE id = $1")
+            .bind(&first.stored.id)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the row is there");
+    assert_ne!(
+        stored,
+        retry.payload_digest(),
+        "a new thread differs from the stored digest, which is what logs the drift"
+    );
+
+    fixtures.cleanup().await;
+}

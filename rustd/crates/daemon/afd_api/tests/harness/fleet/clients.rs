@@ -1,7 +1,7 @@
 //! Vendor-facing fixture clients never reach a real provider.
 
 use super::*;
-use afd_connector::{Connectors, Exchange, Grants, PlatformApp};
+use afd_app::{Connectors, Exchange, Grants, PlatformApp};
 use afd_cron::{Fire, Schedules as CronSchedules};
 
 #[expect(
@@ -55,6 +55,6 @@ pub(super) fn fleets(database: &Db) -> Fleets {
     Fleets::new(database.clone())
 }
 
-pub(super) fn dashboard() -> afd_connector::Dashboard {
-    afd_connector::Dashboard::parse(FIXTURE_APP_URL).expect("fixture dashboard URL")
+pub(super) fn dashboard() -> afd_app::Dashboard {
+    afd_app::Dashboard::parse(FIXTURE_APP_URL).expect("fixture dashboard URL")
 }

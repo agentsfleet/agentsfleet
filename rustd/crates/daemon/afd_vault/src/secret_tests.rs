@@ -60,8 +60,14 @@ fn a_multibyte_name_is_refused() {
 
 #[test]
 fn only_a_non_empty_object_becomes_a_body() {
+    SecretBody::parse(
+        &data(r#"{"token":"sk-live","host":"api.example.com"}"#),
+        Kind::CustomSecret,
+    )
+    .expect("valid token sign-in with host");
+
     SecretBody::parse(&data(r#"{"token":"sk-live"}"#), Kind::CustomSecret)
-        .expect("valid token sign-in");
+        .expect_err("custom_secret without host is refused");
 
     for refused in [
         "{}",
@@ -81,10 +87,11 @@ fn only_a_non_empty_object_becomes_a_body() {
 
 #[test]
 fn should_build_projection_from_the_stated_kind() {
-    let raw = data(r#"{"token":"tok-live"}"#);
+    let raw = data(r#"{"token":"tok-live","host":"api.example.com"}"#);
     let custom = SecretBody::parse(&raw, Kind::CustomSecret).expect("custom_secret");
     assert_eq!(custom.projection().kind, Kind::CustomSecret);
     assert_eq!(custom.projection().shape, Some(Shape::Token));
+    assert_eq!(custom.projection().host.as_deref(), Some("api.example.com"));
 
     let platform = SecretBody::parse(&raw, Kind::PlatformKey).expect("platform_key");
     assert_eq!(platform.projection().kind, Kind::PlatformKey);
@@ -94,7 +101,7 @@ fn should_build_projection_from_the_stated_kind() {
 
 #[test]
 fn should_canonicalise_host_before_sealing_so_projection_and_body_agree() {
-    let raw = data(r#"{"host":"https://user:pw@API.Stripe.COM:443/v1","token":"sk_live"}"#);
+    let raw = data(r#"{"host":"https://API.Stripe.COM:443/v1","token":"sk_live"}"#);
     let body = SecretBody::parse(&raw, Kind::CustomSecret).expect("valid sign-in");
 
     assert_eq!(body.host(), Some("api.stripe.com"));
@@ -105,6 +112,11 @@ fn should_canonicalise_host_before_sealing_so_projection_and_body_agree() {
         sealed.get("host").and_then(serde_json::Value::as_str),
         Some("api.stripe.com")
     );
+
+    // URL credentials in `host` must be rejected.
+    let with_creds = data(r#"{"host":"https://user:pw@API.Stripe.COM:443/v1","token":"sk_live"}"#);
+    SecretBody::parse(&with_creds, Kind::CustomSecret)
+        .expect_err("URL credentials in host are rejected");
 }
 
 #[test]
@@ -148,14 +160,20 @@ fn should_enforce_provider_and_webhook_secret_rules() {
 
 #[test]
 fn the_bound_is_measured_on_the_canonical_form_not_the_request() {
-    let padded = format!(r#"{{ "token"{} : "v" }}"#, " ".repeat(MAX_DATA_BYTES));
+    let padded = format!(
+        r#"{{ "host": "api.example.com", "token"{} : "v" }}"#,
+        " ".repeat(MAX_DATA_BYTES)
+    );
     SecretBody::parse(&data(&padded), Kind::CustomSecret)
         .expect("the canonical form is well under 4KB");
 }
 
 #[test]
 fn a_canonical_form_past_the_bound_is_refused() {
-    let oversized = format!(r#"{{"token":"{}"}}"#, "v".repeat(MAX_DATA_BYTES));
+    let oversized = format!(
+        r#"{{"host":"api.example.com","token":"{}"}}"#,
+        "v".repeat(MAX_DATA_BYTES)
+    );
     let refused = SecretBody::parse(&data(&oversized), Kind::CustomSecret)
         .expect_err("a body past the bound is not storable");
 
@@ -180,4 +198,18 @@ fn check_object_bounds_enforces_non_empty_object_and_size_limit() {
     let oversized = format!(r#"{{"token":"{}"}}"#, "v".repeat(MAX_DATA_BYTES));
     let err = SecretBody::check_object_bounds(&data(&oversized)).expect_err("oversized");
     assert_eq!(err.code(), af_core::error_code::VAULT_DATA_TOO_LARGE);
+}
+
+#[test]
+fn mcp_token_kind_requires_hostless_token_shape() {
+    SecretBody::parse(&data(r#"{"token":"tok_ok"}"#), Kind::McpToken)
+        .expect("hostless token object is accepted");
+    for rejected in [
+        r#"{"token":"tok_ok","host":"api.example.com"}"#,
+        r#"{"username":"ops","password":"pw"}"#,
+    ] {
+        let err = SecretBody::parse(&data(rejected), Kind::McpToken)
+            .expect_err("non-token or hosted mcp_token must fail");
+        assert_eq!(err.code(), af_core::error_code::VAULT_DATA_INVALID);
+    }
 }

@@ -1,4 +1,4 @@
-// `agentsfleet mcp list|add|enable|disable|remove|probe` — workspace remote
+// `agentsfleet mcp list|add|enable|disable|remove|probe` — organization remote
 // HTTPS MCP servers.
 
 import { Effect } from "effect";
@@ -6,9 +6,9 @@ import { HTTP_METHOD } from "../../constants/http-method.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import {
   HEADER_IF_MATCH,
-  wsMcpServerPath,
-  wsMcpServerProbePath,
-  wsMcpServersPath,
+  tenantMcpServerPath,
+  tenantMcpServerProbePath,
+  tenantMcpServersPath,
 } from "../../lib/api-paths.ts";
 import { isValidId } from "../../lib/id.ts";
 import { STATUS_TONES } from "../../output/format.ts";
@@ -16,6 +16,7 @@ import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
+import { Stdin } from "../../services/stdin.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import {
   resolveAuthToken,
@@ -29,7 +30,7 @@ export type McpServerRow = {
   readonly display_name: string;
   readonly endpoint_url: string;
   readonly auth_kind: string;
-  readonly secret_name: string | null;
+  readonly has_token: boolean;
   readonly auth_header: string | null;
   readonly enabled: boolean;
   readonly cached_tool_count: number;
@@ -62,7 +63,7 @@ export interface McpAddInput {
   readonly url: string;
   readonly displayName?: string | undefined;
   readonly authKind?: string | undefined;
-  readonly secret?: string | undefined;
+  readonly token?: string | undefined;
   readonly header?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly workspace?: string | undefined;
@@ -70,11 +71,20 @@ export interface McpAddInput {
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const AUTH_KINDS = new Set(["none", "bearer_secret", "header_secret"]);
+const STDIN_SENTINEL = "@-";
 
 type McpDeps = CliConfig | Credentials | HttpClient | Output | Workspaces;
+type McpAddDeps = McpDeps | Stdin;
+
+const optionalWorkspaceId = (
+  workspace: string | undefined,
+): Effect.Effect<string | undefined, CliError, CliConfig | Credentials | HttpClient | Workspaces> =>
+  workspace
+    ? resolveWorkspaceId(workspace, WORKSPACE_FLAG)
+    : Effect.succeed(undefined);
 
 const resolveServer = (
-  wsId: string,
+  wsId: string | undefined,
   slugOrId: string,
 ): Effect.Effect<McpServerRow, CliError, CliConfig | Credentials | HttpClient> =>
   Effect.gen(function* () {
@@ -91,12 +101,12 @@ const resolveServer = (
     }
     if (isValidId(target)) {
       return yield* http.request<McpServerRow>({
-        path: wsMcpServerPath(wsId, target),
+        path: tenantMcpServerPath(target, wsId),
         token,
       });
     }
     const res = yield* http.request<McpServersListResponse>({
-      path: wsMcpServersPath(wsId),
+      path: tenantMcpServersPath(wsId),
       token,
     });
     const items = Array.isArray(res.items) ? res.items : [];
@@ -104,7 +114,7 @@ const resolveServer = (
     if (!found) {
       return yield* Effect.fail(
         new ValidationError({
-          detail: `MCP server "${target}" was not found in this workspace`,
+          detail: `MCP server "${target}" was not found in this organization`,
           suggestion: "run `agentsfleet mcp list` to see configured servers",
         }),
       );
@@ -119,9 +129,9 @@ export const mcpListEffect = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const wsId = yield* resolveWorkspaceId(workspace, WORKSPACE_FLAG);
+    const wsId = yield* optionalWorkspaceId(workspace);
     const res = yield* http.request<McpServersListResponse>({
-      path: wsMcpServersPath(wsId),
+      path: tenantMcpServersPath(wsId),
       token,
     });
     const items = Array.isArray(res.items) ? res.items : [];
@@ -157,7 +167,7 @@ export const mcpListEffect = (
 
 export const mcpAddEffect = (
   input: McpAddInput,
-): Effect.Effect<void, CliError, McpDeps> =>
+): Effect.Effect<void, CliError, McpAddDeps> =>
   Effect.gen(function* () {
     const slug = input.slug.trim();
     if (!SLUG_RE.test(slug)) {
@@ -177,9 +187,12 @@ export const mcpAddEffect = (
         }),
       );
     }
+    const rawToken = input.token === STDIN_SENTINEL
+      ? (yield* (yield* Stdin).readAll()).trim()
+      : input.token?.trim();
     const authKind =
       input.authKind?.trim() ??
-      (input.header ? "header_secret" : input.secret ? "bearer_secret" : "none");
+      (input.header ? "header_secret" : rawToken ? "bearer_secret" : "none");
     if (!AUTH_KINDS.has(authKind)) {
       return yield* Effect.fail(
         new ValidationError({
@@ -188,11 +201,19 @@ export const mcpAddEffect = (
         }),
       );
     }
-    if (authKind !== "none" && !input.secret?.trim()) {
+    if (authKind === "none" && rawToken) {
       return yield* Effect.fail(
         new ValidationError({
-          detail: `${authKind} requires --secret <vault-secret-name>`,
-          suggestion: "save a secret first with `agentsfleet secrets create <name>`",
+          detail: "auth-kind none cannot be combined with --credential",
+          suggestion: "omit --credential or use --auth-kind bearer_secret / header_secret",
+        }),
+      );
+    }
+    if (authKind !== "none" && !rawToken) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: `${authKind} requires --credential <value> (or --credential=@- for stdin)`,
+          suggestion: "pass the server token with --credential=@- piped from stdin",
         }),
       );
     }
@@ -207,18 +228,18 @@ export const mcpAddEffect = (
 
     const output = yield* Output;
     const http = yield* HttpClient;
-    const token = yield* resolveAuthToken;
-    const wsId = yield* resolveWorkspaceId(input.workspace, WORKSPACE_FLAG);
+    const authToken = yield* resolveAuthToken;
+    const wsId = yield* optionalWorkspaceId(input.workspace);
     const created = yield* http.request<McpServerRow>({
       method: HTTP_METHOD.post,
-      path: wsMcpServersPath(wsId),
-      token,
+      path: tenantMcpServersPath(wsId),
+      token: authToken,
       body: {
         slug,
         display_name: input.displayName?.trim() || slug,
         endpoint_url: endpointUrl,
         auth_kind: authKind,
-        secret_name: input.secret?.trim() ?? null,
+        token: authKind === "none" ? null : (rawToken ?? null),
         auth_header: input.header?.trim() ?? null,
         enabled: !input.disabled,
       },
@@ -235,11 +256,11 @@ export const mcpSetEnabledEffect = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const wsId = yield* resolveWorkspaceId(workspace, WORKSPACE_FLAG);
+    const wsId = yield* optionalWorkspaceId(workspace);
     const current = yield* resolveServer(wsId, slugOrId);
     const updated = yield* http.request<McpServerRow>({
       method: HTTP_METHOD.patch,
-      path: wsMcpServerPath(wsId, current.id),
+      path: tenantMcpServerPath(current.id, wsId),
       token,
       headers: { [HEADER_IF_MATCH]: current.etag },
       body: { enabled },
@@ -256,11 +277,11 @@ export const mcpRemoveEffect = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const wsId = yield* resolveWorkspaceId(workspace, WORKSPACE_FLAG);
+    const wsId = yield* optionalWorkspaceId(workspace);
     const current = yield* resolveServer(wsId, slugOrId);
     yield* http.request<void>({
       method: HTTP_METHOD.delete,
-      path: wsMcpServerPath(wsId, current.id),
+      path: tenantMcpServerPath(current.id, wsId),
       token,
     });
     yield* output.success(`Removed MCP server ${current.slug}`, {
@@ -278,11 +299,11 @@ export const mcpProbeEffect = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const wsId = yield* resolveWorkspaceId(workspace, WORKSPACE_FLAG);
+    const wsId = yield* optionalWorkspaceId(workspace);
     const current = yield* resolveServer(wsId, slugOrId);
     const result = yield* http.request<McpProbeResult>({
       method: HTTP_METHOD.post,
-      path: wsMcpServerProbePath(wsId, current.id),
+      path: tenantMcpServerProbePath(current.id, wsId),
       token,
     });
     if (output.format !== OUTPUT_FORMAT.text) {

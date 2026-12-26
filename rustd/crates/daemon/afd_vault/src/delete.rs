@@ -9,7 +9,7 @@
 
 use af_core::id::Uuid7;
 use afd_db::constraint::violates_foreign_key;
-use sqlx::{PgExecutor, Transaction};
+use sqlx::PgExecutor;
 
 use crate::error::{Result, query, still_referenced};
 use crate::secret::SecretName;
@@ -58,20 +58,6 @@ impl Directory {
             };
         }
         Ok(deleted)
-    }
-
-    /// [`Self::delete`] inside the caller's transaction.
-    ///
-    /// # Errors
-    /// As [`Self::delete`]. The transaction is the caller's to commit; dropping
-    /// it rolls back, which is the property this seam is for.
-    pub async fn delete_in(
-        &self,
-        transaction: &mut Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
-        name: &SecretName,
-    ) -> Result<Deleted> {
-        execute_delete(&mut **transaction, workspace, name).await
     }
 }
 

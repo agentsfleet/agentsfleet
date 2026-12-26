@@ -1,6 +1,6 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-24
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-26
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
@@ -37,9 +37,16 @@ Use `ServiceMark` to decorate registered services by ID or server slug. An unkno
 
 
 - **Sign in and sign up** share the account panel. The mascot lands once above the greeting. Keep the form as the only interactive area.
-- **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
-- **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
-- **Apps & tools** lists direct connections first, then Model Context Protocol (MCP) servers, both from the workspace catalog. Under every app's name, show in a few words what a fleet can do with it. Search finds an app by its name, description and keywords.
+- **New fleet** uses the same flight and keeps drafts isolated per workspace. Replaying keeps the draft, attachments, model, and repositories until creation succeeds.
+- **New fleet repository bar** sits flush atop `SteerComposer` for New fleet only. It shows `Choose repositories` or the first `owner/repo` plus `+N` remaining. `Configure branches` (shortened to `Branches` on mobile) appears only with selected repos.
+- **New fleet composer footer** keeps the order `model → attach → mention`. It uses the `"Default model"` label (`"Default model · <default>"`).
+- **Search and Repository picker** share `Dialog`, `DialogContent`, `DialogTitle`, and `Input` styling. Both use a `20px` heading gap, `44px` rows, and one shared focus ring. Search opens with Ctrl K or Command K for pages, fleets, apps, and MCP servers.
+- **Repository checklist** supports multi-select and filtering without losing checked items. `Enter` or `ArrowDown` moves to the first checkbox, and `Space` toggles selection. `Done` commits changes, while `Escape` cancels and restores focus.
+- **Configure branches** reuses the dialog with a flat separator-divided list and right-aligned dropdowns. Choices offer `Repo default`, existing branches, and validated `Other branch…`. Menus show a themed checkmark, no sticky first-item highlight, and `44px` touch targets.
+- **Summary → Repositories** appears on existing and new fleets, including the empty state. Each `owner/repo` links externally with its base branch shown below. `Manage`, `Add`, and `Configure branches` edit in place while reflecting restrictions or disconnects.
+- **Apps & tools** lives at `/settings/apps` with **organization ownership** across all workspaces. Fleets keep per-fleet `Restrict` and `Allow` controls. Direct app connections appear first, followed by Model Context Protocol (MCP) servers.
+- **Custom MCP tokens** use an inline write-only password field sealed to the organization and server. Reads return only a `has_token` boolean. Blank edits keep a token only when endpoint, auth kind, and header name match.
+- **MCP token changes** require rotation whenever routing fields change. Saving with no authentication removes the saved token. Under every app's name, state what a fleet can do; search matches name, description, and keywords.
 - **Models** uses `ProviderMark` beside each provider name and in the picker. A small badge identifies a model family served by a different provider.
 - **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
@@ -502,7 +509,9 @@ Draw daily bars from the report's complete daily buckets.
 
 Preserve that section with its unavailable state when the report cannot be loaded.
 
-Secrets use Name, Type, hidden Value, Available to and Manage. Available to names the active fleets whose saved setup declares the secret, the list a run resolves, and says "No active fleets" when none do.
+Secrets stay workspace-scoped at `/w/[workspaceId]/secrets` and require **Sends to**. Inputs accept a hostname or HTTP/HTTPS URL normalized to lowercase, rejecting credentials and invalid hosts. The MCP-only empty-host path is retired, and legacy hostless rows show a replacement prompt.
+
+Secrets use Name, Sends to, Type, hidden Value, Available to, and Manage. Available to names active fleets declaring the secret, or says "No active fleets".
 
 When the caller lacks fleet-read access, say "Access details unavailable". Never infer access from references or show an unbacked access checkbox.
 

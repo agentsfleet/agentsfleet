@@ -4,7 +4,7 @@
 //!   report path ──► delivery::owe (inside the report's transaction)
 //!                        │  then a lossy af.delivery.wake ping
 //!                        ▼
-//!                   Worker::run ── claims lane heads from loops.done_connector_turns
+//!                   Worker::run ── claims lane heads from loops.done_app_turns
 //!                        │         at start, on the ping, or when a job ends
 //!                        ▼
 //!                   dispatch by provider ──► the poster ──► the vendor
@@ -17,7 +17,7 @@
 //!
 //! The ledger carries `provider` as a string, so the report path owes an
 //! answer without a connector anywhere in its graph. THIS crate is the only
-//! one that turns that string into a [`afd_connector::Provider`] and picks a
+//! one that turns that string into a [`afd_app::Provider`] and picks a
 //! poster for it. Adding a connector is therefore one arm in [`dispatch`] plus
 //! a sibling poster — never a change to the path that produced the answer.
 //!

@@ -25,8 +25,8 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 | A host-connection heartbeat deadline | `runner.connections.heartbeat_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `loops.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
 | Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
-| An outbound reply owed | `loops.done_connector_turns` | None; a NATS ping only wakes a worker |
-| An OAuth connector nonce | `connector.oauth_nonces` | None |
+| An outbound reply owed | `loops.done_app_turns` | None; a NATS ping only wakes a worker |
+| An OAuth connector nonce | `app.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approvals` | None |
 | Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
 
@@ -34,7 +34,7 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 
 A lost bus node must cost latency, never accepted work or an owed reply.
 Keeping every fact in Postgres makes that true.
-A viewer backfills from `loops.active_turns` and `loops.done_turns`, and a worker claims from `loops.done_connector_turns`.
+A viewer backfills from `loops.active_turns` and `loops.done_turns`, and a worker claims from `loops.done_app_turns`.
 
 ## How it behaves
 
@@ -102,7 +102,7 @@ Sub-second timers wake promptly without polling, and NATS reconnect delivers `Re
 
 ### Outbound replies
 
-The report writes a `loops.done_connector_turns` row in its transaction, then publishes `af.delivery.wake`.
+The report writes a `loops.done_app_turns` row in its transaction, then publishes `af.delivery.wake`.
 A delivery lane groups replies by `(provider, workspace_id)`, and the worker claims each lane's head row with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
 A claim lasts 30 seconds, and the worker renews it every 10 seconds (`afd_outbound/src/delivery/mod.rs`).
 
@@ -112,7 +112,7 @@ Up to eight deliveries run at once, and each lane holds at most 32 jobs (`afd_ou
 
 ### OAuth connector nonces
 
-An OAuth connector nonce is a `connector.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
+An OAuth connector nonce is a `app.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
 Nothing sweeps expired rows; every read refuses them by `expires_at`.
 CLI logins use standard Clerk OAuth 2.0 (`PKCE` / `RFC 8628`) with zero Postgres session rows.
 
@@ -126,7 +126,7 @@ Use the subject name to find what the reader can recover from Postgres.
 | `af.thread.<id>.items` | Frames missing on screen | A gap, then a backfill from Postgres |
 | `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `loops.threads.ready_at IS NOT NULL` and its turn stays in `loops.active_turns` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
-| `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.done_connector_turns` |
+| `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.done_app_turns` |
 | `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
 | `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s claim holds wake at exact `MIN(next_due)` |
 | `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |

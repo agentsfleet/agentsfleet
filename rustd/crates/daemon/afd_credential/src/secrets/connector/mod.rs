@@ -22,13 +22,13 @@ use std::fmt::Debug;
 
 use serde_json::Value;
 
-/// The vault-handle field carrying the connector's name.
+/// The vault-handle field carrying the app's name.
 ///
 /// Shared with the broker, and the one field the run path reads out of a
 /// stored handle. Everything else in that object is the credential itself.
-pub const FIELD_INTEGRATION: &str = "integration";
+pub const FIELD_APP: &str = "app";
 /// Stored Slack grants are used directly and still require a bound bot identity.
-pub const SLACK_INTEGRATION: &str = "slack";
+pub const SLACK_APP: &str = "slack";
 
 /// How a connector's credential reaches the runner.
 ///
@@ -129,7 +129,7 @@ pub enum Exchange {
     /// read-only vs full reach comes from the run's execution mode.
     GithubApp,
     /// An RFC 6749 §6 `refresh_token` grant, posted to the token address in
-    /// the app's `connector.apps` row.
+    /// the app's `app.catalog` row.
     OAuthRefresh {
         /// Exact `accounts_base` origins a handle may steer refreshes to; empty
         /// for single-region providers so cross-provider handles cannot divert
@@ -294,7 +294,7 @@ impl Connectors for Registry {
 pub fn mintable<'a>(connectors: &'a dyn Connectors, handle: &Value) -> Option<&'a dyn Connector> {
     handle
         .as_object()?
-        .get(FIELD_INTEGRATION)?
+        .get(FIELD_APP)?
         .as_str()
         .and_then(|name| connectors.resolve(name))
         .filter(|connector| connector.supply() == Supply::OnDemand)

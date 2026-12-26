@@ -4,8 +4,8 @@
 //! router and no pool: the decision is a pure function of the registry entry
 //! and the envelope, which is exactly why it was written as one.
 
-use afd_connector::Provider;
-use afd_connector::registry::{Echo, EventIngress, EventProducer, Handshake};
+use afd_app::Provider;
+use afd_app::registry::{Echo, EventIngress, EventProducer, Handshake};
 
 use super::{Answer, REASON_HANDSHAKE_EMPTY, decide};
 use crate::handler::webhook::REASON_UNSUPPORTED_EVENT;

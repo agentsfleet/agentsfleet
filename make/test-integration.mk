@@ -26,11 +26,11 @@ _migrate-test-db: $(TEST_STATE_DEP)
 	@$(_api_login)
 	@$(_publish_apps)
 
-# A test's name decides its lane: a binary or a module named `integration_*`
+# A test's name decides its lane: a binary or a module named `test_integration_*`
 # runs here, with nothing `#[ignore]`d, and every other test runs in
 # test-unit-rust, which still compiles and lints these. The profiles that split
 # the work are rustd/.config/nextest.toml's. `integration` skips the tests that
-# need the cluster to themselves (`integration_bus_exclusive` stops a NATS
+# need the cluster to themselves (`test_integration_bus_exclusive` stops a NATS
 # node), which the `exclusive` profile runs apart, and the ones that need a
 # Kernel-based Virtual Machine (KVM) host (test-integration-kvm).
 
@@ -128,9 +128,9 @@ RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel-sandbox kernel-toolbox kvm-runn
 # 1.5 MB each, some 2,400 in the daemon shard) and run binaries side by side
 # against one database. The cluster and kernel cases run apart. The fleet
 # counter assertion also needs its own process to measure an exact delta.
-_COVER_EXCLUSIVE := integration_bus_exclusive
-_COVER_KVM := integration_rust_runner integration_runner_schedule_tool integration_runner_stream::recovery recovery_process::
-_COVER_FLEET_COUNTER := integration_durable_tasks::decisions::goal_stops::a_goal_blocked_report_settles_blocked
+_COVER_EXCLUSIVE := test_integration_bus_exclusive
+_COVER_KVM := test_integration_rust_runner test_integration_runner_schedule_tool test_integration_runner_stream::recovery recovery_process::
+_COVER_FLEET_COUNTER := test_integration_durable_tasks::decisions::goal_stops::a_goal_blocked_report_settles_blocked
 _COVER_SKIP_EXCLUSIVE := $(addprefix --skip ,$(_COVER_EXCLUSIVE))
 _COVER_SKIP_KVM := $(addprefix --skip ,$(_COVER_KVM))
 _RUSTD_COVER := cargo llvm-cov --locked --no-report --all-features --no-fail-fast

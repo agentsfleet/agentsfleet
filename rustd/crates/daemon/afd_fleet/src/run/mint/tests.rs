@@ -87,7 +87,7 @@ fn a_refresh_connector_never_tells_a_runner_to_reconnect_github() {
                 accept(outcome, Some(connector(name))).expect_err("a refusal is not a credential");
             assert_eq!(
                 refusal.code(),
-                error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
+                error_code::APP_OAUTH_EXCHANGE_FAILED,
                 "{name}"
             );
         }
@@ -114,7 +114,7 @@ fn an_unknown_integration_stays_provider_neutral() {
     for connector in [None, Some(connector("github")), Some(connector("zoho"))] {
         let refusal = accept(Outcome::UnknownIntegration, connector)
             .expect_err("a refusal is not a credential");
-        assert_eq!(refusal.code(), error_code::CRED_INTEGRATION_NOT_CONNECTED);
+        assert_eq!(refusal.code(), error_code::CRED_APP_NOT_CONNECTED);
     }
 }
 
@@ -172,6 +172,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
 
     let log = af_core::test_util::trace::Capture::install();
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,
@@ -210,6 +211,7 @@ fn restricted_integration_is_refused_by_admit_mint() {
     use crate::run::test_dead;
 
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,

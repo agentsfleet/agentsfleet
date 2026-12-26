@@ -39,7 +39,7 @@ afterEach(() => {cleanup(); vi.clearAllMocks();});
 
 describe("shell for teams", () => {
   it("keeps the page mounted as delayed balance and invite reads settle independently", async () => {
-    usePathname.mockReturnValue("/w/ws_1/integrations");
+    usePathname.mockReturnValue("/settings/apps");
     const balance = Promise.withResolvers<import("@/lib/types").TenantBilling>();
     const invites = Promise.withResolvers<typeof WAITING>();
     await act(async () => {render(<ShellFrame billing={balance.promise} waitingInvites={invites.promise}><p>Linear connected</p></ShellFrame>);});

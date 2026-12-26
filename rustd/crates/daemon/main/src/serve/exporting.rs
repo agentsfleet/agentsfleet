@@ -179,7 +179,7 @@ pub(crate) fn attach_exports(config: &BootConfig) -> Result<Option<Prepared>, Bo
 ///
 /// The second half of what [`attach_exports`] began. The task is spawned only
 /// in the configured case, which is why the daemon's inventory carries it
-/// conditionally and `integration_serve.rs` says so.
+/// conditionally and `test_integration_serve.rs` says so.
 ///
 /// # Errors
 /// A census the producer layer refuses, which is a defect that would otherwise

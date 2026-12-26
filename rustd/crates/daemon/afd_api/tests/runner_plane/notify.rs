@@ -1,6 +1,6 @@
 //! Runner notifications route (`POST /v1/runners/me/runs/{run_id}/notifications`):
 //! authentication guard, strict input validation, and `ProblemResponse` mapping
-//! for `UZ-CONN-010..014`.
+//! for `UZ-APP-010..014`.
 
 use af_core::error_code::{self, ErrorCode};
 use afd_auth::runner::Liveness;
@@ -219,7 +219,7 @@ impl af_providers::notify::Vendor for OkNotifier {
 }
 
 #[tokio::test]
-async fn integration_notify_route_delivers_and_replays_once_per_turn()
+async fn test_integration_notify_route_delivers_and_replays_once_per_turn()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -235,7 +235,7 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn()
     let database = lane.open(DbRole::Api, &[]).await;
     let now = clock::now();
     let mut cleanup = OwnedRows::new(&lane);
-    let seeded = super::integration_subagents::seed_run(&database, &mut cleanup, now).await;
+    let seeded = super::test_integration_subagents::seed_run(&database, &mut cleanup, now).await;
 
     let admin = mint_id();
     let mut conn = database.acquire().await?;
@@ -263,13 +263,13 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn()
         )
         .await?;
     let conn_raw = serde_json::value::RawValue::from_string(
-        json!({"integration": "pushover", "user_key": "test-live-key"}).to_string(),
+        json!({"app": "pushover", "user_key": "test-live-key"}).to_string(),
     )?;
     service
         .vault
-        .create(
-            &seeded.workspace,
-            &SecretName::parse("pushover")?,
+        .tenant_upsert(
+            &seeded.tenant,
+            "pushover",
             &SecretBody::parse(&conn_raw, Kind::Connection)?,
             now,
         )

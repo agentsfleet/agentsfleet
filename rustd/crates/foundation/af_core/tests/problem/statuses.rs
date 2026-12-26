@@ -13,7 +13,6 @@ fn test_the_auth_planes_statuses_are_the_documented_ones() {
         (error_code::AUTH_UNAUTHORIZED, 401),
         (error_code::AUTH_TOKEN_EXPIRED, 401),
         (error_code::AUTH_UNAVAILABLE, 503),
-        (error_code::AUTH_CLI_CREDENTIAL_REVOKED, 401),
         (error_code::APIKEY_REVOKED, 401),
         (error_code::RUN_INVALID_RUNNER_TOKEN, 401),
         (error_code::RUN_ADMIN_STATE_BLOCKED, 401),

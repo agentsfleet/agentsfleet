@@ -13,7 +13,7 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply};
 use jiff::Timestamp;
 use sqlx::Connection as _;
 
-use super::create::{derived_name, gone_when_missing, insert, turn_key};
+use super::create::{canonical_repositories, derived_name, gone_when_missing, insert, turn_key};
 use super::{CONTEXT, Creations, model};
 use crate::{
     Access, Result,
@@ -28,6 +28,46 @@ enum ShellAttempt {
 }
 
 impl Creations {
+    /// Checks for an existing unexpired replay receipt matching `request`'s
+    /// exact multipart digest before committing a new fleet shell.
+    ///
+    /// Returns `Ok(Some(fleet_id))` on exact replay, `Err(Replay)` on digest
+    /// mismatch (`409 UZ-FLEET-004`), or `Ok(None)` when no live receipt exists.
+    ///
+    /// # Errors
+    /// Propagates membership, digest conflict, or datastore failures.
+    pub async fn try_replay_shell(
+        &self,
+        access: Access<'_>,
+        request: &garde::Valid<CreateFleetRequest>,
+    ) -> Result<Option<Uuid7>> {
+        self.refuse_system_workspace(access.workspace)?;
+        if let Some(name) = &request.name {
+            FleetName::parse(name)?;
+        }
+        let operation = Uuid7::parse(&request.operation_id)?;
+        let canonical_repos = canonical_repositories(&request.repositories);
+        let digest = replay::digest(&(
+            &request.message,
+            &request.model_ref,
+            &request.name,
+            true,
+            &canonical_repos,
+        ))?;
+        let mut connection = self.database.acquire().await?;
+        let person = person::current(&mut connection, access).await?;
+        let scope = format!("{}:fleet:create:{}", access.workspace, person.id);
+        replay::find(
+            &mut connection,
+            &scope,
+            &operation,
+            &person.id,
+            &digest,
+            self.tuning.replay_window,
+        )
+        .await
+    }
+
     /// Step 1 of file-carrying creation: commits fleet, thread, and replay
     /// receipt (or returns the existing fleet on retry).
     ///
@@ -46,7 +86,14 @@ impl Creations {
             FleetName::parse(name)?;
         }
         let operation = Uuid7::parse(&request.operation_id)?;
-        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name, true))?;
+        let canonical_repos = canonical_repositories(&request.repositories);
+        let digest = replay::digest(&(
+            &request.message,
+            &request.model_ref,
+            &request.name,
+            true,
+            &canonical_repos,
+        ))?;
         match self
             .try_ensure_shell(access, request, &operation, &digest, now)
             .await?
@@ -178,6 +225,9 @@ impl Creations {
                 None => Ok(ShellAttempt::DerivedNameTaken),
             };
         }
+        let _ = self
+            .insert_initial_repositories(&mut tx, access.workspace, &id, &request.repositories, now)
+            .await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         Ok(ShellAttempt::Done(id, false))
     }

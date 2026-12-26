@@ -75,7 +75,8 @@ impl TenantPlane for ServingPlane {
     type Memories = Memories;
     type Schedules = SchedulePlane;
     type Ingress = afd_ingress::Ingress;
-    type Connectors = afd_connector::Connectors;
+    type Connectors = afd_app::Connectors;
+    type Github = super::github::LiveGithubDirectory;
     type Steering = afd_turns::view::Steer;
     type Events = History;
     type Onboarding = Onboarding;
@@ -157,6 +158,10 @@ impl TenantPlane for ServingPlane {
         &self.outbound.connectors
     }
 
+    fn github(&self) -> &Self::Github {
+        &self.github
+    }
+
     fn steering(&self) -> &Self::Steering {
         &self.activity.steering
     }
@@ -199,7 +204,7 @@ impl TenantPlane for ServingPlane {
 
     /// Where a PERSON goes, which is a different deployment fact from
     /// [`TenantPlane::deployment`] and never the same string.
-    fn dashboard(&self) -> &afd_connector::Dashboard {
+    fn dashboard(&self) -> &afd_app::Dashboard {
         &self.login.app_url
     }
 
@@ -307,7 +312,7 @@ impl afd_api_operator::OperatorPlane for ServingPlane {
 impl afd_api_ingress::services::IngressPlane for ServingPlane {
     type Ingress = afd_ingress::Ingress;
     type Approvals = Inbox;
-    type Connectors = afd_connector::Connectors;
+    type Connectors = afd_app::Connectors;
     type Signups = afd_tenant::signup::Signups;
     type SignupMetadata = Identity;
 

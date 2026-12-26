@@ -29,21 +29,21 @@ pub(super) fn connect_flow(
     kek: &Arc<Kek>,
     notices: &afd_turns::view::activity::Notices,
     vendor_client: reqwest::Client,
-    timing: afd_connector::Timing,
-) -> afd_connector::Connectors {
-    afd_connector::Connectors::new(
-        afd_connector::PlatformApp::new(SecretVault::new(
+    timing: afd_app::Timing,
+) -> afd_app::Connectors {
+    afd_app::Connectors::new(
+        afd_app::PlatformApp::new(SecretVault::new(
             database.clone(),
             Arc::clone(kek),
             Entropy::new(),
         )),
-        afd_connector::Grants::new(
+        afd_app::Grants::new(
             SecretVault::new(database.clone(), Arc::clone(kek), Entropy::new())
                 .with_activity_notices(notices.clone()),
             database.clone(),
             Entropy::new(),
         ),
-        afd_connector::Exchange::new(vendor_client.clone()),
+        afd_app::Exchange::new(vendor_client.clone()),
         vendor_client,
         database.clone(),
         Entropy::new(),
@@ -83,7 +83,7 @@ pub(super) fn interjector(
 ) -> afd_outbound::Interjector {
     afd_outbound::Interjector::new(
         afd_outbound::SlackPoster::new(
-            afd_connector::Grants::new(
+            afd_app::Grants::new(
                 SecretVault::new(database.clone(), Arc::clone(kek), Entropy::new()),
                 database.clone(),
                 Entropy::new(),

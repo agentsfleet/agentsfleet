@@ -60,6 +60,7 @@ describe("AddSecretDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "Add secret" }));
     await user.type(await screen.findByLabelText(/^name$/i), "stripe");
+    await user.type(screen.getByLabelText("Sends to"), "api.stripe.com");
     await user.type(screen.getByLabelText("Token"), "sk-test");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add secret" }));
 

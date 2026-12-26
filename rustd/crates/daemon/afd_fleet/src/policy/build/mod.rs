@@ -110,7 +110,7 @@ fn build_mintable(declared: &Declared) -> Vec<Mintable<'_>> {
         .iter()
         .map(|granted| Mintable {
             name: granted.name.as_ref().into(),
-            integration: granted.integration.as_ref().into(),
+            app: granted.app.as_ref().into(),
             allowed_hosts: granted
                 .allowed_hosts
                 .iter()

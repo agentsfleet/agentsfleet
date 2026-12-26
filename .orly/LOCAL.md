@@ -35,7 +35,7 @@ facts.
   lanes went with the rest of the Zig gating; `make/test-infra.mk` survived
   them, and M176 built `make test-integration` on it — docker compose
   Postgres and NATS, schemas reset per run. A test's name decides its lane.
-  A binary or a module named `integration_*` runs there, and the profiles in
+  A binary or a module named `test_integration_*` runs there, and the profiles in
   `rustd/.config/nextest.toml` select by name, so no test carries an
   `#[ignore]`. The Rust lanes run through `cargo nextest`, pinned as
   `CARGO_NEXTEST_VERSION` in the `Makefile`. `make test-integration
@@ -44,7 +44,7 @@ facts.
   one profile per test binary, not per test), so one target proves integration
   everywhere. Nothing else a developer runs
   needs either: `make test-unit` stays datastore-free, because every Rust test
-  that needs one is named `integration_*` and runs only in that lane.
+  that needs one is named `test_integration_*` and runs only in that lane.
   `KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
 - **Make targets are the only repository claims — never hand-roll their
   equivalents.** lint → `make lint-all`

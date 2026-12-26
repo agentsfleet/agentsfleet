@@ -141,7 +141,7 @@ async fn confirmation_refused(
     Ok(())
 }
 
-mod integration_opening {
+mod test_integration_opening {
     use super::*;
 
     #[tokio::test]

@@ -1,35 +1,35 @@
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { mayBeClipped, stringArg } from "./tool-call-text";
-import * as v from "valibot";
+import { z } from "zod";
 
 import { TOOL_NAME } from "./tool-call-shape";
 
-const STATE = v.picklist(["running", "done", "failed", "interrupted", "closed"]);
-const ID = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
-const START = v.object({agent_id: ID});
-const WAIT = v.variant("status", [
-  v.object({status: v.literal("running")}),
-  v.object({status: v.literal("done"), answer: v.string()}),
-  v.object({status: v.literal("failed"), detail: v.string()}),
-  v.object({status: v.literal("interrupted")}),
-  v.object({status: v.literal("closed")}),
+const STATE = z.enum(["running", "done", "failed", "interrupted", "closed"]);
+const ID = z.int().positive();
+const START = z.object({agent_id: ID});
+const WAIT = z.discriminatedUnion("status", [
+  z.object({status: z.literal("running")}),
+  z.object({status: z.literal("done"), answer: z.string()}),
+  z.object({status: z.literal("failed"), detail: z.string()}),
+  z.object({status: z.literal("interrupted")}),
+  z.object({status: z.literal("closed")}),
 ]);
-const LIST = v.array(v.object({agent_id: ID, status: STATE}));
-const INPUT = v.object({accepted: v.boolean()});
-const STOP = v.object({previous_status: STATE});
+const LIST = z.array(z.object({agent_id: ID, status: STATE}));
+const INPUT = z.object({accepted: z.boolean()});
+const STOP = z.object({previous_status: STATE});
 
-export type SubagentState = v.InferOutput<typeof STATE>;
+export type SubagentState = z.infer<typeof STATE>;
 
 export const SUBAGENT_STATE_LABEL = {
   running: "Running", done: "Done", failed: "Failed", interrupted: "Interrupted", closed: "Closed",
 } as const satisfies Record<SubagentState, string>;
 
 type AgentReceipt =
-  | {kind: "start"; value: v.InferOutput<typeof START>}
-  | {kind: "wait"; value: v.InferOutput<typeof WAIT>; shortened?: true}
-  | {kind: "list"; value: v.InferOutput<typeof LIST>}
-  | {kind: "input"; value: v.InferOutput<typeof INPUT>}
-  | {kind: "stop"; value: v.InferOutput<typeof STOP>};
+  | {kind: "start"; value: z.infer<typeof START>}
+  | {kind: "wait"; value: z.infer<typeof WAIT>; shortened?: true}
+  | {kind: "list"; value: z.infer<typeof LIST>}
+  | {kind: "input"; value: z.infer<typeof INPUT>}
+  | {kind: "stop"; value: z.infer<typeof STOP>};
 
 const RECEIPT_KIND = new Map<string, AgentReceipt["kind"]>([
   [TOOL_NAME.SPAWN_AGENT, "start"], [TOOL_NAME.WAIT_AGENT, "wait"], [TOOL_NAME.LIST_AGENTS, "list"],
@@ -42,8 +42,8 @@ export function isSubagentTool(name: string): boolean {
 }
 
 export function subagentTarget(value: unknown): number | undefined {
-  const parsed = v.safeParse(ID, value);
-  return parsed.success ? parsed.output : undefined;
+  const parsed = ID.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** The tool trace keeps bounded output edges. A clipped wait can retain its complete leading status field and matching end. */
@@ -66,13 +66,13 @@ export function readSubagentReceipt(name: string, output: string | undefined, ta
   }
 }
 
-export function subagentReport(result: v.InferOutput<typeof WAIT>): string | undefined {
+export function subagentReport(result: z.infer<typeof WAIT>): string | undefined {
   return result.status === "done" ? result.answer : result.status === "failed" ? result.detail : undefined;
 }
 
-function receipt<Kind extends AgentReceipt["kind"], Schema extends v.GenericSchema>(kind: Kind, schema: Schema, value: unknown) {
-  const parsed = v.safeParse(schema, value);
-  return parsed.success ? {kind, value: parsed.output} : undefined;
+function receipt<Kind extends AgentReceipt["kind"], Schema extends z.ZodType>(kind: Kind, schema: Schema, value: unknown) {
+  const parsed = schema.safeParse(value);
+  return parsed.success ? {kind, value: parsed.data} : undefined;
 }
 
 export type ProgressAgent = {id: number; state: SubagentState; assignment?: string; report?: string; assignmentCallId?: string; reportCallId?: string};

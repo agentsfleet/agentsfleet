@@ -13,12 +13,19 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=restore");
   const nav = page.getByRole("navigation", {name: "Primary"});
   const panel = page.getByRole("complementary", {name: "Summary"});
+  for (const surface of [page, reference]) {
+    await surface.getByText("Environment", {exact: true}).click();
+    await surface.getByText("Run activity", {exact: true}).click();
+  }
+  const schedule = panel.getByRole("region", {name: "Wakes on"}).locator("summary");
+  await schedule.press("Enter");
   await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
+  await schedule.press("Enter");
   const plan = panel.getByRole("button", {name: "Waiting for CI 2 of 3 steps · Show plan", exact: true});
   await expect(plan).toContainText("2 of 3 steps");
   await expect(plan.locator('[data-plan-step="completed"]')).toHaveCount(2);
   await expect(plan.locator("[data-plan-step]")).toHaveCount(3);
-  const labels = plan.locator(":scope > span").first().locator("span");
+  const labels = plan.locator(":scope > span").first().locator(":scope > span");
   const [step, count] = await Promise.all([labels.nth(0).boundingBox(), labels.nth(1).boundingBox()]);
   if (!step || !count) throw new Error("Missing progress labels");
   expect(step.y).toEqual(count.y);
@@ -32,7 +39,7 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   for (const theme of ["dark", "light"]) {
     for (const surface of [page, reference]) await surface.evaluate(value => document.documentElement.dataset.theme = value, theme);
     const design = reference.locator("#fleet-summary");
-    for (const label of ["Durable tasks", "Changes", "Subagents", "Background processes", "Wakes on", "Can access"]) {
+    for (const label of ["Durable tasks", "Results", "Subagents", "Background processes", "Wakes on", "Can access"]) {
       const region = (scope: Locator) => scope.getByRole("region", {name: label, exact: true});
       await expect.poll(() => sectionAppearance(region(panel)), {message: label}).toEqual(await sectionAppearance(region(design)));
     }
@@ -42,6 +49,7 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
 
 test("the GitHub access disclosure keeps its label aligned across viewport widths", async ({page}) => {
   await page.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  await page.getByText("Environment", {exact: true}).click();
   const row = page.locator("#restore-access");
   for (const width of [1440, 820, 420, 320]) {
     await page.setViewportSize({width, height: 900});
@@ -58,12 +66,15 @@ test("the GitHub access disclosure keeps its label aligned across viewport width
       };
     })).toEqual({lines: 1, inset: 24});
     const review = row.getByRole("button", {name: "Review access restore request"});
+    await row.scrollIntoViewIfNeeded();
+    const beforeRow = await row.boundingBox();
     const before = await review.boundingBox();
     await row.locator("summary").press("Enter");
     await expect(row.getByText("Primary destination api.github.com")).toHaveCSS("font-size", "12px");
+    const afterRow = await row.boundingBox();
     const after = await review.boundingBox();
-    if (!before || !after) throw new Error("Missing Review button");
-    expect(Math.abs(before.y - after.y)).toBeLessThan(1);
+    if (!before || !after || !beforeRow || !afterRow) throw new Error("Missing Review button");
+    expect(Math.abs((before.y - beforeRow.y) - (after.y - afterRow.y))).toBeLessThan(1);
     await row.locator("summary").press("Enter");
   }
 });
@@ -78,12 +89,13 @@ test("empty Summary rows and section headings use the approved type and spacing 
   ]);
   const live = page.getByRole("complementary", {name: "Summary", exact: true});
   const approved = reference.getByRole("complementary", {name: "Fleet summary", exact: true});
+  for (const panel of [live, approved]) await panel.getByText("Environment", {exact: true}).click();
   for (const theme of ["dark", "light"]) {
     await Promise.all([page, reference].map(surface => surface.evaluate(async value => {
       document.documentElement.dataset.theme = value;
       await document.fonts.ready;
     }, theme)));
-    for (const name of ["Can access", "Remembers"]) {
+    for (const name of ["Remembers"]) {
       const region = (panel: Locator) => panel.getByRole("region", {name, exact: true});
       expect(await emptyValueAppearance(region(live)), `${theme} ${name}`).toEqual(await emptyValueAppearance(region(approved)));
     }
@@ -132,7 +144,7 @@ function sectionAppearance(section: Locator) {
     if (!title || !icon || !last) throw new Error("Missing summary section nodes");
     const box = node.getBoundingClientRect();
     const glyph = icon.getBoundingClientRect();
-    const task = node.querySelector(".task-title, button[title] .overflow-label");
+    const task = node.querySelector(".task-label, button[title] .overflow-label");
     const count = title.querySelector("span");
     const type = (element: Element) => {
       const css = getComputedStyle(element);

@@ -249,9 +249,9 @@ async fn pending_humans(
         .bind(crate::run::sql::RUN_STATUS_ACTIVE)
         .bind(true)
         .bind(afd_turns::Producer::SlackMention.as_str())
-        .bind(afd_connector::Provider::Slack.id())
-        .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
-        .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_app::Provider::Slack.id())
+        .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+        .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
         .fetch_all(connection)
         .await
         .map_err(query("read complete eligible human inputs"))?;

@@ -10,7 +10,7 @@ import { deleteFleetAction } from "@/app/(dashboard)/w/[workspaceId]/fleets/acti
 import { FLEET_DETAIL, FLEET_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { refreshRecentFleets } from "@/lib/api/use-recent-page";
 
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({serviceDestinations: async () => []}));
+vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({serviceDestinations: async () => []}));
 const navigation = vi.hoisted(() => ({path: "", query: "", replace: vi.fn(), refresh: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => navigation, usePathname: () => navigation.path, useSearchParams: () => new URLSearchParams(navigation.query)}));
 vi.mock("@/lib/auth/client", () => ({useCurrentUser: () => ({userId: "owner", isLoaded: true, isSignedIn: true})}));

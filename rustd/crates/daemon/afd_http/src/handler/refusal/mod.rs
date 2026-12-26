@@ -151,19 +151,6 @@ impl Refusal {
         ))
     }
 
-    /// [`Refusal::conflict`] with a sentence built at run time.
-    #[must_use]
-    pub fn conflict_sentence(
-        code: error_code::ErrorCode,
-        detail: String,
-        current_state: &str,
-    ) -> Self {
-        Self(Box::new(
-            ProblemResponse::conflict(code, detail, RequestId::current(), current_state)
-                .into_response(),
-        ))
-    }
-
     /// The refusal an instance already carrying its ceiling of streams answers.
     ///
     /// A 503 where the request shed is a 429, and a different registry code,
@@ -290,33 +277,6 @@ impl Refusal {
         move |error| match state_of(&error) {
             Some(state) => Self::conflict_at(event, state)(error),
             None => Self::at(event)(error),
-        }
-    }
-
-    /// A conflict whose sentence the CALL SITE composes.
-    ///
-    /// [`Refusal::conflict_at`] with the detail as a parameter, for the one
-    /// refusal whose useful wording carries a number: an operator told their
-    /// delete was refused wants to know how many registry entries to go and
-    /// remove. `Refusable::detail` is a `&'static str` by the trait's own
-    /// contract — one sentence per kind, decided beside its code — so a counted
-    /// sentence cannot come from there and is composed here instead. The same
-    /// split [`Refusal::preconditioned`] makes for a stale tag.
-    ///
-    /// Logs through the same path as every other refusal, so the operator's
-    /// line is unchanged and only the caller's sentence differs.
-    pub fn conflict_detailed<E: Refusable>(
-        event: &'static str,
-        detail: String,
-        current_state: &'static str,
-    ) -> impl FnOnce(E) -> Self {
-        move |error| {
-            let request_id = RequestId::current();
-            log_refusal(&error, event, &request_id);
-            Self(Box::new(
-                ProblemResponse::conflict(error.code(), detail, request_id, current_state)
-                    .into_response(),
-            ))
         }
     }
 }

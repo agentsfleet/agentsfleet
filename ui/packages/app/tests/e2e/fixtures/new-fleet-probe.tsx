@@ -18,10 +18,14 @@ import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-
 import { RESEARCH } from "./web-research-data";
 import { NEW_FLEET } from "./new-fleet-data";
 
+const OTHER_WORKSPACE = "0199a801-1000-7000-8000-000000000099";
 const NEW_PATH = `/w/${WORKSPACE}/fleets/new`;
-const FLEET_PATH = new RegExp(`^/w/${WORKSPACE}/fleets/([^/]+)$`);
+const FLEET_PATH = /^\/w\/([^/]+)\/fleets\/([^/]+)$/;
 const VIEWER = "fixture-owner";
-const WORKSPACES = [{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}];
+const WORKSPACES = [
+  {id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT},
+  {id: OTHER_WORKSPACE, name: "Engineering workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT},
+];
 
 /**
  * New fleet and the fleet page it opens, as the app composes them, under a
@@ -30,7 +34,9 @@ const WORKSPACES = [{id: WORKSPACE, name: "Release workspace", created_at: "2026
  * answers that fleet's first message.
  */
 export function NewFleetFixture({research = false}: {research?: boolean}) {
-  const restore = new URLSearchParams(location.search).has("restoreChat");
+  const query = new URLSearchParams(location.search);
+  const restore = query.has("restoreChat");
+  const multiWorkspace = query.has("multiWorkspace");
   const existing = FLEET_PATH.test(location.pathname) ? location.pathname : `/w/${WORKSPACE}/fleets/${FLEET_ID}`;
   const [path, setPath] = useState(research || restore ? existing : NEW_PATH);
   const router = useMemo(() => {
@@ -42,11 +48,14 @@ export function NewFleetFixture({research = false}: {research?: boolean}) {
     };
     return {bfcacheId: "new-fleet", back() {}, forward() {}, refresh() {}, push: go, replace, async prefetch() {}};
   }, []);
-  const fleet = FLEET_PATH.exec(path)?.[1];
+  const match = FLEET_PATH.exec(path);
+  const activeWorkspace = match?.[1] ?? WORKSPACE;
+  const fleet = match?.[2];
+  const visibleWorkspaces = multiWorkspace ? WORKSPACES : WORKSPACES.slice(0, 1);
   return <AppRouterContext value={router}><PathnameContext value={path}><SearchParamsContext value={new URLSearchParams()}>
-    <TooltipProvider><ShellFrame workspaces={WORKSPACES}>
+    <TooltipProvider><ShellFrame workspaces={visibleWorkspaces}>
       {fleet && fleet !== "new" ? <FleetRoute key={fleet} fleetId={fleet} research={research} restore={restore} />
-        : <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} /></PageLayout>}
+        : <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat account="fixture-account" workspace={activeWorkspace} /></PageLayout>}
     </ShellFrame></TooltipProvider>
   </SearchParamsContext></PathnameContext></AppRouterContext>;
 }
@@ -67,7 +76,7 @@ function FleetRoute({fleetId, research, restore}: {fleetId: string; research: bo
       <FleetHeader workspaceId={WORKSPACE} fleet={fleet} canGrant />
       <div className="page-entrance flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip">
         <ChatView workspaceId={WORKSPACE} fleetId={fleetId} schedules={fleet.schedules} senderLabel={fleet.name} modelLabel={MODEL.label}
-          lists={<><FleetListSections /><FleetNetworkSection /></>} initial={page.items}
+          lists={<FleetListSections><FleetNetworkSection /></FleetListSections>} initial={page.items}
           initialSummary={buildRunSummary(fleet.status, page, fleet.pending_approvals)}
           approvalsHref={`/w/${WORKSPACE}/fleets/${fleetId}#fleet-approvals`} viewer={VIEWER} senderNames={[]} />
       </div>

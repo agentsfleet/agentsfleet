@@ -67,8 +67,8 @@ fn credential_refusals_have_stable_wire_classification() {
 fn mint_refusals() -> [Expected; 7] {
     [
         expected(
-            super::integration_not_connected(),
-            error_code::CRED_INTEGRATION_NOT_CONNECTED,
+            super::app_not_connected(),
+            error_code::CRED_APP_NOT_CONNECTED,
             DETAIL_INTEGRATION_NOT_CONNECTED,
         ),
         expected(
@@ -87,13 +87,13 @@ fn mint_refusals() -> [Expected; 7] {
             DETAIL_MINT_FAILED,
         ),
         expected(
-            super::connector_reconnect_required(),
-            error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
+            super::app_reconnect_required(),
+            error_code::APP_OAUTH_EXCHANGE_FAILED,
             super::DETAIL_CONNECTOR_RECONNECT,
         ),
         expected(
             super::connector_mint_failed(),
-            error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
+            error_code::APP_OAUTH_EXCHANGE_FAILED,
             super::DETAIL_CONNECTOR_MINT_FAILED,
         ),
         expected(

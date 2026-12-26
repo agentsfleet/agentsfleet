@@ -6,7 +6,7 @@
 //! by default unless explicitly restricted in `fleet.access_restrictions`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use afd_credential::secrets::{Connectors, Supply};
 use afd_vault::{Kind, SecretSummary};
@@ -15,7 +15,7 @@ use crate::policy::access::Restrictions;
 
 /// Builds wire MCP server policy descriptors from enabled workspace servers.
 pub(super) fn build_mcp_policies(
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
 ) -> Vec<af_wire::policy::McpServerPolicy<'_>> {
     enabled_mcp
         .iter()
@@ -32,81 +32,76 @@ pub(super) fn build_mcp_policies(
 /// Hosted MCP `connection` rows allowed to deliver their `access_token` only
 /// because an enabled MCP server points directly at that provider's `mcp_resource`.
 pub(in crate::run) fn hosted_mcp_allowed(
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
 ) -> BTreeSet<&str> {
     enabled_mcp
         .iter()
         .filter_map(|server| {
             let resource = server.provider?.mcp_resource()?;
             let direct = resource == server.endpoint_url
-                && server.auth_kind == afd_connector::mcp::AuthKind::BearerSecret;
+                && server.auth_kind == afd_app::mcp::AuthKind::BearerSecret;
             direct.then_some(server.secret_name.as_deref()?)
         })
         .collect()
 }
 
-/// Selects deliverable vault names by explicit stored [`Kind`] across
-/// workspace defaults and enabled MCP servers, excluding active per-fleet
-/// `restrictions`.
-///
-/// Non-deliverable kinds (`platform_key`, `provider_key`, `custom_endpoint`,
-/// `webhook_secret`, `encryption_key`, and `Unplaceable`) are always omitted
-/// before opening any envelope.
-pub(super) fn collect_credential_names<'a>(
+/// Selects deliverable workspace `custom_secret` names by explicit stored [`Kind`],
+/// excluding active per-fleet `restrictions`.
+pub(super) fn collect_workspace_secret_names<'a>(
     restrictions: &Restrictions,
-    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
-    hosted_mcp: &BTreeSet<&str>,
     vault_entries: &'a [SecretSummary],
-    connectors: &dyn Connectors,
 ) -> Vec<&'a str> {
-    let by_name: HashMap<&str, &SecretSummary> = vault_entries
-        .iter()
-        .map(|entry| (entry.name.as_str(), entry))
-        .collect();
-
     let mut names: Vec<&'a str> = Vec::new();
-    push_workspace_defaults(&mut names, vault_entries, restrictions, connectors);
-    push_mcp_names(&mut names, enabled_mcp, &by_name, hosted_mcp);
-    names
-}
-
-fn push_workspace_defaults<'a>(
-    names: &mut Vec<&'a str>,
-    vault_entries: &'a [SecretSummary],
-    restrictions: &Restrictions,
-    connectors: &dyn Connectors,
-) {
     for entry in vault_entries {
         if restrictions.is_vault_restricted(&entry.name) {
             continue;
         }
-        let workspace_default = match entry.kind() {
-            Some(Kind::CustomSecret) => entry.host().is_some(),
-            Some(Kind::Connection) => connectors
-                .resolve(&entry.name)
-                .is_some_and(|connector| connector.supply() == Supply::OnDemand),
-            _ => false,
-        };
-        if workspace_default && !names.contains(&entry.name.as_str()) {
+        if entry.kind() == Some(Kind::CustomSecret)
+            && entry.host().is_some()
+            && !names.contains(&entry.name.as_str())
+        {
             names.push(entry.name.as_str());
         }
     }
+    names
+}
+
+/// Selects deliverable organization credential names (`vault.tenant_secrets`):
+/// unrestricted on-demand connected apps (`Kind::Connection`) plus enabled MCP
+/// server credentials (inline `mcp:<id>` tokens and hosted-MCP connections).
+pub(super) fn collect_tenant_secret_names<'a>(
+    restrictions: &Restrictions,
+    enabled_mcp: &'a [afd_app::mcp::EnabledMcpServer],
+    hosted_mcp: &BTreeSet<&str>,
+    org_connection_names: &'a [String],
+    connectors: &dyn Connectors,
+) -> Vec<&'a str> {
+    let mut names: Vec<&'a str> = Vec::new();
+    for name in org_connection_names {
+        if restrictions.is_vault_restricted(name) {
+            continue;
+        }
+        let on_demand = connectors
+            .resolve(name)
+            .is_some_and(|connector| connector.supply() == Supply::OnDemand);
+        if on_demand && !names.contains(&name.as_str()) {
+            names.push(name.as_str());
+        }
+    }
+    push_mcp_names(&mut names, enabled_mcp, hosted_mcp);
+    names
 }
 
 fn push_mcp_names<'a>(
     names: &mut Vec<&'a str>,
-    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
-    by_name: &HashMap<&str, &SecretSummary>,
+    enabled_mcp: &'a [afd_app::mcp::EnabledMcpServer],
     hosted_mcp: &BTreeSet<&str>,
 ) {
     for server in enabled_mcp {
         let Some(secret) = server.secret_name.as_deref() else {
             continue;
         };
-        let eligible = by_name.get(secret).is_none_or(|entry| {
-            entry.kind() == Some(Kind::CustomSecret)
-                || (entry.kind() == Some(Kind::Connection) && hosted_mcp.contains(secret))
-        });
+        let eligible = server.provider.is_none() || hosted_mcp.contains(secret);
         if eligible && !names.contains(&secret) {
             names.push(secret);
         }
@@ -115,7 +110,7 @@ fn push_mcp_names<'a>(
 
 pub(super) fn build_workspace_capabilities(
     declared: &afd_credential::secrets::Declared,
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
     network: crate::policy::Network,
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
     let mut sign_ins = mintable_sign_ins(declared, network);
@@ -191,7 +186,7 @@ fn append_static_sign_ins(
 /// or backed by a restricted vault secret (`vault` namespace), as well as
 /// hosted MCP servers when no `workspace_mcp` preparer is wired.
 pub(super) fn filter_enabled_mcp(
-    enabled_mcp: &mut Vec<afd_connector::mcp::EnabledMcpServer>,
+    enabled_mcp: &mut Vec<afd_app::mcp::EnabledMcpServer>,
     restrictions: &Restrictions,
     has_workspace_mcp: bool,
 ) {
@@ -209,10 +204,10 @@ pub(super) fn filter_enabled_mcp(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::BTreeSet;
 
-    use afd_connector::mcp::{AuthKind, EnabledMcpServer};
-    use afd_connector::registry::test_apps::hosted_app;
+    use afd_app::mcp::{AuthKind, EnabledMcpServer};
+    use afd_app::registry::test_apps::hosted_app;
     use serde_json::json;
 
     use super::{append_static_sign_ins, filter_enabled_mcp, push_mcp_names};
@@ -250,7 +245,7 @@ mod tests {
         assert_eq!(slugs, ["public", "custom"]);
 
         let mut names = Vec::new();
-        push_mcp_names(&mut names, &servers, &HashMap::new(), &BTreeSet::new());
+        push_mcp_names(&mut names, &servers, &BTreeSet::new());
         assert_eq!(names, ["custom-sec"]);
 
         let declared = afd_credential::secrets::Declared::with_parts(

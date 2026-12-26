@@ -53,7 +53,7 @@ const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/perf.spec.ts",
   "test/acceptance/platform-operator-live.spec.ts",
   "test/acceptance/prime-release-scout-live.spec.ts",
-  "test/acceptance/prime-live-connectors-live.spec.ts",
+  "test/acceptance/prime-live-apps-live.spec.ts",
   "test/acceptance/prime-research-chat-live.spec.ts",
   "test/acceptance/prime-vault-sandbox-live.spec.ts",
   "test/acceptance/referential-integrity.spec.ts",

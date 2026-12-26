@@ -135,7 +135,7 @@ fn identity(values: &mut Values, settings: &ConfigToml) {
     insert(
         values,
         "SLACK_API_URL",
-        settings.connectors.slack_api_url.as_ref(),
+        settings.apps.slack_api_url.as_ref(),
     );
 }
 

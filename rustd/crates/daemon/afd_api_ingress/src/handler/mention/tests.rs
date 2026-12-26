@@ -2,7 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_connector::grant::BotIdentity;
+use afd_app::grant::BotIdentity;
 
 use super::{
     Asked, Parsed, REASON_BOT_MESSAGE, REASON_BOT_USER_UNKNOWN, REASON_UNREADABLE, parse,
@@ -252,6 +252,7 @@ fn restricted_notice_owner_falls_back_to_oldest_runnable_subscriber() {
     };
     let active = NoticeOwner {
         fleet: id(1),
+        workspace: id(9),
         status: FleetStatus::Active,
         restricted: false,
     };
@@ -261,6 +262,7 @@ fn restricted_notice_owner_falls_back_to_oldest_runnable_subscriber() {
     );
     let archived = NoticeOwner {
         fleet: id(1),
+        workspace: id(9),
         status: FleetStatus::Archived,
         restricted: true,
     };
@@ -270,17 +272,20 @@ fn restricted_notice_owner_falls_back_to_oldest_runnable_subscriber() {
     );
     let restricted = NoticeOwner {
         fleet: id(1),
+        workspace: id(9),
         status: FleetStatus::Active,
         restricted: true,
     };
     let subscribers = [
         Subscriber {
             fleet: id(3),
+            workspace: id(8),
             name: "later".to_owned(),
             runnable: true,
         },
         Subscriber {
             fleet: id(2),
+            workspace: id(7),
             name: "earlier".to_owned(),
             runnable: true,
         },
@@ -289,6 +294,7 @@ fn restricted_notice_owner_falls_back_to_oldest_runnable_subscriber() {
         super::notice::resolve_existing_owner(restricted.clone(), &subscribers),
         Some(NoticeOwner {
             fleet: id(2),
+            workspace: id(7),
             status: FleetStatus::Active,
             restricted: false,
         })

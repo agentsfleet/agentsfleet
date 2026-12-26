@@ -286,7 +286,7 @@ api = "https://api.clerk.com/v1"
 platform_admin_workspace_id = "01890a5d-ac96-774b-bcce-b302099a8062"
 [mcp]
 resource_url = "https://mcp.example.com/mcp"
-[connectors]
+[apps]
 slack_api_url = "https://slack.com/api"
 [telemetry]
 log_level = "debug"

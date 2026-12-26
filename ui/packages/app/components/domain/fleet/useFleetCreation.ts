@@ -1,6 +1,7 @@
 "use client";
 
 import type { AppendMessage } from "@assistant-ui/react";
+import type { DraftRepository } from "./new-fleet-drafts";
 import type { PendingSend } from "../conversation/delivery/useFleetPendingSends";
 import { MessageNotSentError } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,11 +28,23 @@ export type FleetCreation = {
   dismiss: (operationId: string) => void;
 };
 
-type CreateOperation = {operationId: string; model: string | null; files: readonly File[]};
+type CreateOperation = {
+  operationId: string;
+  model: string | null;
+  repositories: readonly DraftRepository[];
+  files: readonly File[];
+};
 type PendingCreation = PendingSend & CreateOperation;
 
 const NO_PENDING: readonly PendingSend[] = [];
+const NO_REPOS: readonly DraftRepository[] = [];
 const MINT_UNAVAILABLE = "This browser cannot name the message, so it was not sent. Try another browser.";
+
+export type FleetCreationOptions = {
+  repositories?: readonly DraftRepository[];
+  githubDisconnected?: boolean;
+  onCreated?: (workspace: string) => void;
+};
 
 /**
  * Sends a first message as `POST W/fleets`, then opens the fleet it made. A
@@ -39,25 +52,42 @@ const MINT_UNAVAILABLE = "This browser cannot name the message, so it was not se
  * message whose answer never came is sent again under the same operation, so
  * the daemon answers with the fleet it may already have made.
  */
-export function useFleetCreation(workspace: string, model: string | null): FleetCreation {
-  const {creating, destination, unsent, error, latest, create, remember, setError} = useCreateRequest(workspace);
+export function useFleetCreation(
+  workspace: string,
+  model: string | null,
+  options: FleetCreationOptions = {},
+): FleetCreation {
+  const repositories = options.repositories ?? NO_REPOS;
+  const githubDisconnected = options.githubDisconnected ?? false;
+  const {creating, destination, unsent, error, latest, create, remember, setError} = useCreateRequest(
+    workspace,
+    options.onCreated,
+  );
 
   const onNew = useCallback(async (message: AppendMessage): Promise<void> => {
     const text = fleetMessageText(message);
     const files = messageFiles(message);
     if (!text && !files.length) return;
-    const operation = operationFor(latest.current, text, model, files);
+    if (githubDisconnected && repositories.length > 0) {
+      setError("Reconnect GitHub to start a fleet with these repositories.");
+      throw new MessageNotSentError();
+    }
+    const operation = operationFor(latest.current, text, model, repositories, files);
     if (operation === null) {setError(MINT_UNAVAILABLE); throw new MessageNotSentError();}
     if (!await create(operation, text)) throw new MessageNotSentError();
-  }, [create, latest, model, setError]);
+  }, [create, githubDisconnected, latest, model, repositories, setError]);
 
   const resend = useCallback((operationId: string): void => {
     const entry = latest.current;
     if (entry?.operationId !== operationId) return;
-    const sendAs = operationFor(entry, entry.text, model, entry.files);
+    if (githubDisconnected && repositories.length > 0) {
+      setError("Reconnect GitHub to start a fleet with these repositories.");
+      return;
+    }
+    const sendAs = operationFor(entry, entry.text, model, repositories, entry.files);
     if (sendAs === null) {setError(MINT_UNAVAILABLE); return;}
     void create(sendAs, entry.text);
-  }, [create, latest, model, setError]);
+  }, [create, githubDisconnected, latest, model, repositories, setError]);
 
   const dismiss = useCallback((operationId: string): void => {
     if (latest.current?.operationId !== operationId) return;
@@ -71,8 +101,8 @@ export function useFleetCreation(workspace: string, model: string | null): Fleet
     [creating, destination, pending, error, onNew, resend, heldFilesFor, dismiss]);
 }
 
-/** One `POST W/fleets` at a time, cancelled with its page; a create that made no fleet stays as the unsent message. */
-function useCreateRequest(workspace: string) {
+/** One `POST W/fleets` at a time, cancelled with its page or workspace switch; a create that made no fleet stays as the unsent message. */
+function useCreateRequest(workspace: string, onCreated?: (createdWorkspace: string) => void) {
   const router = useRouter();
   const [stage, setStage] = useState<"idle" | "creating" | {destination: string}>("idle");
   const [unsent, setUnsent] = useState<PendingCreation | null>(null);
@@ -80,19 +110,38 @@ function useCreateRequest(workspace: string) {
   const latest = useRef<PendingCreation | null>(null);
   const busy = useRef(false);
   const owner = useRef(new AbortController());
+  const onCreatedRef = useRef(onCreated);
+  onCreatedRef.current = onCreated;
   useEffect(() => {
     const controller = new AbortController();
     owner.current = controller;
+    latest.current = null;
+    busy.current = false;
+    setUnsent(null);
+    setError(null);
+    setStage("idle");
     return () => controller.abort();
-  }, []);
+  }, [workspace]);
   const remember = useCallback((entry: PendingCreation | null) => {latest.current = entry; setUnsent(entry);}, []);
-  const create = useCallback(async ({operationId, model, files}: CreateOperation, text: string): Promise<boolean> => {
+  const create = useCallback(async ({operationId, model, repositories, files}: CreateOperation, text: string): Promise<boolean> => {
     if (busy.current) return false;
     busy.current = true;
+    const requestController = owner.current;
     setStage("creating"); setError(null);
     try {
-      const created = await createBeforeDeadline(workspace, {message: text, operation_id: operationId,
-        ...(model === null ? {} : {model_ref: model}), ...(files.length ? {files} : {})}, owner.current.signal);
+      const created = await createBeforeDeadline(workspace, {
+        message: text,
+        operation_id: operationId,
+        ...(model === null ? {} : {model_ref: model}),
+        ...(repositories.length ? {repositories: repositories.map(repo => ({
+          provider: repo.provider,
+          repository: repo.repository,
+          ...(repo.base_branch ? {base_branch: repo.base_branch} : {}),
+        }))} : {}),
+        ...(files.length ? {files} : {}),
+      }, requestController.signal);
+      onCreatedRef.current?.(workspace);
+      if (requestController.signal.aborted) return false;
       remember(null);
       // Keep creation pending until navigation replaces this composer.
       const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);
@@ -100,7 +149,8 @@ function useCreateRequest(workspace: string) {
       setStage({destination: href});
       return true;
     } catch (cause) {
-      remember({operationId, model, text, files, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
+      if (requestController.signal.aborted) return false;
+      remember({operationId, model, repositories, text, files, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
       setError(requestErrorMessage(cause));
       busy.current = false;
       setStage("idle");
@@ -129,11 +179,32 @@ async function createBeforeDeadline(workspace: string, request: CreateFleet, own
   }
 }
 
-// An unconfirmed create may already exist. Replay the model and operation the
-// daemon saw so a switch in the picker keeps the original request recoverable.
-function operationFor(previous: PendingCreation | null, text: string, model: string | null, files: readonly File[]): CreateOperation | null {
-  if (previous?.state === PENDING_SEND_STATE.UNKNOWN && previous.text === text && sameFiles(previous.files, files)) return previous;
-  try {return {operationId: mintOperationId(), model, files};} catch {return null;}
+// An unconfirmed create may already exist. Replay the model, repositories, and
+// operation the daemon saw so a switch in the picker keeps the original request recoverable.
+function operationFor(
+  previous: PendingCreation | null,
+  text: string,
+  model: string | null,
+  repositories: readonly DraftRepository[],
+  files: readonly File[],
+): CreateOperation | null {
+  if (
+    previous?.state === PENDING_SEND_STATE.UNKNOWN &&
+    previous.text === text &&
+    sameFiles(previous.files, files) &&
+    sameRepositories(previous.repositories, repositories)
+  ) {
+    return previous;
+  }
+  try {return {operationId: mintOperationId(), model, repositories, files};} catch {return null;}
+}
+
+function sameRepositories(a: readonly DraftRepository[], b: readonly DraftRepository[]): boolean {
+  return (
+    a.length === b.length &&
+    JSON.stringify(a.map((item) => [item.provider, item.repository, item.base_branch])) ===
+      JSON.stringify(b.map((item) => [item.provider, item.repository, item.base_branch]))
+  );
 }
 
 function outcomeOf(cause: unknown): PendingSend["state"] {

@@ -16,7 +16,7 @@ it("uses only supported native work records in a saved conversation; preserves e
   expect(trace?.name).toBe(ACTIVITY_TRACE_PART);
   const rows = readActivityTrace(trace?.data);
   expect(rows.map(row => row.label)).toEqual(["Read 3 files", "Viewed 2 images", "UI reviewer started", "Edited files, ran 3 commands",
-    "UI reviewer finished", "Used GitHub integration", "Started preview server"]);
+    "UI reviewer finished", "Used GitHub app", "Started preview server"]);
   expect(rows[0]?.detail).toBe("LaunchPage.tsx\ntheme.css\nlaunch-brief.md");
   expect(rows[4]?.detail).toContain("Two spacing issues were corrected");
   expect(rows[6]?.detail).toBe("bun run preview -- --host 127.0.0.1\nhttps://preview.example.test/launch");

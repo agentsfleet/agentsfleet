@@ -4,7 +4,7 @@ use af_core::id::Uuid7;
 use afd_approval::{
     AccessRestrictions, AddRepositoryOutcome, FleetRepositories as FleetRepositoriesStore, Inbox,
     RemoveRepositoryOutcome, RepositoryRow, RestoreOutcome, RestrictOutcome, RestrictionRow,
-    Result as ApprovalResult,
+    Result as ApprovalResult, UpdateRepositoryOutcome,
 };
 use jiff::Timestamp;
 
@@ -127,6 +127,18 @@ pub trait FleetRepositories: Send + Sync + std::fmt::Debug + 'static {
         now: Timestamp,
     ) -> impl Future<Output = ApprovalResult<AddRepositoryOutcome>> + Send;
 
+    /// Updates `base_branch` on one configured repository row in place.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    fn update_repository(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        repository_id: &Uuid7,
+        base_branch: Option<&str>,
+    ) -> impl Future<Output = ApprovalResult<UpdateRepositoryOutcome>> + Send;
+
     /// Removes one repository row by id.
     ///
     /// # Errors
@@ -166,6 +178,16 @@ impl FleetRepositories for FleetRepositoriesStore {
             base_branch,
             now,
         )
+    }
+
+    fn update_repository(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        repository_id: &Uuid7,
+        base_branch: Option<&str>,
+    ) -> impl Future<Output = ApprovalResult<UpdateRepositoryOutcome>> + Send {
+        Self::update(self, workspace, fleet, repository_id, base_branch)
     }
 
     fn remove_repository(

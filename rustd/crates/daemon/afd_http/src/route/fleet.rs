@@ -61,7 +61,7 @@ pub enum FleetRoute {
     AccessRestriction,
     /// The fleet's configured checkout repositories.
     Repositories,
-    /// Removing one checkout repository from the fleet.
+    /// Updating or removing one checkout repository on the fleet.
     Repository,
     /// What may wake the fleet besides its schedules.
     Triggers,
@@ -118,9 +118,8 @@ impl FleetRoute {
             | Self::Subagents => &[Verb::Get],
             Self::AccessRestrictions => &[Verb::Post],
             Self::DurableTask | Self::Turn | Self::ArtifactDownload => &[Verb::Get, Verb::Patch],
-            Self::Memory | Self::AccessRestriction | Self::Repository | Self::Trigger => {
-                &[Verb::Delete]
-            }
+            Self::Memory | Self::AccessRestriction | Self::Trigger => &[Verb::Delete],
+            Self::Repository => &[Verb::Patch, Verb::Delete],
             Self::MemoryAccess => &[Verb::Patch],
             Self::Messages | Self::Schedules | Self::Repositories => &[Verb::Get, Verb::Post],
             Self::Detail | Self::Schedule => &[Verb::Get, Verb::Patch, Verb::Delete],

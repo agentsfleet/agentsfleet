@@ -22,7 +22,7 @@ impl super::Connectors for OneOff {
 fn a_registered_on_demand_handle_resolves_to_its_connector() {
     let mintable = mintable(
         &Registry,
-        &json!({"integration": "github", "installation_id": "42", "app_id": "7"}),
+        &json!({"app": "github", "installation_id": "42", "app_id": "7"}),
     )
     .expect("github is declared and mints on demand");
 
@@ -40,13 +40,13 @@ fn everything_ambiguous_falls_through_to_a_stored_value() {
         // No integration field: an ordinary stored credential.
         json!({"api_token": "FlyTokenXyz"}),
         // Registered, but delivered inline.
-        json!({"integration": "static", "token": "ghp_abc"}),
+        json!({"app": "static", "token": "ghp_abc"}),
         // An api-key connector, deliberately undeclared.
-        json!({"integration": "datadog", "token": "z"}),
+        json!({"app": "datadog", "token": "z"}),
         // A typo.
-        json!({"integration": "githubb"}),
+        json!({"app": "githubb"}),
         // The field is not a string.
-        json!({"integration": 7}),
+        json!({"app": 7}),
         // The handle is not an object.
         json!(["github"]),
         json!(null),
@@ -68,15 +68,15 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
         &["api.acme.example"],
     ));
 
-    assert!(mintable(&Registry, &json!({"integration": "acme"})).is_none());
+    assert!(mintable(&Registry, &json!({"app": "acme"})).is_none());
     assert_eq!(
-        mintable(&fake, &json!({"integration": "acme"}))
+        mintable(&fake, &json!({"app": "acme"}))
             .expect("the fake declares it")
             .name(),
         "acme"
     );
     // And the fake does NOT silently answer for the shipped set.
-    assert!(mintable(&fake, &json!({"integration": "github"})).is_none());
+    assert!(mintable(&fake, &json!({"app": "github"})).is_none());
 }
 
 #[test]

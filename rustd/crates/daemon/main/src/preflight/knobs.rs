@@ -60,7 +60,7 @@ pub const PLATFORM_ADMIN_WORKSPACE_KNOB: &str = "PLATFORM_ADMIN_WORKSPACE_ID";
 
 /// Which Slack API the answer and interim posts go to.
 ///
-/// Optional, and its absence resolves to `afd_connector::slack::SLACK_API_BASE`.
+/// Optional, and its absence resolves to `afd_app::slack::SLACK_API_BASE`.
 /// A Slack that is not `slack.com` — a government tenancy, a regional
 /// deployment, a local stand-in — is a different base, and the outbound worker
 /// and the interim message poster must post to the same one.

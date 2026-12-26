@@ -26,7 +26,7 @@ use serde::Deserialize;
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::{FleetAccess as _, TenantPlane, WorkspaceConnectors as _};
+use crate::services::{FleetAccess as _, TenantPlane, WorkspaceApps as _};
 
 #[cfg(feature = "openapi")]
 pub(crate) use self::list::__path_list;

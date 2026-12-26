@@ -77,6 +77,9 @@ fn should_fail_closed_into_unplaceable_never_custom_secret() {
         None,
         Some("a-kind-no-build-spells"),
         Some("provider_key_v2"),
+        // An organization token must never surface as a selectable workspace
+        // secret, even if the row has a plausible provider, host and shape.
+        Some("mcp_token"),
         Some(""),
         Some("PROVIDER_KEY"),
     ] {

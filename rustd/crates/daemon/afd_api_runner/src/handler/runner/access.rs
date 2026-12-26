@@ -32,7 +32,6 @@ const EVENT_FAILED: &str = "runner_access_failed";
 const DETAIL_MALFORMED: &str = "Malformed access body";
 const DETAIL_NAME: &str = "provide one workspace secret, connected app, or MCP server name";
 
-const STATE_DAEMON_MANAGED: &str = "daemon_managed_integration";
 const STATE_PROVIDER_NOT_CONNECTED: &str = "provider_not_connected";
 const STATE_SUPERSEDED: &str = "superseded";
 
@@ -85,9 +84,7 @@ pub(crate) async fn request<D: RunnerPlane>(
 
 fn conflict_state(error: &afd_fleet::Error) -> Option<&'static str> {
     let code = error.code();
-    if code == error_code::FLEET_ACCESS_DAEMON_MANAGED {
-        Some(STATE_DAEMON_MANAGED)
-    } else if code == error_code::FLEET_PROVIDER_NOT_CONNECTED {
+    if code == error_code::FLEET_PROVIDER_NOT_CONNECTED {
         Some(STATE_PROVIDER_NOT_CONNECTED)
     } else if code == error_code::RUN_STALE_FENCING_TOKEN {
         Some(STATE_SUPERSEDED)

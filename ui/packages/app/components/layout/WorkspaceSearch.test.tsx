@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 const destinations = vi.hoisted(() => vi.fn());
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({serviceDestinations: destinations}));
+vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({serviceDestinations: destinations}));
 destinations.mockResolvedValue([]);
 
 afterEach(() => {cleanup(); vi.restoreAllMocks();});
@@ -50,7 +50,7 @@ it("finds workspace fleets by keyboard, follows more results and remembers the o
   fireEvent.keyDown(field, {key:"Enter"});
   expect(screen.getByRole("status").textContent).toContain("No matches");
   fireEvent.change(field, {target: {value: "connected apps"}});
-  expect(screen.getByRole("link", {name:"Apps & tools"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations`);
+  expect(screen.getByRole("link", {name:"Apps & tools"}).getAttribute("href")).toBe("/settings/apps");
   fireEvent.keyDown(field, {key: "Enter", isComposing: true});
   expect(screen.getByRole("dialog")).toBeTruthy();
   fireEvent.keyDown(field, {key: "Enter"});
@@ -80,7 +80,7 @@ it("opens the matching app or server in this workspace, with access status", asy
     fireEvent.change(field, {target: {value: query}});
     const link = await screen.findByRole("link", {name});
     expect(document.activeElement).toBe(field);
-  expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations#${id}`);
+  expect(link.getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#${id}`);
     expect(screen.queryByText(/No matches/)).toBeNull();
   }
   fireEvent.keyDown(field, {key: "Enter"});
@@ -104,7 +104,7 @@ it("ignores destinations from a workspace that is no longer open", async () => {
 });
 
 it("distinguishes the active Apps & tools navigation icon from the search shortcut", () => {
-  render(<NavSection items={WORKSPACE_NAV} activeHref={`/w/${WORKSPACE}/integrations`} workspaceId={WORKSPACE}
+  render(<NavSection items={WORKSPACE_NAV} activeHref="/settings/apps" workspaceId={WORKSPACE}
     collapsed={false} onNavigate={vi.fn()} />);
   const link = screen.getByRole("link", {name: "Apps & tools"});
   expect(link.querySelector("svg")?.getAttribute("stroke-width")).toBe("2.1");

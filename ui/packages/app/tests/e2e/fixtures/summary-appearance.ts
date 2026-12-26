@@ -42,8 +42,8 @@ export async function expectSummaryFonts(panel: Locator) {
 }
 
 export const changedFileSelectors = [
-  ["h2"],
-  ["li"], ["li > :first-child"], ["li > :nth-child(2)"], ["li > :nth-child(3)"],
+  ["summary"], ["summary > :first-child"],
+  ["li"], ["li > :first-child"], ["li > :nth-child(2)"],
 ] as const;
 
 export async function expectApprovalAppearance(pending: Locator, sample: Locator) {

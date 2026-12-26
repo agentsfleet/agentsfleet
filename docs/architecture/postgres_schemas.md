@@ -68,7 +68,7 @@ Put each static statement in a `.sql` file beside the Rust function that runs it
 Load it with `include_str!` and document its parameters, permissions and locks.
 The code that accesses a table uses the caller's connection or transaction directly.
 
-If you rename a column, the `afd_fleet` integration test `integration_statements` can find queries that still use its old name.
+If you rename a column, the `afd_fleet` integration test `test_integration_statements` can find queries that still use its old name.
 It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ### Layout
@@ -77,9 +77,9 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 |---|---|
 | `identity` | Accounts, people, workspaces, memberships, invites, and self-hosted Rauthy user API keys (`api_keys`; hosted keys live in Clerk) |
 | `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
-| `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
+| `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound app replies (`done_app_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
-| `connector` | The list of apps, outside accounts, channel bindings, person links, and remote MCP servers |
+| `app` | The app catalogue, organization connections, channel bindings, person links, OAuth nonces, and organization Model Context Protocol (MCP) servers |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
 | `billing` | The wallet and every charge against it |
 | `vault` | Encrypted secrets |
@@ -138,7 +138,7 @@ A durable task's accepted plan is its source turn's `plan` column (`loops.active
                 loops.subagent_roles, runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
  loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
  loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, threads, turns: no foreign key
- loops.items ──▶ fleet.fleets;  loops.done_connector_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
+ loops.items ──▶ fleet.fleets;  loops.done_app_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
  loops.replay_receipts: no foreign keys
 ```
 
@@ -176,16 +176,16 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 `idx_runs_runner_id_unbilled` lets a runner's retirement refuse a host that still owes an unbilled runtime tail (`delete_runner_if_in_state.sql`).
 Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table holds them.
 
-### connector
+### app
 
 | Table | Purpose |
 |---|---|
-| `apps` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](connectors.md#the-registry). |
-| `installs` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a workspace, plus public display and routing `metadata` JSONB; credentials stay in the vault |
-| `person_links` | An OAuth-proved Slack person bound to a workspace member; cascades with the install |
+| `catalog` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](apps.md#the-registry). |
+| `connections` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a tenant (`tenant_id`), plus public display and routing `metadata` JSONB; credentials stay in `vault.tenant_secrets` |
+| `person_links` | An OAuth-proved Slack person bound to a tenant member (`connection_id` referencing `app.connections(id)`); cascades with the connection |
 | `channels` | The Slack channel that owns a fleet's notices |
 | `oauth_nonces` | A connect's single-use 256-bit state nonce, stored as a SHA-256 digest; spent by `DELETE … RETURNING` |
-| `mcp_servers` | Workspace Model Context Protocol (MCP) server definitions with `probe_status` JSONB |
+| `mcp_servers` | Organization Model Context Protocol (MCP) server definitions (`tenant_id`) with `probe_status` JSONB |
 
 ### model
 
@@ -218,7 +218,8 @@ These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
 
 | Table | Purpose |
 |---|---|
-| `vault.secrets` | One encrypted secret per workspace and key name, with explicit `meta_kind` and optional unique-per-workspace `meta_host` (`custom_secret`) |
+| `vault.secrets` | One encrypted secret per workspace and key name, with explicit `meta_kind` and required `meta_host` (`custom_secret`) |
+| `vault.tenant_secrets` | One encrypted organization secret per tenant and key name (app connection handles and inline write-only MCP tokens) |
 | `memory.entries` | Facts a fleet remembers across turns |
 | `memory.ingest_jobs` | Settled turns awaiting fact extraction, with one job per fleet and turn |
 
@@ -231,16 +232,16 @@ The API switches to that role inside the transaction.
 - **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, access restrictions, repositories, channels, memory, active runs, tasks, and checkpoints.
   It also queues bucket removal in `runner.checkpoint_purges`.
   Keeps usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
-- **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
+- **Workspace.** Goes: its fleets as above, workspace secrets, private bases, pages and checkpoint objects.
   Stays: usage events, task and commit receipts, retry receipts, checkpoint purges.
-- **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, and runners with their connections and history.
+- **Tenant (account erasure).** Goes: workspaces as above, organization app connections (`app.connections`, cascading `app.person_links`), organization MCP servers (`app.mcp_servers`), organization vault entries (`vault.tenant_secrets`), users, wallet, tenant models, invites, and runners with their connections and history.
   Stays: usage events and daily rows; runs, naming no runner.
 - **Runner retired after revoke.** Goes: its connections, parks and history. Stays: usage events and settled runs, with `runner_id` set NULL.
 - **OAuth nonce.** Deleted when spent; expired nonces are refused on read.
 
 ## Limits
 
-- `fleet.approvals.turn_id` and `loops.done_connector_turns.turn_id` hold a turn id with no foreign key.
+- `fleet.approvals.turn_id` and `loops.done_app_turns.turn_id` hold a turn id with no foreign key.
 - No retention policy exists; nothing deletes settled runs or runner history.
 
 ## Related

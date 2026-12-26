@@ -15,7 +15,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::{Kek, SecretBytes};
 use af_observability::Analytics;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use afd_db::Db;
 use afd_sse::Live;
 

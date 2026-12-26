@@ -55,7 +55,7 @@ pub fn policy() -> ExecutionPolicy<'static> {
         secrets_map: Some(secrets()),
         mintable: vec![Mintable {
             name: GITHUB_CREDENTIAL.into(),
-            integration: GITHUB_CREDENTIAL.into(),
+            app: GITHUB_CREDENTIAL.into(),
             allowed_hosts: vec!["api.github.com".into(), "uploads.github.com".into()],
         }],
         mcp_servers: Vec::new(),

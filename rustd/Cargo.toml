@@ -87,7 +87,7 @@ members = [
     "crates/daemon/afd_auth",
     "crates/daemon/afd_billing",
     "crates/daemon/afd_bus",
-    "crates/daemon/afd_connector",
+    "crates/daemon/afd_app",
     "crates/daemon/afd_credential",
     "crates/daemon/afd_cron",
     "crates/daemon/afd_db",
@@ -258,7 +258,7 @@ afd_bus = { path = "crates/daemon/afd_bus" }
 # rather than a module in `afd_api` for the reason `afd_ingress` is one — the
 # state machine and the vendor conversation are decided with no router in
 # sight, and `afd_api` is already the workspace's largest crate.
-afd_connector = { path = "crates/daemon/afd_connector" }
+afd_app = { path = "crates/daemon/afd_app" }
 # What a run may USE: the declared secret, the vault that opens it, the provider
 # it dials, the token a broker mints. Split from afd_fleet once the one misfiled
 # file (an `impl Plane` living under credential/) stopped tying it to the run.

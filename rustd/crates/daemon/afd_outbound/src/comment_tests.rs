@@ -1,6 +1,6 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_connector::Provider;
+use afd_app::Provider;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{
@@ -122,6 +122,7 @@ async fn comment_poster_handles_retryable_tokens_truncation_and_post_errors() {
     };
     let job = Outgoing {
         fleet_id: id.clone(),
+        tenant_id: id.clone(),
         workspace_id: id.clone(),
         turn_id: id,
         provider: "github".into(),

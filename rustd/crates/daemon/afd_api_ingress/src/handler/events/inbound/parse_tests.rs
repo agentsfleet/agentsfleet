@@ -1,6 +1,6 @@
 //! A reply follows the issue or ticket named in the originating event.
 
-use afd_connector::Provider;
+use afd_app::Provider;
 use serde_json::{Value, json};
 
 use super::parse::{MAX_ZOHO_BATCH_ITEMS, ParsedInbound, REASON_SELF_LOOP, parse, parse_many};

@@ -20,6 +20,7 @@ test("the title comparison hand-back, wait receipt and sidebar preserve the reco
     await page.goto(chatProbe + "?alignment=1&toolCases=" + scenario);
     const chat = page.getByRole("log", {name: "Chat"});
     const progress = chat.getByRole("region", {name: "Subagents"});
+    await page.getByText("Run activity", {exact: true}).click();
     const sidebar = page.getByRole("complementary", {name: "Summary"}).getByRole("region", {name: "Subagents"});
     await expect(progress.getByText("Subagent 1", {exact: true})).toBeVisible();
     await expect(sidebar.locator("summary")).toContainText("Subagent 1");

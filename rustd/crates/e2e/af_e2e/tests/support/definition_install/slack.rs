@@ -9,7 +9,7 @@ use super::install_with;
 use crate::e2e::{Scenario, unique_ids};
 use af_core::id::Uuid7;
 use af_webhook::{Scheme, test_util::signature};
-use afd_connector::{Provider, test_util::FakeSlack};
+use afd_app::{Provider, test_util::FakeSlack};
 use afd_db::test_util::{InstallSeed, WorkspaceSeed};
 use agentsfleetd::{
     preflight::{PLATFORM_ADMIN_WORKSPACE_KNOB, SLACK_API_URL_KNOB},
@@ -85,7 +85,7 @@ impl Producer {
     pub(crate) async fn deliver(&self, scene: &Scenario) -> Value {
         let response = self
             .client
-            .post(format!("{}/v1/connectors/slack/events", scene.base))
+            .post(format!("{}/v1/apps/slack/events", scene.base))
             .header("x-slack-request-timestamp", &self.timestamp)
             .header("x-slack-signature", &self.signature)
             .header("content-type", "application/json")
@@ -136,8 +136,14 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         .insert(&mut *connection)
         .await
         .expect("the app workspace seeds");
+    let tenant_id: Uuid7 =
+        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(&scene.workspace)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("workspace tenant");
     let metadata = json!({"bot_user_id": BOT}).to_string();
-    InstallSeed::new(Provider::Slack.id(), team, &scene.workspace)
+    InstallSeed::new(Provider::Slack.id(), team, &tenant_id)
         .metadata_json(&metadata)
         .at(scene.seeded_at)
         .insert(&mut *connection)

@@ -41,7 +41,6 @@
         "remark-gfm": "^4.0.1",
         "tw-animate-css": "^1.5.0",
         "uuid": "^14.0.3",
-        "valibot": "^1.6.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -1993,8 +1992,6 @@
     "use-sync-external-store": ["use-sync-external-store@1.7.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A=="],
 
     "uuid": ["uuid@14.0.3", "", { "bin": { "uuid": "dist-node/bin/uuid" } }, "sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw=="],
-
-    "valibot": ["valibot@1.6.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ=="],
 
     "vercel": ["vercel@65.16.0", "", { "dependencies": { "@vercel/cli-support": "65.16.0" }, "optionalDependencies": { "@vercel/vc-native-darwin-arm64": "65.16.0", "@vercel/vc-native-darwin-x64": "65.16.0", "@vercel/vc-native-linux-arm64": "65.16.0", "@vercel/vc-native-linux-arm64-musl": "65.16.0", "@vercel/vc-native-linux-x64": "65.16.0", "@vercel/vc-native-linux-x64-musl": "65.16.0", "@vercel/vc-native-win32-arm64": "65.16.0", "@vercel/vc-native-win32-x64": "65.16.0" }, "bin": { "vc": "dist/vc.js", "vercel": "dist/vc.js" } }, "sha512-7CUcU+L5sfNhBFN1bxiUrhMiAng9Sfsgvu7JRhr/wcCqxplFsRIEvLXzHl6XhAMEfnl07iL3yUiR5/fICeO++w=="],
 

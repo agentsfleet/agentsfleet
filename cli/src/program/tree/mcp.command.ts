@@ -1,4 +1,4 @@
-// Workspace remote HTTPS MCP servers (`agentsfleet mcp ...`).
+// Organization remote HTTPS MCP servers (`agentsfleet mcp ...`).
 
 import { Argument, Command, Flag } from "effect/cli";
 import {
@@ -36,8 +36,8 @@ const mcpAuthKindFlag = Flag.String("auth-kind").pipe(
   Flag.optional,
 );
 
-const mcpSecretFlag = Flag.String("secret").pipe(
-  Flag.withDescription("Existing workspace vault secret name holding the auth token"),
+const mcpCredentialFlag = Flag.String("credential").pipe(
+  Flag.withDescription("Write-only bearer token or header value (pass @- to read from stdin)"),
   Flag.withMetavar(METAVAR.name),
   Flag.optional,
 );
@@ -54,7 +54,7 @@ const mcpDisabledFlag = Flag.Boolean("disabled").pipe(
 );
 
 const mcpListCommand = Command.make(VERB.list, { workspace: workspaceFlag }).pipe(
-  Command.withDescription("List remote MCP servers in this workspace"),
+  Command.withDescription("List remote MCP servers in this organization"),
   guardedHandler(({ workspace }) => mcpListEffect(opt(workspace))),
 );
 
@@ -63,19 +63,19 @@ const mcpAddCommand = Command.make("add", {
   url: mcpUrlFlag,
   name: mcpDisplayNameFlag,
   authKind: mcpAuthKindFlag,
-  secret: mcpSecretFlag,
+  credential: mcpCredentialFlag,
   header: mcpHeaderFlag,
   disabled: mcpDisabledFlag,
   workspace: workspaceFlag,
 }).pipe(
-  Command.withDescription("Connect a remote HTTPS MCP server to this workspace"),
-  guardedHandler(({ slug, url, name, authKind, secret, header, disabled, workspace }) =>
+  Command.withDescription("Connect a remote HTTPS MCP server to this organization"),
+  guardedHandler(({ slug, url, name, authKind, credential, header, disabled, workspace }) =>
     mcpAddEffect({
       slug,
       url,
       displayName: opt(name),
       authKind: opt(authKind),
-      secret: opt(secret),
+      token: opt(credential),
       header: opt(header),
       disabled,
       workspace: opt(workspace),
@@ -87,7 +87,7 @@ const mcpEnableCommand = Command.make("enable", {
   server: mcpTargetArgument,
   workspace: workspaceFlag,
 }).pipe(
-  Command.withDescription("Enable a workspace MCP server for all fleets"),
+  Command.withDescription("Enable an organization MCP server for all fleets"),
   guardedHandler(({ server, workspace }) => mcpSetEnabledEffect(server, true, opt(workspace))),
 );
 
@@ -95,7 +95,7 @@ const mcpDisableCommand = Command.make("disable", {
   server: mcpTargetArgument,
   workspace: workspaceFlag,
 }).pipe(
-  Command.withDescription("Disable a workspace MCP server without deleting it"),
+  Command.withDescription("Disable an organization MCP server without deleting it"),
   guardedHandler(({ server, workspace }) => mcpSetEnabledEffect(server, false, opt(workspace))),
 );
 
@@ -103,7 +103,7 @@ const mcpRemoveCommand = Command.make("remove", {
   server: mcpTargetArgument,
   workspace: workspaceFlag,
 }).pipe(
-  Command.withDescription("Remove a remote MCP server from this workspace"),
+  Command.withDescription("Remove a remote MCP server from this organization"),
   guardedHandler(({ server, workspace }) => mcpRemoveEffect(server, opt(workspace))),
 );
 

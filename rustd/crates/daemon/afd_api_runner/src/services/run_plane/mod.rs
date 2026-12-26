@@ -148,14 +148,14 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
-        channel: Option<&afd_connector::slack::ChannelTarget>,
+        channel: Option<&afd_app::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send;
 
     /// Sends one push notification for a proven live run through the connected
     /// notification vendor, masking fleet static secrets.
     ///
     /// # Errors
-    /// Returns `UZ-CONN-010..014` for missing connection, missing platform bag,
+    /// Returns `UZ-APP-010..014` for missing connection, missing platform bag,
     /// vendor refusal, 429 allowance exhaustion, or delivery timeout.
     fn notify(
         &self,

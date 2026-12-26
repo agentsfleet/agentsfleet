@@ -9,7 +9,7 @@ use af_core::repair;
 use af_core::turn::label;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::run::RunPayload;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_vault::SecretSummary;
 use jiff::Timestamp;
 
@@ -22,12 +22,15 @@ use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
 pub(in crate::run) use self::select::hosted_mcp_allowed;
-use self::select::{build_mcp_policies, build_workspace_capabilities, collect_credential_names};
+use self::select::{
+    build_mcp_policies, build_workspace_capabilities, collect_tenant_secret_names,
+    collect_workspace_secret_names,
+};
 
 struct PreparedDelivery {
     declared: afd_credential::secrets::Declared,
     repository_binding: Option<RepositoryBinding>,
-    enabled_mcp: Vec<afd_connector::mcp::EnabledMcpServer>,
+    enabled_mcp: Vec<afd_app::mcp::EnabledMcpServer>,
     notify: build::NotifyReadiness,
     capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
 }
@@ -156,20 +159,23 @@ impl RunService {
         acquired: &Acquired,
         network: Network,
     ) -> Result<PreparedDelivery> {
-        let (restrictions, checkout_repos, enabled_mcp, vault_entries) =
+        let (restrictions, checkout_repos, enabled_mcp, vault_entries, org_connections) =
             self.read_access_and_mcp(acquired).await?;
         let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
-        let credential_names = collect_credential_names(
+        let workspace_names = collect_workspace_secret_names(&restrictions, &vault_entries);
+        let tenant_names = collect_tenant_secret_names(
             &restrictions,
             &enabled_mcp,
             &hosted_mcp,
-            &vault_entries,
+            &org_connections,
             self.broker.connectors(),
         );
         let declared = afd_credential::secrets::declared_workspace_defaults(
             &self.vault,
+            &acquired.opened.tenant_id,
             &acquired.workspace_id,
-            &credential_names,
+            &workspace_names,
+            &tenant_names,
             &hosted_mcp,
             self.broker.connectors(),
         )
@@ -177,7 +183,7 @@ impl RunService {
         let available_providers: std::collections::BTreeMap<&str, Option<&str>> = declared
             .mintable()
             .iter()
-            .map(|entry| (entry.integration.as_ref(), entry.git_origin.as_deref()))
+            .map(|entry| (entry.app.as_ref(), entry.git_origin.as_deref()))
             .collect();
         let read_only = acquired.durable_task_id.is_some()
             || acquired
@@ -195,7 +201,7 @@ impl RunService {
             if restrictions.is_vault_restricted(Provider::Pushover.grant_key()) {
                 (false, false)
             } else {
-                self.notify_readiness(&acquired.workspace_id, &vault_entries)
+                self.notify_readiness(&acquired.opened.tenant_id, &org_connections)
                     .await?
             };
         Ok(PreparedDelivery {
@@ -240,19 +246,18 @@ impl RunService {
     ) -> Result<(
         Restrictions,
         CheckoutRepositories,
-        Vec<afd_connector::mcp::EnabledMcpServer>,
+        Vec<afd_app::mcp::EnabledMcpServer>,
         Vec<SecretSummary>,
+        Vec<String>,
     )> {
         let mut connection = self.runs.pool().acquire().await?;
         let restrictions = Restrictions::read_on(&mut connection, &acquired.fleet_id).await?;
         let checkout_repos =
             CheckoutRepositories::read_on(&mut connection, &acquired.fleet_id).await?;
-        let mut enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
-            &mut connection,
-            &acquired.workspace_id,
-        )
-        .await
-        .map_err(crate::error::query("list enabled workspace mcp servers"))?;
+        let mut enabled_mcp =
+            afd_app::mcp::McpServers::list_enabled_on(&mut connection, &acquired.opened.tenant_id)
+                .await
+                .map_err(crate::error::query("list enabled organization mcp servers"))?;
         drop(connection);
         select::filter_enabled_mcp(
             &mut enabled_mcp,
@@ -261,13 +266,23 @@ impl RunService {
         );
         if let Some(directory) = &self.runs.workspace_mcp {
             enabled_mcp = directory
-                .prepare_enabled(&acquired.workspace_id, enabled_mcp)
+                .prepare_enabled(&acquired.opened.tenant_id, enabled_mcp)
                 .await;
         }
         let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
             .list(&acquired.workspace_id)
             .await?;
-        Ok((restrictions, checkout_repos, enabled_mcp, vault_entries))
+        let org_connections = self
+            .vault
+            .tenant_list_names_by_kind(&acquired.opened.tenant_id, afd_vault::Kind::Connection)
+            .await?;
+        Ok((
+            restrictions,
+            checkout_repos,
+            enabled_mcp,
+            vault_entries,
+            org_connections,
+        ))
     }
 
     fn repair_branch(turn_id: &str, binding: Option<&RepositoryBinding>) -> Option<String> {

@@ -96,9 +96,9 @@ scopes! {
     /// Restrict workspace access on a fleet.
     AccessWrite => "access:write",
     /// Read connector status.
-    ConnectorRead => "connector:read",
+    AppRead => "app:read",
     /// Start a connector connect flow.
-    ConnectorWrite => "connector:write",
+    AppWrite => "app:write",
     /// Read the priced model catalogue.
     ModelRead => "model:read",
     /// Create, update and delete model catalogue rows.
@@ -182,7 +182,7 @@ const HIERARCHY: [(Scope, &[Scope]); 12] = [
     (Scope::ApikeyAdmin, &[Scope::ApikeyWrite, Scope::ApikeyRead]),
     (Scope::ApikeyWrite, &[Scope::ApikeyRead]),
     (Scope::AccessWrite, &[Scope::AccessRead]),
-    (Scope::ConnectorWrite, &[Scope::ConnectorRead]),
+    (Scope::AppWrite, &[Scope::AppRead]),
     (Scope::ModelAdmin, &[Scope::ModelRead]),
     (Scope::PlatformKeyAdmin, &[Scope::PlatformKeyRead]),
     (Scope::RunnerWrite, &[Scope::RunnerRead]),
@@ -301,7 +301,7 @@ pub const TENANT_OWNER_GRANT: [Scope; 9] = [
     Scope::SecretWrite,
     Scope::ApikeyAdmin,
     Scope::AccessWrite,
-    Scope::ConnectorWrite,
+    Scope::AppWrite,
     Scope::BillingRead,
     Scope::WorkspaceAdmin,
     Scope::ApprovalResolve,

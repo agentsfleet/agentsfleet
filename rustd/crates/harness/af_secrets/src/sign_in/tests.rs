@@ -118,6 +118,26 @@ fn should_refuse_fields_outside_a_shape() {
             Refusal::InvalidHost,
         ),
         (json!({"token": "t", "host": ""}), Refusal::InvalidHost),
+        (
+            json!({"token": "t", "host": "https://user:pass@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "https://user@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "https://@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "ftp://api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "api..example.com"}),
+            Refusal::InvalidHost,
+        ),
         (json!({"token": "t", "host": 42}), Refusal::InvalidHost),
         (json!({"token": 42}), Refusal::EmptyValue),
         (
@@ -143,6 +163,27 @@ fn should_refuse_fields_outside_a_shape() {
         let err = SignIn::parse(&obj(&body)).expect_err("must refuse");
         assert_eq!(err, expected, "body {body}");
         assert_ne!(err.detail(), "");
+    }
+}
+
+#[test]
+fn should_refuse_triple_slash_userinfo_host() {
+    for bad in [
+        "https:///@api.example.com",
+        "/@api.example.com",
+        "///@api.example.com",
+        r"https://\/@api.example.com",
+        "https:/@api.example.com?://x",
+        r"https:\@api.example.com?://x",
+        "https:@api.example.com?://x",
+        r"https:\@api.example.com",
+        "https:///api.example.com?://x",
+        "ftp://api.example.com",
+    ] {
+        assert_eq!(canonical_host(bad), None, "raw {bad}");
+        let err = SignIn::parse(&obj(&json!({"token": "t", "host": bad})))
+            .expect_err("must refuse malformed @ authority");
+        assert_eq!(err, Refusal::InvalidHost, "raw {bad}");
     }
 }
 

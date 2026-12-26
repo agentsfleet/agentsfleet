@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
-use afd_connector::Grants;
-use afd_connector::slack::ChannelTarget;
+use afd_app::Grants;
+use afd_app::slack::ChannelTarget;
 use afd_db::test_util::{mint_id, unreachable_db};
 use afd_vault::Vault;
 

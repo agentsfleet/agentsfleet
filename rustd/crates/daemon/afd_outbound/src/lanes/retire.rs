@@ -145,6 +145,7 @@ mod tests {
             outgoing: Outgoing {
                 provider: "slack".to_owned(),
                 destination: "thread".to_owned(),
+                tenant_id: id("0199a0b0-0002-7000-8000-000000000002"),
                 workspace_id: id("0199a0b0-0002-7000-8000-000000000002"),
                 fleet_id: id("0199a0b0-0002-7000-8000-000000000003"),
                 turn_id: id("0199a0b0-0002-7000-8000-000000000004"),
@@ -209,6 +210,7 @@ mod tests {
             outgoing: Outgoing {
                 provider: "slack".to_owned(),
                 destination: "thread".to_owned(),
+                tenant_id: id("0199a0b0-0002-7000-8000-000000000002"),
                 workspace_id: id("0199a0b0-0002-7000-8000-000000000002"),
                 fleet_id: id("0199a0b0-0002-7000-8000-000000000003"),
                 turn_id: event.clone(),

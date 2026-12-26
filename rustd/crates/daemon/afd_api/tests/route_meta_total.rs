@@ -21,8 +21,8 @@
 use std::collections::HashSet;
 
 use afd_http::route::{
-    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, McpRoute, OpsRoute, RunnerOpsRoute,
-    RunnerRoute, TenantRoute, WebhookRoute, WorkspaceRoute,
+    AdminRoute, AppRoute, AuthRoute, FleetRoute, McpRoute, OpsRoute, RunnerOpsRoute, RunnerRoute,
+    TenantRoute, WebhookRoute, WorkspaceRoute,
 };
 use afd_http::route::{Guard, Route, RouteClass};
 
@@ -168,6 +168,8 @@ const TURN_UPLOAD_DOWNLOAD_ADDITIONS: usize = 1;
 const ARTIFACT_ADDITIONS: usize = 2;
 /// The MCP server AI apps connect to, and its two discovery addresses.
 const MCP_ENDPOINT_ADDITIONS: usize = 3;
+/// Organization-scoped GitHub App repository and branch discovery routes.
+const GITHUB_DISCOVERY_ADDITIONS: usize = 2;
 
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
@@ -201,7 +203,8 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     - RETIRED_CLI_CREDENTIAL_ROUTES
     + TURN_UPLOAD_DOWNLOAD_ADDITIONS
     + ARTIFACT_ADDITIONS
-    + MCP_ENDPOINT_ADDITIONS;
+    + MCP_ENDPOINT_ADDITIONS
+    + GITHUB_DISCOVERY_ADDITIONS;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.
@@ -234,7 +237,7 @@ fn test_every_route_is_walked_exactly_once() {
         + WebhookRoute::ALL.len()
         + WorkspaceRoute::ALL.len()
         + FleetRoute::ALL.len()
-        + ConnectorRoute::ALL.len()
+        + AppRoute::ALL.len()
         + RunnerRoute::ALL.len()
         + RunnerOpsRoute::ALL.len()
         + McpRoute::ALL.len();
@@ -323,13 +326,20 @@ fn test_only_probes_and_streams_escape_the_request_ceiling() {
 fn test_ownership_is_checked_exactly_where_the_path_names_a_workspace() {
     for route in Route::all() {
         let meta = route.meta();
-        let addressed = meta.template.contains(afd_http::route::WORKSPACE_PARAMETER);
+        let expected = if meta.template.contains(afd_http::route::WORKSPACE_PARAMETER) {
+            afd_http::route::Ownership::Workspace
+        } else if afd_http::route::TENANT_OWNED_PREFIXES
+            .iter()
+            .any(|prefix| meta.template.starts_with(prefix))
+        {
+            afd_http::route::Ownership::CurrentTenant
+        } else {
+            afd_http::route::Ownership::None
+        };
         assert_eq!(
-            meta.ownership.is_checked(),
-            addressed,
-            "{}: template names a workspace = {addressed}, ownership checked = {}",
-            meta.template,
-            meta.ownership.is_checked()
+            meta.ownership, expected,
+            "{}: expected ownership {expected:?}, got {:?}",
+            meta.template, meta.ownership
         );
     }
 }

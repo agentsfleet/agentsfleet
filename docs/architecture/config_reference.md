@@ -284,7 +284,7 @@ See [API resources](./api_resources.md#shared-wire-rules) for retry errors.
 | `platform_key_cache_minutes` | 5 | A rotated platform model key should reach runs sooner |
 | `assumed_token_ttl_minutes` | 5 | A provider's tokens without an expiry live longer or shorter |
 
-#### `[connectors]`
+#### `[apps]`
 
 | Key | Default | Change it when… |
 |---|---|---|

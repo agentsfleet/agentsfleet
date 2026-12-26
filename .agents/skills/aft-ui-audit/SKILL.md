@@ -11,8 +11,8 @@ Never modify the application (`ui/packages/app/**`), reference (`docs/human_app.
 
 ## Approved visual baseline
 
-- **Reference file:** `docs/human_app.html` at commit `a21fee44533751bdd8787abfa525039d2f1a3a27`
-- **Pinned SHA-256:** `429d6041b723e3d30cec5520ac8fd4c0b335d957c4086313fad0410f17e4bce8`
+- **Reference file:** `docs/human_app.html` at commit `5202d86153375138e7cc29c6a1317fc9e2e9edd81`
+- **Pinned SHA-256:** `2cc13bd90373266dce3eb55827495e16d2b88a1461b2bb459a9ca588b465be32`
 - Open the reference from a checkout of the repository so its relative fonts, scripts, and images resolve cleanly.
 - `--inventory` and every audit run verify the digest against the pinned baseline and report any drift explicitly. Never silently accept a new baseline.
 
@@ -67,8 +67,9 @@ Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×84
    - **Tier 3 (Unresolved failure):** Use red (`#ffb6bb` dark / `#953c49` light) for unresolved tool failures and the current `fleet_error`. Confirmed successful retries demote earlier attempts to a muted row (`#a3abb7` dark / `#5e6876` light). Repeated message text alone is never retry evidence.
 3. **Typography, Markdown & progress cues:** Verify shared `FleetMarkdown.tsx` rendering across streaming, settled, and reloaded history. Check nested lists, paragraph spacing, bold, italics, inline code, blockquotes, tables, fenced code, checklists, and literal commands/logs/JSON. Progress follows `Sending… → Queued → Working`, showing `Thinking` only when a reasoning event exists before concrete tool activity.
 4. **Chrome, shortcuts & responsive themes:**
-   - Test light and dark themes at `1440×900`, `390×844`, and `320×844` for wrapping, contrast, keyboard navigation, and zero overflow. Verify `⌘K` on macOS and `Ctrl K` elsewhere.
+   - Test light and dark themes at `1440×900`, `390×844`, and `320×844`, plus `375px` and `200%` zoom. Check wrapping, contrast, keyboard navigation, and zero overflow, and verify `⌘K` on macOS and `Ctrl K` elsewhere.
    - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit failure cue.
+   - Verify the New fleet repository bar, mobile `Branches` label, and shared Search/picker dialog geometry (`20px` gap, `44px` rows). Check existing-fleet `Summary → Repositories` edits, removals, and restriction or disconnect banners. Also verify organization **Apps & tools** (`/settings/apps`) inline MCP tokens and host-required workspace **Secrets** (`/w/<WORKSPACE_ID>/secrets`).
 
 ## Separate visual replay from live runs
 

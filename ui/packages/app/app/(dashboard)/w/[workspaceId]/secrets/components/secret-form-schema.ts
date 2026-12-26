@@ -16,13 +16,26 @@ const headerEntrySchema = z.object({ key: z.string(), value: z.string() });
 
 export type FormValues = z.infer<ReturnType<typeof buildFormSchema>>;
 
+const HTTP_SCHEME_PREFIX = /^https?:\/\//i;
+const PORT_DIGITS = /^\d{1,5}$/;
+
 export function canonicalizeHost(raw: string): string | null {
   const trimmed = raw.trim();
-  if (trimmed.length === 0) return "";
-  if (/\s/.test(trimmed)) return null;
+  if (trimmed.length === 0) return null;
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  const schemeMatch = HTTP_SCHEME_PREFIX.exec(trimmed);
+  const hasScheme = schemeMatch !== null;
+  const authorityRest = hasScheme ? trimmed.slice(schemeMatch[0].length) : trimmed;
+  if (authorityRest.startsWith("/") || authorityRest.startsWith("\\")) return null;
+  const authority = authorityRest.replace(/[/\\?#].*$/, "");
+  if (authority.length === 0 || authority.includes("@")) return null;
   const isBareIpv6 =
-    !trimmed.includes("://") && !trimmed.startsWith("[") && trimmed.split(":").length > 2;
-  const candidate = trimmed.includes("://")
+    !hasScheme && !authority.startsWith("[") && authority.split(":").length > 2;
+  if (!hasScheme && !authority.startsWith("[") && !isBareIpv6) {
+    const colon = authority.indexOf(":");
+    if (colon !== -1 && !PORT_DIGITS.test(authority.slice(colon + 1))) return null;
+  }
+  const candidate = hasScheme
     ? trimmed
     : isBareIpv6
       ? `https://[${trimmed}]`
@@ -30,7 +43,7 @@ export function canonicalizeHost(raw: string): string | null {
   try {
     const parsed = new URL(candidate);
     const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-    if (!host || host.includes("..")) return null;
+    if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
     return host;
   } catch {
     return null;
@@ -53,8 +66,14 @@ export function buildFormSchema(mode: SecretFormMode | undefined) {
       headers: z.array(headerEntrySchema),
     })
     .superRefine((values, ctx) => {
-      if (values.host.trim().length > 0 && canonicalizeHost(values.host) === null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["host"], message: "Enter a valid hostname (for example api.example.com)" });
+      if (values.host.trim().length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["host"], message: "Destination host is required" });
+      } else if (canonicalizeHost(values.host) === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["host"],
+          message: "Enter a valid hostname or HTTP(S) URL without credentials (for example api.example.com)",
+        });
       }
       if (values.shape === SIGN_IN_SHAPE.token && values.secretValue.length === 0) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["secretValue"], message: "Token is required" });

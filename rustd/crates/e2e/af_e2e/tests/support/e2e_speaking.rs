@@ -14,7 +14,7 @@
 )]
 
 use af_crypto::entropy::Entropy;
-use afd_connector::test_util::FakeSlack;
+use afd_app::test_util::FakeSlack;
 use agentsfleetd::preflight::SLACK_API_URL_KNOB;
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::{Value, json};

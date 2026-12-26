@@ -130,7 +130,7 @@ impl Fixtures {
     }
 }
 
-mod integration_rate_seeds {
+mod test_integration_rate_seeds {
     use super::*;
 
     #[tokio::test]

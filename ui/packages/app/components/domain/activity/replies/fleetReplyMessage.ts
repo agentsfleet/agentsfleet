@@ -1,5 +1,5 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
-import * as v from "valibot";
+import { z } from "zod";
 
 import { activityTracePart, recordedActivityTrace } from "./fleet-activity-trace";
 import { isSteerBy } from "@/lib/turns/turn-summary";
@@ -38,18 +38,18 @@ export const REPLY_FIGURE = {
 
 // A done call's `result`: what tells the library the call finished, and what
 // its cell shows. Each field narrows on its own, as the frames that fill it do.
-const TOOL_RESULT = v.object({
-  status: v.fallback(v.optional(TOOL_CALL_STATUS_SCHEMA), undefined),
-  outputHead: v.fallback(v.optional(v.string()), undefined),
-  outputTail: v.fallback(v.optional(v.string()), undefined),
-  outputLineCount: v.fallback(v.optional(v.number()), undefined),
-  exitCode: v.fallback(v.optional(v.number()), undefined),
-  callId: v.fallback(v.optional(v.string()), undefined),
+const TOOL_RESULT = z.object({
+  status: TOOL_CALL_STATUS_SCHEMA.optional().catch(undefined),
+  outputHead: z.string().optional().catch(undefined),
+  outputTail: z.string().optional().catch(undefined),
+  outputLineCount: z.number().optional().catch(undefined),
+  exitCode: z.number().optional().catch(undefined),
+  callId: z.string().optional().catch(undefined),
   changes: FILE_CHANGES,
   sources: WEB_SOURCES,
 });
 
-export type ToolResult = v.InferOutput<typeof TOOL_RESULT>;
+export type ToolResult = z.infer<typeof TOOL_RESULT>;
 
 /** The status type assistant-ui gives a message or part that is still running. */
 export const STATUS_RUNNING = "running";
@@ -149,8 +149,8 @@ export function replyParts(turn: FleetTurn): ReplyPart[] {
 /** A tool-call part's result, or undefined while the call runs. */
 export function readToolResult(result: unknown): ToolResult | undefined {
   if (result === undefined) return undefined;
-  const parsed = v.safeParse(TOOL_RESULT, result);
-  return parsed.success ? parsed.output : {};
+  const parsed = TOOL_RESULT.safeParse(result);
+  return parsed.success ? parsed.data : {};
 }
 
 type PartFields = { result: ToolResult | undefined; timing: { startedAt: number; completedAt?: number } };

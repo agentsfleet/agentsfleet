@@ -26,18 +26,18 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookieGet, delete:
 vi.mock("@/lib/api/client", () => ({ requireApiOrigin: requireApiOriginMock }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
+vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
 
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 
 const WS = "ws_pushover";
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const API_ORIGIN = "https://api-dev.agentsfleet.net";
 const SESSION_TOKEN = "pushover-session-token";
-const RETURN_PATH = `/w/${WS}/integrations`;
+const RETURN_PATH = "/settings/apps";
 
 const PUSHOVER: ConnectorCatalogEntry = {
   id: "pushover",
@@ -81,32 +81,32 @@ describe("Pushover card and subscription callback relay", () => {
     });
     try {
       render(
-        React.createElement(IntegrationsConnectors, {
+        React.createElement(AppsCatalogSection, {
           workspaceId: WS,
           catalog: [PUSHOVER],
         }),
       );
-      const card = screen.getByTestId("integration-pushover");
+      const card = screen.getByTestId("app-pushover");
       expect(card.textContent).toContain("Pushover");
       expect(card.textContent).toContain("To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.");
       expect(card.textContent).toContain("Not connected");
 
       fireEvent.click(screen.getByRole("button", { name: "Connect Pushover" }));
-      expect(assigned).toEqual([`/api/connectors/pushover/start?workspace_id=${WS}`]);
+      expect(assigned).toEqual([`/api/apps/pushover/start?workspace_id=${WS}`]);
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
     }
   });
 
   it("relays the subscription return to the daemon", async () => {
-    const { GET } = await import("../app/api/connectors/[provider]/callback/route");
+    const { GET } = await import("../app/api/apps/[provider]/callback/route");
     fetchMock.mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: `${APP_ORIGIN}${RETURN_PATH}` } }),
     );
     const userKey = "uPushoverFixtureKey001122334455";
     const okResponse = await GET(
       new Request(
-        `${APP_ORIGIN}/api/connectors/pushover/callback?state=signed-state&pushover_user_key=${userKey}`,
+        `${APP_ORIGIN}/api/apps/pushover/callback?state=signed-state&pushover_user_key=${userKey}`,
       ),
       { params: Promise.resolve({ provider: "pushover" }) },
     );
@@ -116,7 +116,7 @@ describe("Pushover card and subscription callback relay", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, options] = fetchMock.mock.calls[0]!;
     const upstream = new URL(String(url));
-    expect(upstream.pathname).toBe("/v1/connectors/pushover/callback");
+    expect(upstream.pathname).toBe("/v1/apps/pushover/callback");
     expect(upstream.searchParams.get("state")).toBe("signed-state");
     expect(upstream.searchParams.has("pushover_user_key")).toBe(false);
     expect(String(url)).not.toContain(userKey);
@@ -133,7 +133,7 @@ describe("Pushover card and subscription callback relay", () => {
     );
     const unsubResponse = await GET(
       new Request(
-        `${APP_ORIGIN}/api/connectors/pushover/callback?state=signed-state&pushover_unsubscribed=1`,
+        `${APP_ORIGIN}/api/apps/pushover/callback?state=signed-state&pushover_unsubscribed=1`,
       ),
       { params: Promise.resolve({ provider: "pushover" }) },
     );
@@ -143,12 +143,12 @@ describe("Pushover card and subscription callback relay", () => {
 
     // Declined return shows the failure recovery page without calling the daemon.
     const deniedResponse = await GET(
-      new Request(`${APP_ORIGIN}/api/connectors/pushover/callback?state=signed-state&error=denied`),
+      new Request(`${APP_ORIGIN}/api/apps/pushover/callback?state=signed-state&error=denied`),
       { params: Promise.resolve({ provider: "pushover" }) },
     );
     expect(deniedResponse.status).toBe(302);
     const deniedLocation = new URL(deniedResponse.headers.get("location")!);
-    expect(deniedLocation.pathname).toBe("/connectors/complete");
+    expect(deniedLocation.pathname).toBe("/apps/complete");
     expect(deniedLocation.searchParams.get("reason")).toBe("denied");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

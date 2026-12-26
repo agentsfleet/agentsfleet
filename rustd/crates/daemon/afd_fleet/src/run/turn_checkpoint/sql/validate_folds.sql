@@ -33,7 +33,7 @@ SELECT id, sequence, input_run_id, input_fence,
        durable_task_id IS NULL AND durable_task_generation IS NULL
        AND CASE WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8
                 WHEN producer = $9 THEN COALESCE(
-                    connector.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
+                    app.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
                 WHEN producer = $13 THEN true
                 ELSE false END AS foldable
 FROM locked ORDER BY sequence

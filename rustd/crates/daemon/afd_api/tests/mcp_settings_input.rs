@@ -19,7 +19,7 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
     let router = Fleet::new()
         .with_person(TENANT_KEY, SUBJECT, ScopeSet::from_scopes(&Scope::ALL))
         .router();
-    let list = format!("/v1/workspaces/{OWNED_WORKSPACE}/mcp-servers");
+    let list = format!("/v1/tenants/me/mcp-servers?workspace_id={OWNED_WORKSPACE}");
 
     let invalid_fields = [
         (
@@ -39,8 +39,8 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
             json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"unknown"}),
         ),
         (
-            "secret_name",
-            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none","secret_name":"unexpected"}),
+            "token_with_none",
+            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none","token":"unexpected"}),
         ),
         (
             "oversized_display_name",
@@ -60,11 +60,20 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
     }
 
     let invalid_auth = [
-        json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"bearer_secret","secret_name":"docs-key","auth_header":"X-Docs-Key"}),
-        json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"header_secret","secret_name":"docs-key"}),
-        json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"header_secret","secret_name":"x".repeat(65),"auth_header":"X-Docs-Key"}),
+        (
+            "UZ-REQ-001",
+            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"bearer_secret","token":"tok","auth_header":"X-Docs-Key"}),
+        ),
+        (
+            "UZ-REQ-001",
+            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"header_secret","token":"tok"}),
+        ),
+        (
+            "UZ-MCP-004",
+            json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"bearer_secret"}),
+        ),
     ];
-    for body in invalid_auth {
+    for (expected_code, body) in invalid_auth {
         let resp = send(
             &router,
             Method::POST,
@@ -74,6 +83,6 @@ async fn invalid_remote_mcp_settings_are_refused_before_the_store() {
         )
         .await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(code_of(resp).await, "UZ-REQ-001", "{body}");
+        assert_eq!(code_of(resp).await, expected_code, "{body}");
     }
 }

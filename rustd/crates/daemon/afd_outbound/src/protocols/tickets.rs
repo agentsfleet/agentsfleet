@@ -1,7 +1,7 @@
 //! Jira Cloud and Zoho Desk [`CommentProtocol`] descriptors.
 
 use af_core::id::Uuid7;
-use afd_connector::{Grants, Provider, webhook_reg};
+use afd_app::{Grants, Provider, webhook_reg};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -192,7 +192,7 @@ impl ZohoProtocol {
             override_base.trim_end_matches('/')
         } else if let Some(raw) = auth.api_base.as_deref() {
             let trimmed = raw.trim().trim_end_matches('/');
-            let canonical = afd_connector::zoho::resolve_desk_base(Some(trimmed), None);
+            let canonical = afd_app::zoho::resolve_desk_base(Some(trimmed), None);
             if !canonical.eq_ignore_ascii_case(trimmed) {
                 return Err("zoho_api_base_untrusted");
             }

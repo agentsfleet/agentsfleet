@@ -83,7 +83,7 @@ pub(crate) async fn mint(
     let request = MintCredentialRequest {
         run_id: Cow::Borrowed(run_id.as_str()),
         fencing_token,
-        integration: Cow::Borrowed(integration),
+        app: Cow::Borrowed(integration),
         scope: scope.map(Cow::Borrowed),
     };
     let body = plane.mint(&request).await?;

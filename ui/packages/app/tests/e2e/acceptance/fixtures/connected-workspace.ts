@@ -8,7 +8,7 @@
  * and takes the first that shows its provider connected. The journey then
  * creates its fleet beside other fleets there, and deletes only that one.
  */
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { clientFor } from "./api-client";
 import type { FixtureKey } from "./constants";
 import { listWorkspaces } from "./seed";
@@ -22,7 +22,7 @@ export interface Connector {
 /** The first of `key`'s workspaces whose connector catalogue shows `connector` connected. */
 export async function connectedWorkspaceId(key: FixtureKey, connector: Connector): Promise<string> {
   for (const workspace of await listWorkspaces(key)) {
-    const catalogue = await clientFor(key).get<ConnectorCatalogEntry[]>(`/v1/workspaces/${workspace.id}/connectors`);
+    const catalogue = await clientFor(key).get<ConnectorCatalogEntry[]>(`/v1/tenants/me/apps?workspace_id=${workspace.id}`);
     if (catalogue.some((row) => row.id === connector.id && row.connected)) return workspace.id;
   }
   throw new Error(`No workspace of the fixture person has connected ${connector.provider}. ` +

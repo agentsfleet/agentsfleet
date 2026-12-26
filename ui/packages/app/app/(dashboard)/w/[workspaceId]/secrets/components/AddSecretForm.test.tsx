@@ -14,6 +14,7 @@ vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: analytics }));
 
 import { EVENTS } from "@/lib/analytics/events";
 import AddSecretForm from "./AddSecretForm";
+import { buildPayload, canonicalizeHost } from "./secret-form-schema";
 
 const WORKSPACE = "ws_add_test";
 const TOKEN = "tok_live_sample_value";
@@ -68,6 +69,7 @@ it("supports Username and password and Custom headers shapes", async () => {
 
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "basic-auth" } });
   fireEvent.click(screen.getByRole("radio", { name: "Username and password" }));
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "auth.example.com" } });
   fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ops" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw-secret" } });
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
@@ -76,7 +78,7 @@ it("supports Username and password and Custom headers shapes", async () => {
     expect(create).toHaveBeenCalledWith(WORKSPACE, {
       name: "basic-auth",
       kind: "custom_secret",
-      data: { username: "ops", password: "pw-secret" },
+      data: { username: "ops", password: "pw-secret", host: "auth.example.com" },
     }),
   );
 
@@ -200,14 +202,78 @@ it("accepts and round-trips bare IPv6 hosts stored by the backend when editing",
   );
 });
 
-it("saves an MCP-only token without sending a host or reloading the page", async () => {
-  create.mockResolvedValue({ok: true, data: {name: "x-token"}});
-  const done = vi.fn();
-  render(<AddSecretForm workspaceId={WORKSPACE} initialName="x-token" initialHost="example.com" mcpOnly onDone={done} />);
-  expect(screen.queryByLabelText("Sends to")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Token"), {target: {value: TOKEN}});
-  fireEvent.click(screen.getByRole("button", {name: "Add secret"}));
-  await waitFor(() => expect(done).toHaveBeenCalledOnce());
-  expect(create).toHaveBeenCalledExactlyOnceWith(WORKSPACE, {name: "x-token", kind: "custom_secret", data: {token: TOKEN}});
-  expect(refresh).not.toHaveBeenCalled();
+it("requires a destination host and refuses URL credentials, non-HTTP(S) schemes, and malformed hosts", async () => {
+  renderForm();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "scoped-api" } });
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Destination host is required")).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+
+  for (const invalid of [
+    "https://user:pass@api.example.com",
+    "https://@api.example.com",
+    "ftp://api.example.com",
+    "api.example.com..",
+    ".api.example.com",
+  ]) {
+    fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: invalid } });
+    fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+    expect(await screen.findByText(/Enter a valid hostname or HTTP\(S\) URL without credentials/)).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+  }
+
+  create.mockResolvedValueOnce({ ok: true, data: { name: "scoped-api" } });
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "http://API.Example.com.:8080/v1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(WORKSPACE, {
+      name: "scoped-api",
+      kind: "custom_secret",
+      data: { token: TOKEN, host: "api.example.com" },
+    }),
+  );
+  cleanup();
+
+  // Legacy hostless secret replacement requires adding a destination host.
+  replace.mockResolvedValueOnce({ ok: true, data: { name: "legacy-token" } });
+  render(<AddSecretForm workspaceId={WORKSPACE} mode="replace" initialName="legacy-token" initialHost="" />);
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+  expect(await screen.findByText("Destination host is required")).toBeTruthy();
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "legacy.example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith(WORKSPACE, "legacy-token", { token: TOKEN, host: "legacy.example.com" }),
+  );
+});
+
+it("canonicalizes hosts including bare IPv6 and omits invalid host in buildPayload", () => {
+  expect(canonicalizeHost("   ")).toBeNull();
+  expect(canonicalizeHost("2001:db8::1")).toBe("2001:db8::1");
+  expect(canonicalizeHost("api.example.com:8080")).toBe("api.example.com");
+  for (const malformed of [
+    "https:/@api.example.com?://x",
+    "https:\\@api.example.com?://x",
+    "https:@api.example.com?://x",
+    "https:\\@api.example.com",
+    "https:///api.example.com?://x",
+    "\\evil.example.com",
+    "https://",
+    "https://.",
+    "ftp://api.example.com",
+    "api.example.com:8080:9090",
+  ]) {
+    expect(canonicalizeHost(malformed), malformed).toBeNull();
+  }
+  expect(buildPayload({
+    name: "x",
+    shape: "token",
+    host: "",
+    secretValue: "v",
+    username: "",
+    password: "",
+    headers: [],
+  })).toEqual({ token: "v" });
 });

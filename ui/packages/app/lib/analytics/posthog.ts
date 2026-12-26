@@ -144,7 +144,7 @@ export function captureProductEvent<E extends EventName>(
   props: EventProps[E],
   // Optional person-properties set atomically with the event via PostHog's
   // `$set` reserved key — lets a capture also update the identified person
-  // (e.g. last_integration_requested) without a separate identify call.
+  // (e.g. last_app_requested) without a separate identify call.
   options?: { setPersonProperties?: Record<string, AnalyticsValue> },
 ): void {
   if (!analyticsEnabled || typeof window === "undefined") return;
@@ -273,11 +273,12 @@ function identityReady(): boolean {
 async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
   await waitForAnalyticsIdle();
   if (onAuthenticationRoute() || !identityGate.ready()) return;
-  const loaded = await import("posthog-js");
+  const loaded = await import("./analytics-client");
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const posthog = loaded.default;
   posthog.init(cfg.key, {
     ...POSTHOG_PRIVACY_OPTIONS,
+    extensionClasses: loaded.AnalyticsExtensions,
     before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
     // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
     loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },

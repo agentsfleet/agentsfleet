@@ -32,7 +32,7 @@ test-util = [
     "afd_fleet/test-util",
     "afd_api/test-util",
     "afd_auth/test-util",
-    "afd_connector/test-util",
+    "afd_app/test-util",
     "afd_cron/test-util",
     "af_core/test-util",
     "af_crypto/test-util",
@@ -73,6 +73,7 @@ afd_turns.workspace = true
 # client, and the verifier the fire ingress crosses.
 afd_cron.workspace = true
 reqwest.workspace = true
+moka.workspace = true
 # `url::Host`: whether a Slack base names a loopback host, read off the host the
 # parser already classified. reqwest re-exports `Url` but not `Host`.
 url.workspace = true
@@ -125,7 +126,7 @@ afd_memory.workspace = true
 afd_ingress.workspace = true
 # The connect flow the connector routes act through, assembled here because its
 # two vault halves read different workspaces — see `plane/platform.rs`.
-afd_connector.workspace = true
+afd_app.workspace = true
 # The workspace fleets surface's store, handed to the router as one service.
 afd_fleet_lifecycle.workspace = true
 # Read-only operator projections are kept off the runner execution crate.
@@ -216,23 +217,23 @@ path = "tests/daemon_suite.rs"
 
 # Owns the global tracing subscriber, like a real daemon boot.
 [[test]]
-name = "integration_telemetry_boot"
-path = "tests/integration_telemetry_boot.rs"
+name = "test_integration_telemetry_boot"
+path = "tests/test_integration_telemetry_boot.rs"
 required-features = ["test-util"]
 
 # Measures a 10 s zero-query `pg_stat_statements` window against the lane's
 # shared NATS bus, so no concurrent `daemon_suite` test may broadcast wake
 # rings during observation under `libtest` coverage runs.
 [[test]]
-name = "integration_idle_daemon"
-path = "tests/integration_idle_daemon.rs"
+name = "test_integration_idle_daemon"
+path = "tests/test_integration_idle_daemon.rs"
 required-features = ["test-util"]
 
 # Measures a zero-query `pg_stat_statements` window for `GET /v1/auth/cli-config`
 # against the lane's shared NATS bus; isolated from `daemon_suite` for the same
-# reason as `integration_idle_daemon`.
+# reason as `test_integration_idle_daemon`.
 [[test]]
-name = "integration_cli_config"
-path = "tests/integration_cli_config.rs"
+name = "test_integration_cli_config"
+path = "tests/test_integration_cli_config.rs"
 required-features = ["test-util"]
 

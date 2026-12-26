@@ -34,7 +34,7 @@ it("keeps workspace links and the credit balance available when the sidebar is c
   const menu = within(await openMenu());
   expect(menu.getByLabelText("Credit balance").textContent).toBe("$3.68");
   await user.click(menu.getByRole("menuitem", {name: "Apps & tools"}));
-  expect(mocks.track).toHaveBeenCalledWith({source: "app_sidebar_integrations", surface: "app_sidebar", target: "/w/ws_1/integrations"});
+  expect(mocks.track).toHaveBeenCalledWith({source: "app_sidebar_settings_apps", surface: "app_sidebar", target: "/settings/apps"});
   await user.click(screen.getByRole("button", {name: "Expand navigation"}));
 });
 beforeEach(() => { mocks.pathname.mockReturnValue("/w/ws_1/fleets"); Object.assign(mocks.identity, {displayName: undefined, emailAddress: undefined}); });
@@ -76,8 +76,8 @@ describe("conversation-first app navigation", () => {
     expect(screen.queryByRole("textbox", {name: "Search all chats"})).toBeNull();
     expect(screen.queryByText("Recents")).toBeNull();
   });
-  it.each([["Secrets", "secrets"], ["Apps & tools", "integrations"]])("groups %s above account actions and marks it current", async (name, path) => {
-    mocks.pathname.mockReturnValue("/w/ws_1/" + path);
+  it.each([["Secrets", "/w/ws_1/secrets"], ["Apps & tools", "/settings/apps"]])("groups %s above account actions and marks it current", async (name, href) => {
+    mocks.pathname.mockReturnValue(href);
     mount();
     expect(screen.queryByRole("link", {name})).toBeNull();
     const menu = await openMenu();
@@ -85,7 +85,7 @@ describe("conversation-first app navigation", () => {
     const selected = within(group).getByRole("menuitem", {name});
     expect(selected.getAttribute("aria-current")).toBe("page");
     expect(selected.querySelector("svg")?.getAttribute("stroke-width")).toBe("2.1");
-    expect(selected.getAttribute("href")).toBe("/w/ws_1/" + path);
+    expect(selected.getAttribute("href")).toBe(href);
     expect(group.nextElementSibling?.getAttribute("role")).toBe("separator");
     expect(within(group).getAllByRole("menuitem").map(row => row.textContent)).toEqual(["Apps & tools", "Secrets"]);
   });

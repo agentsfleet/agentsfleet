@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 
 use crate::{
     error::{Result, query},
-    secrets::{Connector, Connectors, Supply, connector::SLACK_INTEGRATION},
+    secrets::{Connector, Connectors, Supply, connector::SLACK_APP},
 };
 
 const SELECT_SLACK_INSTALL: &str = include_str!("sql/select_slack_install.sql");
@@ -19,8 +19,8 @@ use handle::Handle;
 pub struct CredentialInspection {
     /// Declared workspace name.
     pub name: String,
-    /// Recognized connector, absent for an ordinary inline secret.
-    pub integration: Option<String>,
+    /// Recognized app, absent for an ordinary inline secret.
+    pub app: Option<String>,
     /// Existing runtime classification, using the daemon's connector registry.
     pub supply: Supply,
     /// Ciphertext-bound generation, without returning the ciphertext.
@@ -47,17 +47,17 @@ pub struct CredentialInspection {
 pub async fn inspect_on(
     vault: &Vault,
     connection: &mut PgConnection,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     names: &[String],
     connectors: &dyn Connectors,
 ) -> Result<Vec<CredentialInspection>> {
-    // Acquire `FOR SHARE` on `vault.secrets` before reading `connector.installs`
-    // so lock ordering matches `Grants::land_for` and `Grants::forget`.
-    let opened = vault.open_shared_on(connection, workspace, names).await?;
-    let slack_team_id: Option<String> = if opened.iter().any(|g| g.name == SLACK_INTEGRATION) {
+    let opened = vault
+        .tenant_open_shared_on(connection, tenant, names)
+        .await?;
+    let slack_team_id: Option<String> = if opened.iter().any(|g| g.name == SLACK_APP) {
         sqlx::query_scalar(SELECT_SLACK_INSTALL)
-            .bind(workspace)
-            .bind(SLACK_INTEGRATION)
+            .bind(tenant)
+            .bind(SLACK_APP)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read Slack connector install"))?
@@ -82,10 +82,10 @@ fn inspect_one(
         ..
     } = opened;
     let handle = af_core::json::object_from_slice::<Handle<'_>>(plaintext.expose()).ok();
-    let (integration, supply, connection_id, usable) = if name == SLACK_INTEGRATION {
+    let (app, supply, connection_id, usable) = if name == SLACK_APP {
         let team_id = slack_team_id.filter(|id| !id.is_empty());
         (
-            team_id.map(|_| SLACK_INTEGRATION.to_owned()),
+            team_id.map(|_| SLACK_APP.to_owned()),
             Supply::Inline,
             team_id.map(str::to_owned),
             handle.as_ref().is_some_and(|h| h.slack_usable(team_id)),
@@ -93,7 +93,7 @@ fn inspect_one(
     } else {
         let connector = handle
             .as_ref()
-            .and_then(Handle::integration)
+            .and_then(Handle::app)
             .and_then(|id| connectors.resolve(&id));
         let supply = connector.map_or(Supply::Inline, Connector::supply);
         let exchange = connector.map(Connector::exchange);
@@ -113,7 +113,7 @@ fn inspect_one(
         webhook_usable: handle.as_ref().is_some_and(Handle::webhook_usable),
         svix_usable: handle.as_ref().is_some_and(Handle::svix_usable),
         connection_id,
-        integration,
+        app,
         resolution_version,
     }
 }

@@ -1,3 +1,3 @@
 SELECT manifest->>'token_url'
-FROM connector.apps
+FROM app.catalog
 WHERE provider = $1

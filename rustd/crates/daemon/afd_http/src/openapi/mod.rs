@@ -170,7 +170,7 @@ pub mod tag {
     /// Effective workspace access and per-fleet access restrictions.
     pub const ACCESS: &str = "Access";
     /// Third-party connector flows.
-    pub const CONNECTORS: &str = "Connectors";
+    pub const APPS: &str = "Apps";
     /// Tenant api-keys.
     pub const API_KEYS: &str = "API Keys";
     /// Invites into an account.

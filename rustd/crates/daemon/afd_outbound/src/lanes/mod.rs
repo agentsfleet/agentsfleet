@@ -295,7 +295,7 @@ where
     /// worth finding, and it is the one a success counter never records.
     async fn deliver(&self, job: &Claimed) {
         // A row naming no connector this build knows has no poster to try.
-        if afd_connector::Provider::parse(&job.outgoing.provider).is_none() {
+        if afd_app::Provider::parse(&job.outgoing.provider).is_none() {
             crate::abandon::delivery(&self.database, job, AbandonReason::Unaddressable).await;
             return;
         }

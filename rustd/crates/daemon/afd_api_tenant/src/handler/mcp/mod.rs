@@ -1,4 +1,4 @@
-//! Workspace remote HTTP MCP server HTTP adapters.
+//! Organization remote HTTP MCP server HTTP adapters.
 
 pub(crate) mod probe;
 pub(crate) mod read;
@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_api_wire::mcp::McpServerView;
-use afd_connector::mcp::McpServerRecord;
+use afd_app::mcp::McpServerRecord;
 use axum::Json;
 use axum::response::{IntoResponse as _, Response};
 use http::{StatusCode, header};
@@ -22,9 +22,9 @@ pub(crate) const EVENT_PROBE: &str = "mcp_server_probe_failed";
 
 fn authorize_credential(
     principal: &afd_auth::Principal,
-    kind: afd_connector::mcp::AuthKind,
+    kind: afd_app::mcp::AuthKind,
 ) -> Result<(), Refusal> {
-    if kind != afd_connector::mcp::AuthKind::None {
+    if kind != afd_app::mcp::AuthKind::None {
         afd_auth::require_scope(principal, &[afd_auth::Scope::SecretWrite]).map_err(|denied| {
             Refusal::coded(
                 denied.code(),
@@ -70,7 +70,7 @@ pub(crate) fn view_of(record: &McpServerRecord) -> McpServerView<'_> {
         display_name: Cow::Borrowed(&record.display_name),
         endpoint_url: Cow::Borrowed(&record.endpoint_url),
         auth_kind: Cow::Borrowed(record.auth_kind.as_str()),
-        secret_name: record.secret_name.as_deref().map(Cow::Borrowed),
+        has_token: record.has_token(),
         auth_header: record.auth_header.as_deref().map(Cow::Borrowed),
         enabled: record.enabled,
         cached_tool_count: record.cached_tool_count,
@@ -90,19 +90,16 @@ pub(crate) fn respond_record(record: &McpServerRecord, status: StatusCode) -> Re
 
 #[cfg(test)]
 mod tests {
+    use afd_app::mcp::AuthKind;
     use afd_auth::principal::{Person, PersonCredential, Principal, Subject};
     use afd_auth::scope::parse_claim;
-    use afd_connector::mcp::AuthKind;
 
     #[test]
     fn credential_backed_servers_require_explicit_vault_authority()
     -> Result<(), Box<dyn std::error::Error>> {
         let tenant = af_core::id::Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")?;
         let subject = Subject::new("test-user")?;
-        for (claim, may_use_vault) in [
-            ("connector:write", false),
-            ("connector:write secret:write", true),
-        ] {
+        for (claim, may_use_vault) in [("app:write", false), ("app:write secret:write", true)] {
             let person = Principal::Person(Person::new(
                 PersonCredential::CliSession,
                 tenant.clone(),

@@ -327,7 +327,7 @@ async fn a_proactive_message_forwards_channel_and_does_not_retry_502_problem_cod
         Answer::Fail(error::unavailable_with_body(
             call.verb,
             502,
-            br#"{"error_code":"UZ-CONN-003"}"#,
+            br#"{"error_code":"UZ-APP-003"}"#,
         ))
     });
     let fail_verbs = FencedVerbs::new(
@@ -340,9 +340,7 @@ async fn a_proactive_message_forwards_channel_and_does_not_retry_502_problem_cod
     );
     assert_eq!(
         fail_verbs.message(3, "deploy ok", Some("#ops")).await,
-        Err(Unanswered::Refused(Some(
-            error_code::CONNECTOR_VENDOR_DEADLINE
-        )))
+        Err(Unanswered::Refused(Some(error_code::APP_VENDOR_DEADLINE)))
     );
     assert_eq!(crate::test_support::drain(&mut fail_calls).len(), 1);
 }

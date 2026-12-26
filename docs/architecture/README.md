@@ -48,9 +48,9 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | How does a fleet keep one objective across runs? | [durable_tasks.md#how-a-task-starts](./durable_tasks.md#how-a-task-starts) |
 | Who judges whether a durable task is done? | [durable_tasks.md#goal-evaluation](./durable_tasks.md#goal-evaluation) |
 | How does a Slack mention reach a fleet? | [slack_mentions.md#how-a-mention-is-routed](./slack_mentions.md#how-a-mention-is-routed) |
-| How does a GitHub App event reach a fleet? | [connectors.md#github-app-from-install-to-a-routed-event](./connectors.md#github-app-from-install-to-a-routed-event) |
-| How does a custom webhook prove its signature? | [connectors.md#webhook-signing-recipes](./connectors.md#webhook-signing-recipes) |
-| How is a new provider added? | [connectors.md#adding-a-provider](./connectors.md#adding-a-provider) |
+| How does a GitHub App event reach a fleet? | [apps.md#github-app-from-install-to-a-routed-event](./apps.md#github-app-from-install-to-a-routed-event) |
+| How does a custom webhook prove its signature? | [apps.md#webhook-signing-recipes](./apps.md#webhook-signing-recipes) |
+| How is a new provider added? | [apps.md#adding-a-provider](./apps.md#adding-a-provider) |
 | Which model does a run use? | [models.md#resolving-a-runs-model](./models.md#resolving-a-runs-model) |
 | Where does a provider key live? | [models.md#where-the-provider-key-lives](./models.md#where-the-provider-key-lives) |
 | How is a run charged? | [billing.md#how-a-run-is-charged](./billing.md#how-a-run-is-charged) |
@@ -91,7 +91,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`memory.md`](./memory.md) | What a fleet remembers across runs |
 | [`context_lifecycle.md`](./context_lifecycle.md) | Compacting a conversation near the model's window |
 | [`durable_tasks.md`](./durable_tasks.md) | One objective kept going across runs |
-| [`connectors.md`](./connectors.md) | Provider connections, the GitHub App and webhook signing |
+| [`apps.md`](./apps.md) | Provider connections, the GitHub App and webhook signing |
 | [`slack_mentions.md`](./slack_mentions.md) | Slack mentions, routing and answers |
 | [`models.md`](./models.md) | Which model a fleet uses and whose key pays |
 | [`billing.md`](./billing.md) | Charges, the funds check and the usage report |
@@ -132,7 +132,7 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
 | **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
 | **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
-| **Delivery** (`loops.done_connector_turns`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
+| **Delivery** (`loops.done_app_turns`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
 | **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
 | **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |

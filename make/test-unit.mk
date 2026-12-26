@@ -14,7 +14,7 @@ _RUSTD_UNIT_DAEMON = $(call _rustd_dirs,$(RUSTD_UNIT_DAEMON_DIRS))
 _RUSTD_UNIT_DAEMON_LIBS = $(call _rustd_dirs,$(RUSTD_UNIT_DAEMON_LIBS_DIRS))
 # --all-features: the `test-util` mocks reach failure paths a real datastore
 # will not produce on demand.
-# `--profile unit` runs every test not named `integration_*`, so this lane needs
+# `--profile unit` runs every test not named `test_integration_*`, so this lane needs
 # no datastore (rustd/.config/nextest.toml); the profile also never stops at the
 # first failing test, so one run names every failure.
 _RUSTD_UNIT_TEST = cargo nextest run --profile unit --locked --all-features

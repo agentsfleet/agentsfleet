@@ -32,7 +32,7 @@
 //! record what their suites assert on. Each carries test LOGIC no real store
 //! over a dead datastore could stand in for.
 //!
-//! A test that needs rows is an integration test, named `integration_*` and run
+//! A test that needs rows is an integration test, named `test_integration_*` and run
 //! by `make test-integration`. This harness is for everything BEFORE the first
 //! row is read.
 #![allow(
@@ -90,11 +90,13 @@ use jiff::Timestamp;
 pub(crate) mod app;
 mod in_memory_api_keys;
 mod readiness;
+mod stubs_github;
 mod stubs_identity;
 mod stubs_ingress;
 mod stubs_provider;
 
 pub(crate) use self::in_memory_api_keys::InMemoryApiKeys;
+pub(crate) use self::stubs_github::{GithubState, HarnessGithub};
 
 use self::readiness::{NOWHERE_GITHUB, NOWHERE_SLACK, unreachable_pool};
 mod stubs_runner;
@@ -243,7 +245,8 @@ pub(crate) struct Fleet {
     ingress: HarnessIngress,
     signup_writeback: RecordingWriteback,
     schedules: SchedulePlane,
-    connectors: afd_connector::Connectors,
+    connectors: afd_app::Connectors,
+    github: HarnessGithub,
     platform_admin: Option<Uuid7>,
     /// Opening a personal account, over whatever pool this fixture holds.
     signups: afd_tenant::signup::Signups,
@@ -252,7 +255,7 @@ pub(crate) struct Fleet {
     /// Subjects passed to `on_user_deleted` during tests.
     evicted_subjects: Arc<std::sync::Mutex<Vec<String>>>,
     /// The dashboard base a connect relays through, parsed as boot parses it.
-    dashboard_base: afd_connector::Dashboard,
+    dashboard_base: afd_app::Dashboard,
     onboarding: Onboarding,
     approvals: Inbox,
     access: FleetAccessStore,

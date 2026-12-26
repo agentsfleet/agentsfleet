@@ -185,6 +185,27 @@ impl WorkspaceOwnership for Ownership {
             Self::Live(live) => live.tenant_of(principal).await,
         }
     }
+
+    async fn resolve_tenant(
+        &self,
+        principal: &afd_auth::principal::Principal,
+    ) -> afd_tenant::Result<Option<Access>> {
+        match self {
+            Self::Stub(stub) => stub.resolve_tenant(principal).await,
+            Self::Live(live) => live.resolve_tenant(principal).await,
+        }
+    }
+
+    async fn authorize_tenant(
+        &self,
+        principal: &afd_auth::principal::Principal,
+        tenant: &Uuid7,
+    ) -> afd_tenant::Result<Option<Access>> {
+        match self {
+            Self::Stub(stub) => stub.authorize_tenant(principal, tenant).await,
+            Self::Live(live) => live.authorize_tenant(principal, tenant).await,
+        }
+    }
 }
 
 impl WorkspaceOwnership for OneWorkspace {
@@ -224,5 +245,42 @@ impl WorkspaceOwnership for OneWorkspace {
             .tenant()
             .filter(|_| self.authorized.load(Ordering::Acquire))
             .cloned())
+    }
+
+    async fn resolve_tenant(
+        &self,
+        principal: &afd_auth::principal::Principal,
+    ) -> afd_tenant::Result<Option<Access>> {
+        if self.refusing.load(Ordering::Acquire) {
+            return self.outage.resolve_tenant(principal).await;
+        }
+        let grant = Held::grant(self.held.load(Ordering::Acquire));
+        Ok(principal
+            .tenant()
+            .filter(|_| self.authorized.load(Ordering::Acquire))
+            .map(|tenant| Access {
+                tenant: tenant.clone(),
+                user: None,
+                grant,
+            }))
+    }
+
+    async fn authorize_tenant(
+        &self,
+        principal: &afd_auth::principal::Principal,
+        tenant: &Uuid7,
+    ) -> afd_tenant::Result<Option<Access>> {
+        if self.refusing.load(Ordering::Acquire) {
+            return self.outage.authorize_tenant(principal, tenant).await;
+        }
+        let grant = Held::grant(self.held.load(Ordering::Acquire));
+        Ok(principal
+            .tenant()
+            .filter(|owned| *owned == tenant && self.authorized.load(Ordering::Acquire))
+            .map(|owned| Access {
+                tenant: owned.clone(),
+                user: None,
+                grant,
+            }))
     }
 }

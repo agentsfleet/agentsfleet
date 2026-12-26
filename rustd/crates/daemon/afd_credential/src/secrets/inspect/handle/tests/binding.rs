@@ -16,9 +16,9 @@ fn ordinary_inline_objects_need_no_refresh_token() {
 #[test]
 fn github_requires_a_positive_installation_and_its_bound_name() {
     for raw in [
-        r#"{"integration":"github"}"#,
-        r#"{"integration":"github","installation_id":0}"#,
-        r#"{"integration":"github","installation_id":-1}"#,
+        r#"{"app":"github"}"#,
+        r#"{"app":"github","installation_id":0}"#,
+        r#"{"app":"github","installation_id":-1}"#,
     ] {
         assert!(!usable(
             raw,
@@ -27,7 +27,7 @@ fn github_requires_a_positive_installation_and_its_bound_name() {
             Exchange::GithubApp
         ));
     }
-    let valid = r#"{"integration":"github","installation_id":123}"#;
+    let valid = r#"{"app":"github","installation_id":123}"#;
     assert!(usable(
         valid,
         "github",

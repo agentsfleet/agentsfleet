@@ -39,7 +39,7 @@ describe("resolveCommandPath", () => {
   // The trap this walk exists to avoid: a flag VALUE that is spelled like a
   // command. `--workspace list` must not resolve `list` as the command.
   test("a separated flag swallows its value, even when the value names a command", () => {
-    expect(resolve(["connections", "--workspace", "list"])).toEqual(["connections"]);
+    expect(resolve(["apps", "--workspace", "list"])).toEqual(["apps"]);
   });
 
   test("positionals after the verb are not commands", () => {

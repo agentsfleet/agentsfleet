@@ -10,11 +10,11 @@ executable: false
 You open a pull request (PR). A fleet replies with its number.
 How did it know the number, and why didn’t its own comment start another run?
 
-Follow [`live-connectors`](../../tests/fixtures/fleets/live-connectors.json) from the first message to the next push.
+Follow [`live-apps`](../../tests/fixtures/fleets/live-apps.json) from the first message to the next push.
 
 ## What it is
 
-Here the workspace has connected GitHub and installed the [GitHub App](connectors.md#github-app-from-install-to-a-routed-event) on `agentsfleet/linkwarden`.
+Here the workspace has connected GitHub and installed the [GitHub App](apps.md#github-app-from-install-to-a-routed-event) on `agentsfleet/linkwarden`.
 The fleet asks for read access and subscribes to events from that repository.
 
 | Part | Value in the fixture |
@@ -69,9 +69,9 @@ Without a GitHub connection, `trigger_add` refuses the request.
 A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/ingress/github`.
 
 1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
-2. It maps `installation.id` to the workspace through `connector.installs`.
+2. It maps `installation.id` to the workspace through `app.connections`.
 3. It builds a [`PullRequestDigest`](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs). This summary includes the repository, PR number, action and commit.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `live-connectors` matches.
+4. It finds the active fleets whose `app_event` row names the repository and admits the event. `live-apps` matches.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
 The daemon records `github-app` as the sender. For `pull_request` and `issue_comment`, it sets `reply_provider` to `github`.
@@ -87,7 +87,7 @@ The subscription covers every `pull_request` action. The daemon filters events o
 ```text
 GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to live-connectors |
+  |-- signed POST -------->| check signature, route to live-apps |
   |<-- 202 ----------------| queued turn + wake                    |
   |                        | assign: fence + 1, turn received,     |
   |                        | balance, grants -> policy:            |
@@ -141,7 +141,7 @@ Reaching the host is only the first check.
 The runner requests a token at `POST /v1/runners/me/credentials/mint` with its current `fencing_token`.
 If another runner has taken over, the daemon returns HTTP 409 with `UZ-RUN-005`.
 
-GitHub checks the [token’s permissions](connectors.md#github-app-from-install-to-a-routed-event) for each request.
+GitHub checks the [token’s permissions](apps.md#github-app-from-install-to-a-routed-event) for each request.
 Permission to read a pull request does not imply permission to submit a review.
 The daemon delivers the fleet’s final comment separately.
 
@@ -187,7 +187,7 @@ A run that starts from a GitHub event does not receive that history.
 
 - A `workflow_run` event has no automatic reply destination. Pull requests and issue comments can receive a reply on GitHub.
 - Network access alone cannot authorize a review. Check the GitHub token and the destination for the reply.
-- GitHub never redelivers a failed event on its own. An event lost before its turn commits wakes nothing ([connectors](connectors.md#limits)).
+- GitHub never redelivers a failed event on its own. An event lost before its turn commits wakes nothing ([apps](apps.md#limits)).
 - Renaming the repository stops routing until the fleet's row names the new name.
 - If a runner stops, the replacement starts from the last [checkpoint](checkpoints.md). Later actions can repeat.
 - The [runner host](runner_execution.md) sets the sandbox size. An individual run cannot override it.
@@ -196,6 +196,6 @@ A run that starts from a GitHub event does not receive that history.
 
 - [Fleets](user_flow.md): access, triggers and talking to a fleet.
 - [Data flow](data_flow.md): intake, assignment, reports and deliveries for every producer.
-- [Connectors](connectors.md): the GitHub App and how a delivery finds its fleets.
+- [Connectors](apps.md): the GitHub App and how a delivery finds its fleets.
 - [Runner runtime](runner_execution.md): the sandbox, egress rules and repository writes.
 - [Durable tasks](durable_tasks.md): work on an existing PR that continues across runs.

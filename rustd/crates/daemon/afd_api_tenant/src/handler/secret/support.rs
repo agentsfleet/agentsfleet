@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use af_core::error_code::{ErrorCode, INVALID_REQUEST, SECRET_NAME_RESERVED};
 use afd_api_wire::secret::StoreSecretRequest;
+use afd_app::Provider;
 use afd_auth::{Principal, Scope, require_scope};
-use afd_connector::Provider;
 use afd_fleet_lifecycle::SecretAccess;
 use afd_http::handler::Refusable;
 use afd_vault::platform::{PlatformName, model_key};
@@ -16,18 +16,15 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
 use super::{DETAIL_BODY_REQUIRED, DETAIL_MALFORMED_JSON, EVENT_DELETE, STATE_REFERENCED};
 
 const PLATFORM_KEY_ADMIN: &[Scope] = &[Scope::PlatformKeyAdmin];
-const DISCONNECT: &[Scope] = &[Scope::ConnectorWrite];
 
 /// Refusal sentence for writes to the daemon-managed checkpoint key.
 pub(super) const DETAIL_NAME_RESERVED: &str =
     "this secret is managed by the platform; it cannot be created, replaced or deleted";
-/// Guard sentence for deleting a connector row by secret name.
-pub(super) const DETAIL_DISCONNECT_SCOPE: &str = "Requires scope connector:write";
 const DETAIL_PLATFORM_KEY_SCOPE: &str = "Requires scope platform-key:admin";
 /// Refusal sentence for writes to the name an app keeps its connection under.
 const DETAIL_APP_NAME: &str = "This name belongs to an app; connect it from Apps & tools instead";
@@ -37,6 +34,8 @@ const DETAIL_KIND_CONNECTION: &str =
     "connection secrets are managed by Connectors and cannot be written directly";
 const DETAIL_KIND_ENCRYPTION_KEY: &str =
     "encryption_key secrets are managed by the platform and cannot be written directly";
+const DETAIL_KIND_MCP_TOKEN: &str =
+    "mcp_token credentials are managed by Apps & tools MCP servers and cannot be written directly";
 const DETAIL_SYSTEM_WORKSPACE_KIND: &str =
     "the system workspace accepts only platform_key, provider_key, or custom_endpoint";
 const DETAIL_PLATFORM_KEY_OUTSIDE_SYSTEM: &str =
@@ -149,6 +148,7 @@ pub(super) fn parse_writable_kind(raw: &str) -> Result<Kind, Refusal> {
         Some(Kind::EncryptionKey) => {
             Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY))
         }
+        Some(Kind::McpToken) => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_MCP_TOKEN)),
         _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
     }
 }
@@ -165,6 +165,7 @@ pub(super) fn check_stored_kind_writable(
         Kind::EncryptionKey => {
             return Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY));
         }
+        Kind::McpToken => return Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_MCP_TOKEN)),
         Kind::CustomSecret
         | Kind::ProviderKey
         | Kind::CustomEndpoint
@@ -182,7 +183,11 @@ pub(super) fn check_stored_kind_writable(
     }
     match kind {
         Kind::PlatformKey | Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
-        Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
+        Kind::CustomSecret
+        | Kind::WebhookSecret
+        | Kind::Connection
+        | Kind::EncryptionKey
+        | Kind::McpToken => {
             log_system_refusal("replace", name.as_str(), "disallowed_kind", INVALID_REQUEST);
             Err(Refusal::coded(
                 INVALID_REQUEST,
@@ -227,7 +232,11 @@ pub(super) fn writable_create(
     match kind {
         Kind::PlatformKey => check_known_platform_name(name, app, storage_credential_name),
         Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
-        Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
+        Kind::CustomSecret
+        | Kind::WebhookSecret
+        | Kind::Connection
+        | Kind::EncryptionKey
+        | Kind::McpToken => {
             log_system_refusal("store", name.as_str(), "disallowed_kind", INVALID_REQUEST);
             Err(Refusal::coded(
                 INVALID_REQUEST,
@@ -292,12 +301,6 @@ pub(super) fn check_system_model_name(
         ));
     }
     Ok(())
-}
-
-/// Refuses a caller who may write secrets but may not disconnect a connector.
-pub(super) fn may_disconnect(principal: &Principal) -> Result<(), Refusal> {
-    require_scope(principal, DISCONNECT)
-        .map_err(|denied| Refusal::coded(denied.code(), DETAIL_DISCONNECT_SCOPE))
 }
 
 /// The refusal a delete answers with, on either path.

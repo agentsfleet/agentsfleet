@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSensitiveAuthUrl, sanitizeOutgoingEvent, sanitizeProps } from "../lib/analytics/auth-privacy";
+// The browser extension bundle reads location on import. The bootstrap suite exercises it in a DOM.
+vi.mock("posthog-js/dist/extension-bundles", () => ({ AnalyticsExtensions: {autocapture: class {}} }));
 
 function makeWindow(pathname = "/w/ws_1/fleets") {
   const storage = new Map<string, string>();
@@ -32,7 +34,7 @@ async function bootReload(
   client: ReturnType<typeof baseReloadClient> & { reset?: ReturnType<typeof vi.fn> },
 ): Promise<void> {
   vi.resetModules();
-  vi.doMock("posthog-js", () => ({ default: client }));
+  vi.doMock("posthog-js/dist/module.slim", () => ({ default: client }));
   vi.stubGlobal("window", win);
   vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
@@ -128,7 +130,7 @@ describe("posthog init privacy defaults and identity isolation", () => {
       group: vi.fn(),
       setPersonProperties: vi.fn(),
     };
-    vi.doMock("posthog-js", () => ({ default: client }));
+    vi.doMock("posthog-js/dist/module.slim", () => ({ default: client }));
     vi.stubGlobal("window", makeWindow("/w/ws_1/fleets"));
     vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
@@ -180,7 +182,7 @@ describe("posthog init privacy defaults and identity isolation", () => {
         setPersonProperties: vi.fn(),
         get_distinct_id: vi.fn(() => persistedId),
       };
-      vi.doMock("posthog-js", () => ({ default: client }));
+      vi.doMock("posthog-js/dist/module.slim", () => ({ default: client }));
       vi.stubGlobal("window", sharedWindow);
       vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
       vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");

@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use af_webhook::Scheme;
-use afd_connector::Provider;
+use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 

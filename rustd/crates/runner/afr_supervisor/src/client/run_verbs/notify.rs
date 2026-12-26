@@ -19,7 +19,7 @@ impl ControlPlane {
     /// Sends one push notification for `run_id`, fenced by `fencing_token`.
     ///
     /// # Errors
-    /// Returns a daemon problem (`UZ-CONN-010..014`, stale fence) or transport failure.
+    /// Returns a daemon problem (`UZ-APP-010..014`, stale fence) or transport failure.
     pub(crate) async fn notify(
         &self,
         run_id: &Uuid7,

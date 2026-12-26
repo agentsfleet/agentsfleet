@@ -43,8 +43,8 @@ pub(super) fn handler_for<D: Serving>(
         // tenant's, the signature-proven events route is the ingress plane's.
         // Asking the tenant first and falling through keeps the split readable
         // as "whoever proves the caller owns the route".
-        Route::Connector(verb) => afd_api_tenant::connector_handler_for::<D>(verb)
-            .or_else(|| afd_api_ingress::connector_handler_for::<D>(verb)),
+        Route::App(verb) => afd_api_tenant::app_handler_for::<D>(verb)
+            .or_else(|| afd_api_ingress::app_handler_for::<D>(verb)),
         Route::Webhook(verb) => Some(afd_api_ingress::webhook_handler_for::<D>(verb)),
         Route::Mcp(verb) => crate::mcp::handler_for::<D>(verb, services, max_request_body),
     }

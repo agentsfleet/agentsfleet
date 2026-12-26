@@ -23,7 +23,7 @@ use std::sync::Arc;
 use afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{MethodRouter, delete, get, patch, post, put};
-use route::{AuthRoute, ConnectorRoute, FleetRoute, TenantRoute, WorkspaceRoute};
+use route::{AppRoute, AuthRoute, FleetRoute, TenantRoute, WorkspaceRoute};
 use services::TenantPlane;
 
 /// `router`, reading request bodies up to `max` bytes in place of axum's
@@ -126,7 +126,9 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         FleetRoute::Repositories => {
             Some(get(handler::repository::list::<D>).post(handler::repository::add::<D>))
         }
-        FleetRoute::Repository => Some(delete(handler::repository::remove::<D>)),
+        FleetRoute::Repository => {
+            Some(patch(handler::repository::update::<D>).delete(handler::repository::remove::<D>))
+        }
         FleetRoute::Triggers => Some(get(fleet::native::triggers::list::<D>)),
         FleetRoute::Trigger => Some(delete(fleet::native::triggers::remove::<D>)),
         FleetRoute::Memories => Some(get(fleet::memory::list::<D>)),
@@ -156,27 +158,28 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
 /// and it belongs to the ingress plane. Splitting the family this way is what
 /// keeps "every handler in that crate is signature-walled" a fact about a
 /// compilation unit rather than a per-route claim.
-pub fn connector_handler_for<D: TenantPlane>(verb: ConnectorRoute) -> Option<MethodRouter<Arc<D>>> {
+pub fn app_handler_for<D: TenantPlane>(verb: AppRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        ConnectorRoute::Catalog => Some(get(handler::connector::catalogue::list::<D>)),
+        AppRoute::Catalog => Some(get(handler::app::catalogue::list::<D>)),
         // GET reads and DELETE forgets, on one template: two verbs on one
         // resource, and there is no PUT beside them because a connection is
         // produced by a consent round-trip and cannot be asserted.
-        ConnectorRoute::Status => Some(
-            get(handler::connector::status::read::<D>)
-                .delete(handler::connector::status::disconnect::<D>),
-        ),
-        ConnectorRoute::Connect => Some(post(handler::connector::connect::start::<D>)),
-        ConnectorRoute::Complete => Some(post(handler::connector::callback::complete::<D>)),
-        ConnectorRoute::Events => None,
-        ConnectorRoute::McpServers => {
+        AppRoute::Status => {
+            Some(get(handler::app::status::read::<D>).delete(handler::app::status::disconnect::<D>))
+        }
+        AppRoute::Connect => Some(post(handler::app::connect::start::<D>)),
+        AppRoute::GithubRepositories => Some(get(handler::app::github::repositories::<D>)),
+        AppRoute::GithubRepositoryBranches => Some(get(handler::app::github::branches::<D>)),
+        AppRoute::Complete => Some(post(handler::app::callback::complete::<D>)),
+        AppRoute::Events => None,
+        AppRoute::McpServers => {
             Some(get(handler::mcp::read::list::<D>).post(handler::mcp::write::create::<D>))
         }
-        ConnectorRoute::McpServer => Some(
+        AppRoute::McpServer => Some(
             get(handler::mcp::read::one::<D>)
                 .patch(handler::mcp::write::update::<D>)
                 .delete(handler::mcp::write::remove::<D>),
         ),
-        ConnectorRoute::McpServerProbe => Some(post(handler::mcp::probe::probe::<D>)),
+        AppRoute::McpServerProbe => Some(post(handler::mcp::probe::probe::<D>)),
     }
 }

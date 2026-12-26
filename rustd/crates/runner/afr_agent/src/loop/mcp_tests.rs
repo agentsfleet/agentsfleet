@@ -73,7 +73,7 @@ impl McpConnector for FakeMcpConnector {
 }
 
 #[tokio::test]
-async fn integration_mcp_server_tools_discovered_via_tool_search_and_executed() {
+async fn test_integration_mcp_server_tools_discovered_via_tool_search_and_executed() {
     let script = Script::new([
         vec![call("c1", TOOL_SEARCH, json!({"query": "support tickets"}))],
         vec![call("c2", "mcp__acme__list_tickets", json!({}))],

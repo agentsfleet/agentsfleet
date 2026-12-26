@@ -1,13 +1,14 @@
-//! `POST`, `PATCH`, and `DELETE` handlers for `/v1/workspaces/{workspace_id}/mcp-servers*`.
+//! `POST`, `PATCH`, and `DELETE` handlers for `/v1/tenants/me/mcp-servers*`.
 
 #[cfg(feature = "openapi")]
 use afd_api_wire::mcp::McpServerView;
 use std::sync::Arc;
 
 use af_core::error_code;
+use af_crypto::secret::SecretString;
 use afd_api_wire::mcp::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
-use afd_connector::mcp::{
-    AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_auth_parts,
+use afd_app::mcp::{
+    AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_create_auth,
     validate_display_name,
 };
 use axum::body::Bytes;
@@ -17,41 +18,41 @@ use garde::Validate as _;
 use http::{HeaderMap, StatusCode};
 
 use super::{EVENT_WRITE, parse_if_match, parse_server_id, respond_record};
-use crate::auth::{Acting, WorkspaceContext};
+use crate::auth::{Acting, OrgContext};
 use crate::handler::Refusal;
 use crate::handler::input::{body as parse_body, expected};
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
-/// `POST /v1/workspaces/{workspace_id}/mcp-servers`.
+/// `POST /v1/tenants/me/mcp-servers`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
-    path = "/v1/workspaces/{workspace_id}/mcp-servers",
-    tag = afd_http::openapi::tag::CONNECTORS,
-    operation_id = "create_workspace_mcp_server",
-    summary = "Register a workspace remote MCP server",
+    path = "/v1/tenants/me/mcp-servers",
+    tag = afd_http::openapi::tag::APPS,
+    operation_id = "create_mcp_server",
+    summary = "Register an organization remote MCP server",
     description = concat!(
-        "Registers a remote HTTPS MCP server for every fleet in this workspace. ",
-        "Requires `connector:write` and, for a vault credential, `secret:write`. Supply vault references only; ",
-        "authenticated servers reference an existing workspace vault secret.",
+        "Registers a remote HTTPS MCP server for fleets across the organization. ",
+        "Requires `app:write` and, for credential-backed servers, `secret:write`. ",
+        "Inline tokens are write-only, sealed to the organization and server, and never returned.",
     ),
-    params(afd_http::openapi::path::Workspace),
+    params(afd_http::openapi::query::OptionalWorkspace),
     request_body = CreateMcpServerRequest,
     responses(
         (
             status = 201,
-            description = "Created workspace MCP server",
+            description = "Created organization MCP server",
             body = McpServerView<'_>,
             headers(("ETag" = String)),
         ),
-        (status = 400, description = "Invalid slug, endpoint URL (`UZ-MCP-003`), or missing vault secret (`UZ-MCP-004`)"),
-        (status = 409, description = "Slug already exists in this workspace (`UZ-MCP-002`)"),
+        (status = 400, description = "Invalid slug, endpoint URL (`UZ-MCP-003`), or missing inline token (`UZ-MCP-004`)"),
+        (status = 409, description = "Slug already exists in this organization (`UZ-MCP-002`)"),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
     ),
 ))]
 pub(crate) async fn create<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
+    OrgContext(owned): OrgContext,
     Acting(principal): Acting,
     raw_body: Bytes,
 ) -> Result<Response, Refusal> {
@@ -68,24 +69,22 @@ pub(crate) async fn create<D: TenantPlane>(
         Refusal::malformed("auth_kind must be none, bearer_secret, or header_secret")
     })?;
     super::authorize_credential(&principal, auth_kind)?;
-    let (secret_name, auth_header) = validate_auth_parts(
-        auth_kind,
-        req.secret_name.as_deref(),
-        req.auth_header.as_deref(),
-    )
-    .map_err(Refusal::at(EVENT_WRITE))?;
+    let token = req.token.map(SecretString::new);
+    let (_validated_token, auth_header) =
+        validate_create_auth(auth_kind, token.as_ref(), req.auth_header.as_deref())
+            .map_err(Refusal::at(EVENT_WRITE))?;
 
     let saved = services
         .connectors()
         .mcp()
         .create(
-            &owned.workspace,
+            &owned.tenant,
             NewMcpServer {
                 slug,
                 display_name,
                 endpoint_url,
                 auth_kind,
-                secret_name,
+                token,
                 auth_header,
                 enabled: req.enabled,
             },
@@ -94,40 +93,43 @@ pub(crate) async fn create<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
 
-    let (workspace_id, slug, auth_kind) = (
-        owned.workspace.as_str(),
+    let (tenant_id, slug, auth_kind) = (
+        owned.tenant.as_str(),
         saved.slug.as_str(),
         saved.auth_kind.as_str(),
     );
-    tracing::info!(event = "mcp_server_added", workspace_id, slug, auth_kind);
+    tracing::info!(event = "mcp_server_added", tenant_id, slug, auth_kind); // log-id-allowed: tenant id correlates new organization MCP server audit trail
 
     Ok(respond_record(&saved, StatusCode::CREATED))
 }
 
-/// `PATCH /v1/workspaces/{workspace_id}/mcp-servers/{server_id}`.
+/// `PATCH /v1/tenants/me/mcp-servers/{server_id}`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     patch,
-    path = "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}",
-    tag = afd_http::openapi::tag::CONNECTORS,
-    operation_id = "update_workspace_mcp_server",
-    summary = "Update a workspace remote MCP server",
+    path = "/v1/tenants/me/mcp-servers/{server_id}",
+    tag = afd_http::openapi::tag::APPS,
+    operation_id = "update_mcp_server",
+    summary = "Update an organization remote MCP server",
     description = concat!(
-        "Updates display name, endpoint URL, authentication config, or enabled state. ",
-        "Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings.",
+        "Updates display name, endpoint URL, authentication config, inline token, or enabled state. ",
+        "Requires `app:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings. ",
+        "Omitting or leaving `token` blank preserves the saved token only when the normalized HTTPS endpoint, ",
+        "auth kind, and case-insensitive header name are unchanged; changing any of those requires a new token.",
     ),
     params(
-        afd_http::openapi::path::WorkspaceMcpServer,
+        afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
         ("If-Match" = String, Header, description = "Required current strong resource tag."),
     ),
     request_body = PatchMcpServerRequest,
     responses(
         (
             status = 200,
-            description = "Updated workspace MCP server",
+            description = "Updated organization MCP server",
             body = McpServerView<'_>,
             headers(("ETag" = String)),
         ),
-        (status = 400, description = "Invalid field, endpoint URL (`UZ-MCP-003`), or missing vault secret (`UZ-MCP-004`)"),
+        (status = 400, description = "Invalid field, endpoint URL (`UZ-MCP-003`), or token required on routing change (`UZ-MCP-004`)"),
         (status = 404, description = "MCP server not found (`UZ-MCP-001`)"),
         (status = 412, description = "Stale `If-Match` resource tag"),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
@@ -137,9 +139,9 @@ pub(crate) async fn create<D: TenantPlane>(
 ))]
 pub(crate) async fn update<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
+    OrgContext(owned): OrgContext,
     Acting(principal): Acting,
-    Path((_workspace, server_id)): Path<(String, String)>,
+    Path(server_id): Path<String>,
     headers: HeaderMap,
     raw_body: Bytes,
 ) -> Result<Response, Refusal> {
@@ -173,11 +175,11 @@ pub(crate) async fn update<D: TenantPlane>(
         })
         .transpose()?;
 
-    let secret_name = match req.secret_name {
-        NullablePatch::Absent => None,
-        NullablePatch::Clear => Some(None),
-        NullablePatch::Set(v) => Some(Some(v)),
-    };
+    let token = req
+        .token
+        .map(|raw| raw.trim().to_owned())
+        .filter(|trimmed| !trimmed.is_empty())
+        .map(SecretString::new);
     let auth_header = match req.auth_header {
         NullablePatch::Absent => None,
         NullablePatch::Clear => Some(None),
@@ -185,27 +187,22 @@ pub(crate) async fn update<D: TenantPlane>(
     };
 
     let servers = services.connectors().mcp();
-    let current = servers
-        .get(&owned.workspace, &id)
-        .await
-        .map_err(Refusal::at(EVENT_WRITE))?;
-    super::authorize_credential(&principal, current.auth_kind)?;
-    if let Some(next_kind) = auth_kind {
-        super::authorize_credential(&principal, next_kind)?;
-    }
+    let allow_secret_write =
+        afd_auth::require_scope(&principal, &[afd_auth::Scope::SecretWrite]).is_ok();
     let saved = servers
-        .update(
-            &owned.workspace,
+        .update_authorized(
+            &owned.tenant,
             &id,
             McpServerPatch {
                 display_name: req.display_name,
                 endpoint_url,
                 auth_kind,
-                secret_name,
+                token,
                 auth_header,
                 enabled: req.enabled,
                 expected_version: Some(expected_version),
             },
+            allow_secret_write,
             services.now(),
         )
         .await
@@ -214,18 +211,21 @@ pub(crate) async fn update<D: TenantPlane>(
     Ok(respond_record(&saved, StatusCode::OK))
 }
 
-/// `DELETE /v1/workspaces/{workspace_id}/mcp-servers/{server_id}`.
+/// `DELETE /v1/tenants/me/mcp-servers/{server_id}`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
-    path = "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}",
-    tag = afd_http::openapi::tag::CONNECTORS,
-    operation_id = "delete_workspace_mcp_server",
-    summary = "Delete a workspace remote MCP server",
+    path = "/v1/tenants/me/mcp-servers/{server_id}",
+    tag = afd_http::openapi::tag::APPS,
+    operation_id = "delete_mcp_server",
+    summary = "Delete an organization remote MCP server",
     description = concat!(
-        "Removes a remote HTTPS MCP server from this workspace. Repeating the ",
-        "delete returns 204. Requires the `connector:write` scope.",
+        "Removes a remote HTTPS MCP server and its sealed inline token from this organization. ",
+        "Repeating the delete returns 204. Requires `app:write` and, for a credential-backed server, `secret:write`.",
     ),
-    params(afd_http::openapi::path::WorkspaceMcpServer),
+    params(
+        afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
+    ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -234,14 +234,16 @@ pub(crate) async fn update<D: TenantPlane>(
 ))]
 pub(crate) async fn remove<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
-    Path((_workspace, server_id)): Path<(String, String)>,
+    OrgContext(owned): OrgContext,
+    Acting(principal): Acting,
+    Path(server_id): Path<String>,
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
-    let _removed = services
-        .connectors()
-        .mcp()
-        .delete(&owned.workspace, &id)
+    let servers = services.connectors().mcp();
+    let allow_secret_write =
+        afd_auth::require_scope(&principal, &[afd_auth::Scope::SecretWrite]).is_ok();
+    let _removed = servers
+        .delete_authorized(&owned.tenant, &id, allow_secret_write)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
     Ok(StatusCode::NO_CONTENT.into_response())

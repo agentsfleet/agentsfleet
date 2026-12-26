@@ -39,7 +39,7 @@ pub struct Mintable {
     /// The name the fleet declared it under.
     pub name: Box<str>,
     /// Which connector mints it, by the name the broker resolves.
-    pub integration: Box<str>,
+    pub app: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
     /// Optional workspace-specific git clone origin URL supplied by the connector.
@@ -137,19 +137,30 @@ pub async fn declared_with_mcp(
 /// Reports datastore or envelope-open failures.
 pub async fn scrub_secrets(
     vault: &Vault,
+    tenant_id: &Uuid7,
     workspace_id: &Uuid7,
-    names: &[&str],
+    workspace_names: &[&str],
+    tenant_names: &[&str],
     hosted_mcp_allowed: &BTreeSet<&str>,
     connectors: &dyn Connectors,
 ) -> Result<Map<String, Value>> {
-    let valid: Vec<SecretName> = names
+    let valid: Vec<SecretName> = workspace_names
         .iter()
         .filter_map(|name| SecretName::parse(name).ok())
         .collect();
     let held = vault.load_many_with_kind(workspace_id, &valid).await?;
+    let owned_tenant: Vec<String> = tenant_names.iter().map(|s| (*s).to_owned()).collect();
+    let held_tenant = vault
+        .tenant_load_many_with_kind(tenant_id, &owned_tenant)
+        .await?;
     let mut declared = Declared::default();
-    for name in names {
+    for name in workspace_names {
         if let Some(opened) = held.get(*name) {
+            route_scrub_entry(&mut declared, name, opened, false, connectors);
+        }
+    }
+    for name in tenant_names {
+        if let Some(opened) = held_tenant.get(*name) {
             route_scrub_entry(
                 &mut declared,
                 name,
@@ -182,7 +193,7 @@ fn route_scrub_entry(
             return;
         }
     };
-    if opened.kind == Kind::CustomSecret {
+    if matches!(opened.kind, Kind::CustomSecret | Kind::McpToken) {
         if stored.is_object() {
             declared.secrets_map.insert(name.to_owned(), stored);
         }
@@ -207,7 +218,7 @@ impl Declared {
         allow_hosted_mcp_token: bool,
         connectors: &dyn Connectors,
     ) -> Result<()> {
-        if kind == Kind::CustomSecret {
+        if matches!(kind, Kind::CustomSecret | Kind::McpToken) {
             let Some(fields) = stored.as_object() else {
                 return Err(vault_data_invalid());
             };
@@ -231,7 +242,7 @@ impl Declared {
             if let Some(connector) = connector::mintable(connectors, stored) {
                 self.mintable.push(Mintable {
                     name: name.into_boxed_str(),
-                    integration: connector.name().into(),
+                    app: connector.name().into(),
                     allowed_hosts: connector
                         .allowed_hosts()
                         .iter()
@@ -268,11 +279,11 @@ impl Declared {
                 .collect(),
             mintable: mintable
                 .into_iter()
-                .map(|(name, integration)| Mintable {
+                .map(|(name, app)| Mintable {
                     name: name.into(),
-                    integration: integration.into(),
+                    app: app.into(),
                     allowed_hosts: Registry::SHIPPED
-                        .resolve(integration)
+                        .resolve(app)
                         .map_or(&[][..], Connector::allowed_hosts)
                         .iter()
                         .map(|host| (*host).into())

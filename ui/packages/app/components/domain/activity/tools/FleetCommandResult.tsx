@@ -22,7 +22,7 @@ export function FleetCommandResult({command, outcome, state, fullOutput, toggleO
       exitCode={outcome?.exitCode} sessionId={session?.id} truncated={preview.cut} fullOutput={fullOutput}>
       {!expanded && preview.note ? <p className="text-label text-muted-foreground">{preview.note}</p> : null}
       {canToggle || (!expanded && preview.hiddenLines > 0) ? <div className="flex items-center gap-sm">
-        {!expanded && preview.hiddenLines > 0 ? <span className="text-label text-muted-foreground">{moreLinesLabel(preview.hiddenLines)}</span> : null}
+        {!expanded && preview.hiddenLines > 0 ? <span className="shrink-0 whitespace-nowrap text-label text-muted-foreground">{moreLinesLabel(preview.hiddenLines)}</span> : null}
         {canToggle ? <InlineOutputToggle expanded={expanded} onToggle={toggleOutput} /> : null}
       </div> : null}
     </TerminalBlock>

@@ -38,7 +38,7 @@ pub struct NetworkPolicy {
     pub package_manager_domains: bool,
 }
 
-/// An integration this run may request a short-lived credential for. Contains its identifier,
+/// An app this run may request a short-lived credential for. Contains its identifier,
 /// never a stored credential or token.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,9 +46,9 @@ pub struct Mintable<'a> {
     /// The credential name the egress guard tracks this mintable sign-in under.
     #[serde(borrow)]
     pub name: Cow<'a, str>,
-    /// The integration the broker mints for. The workspace is server-derived.
+    /// The app the broker mints for. The workspace is server-derived.
     #[serde(borrow)]
-    pub integration: Cow<'a, str>,
+    pub app: Cow<'a, str>,
     /// Canonical API destination hosts permitted to receive this minted token.
     /// Empty fails closed so a minted token can never be sent to an arbitrary host.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
@@ -81,7 +81,7 @@ pub struct RepositoryBinding<'a> {
     /// Hosting provider (`github`, `gitlab`, ...) per bound repository.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub providers: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
-    /// Optional connector-supplied clone origin URL per repository (for
+    /// Optional app-supplied clone origin URL per repository (for
     /// self-hosted / private instances like self-hosted GitLab or `code.storage`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub origins: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
@@ -111,7 +111,7 @@ impl RepositoryBinding<'_> {
             .map_or("github", |(_, provider)| provider.as_ref())
     }
 
-    /// Optional connector-supplied clone origin URL for `repository`, compared
+    /// Optional app-supplied clone origin URL for `repository`, compared
     /// without case.
     #[must_use]
     pub fn origin_for(&self, repository: &str) -> Option<&str> {
@@ -178,7 +178,7 @@ pub struct ExecutionPolicy<'a> {
     pub tools: Vec<Cow<'a, str>>,
     /// Static secrets substituted at the tool boundary. Free-form by design.
     pub secrets_map: Option<serde_json::Value>,
-    /// Integration credentials this run may request when needed.
+    /// App credentials this run may request when needed.
     #[serde(borrow)]
     pub mintable: Vec<Mintable<'a>>,
     /// Enabled remote HTTPS MCP servers offered lazily via `Tools::hold` and `tool_search`.

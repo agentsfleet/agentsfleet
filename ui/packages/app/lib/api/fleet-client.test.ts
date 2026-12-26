@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
+import { addRepository, allowAccess, changeFleet, createFleet, forgetPinnedMemory, listGithubBranches, listGithubRepositories, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess, updateRepository } from "./fleet-client";
 
 const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const signal = () => new AbortController().signal;
@@ -115,6 +115,32 @@ describe("the lists beside a fleet's chat", () => {
   it("keeps a removal the daemon refused a refusal", async () => {
     stub(response({user_message: "Only a signed-in person can remove access."}, 403));
     await expect(allowAccess(WORKSPACE, FLEET_ID, RESTRICTION_ID, signal())).rejects.toMatchObject({status: 403, message: "Only a signed-in person can remove access."});
+  });
+
+  it("adds and updates fleet repositories and lists GitHub repositories and branches", async () => {
+    const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};
+    const calls = stub(
+      response(repo, 201),
+      response({...repo, base_branch: "release"}),
+      response({connected: true, items: [{full_name: "org/app", default_branch: "main", private: false}], next_cursor: "c2"}),
+      response({connected: true, items: [], next_cursor: null}),
+      response({default_branch: "main", items: [{name: "main"}, {name: "develop"}], next_cursor: "b2"}),
+      response({default_branch: "main", items: [], next_cursor: null}),
+    );
+    expect(await addRepository(WORKSPACE, FLEET_ID, {provider: "github", repository: "org/app", base_branch: "main"}, signal())).toEqual(repo);
+    expect(await updateRepository(WORKSPACE, FLEET_ID, REPOSITORY_ID, {base_branch: "release"}, signal())).toMatchObject({base_branch: "release"});
+    expect(await listGithubRepositories(WORKSPACE, {query: "app", cursor: "c1"}, signal())).toMatchObject({connected: true, next_cursor: "c2"});
+    expect(await listGithubRepositories(WORKSPACE, {}, signal())).toMatchObject({connected: true, items: []});
+    expect(await listGithubBranches(WORKSPACE, "org", "app", "b1", signal())).toMatchObject({default_branch: "main", items: ["main", "develop"]});
+    expect(await listGithubBranches(WORKSPACE, "org", "app", undefined, signal())).toMatchObject({items: []});
+    expect(calls.map(call => [call.init.method ?? "GET", call.path])).toEqual([
+      ["POST", `${BASE}/${FLEET_ID}/repositories`],
+      ["PATCH", `${BASE}/${FLEET_ID}/repositories/${REPOSITORY_ID}`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}&q=app&cursor=c1`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories/org/app/branches?workspace_id=${WORKSPACE}&cursor=b1`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories/org/app/branches?workspace_id=${WORKSPACE}`],
+    ]);
   });
 });
 

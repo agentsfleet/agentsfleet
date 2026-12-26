@@ -72,6 +72,7 @@ pub mod error;
 mod load;
 mod locked;
 pub mod platform;
+pub mod tenant;
 
 mod classified;
 #[cfg(test)]

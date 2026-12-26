@@ -11,6 +11,7 @@ fn job(address: &str) -> Outgoing {
     Outgoing {
         provider: Provider::Slack.id().to_owned(),
         destination: address.to_owned(),
+        tenant_id: mint_id(),
         workspace_id: mint_id(),
         fleet_id: mint_id(),
         turn_id: mint_id(),
@@ -159,7 +160,7 @@ fn every_post_carries_its_answer_marker() {
         metadata
             .and_then(|metadata| metadata.get("event_type"))
             .and_then(serde_json::Value::as_str),
-        Some(afd_connector::slack::ANSWER_EVENT_TYPE)
+        Some(afd_app::slack::ANSWER_EVENT_TYPE)
     );
     let payload = metadata.and_then(|metadata| metadata.get("event_payload"));
     for (field, expected) in [

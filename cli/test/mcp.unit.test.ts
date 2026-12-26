@@ -14,7 +14,9 @@ import { AGE_KEY, ago, entityColumns } from "../src/output/index.ts";
 import { CliConfig, type CliConfigShape } from "../src/services/config.ts";
 import { Credentials } from "../src/services/credentials.ts";
 import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import { Readable } from "node:stream";
 import { OUTPUT_FORMAT, Output, type OutputShape } from "../src/services/output.ts";
+import { stdinFromStreamLayer } from "../src/services/stdin.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
 import { outputDouble } from "./helpers-output-double.ts";
 
@@ -28,7 +30,7 @@ const SAMPLE_ROW: McpServerRow = {
   display_name: "Sentry",
   endpoint_url: "https://mcp.sentry.dev/mcp",
   auth_kind: "bearer_secret",
-  secret_name: "sentry-tok",
+  has_token: true,
   auth_header: null,
   enabled: true,
   cached_tool_count: 2,
@@ -50,8 +52,10 @@ const makeLayer = (
   responder: (req: HttpRequestInput) => unknown,
   cap: Capture,
   jsonMode = false,
+  stdinText = "stdin-mcp-token\n",
 ) =>
   Layer.mergeAll(
+    stdinFromStreamLayer(Readable.from([stdinText])),
     Layer.succeed(CliConfig, {
       apiUrl: "https://api.test.local",
       dashboardUrl: "https://dash.test.local",
@@ -118,7 +122,13 @@ describe("agentsfleet mcp CLI handlers", () => {
         slug: "sentry",
         url: "https://mcp.sentry.dev/mcp",
         authKind: "header_secret",
-        secret: "tok",
+        token: "tok",
+      },
+      {
+        slug: "sentry",
+        url: "https://mcp.sentry.dev/mcp",
+        authKind: "none",
+        token: "tok",
       },
     ]) {
       const err = await Effect.runPromise(
@@ -164,6 +174,22 @@ describe("agentsfleet mcp CLI handlers", () => {
 
     await Effect.runPromise(mcpProbeEffect(SERVER_ID).pipe(Effect.provide(populatedLayer)));
     expect(cap.successes[0]?.message).toContain("1 tool(s) in 19ms");
+
+    await Effect.runPromise(
+      mcpAddEffect({
+        slug: "from-stdin",
+        url: "https://mcp.sentry.dev/mcp",
+        token: "@-",
+        header: "X-API-Key",
+      }).pipe(Effect.provide(populatedLayer)),
+    );
+    const stdinPost = calls.find((c) => c.method === "POST" && c.path === "/v1/tenants/me/mcp-servers");
+    expect(stdinPost?.body).toMatchObject({
+      slug: "from-stdin",
+      auth_kind: "header_secret",
+      token: "stdin-mcp-token",
+      auth_header: "X-API-Key",
+    });
   });
 
   test("e2e_cli_mcp_lifecycle: add, probe, list, disable (If-Match), enable, and remove via runCli", async () => {
@@ -180,10 +206,10 @@ describe("agentsfleet mcp CLI handlers", () => {
       if (url.endsWith("/v1/workspaces")) {
         return new Response(JSON.stringify({ items: [{ id: WS_ID, name: "Default" }] }), { status: 200 });
       }
-      if (method === "POST" && url.endsWith("/mcp-servers")) {
+      if (method === "POST" && url.includes("/v1/tenants/me/mcp-servers") && !url.includes("/probe")) {
         return new Response(JSON.stringify(SAMPLE_ROW), { status: 201 });
       }
-      if (method === "POST" && url.endsWith("/probe")) {
+      if (method === "POST" && url.includes("/probe")) {
         return new Response(
           JSON.stringify({
             ok: true,
@@ -226,7 +252,7 @@ describe("agentsfleet mcp CLI handlers", () => {
       "https://mcp.sentry.dev/mcp",
       "--name",
       "Sentry",
-      "--secret",
+      "--credential",
       "sentry-tok",
       "--workspace",
       WS_ID,
@@ -244,7 +270,7 @@ describe("agentsfleet mcp CLI handlers", () => {
     const patches = requests.filter((r) => r.method === "PATCH");
     expect(patches.length).toBe(2);
     expect(patches[0]?.ifMatch).toBe("\"1\"");
-    expect(requests.some((r) => r.method === "DELETE" && r.url.endsWith(`/${SERVER_ID}`))).toBe(
+    expect(requests.some((r) => r.method === "DELETE" && r.url.includes(`/${SERVER_ID}`))).toBe(
       true,
     );
   });

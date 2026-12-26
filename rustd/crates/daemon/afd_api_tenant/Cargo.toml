@@ -32,7 +32,7 @@ afd_bus.workspace = true
 jiff.workspace = true
 af_crypto.workspace = true
 afd_cron.workspace = true
-afd_connector.workspace = true
+afd_app.workspace = true
 afd_approval.workspace = true
 afd_auth.workspace = true
 afd_billing.workspace = true
@@ -84,7 +84,7 @@ tokio = { workspace = true, features = ["test-util"] }
 # The trace capture a log line's fields are read back through.
 af_core = { workspace = true, features = ["test-util"] }
 # Published apps for the connector and access lists: the daemon ships none.
-afd_connector = { workspace = true, features = ["test-util"] }
+afd_app = { workspace = true, features = ["test-util"] }
 # A real datastore refusal, the only failure the shared fleet store lifts.
 afd_db.workspace = true
 

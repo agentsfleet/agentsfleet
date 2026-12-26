@@ -92,7 +92,7 @@ fn a_mintable_connection_handle_never_reaches_the_map() {
     let declared = routed(&[(
         "github",
         Kind::Connection,
-        json!({"integration": "github", "installation_id": "42", "app_id": "7"}),
+        json!({"app": "github", "installation_id": "42", "app_id": "7"}),
         false,
     )]);
 
@@ -101,7 +101,7 @@ fn a_mintable_connection_handle_never_reaches_the_map() {
         declared.mintable(),
         [super::Mintable {
             name: "github".into(),
-            integration: "github".into(),
+            app: "github".into(),
             allowed_hosts: ["api.github.com".into(), "uploads.github.com".into()].into(),
             git_origin: None,
         }]
@@ -144,13 +144,13 @@ fn non_deliverable_kinds_are_omitted_even_when_named() {
         (
             "slack",
             Kind::Connection,
-            json!({"integration": "slack", "bot_token": "xoxb"}),
+            json!({"app": "slack", "bot_token": "xoxb"}),
             false,
         ),
         (
             "pushover",
             Kind::Connection,
-            json!({"integration": "pushover", "user_key": "u123"}),
+            json!({"app": "pushover", "user_key": "u123"}),
             false,
         ),
         (
@@ -200,7 +200,7 @@ fn connection_and_custom_secret_on_one_host_are_both_delivered() {
         (
             "github",
             Kind::Connection,
-            json!({"integration": "github", "installation_id": "42"}),
+            json!({"app": "github", "installation_id": "42"}),
             false,
         ),
         (
@@ -259,12 +259,7 @@ fn a_declaration_never_renders_its_stored_values() {
             json!({"host": "api.fly.io", "token": "FlyTokenXyz"}),
             false,
         ),
-        (
-            "github",
-            Kind::Connection,
-            json!({"integration": "github"}),
-            false,
-        ),
+        ("github", Kind::Connection, json!({"app": "github"}), false),
     ]);
     let rendered = format!("{declared:?}");
 
