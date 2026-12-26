@@ -136,6 +136,22 @@ describe("dashboard error boundary — automatic recovery", () => {
     });
   });
 
+  it("cancels the pending countdown when the user clicks Retry now while mounted", () => {
+    const reset = vi.fn();
+    renderBoundary(reset);
+    act(() => {
+      screen.getByTestId("dashboard-error-retry").click();
+    });
+    expect(reset).toHaveBeenCalledOnce();
+
+    // Next's retry refreshes the route and resets this boundary together.
+    // The pending countdown must not start another refresh while it stays mounted.
+    act(() => {
+      vi.advanceTimersByTime(FIRST_DELAY_MS * 2);
+    });
+    expect(reset).toHaveBeenCalledOnce();
+  });
+
   it("restarts the ladder when the user takes over", () => {
     const reset = vi.fn();
     const first = renderBoundary(reset);

@@ -24,13 +24,13 @@ pub enum AppRoute {
     GithubRepositories,
     /// Branches for one authorized GitHub repository.
     GithubRepositoryBranches,
-    /// A connector's inbound event delivery.
+    /// An app's inbound event delivery.
     ///
     /// Proven by a signature over the body against this deployment's own app
-    /// secret for that connector — no bearer, and no workspace in the path to
-    /// read one for. Which connectors answer here is
-    /// [`afd_app::Provider::event_ingress`]'s to say; Slack is the only
-    /// one today.
+    /// secret for that provider — no bearer, and no workspace in the path to
+    /// read one for. Which providers answer here is
+    /// [`afd_app::Provider::event_ingress`]'s to say (`slack`, `github`,
+    /// `zoho`, `jira`, `linear`).
     Events,
     /// Organization remote HTTPS MCP server collection (`GET`, `POST`).
     McpServers,

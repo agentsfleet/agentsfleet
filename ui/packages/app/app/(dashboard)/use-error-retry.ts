@@ -10,6 +10,24 @@ export type RecoveryProps = {error: unknown; retry: () => void};
 
 // The boundary remounts on failure. Keep its position across mounts, scoped to
 // the current page and incident. Next's retry() also refetches the server data.
+export type ErrorRetry = {
+  /** 1-based attempt about to be made. */
+  attempt: number;
+  /** Whole seconds until the next automatic attempt. */
+  secondsRemaining: number;
+  /** Fraction of the current wait already elapsed, for the progress ring. */
+  progress: number;
+  /** Retry now, cancelling any pending countdown. */
+  retryNow: () => void;
+  /** True once the first attempts did not help and the pace has slowed. */
+  slow: boolean;
+};
+
+type RetryTimers = {
+  tick: ReturnType<typeof setInterval> | null;
+  fire: ReturnType<typeof setTimeout> | null;
+};
+
 /** Longest delay before each of the first automatic attempts. */
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 
@@ -30,54 +48,21 @@ let attemptsUsed = 0;
 let lastFailureAt = 0;
 let lastFailurePath: string | null = null;
 
-/** Test seam: this state is intentionally module-level, not React state. */
-export function __resetErrorRetryForTests(): void {
-  attemptsUsed = 0;
-  lastFailureAt = 0;
-  lastFailurePath = null;
-}
-
-export type ErrorRetry = {
-  /** 1-based attempt about to be made. */
-  attempt: number;
-  /** Whole seconds until the next automatic attempt. */
-  secondsRemaining: number;
-  /** Fraction of the current wait already elapsed, for the progress ring. */
-  progress: number;
-  /** Retry now, cancelling any pending countdown. */
-  retryNow: () => void;
-  /** True once the first attempts did not help and the pace has slowed. */
-  slow: boolean;
-};
-
 export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
   const pathname = usePathname();
-
   // Read once per mount: this mount represents one failure, and the value must
-  // not change under the countdown that is already scheduled against it. The
-  // same-incident test runs in the same initializer so it is decided before any
-  // timer is scheduled against the position it returns.
-  const [{ attemptIndex, delay }] = useState(() => {
-    const now = Date.now();
-    const continuesLastIncident =
-      lastFailurePath === pathname &&
-      lastFailureAt !== 0 &&
-      now - lastFailureAt <= INCIDENT_WINDOW_MS;
-    if (!continuesLastIncident) attemptsUsed = 0;
-    lastFailureAt = now;
-    lastFailurePath = pathname;
-    return { attemptIndex: attemptsUsed, delay: jitter(RETRY_DELAYS_MS[attemptsUsed] ?? STEADY_RETRY_MS) };
-  });
-
+  // not change under the countdown that is already scheduled against it.
+  const [{ attemptIndex, delay }] = useState(() => selectAttempt(pathname));
   useFailureReport(error, attemptIndex);
   const [remainingMs, setRemainingMs] = useState(delay);
   const retryRef = useRef(retry);
   retryRef.current = retry;
+  const timersRef = useRef<RetryTimers>({ tick: null, fire: null });
 
   const retryNow = useCallback(() => {
-    // A manual retry restarts the ladder: the user has taken over, and making
-    // their next automatic wait 12s because the machine already tried twice
-    // would punish them for helping.
+    // Next keeps this boundary mounted while retry() refreshes the route.
+    // Cancel the pending countdown before it can start another refresh.
+    clearRetryTimers(timersRef.current);
     attemptsUsed = 0;
     lastFailureAt = 0;
     lastFailurePath = null;
@@ -85,23 +70,19 @@ export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
   }, []);
 
   useEffect(() => {
+    const timers = timersRef.current;
     const startedAt = performance.now();
-    const tick = setInterval(() => {
+    timers.tick = setInterval(() => {
       setRemainingMs(Math.max(0, delay - (performance.now() - startedAt)));
     }, TICK_MS);
-    const fire = setTimeout(() => {
-      // Spend the attempt BEFORE resetting: if the reset throws straight back
-      // into this boundary, the remount must see the incremented count or the
-      // ladder never advances.
+    timers.fire = setTimeout(() => {
+      timers.fire = null;
+      // Spend the attempt before retrying so a remount advances the ladder.
       attemptsUsed = attemptIndex + 1;
       lastFailureAt = Date.now();
       retryRef.current();
     }, delay);
-
-    return () => {
-      clearInterval(tick);
-      clearTimeout(fire);
-    };
+    return () => clearRetryTimers(timers);
   }, [attemptIndex, delay]);
 
   return {
@@ -111,6 +92,36 @@ export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
     retryNow,
     slow: attemptIndex >= RETRY_DELAYS_MS.length,
   };
+}
+
+/** Test seam: this state is intentionally module-level, not React state. */
+export function __resetErrorRetryForTests(): void {
+  attemptsUsed = 0;
+  lastFailureAt = 0;
+  lastFailurePath = null;
+}
+
+function selectAttempt(pathname: string): { attemptIndex: number; delay: number } {
+  const now = Date.now();
+  const continuesLastIncident =
+    lastFailurePath === pathname &&
+    lastFailureAt !== 0 &&
+    now - lastFailureAt <= INCIDENT_WINDOW_MS;
+  if (!continuesLastIncident) attemptsUsed = 0;
+  lastFailureAt = now;
+  lastFailurePath = pathname;
+  return { attemptIndex: attemptsUsed, delay: jitter(RETRY_DELAYS_MS[attemptsUsed] ?? STEADY_RETRY_MS) };
+}
+
+function clearRetryTimers(timers: RetryTimers): void {
+  if (timers.tick !== null) {
+    clearInterval(timers.tick);
+    timers.tick = null;
+  }
+  if (timers.fire !== null) {
+    clearTimeout(timers.fire);
+    timers.fire = null;
+  }
 }
 
 function useFailureReport(error: unknown, attemptIndex: number) {

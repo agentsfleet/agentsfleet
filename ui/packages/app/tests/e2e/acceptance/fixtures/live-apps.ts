@@ -43,7 +43,7 @@ export const FORGED_WEBHOOK_CASES: readonly ForgedWebhookCase[] = [
   },
   {
     provider: "github",
-    path: "/v1/ingress/github",
+    path: "/v1/apps/github/events",
     allowedErrorCodes: [SIGNATURE_INVALID],
     buildRequest: () => ({
       body: JSON.stringify({action: "opened", number: 1, repository: {full_name: "agentsfleet/linkwarden"}}),

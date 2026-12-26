@@ -42,7 +42,7 @@ describe("live-apps acceptance helpers", () => {
     }))).toBe("hello world");
     expect(FORGED_WEBHOOK_CASES.map((entry) => [entry.provider, entry.path])).toEqual([
       ["slack", "/v1/apps/slack/events"],
-      ["github", "/v1/ingress/github"],
+      ["github", "/v1/apps/github/events"],
       ["linear", "/v1/apps/linear/events"],
       ["jira", "/v1/apps/jira/events"],
       ["zoho", "/v1/apps/zoho/events"],

@@ -25,7 +25,7 @@
 )]
 
 use af_wire::{policy, runner};
-use afd_api_wire::ingress::{AppIngressAnswer, IdentityAnswer};
+use afd_api_wire::ingress::{EventsAnswer, IdentityAnswer};
 use afd_api_wire::secret::{StoreSecretRequest, StoredSecretResponse};
 use utoipa::{PartialSchema, ToSchema};
 
@@ -118,7 +118,6 @@ fn the_derived_one_of_answers_have_disjoint_required_keys() {
             .and_then(|target| target.rsplit('/').next())
             .expect("a branch is a reference to a component");
         let schema = match component {
-            "Pong" => schema_of::<afd_api_wire::ingress::Pong<'_>>(),
             "Ignored" => schema_of::<afd_api_wire::ingress::Ignored<'_>>(),
             "AccountOpened" => schema_of::<afd_api_wire::ingress::AccountOpened<'_>>(),
             _unknown => serde_json::Value::Null,
@@ -131,28 +130,44 @@ fn the_derived_one_of_answers_have_disjoint_required_keys() {
         })
     }
 
-    for (name, schema) in [
-        ("AppIngressAnswer", schema_of::<AppIngressAnswer<'_>>()),
-        ("IdentityAnswer", schema_of::<IdentityAnswer<'_>>()),
-    ] {
-        let branches = schema["oneOf"]
-            .as_array()
-            .expect("an untagged answer publishes a oneOf");
-        let resolved: Vec<Vec<String>> = branches.iter().map(required_keys).collect();
+    let schema = schema_of::<IdentityAnswer<'_>>();
+    let branches = schema["oneOf"]
+        .as_array()
+        .expect("an untagged answer publishes a oneOf");
+    let resolved: Vec<Vec<String>> = branches.iter().map(required_keys).collect();
 
-        assert_eq!(resolved.len(), 2, "{name} has two branches: {schema}");
-        assert!(
-            resolved.iter().all(|keys| !keys.is_empty()),
-            "{name}: every branch requires at least one key, and this test \
-             knows every branch: {resolved:?}"
-        );
-        let shared: Vec<&String> = resolved[0]
-            .iter()
-            .filter(|key| resolved[1].contains(key))
-            .collect();
-        assert!(
-            shared.is_empty(),
-            "{name}: a key required by both branches makes the oneOf ambiguous: {shared:?}"
-        );
-    }
+    assert_eq!(
+        resolved.len(),
+        2,
+        "IdentityAnswer has two branches: {schema}"
+    );
+    assert!(
+        resolved.iter().all(|keys| !keys.is_empty()),
+        "IdentityAnswer: every branch requires at least one key, and this test \
+         knows every branch: {resolved:?}"
+    );
+    let shared: Vec<&String> = resolved[0]
+        .iter()
+        .filter(|key| resolved[1].contains(key))
+        .collect();
+    assert!(
+        shared.is_empty(),
+        "IdentityAnswer: a key required by both branches makes the oneOf ambiguous: {shared:?}"
+    );
+}
+
+#[test]
+fn events_answer_publishes_all_200_response_shapes() {
+    let events_schema = schema_of::<EventsAnswer<'_>>();
+    let events_branches: Vec<&str> = events_schema["anyOf"]
+        .as_array()
+        .expect("EventsAnswer publishes an anyOf")
+        .iter()
+        .filter_map(|branch| branch["$ref"].as_str()?.rsplit('/').next())
+        .collect();
+    assert_eq!(
+        events_branches,
+        ["EchoAnswer", "Pong", "Ignored", "Accepted"],
+        "EventsAnswer publishes every 200 app-events response shape"
+    );
 }

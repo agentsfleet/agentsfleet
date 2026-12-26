@@ -53,36 +53,34 @@
 use std::sync::Arc;
 
 use af_core::error_code;
-use af_core::json::non_empty_str;
 use af_validate::{Sentences, nul_free};
 use af_webhook::Scheme;
 use afd_app::Provider;
-use afd_app::registry::{EventIngress, EventProducer, Handshake};
-use axum::Json;
+use afd_app::registry::{EventIngress, EventProducer};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
-use axum::response::{IntoResponse as _, Response};
-use http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use http::HeaderMap;
 use tracing::Instrument as _;
 
-use crate::handler::mention::{self, Outcome, Parsed};
 use crate::handler::{Refusal, webhook};
 use crate::services::IngressPlane;
 
 use super::provider_of;
-/// The two documents a 200 carries. Public wire.
-use afd_api_wire::ingress::{EchoAnswer, EventsAnswer};
+#[cfg(feature = "openapi")]
+use afd_api_wire::ingress::{EventsAnswer, FannedOut};
 
 mod inbound;
+mod mention;
 mod validate;
 
 pub(crate) use self::inbound::{REASON_SELF_LOOP, contains_self_marker, log_self_loop};
+use self::mention::dropped;
+#[cfg(test)]
+use self::mention::{Answer, REASON_HANDSHAKE_EMPTY, decide};
 #[cfg(feature = "openapi")]
 pub(crate) use self::validate::__path_validate;
 pub(crate) use self::validate::validate;
-
-/// The scoped event a dropped delivery is logged under.
-const EVENT_DROPPED: &str = "app_events_dropped";
 
 /// The refusal an app that delivers no events earns.
 ///
@@ -93,59 +91,6 @@ const DETAIL_NO_EVENT_INGRESS: &str = "This app delivers no events.";
 
 /// The reason a signed body that is not a JSON object is dropped.
 pub(super) const REASON_UNREADABLE: &str = "unreadable_body";
-
-/// The reason a handshake carrying no value to echo is dropped.
-///
-/// Answered as a drop rather than an echo of nothing: a provider that sent the
-/// handshake kind without its value gets no proof of ownership either way, and
-/// returning an empty string would look like one.
-const REASON_HANDSHAKE_EMPTY: &str = "handshake_missing_echo_value";
-
-/// What a proved delivery earns, before any of it is rendered.
-///
-/// A verdict rather than a `Response`, for the reason
-/// [`af_webhook::Verdict`] is one: the decision is a pure function of the
-/// registry entry and the envelope, and a function that returned a rendered
-/// response could only be tested by parsing HTTP back out of itself. Every
-/// branch below is reachable in a unit test with no router, no datastore and no
-/// signature.
-#[derive(Debug, PartialEq, Eq)]
-enum Answer<'a> {
-    /// Echo `value` back under `field`, which is what proves this endpoint.
-    Echo {
-        /// The key the provider looks for in the response.
-        field: &'a str,
-        /// Exactly the bytes the request carried under that key.
-        value: &'a str,
-    },
-    /// Acknowledge and drop, recording why.
-    Drop(&'static str),
-}
-
-/// What a verified envelope earns.
-///
-/// Total over [`Handshake`], so a provider whose handshake this daemon has no
-/// arm for fails the build rather than falling through to a drop.
-fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer<'e> {
-    let Handshake::Echo(echo) = ingress.handshake else {
-        // The provider performs no handshake, so every delivery it sends is a
-        // real one, and deciding what a real one becomes is the producer's.
-        return Answer::Drop(webhook::REASON_UNSUPPORTED_EVENT);
-    };
-
-    if non_empty_str(envelope, echo.type_field) != Some(echo.type_value) {
-        return Answer::Drop(webhook::REASON_UNSUPPORTED_EVENT);
-    }
-
-    // The handshake kind with no value under it proves nothing either way, and
-    // echoing an empty string would look like it had.
-    non_empty_str(envelope, echo.echo_field).map_or(Answer::Drop(REASON_HANDSHAKE_EMPTY), |value| {
-        Answer::Echo {
-            field: echo.echo_field,
-            value,
-        }
-    })
-}
 
 /// Maximum length for an optional external provider `account_id` query hint
 /// (Jira cloud UUIDs and Zoho org IDs are well under 256 bytes).
@@ -178,25 +123,32 @@ pub(crate) struct EventsQuery {
     post,
     path = "/v1/apps/{provider}/events",
     tag = afd_http::openapi::tag::APPS,
-    operation_id = "slack_events",
-    summary = "Receive Slack events",
+    operation_id = "receive_app_events",
+    summary = "Receive provider app events",
     description = concat!(
-        "Receives Slack events; users do not call this endpoint. Invalid signatures return ",
-        "401 `UZ-WH-010`; timestamps outside five minutes return `UZ-WH-011`. Accepted bot ",
-        "mentions return an event identifier. Other deliveries return their reason for ",
-        "being ignored.",
+        "Receives signed inbound events for connected apps (`github`, `slack`, `linear`, ",
+        "`jira`, `zoho`); users do not call this endpoint. Invalid signatures return 401 ",
+        "`UZ-WH-010`; stale Slack timestamps outside five minutes return `UZ-WH-011`. ",
+        "Handshakes echo their challenge or return `pong`, accepted single-fleet events ",
+        "return `200` with a turn identifier, fanned-out GitHub App deliveries return `202`, ",
+        "and unhandled deliveries return `200` with their ignore reason.",
     ),
     request_body(content = serde_json::Value, description = afd_http::openapi::DELIVERY),
     params(
         afd_http::openapi::path::Provider,
         ("account_id" = Option<String>, Query, description = "Optional provider account identifier for tenant-scoped webhook routing."),
-        ("X-Slack-Signature" = String, Header, description = "Slack request signature. Slack supplies this value."),
-        ("X-Slack-Request-Timestamp" = String, Header, description = "Delivery time in Unix seconds. Values outside 5 minutes are rejected."),
+        ("X-Slack-Signature" = Option<String>, Header, description = "Slack request signature supplied by Slack."),
+        ("X-Slack-Request-Timestamp" = Option<String>, Header, description = "Slack delivery time in Unix seconds. Values outside 5 minutes are rejected."),
+        ("X-GitHub-Event" = Option<String>, Header, description = "GitHub event type (`ping`, `pull_request`, `issue_comment`, `workflow_run`, `check_run`, or `deployment_status`)."),
+        ("X-GitHub-Delivery" = Option<String>, Header, description = "Delivery identifier supplied by GitHub."),
+        ("X-Hub-Signature-256" = Option<String>, Header, description = "GitHub Hash-based Message Authentication Code (HMAC)-SHA256 of the raw body, prefixed with `sha256=`."),
     ),
     responses(
-        (status = 200, description = "A handshake echo, an ignored delivery with its reason, or an accepted mention with its event identifier", body = EventsAnswer<'_>),
+        (status = 200, description = "A handshake echo or pong, an ignored delivery with its reason, or an accepted delivery with its turn identifier", body = EventsAnswer<'_>),
+        (status = 202, description = "The delivery fanned out to the fleets it matched", body = FannedOut),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 401, description = afd_http::openapi::UNVERIFIED),
+        (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         (status = 429, description = afd_http::openapi::TOO_MANY_REQUESTS),
         (status = 500, description = afd_http::openapi::INTERNAL),
@@ -263,82 +215,15 @@ async fn dispatch_event<D: IngressPlane>(
                     provider = provider_id
                 ))
                 .await?;
-            mentioned(&**services, provider, ingress, &proven.body).await
+            mention::mentioned(&**services, provider, ingress, &proven.body).await
         }
         EventProducer::AppEvent => {
             inbound::receive(services, provider, scheme, account_id, headers, body).await
         }
-    }
-}
-
-/// Answers a proved delivery for a connector whose events are mentions.
-///
-/// A signed body that will not parse is acknowledged, not refused: the sender
-/// is already authenticated, so a 4xx would retry-loop a delivery that will
-/// parse no better the second time. The handshake is echoed only here, on this
-/// side of the wall, so an unverified echo cannot confirm the path to a prober
-/// or reflect bytes of its choosing. Any other envelope is parsed as a mention
-/// and, past the drops, routed and admitted.
-///
-/// # Errors
-/// A datastore that would not answer while resolving or admitting.
-async fn mentioned<D: IngressPlane>(
-    services: &D,
-    provider: Provider,
-    ingress: &EventIngress,
-    body: &Bytes,
-) -> Result<Response, Refusal> {
-    let Ok(envelope) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return Ok(dropped(provider, body, REASON_UNREADABLE));
-    };
-    if let Answer::Echo { field, value } = decide(ingress, &envelope) {
-        return Ok(echoed(field, value));
-    }
-    let asked = match mention::parse(envelope) {
-        Parsed::Asked(asked) => asked,
-        Parsed::Dropped(reason) => return Ok(dropped(provider, body, reason)),
-    };
-    Ok(match mention::admit(services, provider, &asked).await? {
-        Outcome::Accepted(accepted) => {
-            (StatusCode::OK, Json(EventsAnswer::Accepted(accepted))).into_response()
+        EventProducer::GitHubApp => {
+            webhook::github_app::receive(services, scheme, headers, body).await
         }
-        Outcome::Dropped(reason) => dropped(provider, body, reason),
-    })
-}
-
-/// The 200 a handshake is answered with: the value, under its own field.
-fn echoed(field: &str, value: &str) -> Response {
-    (
-        StatusCode::OK,
-        Json(EventsAnswer::Echo(EchoAnswer {
-            field: std::iter::once((field, value)).collect(),
-        })),
-    )
-        .into_response()
-}
-
-/// The 200 a deliberately-dropped delivery answers with.
-///
-/// Logged as well as answered: the sender is an app that will never read this
-/// response body, and an operator asking "why did my mention do nothing" has
-/// only this line. The delivery's own bytes are NOT logged — Invariant 5 — so
-/// the event carries the reason and a length, which is enough to tell a flood
-/// of empty retries from a flood of real deliveries.
-fn dropped(provider: Provider, body: &Bytes, reason: &str) -> Response {
-    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let provider_id = provider.id();
-    let body_bytes = body.len();
-    {
-        let (provider, event) = (&provider_id, &EVENT_DROPPED);
-        tracing::info!(provider, body_bytes, reason, event);
-    };
-    (
-        StatusCode::OK,
-        Json(EventsAnswer::Ignored(webhook::Ignored {
-            ignored: reason.into(),
-        })),
-    )
-        .into_response()
+    }
 }
 
 #[cfg(test)]

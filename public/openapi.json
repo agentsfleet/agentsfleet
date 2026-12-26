@@ -2786,9 +2786,9 @@
         "tags": [
           "Apps"
         ],
-        "summary": "Receive Slack events",
-        "description": "Receives Slack events; users do not call this endpoint. Invalid signatures return 401 `UZ-WH-010`; timestamps outside five minutes return `UZ-WH-011`. Accepted bot mentions return an event identifier. Other deliveries return their reason for being ignored.",
-        "operationId": "slack_events",
+        "summary": "Receive provider app events",
+        "description": "Receives signed inbound events for connected apps (`github`, `slack`, `linear`, `jira`, `zoho`); users do not call this endpoint. Invalid signatures return 401 `UZ-WH-010`; stale Slack timestamps outside five minutes return `UZ-WH-011`. Handshakes echo their challenge or return `pong`, accepted single-fleet events return `200` with a turn identifier, fanned-out GitHub App deliveries return `202`, and unhandled deliveries return `200` with their ignore reason.",
+        "operationId": "receive_app_events",
         "parameters": [
           {
             "name": "provider",
@@ -2811,19 +2811,61 @@
           {
             "name": "X-Slack-Signature",
             "in": "header",
-            "description": "Slack request signature. Slack supplies this value.",
-            "required": true,
+            "description": "Slack request signature supplied by Slack.",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
             "name": "X-Slack-Request-Timestamp",
             "in": "header",
-            "description": "Delivery time in Unix seconds. Values outside 5 minutes are rejected.",
-            "required": true,
+            "description": "Slack delivery time in Unix seconds. Values outside 5 minutes are rejected.",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-GitHub-Event",
+            "in": "header",
+            "description": "GitHub event type (`ping`, `pull_request`, `issue_comment`, `workflow_run`, `check_run`, or `deployment_status`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-GitHub-Delivery",
+            "in": "header",
+            "description": "Delivery identifier supplied by GitHub.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-Hub-Signature-256",
+            "in": "header",
+            "description": "GitHub Hash-based Message Authentication Code (HMAC)-SHA256 of the raw body, prefixed with `sha256=`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -2838,11 +2880,21 @@
         },
         "responses": {
           "200": {
-            "description": "A handshake echo, an ignored delivery with its reason, or an accepted mention with its event identifier",
+            "description": "A handshake echo or pong, an ignored delivery with its reason, or an accepted delivery with its turn identifier",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventsAnswer"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The delivery fanned out to the fleets it matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FannedOut"
                 }
               }
             }
@@ -2859,6 +2911,16 @@
           },
           "401": {
             "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3033,156 +3095,6 @@
           },
           "401": {
             "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/v1/ingress/{provider}": {
-      "post": {
-        "tags": [
-          "Webhooks"
-        ],
-        "summary": "Receive a provider event",
-        "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations. A finished workflow run or check run on the exact head a durable task waits on wakes that task once.",
-        "operationId": "ingest_app_webhook",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-GitHub-Event",
-            "in": "header",
-            "description": "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, `check_run`, or `deployment_status`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-GitHub-Delivery",
-            "in": "header",
-            "description": "Delivery identifier supplied by GitHub.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Hub-Signature-256",
-            "in": "header",
-            "description": "Hash-based Message Authentication Code (HMAC)-SHA256 of the raw body, prefixed with `sha256=`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "The provider's original event body; requires a valid signature",
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "A handshake echoed, or a delivery acknowledged and not acted on",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppIngressAnswer"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The delivery fanned out to the fleets it matched",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FannedOut"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22773,19 +22685,6 @@
         },
         "additionalProperties": false
       },
-      "AppIngressAnswer": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/Pong",
-            "description": "The handshake, answered with the word the provider expects."
-          },
-          {
-            "$ref": "#/components/schemas/Ignored",
-            "description": "A signed delivery that was ignored, with the reason."
-          }
-        ],
-        "description": "A successful provider handshake or an ignored delivery with its reason."
-      },
       "ApprovalSummary": {
         "type": "object",
         "description": "One gate as the inbox lists it.",
@@ -28153,13 +28052,16 @@
             "$ref": "#/components/schemas/EchoAnswer"
           },
           {
+            "$ref": "#/components/schemas/Pong"
+          },
+          {
             "$ref": "#/components/schemas/Ignored"
           },
           {
             "$ref": "#/components/schemas/Accepted"
           }
         ],
-        "description": "A handshake echo under the provider's field name, an ignored delivery with its reason, or an accepted delivery with its event identifier"
+        "description": "A handshake echo or pong, an ignored delivery with its reason, or an accepted delivery with its event identifier"
       },
       "ExecutionPolicy": {
         "type": "object",

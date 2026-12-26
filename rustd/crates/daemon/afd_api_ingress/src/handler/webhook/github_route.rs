@@ -100,7 +100,7 @@ pub(crate) async fn receive<D: IngressPlane>(
     // The digest is inside what the signature covers, so it is distinct per
     // payload and cannot be moved without breaking verification. GitHub's own
     // redelivery resends the identical body, so a genuine retry still lands on
-    // the identical key and is still suppressed. `app_route` keys on this same
+    // the identical key and is still suppressed. `github_app` keys on this same
     // digest, unconditionally, for the same reason.
     let delivery_id = afd_ingress::replay_id(&body);
     let event = text(&headers, HEADER_EVENT)

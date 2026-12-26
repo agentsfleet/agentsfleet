@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use super::{Accepted, EchoAnswer, EventsAnswer, Ignored};
+use super::{Accepted, EchoAnswer, EventsAnswer, Ignored, Pong};
 
 impl utoipa::PartialSchema for EventsAnswer<'_> {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
@@ -16,12 +16,12 @@ impl utoipa::PartialSchema for EventsAnswer<'_> {
         utoipa::openapi::RefOr::T(utoipa::openapi::schema::Schema::AnyOf(
             utoipa::openapi::schema::AnyOfBuilder::new()
                 .item(utoipa::openapi::Ref::from_schema_name(EchoAnswer::name()))
+                .item(utoipa::openapi::Ref::from_schema_name(Pong::name()))
                 .item(utoipa::openapi::Ref::from_schema_name(Ignored::name()))
                 .item(utoipa::openapi::Ref::from_schema_name(Accepted::name()))
                 .description(Some(
-                    "A handshake echo under the provider's field name, an ignored \
-                     delivery with its reason, or an accepted delivery with its \
-                     event identifier",
+                    "A handshake echo or pong, an ignored delivery with its \
+                     reason, or an accepted delivery with its event identifier",
                 ))
                 .build(),
         ))
@@ -41,9 +41,11 @@ impl utoipa::ToSchema for EventsAnswer<'_> {
     ) {
         use utoipa::PartialSchema as _;
         schemas.push((EchoAnswer::name().into_owned(), EchoAnswer::schema()));
+        schemas.push((Pong::name().into_owned(), Pong::schema()));
         schemas.push((Ignored::name().into_owned(), Ignored::schema()));
         schemas.push((Accepted::name().into_owned(), Accepted::schema()));
         EchoAnswer::schemas(schemas);
+        Pong::schemas(schemas);
         Ignored::schemas(schemas);
         Accepted::schemas(schemas);
     }

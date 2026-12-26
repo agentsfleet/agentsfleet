@@ -1,7 +1,7 @@
-//! `POST /v1/ingress/{provider}` — one App's deliveries, fanned out.
+//! `POST /v1/apps/github/events` — GitHub App deliveries, fanned out.
 //!
 //! Where [`super::github_route`] serves a fleet whose id the URL carries, this
-//! serves an INSTALLATION whose fleets have to be looked up: a provider App
+//! serves an INSTALLATION whose fleets have to be looked up: the GitHub App
 //! posts every event for every repository in an organisation to one URL,
 //! signed with one secret that belongs to this deployment rather than to any
 //! workspace.
@@ -23,14 +23,15 @@
 //!
 //! Signed workflow completions first match native task waits. Ordinary
 //! investigation classification still drops repair-branch traffic; completion
-//! evidence cannot fan out an unrelated investigation.
+//! evidence cannot fan out an unrelated investigation. Terminal
+//! `deployment_status` deliveries are likewise acknowledged and dropped as
+//! unsupported, recording nothing.
 
 use std::sync::Arc;
 
 use af_core::error_code;
 use af_webhook::Scheme;
 use afd_ingress::{Delivery, Fanout, Surface};
-use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 use axum::{Json, body::Bytes};
 use http::{HeaderMap, StatusCode};
@@ -40,9 +41,9 @@ use crate::services::{IngressPlane, WebhookDelivery as _};
 use webhook::{DETAIL_EVENT_HEADER, HEADER_EVENT, text};
 
 use super::github::{self, Ingest, Policy};
-/// The two bodies this route answers with. Public wire, so `af_wire` owns
-/// the shape and this route names it.
-use afd_api_wire::ingress::{AppIngressAnswer, FannedOut, Pong};
+/// The two bodies this handler answers with. Public wire, so `afd_api_wire`
+/// owns the shape and this handler names it.
+use afd_api_wire::ingress::{EventsAnswer, FannedOut, Pong};
 
 /// The scoped event a failed append is logged under.
 const EVENT_APPEND: &str = "app_ingress_append_failed";
@@ -50,13 +51,8 @@ const EVENT_APPEND: &str = "app_ingress_append_failed";
 /// The scoped event a dropped delivery is logged under.
 const EVENT_DROPPED: &str = "app_ingress_dropped";
 
-/// The one provider this daemon serves an App ingress for; its signature
-/// scheme is [`SCHEME_GITHUB`].
+/// The provider identifier this handler serves.
 const PROVIDER_GITHUB: &str = "github";
-
-/// The scheme a GitHub App signs its deliveries under: the hex HMAC over the
-/// body in `x-hub-signature-256`, the one [`Scheme::source`] names `github`.
-const SCHEME_GITHUB: Scheme = Scheme::BodyHex;
 
 /// The delivery kind an App sends to prove the endpoint answers.
 ///
@@ -64,9 +60,6 @@ const SCHEME_GITHUB: Scheme = Scheme::BodyHex;
 /// no fleet, and running it through the subscriber lookup would report "nobody
 /// subscribed" for a delivery that was never about a subscription.
 const EVENT_PING: &str = "ping";
-
-/// The refusal a path naming no served provider earns.
-const DETAIL_UNKNOWN_PROVIDER: &str = "Unknown App ingress provider";
 
 /// What a `ping` is answered with.
 const STATUS_PONG: &str = "pong";
@@ -78,80 +71,40 @@ const STATUS_PONG: &str = "pong";
 /// human woke this fleet when an installation did.
 const ACTOR_APP_GITHUB: &str = "github-app";
 
-/// `POST /v1/ingress/{provider}`.
+/// Handles verified GitHub App deliveries dispatched from
+/// `POST /v1/apps/github/events`.
 ///
 /// # Errors
-/// `UZ-APP-004` for a provider this daemon serves no App for, the
-/// wall's own refusals, `UZ-WH-002` for a verified
-/// body that is not the event its header claims, and `UZ-WH-022` for a delivery
-/// matching more fleets than one event may wake.
-#[cfg_attr(feature = "openapi", utoipa::path(
-    post,
-    path = "/v1/ingress/{provider}",
-    tag = afd_http::openapi::tag::WEBHOOKS,
-    operation_id = "ingest_app_webhook",
-    summary = "Receive a provider event",
-    description = concat!(
-        "Receives signed GitHub events and starts runs for matching subscribed fleets. ",
-        "Duplicate deliveries do not start another run. Repair pull requests, workflow ",
-        "results, and `deployment_status` deliveries do not start unrelated investigations. ",
-        "A finished workflow run or check run on the exact head a durable task waits on ",
-        "wakes that task once.",
-    ),
-    request_body(content = serde_json::Value, description = afd_http::openapi::DELIVERY),
-    params(
-        afd_http::openapi::path::Provider,
-        ("X-GitHub-Event" = String, Header, description = "GitHub event type, currently `ping`, `pull_request`, `workflow_run`, `check_run`, or `deployment_status`."),
-        ("X-GitHub-Delivery" = String, Header, description = "Delivery identifier supplied by GitHub."),
-        ("X-Hub-Signature-256" = String, Header, description = "Hash-based Message Authentication Code (HMAC)-SHA256 of the raw body, prefixed with `sha256=`."),
-    ),
-    responses(
-        (status = 200, description = "A handshake echoed, or a delivery acknowledged and not acted on", body = AppIngressAnswer<'_>),
-        (status = 202, description = "The delivery fanned out to the fleets it matched", body = FannedOut),
-        (status = 400, description = afd_http::openapi::BAD_REQUEST),
-        (status = 401, description = afd_http::openapi::UNVERIFIED),
-        (status = 404, description = afd_http::openapi::NOT_FOUND),
-        (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
-        (status = 429, description = afd_http::openapi::TOO_MANY_REQUESTS),
-        (status = 500, description = afd_http::openapi::INTERNAL),
-        (status = 503, description = afd_http::openapi::UNAVAILABLE),
-    ),
-))]
+/// The signature wall's own refusals, `UZ-WH-002` for a missing event header
+/// or a verified body that is not the event its header claims, and datastore
+/// failures while resolving installations, subscriptions, or turns.
 pub(crate) async fn receive<D: IngressPlane>(
-    State(services): State<Arc<D>>,
-    Path(provider): Path<String>,
-    headers: HeaderMap,
+    services: &Arc<D>,
+    scheme: Scheme,
+    headers: &HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    if !provider.eq_ignore_ascii_case(PROVIDER_GITHUB) {
-        return Err(Refusal::coded(
-            error_code::APP_UNKNOWN,
-            DETAIL_UNKNOWN_PROVIDER,
-        ));
-    }
-
-    let event = text(&headers, HEADER_EVENT)
+    let event = text(headers, HEADER_EVENT)
         .ok_or_else(|| Refusal::coded(error_code::WEBHOOK_MALFORMED, DETAIL_EVENT_HEADER))?
         .to_owned();
 
     // Nothing above this line has read the body as anything but bytes.
     let github_app_key = afd_app::Provider::GitHub.app_key();
-    let proven =
-        webhook::verified_app(&services, SCHEME_GITHUB, &github_app_key, &headers, body).await?;
+    let proven = webhook::verified_app(services, scheme, &github_app_key, headers, body).await?;
 
     // A ping proves the endpoint, and proves it AFTER the signature: an
     // unverified ping answered `pong` would tell a prober the path exists.
     if event == EVENT_PING {
         return Ok((
             StatusCode::OK,
-            Json(AppIngressAnswer::Pong(Pong {
+            Json(EventsAnswer::Pong(Pong {
                 status: STATUS_PONG.into(),
             })),
         )
             .into_response());
     }
 
-    route(&services, &event, proven.body).await
+    route(services, &event, proven.body).await
 }
 
 /// A verified delivery, from its payload to its appends.
@@ -305,7 +258,7 @@ fn dropped(event: &str, reason: &str) -> Response {
     };
     (
         StatusCode::OK,
-        Json(AppIngressAnswer::Ignored(webhook::Ignored {
+        Json(EventsAnswer::Ignored(webhook::Ignored {
             ignored: reason.into(),
         })),
     )

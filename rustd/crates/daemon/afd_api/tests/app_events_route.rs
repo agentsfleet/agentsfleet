@@ -30,9 +30,8 @@ use http::{Method, StatusCode};
 /// A provider that delivers events to this daemon.
 const DELIVERING: &str = "slack";
 
-/// A connector this daemon ships that delivers through `/v1/ingress/{provider}`
-/// rather than `/v1/apps/{provider}/events` (`event_ingress() == None`).
-const NO_EVENT_INGRESS: &str = "github";
+/// An app this daemon ships with no inbound event surface (`event_ingress() == None`).
+const NO_EVENT_INGRESS: &str = "pushover";
 
 /// A handshake, as Slack opens a subscription with.
 const HANDSHAKE: &str = r#"{"type":"url_verification","challenge":"3eZbrw1aB"}"#;
