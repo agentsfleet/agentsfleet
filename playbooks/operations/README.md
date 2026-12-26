@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-24
+verified: 2026-12-27
 executable: false
 ---
 
@@ -24,7 +24,8 @@ executable: false
 | Capability | Guide | Verification |
 | --- | --- | --- |
 | Email invitations | [SMTP relay](./smtp_relay_registration/001_playbook.md) | Receive an invitation in a separate mailbox. |
-| App or MCP server for one workspace | [Sign in, use a key or add a server](./mcp_provider_onboarding/001_playbook.md) | Test the connection and its fleet access in a test workspace. |
+| AI apps, such as Claude, calling `agentsfleet` | [Open the MCP server](./mcp_server/001_playbook.md) | Sign in from an app and read a fleet's reply. |
+| App or MCP server for one organization | [Sign in, use a key or add a server](./mcp_provider_onboarding/001_playbook.md) | Test the connection and its fleet access in a test workspace. |
 | Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md), [Pushover](./pushover_app_registration/001_playbook.md), [MCP apps](./apps/001_playbook.md#where-to-register-our-client) | Connect and inspect access from the intended workspace. |
 
 ## Hosted maintenance and acceptance

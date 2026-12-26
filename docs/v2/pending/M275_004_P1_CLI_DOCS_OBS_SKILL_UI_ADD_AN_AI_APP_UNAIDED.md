@@ -1,0 +1,270 @@
+<!--
+SPEC AUTHORING RULES (the one comment that survives):
+- The spec standard (spec.md) holds every rule.
+- Body order is the implementing agent's read order.
+- No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
+-->
+
+# M275_004: A person adds `agentsfleet` to their AI app without help
+
+**Prototype:** v2.0.0
+
+**Milestone:** M275
+
+**Workstream:** 004
+
+**Date:** Dec 27, 2026
+
+**Status:** PENDING
+
+**Priority:** P1, registration for AI apps cannot open safely until §2 ships
+
+**Categories:** CLI, DOCS, OBS, SKILL, UI
+
+**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges
+
+**Depends on:** `M275_001`, which publishes the address, and `M275_002`, whose hostname must answer before §1 merges
+
+**Provenance:** LLM-drafted (large language model claude-opus-5-6, Dec 27, 2026), split from `M275_002` after the owner rejected its dashboard section
+
+**Canonical architecture:** `docs/architecture/web_app.md` owns the dashboard; `docs/AUTH.md` owns consent; `docs/DESIGN_SYSTEM.md` owns how both look
+
+---
+
+## Overview
+
+**Goal (testable):** A first-time user connects their AI app and reads a fleet's reply, starting from the dashboard or the terminal, without asking anyone.
+
+**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. Since `M275_001`, a person can also reach their fleets from Claude, Cursor or another AI app, over the Model Context Protocol (MCP). Nobody can find out how:
+
+1. **Nothing says it is possible.** Neither the dashboard nor the command-line interface (CLI) shows the address or mentions it.
+2. **The words point the wrong way.** **MCP servers** in **Apps & tools**, and `agentsfleet mcp add`, both give a fleet someone else's tools. A person who wants their fleets inside Claude finds these first, and they do the opposite.
+3. **The approval page names the wrong app.** It was written for our CLI. It calls an unnamed app "agentsfleet CLI" and never says whether a name was checked, so a person can approve a stranger's app by mistake.
+
+**Solution summary:** Deliberately open. This spec fixes the problem, the facts and the limits. The implementer proposes the design for §1 and §3, and the owner approves it before any code. §2's wording is settled.
+
+**Who this is for.** Design for the first person, and check the others:
+
+| Person | Starts | Needs |
+|---|---|---|
+| Uses Claude or ChatGPT, not a developer | the dashboard | to know what to paste, and where, in one look |
+| Uses Claude Code or Cursor | the terminal or the dashboard | one command or one setting that works the first time |
+| Came to connect Notion to a fleet | **Apps & tools** | not to be misled by the new feature |
+| Did not start any of this | the approval page, from a link | to see that a stranger is asking, and say no |
+
+**The two directions, which people confuse:**
+
+```text
+Your fleet uses Notion:       fleet  ---->  Notion's MCP server      "MCP servers", agentsfleet mcp add
+Claude uses your fleets:      Claude ---->  agentsfleet's server     this spec
+```
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** `feat(app,cli): help people add agentsfleet to their AI app`
+- **Intent (one sentence):** Make connecting an AI app findable, hard to confuse and safe to approve.
+- **Authoring handshake:** The owner asked for the problem statement for the UI and the CLI, so that Codex can take over once `M275_002`'s PR merges. ASSUMPTIONS I'M MAKING:
+  1. The owner wants a new design, not a polish of the rejected one.
+  2. The CLI needs a way to show the address and the setup for an app. What that command is called is the owner's choice, because a public command is a stop-trigger.
+- **Implementer handshake:** recorded in the PR Session Notes at PLAN, before any edit (SPEC-HANDSHAKE).
+
+## Implementing agent — read these first
+
+1. `docs/DESIGN_SYSTEM.md` — tokens, components and the page rules.
+2. `ui/packages/app/app/(dashboard)/settings/apps/page.tsx` — the page that holds the opposite direction today.
+3. `ui/packages/app/app/oauth/OAuthShell.tsx` — the approval wording, shared by the consent and device pages.
+4. `cli/src/commands/mcp/mcp.ts` — the commands for the opposite direction, and the CLI's form.
+5. `docs/AUTH.md` — "AI apps over MCP": what an app's token can do.
+6. `rustd/crates/daemon/afd_api/src/mcp/discovery.rs` — the document that publishes the address.
+7. `playbooks/operations/mcp_server/001_playbook.md` — how the server opens, and why §2 comes first.
+
+## Files Changed (blast radius)
+
+The approved design may add rows. Update this table before the first edit.
+
+| File | Action | Why |
+|------|--------|-----|
+| `docs/v2/pending/M275_004_P1_CLI_DOCS_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | MOVE to `active/`, then close into Notion | this spec |
+| `ui/packages/app/app/(dashboard)/settings/apps/**` | EDIT | §1: where the feature lives, unless the design moves it |
+| `ui/packages/app/lib/analytics/events.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
+| `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
+| `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
+| `docs/human_app.html` | EDIT | §1, §2: the design reference that the browser suite compares with |
+| `cli/src/**`, `cli/test/**` | EDIT, with the owner's approval | §3: the command, and clearer help for `agentsfleet mcp` |
+| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §2: consent serves more than the CLI |
+| `.agents/skills/aft-ui-audit/**` | EDIT | §4, after the `chore/aft-ui-audit-live` branch merges |
+| The separate `agentsfleet/docs` repository | EDIT | §3: the CLI pages and the changelog |
+
+## Applicable Rules
+
+- **`languages/typescript.md`** — TS-SCHEMA, TS-TIMEOUT, TS-PRIMITIVE, TS-TOKEN
+- **`domains/auth.md`** — AUTH-DOC, AUTH-NOLOG
+- **`domains/http-surface.md`** — CLI-HINT
+- **`tests.md`** — TCF, TEST-NEG, TEST-PUBLIC
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|------|--------|-----------------------|
+| `triggers.decided`: sign-in and public CLI | yes, §2 and §3 | The owner's decisions go in through `orly note` before the first edit |
+| Coverage locks | yes | 100% in the dashboard and the CLI |
+| Browser proofs | yes, §1 and §2 | `make dry-app` runs locally |
+
+## Prior-Art / Reference Implementations
+
+- **What not to repeat:** the rejected section, which never reached `main`. It listed six apps in six near-identical rows and offered the same address four times. It sat below **MCP servers**, and told the two directions apart in one sentence.
+- **Reference:** how Notion, Sentry and Linear tell people to add their own MCP servers. A person who has connected one of those expects the same steps.
+
+## Sections (implementation slices)
+
+### §1 — A person finds the way in, and picks the right direction
+
+**[?] The design is open, and the owner approves it first.** Bring one recommended design with its reasons, drawn at 1440 and 390 pixels wide, dark and light. Questions it must answer:
+
+- Is this a section of **Apps & tools**, a page of its own, or a step people meet elsewhere?
+- How does someone tell the two directions apart in five seconds?
+- Does the person choose their app first, and then see only its steps?
+
+These facts hold whatever the design:
+
+- The address comes only from the daemon's discovery document, at `/.well-known/oauth-protected-resource` on the API's origin, in the field `resource`. The daemon publishes `https://<host>/mcp` or nothing, and `404` means nothing.
+- People paste the address into a terminal, so check its shape before showing it. Show nothing when it is missing or malformed.
+- The page sets no request timer, and the rest of it never waits for this read. A stalled read must not hold a page refresh either.
+- We cannot know whether an app is connected. Never show a status.
+- A person needs the value on screen as well as a copy button, because a browser can refuse the clipboard.
+
+| App | What works today |
+|---|---|
+| Claude | Paste the address at `https://claude.ai/customize/connectors` |
+| Claude Code | `claude mcp add --scope user --transport http agentsfleet <address>`. Without `--scope user` it covers one folder |
+| Cursor | An `mcp.json` entry, `{"mcpServers": {"agentsfleet": {"url": "<address>"}}}`. Pasted over an existing file, it removes the person's other servers |
+| ChatGPT, Visual Studio Code, any other app | The address, where the app asks for a remote MCP server |
+
+A named app stays only once someone has signed in from it. The public guide will be at `https://docs.agentsfleet.net/ai-apps`, one heading for each app, and `M275_002` §5 owns it.
+
+- **Dimension 1.1** — the shown address is the published one → Test `shows only the published address` (unit, Vitest): a document naming `https://mcp-dev.example.test/mcp` shows that address in every value, and each value is asserted in full
+- **Dimension 1.2** — an unready deployment promises nothing → Test `shows nothing without a published address` (unit, Vitest): a `404`, a dropped connection and a malformed address each show nothing, and the page still works
+- **Dimension 1.3** — a person can finish it in a browser → Test `ai-apps.spec.ts` (e2e, Playwright): from **Apps & tools**, each app's value is copied and shown, at 320, 390 and 1440 pixels, by keyboard alone
+- **Dimension 1.4** — the event names only the app → Test `the setup event carries only the app` (unit, Vitest): a refused copy sends nothing, and a finished one sends one fixed word
+
+### §2 — The approval page says who is asking
+
+The wording here is settled. The layout is open. Clerk already sends the facts to the hook the page uses: `clientRegistration` and `clientMetadataHost` (`@clerk/shared` 4.55.0, `types/oauthApplication.d.ts`).
+
+| `clientRegistration` | The line under the app's name |
+|---|---|
+| `metadata_document` | Identified by `<clientMetadataHost>` |
+| `dynamic`, or not reported | This app chose its own name. We have not checked it. |
+| `preregistered` | None. The owner created the client, as for our CLI |
+
+| Where | Now | Becomes |
+|---|---|---|
+| Name missing | agentsfleet CLI | Unknown app |
+| Returns to this computer | Your browser will return to the CLI on this computer. | Access goes to a program on this computer. |
+| Returns to a web address | Your browser will return to this address. | Access goes to this address. |
+| Request incomplete | …start over from your terminal. | …start again from the app you came from. |
+| `offline_access` | Refresh the CLI session so you can stay signed in between commands | Stay signed in until you disconnect |
+| `fleet:read`, `fleet:write` | the provider's text, or none | See your fleets and their conversations; Send messages to your fleets as you. A fleet can act with the apps and secrets it already has |
+
+Clerk gives every app `offline_access` and leaves it out of the list it sends this page, so the page always shows "Stay signed in". The device page shares the component and keeps its own title. It never shows the new line, because Clerk's device information carries neither field.
+
+- **Dimension 2.1** — the person sees who and where → Test `consent names the app and where access goes` (unit, Vitest): Claude's client shows "Claude", `claude.ai`, both fleet scopes in plain words, and "Stay signed in"
+- **Dimension 2.2** — an unnamed app is not called ours → Test `an unnamed app is labelled unknown` (unit, Vitest): a missing name reads "Unknown app"
+- **Dimension 2.3** — a borrowed name is not trusted → Test `a self-registered app is marked unchecked` (unit, Vitest): a `dynamic` client named "Claude Code" shows the unchecked line, and the `metadata_document` client of that name shows its host
+- **Dimension 2.4** — CLI sign-in keeps working → Test `cli consent submits the same fields` (unit, Vitest): the same hidden fields and action as before, and **Allow** on the device page approves the same code
+
+### §3 — The terminal says the same thing
+
+Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP servers", which names neither direction. No command prints the address.
+
+**[?] The command is the owner's choice.** Bring two or three names with a sample session for each. The answer must serve a person reading and a script using `--json`. It must also state what happens on a server that publishes no address.
+
+- **Dimension 3.1** — the terminal shows the published address → Test `prints the published address` (unit): text and `--json` both hold the address from discovery, and no secret
+- **Dimension 3.2** — a server without one says so → Test `says when no address is published` (unit): a `404` gives one clear sentence, a next step and a non-zero exit
+- **Dimension 3.3** — help names the direction → Test `mcp help says it is for fleets` (unit): the help of `agentsfleet mcp` says that it gives fleets tools, and points to the new command
+
+### §4 — The audit covers what people see
+
+`aft-ui-audit` runs `oauth-facade.spec.ts` and `ai-apps.spec.ts`, and `--width` accepts `375`. Read the skill again after `chore/aft-ui-audit-live` merges, because that branch changes the same files.
+
+- **Dimension 4.1** — the audit reaches the new pages → Test `the audit runs the ai app pages` (unit, `audit.test.ts`): the suite pattern matches both specs and nothing under `acceptance/`; `--width 375` is accepted and `--width 376` is refused
+
+## Interfaces
+
+No HTTP interface changes. The discovery document is `M275_001`'s, and the dashboard and CLI only read it. §3 adds a public command once the owner names it.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
+|------|------|-------|--------------------------------------------------|------|
+| Misleading app | security | anyone can register a name | the approval page shows the publishing host, or says the name is unchecked | `a self-registered app is marked unchecked` |
+| Hostile address | security | a wrong or tampered document | nothing is shown, so nothing unsafe is pasted into a terminal | `shows nothing without a published address` |
+| No address, or an outage | failure | unset address, or the API is down | the dashboard shows nothing extra; the CLI says so and exits non-zero | `says when no address is published` |
+| Clipboard refused | failure | browser permission | the value is on screen to copy by hand, and no event is sent | `the setup event carries only the app` |
+
+## Invariants
+
+1. Neither surface shows an address the daemon did not publish. No fallback constant exists: `shows nothing without a published address`.
+2. No shown or copied value carries a secret. Each is built from the address alone: `shows only the published address`.
+
+## Metrics & Observability
+
+| Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
+|----------------|----------|------------|--------------------|---------------|------|
+| `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `cursor`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
+|---|--------------------------------|---------------------|----------|----------|-----------------|
+| R1 | The pages behave in a browser (§1, §2) | `make dry-app` | exit 0 | P0 | |
+| R2 | The shown address already works (§1) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
+| R3 | The approval page no longer assumes our CLI (§2) | `git grep -n "agentsfleet CLI\"" -- ui/packages/app/app/oauth` | no output, exit 1 | P0 | |
+| R4 | The guide the pages link to exists (§1) | `curl -s -o /dev/null -w "%{http_code}" https://docs.agentsfleet.net/ai-apps` | `200` | P0 | |
+| R5 | A first-time user finished it unaided (§1) | `gh pr view --json body --jq .body` | the body says who tried, where they started and what they got stuck on | P0 | |
+| R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P1 | |
+| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
+| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
+| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
+| S4 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+## Dead Code Sweep
+
+N/A: no files deleted.
+
+## Out of Scope
+
+- **Opening the server.** `M275_002` owns the hostname, the Clerk settings and the guide.
+- **A page listing connected apps with a disconnect button.** The provider interface it needs was not found documented.
+- **One-click install links,** until a vendor documents one again.
+
+---
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — A person asks Claude what their fleet found, and gets the answer.
+2. **Preserved user behaviour** — CLI sign-in and the Notion and Sentry connections work as they do now.
+3. **Optimal-way check** — Pick the app, paste one thing, select **Allow**.
+4. **Rebuild-vs-iterate** — Rebuild the way in. Reword the approval page.
+5. **What we build** — One way in from the dashboard, one from the terminal, and an honest approval page.
+6. **What we do NOT build** — A connected-apps page or a connection status.
+7. **Fit with existing features** — It must make **MCP servers** clearer, never harder to understand.
+8. **Surface order** — §2 first, because registration waits for it. Then the hostname, then §1 and §3.
+9. **Dashboard restraint** — Nothing appears until the daemon publishes an address.
+10. **Confused-user next step** — The guide, at the heading for their app.
+
+## Decomposition & alternatives (patch vs refactor)
+
+- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. §2 may ship in a PR of its own, because opening registration waits for it.
+- **Alternatives considered:** keeping the rejected section and improving it. The owner chose a new design.
+- **Patch-vs-refactor verdict:** a **patch**, because nothing existing changes shape.
+
+## Discovery (consult log)
+
+- **Consults** — Source revision `8801363786`.
+- **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
+- **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2 and R4), a stalled read that holds a refresh (§1), a failed read that nothing logs, and the search box's label, which does not name AI apps.
+- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages.
+- **Deferrals and transfers** — received from `M275_002`: its §3, §4, Dimension 6.5, and R4 and R7, which are R1 and R6 here.
+- > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004
+- > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "or sorry merge you PR sans the UI change which goes in after your PR by Codex" — context: Corrects the first sentence of the quote above: M275_002's PR merges without the UI, and Codex builds M275_004 after it
