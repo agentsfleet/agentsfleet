@@ -1,9 +1,13 @@
 //! A refused funding leaves no call, no payload and no debit; once the payer is funded the
 //! same request issues.
 
-use af_core::{error_code, test_util::trace::Capture};
-use af_wire::durable_task::DecisionCallState;
-use afd_fleet::durable_task::DurableTaskLifecycle as _;
+use af_core::{error_code, id::Uuid7, test_util::trace::Capture};
+use af_wire::durable_task::{DecisionCallState, DecisionReservationInput};
+use afd_billing::{
+    Nanos,
+    biller::{Account, Ask, Balance, Biller, Funds},
+};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRun, DurableTasks};
 use serde_json::{Value, json};
 
 use super::{
@@ -22,6 +26,74 @@ async fn a_refused_funding_leaves_no_call() {
     for funding in [Funding::Short, Funding::Debt] {
         exercise(async |case| refused(case, funding).await).await;
     }
+}
+
+/// A wallet the first copy of a request empties while the second is checked.
+#[derive(Debug)]
+struct EmptiedByTheFirst {
+    tasks: DurableTasks,
+    runner: Uuid7,
+    run: Uuid7,
+    fence: u64,
+    input: garde::Valid<DecisionReservationInput>,
+}
+
+#[async_trait::async_trait]
+impl Biller for EmptiedByTheFirst {
+    async fn check(&self, ask: &Ask) -> afd_billing::Result<Funds> {
+        let run = DurableTaskRun {
+            runner_id: &self.runner,
+            run_id: &self.run,
+            fencing_token: self.fence,
+        };
+        let first = self.tasks.reserve_decision(run, &self.input).await;
+        assert!(first.expect("the first copy is sent").into_parts().0);
+        Ok(Funds::Short {
+            available: Nanos::ZERO,
+            asked: ask.next,
+        })
+    }
+
+    async fn balance(&self, _payer: &Account) -> afd_billing::Result<Balance> {
+        Ok(Balance {
+            balance: Nanos::ZERO,
+            exhausted_at: None,
+        })
+    }
+}
+
+// Value: protects=a second copy of a request already sent is answered with that
+// request, whatever is left in the wallet; fails_when=an empty wallet skips the
+// search and the task reads "add credit"; seam=two copies of one reservation,
+// the first sent between the second's lookups and its wallet check.
+#[tokio::test]
+async fn integration_a_second_copy_of_a_sent_request_is_not_refused_for_credit() {
+    exercise(async |case: &Case| {
+        let fixture = Decisions::create(case).await;
+        let input = fixture.call_input().await;
+        let first = garde::Unvalidated::new((*input).clone())
+            .validate()
+            .expect("the same request");
+        let run = case.run();
+        let mut dependencies = fixture.dependencies.clone();
+        dependencies.biller = std::sync::Arc::new(EmptiedByTheFirst {
+            tasks: fixture.tasks.clone(),
+            runner: run.runner_id.clone(),
+            run: run.run_id.clone(),
+            fence: run.fencing_token,
+            input: first,
+        });
+        let (runs, turns) = (case.held.runs.clone(), case.turns.clone());
+        let second = DurableTasks::new(runs, turns, dependencies);
+
+        let answered = second.reserve_decision(run, &input).await;
+
+        let (issued, _saved) = answered.expect("the saved call answers").into_parts();
+        assert!(!issued, "nothing is sent twice");
+        assert_eq!(fixture.counts().await, (1, 1, 0));
+        fixture.model.finish().await.expect("fixture cleanup");
+    })
+    .await;
 }
 
 #[expect(
