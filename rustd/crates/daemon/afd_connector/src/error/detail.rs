@@ -62,17 +62,28 @@ pub const MCP_SERVER_NOT_FOUND: &str = "MCP server not found in this workspace";
 pub const MCP_SLUG_TAKEN: &str = "An MCP server with that slug already exists in this workspace";
 
 /// What a caller is told when an MCP endpoint URL fails HTTPS or public-host checks.
-pub const MCP_URL_INVALID: &str = "MCP server endpoint URL must be a public https:// URL";
+pub const MCP_URL_INVALID: &str =
+    "endpoint_url must be a public https:// address of at most 1,048,576 characters";
 
 /// What a caller is told when a referenced workspace vault entry does not exist.
 pub const MCP_VAULT_ENTRY_NOT_FOUND: &str = "Referenced workspace vault entry was not found";
-
-/// What a caller is told when probing a remote MCP server fails.
-pub const MCP_PROBE_FAILED: &str = "Remote MCP server did not answer initialize and tools/list";
 
 /// What a caller is told when `If-Match` does not match the current MCP server version.
 pub const MCP_VERSION_CONFLICT: &str =
     "MCP server was modified concurrently; refresh and retry with the latest ETag";
 
-/// What a caller is told when an MCP server field fails input validation.
-pub const MCP_INVALID_INPUT: &str = "Invalid MCP server configuration";
+/// What a caller is told about an MCP server's short name.
+pub const MCP_SLUG: &str =
+    "slug must be 1 to 32 lowercase letters, digits or hyphens, with no hyphen at either end";
+
+/// What a caller is told about an MCP server's display name.
+pub const MCP_DISPLAY_NAME: &str = "display_name must be 1 to 1,048,576 characters";
+
+/// What a caller is told about how an MCP server is signed in to.
+pub const MCP_AUTH_KIND: &str = "auth_kind must be none, bearer_secret, or header_secret";
+
+/// What a caller is told about the secret an MCP server is signed in with.
+pub const MCP_SECRET_NAME: &str = "secret_name must be the name of a secret in this workspace";
+
+/// What a caller is told about the header an MCP server's secret is sent in.
+pub const MCP_AUTH_HEADER: &str = "auth_header must be an HTTP header name other than host";

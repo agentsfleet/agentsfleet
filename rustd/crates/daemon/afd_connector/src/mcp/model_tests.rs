@@ -1,7 +1,10 @@
 use af_core::error_code;
 use af_crypto::secret::SecretString;
 
-use super::{AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_auth_parts};
+use super::{
+    AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_auth_header,
+    validate_auth_parts, validate_display_name,
+};
 
 #[test]
 fn should_reject_insecure_or_private_mcp_url() {
@@ -27,6 +30,14 @@ fn should_reject_insecure_or_private_mcp_url() {
         );
     }
 
+    let long = format!("https://mcp.example.com/{}", "a".repeat(100_000));
+    assert_eq!(
+        McpEndpointUrl::parse(&long)
+            .ok()
+            .map(|url| url.as_str().len()),
+        Some(long.len()),
+        "an address is as long as its server needs"
+    );
     let ok = McpEndpointUrl::parse("https://MCP.Sentry.dev/mcp");
     assert_eq!(
         ok.as_ref().ok().map(McpEndpointUrl::host),
@@ -60,6 +71,38 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
             .is_some()
     );
     Ok(())
+}
+
+/// The caller fixes one field, so the sentence names it.
+#[test]
+fn each_refused_field_is_named_to_the_caller() {
+    let refused = [
+        (McpSlug::parse("Has Space").err(), "slug must be"),
+        (validate_display_name("  ").err(), "display_name must be"),
+        (
+            validate_auth_parts(AuthKind::HeaderSecret, Some("key"), Some("bad name")).err(),
+            "auth_header must be",
+        ),
+        (
+            validate_auth_parts(AuthKind::BearerSecret, Some("no/slash"), None).err(),
+            "secret_name must be",
+        ),
+        (
+            McpEndpointUrl::parse("http://plain.example").err(),
+            "endpoint_url must be",
+        ),
+    ];
+    for (error, names) in refused {
+        let detail = error.as_ref().map(crate::Error::detail);
+        assert!(
+            detail.is_some_and(|detail| detail.starts_with(names)),
+            "{names}: {detail:?}"
+        );
+    }
+    let name = "n".repeat(200);
+    assert_eq!(validate_display_name(&name).ok(), Some(name));
+    let header = format!("x-{}", "h".repeat(300));
+    assert_eq!(validate_auth_header(&header).ok(), Some(header));
 }
 
 #[test]

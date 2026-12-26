@@ -933,6 +933,7 @@ dependencies = [
  "af_observability",
  "af_secrets",
  "af_validate",
+ "af_wire",
  "afd_db",
  "afd_identity",
  "afd_turns",

@@ -193,7 +193,7 @@ async fn assert_version_required(
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
-    let bad_patch_name = json!({"display_name": "x".repeat(200)}).to_string();
+    let bad_patch_name = json!({"display_name": "x".repeat(1_048_577)}).to_string();
     assert_eq!(
         send_with_headers(
             router,

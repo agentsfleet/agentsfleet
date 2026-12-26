@@ -18,11 +18,22 @@ const CSV: &[u8] = b"name\nexample.org\n";
 const EXTRA_SLOTS: [u64; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 300];
 
 fn reference(slot: u64) -> String {
-    if slot == 0 {
-        "/workspace/domains.csv".to_owned()
-    } else {
-        format!("/workspace/{slot}-domains.csv")
+    match slot {
+        0 => "/workspace/domains.csv".to_owned(),
+        300 => longest_reference(),
+        _ => format!("/workspace/{slot}-domains.csv"),
     }
+}
+
+/// The longest path one index row holds, in digests, which nothing compresses.
+fn longest_reference() -> String {
+    let mut path = "/workspace/".to_owned();
+    for folder in 0_u8..64 {
+        path.push_str(&af_core::etag::sha256_hex(&[folder]));
+        path.push('/');
+    }
+    path.truncate(2_668 - "/domains.csv".len());
+    path + "/domains.csv"
 }
 
 async fn reserve(f: &Fixture, run: &Uuid7, slots: &[u64], data: &[u8]) {
@@ -325,25 +336,25 @@ async fn generated_file_invalid_requests_never_reserve_a_slot() {
             StatusCode::BAD_REQUEST
         );
     }
-    let invalid = Manifest {
-        slot: 0,
-        call_number: 1,
-        reference: "/workspace/.env".into(),
-        size_bytes: 5,
-        sha256: "a".repeat(64),
-    };
-    assert!(
-        Uploads::reserve_report(
+    for reference in ["/workspace/.env".to_owned(), longest_reference() + "x"] {
+        let invalid = Manifest {
+            slot: 0,
+            call_number: 1,
+            reference,
+            size_bytes: 5,
+            sha256: "a".repeat(64),
+        };
+        let reserved = Uploads::reserve_report(
             &f.db,
             &af_crypto::entropy::Entropy::new(),
             &mint(),
             &run,
             1,
-            &[invalid]
+            &[invalid],
         )
-        .await
-        .is_err()
-    );
+        .await;
+        assert!(reserved.is_err());
+    }
     assert_eq!(objects.lock().expect("bucket").len(), 0);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.artifacts WHERE turn_id=$1")
         .bind(&turn)

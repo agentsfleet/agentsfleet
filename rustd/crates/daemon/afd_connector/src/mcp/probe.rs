@@ -13,11 +13,15 @@ use url::Url;
 use super::model::{AuthKind, ProbedTool};
 use crate::error::{Result, raise};
 
-/// Default bounded deadline for a single MCP probe HTTP call.
-pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a server may take to start and list its tools when a person tests
+/// it: what a run gives it.
+// limit: TL20
+pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Maximum response body accepted from an MCP probe (2 MiB).
-const MAX_PROBE_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// The most one test reads from a server: a run's tools reach it in one runner
+/// message, so a longer list could never be offered.
+// limit: TL21
+const MAX_PROBE_BODY_BYTES: usize = af_wire::protocol::MESSAGE_BYTES_MAX;
 
 /// Target metadata handed to [`McpProbe`].
 pub struct ProbeTarget<'a> {

@@ -1,4 +1,5 @@
 //! A completed reply can name independently stored files in first-reference order.
+use crate::memory::INDEXED_TEXT_MAX_BYTES;
 use serde::{Deserialize, Serialize};
 
 /// Keep guest capture independent of storage and within a one MiB guest read.
@@ -33,8 +34,9 @@ pub struct Manifest {
     /// Successful producing tool.
     #[garde(range(min = 1, max = 9_223_372_036_854_775_807_u64))]
     pub call_number: u64,
-    /// Full path from the answer.
-    #[garde(length(bytes, min = 12, max = 1024))]
+    /// Full path from the answer. A turn's files are unique by it, in an index
+    /// that holds a `uuid` and an eight-byte number beside it.
+    #[garde(length(bytes, min = 12, max = INDEXED_TEXT_MAX_BYTES))]
     pub reference: String,
     /// Original file size within the storage and wire limits.
     #[garde(range(max = MAX_FILE_BYTES))]
@@ -128,13 +130,12 @@ pub struct Artifact {
 }
 
 /// Return a normalized relative path without accepting paths in private namespaces.
+///
+/// How long the whole reference may be is [`Manifest`]'s to say.
 #[must_use]
 pub fn relative(reference: &str) -> Option<&str> {
     let path = reference.strip_prefix("/workspace/")?;
-    if reference.len() > 1024
-        || path.contains(['\\', '%', '?', '#', ':'])
-        || path.chars().any(char::is_control)
-    {
+    if path.contains(['\\', '%', '?', '#', ':']) || path.chars().any(char::is_control) {
         return None;
     }
     for part in path.split('/') {

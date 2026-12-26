@@ -9,7 +9,7 @@ CREATE TABLE fleet.artifacts (
     run_fence BIGINT NOT NULL,
     slot BIGINT NOT NULL CHECK (slot >= 0),
     call_number BIGINT NOT NULL CHECK (call_number > 0),
-    reference TEXT NOT NULL CHECK (octet_length(reference) BETWEEN 12 AND 1024),
+    reference TEXT NOT NULL CHECK (octet_length(reference) >= 12),
     size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
     -- The manifest validates lowercase hexadecimal and verifies the digest against the bytes.
     sha256 TEXT NOT NULL CHECK (octet_length(sha256) = 64),

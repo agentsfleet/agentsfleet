@@ -258,15 +258,14 @@ impl Error {
                 error_code::MCP_SECRET_NOT_FOUND,
                 detail::MCP_VAULT_ENTRY_NOT_FOUND,
             ),
-            ErrorKind::McpProbeFailed { .. } => {
-                (error_code::MCP_PROBE_FAILED, detail::MCP_PROBE_FAILED)
-            }
+            // Each names what the probe met: a fixed sentence, never the
+            // server's own words.
+            ErrorKind::McpProbeFailed { reason } => (error_code::MCP_PROBE_FAILED, reason),
             ErrorKind::McpVersionConflict => {
                 (error_code::FLEET_STALE, detail::MCP_VERSION_CONFLICT)
             }
-            ErrorKind::McpInvalidInput { .. } => {
-                (error_code::INVALID_REQUEST, detail::MCP_INVALID_INPUT)
-            }
+            // Each names the field to change.
+            ErrorKind::McpInvalidInput { reason } => (error_code::INVALID_REQUEST, reason),
         }
     }
 

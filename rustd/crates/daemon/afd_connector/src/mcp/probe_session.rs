@@ -61,7 +61,7 @@ impl Session<'_> {
             self.remaining = self
                 .remaining
                 .checked_sub(chunk.len())
-                .ok_or_else(|| raise::mcp_probe_failed("MCP response body exceeded limit"))?;
+                .ok_or_else(|| raise::mcp_probe_failed("MCP server sent more than 32 MiB"))?;
             body.extend_from_slice(&chunk);
         }
         let answer = parse_rpc_body(&content_type, &body)?;
@@ -100,7 +100,7 @@ pub(super) async fn list_tools(
     let mut params = json!({});
     let mut tools = Vec::new();
     let mut cursors = std::collections::HashSet::new();
-    for id in 2..=257 {
+    for id in 2_u64.. {
         let page = session
             .post(&json!({"jsonrpc":"2.0","id":id,"method":"tools/list","params":params}))
             .await?;
@@ -114,6 +114,10 @@ pub(super) async fn list_tools(
         params = json!({"cursor":cursor});
     }
     Err(raise::mcp_probe_failed(
-        "MCP tool pagination exceeded its limit",
+        "MCP server repeated a page of its tool list",
     ))
 }
+
+#[cfg(test)]
+#[path = "probe_session_tests.rs"]
+mod tests;

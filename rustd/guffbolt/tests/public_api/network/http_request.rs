@@ -94,9 +94,9 @@ async fn http_request_with_a_body_stops_at_a_redirect_and_fails_as_upstream_stat
 }
 
 /// A cut body is never handed to the model as if it were whole: the answer
-/// says where it was cut and omits the prefix; replaced bytes are named.
+/// says where it was cut; replaced bytes are named.
 #[tokio::test]
-async fn http_request_omits_a_truncated_body_and_names_replaced_bytes() {
+async fn http_request_says_where_a_body_was_cut_and_names_replaced_bytes() {
     let cut = Canned::ok(Response {
         truncated: true,
         lossy: true,
@@ -125,7 +125,7 @@ async fn http_request_omits_a_truncated_body_and_names_replaced_bytes() {
     assert_eq!(
         read.text,
         "Status: 200\n[Response truncated at 5242880 bytes]\n[Response contains replaced non-UTF-8 bytes]\n\n\
-         Response Body:\n[Incomplete response body omitted; the source was truncated]"
+         Response Body:\nhalf of it"
     );
     assert_eq!(
         read_empty.text,

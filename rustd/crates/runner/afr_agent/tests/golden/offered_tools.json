@@ -1,7 +1,7 @@
 [
   {
     "name": "http_request",
-    "description": "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a complete body. Use web_fetch when you need readable page text. Truncated bodies are omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated automatically; do not write credentials in headers or URLs. When a host has several sign-ins, name one in `secret`. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
+    "description": "Send one HTTPS request to an allowed host and return its status and body. A body past 40,000 bytes is shown as its first and last parts around a line that counts the bytes left out. Use web_fetch when you need readable page text. Requests to signed-in hosts are authenticated automatically; do not write credentials in headers or URLs. When a host has several sign-ins, name one in `secret`. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

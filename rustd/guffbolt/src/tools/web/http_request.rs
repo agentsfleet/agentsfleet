@@ -15,15 +15,11 @@ use crate::tool::ToolOutput;
 use crate::tools::outbound::{
     Outbound, RESPONSE_MAX_BYTES, Redirects, Request as Draft, Response, SignInChoice,
 };
+use crate::tools::process::output::{DEFAULT_BYTES, shortened};
 use crate::tools::{Context, Handler, Schema};
 
 /// The method a request that names none is sent with.
 const DEFAULT_METHOD: &str = "GET";
-const INCOMPLETE_BODY: &str = "[Incomplete response body omitted; the source was truncated]";
-/// The longest body handed over. It goes to the model whole, so the model's
-/// context window bounds it, not what the hook can read.
-const SHOWN_MAX_BYTES: usize = 1024 * 1024;
-const LONG_BODY: &str = "[Response body omitted; it is too long to read whole. Ask for less of it, or read the page with web_fetch]";
 
 /// `http_request`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -50,9 +46,9 @@ backed! {
 
 impl Handler for HttpRequest<'_> {
     const NAME: &'static str = "http_request";
-    const DESCRIPTION: &'static str = "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a \
-        complete body. Use web_fetch when you need readable page text. Truncated bodies are \
-        omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated \
+    const DESCRIPTION: &'static str = "Send one HTTPS request to an allowed host and return its status and body. A body past \
+        40,000 bytes is shown as its first and last parts around a line that counts the bytes \
+        left out. Use web_fetch when you need readable page text. Requests to signed-in hosts are authenticated \
         automatically; do not write credentials in headers or URLs. When a host has several \
         sign-ins, name one in `secret`. Supplied headers are removed \
         permanently after an origin change. Temporary URLs stay private.";
@@ -98,8 +94,8 @@ impl Handler for HttpRequest<'_> {
 }
 
 /// What the model reads back: the status, where a redirect points, and the
-/// body. A truncated body is unusable as a complete source; do not spend the
-/// model's context on its potentially megabyte-sized prefix.
+/// body, cut in the middle to the one output budget. A reply longer than the
+/// hook reads says where reading stopped.
 fn render(inbound: &Response) -> String {
     let location = inbound
         .location
@@ -124,13 +120,7 @@ fn render(inbound: &Response) -> String {
     } else {
         String::new()
     };
-    let body = if inbound.truncated && !inbound.body.is_empty() {
-        INCOMPLETE_BODY
-    } else if inbound.body.len() > SHOWN_MAX_BYTES {
-        LONG_BODY
-    } else {
-        &inbound.body
-    };
+    let body = shortened(&inbound.body, DEFAULT_BYTES);
     format!(
         "Status: {}\n{location}{content_type}{hops}{cut}{lossy}\nResponse Body:\n{body}",
         inbound.status

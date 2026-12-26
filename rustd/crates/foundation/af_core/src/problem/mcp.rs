@@ -29,7 +29,7 @@ pub(super) const MCP: &[Problem] = &[
         title: "MCP server endpoint URL invalid or unsafe",
         hint: "`endpoint_url` must be an `https://` URL targeting a public host (no loopback, private, link-local, or cloud-metadata address, and no embedded credentials).",
         user_message: Some(
-            "That MCP server URL isn't allowed. Use a public https:// URL with no private address.",
+            "That MCP server URL isn't allowed. Use a public https:// URL with no private address, at most 1,048,576 characters long.",
         ),
     },
     Problem {

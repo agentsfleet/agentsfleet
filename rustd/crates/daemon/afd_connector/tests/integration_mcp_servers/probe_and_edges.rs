@@ -4,7 +4,7 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_core::test_util::trace::Capture;
 use af_crypto::entropy::Entropy;
-use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpServerPatch, McpServers};
+use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpEndpointUrl, McpServerPatch, McpServers};
 use afd_connector::registry::test_apps::{app_entry, publish_app};
 use afd_db::test_util::{TestDatabase, mint_id};
 use afd_vault::{Kind, SecretName};
@@ -45,7 +45,52 @@ async fn integration_mcp_probe_upstream_failure() {
         .expect("get");
     assert_eq!(refreshed.cached_tool_count, 0);
     assert_eq!(refreshed.last_probed_at, Some(NOW));
-    assert!(refreshed.last_probe_error.is_some());
+    assert_eq!(
+        refreshed.last_probe_error.as_deref(),
+        Some("MCP server rejected the request"),
+        "what the probe met, whole"
+    );
+    fx.cleanup().await;
+}
+
+// Value: protects=a server whose name, address and header are long is saved and
+// offered to runs; fails_when=an index holds one of them, which Postgres
+// refuses past 2,704 bytes; seam=the live table.
+#[tokio::test]
+async fn long_names_addresses_and_headers_are_saved_and_offered() {
+    let fx = Fixture::setup().await;
+    fx.seed_secret("docs-tok", Kind::CustomSecret, r#"{"token":"docs"}"#)
+        .await;
+    // Noise, since a repeated letter would compress to fit an index row.
+    let noise: String = (0..6_000_u32)
+        .map(|at| char::from(b'a' + u8::try_from((at * at + at / 7) % 26).unwrap_or(0)))
+        .collect();
+    let address = format!("https://docs.example.com/{noise}");
+    let mut long = sample_server("long-docs", Some("docs-tok"));
+    long.display_name.clone_from(&noise);
+    long.endpoint_url = McpEndpointUrl::parse(&address).expect("address");
+    long.auth_kind = AuthKind::HeaderSecret;
+    long.auth_header = Some(format!("x-{noise}"));
+
+    let created = fx
+        .servers
+        .create(&fx.workspace, long, NOW)
+        .await
+        .expect("a long server is saved");
+
+    assert_eq!(created.display_name, noise);
+    let offered = fx
+        .servers
+        .list_enabled(&fx.workspace)
+        .await
+        .expect("the servers a run is offered");
+    assert_eq!(
+        offered
+            .iter()
+            .map(|server| server.endpoint_url.as_str())
+            .collect::<Vec<_>>(),
+        [address.as_str()]
+    );
     fx.cleanup().await;
 }
 

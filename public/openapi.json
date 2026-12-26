@@ -24484,7 +24484,7 @@
           },
           "display_name": {
             "type": "string",
-            "description": "Human-readable server display name (1–128 chars)."
+            "description": "Human-readable server display name (1 to 1,048,576 characters)."
           },
           "enabled": {
             "type": "boolean",
@@ -24492,7 +24492,7 @@
           },
           "endpoint_url": {
             "type": "string",
-            "description": "Remote public `https://` endpoint URL."
+            "description": "Remote public `https://` endpoint URL (at most 1,048,576 characters)."
           },
           "secret_name": {
             "type": [
@@ -30105,7 +30105,7 @@
               "string",
               "null"
             ],
-            "description": "Replacement display name."
+            "description": "Replacement display name (1 to 1,048,576 characters)."
           },
           "enabled": {
             "type": [
@@ -30119,7 +30119,7 @@
               "string",
               "null"
             ],
-            "description": "Replacement public `https://` endpoint URL."
+            "description": "Replacement public `https://` endpoint URL (at most 1,048,576 characters)."
           },
           "secret_name": {
             "type": [
