@@ -90,7 +90,7 @@ The daemon returns `200` with the original fleet and `"replayed": true`.
 | Unknown fields | The daemon rejects unknown fields in JSON requests. |
 | Numbers as strings | Send money, message sequences, fences and event counts as strings. Spending uses `Nanos` and balances use `SignedNanos`. |
 | Times | Use RFC 3339 timestamps in UTC with millisecond precision. |
-| Paging | Use `limit` and `starting_after`. The default page size is 50 and the maximum is 100. Each page has the shape `{items, total: null, next_cursor}`. |
+| Paging | Use `limit` and `starting_after`. The default page size is 50 and the maximum is 100. Each page has the shape `{items, total: null, next_cursor}`. A page of schedules or timers also ends once its messages pass 1 MiB. |
 | Versions | `GET F` returns a strong entity tag (ETag) in the `ETag` header and the `etag` field. Use the body's tag because compression can weaken the header. |
 | Conditional writes | Send the strong tag in `If-Match` for every `PATCH` and `DELETE F`. |
 | Retry keys | Put `operation_id` in the request body. `POST W/fleets` requires it. `POST F/messages` accepts it for safe retries. |

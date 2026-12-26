@@ -212,13 +212,18 @@ pub struct TimerSummary<'a> {
     pub created_at: jiff::Timestamp,
 }
 
-/// `200 OK` body answered by `GET /v1/runners/me/runs/{run_id}/timers`.
+/// One page answered by `GET /v1/runners/me/runs/{run_id}/timers`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimerListResponse<'a> {
-    /// Active user-visible timers for the fleet, ordered earliest fire first.
+    /// The active timers on this page, the next to fire first.
     #[serde(borrow)]
-    pub timers: Vec<TimerSummary<'a>>,
+    pub items: Vec<TimerSummary<'a>>,
+    /// Unknown without a separate count; always null.
+    pub total: Option<u64>,
+    /// Pass back as `starting_after` for the next page; null on the last one.
+    #[serde(borrow)]
+    pub next_cursor: Option<Cow<'a, str>>,
 }
 
 #[cfg(test)]

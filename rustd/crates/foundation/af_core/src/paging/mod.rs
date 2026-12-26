@@ -40,6 +40,7 @@
 //! `Z`, so the first `Z:` ends it whatever the identifier holds.
 
 pub mod struct_cursor;
+mod walk;
 
 pub(crate) use af_validate::Ceiling;
 use af_validate::Limit;
@@ -136,6 +137,7 @@ pub trait Boundary<S: SortOrder> {
 mod cursor;
 
 pub use self::cursor::{BoundaryKind, Comparator, Cursor, InvalidCursor};
+pub use self::walk::{After, Walk, Walked};
 
 /// One list request's paging, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]

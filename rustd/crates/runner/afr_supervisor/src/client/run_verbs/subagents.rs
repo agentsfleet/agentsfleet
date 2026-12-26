@@ -84,8 +84,8 @@ impl ControlPlane {
                 let path = Cow::Owned(format!("{collection}/{}", paths::RUN_MESSAGES_SUFFIX));
                 self.once(Verb::SubagentMessage, path, &body).await
             }
-            SubagentCall::List => {
-                let path = fenced(&collection, fencing_token, Page::default());
+            SubagentCall::List { starting_after } => {
+                let path = fenced(&collection, fencing_token, Page::after(starting_after));
                 self.send(Verb::SubagentList, path, None).await
             }
             SubagentCall::Kill { child_id } => {

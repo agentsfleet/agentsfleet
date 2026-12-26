@@ -31,7 +31,7 @@ use std::sync::Arc;
 use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
 use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, ScheduleCreateRequest};
-use afd_api_wire::schedule::Page;
+use afd_api_wire::page::CursorPage;
 use afd_cron::model::DEFAULT_TIMEZONE;
 use afd_cron::{NewSchedule, Refused, Source, validate};
 use afd_fleet::run::Standing;
@@ -198,11 +198,16 @@ async fn create_once<D: RunnerPlane>(
     description = concat!(
         "Lists the assigned fleet's schedules oldest first. `source` is `api` for ",
         "user-created schedules or `fleet` for fleet-created schedules. This runner can ",
-        "change only `fleet` schedules.",
+        "change only `fleet` schedules. Continue with `starting_after` and `limit`.",
     ),
-    params(afd_http::openapi::path::Run, afd_http::openapi::query::Fence),
+    params(
+        afd_http::openapi::path::Run,
+        afd_http::openapi::query::Fence,
+        ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB."),
+    ),
     responses(
-        (status = 200, description = afd_http::openapi::OK, body = Page<'_>),
+        (status = 200, description = afd_http::openapi::OK, body = CursorPage<afd_api_wire::schedule::View<'_>>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
@@ -215,19 +220,20 @@ pub(crate) async fn list<D: RunnerPlane>(
     Path(run_id): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
-    let token = fence(query.as_deref())?;
+    let query = query.unwrap_or_default();
+    let token = fence(Some(&query))?;
+    let walk = afd_http::paging::walk(&query, services.pages().list)?;
     let run = standing(&*services, runner.id(), &run_id, token).await?;
-    let schedules = services
+    let page = services
         .schedules()
-        .list(&run.workspace_id, &run.fleet_id)
+        .list(&run.workspace_id, &run.fleet_id, &walk)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
     let now = services.now();
-    Ok(Json(Page {
-        schedules: schedules
-            .iter()
-            .map(|schedule| schedule.view(now))
-            .collect(),
+    Ok(Json(CursorPage {
+        items: page.rows.iter().map(|row| row.view(now)).collect(),
+        total: None,
+        next_cursor: page.next_cursor(),
     })
     .into_response())
 }

@@ -18,18 +18,11 @@ pub use self::message::{SubagentMessageRequest, SubagentMessageResponse};
 /// Query parameter carrying the run's fencing token on `GET`/`DELETE` subagent routes.
 pub const QUERY_FENCING_TOKEN: &str = "fencing_token";
 
-/// Maximum byte length of a subagent role or type name.
-pub const SUBAGENT_NAME_MAX_BYTES: usize = 64;
-/// Maximum byte length of a per-invocation role label.
-pub const SUBAGENT_ROLE_MAX_BYTES: usize = 128;
-/// Maximum byte length of a role description.
-pub const SUBAGENT_DESCRIPTION_MAX_BYTES: usize = 512;
-/// Maximum byte length of a role system prompt.
-pub const SUBAGENT_SYSTEM_PROMPT_MAX_BYTES: usize = 16_384;
-/// Maximum byte length of a subagent prompt or cross-lane message.
-pub const SUBAGENT_MESSAGE_MAX_BYTES: usize = 32_768;
-/// Maximum byte length of an optional model override.
-pub const SUBAGENT_MODEL_MAX_BYTES: usize = 128;
+/// The longest name of a saved role, label of a subagent, and model a subagent
+/// is given, in bytes. Postgres indexes a saved role by its name, and the three
+/// share the one bound an indexed text has.
+// limit: DB10
+pub const SUBAGENT_NAME_MAX_BYTES: usize = crate::memory::INDEXED_TEXT_MAX_BYTES;
 /// Maximum byte length of a `UUIDv7` operation identifier.
 pub const SUBAGENT_OPERATION_ID_MAX_BYTES: usize = 64;
 

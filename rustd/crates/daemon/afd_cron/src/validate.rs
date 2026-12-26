@@ -19,16 +19,9 @@
 
 // The fleet runtime's bound, so every schedule surface stops at one length.
 use af_fleet_runtime::config::{CronSchedule, check_schedule};
-use af_validate::PathTable;
-use const_format::concatcp;
+use af_validate::{PathTable, TEXT_MAX_CHARS, TEXT_TOO_LONG};
 use garde::{Unvalidated, Valid};
 use jiff::tz::TimeZone;
-
-/// The longest zone name this daemon will read.
-pub const MAX_TIMEZONE_LEN: usize = 64;
-
-/// The longest message a schedule may carry.
-pub const MAX_MESSAGE_LEN: usize = 8192;
 
 /// Why an input was refused.
 ///
@@ -43,7 +36,7 @@ pub enum Invalid {
     Timezone,
     /// The message is absent or nothing but whitespace.
     Message,
-    /// The message is longer than [`MAX_MESSAGE_LEN`].
+    /// The message is longer than any text may be ([`TEXT_MAX_CHARS`]).
     MessageTooLong,
     /// `max_iterations` is zero or negative.
     MaxIterations,
@@ -59,14 +52,6 @@ pub const DETAIL_INVALID_TIMEZONE: &str = "The timezone is not a name this daemo
 /// The sentence a message that would wake a fleet with nothing earns.
 pub const DETAIL_INVALID_MESSAGE: &str = "The message must not be empty.";
 
-/// The sentence a message past [`MAX_MESSAGE_LEN`] earns.
-///
-/// Its own sentence: an oversized message is not an empty one, and telling a
-/// caller who sent eight kilobytes that they sent nothing sends them to fix
-/// the wrong thing.
-pub const DETAIL_MESSAGE_TOO_LONG: &str =
-    concatcp!("The message must be at most ", MAX_MESSAGE_LEN, " bytes.");
-
 /// The sentence a non-positive `max_iterations` earns.
 pub const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1.";
 
@@ -79,7 +64,7 @@ impl Invalid {
             Self::Cron => DETAIL_INVALID_CRON,
             Self::Timezone => DETAIL_INVALID_TIMEZONE,
             Self::Message => DETAIL_INVALID_MESSAGE,
-            Self::MessageTooLong => DETAIL_MESSAGE_TOO_LONG,
+            Self::MessageTooLong => TEXT_TOO_LONG,
             Self::MaxIterations => DETAIL_MAX_ITERATIONS,
         }
     }
@@ -92,14 +77,14 @@ impl Invalid {
 #[derive(Debug, Clone, Copy, Default, garde::Validate)]
 pub struct Fields<'a> {
     /// The expression it fires on.
-    #[garde(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS))]
     pub expression: Option<&'a str>,
     /// The zone that expression is read in.
-    #[garde(length(bytes, min = 1, max = MAX_TIMEZONE_LEN))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS))]
     pub timezone: Option<&'a str>,
     /// What the fleet is asked to do. Only the cap is a bound: an empty or
     /// blank message is [`message`]'s refusal, a different repair.
-    #[garde(length(bytes, max = MAX_MESSAGE_LEN))]
+    #[garde(length(chars, max = TEXT_MAX_CHARS))]
     pub message: Option<&'a str>,
 }
 
@@ -162,8 +147,7 @@ pub fn cron(fields: &Valid<Fields<'_>>) -> Result<(), Invalid> {
 /// has the right characters and the right separator — and this daemon would
 /// then store it, register it upstream, and learn it was wrong from a vendor
 /// error nobody reads. `TimeZone::get` asks the database that actually defines
-/// the answer. The lookup is a filesystem read keyed on the name, which is why
-/// it takes a proved value: [`MAX_TIMEZONE_LEN`] held before it runs.
+/// the answer, however long the name.
 ///
 /// # Errors
 /// [`Invalid::Timezone`] for a name carrying a traversal or one the timezone

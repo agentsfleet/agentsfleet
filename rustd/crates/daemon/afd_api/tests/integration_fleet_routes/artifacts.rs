@@ -33,7 +33,8 @@ fn longest_reference() -> String {
         path.push('/');
     }
     path.truncate(2_668 - "/domains.csv".len());
-    path + "/domains.csv"
+    path.push_str("/domains.csv");
+    path
 }
 
 async fn reserve(f: &Fixture, run: &Uuid7, slots: &[u64], data: &[u8]) {
@@ -336,7 +337,10 @@ async fn generated_file_invalid_requests_never_reserve_a_slot() {
             StatusCode::BAD_REQUEST
         );
     }
-    for reference in ["/workspace/.env".to_owned(), longest_reference() + "x"] {
+    for reference in [
+        "/workspace/.env".to_owned(),
+        format!("{}x", longest_reference()),
+    ] {
         let invalid = Manifest {
             slot: 0,
             call_number: 1,

@@ -221,7 +221,16 @@ fn finish_created(
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "runner_list_timers",
     summary = "List active timers for the running fleet",
-    params(afd_http::openapi::path::Run, afd_http::openapi::query::Fence),
+    description = concat!(
+        "Lists the fleet's active timers, the next to fire first. Continue with ",
+        "`starting_after` and `limit`.",
+    ),
+    params(
+        afd_http::openapi::path::Run,
+        afd_http::openapi::query::Fence,
+        ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 50. A page also ends once its prompts pass 1 MiB."),
+    ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = TimerListResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -236,15 +245,20 @@ pub(crate) async fn list<D: RunnerPlane>(
     Path(run_id): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
-    let token = fence(query.as_deref())?;
+    let query = query.unwrap_or_default();
+    let token = fence(Some(&query))?;
+    let walk = afd_http::paging::walk(&query, services.pages().list)?;
     let run = standing(&*services, runner.id(), &run_id, token).await?;
-    let timers = services
+    let page = services
         .schedules()
-        .list_timers(&run.fleet_id)
+        .list_timers(&run.fleet_id, &walk)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
+    let next_cursor = page.next_cursor().map(Cow::Owned);
     Ok(Json(TimerListResponse {
-        timers: timers.into_iter().map(summary_of).collect(),
+        items: page.rows.into_iter().map(summary_of).collect(),
+        total: None,
+        next_cursor,
     })
     .into_response())
 }

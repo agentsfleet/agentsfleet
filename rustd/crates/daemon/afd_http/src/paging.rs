@@ -4,7 +4,10 @@
 //! [`crate::services::Shared::pages`], rather than from a constant, and the
 //! sentence a caller is refused with names the bound it missed.
 
-use af_validate::Ceiling;
+use af_core::paging::{After, PagingRefusal, QUERY_LIMIT, QUERY_STARTING_AFTER, Walk};
+use af_validate::{Ceiling, Limit};
+
+use crate::handler::{Refusal, decoded_parameter, parameter};
 
 /// The page sizes this deployment serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,22 +47,62 @@ pub fn limit_sentence(subject: &str, ceiling: Ceiling) -> String {
 /// The refusal a list's paging earns: the limit's sentence names the
 /// configured `ceiling`, and the sort and cursor sentences are the shared ones.
 #[must_use]
-pub fn refused(
-    refusal: af_core::paging::PagingRefusal,
-    ceiling: Ceiling,
-) -> crate::handler::Refusal {
+pub fn refused(refusal: PagingRefusal, ceiling: Ceiling) -> Refusal {
     match refusal {
-        af_core::paging::PagingRefusal::Limit => {
-            crate::handler::Refusal::malformed_sentence(limit_sentence("limit must be", ceiling))
+        PagingRefusal::Limit => {
+            Refusal::malformed_sentence(limit_sentence("limit must be", ceiling))
         }
-        other => crate::handler::Refusal::malformed(other.detail()),
+        other => Refusal::malformed(other.detail()),
     }
+}
+
+/// The page a query asks for: `?starting_after`, percent-decoded, and `?limit`
+/// inside `ceiling`.
+///
+/// # Errors
+/// `UZ-REQ-001` for a limit outside `ceiling`, or a cursor this daemon did not
+/// issue for such a list.
+pub fn walk(query: &str, ceiling: Ceiling) -> Result<Walk, Refusal> {
+    let limit = Limit::parse(parameter(query, QUERY_LIMIT), ceiling)
+        .map_err(|_break| refused(PagingRefusal::Limit, ceiling))?;
+    let foreign = || refused(PagingRefusal::Cursor, ceiling);
+    let after = decoded_parameter(query, QUERY_STARTING_AFTER)
+        .map_err(|_broken| foreign())?
+        .map(|raw| After::parse(&raw).map_err(|_unissued| foreign()))
+        .transpose()?;
+    Ok(Walk { after, limit })
 }
 
 #[cfg(test)]
 mod tests {
-    use af_core::paging::PagingRefusal;
+    use af_core::paging::{PagingRefusal, Walk};
     use af_validate::Ceiling;
+
+    /// A runner form-encodes the cursor and a browser escapes its colons; both
+    /// read as the row the page before ended on.
+    #[test]
+    fn a_page_is_read_from_its_query_and_a_foreign_one_is_refused() {
+        let ceiling = Ceiling::new(100, 50);
+        let row = "0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011";
+        assert_eq!(super::walk("", ceiling).ok(), Some(Walk::first(50)));
+        let query = format!("limit=2&starting_after=1970-01-01T00%3A00%3A02Z%3A{row}");
+        let asked = super::walk(&query, ceiling).ok();
+        assert_eq!(asked.as_ref().map(|walk| walk.limit), Some(2));
+        assert_eq!(
+            asked
+                .and_then(|walk| walk.after)
+                .map(|after| after.to_string()),
+            Some(format!("1970-01-01T00:00:02Z:{row}"))
+        );
+        for refused in [
+            "limit=0",
+            "limit=101",
+            "starting_after=%",
+            "starting_after=x",
+        ] {
+            assert!(super::walk(refused, ceiling).is_err(), "{refused}");
+        }
+    }
 
     /// The limit sentence names the deployment's ceiling; sort and cursor
     /// refusals keep the shared sentences, whatever the ceiling.

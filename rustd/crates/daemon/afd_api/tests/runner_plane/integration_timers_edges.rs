@@ -5,7 +5,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use af_core::{clock, error_code, id::Uuid7};
+use af_core::{clock, error_code, id::Uuid7, paging::Walk};
 use af_crypto::entropy::Entropy;
 use afd_auth::scope::ScopeSet;
 use afd_cron::{NewSchedule, Schedules, Source};
@@ -15,6 +15,7 @@ use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::integration_subagents::{seed_run, seed_run_for_timers};
+use super::timer_pages::{assert_pages_read_the_same, timer_ids};
 use crate::harness::{Fleet, code_of, json_body, send};
 
 #[tokio::test]
@@ -100,13 +101,15 @@ async fn integration_runner_timer_validation_cron_sender_and_missing_cancel() {
     .await;
     assert_eq!(listed.status(), StatusCode::OK);
     let body: Value = json_body(listed).await;
-    assert_eq!(
-        body.get("timers")
-            .and_then(Value::as_array)
-            .expect("timers")
-            .len(),
-        2
-    );
+    assert_eq!(timer_ids(&body).len(), 2);
+    assert_eq!(body.get("next_cursor"), Some(&Value::Null));
+    assert_pages_read_the_same(
+        &router,
+        &format!("{base}?fencing_token={fence}"),
+        &token,
+        &body,
+    )
+    .await;
 
     // Cancelling an absent timer returns 404 SCHEDULE_NOT_FOUND.
     let missing_cancel = format!("{base}/{}?fencing_token={fence}", mint_id().as_str());
@@ -139,9 +142,10 @@ async fn assert_unified_schedules(
     now: jiff::Timestamp,
 ) {
     let all = schedules
-        .list_in_workspace(workspace, fleet)
+        .list(workspace, fleet, &Walk::first(50))
         .await
-        .expect("list unified schedules");
+        .expect("list unified schedules")
+        .rows;
     assert_eq!(all.len(), 3);
     let fleet_cron = all
         .iter()
@@ -201,9 +205,10 @@ async fn assert_cancel_boundaries(
             .expect("repeat cancel is false")
     );
     let remaining = schedules
-        .list_in_workspace(workspace, fleet)
+        .list(workspace, fleet, &Walk::first(50))
         .await
-        .expect("list remaining");
+        .expect("list remaining")
+        .rows;
     assert_eq!(
         remaining.iter().map(|s| &s.schedule_id).collect::<Vec<_>>(),
         vec![human_id]

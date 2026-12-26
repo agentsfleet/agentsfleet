@@ -138,13 +138,15 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         ),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
         FleetRoute::Schedules => {
-            Some(get(handler::schedule::list::<D>).post(handler::schedule::create::<D>))
+            let router = get(handler::schedule::list::<D>).post(handler::schedule::create::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
         }
-        FleetRoute::Schedule => Some(
-            get(handler::schedule::one::<D>)
+        FleetRoute::Schedule => {
+            let router = get(handler::schedule::one::<D>)
                 .patch(handler::schedule::patch::<D>)
-                .delete(handler::schedule::purge::<D>),
-        ),
+                .delete(handler::schedule::purge::<D>);
+            Some(reading(router, TEXT_BODY_BYTES_MAX))
+        }
         FleetRoute::Subagents => Some(get(fleet::subagents::list::<D>)),
     }
 }

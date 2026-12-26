@@ -3,6 +3,7 @@
 
 mod define;
 mod kill;
+mod listing;
 mod message;
 mod overlays;
 pub mod policy;
@@ -18,7 +19,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub use self::define::{DefinedRole, NewSubagentRole};
-pub use self::kill::{KillOutcome, SubagentReads, SubagentRow};
+pub use self::kill::KillOutcome;
+pub use self::listing::{SubagentReads, SubagentRow};
 pub use self::message::{DeliveredMessage, SendSubagentMessage};
 pub use self::refusal::SubagentRefusal;
 pub use self::rollup::{RollupOutcome, SettleNotice, SubagentBootFailure};
@@ -31,9 +33,6 @@ pub const MAX_SUBAGENT_DEPTH: u8 = 2;
 /// Maximum concurrent open (`idle` or `running`) subagents per root conversation lane.
 /// Bounded at 8 so worst-case depth-2 fan-out (`8^2 = 64`) fits one runner host's 64 worker slots.
 pub const MAX_OPEN_SUBAGENTS: usize = 8;
-
-/// Maximum tenant-listed subagents returned in a single read.
-pub const MAX_LIST_SUBAGENTS: i64 = 256;
 
 /// Maximum pending `share` overlays attached to one parent wakeup payload.
 pub const MAX_SHARE_OVERLAYS: i64 = 32;

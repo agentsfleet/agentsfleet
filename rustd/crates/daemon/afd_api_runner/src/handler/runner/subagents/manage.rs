@@ -1,6 +1,7 @@
 //! `GET/DELETE /v1/runners/me/runs/{run_id}/subagents[/{child_id}]` — list or
 //! recursively cancel subagent lanes in the held conversation tree.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 #[cfg(feature = "openapi")]
@@ -23,7 +24,16 @@ use crate::services::{RunPlane as _, RunnerPlane};
     tag = afd_http::openapi::tag::RUNNERS,
     operation_id = "runner_list_subagents",
     summary = "List subagent lanes in the running conversation tree",
-    params(afd_http::openapi::path::Run, afd_http::openapi::query::Fence),
+    description = concat!(
+        "Lists the subagent lanes of the conversation the run belongs to, newest first. ",
+        "Continue with `starting_after` and `limit`.",
+    ),
+    params(
+        afd_http::openapi::path::Run,
+        afd_http::openapi::query::Fence,
+        ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 50."),
+    ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = SubagentListResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -38,15 +48,20 @@ pub(crate) async fn list<D: RunnerPlane>(
     Path(run_id): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
-    let token = fence(query.as_deref())?;
+    let query = query.unwrap_or_default();
+    let token = fence(Some(&query))?;
+    let walk = afd_http::paging::walk(&query, services.pages().list)?;
     let run = standing(&*services, runner.id(), &run_id, token).await?;
-    let rows = services
+    let page = services
         .runs()
-        .list_tree_subagents(&run)
+        .list_tree_subagents(&run, &walk)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
+    let next_cursor = page.next_cursor().map(Cow::Owned);
     Ok(Json(SubagentListResponse {
-        subagents: rows.into_iter().map(summary_of).collect(),
+        items: page.rows.into_iter().map(summary_of).collect(),
+        total: None,
+        next_cursor,
     })
     .into_response())
 }

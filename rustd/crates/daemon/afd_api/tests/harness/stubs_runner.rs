@@ -318,8 +318,11 @@ impl RunPlane for NoWork {
     fn list_tree_subagents(
         &self,
         standing: &afd_fleet::run::Standing,
-    ) -> impl Future<Output = afd_fleet::Result<Vec<afd_fleet::subagent::SubagentRow>>> + Send {
-        Self::live_list_subagents(self.live.clone(), standing)
+        walk: &af_core::paging::Walk,
+    ) -> impl Future<
+        Output = afd_fleet::Result<af_core::paging::Walked<afd_fleet::subagent::SubagentRow>>,
+    > + Send {
+        Self::live_list_subagents(self.live.clone(), standing, walk)
     }
 
     fn kill_subagents(

@@ -13,6 +13,10 @@ use afr_tools::ScheduleCall;
 use crate::client::{Method, Verb};
 use crate::test_support::{FENCING, RUN_ID, drain, json, plane};
 
+/// A cursor a page named, and the query it goes on with, escaped.
+const CURSOR: &str = "2027-01-01T00:00:00Z:row";
+const AFTER: &str = "starting_after=2027-01-01T00%3A00%3A00Z%3Arow";
+
 /// A timer id, as `schedule(action: "list")` names one.
 const TIMER: &str = "01890a5d-ac96-774b-bcce-b302099a80aa";
 
@@ -37,7 +41,12 @@ async fn sent() -> Vec<Sent> {
             max_iterations: Some(3),
             daemon: true,
         },
-        ScheduleCall::List,
+        ScheduleCall::List {
+            starting_after: None,
+        },
+        ScheduleCall::List {
+            starting_after: Some(CURSOR),
+        },
         ScheduleCall::Cancel { timer_id: &timer },
     ];
     for call in timer_calls {
@@ -79,6 +88,11 @@ async fn every_run_verb_carries_its_method_path_and_fence() {
                 format!("{collection}?{fence}").as_str()
             ),
             (
+                Verb::TimerList,
+                Method::Get,
+                format!("{collection}?{fence}&{AFTER}").as_str()
+            ),
+            (
                 Verb::TimerCancel,
                 Method::Delete,
                 format!("{member}?{fence}").as_str()
@@ -115,7 +129,7 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
     assert_eq!(create["exact_timing"], true);
     assert_eq!(create["max_iterations"], 3);
     assert_eq!(create["daemon"], true);
-    assert_eq!(calls[3].3.as_ref().unwrap()["text"], "fix pushed");
+    assert_eq!(calls[4].3.as_ref().unwrap()["text"], "fix pushed");
 }
 
 /// A create, an edit, a run-now and a message each name their call's item:
@@ -123,13 +137,13 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
 #[tokio::test]
 async fn every_effect_body_names_its_item() {
     let calls = sent().await;
-    for (index, call_number) in [(0, 1), (3, 4)] {
+    for (index, call_number) in [(0, 1), (4, 4)] {
         let body = calls[index].3.as_ref().unwrap();
         assert_eq!(body["call_number"], call_number, "{:?}", calls[index].0);
         let item_id = body["item_id"].as_str().unwrap();
         assert!(Uuid7::parse(item_id).is_ok(), "{item_id}");
     }
-    assert!(calls[3].3.as_ref().unwrap().get("channel").is_none());
+    assert!(calls[4].3.as_ref().unwrap().get("channel").is_none());
 }
 
 /// A retried message reuses its item id and channel across transient failures.
@@ -240,7 +254,9 @@ async fn every_subagent_verb_carries_its_method_path_and_fence() {
             recipient_lane_id: &child,
             message: "focus on auth",
         },
-        afr_tools::SubagentCall::List,
+        afr_tools::SubagentCall::List {
+            starting_after: Some(CURSOR),
+        },
         afr_tools::SubagentCall::Kill { child_id: &child },
         afr_tools::SubagentCall::KillAll,
     ];
@@ -275,7 +291,7 @@ async fn every_subagent_verb_carries_its_method_path_and_fence() {
             (
                 Verb::SubagentList,
                 Method::Get,
-                format!("{root}/subagents?{fence}").as_str()
+                format!("{root}/subagents?{fence}&{AFTER}").as_str()
             ),
             (
                 Verb::SubagentKill,

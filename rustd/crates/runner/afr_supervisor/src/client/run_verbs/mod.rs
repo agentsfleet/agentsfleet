@@ -73,8 +73,8 @@ impl ControlPlane {
                 };
                 self.once(Verb::TimerCreate, collection, &body).await
             }
-            ScheduleCall::List => {
-                let path = fenced(&collection, fencing_token, Page::default());
+            ScheduleCall::List { starting_after } => {
+                let path = fenced(&collection, fencing_token, Page::after(starting_after));
                 self.send(Verb::TimerList, path, None).await
             }
             ScheduleCall::Cancel { timer_id } => {
@@ -201,6 +201,17 @@ impl ControlPlane {
 struct Page<'a> {
     limit: Option<u32>,
     starting_after: Option<&'a str>,
+}
+
+impl<'a> Page<'a> {
+    /// The page after the one that named `starting_after`, or the first, of as
+    /// many rows as the daemon answers unasked.
+    const fn after(starting_after: Option<&'a str>) -> Self {
+        Self {
+            limit: None,
+            starting_after,
+        }
+    }
 }
 
 /// One member under a run's collection — a schedule, or a fleet — and a

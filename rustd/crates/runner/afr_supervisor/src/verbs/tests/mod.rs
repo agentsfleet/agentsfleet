@@ -22,7 +22,12 @@ use crate::error;
 use crate::test_support::{Answer, FENCING, RUN_ID, json, plane};
 
 /// The schedules page a healthy daemon answers.
-const PAGE: &str = r#"{"schedules":[]}"#;
+const PAGE: &str = r#"{"items":[],"total":null,"next_cursor":null}"#;
+
+/// The first page of the fleet's timers.
+const LIST: ScheduleCall<'_> = ScheduleCall::List {
+    starting_after: None,
+};
 
 #[tokio::test]
 async fn existing_uncertain_decisions_never_obtain_another_dispatch_or_receipt() {
@@ -76,7 +81,7 @@ async fn a_schedules_reply_reaches_the_tool_as_its_text() {
         &host.stop,
         &host.decisions,
     );
-    assert_eq!(verbs.schedules(ScheduleCall::List).await.unwrap(), PAGE);
+    assert_eq!(verbs.schedules(LIST).await.unwrap(), PAGE);
 }
 
 /// A refusal keeps the registry code its problem named, so the tool can name
@@ -121,10 +126,7 @@ async fn an_unavailable_daemon_is_unreachable_after_one_attempt() {
         &host.stop,
         &host.decisions,
     );
-    assert_eq!(
-        verbs.schedules(ScheduleCall::List).await,
-        Err(Unanswered::Unreachable)
-    );
+    assert_eq!(verbs.schedules(LIST).await, Err(Unanswered::Unreachable));
     assert_eq!(crate::test_support::drain(&mut calls).len(), 1);
 }
 
@@ -271,7 +273,11 @@ async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
         Err(Unanswered::Unreachable)
     );
     assert_eq!(
-        verbs.subagents(afr_tools::SubagentCall::List).await,
+        verbs
+            .subagents(afr_tools::SubagentCall::List {
+                starting_after: None
+            })
+            .await,
         Err(Unanswered::Unreachable)
     );
     assert_eq!(

@@ -19,7 +19,8 @@
 )]
 
 use af_fleet_runtime::config::{CronSchedule, check_schedule};
-use afd_cron::validate::{Fields, Invalid, MAX_MESSAGE_LEN, MAX_TIMEZONE_LEN};
+use af_validate::TEXT_MAX_CHARS;
+use afd_cron::validate::{Fields, Invalid};
 
 /// A five-field expression with nothing exotic in it.
 const EVERY_MINUTE: &str = "* * * * *";
@@ -70,8 +71,8 @@ fn reported(fields: Fields<'_>) -> Vec<String> {
 #[test]
 fn garde_bounds_gate_the_field_readers() {
     let long_expr = "0".repeat(200);
-    let over_zone = "A".repeat(MAX_TIMEZONE_LEN + 1);
-    let over_msg = "m".repeat(MAX_MESSAGE_LEN + 1);
+    let over_zone = "A".repeat(TEXT_MAX_CHARS + 1);
+    let over_msg = "確".repeat(TEXT_MAX_CHARS + 1);
 
     let cases = [
         (
@@ -182,12 +183,12 @@ fn timezones_resolve_against_database_and_block_traversals() {
     }
 }
 
-/// Messages must carry non-whitespace text and fit inside `MAX_MESSAGE_LEN`,
+/// Messages must carry non-whitespace text of at most `TEXT_MAX_CHARS` characters,
 /// with over-cap text reporting `Invalid::MessageTooLong` rather than empty.
 #[test]
 fn messages_require_content_and_enforce_the_length_cap() {
-    let at_cap = "m".repeat(MAX_MESSAGE_LEN);
-    let over = "m".repeat(MAX_MESSAGE_LEN + 1);
+    let at_cap = "確".repeat(TEXT_MAX_CHARS);
+    let over = "確".repeat(TEXT_MAX_CHARS + 1);
 
     for (label, text, expected) in [
         ("ordinary", "Check the deploy.", Ok(())),

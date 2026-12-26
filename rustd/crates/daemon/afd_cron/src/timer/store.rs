@@ -15,7 +15,7 @@ use crate::error::{Result, query};
 use crate::store::Refused;
 
 const CONTEXT_INSERT: &str = "insert timer";
-const CONTEXT_LIST: &str = "list fleet timers";
+const CONTEXT_COUNT: &str = "count task timers";
 const CONTEXT_CANCEL: &str = "cancel fleet timer";
 const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
@@ -26,7 +26,7 @@ const EVENT_SYSTEM_ARM_FAILED: &str = "timer_system_arm_failed";
 /// Store for creating, listing, and cancelling PostgreSQL timers.
 #[derive(Debug, Clone)]
 pub struct TimerStore {
-    database: Db,
+    pub(super) database: Db,
     bus: Handle,
     entropy: Entropy,
 }
@@ -137,21 +137,6 @@ impl TimerStore {
             .await
             .map_err(query(CONTEXT_INSERT))?;
         Timer::try_from(row)
-    }
-
-    /// Lists active user-visible (`one_shot`, `cron`) timers for `fleet_id`.
-    ///
-    /// # Errors
-    /// Propagates datastore or row-decoding failures.
-    pub async fn list_for_fleet(&self, fleet_id: &Uuid7) -> Result<Vec<Timer>> {
-        let mut conn = self.database.acquire().await?;
-        let rows: Vec<TimerRow> = sqlx::query_as(queries::LIST_FLEET_TIMERS)
-            .bind(fleet_id)
-            .bind(TimerType::USER_VISIBLE)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_LIST))?;
-        rows.into_iter().map(Timer::try_from).collect()
     }
 
     /// Cancels an active user-visible timer owned by `fleet_id`.
@@ -285,7 +270,7 @@ impl TimerStore {
             .bind(prompt)
             .fetch_one(conn)
             .await
-            .map_err(query(CONTEXT_LIST))?;
+            .map_err(query(CONTEXT_COUNT))?;
         Ok((
             u32::try_from(total).unwrap_or(u32::MAX),
             u32::try_from(active).unwrap_or(u32::MAX),

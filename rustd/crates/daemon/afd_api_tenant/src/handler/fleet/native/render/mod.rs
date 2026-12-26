@@ -1,4 +1,4 @@
-//! A fleet as one read answers it: its row, its schedules, its trigger rows
+//! A fleet as one read answers it: its row, its first schedules, its trigger rows
 //! with a webhook's address, and its grants.
 
 use crate::{
@@ -6,6 +6,7 @@ use crate::{
     services::{FleetSchedules as _, TenantPlane},
 };
 use af_core::id::Uuid7;
+use af_core::paging::{Walk, Walked};
 use afd_api_wire::fleet::{CreatedFleet, FirstTurn, FirstTurnDisposition, FleetResponse};
 use afd_api_wire::schedule::View;
 use afd_fleet_lifecycle::types::SavedFleet;
@@ -73,10 +74,11 @@ async fn schedules<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
     fleet: &Uuid7,
-) -> Result<Vec<afd_cron::Schedule>, Refusal> {
+) -> Result<Walked<afd_cron::Schedule>, Refusal> {
+    let first = Walk::first(services.pages().list.default_rows());
     services
         .schedules()
-        .list(workspace, fleet)
+        .list(workspace, fleet, &first)
         .await
         .map_err(Refusal::at(EVENT_SCHEDULES))
 }
@@ -84,7 +86,7 @@ async fn schedules<D: TenantPlane>(
 fn payload<'s, D: TenantPlane>(
     services: &D,
     saved: &'s SavedFleet,
-    schedules: &'s [afd_cron::Schedule],
+    schedules: &'s Walked<afd_cron::Schedule>,
 ) -> Shown<'s> {
     FleetResponse {
         id: saved.id.to_string(),
@@ -94,7 +96,7 @@ fn payload<'s, D: TenantPlane>(
         model_ref: saved.model_ref.clone(),
         http_egress: saved.http_egress,
         package_domains: saved.package_domains,
-        schedules: crate::handler::schedule::views(schedules, services.now()),
+        schedules: crate::handler::schedule::page(schedules, services.now()),
         triggers: saved
             .triggers
             .iter()

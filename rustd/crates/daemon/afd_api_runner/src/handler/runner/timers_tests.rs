@@ -37,13 +37,13 @@ fn cron_timer_refuses_non_never_cancel_condition() {
     );
 }
 
-/// The limit the refusal names is in characters, as the runner's tool counts
-/// it, so a prompt the tool let through in any script is let through here too.
+/// The limit the refusal names is in characters, so a prompt in any script may
+/// be as long as any other text the system takes.
 #[test]
 fn a_prompts_length_is_counted_in_characters() {
     let timer_id = id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011");
     let now = jiff::Timestamp::constant(1_773_565_470, 0);
-    for (characters, taken) in [(4_096, true), (4_097, false)] {
+    for (characters, taken) in [(1_048_576, true), (1_048_577, false)] {
         let request = TimerCreateRequest {
             fencing_token: 1,
             item_id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012"),
@@ -62,6 +62,41 @@ fn a_prompts_length_is_counted_in_characters() {
         let validated = validate_create(&request, &timer_id, now);
 
         assert_eq!(validated.is_ok(), taken, "{characters} characters");
+    }
+}
+
+/// A timer may be set for any time the calendar holds; past it, the refusal
+/// says so.
+#[test]
+fn a_timer_fires_at_any_time_the_calendar_holds() {
+    let timer_id = id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011");
+    let now = jiff::Timestamp::constant(1_773_565_470, 0);
+    let year = 366 * 86_400;
+    for (seconds, taken) in [
+        (0, false),
+        (1, true),
+        (20 * year, true),
+        (9_000 * year, false),
+        (u64::MAX, false),
+    ] {
+        let request = TimerCreateRequest {
+            fencing_token: 1,
+            item_id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012"),
+            call_number: 1,
+            duration_seconds: Some(seconds),
+            cron_expression: None,
+            timezone: None,
+            prompt: Cow::Borrowed("renew the certificate"),
+            timer_condition: None,
+            cancel_sender_id: None,
+            exact_timing: false,
+            max_iterations: None,
+            daemon: false,
+        };
+
+        let validated = validate_create(&request, &timer_id, now);
+
+        assert_eq!(validated.is_ok(), taken, "{seconds} seconds");
     }
 }
 

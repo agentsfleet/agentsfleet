@@ -1006,7 +1006,6 @@ dependencies = [
  "afd_turns",
  "async-trait",
  "blake3",
- "const_format",
  "garde",
  "jiff 1.1.1",
  "jiff-sqlx",

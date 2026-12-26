@@ -9,6 +9,7 @@
 
 mod kills;
 mod seed;
+mod texts;
 
 use af_core::{clock, error_code, id::Uuid7};
 use af_observability::test_util::Capture as MetricsCapture;
@@ -282,7 +283,7 @@ async fn verify_message_idempotency_wakeup_and_lists(
     let listed_json: Value = json_body(listed).await;
     assert_eq!(
         listed_json
-            .get("subagents")
+            .get("items")
             .and_then(Value::as_array)
             .expect("arr")
             .len(),

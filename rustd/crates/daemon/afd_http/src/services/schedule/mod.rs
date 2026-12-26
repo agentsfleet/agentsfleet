@@ -5,6 +5,7 @@
 //! Core NATS.
 
 use af_core::id::Uuid7;
+use af_core::paging::{Walk, Walked};
 use af_crypto::entropy::Entropy;
 use afd_cron::{
     Change, EditRequest, Fire, FireTarget, Fired, NewSchedule, NewTimer, Refused,
@@ -25,7 +26,7 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
         now: Timestamp,
     ) -> impl Future<Output = CronResult<Schedule>> + Send;
 
-    /// This fleet's schedules, oldest first.
+    /// One page of this fleet's schedules, oldest first.
     ///
     /// # Errors
     /// Reports a datastore that would not answer or a row this build cannot read.
@@ -33,7 +34,8 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
         &self,
         workspace: &Uuid7,
         fleet: &Uuid7,
-    ) -> impl Future<Output = CronResult<Vec<Schedule>>> + Send;
+        walk: &Walk,
+    ) -> impl Future<Output = CronResult<Walked<Schedule>>> + Send;
 
     /// One schedule of this fleet's.
     ///
@@ -154,11 +156,16 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
         guard: &dyn Precondition,
     ) -> impl Future<Output = CronResult<Result<Timer, Refused>>> + Send;
 
-    /// Lists active user-visible (`one_shot`, `cron`) timers for `fleet`.
+    /// One page of the active user-visible (`one_shot`, `cron`) timers of
+    /// `fleet`, the next to fire first.
     ///
     /// # Errors
     /// Propagates datastore errors.
-    fn list_timers(&self, fleet: &Uuid7) -> impl Future<Output = CronResult<Vec<Timer>>> + Send;
+    fn list_timers(
+        &self,
+        fleet: &Uuid7,
+        walk: &Walk,
+    ) -> impl Future<Output = CronResult<Walked<Timer>>> + Send;
 
     /// Cancels an active user-visible timer owned by `fleet`.
     ///

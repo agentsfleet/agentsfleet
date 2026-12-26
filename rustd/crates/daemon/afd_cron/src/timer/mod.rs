@@ -6,6 +6,7 @@ mod claim_completion;
 pub mod dispatcher;
 pub mod handler;
 pub mod jitter;
+mod listing;
 pub mod model;
 mod sql;
 pub mod store;

@@ -8023,7 +8023,7 @@
           "Schedules"
         ],
         "summary": "List the running fleet's schedules",
-        "description": "Lists the assigned fleet's schedules oldest first. `source` is `api` for user-created schedules or `fleet` for fleet-created schedules. This runner can change only `fleet` schedules.",
+        "description": "Lists the assigned fleet's schedules oldest first. `source` is `api` for user-created schedules or `fleet` for fleet-created schedules. This runner can change only `fleet` schedules. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_schedules",
         "parameters": [
           {
@@ -8045,6 +8045,26 @@
               "format": "int64",
               "minimum": 0
             }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -8053,7 +8073,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/CursorPage_View"
                 }
               }
             }
@@ -9288,6 +9308,7 @@
           "Runners"
         ],
         "summary": "List subagent lanes in the running conversation tree",
+        "description": "Lists the subagent lanes of the conversation the run belongs to, newest first. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_subagents",
         "parameters": [
           {
@@ -9307,6 +9328,26 @@
             "schema": {
               "type": "integer",
               "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
               "minimum": 0
             }
           }
@@ -9951,6 +9992,7 @@
           "Schedules"
         ],
         "summary": "List active timers for the running fleet",
+        "description": "Lists the fleet's active timers, the next to fire first. Continue with `starting_after` and `limit`.",
         "operationId": "runner_list_timers",
         "parameters": [
           {
@@ -9970,6 +10012,26 @@
             "schema": {
               "type": "integer",
               "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its prompts pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
               "minimum": 0
             }
           }
@@ -17622,7 +17684,7 @@
           "Schedules"
         ],
         "summary": "List hosted schedules",
-        "description": "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets and fleets in other workspaces return an empty list.",
+        "description": "Lists the fleet's hosted schedules and armed one-shot timers, oldest first. Continue with `starting_after` and `limit`. Missing fleets and fleets in other workspaces return an empty list.",
         "operationId": "list_fleet_schedules",
         "parameters": [
           {
@@ -17642,6 +17704,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50. A page also ends once its messages pass 1 MiB.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -17650,7 +17732,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/CursorPage_View"
                 }
               }
             }
@@ -18311,7 +18393,7 @@
           "Fleets"
         ],
         "summary": "List asynchronous subagent lanes for a fleet",
-        "description": "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first.",
+        "description": "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first. Continue with `starting_after` and `limit`.",
         "operationId": "list_fleet_subagents",
         "parameters": [
           {
@@ -18330,6 +18412,26 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Use the previous response's `next_cursor` unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -24645,6 +24747,136 @@
           }
         }
       },
+      "CursorPage_View": {
+        "type": "object",
+        "description": "One page of results. `total` is null when unavailable; `next_cursor` is null on the last\npage.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One schedule, as the tenant surface renders it.",
+              "required": [
+                "schedule_id",
+                "fleet_id",
+                "cron",
+                "timezone",
+                "message",
+                "source",
+                "once",
+                "exact_timing",
+                "daemon",
+                "status",
+                "etag",
+                "description",
+                "run_state",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was created."
+                },
+                "cron": {
+                  "type": "string",
+                  "description": "The expression it fires on."
+                },
+                "daemon": {
+                  "type": "boolean",
+                  "description": "Whether this schedule outlives its owning durable task."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "The expression in words, with the zone it is read in, for example\n`At 9:00 AM (Asia/Kolkata)`."
+                },
+                "etag": {
+                  "type": "string",
+                  "description": "The schedule's current `ETag`; send it in `If-Match` to change it."
+                },
+                "exact_timing": {
+                  "type": "boolean",
+                  "description": "When true, fires on the exact cron boundary without jitter."
+                },
+                "fleet_id": {
+                  "type": "string",
+                  "description": "The fleet it wakes."
+                },
+                "max_iterations": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Optional cap on total recurring fires before stopping automatically."
+                },
+                "message": {
+                  "type": "string",
+                  "description": "What the fleet is asked to do."
+                },
+                "next_run_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When it next runs, computed by the server from the expression and its\nzone. Null unless `run_state` is `scheduled`."
+                },
+                "once": {
+                  "type": "boolean",
+                  "description": "Whether it retires after its first fire."
+                },
+                "run_state": {
+                  "$ref": "#/components/schemas/RunState",
+                  "description": "Whether the schedule will run, as the server reads it now."
+                },
+                "schedule_id": {
+                  "type": "string",
+                  "description": "Its identity."
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Who made it: `api` for a person, `fleet` for the fleet while it ran.\nOnly a `fleet` schedule can be changed by the fleet."
+                },
+                "status": {
+                  "type": "string",
+                  "description": "What the operator wants it to be doing."
+                },
+                "timezone": {
+                  "type": "string",
+                  "description": "The zone that expression is read in."
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was last changed."
+                }
+              }
+            },
+            "description": "Current bounded rows."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Use this value unchanged for the next page, or stop when null."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Known total, or null.",
+            "minimum": 0
+          }
+        }
+      },
       "CursorPage_WorkspaceModel": {
         "type": "object",
         "description": "One page of results. `total` is null when unavailable; `next_cursor` is null on the last\npage.",
@@ -27848,11 +28080,8 @@
             "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Stored schedule observations."
+            "$ref": "#/components/schemas/CursorPage_View",
+            "description": "The first page of its schedules, oldest first, as\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules` lists\nthem; `next_cursor` continues there."
           },
           "status": {
             "type": "string",
@@ -27956,11 +28185,8 @@
             "description": "Checkout repositories configured on this fleet."
           },
           "schedules": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Stored schedule observations."
+            "$ref": "#/components/schemas/CursorPage_View",
+            "description": "The first page of its schedules, oldest first, as\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules` lists\nthem; `next_cursor` continues there."
           },
           "status": {
             "type": "string",
@@ -29654,22 +29880,6 @@
           "model_configured": {
             "type": "boolean",
             "description": "A model resolves — the tenant's own selection, or the platform default."
-          }
-        }
-      },
-      "Page": {
-        "type": "object",
-        "description": "A page of schedules.",
-        "required": [
-          "schedules"
-        ],
-        "properties": {
-          "schedules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/View"
-            },
-            "description": "The fleet's schedules, oldest first."
           }
         }
       },
@@ -32820,17 +33030,33 @@
       },
       "SubagentListResponse": {
         "type": "object",
-        "description": "Response from `GET /v1/runners/me/runs/{run_id}/subagents` and\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.",
+        "description": "One page from `GET /v1/runners/me/runs/{run_id}/subagents` or\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.",
         "required": [
-          "subagents"
+          "items"
         ],
         "properties": {
-          "subagents": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SubagentSummary"
             },
-            "description": "Subagent lanes in creation order."
+            "description": "The subagent lanes on this page, newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `starting_after` for the next page; null on the last one."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unknown without a separate count; always null.",
+            "minimum": 0
           }
         }
       },
@@ -33271,17 +33497,33 @@
       },
       "TimerListResponse": {
         "type": "object",
-        "description": "`200 OK` body answered by `GET /v1/runners/me/runs/{run_id}/timers`.",
+        "description": "One page answered by `GET /v1/runners/me/runs/{run_id}/timers`.",
         "required": [
-          "timers"
+          "items"
         ],
         "properties": {
-          "timers": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TimerSummary"
             },
-            "description": "Active user-visible timers for the fleet, ordered earliest fire first."
+            "description": "The active timers on this page, the next to fire first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `starting_after` for the next page; null on the last one."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unknown without a separate count; always null.",
+            "minimum": 0
           }
         }
       },

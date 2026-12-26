@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
+use af_core::paging::Walk;
 use af_crypto::entropy::Entropy;
 use af_observability::test_util::Capture as MetricsCapture;
 use afd_cron::{
@@ -384,11 +385,11 @@ async fn integration_max_iterations_fleet_schedule_retires_when_exhausted() {
         1
     );
     let listed = schedules
-        .list_in_workspace(&fixture.workspace, &fixture.fleet)
+        .list(&fixture.workspace, &fixture.fleet, &Walk::first(50))
         .await
         .expect("list fleet schedules");
     assert!(
-        listed.is_empty(),
+        listed.rows.is_empty(),
         "exhausted max_iterations=1 schedule must retire instead of remaining scheduled: {listed:?}"
     );
     fixture.cleanup().await;

@@ -29,6 +29,12 @@ pub use self::refused::Refused;
 pub(crate) use self::target::load_fire_target;
 
 const CONTEXT_READ: &str = "read a schedule";
+
+/// Where a page of schedules or timers ends, in bytes of their messages: past
+/// what one ordinary message holds, so fifty at the text ceiling are never
+/// read, held and answered at once. A longer message is a page of its own.
+// limit: NEW
+pub(crate) const PAGE_TEXT_BYTES: i64 = 1024 * 1024;
 const CONTEXT_WRITE: &str = "write a schedule";
 
 /// The schedules table, over an already-connected pool.

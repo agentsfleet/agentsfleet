@@ -8,14 +8,14 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use af_core::{clock, error_code, id::Uuid7, test_util::trace::Capture};
+use af_core::{clock, error_code, id::Uuid7, paging::Walk, test_util::trace::Capture};
 use af_observability::metrics::label::subagent::SubagentMessageDirection;
 use af_wire::report::Outcome;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_db::test_util::{OwnedRows, mint_id};
 use afd_fleet::run::Standing;
 use afd_fleet::run::write_fence::WriteFence;
-use afd_fleet::subagent::{InvokeSubagent, NewSubagentRole, SendSubagentMessage};
+use afd_fleet::subagent::{InvokeSubagent, NewSubagentRole, SendSubagentMessage, SubagentReads};
 
 use super::edges_kills::{
     verify_ghost_rollup_and_reads, verify_kills_orphan_gc_and_cancelled_refusals,
@@ -206,6 +206,41 @@ async fn verify_messages_and_failed_report(
         .expect("failed child report");
 }
 
+/// A person's list and the model's each read every subagent, newest first, and a
+/// page names the cursor of the next.
+async fn verify_lists_newest_first_by_page(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    newest_first: [&Uuid7; 2],
+) {
+    let reads = SubagentReads::new(fixtures.database.clone());
+    let (mut person, mut model) = (Vec::new(), Vec::new());
+    let (mut person_walk, mut model_walk) = (Some(Walk::first(1)), Some(Walk::first(1)));
+    let onward = |after| Walk {
+        after: Some(after),
+        limit: 1,
+    };
+    while let Some(walk) = person_walk.take() {
+        let page = reads
+            .list_fleet_subagents(&tree.workspace, &tree.fleet, &walk)
+            .await
+            .expect("a person's page");
+        person.extend(page.rows.into_iter().map(|row| row.conversation_id));
+        person_walk = page.next.map(onward);
+    }
+    while let Some(walk) = model_walk.take() {
+        let page = fixtures
+            .runs()
+            .list_tree_subagents(&tree.parent_standing, &walk)
+            .await
+            .expect("the model's page");
+        model.extend(page.rows.into_iter().map(|row| row.conversation_id));
+        model_walk = page.next.map(onward);
+    }
+    assert_eq!(person.iter().collect::<Vec<_>>(), newest_first);
+    assert_eq!(model, person);
+}
+
 #[tokio::test]
 async fn integration_subagent_fleet_list_messages_roles_failed_rollup_and_kills() {
     let _capture = Capture::install();
@@ -220,15 +255,7 @@ async fn integration_subagent_fleet_list_messages_roles_failed_rollup_and_kills(
     );
 
     let (a, b) = verify_roles_and_spawn_children(&fixtures, &tree, &guard, &stale_guard).await;
-    assert_eq!(
-        fixtures
-            .runs()
-            .list_fleet_subagents(&tree.workspace, &tree.fleet)
-            .await
-            .expect("list fleet")
-            .len(),
-        2
-    );
+    verify_lists_newest_first_by_page(&fixtures, &tree, [&b.0, &a.0]).await;
     verify_missing_parent_and_self_message(&fixtures, &tree, &guard, &stale_guard).await;
     verify_messages_and_failed_report(&fixtures, &tree, &stale_guard, &a, &b).await;
     verify_kills_orphan_gc_and_cancelled_refusals(&fixtures, &tree, &guard, &stale_guard, &b.0)

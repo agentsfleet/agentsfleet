@@ -14,7 +14,6 @@ use afd_fleet::run::write_fence::WriteFence;
 use afd_fleet::run::{Runs, Standing};
 use afd_fleet::subagent::{
     InvokeSubagent, NewSubagentRole, SendSubagentMessage, SettleNotice, SubagentBootFailure,
-    SubagentReads,
 };
 
 use super::seed::SeededTree;
@@ -154,15 +153,6 @@ pub(super) async fn verify_ghost_rollup_and_reads(fixtures: &Fixtures, tree: &Se
             .expect_err("ghost boot failure")
             .code(),
         error_code::RUN_NOT_FOUND
-    );
-    let reads = SubagentReads::new(fixtures.database.clone());
-    assert_eq!(
-        reads
-            .list_fleet_subagents(&tree.workspace, &tree.fleet)
-            .await
-            .expect("reads list")
-            .len(),
-        2
     );
 }
 
