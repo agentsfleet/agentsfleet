@@ -495,6 +495,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 .repo-choices label:has(:focus-visible) { outline:2px solid var(--text); }
 .repo-choices input:focus-visible { outline:none; box-shadow:none; }
 #repo-form .modal-actions { flex-wrap:wrap; align-items:center; }
+#repo-form [data-action=edit-selected-branches][hidden] { display:inline-flex; visibility:hidden; }
 #repo-count { margin-right:auto; color:var(--secondary); }
 @media (width < 22rem) {
   .composer-repositories button .short-label { display:none; }
@@ -2937,7 +2938,7 @@ function openRepositoryDirectory() {
     <div class="modal-actions">
       <span id="repo-count" aria-live="polite">${selected.length} selected</span>
       ${appState.view !== 'empty' ? `<button type="button" data-action="edit-selected-branches"${selected.length ? '' : ' hidden'}>Configure branches</button>` : ''}
-      <button class="primary" type="submit"${options.length ? '' : ' disabled'}>Done</button>
+      <button class="primary" type="submit"${options.length && (appState.view === 'empty' || selected.length) ? '' : ' disabled'}>Done</button>
     </div>
   </form>`);
   const field = $('#repo-search');
@@ -6505,7 +6506,10 @@ document.addEventListener('change',e=>{
     const count = $$('#repo-form input:checked').length;
     $('#repo-count').textContent = count + ' selected';
     const branches = $('#repo-form [data-action=edit-selected-branches]');
-    if (branches) branches.hidden = count === 0;
+    if (branches) {
+      branches.hidden = count === 0;
+      $('#repo-form [type=submit]').disabled = !count && !fleetRepositories().length;
+    }
   }
   if (e.target.matches('#repo-form [name=repositories]') && e.target.form.dataset.confirmed) {
     const form = e.target.form;

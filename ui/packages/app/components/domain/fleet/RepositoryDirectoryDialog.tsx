@@ -300,11 +300,15 @@ function RepositoryDirectoryBody({
         </DialogFooter>
       ) : (
         <DialogFooter className="flex-wrap items-center pt-lg">
-          <span aria-live="polite" className="mr-auto text-label tabular-nums text-muted-foreground">{checked.length} selected</span>
-          {mode === "existing" && checked.length > 0 && <Button type="button" variant="ghost"
-            disabled={saving || !!problem} aria-haspopup="dialog" onClick={() => setConfiguring(true)}>Configure branches</Button>}
-          <Button type="submit" disabled={!hasAnyRepositories || saving || !!problem} aria-busy={saving || undefined}>
-            {saving ? <Spinner size="sm" aria-hidden="true" /> : null}
+          <span aria-live="polite" className="mr-auto text-label tabular-nums text-muted-foreground">
+            {saving ? "Saving…" : `${checked.length} selected`}
+          </span>
+          {mode === "existing" && <Button type="button" variant="ghost"
+            className={checked.length ? undefined : "invisible"} disabled={saving || !!problem || !checked.length}
+            aria-haspopup="dialog" onClick={() => setConfiguring(true)}>Configure branches</Button>}
+          <Button type="submit" className="transition-none!"
+            disabled={!hasAnyRepositories || saving || !!problem || (mode === "existing" && !selected.length && !checked.length)}
+            aria-busy={saving || undefined}>
             {confirmedRemoval ? "Confirm removal" : "Done"}
           </Button>
         </DialogFooter>

@@ -14,8 +14,10 @@ type ChatMessageRowProps = TurnProps & {
 
 /** Layout only. Message, tool, approval and failure renderers supply their content. */
 export function ChatMessageRow({operator, messageRole, dimmed, failed, ...turn}: ChatMessageRowProps) {
+  // A send and its reply can remount under the saved ID mid-scroll.
+  // Fade incoming text in the reply, never the entire row.
   return (
-    <div className="w-full motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-stream"
+    <div className="w-full motion-safe:transition-colors motion-safe:duration-stream"
       data-role={messageRole} data-optimistic={dimmed || undefined} data-failed={failed || undefined}>
       <div className={cn("flex w-full pb-2xl", operator ? "justify-end summary:pb-3xl" : "justify-start")}>
         {operator ? <OperatorTurn {...turn} /> : <AssistantTurn {...turn} />}

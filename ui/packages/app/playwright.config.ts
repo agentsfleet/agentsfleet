@@ -35,6 +35,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/fleet-chat-disclosures\.spec\.ts$/,
   /\/fleet-config-summary\.spec\.ts$/,
   /\/fleet-conversation-(motion|performance|preview)\.spec\.ts$/,
+  /\/fleet-interactions\.spec\.ts$/,
   /\/fleet-markdown\.spec\.ts$/,
   /\/fleet-navigation-labels\.spec\.ts$/,
   /\/fleet-scenario-acceptance\.spec\.ts$/,
