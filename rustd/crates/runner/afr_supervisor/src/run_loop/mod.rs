@@ -311,3 +311,7 @@ mod admit_tests;
 #[cfg(test)]
 #[path = "tests/records.rs"]
 mod records_tests;
+
+#[cfg(test)]
+#[path = "tests/undelivered.rs"]
+mod undelivered_tests;

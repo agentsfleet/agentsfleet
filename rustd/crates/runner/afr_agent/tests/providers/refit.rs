@@ -6,6 +6,7 @@ use std::sync::Arc;
 use af_egress::testing::RecordingTransport;
 use af_wire::activity::ActivityFrame;
 use af_wire::context::{ContextProgress, ContextState};
+use af_wire::report::FailureClass;
 use afr_agent::{ResultOutcome, RunOutput};
 use afr_tools::{Catalog, catalog::FILE_READ};
 use serde_json::json;
@@ -145,10 +146,13 @@ async fn a_reply_that_showed_text_before_the_refusal_is_not_asked_for_again() {
     let replies = vec![tool_reply(WIRE), Reply::Stream(events), notes()];
     let (output, seen) = converse(replies).await;
 
-    assert!(
-        matches!(output.result.outcome, ResultOutcome::Failed(_)),
-        "{:?}",
-        output.result.outcome
+    let ResultOutcome::Failed(failure) = output.result.outcome else {
+        panic!("a reply cut by its refusal is no answer");
+    };
+    assert_eq!(failure.class, Some(FailureClass::TransportLoss));
+    assert_eq!(
+        failure.detail,
+        "the model provider ended the turn early: invalid_request_error"
     );
     assert_eq!(seen.len(), 2);
 }

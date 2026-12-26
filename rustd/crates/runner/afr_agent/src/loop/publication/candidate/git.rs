@@ -19,7 +19,7 @@ use guffbolt::ToolOutput;
 use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
 
-use crate::harness::publication::{interrupted, lost, refusal::Refusal, unavailable};
+use crate::harness::publication::{interrupted, left_running, lost, refusal::Refusal, unavailable};
 
 /// The scratch folder, at the workspace's root. No GitHub repository's name
 /// holds a `+`, so it is never a checkout.
@@ -152,10 +152,20 @@ impl Checkout<'_> {
         self.answer(bound).await
     }
 
-    /// Whether the checkout holds an empty folder at `path`.
-    pub(super) async fn is_empty_folder(&self, path: &str) -> bool {
-        let listed = self.agent.list_dir(&self.inside(path)).await;
-        listed.is_ok_and(|listing| listing.entries.is_empty())
+    /// Whether the checkout holds an empty folder at `path`. A sandbox that
+    /// does not answer says nothing of the folder, so it is no answer here.
+    pub(super) async fn is_empty_folder(&self, path: &str) -> Result<bool, ToolOutput> {
+        match self.agent.list_dir(&self.inside(path)).await {
+            Ok(listing) => Ok(listing.entries.is_empty()),
+            Err(failure)
+                if failure.is_not_found()
+                    || failure.is_path_refused()
+                    || failure.is_wrong_kind() =>
+            {
+                Ok(false)
+            }
+            Err(failure) => Err(unavailable(failure)),
+        }
     }
 
     fn inside(&self, path: &str) -> String {
@@ -185,7 +195,9 @@ impl Checkout<'_> {
         tokio::select! {
             biased;
             () = self.stop.cancelled() => {
-                let _killed = self.agent.kill(process.id).await;
+                if let Err(failure) = self.agent.kill(process.id).await {
+                    left_running(failure.code().as_str(), &failure.wire_message());
+                }
                 return Err(interrupted());
             }
             () = process.events.finished() => {}

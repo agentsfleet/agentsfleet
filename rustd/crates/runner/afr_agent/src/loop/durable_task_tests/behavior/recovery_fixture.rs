@@ -72,15 +72,7 @@ impl RunVerbs for Receipts {
             .filter(|receipt| receipt.mode == DurableTaskInputMode::ApplyHere)
             .count();
         let covered = u64::try_from(applied).expect("a receipt count fits a u64");
-        if self.hangs_from.is_some_and(|first| earlier_reads >= first) {
-            return std::future::pending().await;
-        }
-        if self
-            .refused_from
-            .is_some_and(|first| earlier_reads >= first)
-        {
-            return Err(Unanswered::Unreachable);
-        }
+        self.answers(earlier_reads).await?;
         let reread = earlier_reads > 0;
         if let Some(task) = input.current_durable_task.as_mut() {
             if let Some(moved) = self.moved_after_first_read.as_ref().filter(|_| reread) {
@@ -170,6 +162,46 @@ impl RunVerbs for Receipts {
     }
 }
 
+impl Receipts {
+    /// Never comes back for a read that hangs, and refuses one that is refused.
+    async fn answers(&self, earlier_reads: usize) -> Result<(), Unanswered> {
+        if self.hangs_from.is_some_and(|first| earlier_reads >= first) {
+            return std::future::pending().await;
+        }
+        if self
+            .refused_from
+            .is_some_and(|first| earlier_reads >= first)
+        {
+            return Err(Unanswered::Unreachable);
+        }
+        Ok(())
+    }
+
+    /// The run assigned with this task, offered `tools`; `answer` is what a
+    /// person answered its question with.
+    fn assigned(&self, tools: &[&str], answer: Option<&str>) -> af_wire::run::RunPayload<'static> {
+        let mut this_run = assigned_run(tools, 16_384);
+        this_run.task_source.clone_from(&self.task_source);
+        if self.sink.is_some() {
+            let named = recoverable();
+            this_run.event.workspace_id = named.event.workspace_id;
+            this_run.event.fleet_id = named.event.fleet_id;
+            this_run.event.turn_id = named.event.turn_id;
+            this_run.run_id = named.run_id;
+        }
+        if let Some(answer) = answer {
+            this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
+            this_run.event.request_json = serde_json::json!({
+                "message": answer,
+                "asked_turn_id": SOURCE,
+            })
+            .to_string()
+            .into();
+        }
+        this_run
+    }
+}
+
 pub(super) fn receipts() -> Receipts {
     Receipts {
         goals: goals([evaluation("WAIT", Some(1.0), 0.0)]),
@@ -236,24 +268,7 @@ pub(super) async fn execute_until(
     (recovered, tools, answer): (Option<&crate::DurableTaskRecovery>, &[&str], Option<&str>),
 ) -> crate::Result<crate::RunOutput> {
     let engine = super::super::super::tests::engine(canned, script);
-    let mut this_run = assigned_run(tools, 16_384);
-    this_run.task_source.clone_from(&native.task_source);
-    if native.sink.is_some() {
-        let named = recoverable();
-        this_run.event.workspace_id = named.event.workspace_id;
-        this_run.event.fleet_id = named.event.fleet_id;
-        this_run.event.turn_id = named.event.turn_id;
-        this_run.run_id = named.run_id;
-    }
-    if let Some(answer) = answer {
-        this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
-        this_run.event.request_json = serde_json::json!({
-            "message": answer,
-            "asked_turn_id": SOURCE,
-        })
-        .to_string()
-        .into();
-    }
+    let this_run = native.assigned(tools, answer);
     let prepared = PreparedDurableTask {
         execution_deadline: native.goals.inputs.execution_deadline,
         inputs: native.goals.inputs.clone(),

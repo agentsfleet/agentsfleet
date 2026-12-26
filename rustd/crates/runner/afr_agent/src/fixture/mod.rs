@@ -24,6 +24,7 @@ pub(crate) use self::model::{Script, Sent, Unreachable, call, ended, say, spent,
 use af_secrets::{Clean, Scrub};
 
 pub(crate) mod checkout;
+pub(crate) mod losing;
 mod model;
 
 /// Why a fixture send cannot fail: the test holds the receiver until it reads.

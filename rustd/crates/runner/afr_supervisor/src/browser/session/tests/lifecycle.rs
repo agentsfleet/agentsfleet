@@ -70,12 +70,8 @@ async fn artifact_capture_keeps_only_the_latest_image_and_consumes_it_once() {
     peer.await.unwrap();
 }
 
-#[tokio::test]
-async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
-    let mut fixture = Fixture::new();
-    fixture.guest.processes = ScriptedGuest::new([ready(), removed(), ready(), removed()]);
-    let slot = AgentSlot::ready(&fixture.guest);
-    let browser = browser(&fixture, &slot);
+/// Launches the fixture's first browser, reads two pages in it, and loses it.
+async fn first_launch(fixture: &Fixture, browser: &RunBrowser<'_>) {
     let first = startup()
         .into_iter()
         .chain(open_page(FIRST, "First launch"))
@@ -98,6 +94,15 @@ async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     let refused = browser.screenshot().await.unwrap_err();
     assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);
     first_peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
+    let mut fixture = Fixture::new();
+    fixture.guest.processes = ScriptedGuest::new([ready(), removed(), ready(), removed()]);
+    let slot = AgentSlot::ready(&fixture.guest);
+    let browser = browser(&fixture, &slot);
+    first_launch(&fixture, &browser).await;
 
     let second = startup()
         .into_iter()

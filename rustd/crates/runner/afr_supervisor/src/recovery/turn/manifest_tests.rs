@@ -234,8 +234,8 @@ async fn a_manifest_naming_more_file_bytes_than_can_be_counted_restores_nothing(
 }
 
 // Value: protects=whatever a chat saved comes back; fails_when=a file list
-// longer than some total is refused only once a restore reads it; seam=66
-// full pages, past the 64 that once ended a restore.
+// longer than some total is refused only once a restore reads it; seam=a list
+// that fills 66 pages.
 #[tokio::test]
 async fn a_file_list_of_any_length_resolves() -> Checked {
     const PAGES: usize = 66;

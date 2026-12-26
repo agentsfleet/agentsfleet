@@ -8,12 +8,14 @@
 
 use std::time::Duration;
 
+use af_core::test_util::trace::Capture;
 use af_guest_wire::Ending;
 use afr_guest_client::ProcessId;
 use afr_tools::sandbox::{ScriptedGuest, ScriptedProcess};
 use tokio_util::sync::CancellationToken;
 
 use super::{Invocation, validate};
+use crate::fixture::losing::{Losing, Lost};
 
 const LEFT: Duration = Duration::from_secs(480);
 
@@ -152,4 +154,45 @@ async fn a_stop_kills_the_command() {
         "[interrupted] The run was stopped before its change was read and validated, so nothing was published."
     );
     assert_eq!(agent.killed(), [ProcessId::new(1)]);
+}
+
+#[tokio::test]
+async fn a_command_a_stop_could_not_kill_is_recorded() {
+    let scripted = ScriptedGuest::new([ScriptedProcess::stays_open("started")]);
+    let agent = Losing {
+        agent: &scripted,
+        lost: Lost::Kill,
+    };
+    let stop = CancellationToken::new();
+    let input = asking(None);
+    let records = Capture::install();
+    let (read, ()) = tokio::join!(validate(&agent, "project", &input, LEFT, &stop), async {
+        while scripted.spawned().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        stop.cancel();
+    });
+
+    assert!(read.is_err(), "stopped");
+    let record = records.only("publication_command_kill_failed");
+    assert_eq!(record.field("error_code"), Some("UZ-INTERNAL-003"));
+    assert!(record.field("reason").is_some(), "{record:?}");
+}
+
+#[tokio::test]
+async fn a_command_that_names_no_program_starts_nothing() {
+    let agent = ScriptedGuest::new([]);
+    let stop = CancellationToken::new();
+    let input = Invocation {
+        validation: Vec::new(),
+        timeout_seconds: None,
+    };
+
+    let read = validate(&agent, "project", &input, LEFT, &stop).await;
+
+    assert_eq!(
+        read.expect_err("no program").text,
+        "[invalid_arguments] `validation` needs a program and no empty argument, and `timeout_seconds` must be at least 1."
+    );
+    assert_eq!(agent.spawned().len(), 0);
 }

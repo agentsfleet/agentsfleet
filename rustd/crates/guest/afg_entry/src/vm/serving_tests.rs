@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::io;
 
+use af_core::test_util::trace::Capture;
 use af_guest_wire::HOST_CID;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 
@@ -42,6 +43,7 @@ async fn sessions_are_served_in_turn_whether_or_not_the_second_port_works() {
     for second_port_works in [true, false] {
         let mut listener = VecDeque::from([saying(b"first").await, saying(b"second").await]);
         let mut heard = Vec::new();
+        let records = Capture::install();
 
         let served = serve(
             async || {
@@ -66,6 +68,10 @@ async fn sessions_are_served_in_turn_whether_or_not_the_second_port_works() {
         .await;
 
         assert!(served.is_ok_and(|()| heard == ["first", "second"]));
+        let closed = records.only("agent_listener_closed");
+        assert_eq!(closed.level, tracing::Level::ERROR);
+        assert_eq!(closed.field("error_code"), Some("UZ-INTERNAL-003"));
+        assert_eq!(closed.field("reason"), Some("connection aborted"));
     }
 }
 

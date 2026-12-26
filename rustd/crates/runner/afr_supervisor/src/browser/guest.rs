@@ -1,10 +1,12 @@
 //! Chromium in the run's sandbox: its launch, the address it prints and the
 //! profile folder it leaves behind.
 
+use af_core::error_code::INTERNAL_OPERATION_FAILED;
 use af_guest_wire::timing::CALL_DEADLINE;
 use af_guest_wire::{BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER, Ending, Stream};
 use afr_guest_client::{GuestAgent, Process, ProcessEvent, Spawn};
 use guffbolt::tools::Refusal;
+use tracing::field::debug;
 
 use super::{peer::Peer, unavailable};
 
@@ -62,13 +64,17 @@ pub(super) async fn remove(agent: &dyn GuestAgent, profile: &str) {
     let command = Spawn::program("rm")
         .args(["-rf", "--", profile])
         .timeout(CALL_DEADLINE);
-    let ending = match agent.spawn(&command).await {
-        Ok(process) => process.ended(|_stream, _said| {}).await,
-        Err(_refused) => None,
+    let (ending, refused) = match agent.spawn(&command).await {
+        Ok(process) => (process.ended(|_stream, _said| {}).await, None),
+        Err(refused) => (None, Some(refused.wire_message())),
     };
-    if ending != Some(Ending::Exited(0)) {
-        tracing::debug!(?ending, "a browser's profile folder was not removed");
+    if ending == Some(Ending::Exited(0)) {
+        return;
     }
+    let error_code = INTERNAL_OPERATION_FAILED.as_str();
+    let (reason, ending) = (refused.as_ref().map(debug), ending.as_ref().map(debug));
+    let event = "browser_profile_remove_failed";
+    tracing::warn!(event, error_code, reason, ending);
 }
 
 /// How connecting to a freshly spawned guest browser can fail.

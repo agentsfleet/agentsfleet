@@ -12,7 +12,7 @@ use guffbolt::tools::process::output::{Collected, DEFAULT_BYTES, status, with_li
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{Invocation, failed, interrupted, lost};
+use super::{INVALID_COMMAND, Invocation, failed, interrupted, left_running, lost};
 
 /// Runs `input`'s command in `repository` for at most the time it names and
 /// never past `left`, and answers what it printed once it succeeds.
@@ -23,22 +23,13 @@ pub(super) async fn validate(
     left: Duration,
     stop: &CancellationToken,
 ) -> Result<String, ToolOutput> {
-    // The arguments were refused unless they name a program.
-    let program = input.validation.first().map_or("", String::as_str);
-    let args = input.validation.iter().skip(1);
     let asked = input
         .timeout_seconds
         .map(|seconds| Duration::from_secs(u64::from(seconds)))
         .filter(|asked| *asked < left);
     let limit = asked.unwrap_or(left);
     let env = SandboxEnv::new(agent);
-    let command = Spawn::program(program)
-        .args(args)
-        .cwd(repository)
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("LANG", "C.UTF-8")
-        .timeout(limit);
+    let command = command(input, repository, limit)?;
     let mut process = env.spawn(&command).await.map_err(|source| {
         failed(
             ToolErrorCode::SandboxUnavailable,
@@ -51,24 +42,50 @@ pub(super) async fn validate(
     let ending = tokio::select! {
         biased;
         () = stop.cancelled() => {
-            let _killed = env.kill(process.id).await;
+            if let Err(failure) = env.kill(process.id).await {
+                left_running(failure.log_code(), failure.log_reason());
+            }
             return Err(interrupted());
         }
         ending = output.until(&mut process, deadline) => ending,
     };
     let printed = output.text(DEFAULT_BYTES);
+    // The guest ends the command at its limit; one it never answers for is
+    // given up, which ends its link rather than wait on it again.
+    if matches!(ending, None | Some(Ending::TimedOut)) {
+        process.events.disconnect();
+    }
+    answered(ending, printed, || late(asked, left))
+}
+
+/// `input`'s command, run in `repository` for at most `limit`.
+fn command(input: &Invocation, repository: &str, limit: Duration) -> Result<Spawn, ToolOutput> {
+    let (program, args) = input
+        .validation
+        .split_first()
+        .ok_or_else(|| ToolOutput::failed(ToolErrorCode::InvalidArguments, INVALID_COMMAND))?;
+    Ok(Spawn::program(program)
+        .args(args)
+        .cwd(repository)
+        .env("NO_COLOR", "1")
+        .env("TERM", "dumb")
+        .env("LANG", "C.UTF-8")
+        .timeout(limit))
+}
+
+/// What the command's `ending` means for the publication, with what it
+/// `printed`; `late` says whose time ran out.
+fn answered(
+    ending: Option<Ending>,
+    printed: String,
+    late: impl FnOnce() -> String,
+) -> Result<String, ToolOutput> {
     match ending {
         Some(Ending::Exited(0)) => Ok(printed),
-        // The guest ends the command at its limit; one it never answers for
-        // is given up, which ends its link rather than wait on it again.
-        None | Some(Ending::TimedOut) => {
-            process.events.disconnect();
-            let said = late(asked, left);
-            Err(ToolOutput::failed(
-                ToolErrorCode::TimedOut,
-                &with_line(said, &printed),
-            ))
-        }
+        None | Some(Ending::TimedOut) => Err(ToolOutput::failed(
+            ToolErrorCode::TimedOut,
+            &with_line(late(), &printed),
+        )),
         Some(Ending::Interrupted) => Err(lost()),
         Some(ending) => {
             let said = format!(

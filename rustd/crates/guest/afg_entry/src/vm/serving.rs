@@ -3,10 +3,15 @@
 
 use std::io;
 
+use af_core::error_code::INTERNAL_OPERATION_FAILED;
 use af_guest_wire::AgentStream;
 
 use super::{forward, host_connection};
 use crate::error::Result;
+
+/// The event the agent's own listener is logged under once it has failed: the
+/// guest ends after it.
+const EVENT_LISTENER_CLOSED: &str = "agent_listener_closed";
 
 /// Hands each connection from the host that `accept` answers to `session`, one
 /// after another, and passes on those `accept_passed` answers beside it, until
@@ -24,10 +29,17 @@ where
 {
     let passing = forward::serve(accept_passed);
     let serving = async {
-        while let Ok(stream) = host_connection(&mut accept).await {
+        loop {
+            let stream = match host_connection(&mut accept).await {
+                Ok(stream) => stream,
+                Err(reason) => {
+                    let error_code = INTERNAL_OPERATION_FAILED.as_str();
+                    tracing::error!(event = EVENT_LISTENER_CLOSED, error_code, %reason);
+                    return Ok(());
+                }
+            };
             session(stream).await?;
         }
-        Ok(())
     };
     tokio::pin!(serving);
     tokio::select! {

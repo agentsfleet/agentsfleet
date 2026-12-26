@@ -73,6 +73,10 @@ impl<'call, 's, 'run> Tool<Lent<'call, 's, 'run>> for Propose {
     }
 }
 
+/// What a call whose command or time cannot be run reads.
+const INVALID_COMMAND: &str =
+    "`validation` needs a program and no empty argument, and `timeout_seconds` must be at least 1.";
+
 /// What a call made after the run's working time reads.
 const NO_TIME_LEFT: &str = "This run's working time is over, so validation did not start and nothing was published. Ask for the publication at the start of the task's next run.";
 
@@ -109,6 +113,13 @@ fn interrupted() -> ToolOutput {
     )
 }
 
+/// Records that a command could not be ended, so it may still run in the
+/// workspace.
+fn left_running(error_code: &'static str, reason: &str) {
+    let event = "publication_command_kill_failed";
+    tracing::warn!(event, error_code, ?reason);
+}
+
 /// A command's ending never arrived.
 fn lost() -> ToolOutput {
     ToolOutput::failed(
@@ -143,13 +154,8 @@ fn invalid(arguments: &serde_json::Value) -> Result<Invocation, ToolOutput> {
             source,
         )
     })?;
-    garde::Validate::validate(&input).map_err(|source| {
-        failed(
-            ToolErrorCode::InvalidArguments,
-            "`validation` needs a program and no empty argument, and `timeout_seconds` must be at least 1.",
-            source,
-        )
-    })?;
+    garde::Validate::validate(&input)
+        .map_err(|source| failed(ToolErrorCode::InvalidArguments, INVALID_COMMAND, source))?;
     Ok(input)
 }
 

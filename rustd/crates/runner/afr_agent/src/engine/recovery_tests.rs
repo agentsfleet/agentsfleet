@@ -176,7 +176,7 @@ fn prior_work() -> Vec<Message> {
 
 // Value: protects=a long task saves and comes back whole; fails_when=its
 // conversation is refused past a size nothing forces; seam=one capture and its
-// restore, a byte past the 64 MiB that once ended both.
+// restore, of one message past 64 MiB.
 #[test]
 fn a_history_of_any_length_is_captured_and_restored() -> crate::Result<()> {
     let task = task();

@@ -1,6 +1,6 @@
 //! Root and child state start under the current run's authority.
 
-use super::{Harness, Shared, context, publication};
+use super::{Harness, Shared, context, durable_task::AssessedMark, publication};
 use crate::{context::Checkpoints, events::Live, offer, prompt::earlier_message, router::Router};
 use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
@@ -22,17 +22,7 @@ impl<'s, 'run> Harness<'s, 'run> {
         saved: Option<context::Saved>,
     ) -> Self {
         let selection = shared.selection;
-        let transcript = if shared.recovered_durable_task.is_some() {
-            Transcript::resumed(opening)
-        } else {
-            Transcript::new(opening)
-        };
-        let assessed_mark = super::durable_task::AssessedMark::At(
-            transcript
-                .messages()
-                .len()
-                .saturating_sub(transcript.group().len()),
-        );
+        let (transcript, assessed_mark) = opened(opening, shared.recovered_durable_task.is_some());
         let mut root = Self {
             task: shared.prepared_durable_task.cloned(),
             incorporated_input_sequence: shared
@@ -88,6 +78,21 @@ impl<'s, 'run> Harness<'s, 'run> {
         root.log_publication_offer();
         root
     }
+}
+
+/// The transcript `opening` starts, `resumed` or new, and where the goal check
+/// starts reading it.
+fn opened(opening: Vec<Message>, resumed: bool) -> (Transcript, AssessedMark) {
+    let transcript = if resumed {
+        Transcript::resumed(opening)
+    } else {
+        Transcript::new(opening)
+    };
+    let earlier = transcript
+        .messages()
+        .len()
+        .saturating_sub(transcript.group().len());
+    (transcript, AssessedMark::At(earlier))
 }
 
 impl Harness<'_, '_> {

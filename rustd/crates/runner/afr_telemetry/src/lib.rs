@@ -4,7 +4,7 @@
 //! ```text
 //!   OTEL_EXPORTER_OTLP_ENDPOINT ──► Endpoint (no header, no user) ──► Telemetry
 //!                                                                      │
-//!   runner.run ─► invoke_agent ─► chat / execute_tool  ──► RunSampler ─┤ spans
+//!   runner.run ─► invoke_agent ─► chat / execute_tool  ──► SpanSampler ┤ spans
 //!   turn · sandbox · frames · push · tool  ──► record::* ──► Families ┤ metrics
 //!                                                                      ▼
 //!                                                   OTLP/HTTP ──► runner collector

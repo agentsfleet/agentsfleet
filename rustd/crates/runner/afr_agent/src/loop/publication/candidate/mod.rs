@@ -77,7 +77,10 @@ pub(super) async fn candidate(
     checkout.open().await?;
     let read = checkout.candidate(base).await;
     // The next reading clears what a failure here leaves.
-    let _cleared = checkout.clear().await;
+    if checkout.clear().await.is_err() {
+        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+        tracing::warn!(event = "publication_scratch_remove_failed", error_code);
+    }
     read
 }
 
@@ -110,7 +113,7 @@ impl Checkout<'_> {
             .await?;
         let submodules = changes::submodules(&folders)?;
         for path in &submodules {
-            if !self.is_empty_folder(path).await {
+            if !self.is_empty_folder(path).await? {
                 return Err(Refusal::Submodule(path.clone()).into());
             }
         }

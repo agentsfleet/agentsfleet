@@ -6,6 +6,7 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
+use af_core::test_util::trace::{Capture, CapturedEvent};
 use af_guest_wire::error::file_calls_unsupported;
 use af_guest_wire::{Ending, FileContent, Listing};
 use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
@@ -16,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Bound, Refusal, unpacked};
 use crate::fixture::checkout::REPOSITORY;
+use crate::fixture::losing::{Losing, Lost};
 use crate::harness::publication::candidate::candidate;
 
 const REFUSED: &str = "[agentsfleetd_refused] The change could not be published: ";
@@ -91,6 +93,31 @@ async fn a_stop_kills_the_command_that_runs_and_starts_no_other() {
     assert_eq!(agent.spawned().len(), 1, "no command follows a stop");
 }
 
+// Value: protects=an operator learns that a command may still run after a
+// Stop; seam=a sandbox whose link goes with the kill.
+#[tokio::test]
+async fn a_command_a_stop_could_not_kill_is_recorded() {
+    let scripted = ScriptedGuest::new([ScriptedProcess::stays_open("")]);
+    let agent = Losing {
+        agent: &scripted,
+        lost: Lost::Kill,
+    };
+    let stop = CancellationToken::new();
+    let records = Capture::install();
+    let base = "a".repeat(40);
+    let (read, ()) = tokio::join!(candidate(&agent, REPOSITORY, &base, &stop), async {
+        while scripted.spawned().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        stop.cancel();
+    });
+
+    assert_eq!(read.expect_err("stopped").text, STOPPED);
+    let record = records.only("publication_command_kill_failed");
+    assert_eq!(record.field("error_code"), Some("UZ-INTERNAL-003"));
+    assert!(record.field("reason").is_some(), "{record:?}");
+}
+
 /// Which call of a sandbox whose commands all succeed goes wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Broken {
@@ -159,8 +186,15 @@ async fn an_answer_that_never_leaves_the_sandbox_is_never_a_smaller_change() {
             broken,
             stop: stop.clone(),
         };
+        let records = Capture::install();
         let read = candidate(&agent, REPOSITORY, &"a".repeat(40), &stop).await;
         assert_eq!(read.expect_err("no answer").text, expected, "{broken:?}");
+        // A stopped run starts no command, so its scratch folder stays too.
+        let left = |event: &CapturedEvent| {
+            event.field("event") == Some("publication_scratch_remove_failed")
+        };
+        let recorded = records.events().iter().any(left);
+        assert_eq!(recorded, broken == Broken::ExportHangs, "{broken:?}");
     }
 }
 

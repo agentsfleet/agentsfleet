@@ -122,15 +122,6 @@ async fn generated_file_uses_only_the_producing_call_and_preserves_reply_on_refu
     }
     slots.sort_unstable();
     assert_eq!(slots, (0..12).collect::<Vec<_>>());
-    // The fixture's last path is longer than an index row holds.
-    let told = answer["response_text"].as_str().unwrap();
-    assert!(
-        told.ends_with(
-            "far.csv)\n\nThe file \"far.csv\" was not delivered: its path is 3018 bytes long, and \
-             at most 2668 can be kept. Give it a shorter path and ask again."
-        ),
-        "{told}"
-    );
     assert_eq!(answer[OUTCOME], PROCESSED);
     worker::drain(&rig.lessee).await.unwrap();
     assert_eq!(

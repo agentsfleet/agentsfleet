@@ -4,8 +4,11 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 
-use super::{Checkout, read};
-use crate::fixture::checkout::SUBMODULE_COMMIT;
+use tokio_util::sync::CancellationToken;
+
+use super::{Checkout, candidate, read};
+use crate::fixture::checkout::{REPOSITORY, SUBMODULE_COMMIT};
+use crate::fixture::losing::{Losing, Lost};
 
 /// Reads `checkout` and answers why it was refused, without what every refusal
 /// starts with.
@@ -81,6 +84,28 @@ async fn a_submodule_changed_in_any_way_is_refused_by_name() {
         "\"module\" is a submodule, and a submodule cannot be changed, removed or filled with files in a publication.",
     )
     .await;
+}
+
+// Value: protects=a fleet whose sandbox went away is told that, and never that
+// it changed a submodule; fails_when=a listing that got no answer reads as a
+// folder that is not empty; seam=a real checkout whose folder listing is lost.
+#[tokio::test]
+async fn a_submodule_nobody_could_look_at_is_not_a_changed_one() {
+    let checkout = Checkout::start().await;
+    checkout.write("ordinary.txt", b"after\n");
+    let agent = Losing {
+        agent: &checkout.agent,
+        lost: Lost::Listing,
+    };
+    let stop = CancellationToken::new();
+
+    let read = candidate(&agent, REPOSITORY, &checkout.base, &stop).await;
+
+    assert_eq!(
+        read.expect_err("no answer").text,
+        "[sandbox_unavailable] The task's workspace did not answer, so nothing was published."
+    );
+    assert_eq!(checkout.beside(), [""; 0], "the scratch folder is gone");
 }
 
 // Value: a merge that stopped on a submodule is not a submodule left alone.

@@ -26,11 +26,20 @@ async fn summarised(
         vec![ended(false)],
     ];
     let script = Script::new(group.into_iter().chain(summaries)).slowed(delay);
-    let engine = super::super::super::tests::engine(
-        vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
-        &script,
-    );
-    let mut this_run = assigned_run(&[tool.name()], 65_536);
+    let canned = vec![Canned::boxed(tool, &"evidence ".repeat(1400))];
+    let output = judged(canned, &[tool.name()], &script).await?;
+    Ok((output, script.sent()))
+}
+
+/// The run `script` drives, holding `canned` under the names in `tools`, its
+/// one group longer than the decision model reads.
+async fn judged(
+    canned: Vec<Box<afr_tools::CatalogTool>>,
+    tools: &[&str],
+    script: &Script,
+) -> crate::Result<crate::RunOutput> {
+    let engine = super::super::super::tests::engine(canned, script);
+    let mut this_run = assigned_run(tools, 65_536);
     this_run.policy.inference = Some(af_wire::inference::ModelInference {
         api: af_wire::inference::InferenceApi::Responses,
         base_url: "https://model.fixture.test/v1".to_owned(),
@@ -45,8 +54,7 @@ async fn summarised(
         execution_deadline: native.inputs.execution_deadline,
         inputs: native.inputs.clone(),
     };
-    let output = run(&engine, &this_run, &native, &prepared).await?;
-    Ok((output, script.sent()))
+    run(&engine, &this_run, &native, &prepared).await
 }
 
 // Value: protects=a long run's goal check is not lost to a limit nobody set;
@@ -96,7 +104,12 @@ async fn a_cut_summary_is_asked_for_once_more() -> crate::Result<()> {
     let cut = || vec![say("partial evidence"), ended(true)];
 
     let whole = vec![cut(), vec![say(SUMMARY), ended(false)]];
+    let records = af_core::test_util::trace::Capture::install();
     let (output, sent) = summarised(whole, Duration::ZERO).await?;
+    let retried = records.only("task_summary_retried");
+    assert_eq!(retried.field("attempt"), Some("2"));
+    assert!(retried.field("run_id").is_some(), "{retried:?}");
+    drop(records);
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Waiting);
     assert_eq!(sent.len(), 4);
@@ -148,29 +161,12 @@ async fn a_summary_after_a_refused_length_asks_for_no_more_than_fits() -> crate:
         if refused {
             script = script.refusing(2, af_providers::testing::too_long);
         }
-        let engine = super::super::super::tests::engine(
-            vec![
-                Canned::boxed(&UPDATE_PLAN, &"planned ".repeat(2_000)),
-                Canned::boxed(&MEMORY_RECALL, &"evidence ".repeat(4_000)),
-            ],
-            &script,
-        );
-        let mut this_run = assigned_run(&[UPDATE_PLAN.name(), MEMORY_RECALL.name()], 65_536);
-        this_run.policy.inference = Some(af_wire::inference::ModelInference {
-            api: af_wire::inference::InferenceApi::Responses,
-            base_url: "https://model.fixture.test/v1".to_owned(),
-            dialect: None,
-            max_output_tokens: MODEL_OUTPUT,
-            max_input_tokens: None,
-            inputs: vec![af_wire::inference::InputKind::Text],
-        });
-        let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
-        reading(8192, &mut native, &mut this_run);
-        let prepared = PreparedDurableTask {
-            execution_deadline: native.inputs.execution_deadline,
-            inputs: native.inputs.clone(),
-        };
-        let output = run(&engine, &this_run, &native, &prepared).await?;
+        let canned = vec![
+            Canned::boxed(&UPDATE_PLAN, &"planned ".repeat(2_000)),
+            Canned::boxed(&MEMORY_RECALL, &"evidence ".repeat(4_000)),
+        ];
+        let tools = [UPDATE_PLAN.name(), MEMORY_RECALL.name()];
+        let output = judged(canned, &tools, &script).await?;
         let sent = script.sent();
         assert!(output.task.is_some(), "{refused}");
         asked.push(sent.last().and_then(|request| request.max_output_tokens));

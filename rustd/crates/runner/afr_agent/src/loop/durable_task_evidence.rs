@@ -131,7 +131,11 @@ impl Harness<'_, '_> {
             .measured(self.shared.provider.measure(request)?);
         request.max_output_tokens = Some(window.fit_output(input)?);
         let summary = match self.summary(request).await {
-            Err(failure) if is_cut(&failure) => self.summary(request).await?,
+            Err(failure) if is_cut(&failure) => {
+                let run_id = self.shared.run_id;
+                tracing::info!(event = "task_summary_retried", run_id, attempt = 2);
+                self.summary(request).await?
+            }
             answered => answered?,
         };
         let summary = self.shared.mask_owned(summary);

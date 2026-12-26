@@ -243,7 +243,8 @@ fn every_zero_count_size_and_timeout_is_refused() -> Checked {
     Ok(())
 }
 
-/// Values past every number this project once chose are the host's to set.
+/// A setting has no highest value unless a dependency or the operating system
+/// holds no more, so a large one is the host's to set.
 #[test]
 fn a_large_value_is_the_hosts_to_choose() -> Checked {
     let selected = settings(

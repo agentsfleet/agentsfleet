@@ -1,13 +1,15 @@
-//! How Chromium is started, and how its address is read from what it prints.
+//! How Chromium is started, how its address is read from what it prints, and
+//! what is recorded of a profile folder that stays.
 
 #![expect(
     clippy::unwrap_used,
     reason = "a failed fixture step should fail the test"
 )]
 
+use af_core::test_util::trace::Capture;
 use af_guest_wire::{BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER, Ending, Stream};
 use afr_guest_client::{Events, Process, ProcessId, Spawn};
-use afr_tools::sandbox::ScriptedGuest;
+use afr_tools::sandbox::{ScriptedGuest, ScriptedProcess};
 use bytes::Bytes;
 
 use crate::browser::guest;
@@ -154,4 +156,30 @@ async fn a_guest_without_a_port_route_refuses_the_browser_connection() {
     assert!(!exited);
     assert_eq!(refusal.code, code::BROWSER_UNAVAILABLE);
     assert_eq!(refusal.detail, "The browser connection did not open.");
+}
+
+// Value: protects=an operator learns why a closed browser still holds memory;
+// fails_when=the refusal is dropped, or a field that has no value is written;
+// seam=the removal's own record, over a command refused and one that failed.
+#[tokio::test]
+async fn a_profile_folder_that_stays_is_recorded_with_its_reason() {
+    for (processes, reason, ending) in [
+        (vec![], true, None),
+        (
+            vec![ScriptedProcess::exits("", 1)],
+            false,
+            Some("Exited(1)"),
+        ),
+        (vec![ScriptedProcess::vanishes("")], false, None),
+    ] {
+        let records = Capture::install();
+
+        guest::remove(&ScriptedGuest::new(processes), "/dev/shm/chromium-held").await;
+
+        let record = records.only("browser_profile_remove_failed");
+        assert_eq!(record.level, tracing::Level::WARN);
+        assert_eq!(record.field("error_code"), Some("UZ-INTERNAL-003"));
+        assert_eq!(record.field("reason").is_some(), reason, "{record:?}");
+        assert_eq!(record.field("ending"), ending, "{record:?}");
+    }
 }
