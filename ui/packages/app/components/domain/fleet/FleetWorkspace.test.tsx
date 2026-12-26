@@ -5,7 +5,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
@@ -48,7 +48,7 @@ describe("the lists' owner", () => {
     const reads = Promise.withResolvers<void>();
     serve("DELETE", `${BASE}/schedules/${SCHEDULE.schedule_id}`, async () => {await writes.promise; return response(null, 204);});
     serve("DELETE", `${BASE}/access-restrictions/${RESTRICTION_ID}`, async () => {await writes.promise; return response(null, 204);});
-    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [SCHEDULE]});});
+    serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response(pageOf([SCHEDULE]));});
     serve("GET", `${BASE}/access`, async () => {await reads.promise; return response({items: [GITHUB_ACCESS, RESTRICTED_GRAFANA]});});
     function Content({settled}: {settled: number}) {useSettledTurns(settled); return <FleetListSections />;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
@@ -102,7 +102,7 @@ describe("the lists' owner", () => {
     view.rerender(tree(2));
     view.rerender(tree(1));
     expect(calls).toHaveLength(1);
-    serve("GET", `${BASE}/schedules`, () => response({schedules: [SCHEDULE]}));
+    serve("GET", `${BASE}/schedules`, () => response(pageOf([SCHEDULE])));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/access`, () => response({items: [SENTRY_ACCESS]}));
     serve("GET", `${BASE}/repositories`, () => response({items: [REPO]}));

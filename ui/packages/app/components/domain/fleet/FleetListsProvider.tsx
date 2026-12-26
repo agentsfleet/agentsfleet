@@ -23,7 +23,8 @@ import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
 export type ListResource<T> = {kind: "loading"} | {kind: "ready"; items: readonly T[]} | {kind: "failed"; message: string};
-export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "triggers" | "repositories">> & {
+export type FleetListSeed = Partial<Pick<NativeFleetDetail, "triggers" | "repositories">> & {
+  schedules?: readonly Schedule[];
   access?: readonly FleetAccessEntry[];
 };
 export type Removal =

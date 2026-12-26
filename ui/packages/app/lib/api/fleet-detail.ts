@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Instant } from "./decode";
 import { nanosSchema } from "./nanos";
-import { ScheduleSchema } from "./schedule-types";
+import { SchedulePageSchema } from "./schedule-types";
 
 /** A fleet's network: new fleets start public. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
@@ -63,7 +63,7 @@ export const FleetListSchema = z.object({
 export const FleetDetailSchema = z.object({
   id: z.uuidv7(), name: z.string(), status: z.string(), etag: z.string(),
   model_ref: z.string().min(1), http_egress: z.enum([HTTP_EGRESS.restricted, HTTP_EGRESS.public]), package_domains: z.boolean(),
-  schedules: z.array(ScheduleSchema),
+  schedules: SchedulePageSchema,
   triggers: z.array(TriggerSchema),
   access_restrictions: z.array(AccessRestrictionSchema),
   repositories: z.array(FleetRepositorySchema),

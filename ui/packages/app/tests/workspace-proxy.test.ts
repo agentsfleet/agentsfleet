@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matchWorkspaceRoute } from "@/lib/api/workspace-proxy/path";
-import { CHAT_BODY_LIMIT_BYTES } from "@/lib/api/body-limits";
+import { CHAT_BODY_LIMIT_BYTES, TEXT_BODY_LIMIT_BYTES } from "@/lib/api/body-limits";
 import { PROXY_DETAIL, PROXY_REQUEST_ID_HEADER } from "@/lib/api/workspace-proxy/response";
 import { APP_ORIGIN, FLEET_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE_ID, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "./helpers/fleet-fixtures";
 
@@ -55,6 +55,12 @@ describe("workspace proxy", () => {
     expect((await proxy(["fleets"], {method: METHOD.post, body: "x".repeat(CHAT_BODY_LIMIT_BYTES + 1)})).status).toBe(413);
     expect(credential).not.toHaveBeenCalled();
   });
+  it("takes a schedule's message as long as the daemon does", async () => {
+    upstream.mockImplementation(async () => response({}));
+    const edit = async (bytes: number) => (await proxy(["fleets", FLEET_ID, "schedules", SCHEDULE_ID], {method: METHOD.patch, body: "x".repeat(bytes)})).status;
+    expect(await edit(TEXT_BODY_LIMIT_BYTES)).toBe(200);
+    expect(await edit(TEXT_BODY_LIMIT_BYTES + 1)).toBe(413);
+  });
   it("forwards a turn's Stop as the PATCH it is, to the fleet's turn", async () => {
     upstream.mockResolvedValue(response({turn_id: TURN_ID, status: "cancelled"}));
     const body = JSON.stringify({status: "cancelled"});
@@ -104,7 +110,7 @@ describe("workspace proxy", () => {
     await proxy(["models"]);
     expect(new URL(upstream.mock.calls.at(-1)?.[0]).search).toBe("");
   });
-  it("takes a name only on the fleet list, and pages only the memory list", async () => {
+  it("takes a name only on the fleet list, and pages only the memory and schedule lists", async () => {
     upstream.mockResolvedValue(response({items: [], total: null, next_cursor: null}));
     await proxy(["fleets"], {}, "?name=agentbob&credential=secret");
     expect(new URL(upstream.mock.calls[0]?.[0]).search).toBe("?name=agentbob");
@@ -112,8 +118,10 @@ describe("workspace proxy", () => {
     expect(new URL(upstream.mock.calls[1]?.[0]).search).toBe("");
     await proxy(["fleets", FLEET_ID, "memories"], {}, "?limit=100&starting_after=key&name=x");
     expect(new URL(upstream.mock.calls[2]?.[0]).search).toBe("?limit=100&starting_after=key");
+    await proxy(["fleets", FLEET_ID, "schedules"], {}, "?starting_after=key&name=x");
+    expect(new URL(upstream.mock.calls[3]?.[0]).search).toBe("?starting_after=key");
     await proxy(["fleets", FLEET_ID, "triggers"], {}, "?limit=100");
-    expect(new URL(upstream.mock.calls[3]?.[0]).search).toBe("");
+    expect(new URL(upstream.mock.calls[4]?.[0]).search).toBe("");
   });
   it("forwards a pinned memory's key as one encoded segment", async () => {
     upstream.mockResolvedValue(response(null, 204));

@@ -61,7 +61,7 @@ function FleetRoute({fleetId, research, restore}: {fleetId: string; research: bo
     return () => owner.abort();
   }, [fleetId]);
   if (!page) return <RouteLoading label="Loading fleet" />;
-  const fleet = FleetDetailSchema.parse({...FLEET_DETAIL, id: fleetId, name: new URLSearchParams(location.search).get("acceptanceFleet") ?? (restore ? "Restore and verify" : research ? RESEARCH.name : NEW_FLEET.name), ...(research ? {http_egress: "public"} : {}), pending_approvals: 0});
+  const fleet = {...FleetDetailSchema.parse({...FLEET_DETAIL, id: fleetId, name: new URLSearchParams(location.search).get("acceptanceFleet") ?? (restore ? "Restore and verify" : research ? RESEARCH.name : NEW_FLEET.name), ...(research ? {http_egress: "public"} : {}), pending_approvals: 0}), schedules: []};
   return <div data-fleet-workspace className="flex h-full min-h-0 flex-1 flex-col overflow-clip">
     <FleetWorkspace account={OWN_ACCOUNT.account.tenant_id} workspace={WORKSPACE} fleet={fleet} models={[MODEL]} viewer={VIEWER}>
       <FleetHeader workspaceId={WORKSPACE} fleet={fleet} canGrant />

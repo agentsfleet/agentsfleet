@@ -69,7 +69,7 @@ it("prefers the actual HTTP status receipt over a repeated status line in the ou
 it("reads when a schedule first fires and preserves every other schedule answer as literal evidence", () => {
   const outputHead = '{"timer_id":"timer-1","fire_at":"2026-12-09T09:00:00Z"}';
   expect(scheduleReceipt("schedule", {status: "succeeded", outputHead})).toEqual({fireAt: "2026-12-09T09:00:00Z", raw: outputHead});
-  for (const other of ["{bad", "{}", '{"timers":[]}', '{"timer_id":"timer-1","fire_at":"soon"}', "done"])
+  for (const other of ["{bad", "{}", '{"items":[]}', '{"timer_id":"timer-1","fire_at":"soon"}', "done"])
     expect(scheduleReceipt("schedule", {status: "succeeded", outputHead: other})).toBeUndefined();
   expect(scheduleReceipt("schedule", {status: "succeeded", outputHead, outputTail: "…"})).toBeUndefined();
   expect(scheduleReceipt("schedule", {status: "failed", outputHead})).toBeUndefined();

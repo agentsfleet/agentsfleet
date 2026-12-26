@@ -20,8 +20,9 @@ import {
   type NativeFleetDetail,
 } from "./fleet-detail";
 import { liveRequest, RequestFailed, REQUEST_METHOD } from "./live-request";
-import { walkList } from "./list-walk";
-import { ScheduleSchema, type Schedule } from "./schedule-types";
+import { walkList, type ListPage } from "./list-walk";
+import { QUERY_STARTING_AFTER } from "./paging";
+import { SchedulePageSchema, type Schedule } from "./schedule-types";
 import { directFilesFetch, readProblemFields } from "@/lib/auth/browser-api";
 import { refusalSentence } from "./refusal";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
@@ -39,7 +40,6 @@ export type CreateRestriction = {namespace?: string; name: string};
 // The answer names a whole fleet; the page reads that fleet itself, so only
 // its id is held here and a field the page does not need cannot fail a create.
 const CreatedSchema = z.object({fleet: z.object({id: z.uuidv7()}), accepted: z.object({turn_id: z.uuidv7()}), replayed: z.boolean()});
-const SchedulesSchema = z.object({schedules: z.array(ScheduleSchema)});
 const TriggersSchema = z.object({items: z.array(TriggerSchema)});
 const AccessSchema = z.object({items: z.array(AccessEntrySchema)});
 const RepositoriesSchema = z.object({items: z.array(FleetRepositorySchema)});
@@ -81,7 +81,7 @@ export function readFleetDetail(workspace: string, fleet: string, signal: AbortS
 }
 
 export async function readSchedules(workspace: string, fleet: string, signal: AbortSignal): Promise<Schedule[]> {
-  return (await liveRequest({path: livePath(workspace, fleet, "schedules")}, SchedulesSchema, signal)).schedules;
+  return readEvery("schedule list", livePath(workspace, fleet, "schedules"), SchedulePageSchema, signal);
 }
 
 export async function readTriggers(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetTrigger[]> {
@@ -110,10 +110,7 @@ export async function removeRepository(workspace: string, fleet: string, id: str
 
 /** The fleet's own `core` entries: other categories and other fleets' shared entries are never pinned for it. */
 export async function readPinnedMemory(workspace: string, fleet: string, signal: AbortSignal): Promise<PinnedMemory[]> {
-  const {items} = await walkList("memory list", cursor => {
-    const query = cursor === null ? "" : `?${new URLSearchParams({starting_after: cursor})}`;
-    return liveRequest({path: `${livePath(workspace, fleet, "memories")}${query}`}, MemoryPageSchema, signal);
-  });
+  const items = await readEvery("memory list", livePath(workspace, fleet, "memories"), MemoryPageSchema, signal);
   return items.filter(entry => entry.category === PINNED_CATEGORY && entry.writer_fleet_id === fleet);
 }
 
@@ -123,6 +120,14 @@ export async function removeTrigger(workspace: string, fleet: string, id: string
 
 export async function forgetPinnedMemory(workspace: string, fleet: string, key: string, signal: AbortSignal): Promise<void> {
   await liveRequest({path: livePath(workspace, fleet, "memories", key), method: REQUEST_METHOD.delete}, z.null(), signal);
+}
+
+async function readEvery<T>(what: string, path: string, schema: z.ZodType<ListPage<T>>, signal: AbortSignal): Promise<T[]> {
+  const {items} = await walkList(what, cursor => {
+    const query = cursor === null ? "" : `?${new URLSearchParams({[QUERY_STARTING_AFTER]: cursor})}`;
+    return liveRequest({path: `${path}${query}`}, schema, signal);
+  });
+  return items;
 }
 
 function livePath(workspace: string, fleet: string, ...rest: string[]): string {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL_REF, OPERATION_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, TURN_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { allowAccess, changeFleet, createFleet, forgetPinnedMemory, readAccess, readPinnedMemory, readRepositories, readSchedules, readTriggers, removeRepository, removeTrigger, restrictAccess } from "./fleet-client";
 
 const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
@@ -62,7 +62,7 @@ describe("the lists beside a fleet's chat", () => {
     };
     const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};
     const calls = stub(
-      response({schedules: [SCHEDULE]}),
+      response(pageOf([SCHEDULE])),
       response({items: [trigger]}),
       response({items: [accessEntry]}),
       response({items: [repo]}),
@@ -77,6 +77,12 @@ describe("the lists beside a fleet's chat", () => {
       `${BASE}/${FLEET_ID}/access`,
       `${BASE}/${FLEET_ID}/repositories`,
     ]);
+  });
+  it("goes on by the cursor when a page of schedules ends early", async () => {
+    const later = {...SCHEDULE, schedule_id: "later"};
+    const calls = stub(response(pageOf([SCHEDULE], "a")), response(pageOf([], "b")), response(pageOf([later])));
+    expect(await readSchedules(WORKSPACE, FLEET_ID, signal())).toEqual([SCHEDULE, later]);
+    expect(calls.map(call => call.path)).toEqual(["", "?starting_after=a", "?starting_after=b"].map(query => `${BASE}/${FLEET_ID}/schedules${query}`));
   });
   it("walks every memory page and keeps only this fleet's own core entries", async () => {
     const calls = stub(

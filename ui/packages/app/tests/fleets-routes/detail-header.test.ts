@@ -1,4 +1,4 @@
-import { FLEET_ID, MODEL_REF, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, response } from "../helpers/fleet-fixtures";
+import { FLEET_ID, MODEL_REF, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, pageOf, response } from "../helpers/fleet-fixtures";
 import { detailBody, happyBilling, mockFetchBilling } from "./harness";
 import { describe, expect, it, vi } from "vitest";
 import { Children, createElement, isValidElement } from "react";
@@ -48,7 +48,7 @@ describe("fleets routes — detail header and summary", () => {
     authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes}});
     const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "restricted-secret", created_at: "2026-11-24T10:00:00Z"};
     const trigger = {id: TRIGGER_ID, kind: "webhook", source: "readable-webhook", created_at: "2026-11-24T10:00:00Z"};
-    mockFetchBilling(happyBilling, {fleet: {schedules: [SCHEDULE], access_restrictions: [restriction], triggers: [trigger]}});
+    mockFetchBilling(happyBilling, {fleet: {schedules: pageOf([SCHEDULE]), access_restrictions: [restriction], triggers: [trigger]}});
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
     const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
     const payload = JSON.stringify(page);
@@ -57,6 +57,24 @@ describe("fleets routes — detail header and summary", () => {
     expect(payload).toContain(trigger.source);
     expect(chatProps(page).schedules).toEqual(schedules ? [SCHEDULE] : []);
     expect(chatProps(page)).not.toHaveProperty("sources");
+  });
+
+  it.each([
+    ["shows every schedule when the fleet carries only the first page", 200, true],
+    ["leaves the list to the browser when a later page cannot be read", 503, false],
+  ] as const)("%s", async (_name, status, whole) => {
+    authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes: "fleet:read schedule:read"}});
+    const later = {...SCHEDULE, schedule_id: "later", message: "Second page"};
+    const respond = mockFetchBilling(happyBilling, {fleet: {schedules: pageOf([SCHEDULE], "next")}});
+    fetchMock.mockImplementation(async (url: string) => url.endsWith(`/fleets/${FLEET_ID}/schedules?starting_after=next`)
+      ? response(whole ? pageOf([later]) : {detail: "busy"}, status) : respond(url));
+    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
+    const page = await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})});
+    expect(chatProps(page).schedules).toEqual(whole ? [SCHEDULE, later] : []);
+    const workspace = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === FleetWorkspace);
+    expect(workspace).toEqual(expect.objectContaining({props: expect.objectContaining({
+      fleet: expect.objectContaining({schedules: whole ? [SCHEDULE, later] : undefined}),
+    })}));
   });
 
   it("shows one fleet title with the archived state", async () => {

@@ -1,4 +1,4 @@
-import { FLEET_ID, SCHEDULE } from "../helpers/fleet-fixtures";
+import { FLEET_ID, SCHEDULE, pageOf } from "../helpers/fleet-fixtures";
 import { happyBilling, mockFetchBilling } from "./harness";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -48,7 +48,7 @@ async function renderChat(fleet?: Record<string, unknown>): Promise<ChatViewProp
 }
 
 it.each(["active", "paused", "removed"] as const)("hands the chat the fleet's lists and its %s wake-up as it stands", async status => {
-  const props = await renderChat({schedules: [{...SCHEDULE, status}]});
+  const props = await renderChat({schedules: pageOf([{...SCHEDULE, status}])});
   expect(props?.lists).toBeTruthy();
   expect(props?.schedules).toEqual([{...SCHEDULE, status}]);
 });

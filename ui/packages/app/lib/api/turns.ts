@@ -1,5 +1,7 @@
 import type { Artifact } from "./turn-download";
 import { request } from "./client";
+import { walkList } from "./list-walk";
+import { QUERY_STARTING_AFTER } from "./paging";
 import { TurnsPageSchema, type TurnRow, type TurnsPage } from "./turn-history-schema";
 export type { TurnRow, TurnsPage } from "./turn-history-schema";
 
@@ -11,6 +13,7 @@ import type {
   ProcessLiveFrame,
   SubagentListResponse,
   SubagentLiveFrame,
+  SubagentSummary,
   TurnsQuery,
 } from "./turns-types";
 export type { SubagentListResponse, SubagentSummary } from "./turns-types";
@@ -149,12 +152,13 @@ export async function listFleetSubagents(
   workspaceId: string,
   fleetId: string,
   token: string,
-): Promise<SubagentListResponse> {
-  return request<SubagentListResponse>(
-    `${fleetScope(workspaceId, fleetId)}/subagents`,
+): Promise<SubagentSummary[]> {
+  const { items } = await walkList("subagent list", (cursor) => request<SubagentListResponse>(
+    `${fleetScope(workspaceId, fleetId)}/subagents${cursor === null ? "" : `?${new URLSearchParams({ [QUERY_STARTING_AFTER]: cursor })}`}`,
     { method: "GET" },
     token,
-  );
+  ));
+  return items;
 }
 
 export async function listWorkspaceTurns(

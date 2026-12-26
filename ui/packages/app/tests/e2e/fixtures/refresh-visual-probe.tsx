@@ -60,8 +60,8 @@ export function RefreshVisualFixture() {
   const grouped = useFleetThreadEntries(turns, convertTurn);
   const fleetName = scenario === "wake-up" ? "Merge watch" : scenario === "activity" ? "Launch review" : scenario === "error" ? "Deploy monitor" : "Release watch";
   const schedules = scenario === "wake-up" ? [visualWakeup(started)] : [];
-  const fleet = FleetDetailSchema.parse({...FLEET_DETAIL, name: fleetName, status: archived ? "archived" : "active", schedules,
-    pending_approvals: !archived && scenario === "completed" ? 1 : 0});
+  const fleet = {...FleetDetailSchema.parse({...FLEET_DETAIL, name: fleetName, status: archived ? "archived" : "active",
+    pending_approvals: !archived && scenario === "completed" ? 1 : 0}), schedules};
   const [sent, setSent] = useState<ThreadMessageLike[]>([]);
   const onNew = useCallback(async (message: AppendMessage) => {
     setSent(previous => [...previous, {id: `local-${previous.length}`, role: "user", content: [{type: "text", text: fleetMessageText(message)}], metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);
