@@ -11,9 +11,11 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { wsFleetSubagentsPath, wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { readEveryPage } from "../../lib/every-page.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { validateRequiredId } from "../../lib/id.ts";
-import { formatSubagentSummary, type SubagentSummaryRow } from "./lifecycle-activity.ts";
+import { formatSubagentSummary } from "./lifecycle-activity.ts";
+import { decodeSubagentPage } from "./read.ts";
 import { previewText } from "./turns.ts";
 import { ui, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
@@ -41,10 +43,6 @@ interface TurnRow {
 interface LogsResponse {
   readonly items?: ReadonlyArray<TurnRow>;
   readonly next_cursor?: string | null;
-}
-
-interface SubagentsResponse {
-  readonly subagents?: ReadonlyArray<SubagentSummaryRow>;
 }
 
 export interface LogsEffectFlags {
@@ -100,16 +98,16 @@ export const logsEffectFromFlags = (
     // The turns are what was asked for, so a failed subagent read is said
     // beside them rather than taking them down with it.
     const read = yield* Effect.result(
-      http.request<SubagentsResponse>({ path: wsFleetSubagentsPath(wsId, fleetId), token }),
+      readEveryPage("subagent", wsFleetSubagentsPath(wsId, fleetId), token, decodeSubagentPage),
     );
-    const subagents = Result.isSuccess(read) ? read.success.subagents ?? [] : [];
+    const subagents = Result.isSuccess(read) ? read.success.items : [];
     const unread = Result.isFailure(read) ? read.failure.detail : undefined;
     const res = yield* http.request<LogsResponse>({ path, token });
 
     if (output.format !== OUTPUT_FORMAT.text) {
       yield* output.success(LOGS_LISTED, {
         ...res,
-        ...(subagents.length > 0 ? { subagents } : {}),
+        ...(Result.isSuccess(read) && subagents.length > 0 ? { subagents: read.success.body.items } : {}),
         ...(unread === undefined ? {} : { subagents_error: unread }),
       });
       return;

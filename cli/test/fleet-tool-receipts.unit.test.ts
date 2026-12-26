@@ -94,9 +94,9 @@ const turn = {turn_id: "turn-7", status: "processed", created_at: scheduled.crea
 it("formats set, list, remove and empty receipts through live completion and saved turn history", () => {
   const calls = [
     {arguments: {cron_expression: scheduled.cron_expression, prompt: PROMPT}, output_head: JSON.stringify(armed)},
-    {arguments: {action: "list"}, output_head: JSON.stringify({timers: [scheduled]})},
+    {arguments: {action: "list"}, output_head: JSON.stringify({items: [scheduled], total: null, next_cursor: null})},
     {arguments: {action: "cancel", timer_id: armed.timer_id}, output_head: "done"},
-    {arguments: {action: "list"}, output_head: '{"timers":[]}'},
+    {arguments: {action: "list"}, output_head: '{"items":[],"total":null,"next_cursor":null}'},
   ].map((call, index) => ({...call, name: "schedule", call_id: String(index), ...OK}));
   const saved: string[] = [], live: string[] = [];
   new ToolActivityPrinter(line => saved.push(line)).history({calls});
@@ -128,7 +128,7 @@ it("keeps unrecognized and truncated receipts as evidence and neutralizes termin
   expect(toolReceipt("schedule", {action: "cancel"}, "done", PLAIN)).toEqual(["  Schedule removed"]);
   expect(toolReceipt("trigger_remove", {}, "done", PLAIN)).toEqual(["  Trigger removed"]);
   expect(toolReceipt("fleet_activity", {fleet_id: "fleet-1"}, '{"items":[]}', PLAIN)).toEqual(["  No recent turns"]);
-  for (const [name, raw] of [["schedule", "[]"], ["schedule", "{}"], ["schedule", '{"timers":[{}]}'], ["schedule", "done"],
+  for (const [name, raw] of [["schedule", "[]"], ["schedule", "{}"], ["schedule", '{"items":[{}]}'], ["schedule", "done"],
     ["schedule", JSON.stringify({...armed, fire_at: "soon"})], ["fleet_activity", '{"items":[null]}'], ["trigger_add", "{}"], ["trigger_remove", "{}"]] as const) {
     expect(toolReceipt(name, undefined, raw, PLAIN)).toBeUndefined();
   }

@@ -15,12 +15,13 @@ import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireValidId, requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
-import { HEADER_IF_MATCH, wsFleetPath } from "../../lib/api-paths.ts";
+import { HEADER_IF_MATCH, wsFleetPath, wsFleetsPath } from "../../lib/api-paths.ts";
+import { readEveryPage } from "../../lib/every-page.ts";
 import { ui, EMPTY_CELL } from "../../output/index.ts";
 import { pendingGateCounts } from "../approvals/pending.ts";
 import { AGENTSFLEET_STATUS } from "../../constants/fleet-status.ts";
 import { formatDollars } from "../../constants/billing.ts";
-import { decodeFleet, decodeFleetList, readEveryFleet, type FleetsRead } from "./read.ts";
+import { decodeFleet, decodeFleetList, type FleetsRead } from "./read.ts";
 import type { CliError } from "../../errors/index.ts";
 
 const FLEET_SHOW_USAGE = "agentsfleet fleet show <fleet_id>" as const;
@@ -71,7 +72,8 @@ const statusEffectFromId = (
   const wsId = yield* requireWorkspaceId;
   const token = yield* resolveAuthToken;
   const read: FleetsRead = fleetId === undefined
-    ? yield* readEveryFleet(wsId, token)
+    ? yield* Effect.map(readEveryPage("fleet", wsFleetsPath(wsId), token, decodeFleetList),
+        ({ body, items }): FleetsRead => ({ body, fleets: items }))
     : yield* Effect.flatMap(
         http.request<Record<string, unknown>>({
           path: wsFleetPath(wsId, yield* requireValidId(fleetId, FLEET_ID_FIELD, `usage: ${FLEET_SHOW_USAGE}`)),

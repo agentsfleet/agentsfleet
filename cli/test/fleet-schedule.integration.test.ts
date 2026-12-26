@@ -7,6 +7,7 @@ import { jsonResponse, type MockRoutes, withMockApi } from "./helpers-mock-api.t
 const WS_ID = "01900000-0000-7000-8000-000000000011";
 const FLEET_ID = "01900000-0000-7000-8000-000000000012";
 const SCHEDULE_ID = "01900000-0000-7000-8000-000000000013";
+const OTHER_SCHEDULE_ID = "01900000-0000-7000-8000-000000000014";
 
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
   withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_schedule" }, fn);
@@ -69,11 +70,12 @@ describe("schedule commands", () => {
     });
   });
 
-  test("`schedule list` emits JSON when stdout is redirected", async () => {
+  test("`schedule list` reads every page and emits one JSON list when stdout is redirected", async () => {
     await authedScope(async () => {
-      const envelope = { schedules: [row] };
+      const last = { ...row, schedule_id: OTHER_SCHEDULE_ID };
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules`]: () => jsonResponse(200, envelope),
+        [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules`]: (_req, url) => jsonResponse(200,
+          url.searchParams.get("starting_after") === "next" ? { items: [last], total: null, next_cursor: null } : { items: [row], total: null, next_cursor: "next" }),
       };
       await withMockApi(routes, async (apiUrl) => {
         const out = bufferStream();
@@ -83,7 +85,7 @@ describe("schedule commands", () => {
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).toBe(0);
-        expect(JSON.parse(out.read())).toEqual(envelope);
+        expect(JSON.parse(out.read())).toEqual({ schedules: [row, last] });
       });
     });
   });

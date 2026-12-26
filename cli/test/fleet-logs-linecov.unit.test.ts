@@ -16,7 +16,6 @@ import {
   configLayer,
   credentialsLayer,
   failureOf,
-  httpLayerReturning,
   newCapture,
   runWith,
   workspacesLayer,
@@ -47,7 +46,12 @@ const runLogs = async (
     config: configLayer(jsonMode, { accessToken: Option.none() }),
     credentials: credentialsLayer(STORED_TOKEN),
     workspaces: workspacesLayer(WORKSPACE_ID),
-    http: opts.http ?? httpLayerReturning(opts.response ?? { items: [] }, paths),
+    http: opts.http ?? Layer.succeed(HttpClient, {
+      request: (<T>(input: { path: string }) => {
+        paths.push(input.path);
+        return Effect.succeed((input.path.endsWith("/subagents") ? { items: [], next_cursor: null } : opts.response ?? { items: [] }) as T);
+      }) as HttpClient["request"],
+    }),
     cap,
   });
   return { exit, cap, paths };
