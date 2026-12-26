@@ -10,6 +10,13 @@ use std::time::Duration;
 const MUTATION: &str = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid tree{oid} parents(first:2){nodes{oid}}}}}";
 /// The start of GitHub's message when `expectedHeadOid` is not the branch's head.
 const EXPECTED_HEAD: &str = "Expected branch to point to";
+/// The start of GitHub's message when it does not know what became of a request.
+const UNSURE: &str = "Something went wrong";
+/// Where GitHub looks for workflows, which need a permission of their own.
+const WORKFLOWS: &str = ".github/workflows/";
+/// What the fleet and a person read of a workflow file this installation may
+/// not change.
+const WORKFLOWS_WITHHELD: &str = "This change edits a workflow file, and the agentsfleet GitHub App does not have the Workflows permission for this account. An owner can allow it in GitHub: Settings, then GitHub Apps, then agentsfleet, then Configure. Nothing was published.";
 /// The branch's commits since the publication was recorded, a hundred at a
 /// time, which is GitHub's own page.
 const HISTORY: &str = "query($owner:String!,$name:String!,$branch:String!,$since:GitTimestamp!,$after:String){repository(owner:$owner,name:$name){databaseId ref(qualifiedName:$branch){target{...on Commit{history(first:100,since:$since,after:$after){pageInfo{hasNextPage endCursor}nodes{oid message tree{oid} parents(first:2){nodes{oid}}}}}}}}}";
@@ -27,6 +34,9 @@ pub(in crate::durable_task) enum Published {
     /// GitHub wrote nothing for the same reason, and the live head could not
     /// be read back.
     Stale,
+    /// GitHub wrote nothing for another reason: what the fleet and a person
+    /// read of it, in GitHub's own words.
+    Refused(String),
 }
 
 pub(in crate::durable_task) enum Reconciled {
@@ -45,6 +55,19 @@ pub(in crate::durable_task) struct ReceiptIdentity<'a> {
 }
 
 impl Session<'_> {
+    /// Why GitHub would refuse `input` whatever its content: it writes a
+    /// workflow file, and the installation may not.
+    pub(in crate::durable_task) fn withheld(
+        &self,
+        input: &DurableTaskEffectInput,
+    ) -> Option<&'static str> {
+        let writes_workflow = input
+            .changes
+            .iter()
+            .any(|file| file.contents.is_some() && file.path.starts_with(WORKFLOWS));
+        (writes_workflow && !self.edits_workflows()).then_some(WORKFLOWS_WITHHELD)
+    }
+
     pub(in crate::durable_task) async fn prepare_tree(
         &self,
         target: &BoundPr,
@@ -89,7 +112,13 @@ impl Session<'_> {
             "message":{"headline":"Continue the assigned repair","body":marker(&effect)},
             "fileChanges":{"additions":additions,"deletions":deletions}
         }}})).await?;
-        if head_moved(&response) {
+        if let Some(said) = refusal(&response) {
+            if !said.starts_with(EXPECTED_HEAD) {
+                let said = said.trim_end_matches('.');
+                return Ok(Published::Refused(format!(
+                    "GitHub refused this change: {said}. Nothing was published."
+                )));
+            }
             return Ok(match target.live_head(&self).await {
                 Ok(Some(moved)) => Published::Moved(moved),
                 Ok(None) | Err(_) => Published::Stale,
@@ -216,25 +245,19 @@ fn matches(commit: &Value, parent: &str, tree: &str) -> bool {
             })
 }
 
-/// Whether GitHub refused the mutation because the branch no longer points at
-/// `expectedHeadOid`. That answer is definite: no commit was written. Any
-/// other error, a timeout or a 5xx leaves the outcome unknown.
-fn head_moved(response: &Value) -> bool {
+/// Why GitHub wrote nothing, in its own words: it answered the mutation with
+/// errors and no result. None when it wrote, or does not know whether it did.
+fn refusal(response: &Value) -> Option<String> {
     let committed = response
         .pointer("/data/createCommitOnBranch")
         .is_some_and(|mutation| !mutation.is_null());
-    let errors = response.get("errors").and_then(Value::as_array);
-    !committed
-        && errors.is_some_and(|errors| {
-            !errors.is_empty()
-                && errors.iter().all(|error| {
-                    error.get("path") == Some(&json!(["createCommitOnBranch"]))
-                        && error
-                            .get("message")
-                            .and_then(Value::as_str)
-                            .is_some_and(|message| message.starts_with(EXPECTED_HEAD))
-                })
-        })
+    let errors = response.get("errors")?.as_array()?;
+    let said: Vec<&str> = errors
+        .iter()
+        .filter_map(|error| error.get("message")?.as_str())
+        .collect();
+    let unsure = said.len() != errors.len() || said.iter().any(|said| said.starts_with(UNSURE));
+    (!committed && !unsure && !said.is_empty()).then(|| said.join("; "))
 }
 
 #[cfg(test)]

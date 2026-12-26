@@ -143,6 +143,15 @@ impl Server {
         assert!(exchange.is_none(), "one workspace installation per server");
         *exchange = Some(exchange::Exchange::new(installation, public_key, write));
     }
+    /// Takes `permission` away from the App's installation, once
+    /// [`Self::app`] made one.
+    pub fn withhold(&self, permission: &str) {
+        let mut exchange = self.exchange.lock().expect("App exchange configuration");
+        exchange
+            .as_mut()
+            .expect("an installation")
+            .withhold(permission);
+    }
     /// Scripts one more reply, after those already queued.
     pub fn push(&self, reply: Value) {
         self.replies.lock().expect("replies").push_back(reply);

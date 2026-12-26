@@ -65,6 +65,11 @@ impl<'a> Session<'a> {
         self
     }
 
+    /// Whether GitHub lets this session add or change a workflow file.
+    pub(super) const fn edits_workflows(&self) -> bool {
+        self.credential.edits_workflows
+    }
+
     pub(super) fn read_credential(&self) -> Result<&Minted> {
         if !self.read_only {
             return Err(DurableTaskRefusal::InvalidTarget.into());
@@ -109,6 +114,32 @@ impl<'a> Session<'a> {
             .map_err(Into::into)
     }
 
+    /// Sends one request to `url`, within `patience` and the session's own end.
+    async fn send(
+        &self,
+        url: reqwest::Url,
+        (method, body, patience): &(Method, Option<&[u8]>, Duration),
+    ) -> Result<reqwest::Response> {
+        let mut request = self
+            .client
+            .request(method.clone(), url)
+            .bearer_auth(self.credential.token.as_str())
+            .header("user-agent", "agentsfleet")
+            .header("x-github-api-version", "2022-11-28")
+            .header("accept", "application/vnd.github+json");
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/json")
+                .body(body.to_vec());
+        }
+        let remaining =
+            af_core::clock::elapsed(af_core::clock::now(), self.deadline).min(*patience);
+        if remaining.is_zero() {
+            return Err(DurableTaskRefusal::StaleState.into());
+        }
+        Ok(request.timeout(remaining).send().await?)
+    }
+
     pub(super) async fn bytes(
         &self,
         method: Method,
@@ -124,65 +155,17 @@ impl<'a> Session<'a> {
             .map_or((path, None), |(path, query)| (path, Some(query)));
         url.set_path(path);
         url.set_query(query);
-        let mut request = self
-            .client
-            .request(method, url)
-            .bearer_auth(self.credential.token.as_str())
-            .header("user-agent", "agentsfleet")
-            .header("x-github-api-version", "2022-11-28")
-            .header("accept", "application/vnd.github+json");
-        if let Some(body) = body {
-            request = request
-                .header("content-type", "application/json")
-                .body(serde_json::to_vec(body).map_err(af_core::json::Unreadable::from)?);
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(af_core::json::Unreadable::from)?;
+        let asked = (method, body.as_deref(), patience);
+        let mut response = self.send(url, &asked).await?;
+        if let Some(moved) = moved_to(&response) {
+            response = self.send(moved, &asked).await?;
         }
-        let remaining = af_core::clock::elapsed(af_core::clock::now(), self.deadline).min(patience);
-        if remaining.is_zero() {
-            return Err(DurableTaskRefusal::StaleState.into());
-        }
-        let response = request.timeout(remaining).send().await?;
-        let status = response.status();
-        if status != StatusCode::OK && status != StatusCode::CREATED {
-            if status == StatusCode::TOO_MANY_REQUESTS
-                || status == StatusCode::FORBIDDEN
-                    && response
-                        .headers()
-                        .get("x-ratelimit-remaining")
-                        .is_some_and(|value| value == "0")
-            {
-                let headers = response.headers();
-                let now = af_core::clock::now();
-                let retry = headers
-                    .get("retry-after")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .and_then(|seconds| {
-                        now.checked_add(jiff::SignedDuration::from_secs(
-                            i64::try_from(seconds).ok()?,
-                        ))
-                        .ok()
-                    });
-                let reset = headers
-                    .get("x-ratelimit-reset")
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.parse().ok())
-                    .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok());
-                let until = retry
-                    .into_iter()
-                    .chain(reset)
-                    .max()
-                    .filter(|until| *until > now)
-                    .unwrap_or_else(|| af_core::clock::after(now, Duration::from_secs(300)));
-                return Err(ErrorKind::DurableTaskRemoteCooldown {
-                    status: status.as_u16(),
-                    until,
-                }
-                .into());
-            }
-            return Err(ErrorKind::DurableTaskRemoteStatus {
-                status: status.as_u16(),
-            }
-            .into());
+        if !matches!(response.status(), StatusCode::OK | StatusCode::CREATED) {
+            return Err(refused(&response));
         }
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
@@ -197,6 +180,58 @@ impl<'a> Session<'a> {
         }
         Ok(bytes)
     }
+}
+
+/// What an answer other than the one asked for means: GitHub's rate limit,
+/// with when it ends, or its plain status.
+fn refused(response: &reqwest::Response) -> crate::Error {
+    let (status, headers) = (response.status(), response.headers());
+    let limited = status == StatusCode::TOO_MANY_REQUESTS
+        || status == StatusCode::FORBIDDEN
+            && headers
+                .get("x-ratelimit-remaining")
+                .is_some_and(|value| value == "0");
+    let status = status.as_u16();
+    if !limited {
+        return ErrorKind::DurableTaskRemoteStatus { status }.into();
+    }
+    let now = af_core::clock::now();
+    let retry = headers
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .and_then(|seconds| {
+            let seconds = i64::try_from(seconds).ok()?;
+            now.checked_add(jiff::SignedDuration::from_secs(seconds))
+                .ok()
+        });
+    let reset = headers
+        .get("x-ratelimit-reset")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok());
+    let until = retry
+        .into_iter()
+        .chain(reset)
+        .max()
+        .filter(|until| *until > now)
+        .unwrap_or_else(|| af_core::clock::after(now, Duration::from_secs(300)));
+    ErrorKind::DurableTaskRemoteCooldown { status, until }.into()
+}
+
+/// Where GitHub now keeps what `response` was asked for: it answers `301` to a
+/// read of a renamed or transferred repository, and `307` to a write. Only its
+/// own host is followed, because the request carries the credential.
+fn moved_to(response: &reqwest::Response) -> Option<reqwest::Url> {
+    if !matches!(
+        response.status(),
+        StatusCode::MOVED_PERMANENTLY | StatusCode::TEMPORARY_REDIRECT
+    ) {
+        return None;
+    }
+    let location = response.headers().get("location")?.to_str().ok()?;
+    let moved = response.url().join(location).ok()?;
+    (moved.origin() == response.url().origin()).then_some(moved)
 }
 
 pub(super) fn path(parts: &[&str]) -> Result<String> {

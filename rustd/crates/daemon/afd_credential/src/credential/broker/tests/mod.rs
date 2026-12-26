@@ -127,6 +127,7 @@ impl Exchanger for Counting {
                     expires_at: IN_AN_HOUR,
                     rotated_refresh_token: rotates
                         .then(|| Zeroizing::new(ROTATED_REFRESH_TOKEN.to_owned())),
+                    edits_workflows: false,
                 }),
                 Answer::Refused(refusal) => refusal.clone(),
             }

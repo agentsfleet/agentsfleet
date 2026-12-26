@@ -108,6 +108,53 @@ async fn a_status_other_than_ok_or_created_is_a_remote_status() {
 }
 
 /// An exhausted primary limit answers `403` and names the second it resets.
+// Value: protects=a renamed or transferred repository is still read and written,
+// and the credential never leaves GitHub's host; fails_when=a redirect is an
+// error, is followed to another host, or is followed without end; seam=one
+// session over the fixed origin.
+#[tokio::test]
+async fn a_moved_repository_is_followed_once_and_only_on_the_same_host() {
+    let moved = |status, to: &str| Reply::status(status).header("location", to.to_owned());
+    let new = "https://api.github.com/repositories/42/pulls/9";
+    let origin = Origin::start(vec![
+        moved(301, new),
+        Reply::json(&json!({"id": 1})),
+        moved(307, "/repositories/42/git/trees"),
+        Reply::json(&json!({"id": 2})),
+        moved(301, "https://example.test/repositories/42"),
+        moved(301, new),
+        moved(301, new),
+    ])
+    .await;
+    let session = origin.session(false);
+
+    let read: Value = session.get(REPOSITORY).await.unwrap_or_default();
+    assert_eq!(read, json!({"id": 1}));
+    let body = json!({"tree": []});
+    let written: Value = session.post(REPOSITORY, &body).await.unwrap_or_default();
+    assert_eq!(written, json!({"id": 2}));
+    assert_eq!(origin.last_body(), body, "the body goes to the new address");
+    for why in ["another host", "a second redirect"] {
+        assert_eq!(
+            answer(session.get::<Value>(REPOSITORY).await),
+            Some(Answer::Status(301)),
+            "{why}"
+        );
+    }
+    assert_eq!(
+        origin.requests(),
+        [
+            format!("GET {REPOSITORY}"),
+            "GET /repositories/42/pulls/9".to_owned(),
+            format!("POST {REPOSITORY}"),
+            "POST /repositories/42/git/trees".to_owned(),
+            format!("GET {REPOSITORY}"),
+            format!("GET {REPOSITORY}"),
+            "GET /repositories/42/pulls/9".to_owned(),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn an_exhausted_rate_limit_cools_down_until_its_reset() {
     let reset = clock::now().as_second() + 600;

@@ -137,12 +137,13 @@ async fn a_nested_write_and_a_deletion_rebuild_the_tested_tree() {
     );
 }
 
-// Value: protects=bytes that are not text reach GitHub unchanged;
-// fails_when=a file with a NUL or a byte outside UTF-8 travels as text;
+// Value: protects=bytes that are not text, and an empty file, reach GitHub
+// unchanged; fails_when=a file with a NUL or a byte outside UTF-8 travels as
+// text, or an empty one as text GitHub does not say it takes;
 // seam=the blob each such file is written as, and the tree that names it.
 #[tokio::test]
-async fn bytes_that_are_not_text_are_written_as_blobs_of_their_own() {
-    for bytes in ["AP8=", "YQBi"] {
+async fn bytes_that_are_not_text_and_an_empty_file_are_written_as_blobs_of_their_own() {
+    for bytes in ["AP8=", "YQBi", ""] {
         let origin = Origin::start(vec![
             commit(),
             tree(&json!([]), false),

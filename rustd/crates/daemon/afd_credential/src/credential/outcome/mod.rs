@@ -65,6 +65,9 @@ pub struct Minted {
     /// is produced by the one arm that also produces a token, and a second
     /// return value would let a caller drop it while keeping the credential.
     pub rotated_refresh_token: Option<Zeroizing<String>>,
+    /// Whether GitHub lets this token add or change workflow files. False for
+    /// every other connector's token.
+    pub edits_workflows: bool,
 }
 
 // Hand-written: a derived `Debug` would print the token, and `Debug` is what a

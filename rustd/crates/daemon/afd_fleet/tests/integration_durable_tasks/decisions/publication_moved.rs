@@ -1,8 +1,11 @@
-//! A publication GitHub refused for a moved head is refused and moves the
-//! task to the live head; any other failed mutation stays uncertain.
+//! A publication GitHub refused is refused, and one refused for a moved head
+//! moves the task to the live head; a mutation with no sure answer stays
+//! uncertain.
 
 use af_core::error_code;
-use af_wire::durable_task::{DurableTaskEffectInput, DurableTaskEffectState};
+use af_wire::durable_task::{
+    DurableTaskEffectInput, DurableTaskEffectState, DurableTaskFileChange,
+};
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_fleet::test_util::github::{Server, script_head_moved};
@@ -13,7 +16,7 @@ use super::{
     fixture::Decisions,
     github_authority,
     publication_refusal::prepared,
-    publication_transport::preparation,
+    publication_transport::{preparation, script},
 };
 
 const LIVE_HEAD: &str = "9999999999999999999999999999999999999999";
@@ -47,6 +50,68 @@ async fn integration_publish_head_mismatch_refuses_and_timeout_stays_unknown() {
     let other = json!({"data":{"createCommitOnBranch":null},"errors":[{"path":["createCommitOnBranch"],
         "message":"Something went wrong while executing your query."}]});
     exercise(async |case: &Case| uncertain(case, other).await).await;
+}
+
+/// What a workflow file reads without the Workflows permission.
+const WITHHELD: &str = "This change edits a workflow file, and the agentsfleet GitHub App does not have the Workflows permission for this account. An owner can allow it in GitHub: Settings, then GitHub Apps, then agentsfleet, then Configure. Nothing was published.";
+
+// Value: protects=a change GitHub will not take, or this installation may not
+// make, is refused with its reason, and the task publishes its next one;
+// fails_when=the refusal is recorded unknown, which holds back every later
+// publication, or a workflow file is sent although the permission is missing;
+// seam=the production publication verb over live Postgres, a real token
+// exchange and a scripted GitHub origin.
+#[tokio::test]
+async fn integration_a_refused_change_says_why_and_leaves_the_next_one_free() {
+    exercise(refused).await;
+}
+
+async fn refused(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    let server = Server::start(vec![]).await;
+    let tasks = github_authority::publisher(&fixture, &server).await;
+    server.withhold("workflows");
+    let ordinary = prepared(case, task).await;
+    let mut workflow = ordinary.clone();
+    workflow.operation_id = mint_id().into();
+    workflow.changes = vec![DurableTaskFileChange {
+        path: ".github/workflows/check.yml".to_owned(),
+        contents: Some("Zml4".to_owned()),
+    }];
+    let mut forbidden = ordinary.clone();
+    forbidden.operation_id = mint_id().into();
+    // Only the ordinary changes reach GitHub, whose first answer is no.
+    preparation(&server);
+    server.push(
+        json!({"fixture_request":{"method":"POST","path":"/graphql","publication":true},
+        "response":{"data":{"createCommitOnBranch":null},"errors":[{"type":"FORBIDDEN",
+            "path":["createCommitOnBranch"],"message":"Resource not accessible by integration"}]}}),
+    );
+    script(&server);
+    for (input, state, refusal) in [
+        (workflow, DurableTaskEffectState::Refused, Some(WITHHELD)),
+        (
+            forbidden,
+            DurableTaskEffectState::Refused,
+            Some(
+                "GitHub refused this change: Resource not accessible by integration. Nothing was published.",
+            ),
+        ),
+        (ordinary, DurableTaskEffectState::Confirmed, None),
+    ] {
+        let (receipt, replayed) = tasks
+            .publish_effect(case.run(), &valid(input))
+            .await
+            .expect("a refusal is answered with its receipt");
+        assert!(!replayed);
+        assert_eq!(
+            (receipt.state, receipt.refusal.as_deref()),
+            (state, refusal)
+        );
+    }
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
 }
 
 async fn moved(case: &Case) {

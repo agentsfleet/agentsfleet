@@ -241,6 +241,7 @@ async fn test_the_problem_schema_is_the_envelope_the_daemon_writes() {
                 tested_tree: "b".repeat(40),
                 commit: None,
                 pull_request_url: "https://github.com/acme/widgets/pull/7".to_owned(),
+                refusal: None,
             },
         ))
         .await,

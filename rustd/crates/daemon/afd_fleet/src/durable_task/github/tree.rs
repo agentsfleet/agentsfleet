@@ -138,7 +138,8 @@ impl Objects<'_> {
     }
 
     /// `change` as the new tree names it. GitHub writes text it finds in the
-    /// tree's own request; bytes that are not text need a request of their own.
+    /// tree's own request. Bytes that are not text need a request of their
+    /// own, and so does an empty file, which GitHub documents there alone.
     async fn entry(&self, change: &DurableTaskFileChange) -> Result<Value> {
         let path = &change.path;
         let Some(encoded) = &change.contents else {
@@ -149,7 +150,7 @@ impl Objects<'_> {
             .map_err(|_invalid| DurableTaskRefusal::InvalidTarget)?;
         let text = String::from_utf8(bytes)
             .ok()
-            .filter(|text| !text.contains('\0'));
+            .filter(|text| !text.is_empty() && !text.contains('\0'));
         if let Some(text) = text {
             return Ok(json!({"path":path,"mode":FILE,"type":"blob","content":text}));
         }

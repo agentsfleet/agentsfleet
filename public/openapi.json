@@ -6026,7 +6026,7 @@
         },
         "responses": {
           "200": {
-            "description": "Saved operation replay",
+            "description": "Saved operation replay, or a refused publication whose `refusal` says why",
             "content": {
               "application/json": {
                 "schema": {
@@ -26741,7 +26741,7 @@
       },
       "DurableTaskEffect": {
         "type": "object",
-        "description": "No token or arbitrary remote response is exposed in this receipt.",
+        "description": "No token is exposed in this receipt, and of a remote response only GitHub's\nown sentence about a change it refused.",
         "required": [
           "effect_id",
           "ordinal",
@@ -26775,6 +26775,13 @@
           "pull_request_url": {
             "type": "string",
             "description": "Exact accepted PR URL."
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a publication just refused wrote nothing, as the fleet and a person\nread it. A later read of the same receipt does not repeat it."
           },
           "state": {
             "$ref": "#/components/schemas/DurableTaskEffectState",

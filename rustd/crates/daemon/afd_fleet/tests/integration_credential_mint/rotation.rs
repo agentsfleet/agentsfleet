@@ -79,6 +79,7 @@ impl Exchanger for Rotating {
                 token: Zeroizing::new(ACCESS.to_owned()),
                 expires_at: af_core::clock::after(af_core::clock::now(), RUN_WINDOW),
                 rotated_refresh_token: Some(Zeroizing::new(REPLACEMENT.to_owned())),
+                edits_workflows: false,
             })
         })
     }

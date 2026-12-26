@@ -173,6 +173,7 @@ pub(super) fn credential() -> Minted {
         token: Zeroizing::new("native-test-read-token".to_owned()),
         expires_at: af_core::clock::after(af_core::clock::now(), Duration::from_secs(3600)),
         rotated_refresh_token: None,
+        edits_workflows: true,
     }
 }
 

@@ -209,6 +209,7 @@ If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` b
 The runner then sends one summary of that group.
 
 The summary may use the model's whole output limit and the run's remaining time.
+If that time ends first, the task's message says the summary was not ready in time.
 If the summary is cut off, the runner asks for it once more.
 If it is cut off again, empty or still too large, no goal check runs.
 
@@ -318,7 +319,8 @@ It also refuses force pushes, merges and deployments.
 When linking a task to a pull request, the daemon reads the request, branch and latest commit without inspecting workflow files.
 
 **Granting write access also allows changes to GitHub workflows.**
-The fleet's write token includes `workflows: write`.
+The fleet's write token includes `workflows: write` when the account allows it.
+Without it, the daemon refuses a change to a workflow file before sending anything, and says how to allow it.
 GitHub runs the repository's workflows on commits the fleet pushes, with any secrets those workflows load.
 
 The repository owner accepts that risk by granting write access, just as for a person with push access.
@@ -350,11 +352,15 @@ A task can have only one unresolved publication at a time.
 
 - If GitHub reports `Expected branch to point to` on `createCommitOnBranch`, the [publisher](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs) knows the write failed.
   It marks the effect `refused` and updates the task to the live head, just as if it had detected the change before sending.
-- A lost acknowledgement, timeout, HTTP 5xx response or other GraphQL error leaves the effect `unknown` (`UZ-DT-010`).
+- If GitHub answers the write with any other error, it wrote nothing.
+  The effect is `refused`, the fleet reads GitHub's own words, and it can publish again.
+- A lost acknowledgement, timeout or HTTP 5xx response leaves the effect `unknown` (`UZ-DT-010`).
+  So does GitHub's "Something went wrong", which says that GitHub does not know either.
   The daemon must read the branch to find out what happened before it can safely retry.
   It reads back to the commit the change was written on, however many commits followed.
 
 The daemon has 90 seconds to rebuild a change and 90 more to write it (`PUBLICATION_TIME`).
+A write may outlast the runner heartbeat it started under, but not the task's own end.
 It reads each folder the change touches once and sends text files in one request.
 GitHub allows 80 requests a minute that create content, and each file that is not text needs one.
 
@@ -368,6 +374,10 @@ Several tasks can work on one pull request.
 When a person or another task advances the branch, the daemon updates the stored head and file tree without changing the checkpoint.
 If GitHub is unreachable during this refresh, the task stays `ready` and keeps the stored head.
 The daemon asks again after two seconds, doubling the wait to a minute, until GitHub answers.
+
+If GitHub says the repository or pull request is gone (404, 410 or 451), the task is `blocked`.
+Its report says what to check before resuming it.
+The daemon follows a renamed repository on GitHub's own host.
 
 A run that detects a new head stops without saving because it based its edits on the previous commit.
 It logs `task_save_skipped` with `reason` set to `head_moved`.

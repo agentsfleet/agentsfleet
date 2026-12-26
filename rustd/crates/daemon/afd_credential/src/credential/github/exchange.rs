@@ -11,7 +11,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::api::{AppApi, Failure, sign};
-use super::{GithubAccess, Granted, Installed, TokenRequest, installation};
+use super::{GithubAccess, Granted, Installed, Permission, TokenRequest, WORKFLOWS, installation};
 use crate::credential::outcome::{Minted, Outcome, Retry};
 use crate::credential::platform::GithubApp;
 
@@ -101,10 +101,12 @@ pub(super) async fn request_token(
         .and_then(|raw| raw.parse::<Timestamp>().ok())
         .map_or(fallback_expiry, |stated| stated.min(fallback_expiry));
 
+    let edits_workflows = granted.permissions.get(WORKFLOWS) == Some(&Permission::Write);
     Outcome::Ok(Minted {
         token: granted.token,
         expires_at,
         rotated_refresh_token: None,
+        edits_workflows,
     })
 }
 

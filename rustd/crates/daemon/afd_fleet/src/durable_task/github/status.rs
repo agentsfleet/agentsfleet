@@ -98,7 +98,6 @@ impl Snapshot {
 #[derive(Deserialize)]
 struct Repository {
     id: u64,
-    full_name: String,
 }
 #[derive(Deserialize)]
 struct Endpoint {
@@ -158,11 +157,6 @@ impl Session<'_> {
         if pr.number != target.number
             || pr.base.repo.id != target.repository_id
             || pr.head.repo.id != target.repository_id
-            || !pr
-                .base
-                .repo
-                .full_name
-                .eq_ignore_ascii_case(&target.repository)
             || pr.head.branch != target.branch
             || pr.base.branch != target.base
         {

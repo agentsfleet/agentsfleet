@@ -181,6 +181,7 @@ impl Broker {
                     expires_at: cached.expires_at,
                     // A hit performed no exchange, so it rotated nothing.
                     rotated_refresh_token: None,
+                    edits_workflows: cached.edits_workflows,
                 });
             }
             // Evict only if the entry is still stale under Moka's per-key lock so
@@ -227,6 +228,7 @@ impl Broker {
                 token: cached.token,
                 expires_at: cached.expires_at,
                 rotated_refresh_token: rotated,
+                edits_workflows: cached.edits_workflows,
             }),
             Err(refused) => (*refused).into(),
         }

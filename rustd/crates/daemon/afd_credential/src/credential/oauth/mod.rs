@@ -259,6 +259,7 @@ fn granted(answered: &Answered, posted: &str, now: Timestamp, assumed_ttl: Durat
         // the runner reads.
         expires_at: af_core::clock::whole_millis(after(now, lifetime)),
         rotated_refresh_token: rotated(answered, posted),
+        edits_workflows: false,
     })
 }
 

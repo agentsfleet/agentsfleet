@@ -85,7 +85,8 @@ impl DurableTaskEffectState {
     }
 }
 
-/// No token or arbitrary remote response is exposed in this receipt.
+/// No token is exposed in this receipt, and of a remote response only GitHub's
+/// own sentence about a change it refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableTaskEffect {
@@ -103,6 +104,10 @@ pub struct DurableTaskEffect {
     pub commit: Option<String>,
     /// Exact accepted PR URL.
     pub pull_request_url: String,
+    /// Why a publication just refused wrote nothing, as the fleet and a person
+    /// read it. A later read of the same receipt does not repeat it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
 }
 
 /// Fenced task-local effect pagination after a saved recovery watermark.

@@ -15,6 +15,10 @@ enum Failure {
     Unknown,
     LostReply,
     RefusedRead,
+    /// The daemon answers the publication with this, having written nothing.
+    Answered(Unanswered),
+    /// GitHub took the change for refused, and this is why.
+    Refused(&'static str),
 }
 
 #[async_trait::async_trait]
@@ -59,6 +63,16 @@ impl RunVerbs for Uncertain {
         &self,
         input: DurableTaskEffectInput,
     ) -> Result<DurableTaskEffect, Unanswered> {
+        if let Failure::Answered(reason) = self.failure {
+            return Err(reason);
+        }
+        if let Failure::Refused(refusal) = self.failure {
+            let mut receipt = Publisher::receipt();
+            receipt.state = DurableTaskEffectState::Refused;
+            receipt.commit = None;
+            receipt.refusal = Some(refusal.to_owned());
+            return Ok(receipt);
+        }
         let mut receipt = self.native.durable_task_publish(input).await?;
         if matches!(self.failure, Failure::LostReply) {
             return Err(Unanswered::Unreachable);
@@ -147,6 +161,57 @@ async fn lost_publication_reply_is_reconciled_without_another_physical_write() -
     )
     .await?;
     assert_uncertain_outcome(&native, output, "confirmed")
+}
+
+// Value: protects=a fleet reads what became of its change, and is told to
+// reconcile only what nobody knows yet; fails_when=a refusal reads as an
+// unconfirmed result, or a lost one as a refusal; seam=the daemon's answer to
+// the publication, through the root tool's own output.
+#[tokio::test]
+async fn a_refused_publication_says_why_and_only_an_unknown_one_asks_to_reconcile()
+-> crate::Result<()> {
+    use af_core::error_code;
+    const UNCONFIRMED: &str = "[agentsfleetd_refused] The publication has no confirmed result, so it must be reconciled before another attempt. ";
+    const GITHUB: &str = "GitHub refused this change: Resource not accessible by integration. Nothing was published.";
+    let refused = |code| Failure::Answered(Unanswered::Refused(Some(code)));
+    for (failure, unconfirmed, says) in [
+        (Failure::Refused(GITHUB), false, GITHUB),
+        (
+            refused(error_code::DURABLE_TASK_STALE_STATE),
+            false,
+            "UZ-DT-002",
+        ),
+        (
+            refused(error_code::DURABLE_TASK_EFFECT_UNCERTAIN),
+            true,
+            "UZ-DT-010",
+        ),
+        (
+            refused(error_code::INTERNAL_DB_UNAVAILABLE),
+            true,
+            "UZ-INTERNAL-001",
+        ),
+        (
+            Failure::Answered(Unanswered::Refused(None)),
+            true,
+            "refused",
+        ),
+        (Failure::Answered(Unanswered::Unreachable), true, ""),
+    ] {
+        let (checkout, native) = repaired().await;
+        let native = Uncertain {
+            native,
+            prior: false,
+            failure,
+        };
+        let script = Script::new([vec![publication_guards::publication_call(), ended(false)]]);
+        let inputs = native.native.goals.inputs.clone();
+        let output = publication_guards::execute(&script, &native, inputs, &checkout.agent).await?;
+        let read = &output.records.first().expect("the call's record").output;
+        assert_eq!(read.starts_with(UNCONFIRMED), unconfirmed, "{read}");
+        assert!(read.contains(says), "{read}");
+    }
+    Ok(())
 }
 
 fn assert_uncertain_outcome(

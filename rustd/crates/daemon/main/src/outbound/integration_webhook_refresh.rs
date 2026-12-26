@@ -127,6 +127,7 @@ async fn integration_jira_webhook_refresh_extends_stale_installs_and_honours_lea
         token: String::from("jira-refresh-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     })));
     let failed_sweep = future + jiff::SignedDuration::from_hours(2);
     let unreachable = Some("http://127.0.0.1:1");
@@ -166,6 +167,7 @@ async fn integration_jira_webhook_refresh_concurrent_claimers_win_once()
         token: String::from("jira-race-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     })));
     let (origin, calls, server) = spawn_jira_refresh_fixture(&cloud).await?;
     let client = reqwest::Client::builder().no_proxy().build()?;
@@ -263,6 +265,7 @@ async fn integration_jira_webhook_refresh_sleeps_until_a_webhook_is_due()
         token: String::from("jira-due-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     })));
     let (origin, calls, server) = spawn_jira_refresh_fixture(&cloud).await?;
     let day = Duration::from_hours(24);

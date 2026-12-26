@@ -24,6 +24,7 @@ impl Publisher {
             tested_tree: "b".repeat(40),
             commit: Some("c".repeat(40)),
             pull_request_url: "https://github.com/example/project/pull/7".to_owned(),
+            refusal: None,
         }
     }
 }

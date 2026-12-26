@@ -43,6 +43,62 @@ async fn publish(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
+// Value: protects=a write of a large change may take its whole time while the
+// runner renews its heartbeat; fails_when=the write ends at the heartbeat's
+// last instant and its result is unknown; seam=the heartbeat's own columns,
+// about to pass as the write starts, and a GitHub answer later than that.
+#[tokio::test]
+async fn integration_a_write_outlasts_the_heartbeat_it_started_under() {
+    exercise(slow_write).await;
+}
+
+async fn slow_write(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    let server = Server::start(vec![]).await;
+    let tasks = github_authority::publisher(&fixture, &server).await;
+    let input = garde::Unvalidated::new(prepared(case, task).await)
+        .validate()
+        .expect("bounded publication");
+    script(&server);
+    let (database, run) = (
+        case.held.fixtures.database.clone(),
+        case.run().run_id.clone(),
+    );
+    server.observe_requests(move |method, path| {
+        let (database, run) = (database.clone(), run.clone());
+        async move {
+            let writes = path == "/graphql";
+            if method != "POST" || !(writes || path.ends_with("/git/trees")) {
+                return;
+            }
+            let left = if writes { 60.0 } else { 1.0 };
+            let renew = "WITH beat AS (UPDATE loops.runs SET run_expires_at = \
+                clock_timestamp() + make_interval(secs => $2) WHERE id = $1 \
+                RETURNING thread_id, run_expires_at) UPDATE loops.threads t \
+                SET run_expires_at = beat.run_expires_at FROM beat WHERE t.id = beat.thread_id";
+            sqlx::query(renew)
+                .bind(&run)
+                .bind(left)
+                .execute(&mut *database.acquire().await.expect("heartbeat"))
+                .await
+                .expect("the heartbeat's next instant");
+            if writes {
+                tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+            }
+        }
+    });
+
+    let (receipt, _replayed) = tasks
+        .publish_effect(case.run(), &input)
+        .await
+        .expect("native publication");
+
+    assert_eq!(receipt.state, DurableTaskEffectState::Confirmed);
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
 async fn counts(case: &Case, task: &Uuid7) {
     let row: (i32, i64, String) = sqlx::query_as(
         "SELECT used_commits,confirmed_commit_sequence,target->>'head' FROM fleet.tasks t WHERE id=$1",

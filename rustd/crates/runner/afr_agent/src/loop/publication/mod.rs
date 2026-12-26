@@ -6,9 +6,12 @@ mod validation;
 
 use super::Harness;
 use crate::router::Lent;
+use af_core::error_code;
+use af_core::problem::Problem;
 use af_wire::durable_task::{DurableTaskEffectInput, DurableTaskTarget};
 use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::tool_trace::encoded_len;
+use afr_tools::verbs::Unanswered;
 use afr_tools::{SandboxEnv, ToolErrorCode};
 use guffbolt::tools::Schema;
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
@@ -112,6 +115,24 @@ fn lost() -> ToolOutput {
         ToolErrorCode::Interrupted,
         "The task's workspace went away before its change was read and validated, so nothing was published.",
     )
+}
+
+/// What the daemon's refusal of a publication says: only one whose result
+/// nobody knows yet has to be reconciled first.
+fn unpublished(reason: Unanswered) -> ToolOutput {
+    let known = match reason {
+        Unanswered::Refused(Some(code)) => {
+            code != error_code::DURABLE_TASK_EFFECT_UNCERTAIN && Problem::of(code).status() < 500
+        }
+        Unanswered::Refused(None) | Unanswered::Unreachable => false,
+    };
+    let detail = reason.detail();
+    if known {
+        return refused(&detail);
+    }
+    refused(&format!(
+        "The publication has no confirmed result, so it must be reconciled before another attempt. {detail}"
+    ))
 }
 
 fn invalid(arguments: &serde_json::Value) -> Result<Invocation, ToolOutput> {
@@ -226,6 +247,9 @@ impl Harness<'_, '_> {
             .ok_or_else(|| refused("Native repository identity is invalid."))?;
         let (before, output) = self.validated_candidate(agent, name, tree, &input).await?;
         let effect = self.submit_candidate(task, head, before).await?;
+        if let Some(refusal) = &effect.refusal {
+            return Err(refused(refusal));
+        }
         let confirmed = effect.state == af_wire::durable_task::DurableTaskEffectState::Confirmed
             && effect.commit.is_some();
         let output = serde_json::json!({ "publication": effect,
@@ -274,13 +298,7 @@ impl Harness<'_, '_> {
             .verbs
             .durable_task_publish(request)
             .await
-            .map_err(|source| {
-                let detail = format!(
-                    "The publication has no confirmed result, so it must be reconciled before another attempt. {}",
-                    source.detail()
-                );
-                refused(&detail)
-            })
+            .map_err(unpublished)
     }
 
     /// The change as it stands both before and after the command that validates

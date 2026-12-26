@@ -35,6 +35,7 @@ fn minted() -> Minted {
         token: Zeroizing::new("at_live".to_owned()),
         expires_at: Timestamp::constant(1_760_003_600, 0),
         rotated_refresh_token: None,
+        edits_workflows: false,
     }
 }
 
@@ -183,6 +184,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
     )]));
     let rotated = Minted {
         rotated_refresh_token: Some(Zeroizing::new("rt_rotated".to_owned())),
+        edits_workflows: false,
         ..minted()
     };
 

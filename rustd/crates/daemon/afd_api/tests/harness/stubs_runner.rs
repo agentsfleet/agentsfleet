@@ -84,6 +84,7 @@ impl RunPlane for NoWork {
                     token: token.to_owned().into(),
                     expires_at,
                     rotated_refresh_token: None,
+                    edits_workflows: false,
                 });
             }
             let refusal = refusal.unwrap_or(afd_fleet::Error::mint_unconfigured);
