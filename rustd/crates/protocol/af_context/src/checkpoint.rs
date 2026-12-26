@@ -14,6 +14,7 @@ const MODEL_IDENTITY_BYTES: usize = 1024;
 #[serde(deny_unknown_fields)]
 pub struct Identity {
     /// A fleet's own scope, never an account-wide scope.
+    // not a limit: host-generated fleet scope identifier, never user-supplied text
     #[garde(
         length(bytes, min = 1, max = 256),
         custom(af_validate::rules::nul_free)
@@ -26,6 +27,7 @@ pub struct Identity {
     )]
     pub model: String,
     /// Authoritative current instructions/state identity.
+    // not a limit: host-generated SHA-256 hex digest, never user-supplied text
     #[garde(
         length(bytes, min = 1, max = 128),
         custom(af_validate::rules::nul_free)

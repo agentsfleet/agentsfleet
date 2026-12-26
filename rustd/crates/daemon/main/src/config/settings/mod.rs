@@ -70,9 +70,6 @@ pub(super) struct Fleet {
     /// `[fleet.turns]`: queued and running turn bounds and turn checkpoints.
     #[garde(dive)]
     pub turns: super::tuning::TurnsTuning,
-    /// Validated once, where `policies::read` turns it into the policy.
-    #[garde(skip)]
-    pub durable_tasks: afd_fleet::durable_task::policy::DurableTaskSettings,
     /// `[fleet.create]`: a fleet create from its first message.
     #[garde(dive)]
     pub create: super::tuning::FleetCreateTuning,

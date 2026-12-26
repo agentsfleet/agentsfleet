@@ -51,6 +51,7 @@ pub(crate) const LOGS_PATH: &str = "/v1/logs";
 pub const SPAN_QUEUE: usize = 2048;
 
 /// Spans one export carries at most. The SDK's default, pinned.
+// limit: TE04
 pub const SPAN_BATCH: usize = 512;
 
 /// How often the batch processor sends what it holds. The SDK's default,

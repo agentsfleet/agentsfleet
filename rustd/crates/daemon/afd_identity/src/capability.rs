@@ -42,6 +42,7 @@ pub const DEFAULT_STALE_CEILING: Duration = Duration::from_mins(15);
 ///
 /// Far above any real operator count. At this bound the cache evicts its
 /// coldest entry rather than dropping everything.
+// limit: AU08
 pub const MAX_CACHED_SUBJECTS: u64 = 4096;
 
 /// Reads a capability claim for a subject from the identity provider.

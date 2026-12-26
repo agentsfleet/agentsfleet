@@ -1,56 +1,7 @@
-//! Acceptance policy a deployment configures; unset, a knob limits nothing.
-
-mod new_work;
+//! Durable task timing and checkpoint retention defaults.
 
 use af_wire::durable_task::{BuildCacheCaps, DECISION_TIME, HANDOFF_TIME};
-use garde::Validate;
-use serde::Deserialize;
 use std::time::Duration;
-
-/// Deployment limits for new tasks and their statements.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub struct DurableTaskSettings {
-    /// Original source bytes retained as one new objective.
-    #[garde(range(min = 1))]
-    pub max_objective_bytes: usize,
-    /// UTF-8 bytes in a new task's compact label.
-    #[garde(range(min = 1))]
-    pub max_title_bytes: usize,
-    /// UTF-8 bytes in each completion statement's question text.
-    #[garde(range(min = 1))]
-    pub max_question_text_bytes: usize,
-    /// Bytes in the authored question and its criteria together.
-    #[garde(range(min = 1))]
-    pub max_authored_question_bytes: usize,
-}
-
-impl Default for DurableTaskSettings {
-    fn default() -> Self {
-        Self {
-            max_objective_bytes: usize::MAX,
-            max_title_bytes: usize::MAX,
-            max_question_text_bytes: usize::MAX,
-            max_authored_question_bytes: usize::MAX,
-        }
-    }
-}
-
-/// Checked deployment limits with the compiled defaults for library consumers.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DurableTaskPolicy {
-    settings: DurableTaskSettings,
-}
-
-impl DurableTaskPolicy {
-    /// Copies settings whose bounds were checked before startup effects.
-    #[must_use]
-    pub fn new(settings: &garde::Valid<DurableTaskSettings>) -> Self {
-        Self {
-            settings: **settings,
-        }
-    }
-}
 
 /// How long a durable task's slices, operations and checkpoints live, and how
 /// many checkpoints it keeps.

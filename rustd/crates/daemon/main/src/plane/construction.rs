@@ -146,7 +146,6 @@ impl NativeInputs<'_> {
             self.admin_workspace,
             self.storage_config,
             self.client,
-            self.runtime.operations.tasks,
         );
         let uploads =
             afd_fleet::upload::Uploads::new(self.database.clone(), upload_storage, Entropy::new())

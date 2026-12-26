@@ -18,6 +18,7 @@ use crate::{
 };
 
 // Allow time for the vault write after the bounded exchange.
+// limit: TL20
 const LEASE: Duration = Duration::from_secs(DEFAULT_PROBE_TIMEOUT.as_secs() * 2);
 /// Claim for the serialized hosted refresh path.
 pub(super) const CLAIM_HOSTED_REFRESH: &str = include_str!("sql/claim_refresh.sql");

@@ -160,6 +160,7 @@ pub fn slack(body: &Value) -> Option<Grant> {
 
 #[derive(garde::Validate)]
 struct SlackPerson<'a> {
+    // limit: CN09
     #[garde(length(bytes, min = 2, max = 64), pattern(r"^[UW][A-Z0-9]+$"))]
     value: &'a str,
 }

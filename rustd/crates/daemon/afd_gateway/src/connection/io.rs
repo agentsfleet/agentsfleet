@@ -23,6 +23,7 @@ use tokio_util::{
 };
 
 /// Item bounds supplement the shared byte budgets; they are not runner worker limits.
+// not a limit: async per-stream write queue bounded by RN17 byte budgets; senders await
 const STREAM_QUEUE_DEPTH: usize = 8;
 pub(super) type FrameReader = Reader<Pin<Box<dyn AsyncRead + Send>>>;
 pub(crate) type StreamAttachmentSender = mpsc::Sender<StreamAttachment>;

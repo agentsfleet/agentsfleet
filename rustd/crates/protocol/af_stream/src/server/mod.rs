@@ -16,6 +16,7 @@ use crate::{Incoming, Outgoing, Result, Transport, tls::Identity};
 /// The kernel hands out TCP and UDP ephemeral ports independently, so concurrent listeners on
 /// one host collide now and then; each retry draws a fresh pair.
 /// Kept: one draw would fail a port-zero bind at random, and no count leaves the loop unbounded.
+// not a limit: ephemeral port-0 collision retry only when binding port 0
 const PORT_ZERO_RETRIES: usize = 15;
 
 /// Server-owned identity for one native connection, shared by its four streams.

@@ -66,7 +66,6 @@ pub(super) fn durable_task_plane(
     admin_workspace: Option<Uuid7>,
     storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
     client: reqwest::Client,
-    policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
 ) -> (
     afd_fleet::durable_task::DurableTasks,
     Option<Arc<afd_fleet::durable_task::storage::R2CheckpointStore>>,
@@ -83,7 +82,6 @@ pub(super) fn durable_task_plane(
         .clone()
         .with_storage(storage.as_deref().cloned());
     let deps = DurableTaskDependencies {
-        policy,
         admin_workspace,
         storage: storage.as_deref().cloned(),
         github: Some(Github::new(runs.clone(), client)),

@@ -36,6 +36,7 @@ use self::wire::{classify_verify_failure, decode_verified, verify_api_key_body};
 pub const DEFAULT_VERIFY_TTL: Duration = Duration::from_secs(60);
 
 /// Maximum distinct live API keys cached in process memory.
+// limit: AU08
 pub const MAX_CACHED_KEYS: u64 = 10_000;
 
 const INITIAL_BODY_BYTES: usize = 4 * 1024;

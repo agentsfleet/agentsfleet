@@ -161,14 +161,13 @@ pub(super) fn sse_max_streams<E: EnvSource + ?Sized>(env: &E, faults: &mut Vec<F
 pub(super) fn runner_wake<E: EnvSource + ?Sized>(
     env: &E,
     faults: &mut Vec<Fault>,
-    default_capacity: usize,
 ) -> Option<afd_bus::wake::Wake> {
     classify(
         faults,
         true,
         afd_bus::wake::ENV_WAKE_QUEUE_CAPACITY,
         "a scheduling queue capacity of at least 1",
-        afd_bus::wake::Wake::from_env(env, default_capacity),
+        afd_bus::wake::Wake::from_env(env),
     )
 }
 

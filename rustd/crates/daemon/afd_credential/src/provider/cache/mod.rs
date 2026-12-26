@@ -60,6 +60,7 @@ use super::Resolved;
 ///
 /// A performance parameter: a deployment has one active default, so the cap
 /// only bounds the versions a busy catalogue leaves behind.
+// limit: AU08
 pub const PLATFORM_KEY_ENTRIES: u64 = 1_024;
 
 /// The longest a platform resolution stays in memory, whatever its witnesses

@@ -27,7 +27,6 @@ import { SWITCHER_DIALOG_CLASS, SWITCHER_LIST_TITLE_CLASS } from "@/components/s
 const REPO_DEFAULT_SENTINEL = "\u0000default";
 const CUSTOM_BRANCH_SENTINEL = "\u0000custom";
 const MAX_BRANCH_CONCURRENCY = 4;
-const BRANCH_TIMEOUT_MS = 15_000;
 
 export type ConfigureBranchesProps = {
   open: boolean;
@@ -105,16 +104,12 @@ function ConfigureBranchesBody({
         const split = splitRepository(repoName);
         if (!split) continue;
         try {
-          const signal = AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(BRANCH_TIMEOUT_MS),
-          ]);
           const page = await listGithubBranches(
             workspace,
             split.owner,
             split.name,
             undefined,
-            signal,
+            controller.signal,
           );
           setBranchesByRepo((current) => ({ ...current, [repoName]: page.items }));
         } catch {
