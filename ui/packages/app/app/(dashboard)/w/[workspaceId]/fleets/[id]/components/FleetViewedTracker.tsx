@@ -1,19 +1,22 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useCurrentUser } from "@/lib/auth/client";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
 
-// Fires fleet_viewed once per fleet the operator opens. The detail page is a
-// Server Component, so this thin client child owns the client-only capture. The
-// effect keys on the fleet id (a fresh route mount per fleet), so navigating
-// between fleets re-fires while re-renders of the same fleet do not; the status
-// is read through a ref so a mid-view status flip does not double-fire.
+// Fires fleet_viewed once per fleet the operator opens after Clerk hydrates.
+// Waiting for `isLoaded !== false` prevents mount-time capture from being
+// discarded by `AnalyticsIdentityGate` on hard page loads.
 export function FleetViewedTracker({ fleetId, status }: { fleetId: string; status: string }) {
+  const { isLoaded } = useCurrentUser();
   const statusRef = useRef(status);
   statusRef.current = status;
+  const reportedRef = useRef<string | null>(null);
   useEffect(() => {
+    if (isLoaded === false || reportedRef.current === fleetId) return;
+    reportedRef.current = fleetId;
     captureProductEvent(EVENTS.fleet_viewed, { fleet_id: fleetId, status: statusRef.current });
-  }, [fleetId]);
+  }, [fleetId, isLoaded]);
   return null;
 }
