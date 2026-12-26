@@ -50,6 +50,11 @@ If it already has machines, running or stopped, deploy it after the release with
 - `deploy-metal-canary-prod`, `deploy-metal-fleet-prod`, `acceptance-cli-prod` and `promote-latest` skip because `PROD_RUNNER_READY` is `false`.
 - `verify-npm` passes for the exact version in `VERSION`.
 - `https://api.agentsfleet.net/readyz` passes through Cloudflare, and Fly's private `/readyz` check passes.
-- The first six [MCP server checks](../../operations/mcp_server/001_playbook.md#verify-it-works) pass for production. The seventh needs a running fleet. Record it as open, and run it with the live acceptance in [step 09](../09_verify_prod/001_playbook.md).
+- [MCP server checks](../../operations/mcp_server/001_playbook.md#verify-it-works) 1, 2, 3 and 6 pass for production.
+- Checks 4 and 5 pass once step 6 is done. While step 6 is open, record them as open with it.
+- Check 7 needs step 6 and a running fleet, so record it as open.
+
+An open step 6 does not hold step 08. Finish it and its open checks with the live acceptance in [step 09](../09_verify_prod/001_playbook.md).
+If the new consent page is still not live then, production is ready without AI apps, and step 6 stays recorded as open.
 
 The model and app lists ship empty; [step 08](../08_runner_bootstrap_prod/001_playbook.md) loads them.

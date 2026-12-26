@@ -100,6 +100,7 @@ The approved design may add rows. Update this table before the first edit.
 - **`languages/typescript.md`** — TS-SCHEMA, TS-TIMEOUT, TS-PRIMITIVE, TS-TOKEN
 - **`domains/auth.md`** — AUTH-DOC, AUTH-NOLOG
 - **`domains/http-surface.md`** — CLI-HINT
+- **`domains/logging.md`** — LOG-CONSOLE, LOG-EVENT, LOG-FIELDS, LOG-FAIL, LOG-REDACT
 - **`tests.md`** — TCF, TEST-NEG, TEST-PUBLIC
 
 ## Applicable Gates
