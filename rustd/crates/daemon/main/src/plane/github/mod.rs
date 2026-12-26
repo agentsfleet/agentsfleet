@@ -1,5 +1,7 @@
 //! Live GitHub App repository and branch discovery backed by the organization's
-//! installation credentials and `moka` bounded TTL caches with singleflight coalescing.
+//! installation credentials and a bounded `moka` TTL cache with singleflight coalescing.
+
+mod http;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -15,35 +17,22 @@ use afd_connector::{Connectors, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
 use moka::future::Cache;
-use reqwest::StatusCode;
-use reqwest::header::{ACCEPT, RETRY_AFTER, USER_AGENT as HEADER_USER_AGENT};
 use serde::Deserialize;
 
-const DEFAULT_API_BASE: &str = "https://api.github.com";
-const USER_AGENT: &str = "agentsfleetd";
-const ACCEPT_GITHUB: &str = "application/vnd.github+json";
-const GITHUB_API_VERSION: &str = "2022-11-28";
-const HEADER_RATELIMIT_REMAINING: &str = "x-ratelimit-remaining";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+use self::http::{DEFAULT_API_BASE, api_url, fetch_json};
+
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_CACHE_ENTRIES: u64 = 512;
-const MAX_SINGLE_REPO_ENTRIES: u64 = 4096;
 const REPOS_PER_PAGE: usize = 100;
-const MAX_REPO_PAGES: usize = 5;
+/// Bounded at 50 pages (5,000 repositories) per installation refresh to protect
+/// GitHub API installation rate limits while avoiding 500-repo truncation.
+const MAX_REPO_PAGES: usize = 50;
 const BRANCHES_PER_PAGE: usize = 100;
 
 #[derive(Debug, Clone)]
 struct CachedRepos {
-    installation_id: u64,
     repos: Vec<GithubRepository>,
     names_lower: HashSet<String>,
-}
-
-#[derive(Debug, Clone)]
-enum RepoLookup {
-    Authorized(GithubRepository),
-    Unauthorized,
 }
 
 /// Production [`GithubDirectory`] calling GitHub's installation APIs with
@@ -55,8 +44,7 @@ pub struct LiveGithubDirectory {
     broker: Arc<Broker>,
     client: reqwest::Client,
     api_base: String,
-    repos_cache: Cache<Uuid7, Arc<CachedRepos>>,
-    single_repo_cache: Cache<(Uuid7, u64, String), RepoLookup>,
+    repos_cache: Cache<(Uuid7, u64), Arc<CachedRepos>>,
 }
 
 impl LiveGithubDirectory {
@@ -76,7 +64,6 @@ impl LiveGithubDirectory {
             client,
             api_base: DEFAULT_API_BASE.to_owned(),
             repos_cache: build_cache(MAX_CACHE_ENTRIES),
-            single_repo_cache: build_cache(MAX_SINGLE_REPO_ENTRIES),
         }
     }
 
@@ -149,78 +136,16 @@ impl LiveGithubDirectory {
         }
     }
 
-    async fn fetch_json<T: serde::de::DeserializeOwned>(
-        &self,
-        url: reqwest::Url,
-        token: &SecretString,
-        treat_404_as_none: bool,
-    ) -> Result<Option<T>, GithubDiscoveryError> {
-        let mut response = self
-            .client
-            .get(url)
-            .bearer_auth(token.expose())
-            .header(HEADER_USER_AGENT, USER_AGENT)
-            .header(ACCEPT, ACCEPT_GITHUB)
-            .header("x-github-api-version", GITHUB_API_VERSION)
-            .timeout(REQUEST_TIMEOUT)
-            .send()
-            .await
-            .map_err(|_err| {
-                GithubDiscoveryError::Unavailable("github_request_failed".to_owned())
-            })?;
-        let status = response.status();
-        if status == StatusCode::TOO_MANY_REQUESTS
-            || (status == StatusCode::FORBIDDEN && is_rate_limited(response.headers()))
-        {
-            return Err(GithubDiscoveryError::Unavailable(
-                "github_rate_limited".to_owned(),
-            ));
-        }
-        if treat_404_as_none && status == StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-            return Err(GithubDiscoveryError::ReconnectRequired);
-        }
-        if !status.is_success() {
-            return Err(GithubDiscoveryError::Unavailable(format!(
-                "github_http_{}",
-                status.as_u16()
-            )));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_err| {
-            GithubDiscoveryError::Unavailable("github_response_read_failed".to_owned())
-        })? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-                return Err(GithubDiscoveryError::Unavailable(
-                    "github_response_exceeded_ceiling".to_owned(),
-                ));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        serde_json::from_slice(&bytes).map(Some).map_err(|_err| {
-            GithubDiscoveryError::Unavailable("github_response_malformed".to_owned())
-        })
-    }
-
     async fn load_repositories(
         &self,
         tenant: &Uuid7,
     ) -> Result<(Arc<CachedRepos>, u64, serde_json::Value), GithubDiscoveryError> {
         let (installation_id, handle) = self.read_installation(tenant).await?;
-        if let Some(cached) = self.repos_cache.get(tenant).await
-            && cached.installation_id == installation_id
-        {
-            return Ok((cached, installation_id, handle));
-        }
-        // Invalidate stale entry if the org reconnected a different GitHub installation.
-        self.repos_cache.invalidate(tenant).await;
+        let key = (tenant.clone(), installation_id);
         let fetched = self
             .repos_cache
-            .try_get_with(tenant.clone(), async {
-                self.fetch_installation_repositories(tenant, installation_id, &handle)
-                    .await
+            .try_get_with(key, async {
+                self.fetch_installation_repositories(tenant, &handle).await
             })
             .await
             .map_err(|err| (*err).clone())?;
@@ -230,23 +155,23 @@ impl LiveGithubDirectory {
     async fn fetch_installation_repositories(
         &self,
         tenant: &Uuid7,
-        installation_id: u64,
         handle: &serde_json::Value,
     ) -> Result<Arc<CachedRepos>, GithubDiscoveryError> {
         let token = self.mint_read_only(tenant, handle).await?;
         let mut collected = Vec::new();
         for page in 1..=MAX_REPO_PAGES {
-            let mut url = self.api_url(&["installation", "repositories"])?;
+            let mut url = api_url(&self.api_base, &["installation", "repositories"])?;
             url.query_pairs_mut()
                 .append_pair("per_page", &REPOS_PER_PAGE.to_string())
                 .append_pair("page", &page.to_string());
-            let Some(payload) = self
-                .fetch_json::<InstallationRepositoriesBody>(url, &token, false)
-                .await?
+            let Some(payload) =
+                fetch_json::<InstallationRepositoriesBody>(&self.client, url, &token, false)
+                    .await?
             else {
                 break;
             };
             let page_len = payload.repositories.len();
+            let total_count = payload.total_count;
             for repo in payload.repositories {
                 if repo.archived {
                     continue;
@@ -257,7 +182,9 @@ impl LiveGithubDirectory {
                     private: repo.private,
                 });
             }
-            if page_len < REPOS_PER_PAGE {
+            let reached_total =
+                total_count.is_some_and(|total| page.saturating_mul(REPOS_PER_PAGE) >= total);
+            if page_len < REPOS_PER_PAGE || reached_total {
                 break;
             }
         }
@@ -271,56 +198,9 @@ impl LiveGithubDirectory {
             .map(|r| r.full_name.to_ascii_lowercase())
             .collect();
         Ok(Arc::new(CachedRepos {
-            installation_id,
             repos: collected,
             names_lower,
         }))
-    }
-
-    async fn lookup_single_repository(
-        &self,
-        tenant: &Uuid7,
-        installation_id: u64,
-        handle: &serde_json::Value,
-        owner: &str,
-        name: &str,
-    ) -> Result<RepoLookup, GithubDiscoveryError> {
-        let key = (
-            tenant.clone(),
-            installation_id,
-            format!("{owner}/{name}").to_ascii_lowercase(),
-        );
-        self.single_repo_cache
-            .try_get_with(key, async {
-                let token = self.mint_read_only(tenant, handle).await?;
-                let url = self.api_url(&["repos", owner, name])?;
-                match self
-                    .fetch_json::<InstallationRepoRow>(url, &token, true)
-                    .await
-                {
-                    Ok(Some(row)) if !row.archived => {
-                        Ok(RepoLookup::Authorized(GithubRepository {
-                            full_name: row.full_name,
-                            default_branch: row.default_branch.unwrap_or_else(|| "main".to_owned()),
-                            private: row.private,
-                        }))
-                    }
-                    Ok(Some(_) | None) => Ok(RepoLookup::Unauthorized),
-                    Err(error) => Err(error),
-                }
-            })
-            .await
-            .map_err(|err| (*err).clone())
-    }
-
-    fn api_url(&self, segments: &[&str]) -> Result<reqwest::Url, GithubDiscoveryError> {
-        let mut url = reqwest::Url::parse(&self.api_base)
-            .map_err(|_err| GithubDiscoveryError::Unavailable("invalid_api_base".to_owned()))?;
-        url.path_segments_mut()
-            .map_err(|()| GithubDiscoveryError::Unavailable("invalid_api_base".to_owned()))?
-            .pop_if_empty()
-            .extend(segments.iter().copied());
-        Ok(url)
     }
 }
 
@@ -370,36 +250,30 @@ impl GithubDirectory for LiveGithubDirectory {
     ) -> Result<GithubBranchesPage, GithubDiscoveryError> {
         let target = format!("{owner}/{name}");
         let (cached, installation_id, handle) = self.load_repositories(tenant).await?;
-        let repo = match cached
+        let Some(repo) = cached
             .repos
             .iter()
             .find(|r| r.full_name.eq_ignore_ascii_case(&target))
             .cloned()
-        {
-            Some(found) => found,
-            None => match self
-                .lookup_single_repository(tenant, installation_id, &handle, owner, name)
-                .await?
-            {
-                RepoLookup::Authorized(found) => found,
-                RepoLookup::Unauthorized => {
-                    return Err(GithubDiscoveryError::UnauthorizedRepository(target));
-                }
-            },
+        else {
+            return Err(GithubDiscoveryError::UnauthorizedRepository(target));
         };
         let token = self.mint_read_only(tenant, &handle).await?;
         let page_num = cursor
             .and_then(|raw| raw.parse::<usize>().ok())
             .filter(|n| *n >= 1)
             .unwrap_or(1);
-        let mut url = self.api_url(&["repos", owner, name, "branches"])?;
+        let mut url = api_url(&self.api_base, &["repos", owner, name, "branches"])?;
         url.query_pairs_mut()
             .append_pair("per_page", &BRANCHES_PER_PAGE.to_string())
             .append_pair("page", &page_num.to_string());
-        let branches: Vec<BranchRow> = self
-            .fetch_json(url, &token, false)
-            .await?
-            .unwrap_or_default();
+        let Some(branches) = fetch_json::<Vec<BranchRow>>(&self.client, url, &token, true).await?
+        else {
+            self.repos_cache
+                .invalidate(&(tenant.clone(), installation_id))
+                .await;
+            return Err(GithubDiscoveryError::UnauthorizedRepository(target));
+        };
         let has_more = branches.len() >= BRANCHES_PER_PAGE;
         let mut names: Vec<String> = branches.into_iter().map(|b| b.name).collect();
         if page_num == 1
@@ -425,22 +299,10 @@ impl GithubDirectory for LiveGithubDirectory {
         if repositories.is_empty() {
             return Ok(());
         }
-        let (cached, installation_id, handle) = self.load_repositories(tenant).await?;
+        let (cached, _, _) = self.load_repositories(tenant).await?;
         for wanted in repositories {
-            if cached.names_lower.contains(&wanted.to_ascii_lowercase()) {
-                continue;
-            }
-            let Some((owner, name)) = wanted.split_once('/') else {
+            if !cached.names_lower.contains(&wanted.to_ascii_lowercase()) {
                 return Err(GithubDiscoveryError::UnauthorizedRepository(wanted.clone()));
-            };
-            match self
-                .lookup_single_repository(tenant, installation_id, &handle, owner, name)
-                .await?
-            {
-                RepoLookup::Authorized(_) => {}
-                RepoLookup::Unauthorized => {
-                    return Err(GithubDiscoveryError::UnauthorizedRepository(wanted.clone()));
-                }
             }
         }
         Ok(())
@@ -458,16 +320,10 @@ where
         .build()
 }
 
-fn is_rate_limited(headers: &reqwest::header::HeaderMap) -> bool {
-    headers.contains_key(RETRY_AFTER)
-        || headers
-            .get(HEADER_RATELIMIT_REMAINING)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|remaining| remaining.trim() == "0")
-}
-
 #[derive(Debug, Deserialize)]
 struct InstallationRepositoriesBody {
+    #[serde(default)]
+    total_count: Option<usize>,
     #[serde(default)]
     repositories: Vec<InstallationRepoRow>,
 }
@@ -489,5 +345,4 @@ struct BranchRow {
 }
 
 #[cfg(all(test, feature = "test-util"))]
-#[path = "integration_github.rs"]
 mod integration_github;

@@ -58,8 +58,12 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
   );
   const [announcement, setAnnouncement] = useState("");
   const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
-  const handleCreated = useCallback(() => {
-    newFleetDrafts.clear(workspace);
+  const handleCreated = useCallback((createdWorkspace: string) => {
+    newFleetDrafts.clear(createdWorkspace);
+  }, []);
+  useEffect(() => {
+    setRepoDialogOpen(false);
+    setBranchDialogOpen(false);
   }, [workspace]);
   const creation = useFleetCreation(workspace, draft.model, {
     repositories: draft.repositories,
@@ -288,39 +292,52 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
   auiRef.current = aui;
   const text = useAuiState((state) => state.composer.text);
   const attachments = useAuiState((state) => state.composer.attachments);
-  const restoring = useRef(false);
+  const restoredTextFor = useRef<string | null>(null);
+  const restoringAttachments = useRef(false);
+  const lastWorkspace = useRef<string | null>(null);
+  const attachmentQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     const controller = new AbortController();
-    restoring.current = true;
     const saved = newFleetDrafts.read(workspace);
     const composer = auiRef.current.composer();
+    const switchedWorkspace = lastWorkspace.current !== null && lastWorkspace.current !== workspace;
+    lastWorkspace.current = workspace;
+    restoredTextFor.current = null;
     composer.setText(saved.text);
-    void (async () => {
+    restoredTextFor.current = workspace;
+    if (!switchedWorkspace && saved.files.length === 0) {
+      restoringAttachments.current = false;
+      return () => controller.abort();
+    }
+    restoringAttachments.current = true;
+    attachmentQueue.current = attachmentQueue.current.then(async () => {
+      const isAborted = () => controller.signal.aborted;
       try {
+        if (isAborted()) return;
         await composer.clearAttachments();
         for (const file of saved.files) {
-          if (controller.signal.aborted) return;
+          if (isAborted()) return;
           await composer.addAttachment(file);
         }
       } catch {
         // Attachment restoration is best-effort; keep text and repository drafts intact.
       } finally {
-        if (!controller.signal.aborted) restoring.current = false;
+        if (!isAborted()) restoringAttachments.current = false;
       }
-    })();
+    });
     return () => {
       controller.abort();
     };
   }, [workspace]);
 
   useEffect(() => {
-    if (restoring.current || creating) return;
+    if (restoredTextFor.current !== workspace || creating) return;
     newFleetDrafts.setText(workspace, text);
   }, [workspace, text, creating]);
 
   useEffect(() => {
-    if (restoring.current || creating) return;
+    if (restoringAttachments.current || creating) return;
     newFleetDrafts.setFiles(workspace, messageFiles({ attachments }));
   }, [workspace, attachments, creating]);
 

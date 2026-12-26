@@ -48,13 +48,12 @@ impl Exchanger for ScriptedExchanger {
 #[derive(Debug, Default)]
 struct MockGithub {
     repo_calls: AtomicUsize,
-    single_repo_calls: AtomicUsize,
     branch_calls: AtomicUsize,
     repo_status: RwLock<StatusCode>,
-    rate_limited: RwLock<bool>,
+    rate_limit_header: RwLock<bool>,
+    repo_error_body: RwLock<String>,
     branch_status: RwLock<StatusCode>,
     repo_pages: RwLock<BTreeMap<usize, serde_json::Value>>,
-    single_repos: RwLock<BTreeMap<String, serde_json::Value>>,
     branch_pages: RwLock<BTreeMap<(String, usize), serde_json::Value>>,
     raw_repo_body: RwLock<Option<String>>,
 }
@@ -63,13 +62,12 @@ impl MockGithub {
     fn ready() -> Arc<Self> {
         Arc::new(Self {
             repo_calls: AtomicUsize::new(0),
-            single_repo_calls: AtomicUsize::new(0),
             branch_calls: AtomicUsize::new(0),
             repo_status: RwLock::new(StatusCode::OK),
-            rate_limited: RwLock::new(false),
+            rate_limit_header: RwLock::new(false),
+            repo_error_body: RwLock::new("github error".to_owned()),
             branch_status: RwLock::new(StatusCode::OK),
             repo_pages: RwLock::new(BTreeMap::new()),
-            single_repos: RwLock::new(BTreeMap::new()),
             branch_pages: RwLock::new(BTreeMap::new()),
             raw_repo_body: RwLock::new(None),
         })
@@ -89,7 +87,11 @@ async fn mock_install_repos(
     state.repo_calls.fetch_add(1, Ordering::AcqRel);
     let status = *state.repo_status.read().await;
     if status != StatusCode::OK {
-        return (status, "github error").into_response();
+        let body = state.repo_error_body.read().await.clone();
+        if *state.rate_limit_header.read().await {
+            return (status, [("x-ratelimit-remaining", "0")], body).into_response();
+        }
+        return (status, body).into_response();
     }
     let raw_override = state.raw_repo_body.read().await.clone();
     if let Some(raw) = raw_override {
@@ -134,34 +136,9 @@ async fn mock_repo_branches(
     (StatusCode::OK, axum::Json(body)).into_response()
 }
 
-async fn mock_single_repo(
-    State(state): State<Arc<MockGithub>>,
-    Path((owner, name)): Path<(String, String)>,
-) -> Response {
-    state.single_repo_calls.fetch_add(1, Ordering::AcqRel);
-    let status = *state.repo_status.read().await;
-    if status != StatusCode::OK {
-        if *state.rate_limited.read().await {
-            return (status, [("x-ratelimit-remaining", "0")], "rate limited").into_response();
-        }
-        return (status, "github error").into_response();
-    }
-    let raw_override = state.raw_repo_body.read().await.clone();
-    if let Some(raw) = raw_override {
-        return (StatusCode::OK, raw).into_response();
-    }
-    let key = format!("{owner}/{name}").to_ascii_lowercase();
-    let found = state.single_repos.read().await.get(&key).cloned();
-    found.map_or_else(
-        || (StatusCode::NOT_FOUND, "not found").into_response(),
-        |body| (StatusCode::OK, axum::Json(body)).into_response(),
-    )
-}
-
 async fn start_mock_github(state: Arc<MockGithub>) -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route("/installation/repositories", get(mock_install_repos))
-        .route("/repos/{owner}/{name}", get(mock_single_repo))
         .route("/repos/{owner}/{name}/branches", get(mock_repo_branches))
         .with_state(state);
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -308,8 +285,8 @@ async fn live_github_directory_covers_discovery_caching_refresh_and_failures() {
     let env = Env::setup().await;
     assert_connection_and_broker_guards(&env).await;
     assert_repo_pagination_and_cache(&env).await;
-    assert_branches_pagination(&env).await;
-    assert_refresh_and_eviction(&env).await;
+    assert_branches_pagination_and_stale_404(&env).await;
+    assert_installation_isolation_and_eviction(&env).await;
     assert_upstream_errors(&env).await;
     env.finish().await;
 }
@@ -433,8 +410,14 @@ async fn assert_repo_pagination_and_cache(env: &Env) {
     ];
     {
         let mut pages = env.mock.repo_pages.write().await;
-        pages.insert(1, json!({ "repositories": page1_repos }));
-        pages.insert(2, json!({ "repositories": page2_repos }))
+        pages.insert(
+            1,
+            json!({ "total_count": 102, "repositories": page1_repos }),
+        );
+        pages.insert(
+            2,
+            json!({ "total_count": 102, "repositories": page2_repos }),
+        )
     };
 
     let first_page = env
@@ -485,7 +468,7 @@ async fn assert_repo_pagination_and_cache(env: &Env) {
     );
 }
 
-async fn assert_branches_pagination(env: &Env) {
+async fn assert_branches_pagination_and_stale_404(env: &Env) {
     let mut b_page1 = Vec::new();
     for i in 0..99 {
         b_page1.push(json!({ "name": format!("feat/{i:03}") }));
@@ -517,9 +500,28 @@ async fn assert_branches_pagination(env: &Env) {
         .expect("branches p2");
     assert_eq!(branches_p2.items, vec!["release/v2".to_owned()]);
     assert!(branches_p2.next_cursor.is_none());
+
+    // A 404 from GitHub on a cached repo returns UnauthorizedRepository and invalidates the cache.
+    *env.mock.branch_status.write().await = StatusCode::NOT_FOUND;
+    assert_eq!(
+        env.dir
+            .list_branches(&env.tenant, "acme", "web", None)
+            .await,
+        Err(GithubDiscoveryError::UnauthorizedRepository(
+            "acme/web".to_owned()
+        ))
+    );
+    *env.mock.branch_status.write().await = StatusCode::OK;
+    let calls_before_refetch = env.mock.repo_calls.load(Ordering::Acquire);
+    env.dir
+        .list_repositories(&env.tenant, None, None)
+        .await
+        .expect("cache invalidated after branch 404 refetches cleanly");
+    assert!(env.mock.repo_calls.load(Ordering::Acquire) > calls_before_refetch);
 }
 
-async fn assert_refresh_and_eviction(env: &Env) {
+async fn assert_installation_isolation_and_eviction(env: &Env) {
+    let calls_before = env.mock.repo_calls.load(Ordering::Acquire);
     assert_eq!(
         env.dir
             .list_branches(&env.tenant, "acme", "secret", None)
@@ -532,39 +534,17 @@ async fn assert_refresh_and_eviction(env: &Env) {
         .verify_repositories(&env.tenant, &["ACME/WEB".to_owned()])
         .await
         .expect("authorized repo case-insensitive");
+    // Uninstalled public or unknown repositories are rejected strictly from the
+    // installation inventory without making unthrottled per-repo GitHub API calls.
     assert_eq!(
         env.dir
-            .verify_repositories(&env.tenant, &["acme/unauth".to_owned()])
+            .verify_repositories(&env.tenant, &["torvalds/linux".to_owned()])
             .await,
         Err(GithubDiscoveryError::UnauthorizedRepository(
-            "acme/unauth".to_owned()
+            "torvalds/linux".to_owned()
         ))
     );
-    // Negative lookup is cached so repeating a missing repo does not amplify GitHub API calls.
-    let single_before = env.mock.single_repo_calls.load(Ordering::Acquire);
-    assert_eq!(
-        env.dir
-            .verify_repositories(&env.tenant, &["acme/unauth".to_owned()])
-            .await,
-        Err(GithubDiscoveryError::UnauthorizedRepository(
-            "acme/unauth".to_owned()
-        ))
-    );
-    assert_eq!(
-        env.mock.single_repo_calls.load(Ordering::Acquire),
-        single_before,
-        "repeated unauthorized repo lookup must hit negative cache"
-    );
-
-    // Newly added or beyond-page-5 repo resolves via GET /repos/{owner}/{name}.
-    env.mock.single_repos.write().await.insert(
-        "acme/newly-added".to_owned(),
-        json!({ "full_name": "acme/newly-added", "default_branch": "main", "private": true, "archived": false }),
-    );
-    env.dir
-        .verify_repositories(&env.tenant, &["acme/newly-added".to_owned()])
-        .await
-        .expect("single-repo lookup accepts newly added repo");
+    assert_eq!(env.mock.repo_calls.load(Ordering::Acquire), calls_before);
 
     let install_b = env.install_id + 1;
     let handle_b = format!(r#"{{"integration":"github","installation_id":{install_b}}}"#);
@@ -600,42 +580,63 @@ async fn assert_refresh_and_eviction(env: &Env) {
 }
 
 async fn assert_upstream_errors(env: &Env) {
-    for (idx, (status, rate_limited, expected_reconnect)) in [
-        (StatusCode::UNAUTHORIZED, false, true),
-        (StatusCode::FORBIDDEN, false, true),
-        (StatusCode::FORBIDDEN, true, false),
-        (StatusCode::INTERNAL_SERVER_ERROR, false, false),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (status, rate_limit_header, body, expected_reconnect) in [
+        (StatusCode::UNAUTHORIZED, false, "bad credentials", true),
+        (StatusCode::FORBIDDEN, false, "revoked installation", true),
+        (StatusCode::FORBIDDEN, true, "rate limited", false),
+        (
+            StatusCode::FORBIDDEN,
+            false,
+            r#"{"message":"You have exceeded a secondary rate limit."}"#,
+            false,
+        ),
+        (StatusCode::TOO_MANY_REQUESTS, false, "slow down", false),
+        (StatusCode::INTERNAL_SERVER_ERROR, false, "boom", false),
+    ] {
+        // Use a fresh installation_id on tenant_b so each error case forces a cold miss.
+        let fresh_install = env.install_id
+            + 100
+            + u64::from(status.as_u16())
+            + u64::from(rate_limit_header)
+            + u64::from(body.contains("secondary")) * 10;
+        let fresh_handle =
+            format!(r#"{{"integration":"github","installation_id":{fresh_install}}}"#);
+        seed_github_install(
+            &env.grants,
+            &env.vault,
+            &env.tenant_b,
+            fresh_install,
+            &fresh_handle,
+            true,
+        )
+        .await;
         *env.mock.repo_status.write().await = status;
-        *env.mock.rate_limited.write().await = rate_limited;
+        *env.mock.rate_limit_header.write().await = rate_limit_header;
+        *env.mock.repo_error_body.write().await = body.to_owned();
         let err = env
             .dir
-            .verify_repositories(&env.tenant_b, &[format!("acme/force-err-{idx}")])
+            .list_repositories(&env.tenant_b, None, None)
             .await
             .expect_err("upstream error");
         if expected_reconnect {
-            assert_eq!(err, GithubDiscoveryError::ReconnectRequired);
+            assert_eq!(err, GithubDiscoveryError::ReconnectRequired, "{body}");
         } else {
-            assert!(matches!(err, GithubDiscoveryError::Unavailable(_)));
+            assert!(
+                matches!(err, GithubDiscoveryError::Unavailable(_)),
+                "{err:?} for {body}"
+            );
         }
     }
-    *env.mock.rate_limited.write().await = false;
+    *env.mock.rate_limit_header.write().await = false;
     *env.mock.repo_status.write().await = StatusCode::OK;
     *env.mock.raw_repo_body.write().await = Some("not-json".to_owned());
     assert!(matches!(
-        env.dir
-            .verify_repositories(&env.tenant_b, &["acme/force-bad-json".to_owned()])
-            .await,
+        env.dir.list_repositories(&env.tenant_b, None, None).await,
         Err(GithubDiscoveryError::Unavailable(_))
     ));
     *env.mock.raw_repo_body.write().await = Some("x".repeat(2 * 1024 * 1024 + 64));
     assert!(matches!(
-        env.dir
-            .verify_repositories(&env.tenant_b, &["acme/force-too-big".to_owned()])
-            .await,
+        env.dir.list_repositories(&env.tenant_b, None, None).await,
         Err(GithubDiscoveryError::Unavailable(_))
     ));
 }

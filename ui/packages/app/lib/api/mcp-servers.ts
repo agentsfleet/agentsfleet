@@ -71,11 +71,11 @@ function item(id: string, workspace?: string | null) {
   return withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${z.uuid().parse(id)}`, workspace);
 }
 
-export function listMcpServers(token: string, workspace?: string | null) {
+export async function listMcpServers(token: string, workspace?: string | null) {
   return request<{ items: McpServer[] }>(collection(workspace), { method: "GET" }, token);
 }
 
-export function createMcpServer(data: McpCreate, token: string, workspace?: string | null) {
+export async function createMcpServer(data: McpCreate, token: string, workspace?: string | null) {
   return request<McpServer>(
     collection(workspace),
     { method: "POST", body: JSON.stringify(createMcpSchema.parse(data)) },
@@ -83,7 +83,7 @@ export function createMcpServer(data: McpCreate, token: string, workspace?: stri
   );
 }
 
-export function patchMcpServer(
+export async function patchMcpServer(
   id: string,
   etag: string,
   data: McpPatch,
@@ -101,7 +101,7 @@ export function patchMcpServer(
   );
 }
 
-export function deleteMcpServer(id: string, token: string, workspace?: string | null) {
+export async function deleteMcpServer(id: string, token: string, workspace?: string | null) {
   return request<void>(item(id, workspace), { method: "DELETE" }, token);
 }
 

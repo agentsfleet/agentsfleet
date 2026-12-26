@@ -366,7 +366,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   );
   serve("DELETE", `${BASE}/repositories/${REPOSITORY_ID}`, () => response(null, 204));
   serve("GET", `/live/v1/tenants/me/connectors/github/repositories/org/web/branches?workspace_id=${WORKSPACE}`, () =>
-    response({default_branch: "main", items: ["main", "develop"], next_cursor: null}),
+    response({default_branch: "main", items: [{name: "main"}, {name: "develop"}], next_cursor: null}),
   );
   serve("PATCH", `${BASE}/repositories/${ADDED_ID}`, () =>
     response({id: ADDED_ID, provider: "github", repository: "org/web", base_branch: "develop", created_at: "2026-11-24T10:00:00Z"}),

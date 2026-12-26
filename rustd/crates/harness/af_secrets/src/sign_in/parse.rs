@@ -51,12 +51,17 @@ pub fn canonical_host(entry: &str) -> Option<String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return None;
     }
-    // Reject bare `@` inside the authority (e.g. `https://@api.example.com`,
-    // `https:///@api.example.com`, or `@host`).
-    let authority = entry
+    // Reject bare leading slashes/backslashes (e.g. `/@host`, `///@host`),
+    // triple-slash / backslash authorities (e.g. `https:///@host`,
+    // `https://\/@host`), and bare `@` inside the authority.
+    let authority_source = entry
         .split_once(SCHEME_SEPARATOR)
-        .map_or(entry, |(_, rest)| rest.trim_start_matches('/'))
-        .split(['/', '?', '#'])
+        .map_or(entry, |(_, rest)| rest);
+    if authority_source.starts_with('/') || authority_source.starts_with('\\') {
+        return None;
+    }
+    let authority = authority_source
+        .split(['/', '\\', '?', '#'])
         .next()
         .unwrap_or("");
     if authority.contains('@') {

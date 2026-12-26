@@ -68,9 +68,12 @@ const GithubRepositoriesSchema = z.object({
   items: z.array(GithubRepositorySchema),
   next_cursor: z.string().nullable(),
 });
+const GithubBranchSchema = z.object({
+  name: z.string().min(1),
+});
 const GithubBranchesSchema = z.object({
   default_branch: z.string().nullable(),
-  items: z.array(z.string()),
+  items: z.array(GithubBranchSchema).transform((rows) => rows.map((row) => row.name)),
   next_cursor: z.string().nullable(),
 });
 const MemoryEntrySchema = z.object({key: z.string(), content: z.string(), category: z.string(), updated_at: Instant,

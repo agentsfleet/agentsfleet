@@ -287,7 +287,9 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
 Run this step before the final `deploy-dev.yml` run so acceptance passes on the first run with zero reruns.
 Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already sees connected organization Slack and GitHub apps.
 
-App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`/settings/apps`, `/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`): connecting once in the owner's organization makes the apps available across every workspace in that organization, while workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
+App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`/settings/apps`, `/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`).
+Connecting once in the owner's organization shares those apps across every workspace in that organization.
+Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
 
 1. Restart the Fly machine on `$FLY_APP` and wait for `/readyz` HTTP 200.
    This restart loads startup-read vault bags (`app-github`, `app-linear`, `app-jira`, `app-zoho`, `analytics-posthog`) before any connector consent screen opens:
@@ -318,9 +320,10 @@ App connections and Model Context Protocol (MCP) servers are **organization-scop
      Mint an `api` template JSON Web Token (JWT) (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/tokens/api`) and call `POST "$API_URL/v1/users/me/invites/$INVITE_ID/accept"` (expect HTTP 200).
      Revoke `<SESSION_ID>` immediately in an `EXIT` trap (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/revoke`).
 4. Pause once for the owner to open organization **Apps & tools** at `"$APP_URL/settings/apps"` (already signed in).
-   The owner finishes the consent screens for Slack and GitHub, plus any other organization app or MCP server they want connected (inline write-only tokens are saved directly in the MCP server dialog, with no workspace secret required).
-   Connecting once at the organization level covers every workspace in that organization.
-5. Confirm `$FIXTURE_EMAIL` now sees both `slack` and `github` connected at the organization level by calling `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/tenants/me/connectors?workspace_id=<WORKSPACE_ID>"` (where `<WORKSPACE_ID>` belongs to the owner's organization) with a temporary Clerk session revoked in an `EXIT` trap:
+   Finish the consent screens for Slack, GitHub, and any other organization app or MCP server.
+   Inline write-only MCP tokens save directly in the dialog with no workspace secret required.
+5. Confirm `$FIXTURE_EMAIL` sees `slack` and `github` connected at the organization level.
+   Call `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/tenants/me/connectors?workspace_id=<WORKSPACE_ID>"` using a temporary Clerk session revoked in an `EXIT` trap:
    ```text
    organization_via_workspace=<varies> connected=["slack","github",...]
    ```

@@ -149,8 +149,7 @@ impl Grants {
 
         let tenant_id = tenant.as_str();
         let provider = provider.id();
-        // log-id-allowed: connector connect audit correlates organization lifecycle across logs
-        tracing::info!(tenant_id, provider, event = "connector_connected");
+        tracing::info!(tenant_id, provider, event = "connector_connected"); // log-id-allowed: connector connect audit correlates organization lifecycle across logs
         Ok(())
     }
 

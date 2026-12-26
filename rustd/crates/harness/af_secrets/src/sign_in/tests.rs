@@ -168,12 +168,17 @@ fn should_refuse_fields_outside_a_shape() {
 
 #[test]
 fn should_refuse_triple_slash_userinfo_host() {
-    assert_eq!(canonical_host("https:///@api.example.com"), None);
-    let err = SignIn::parse(&obj(
-        &json!({"token": "t", "host": "https:///@api.example.com"}),
-    ))
-    .expect_err("must refuse triple-slash @ authority");
-    assert_eq!(err, Refusal::InvalidHost);
+    for bad in [
+        "https:///@api.example.com",
+        "/@api.example.com",
+        "///@api.example.com",
+        r"https://\/@api.example.com",
+    ] {
+        assert_eq!(canonical_host(bad), None, "raw {bad}");
+        let err = SignIn::parse(&obj(&json!({"token": "t", "host": bad})))
+            .expect_err("must refuse malformed @ authority");
+        assert_eq!(err, Refusal::InvalidHost, "raw {bad}");
+    }
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { AccessToggle, ListResource, Removal } from "./FleetListsProvider";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
@@ -75,6 +75,24 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   const [repoDialogOpen, setRepoDialogOpen] = useState(false);
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const repositoriesResource = lists?.repositories;
+  const repoItems = useMemo(
+    () => (repositoriesResource?.kind === "ready" ? repositoriesResource.items : []),
+    [repositoriesResource],
+  );
+  const githubRepos = useMemo(
+    () => repoItems.filter(repo => repo.provider === "github"),
+    [repoItems],
+  );
+  const draftRepos = useMemo<DraftRepository[]>(
+    () =>
+      githubRepos.map(repo => ({
+        provider: "github",
+        repository: repo.repository,
+        base_branch: repo.base_branch,
+      })),
+    [githubRepos],
+  );
   if (!lists) return null;
   const confirm = async (action: Removal): Promise<void> => {
     const refusal = await lists.remove(action);
@@ -128,20 +146,13 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow leading-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
         href="/settings/apps">Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
-  const repoItems = lists.repositories.kind === "ready" ? lists.repositories.items : [];
-  const githubRepos = repoItems.filter(repo => repo.provider === "github");
-  const draftRepos: DraftRepository[] = githubRepos.map(repo => ({
-    provider: "github",
-    repository: repo.repository,
-    base_branch: repo.base_branch,
-  }));
   const githubEntry = access.find(
     entry => entry.resource_type === ACCESS_RESOURCE_TYPE.app && entry.name === "github",
   );
   const githubRestricted = githubEntry?.status === ACCESS_STATUS.restricted;
   const githubMissing = lists.access.kind === "ready" && !githubEntry && githubRepos.length > 0;
   const repoActionLabel = repoItems.length > 0 ? "Manage" : "Add";
-  const repoHeaderAction = lists.repositories.kind !== "loading" ? (
+  const repoHeaderAction = lists.repositories.kind === "ready" ? (
     <Button
       type="button"
       variant="ghost"

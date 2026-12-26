@@ -56,8 +56,10 @@ Choose a lowercase name (slug) unique in the organization and provide a public `
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
-Choose `none` for a public server or `bearer_secret` or `header_secret` for a server that needs a credential.
-Supply the credential inline on create or edit. The daemon seals it in `vault.tenant_secrets` under `mcp:<server_id>` and returns only `has_token: true`.
+Choose `none` for a public server or `bearer_secret` or `header_secret` for an authenticated one.
+Supply the credential inline on create or edit.
+
+The daemon seals it in `vault.tenant_secrets` under `mcp:<server_id>` and returns only `has_token: true`.
 The server record never stores plaintext tokens, and workspace secrets never attach to MCP servers.
 
 Remote hosts follow the same three network settings as other destinations and require **Allow all**.
@@ -275,12 +277,14 @@ The existing `{provider}` routes handle the new ID without changes to routes, Op
 
 ### Organization MCP credentials
 
-To create, edit or test an authenticated connection, you need organization owner access (`connector:write` and `secret:write`; members may read the list).
-For a server without authentication, `connector:write` is enough.
+To create, edit, delete, or test an authenticated server, you need organization owner access (`connector:write` and `secret:write`).
+Organization members may read the list, and unauthenticated servers need only `connector:write`.
 
 A custom server stores its write-only inline token in `vault.tenant_secrets` under `mcp:<server_id>`.
-Blank edits keep an existing token only when the normalized HTTPS endpoint, `auth_kind`, and case-insensitive `auth_header` match.
-Any routing change requires a fresh token. Saving with `auth_kind: "none"` deletes the saved token.
+Blank edits keep an existing token only when endpoint, `auth_kind`, and case-insensitive `auth_header` match.
+
+Any routing change requires a fresh token.
+Saving with `auth_kind: "none"` deletes the saved token.
 Hosted OAuth grants work only with the HTTPS resource registered for that provider.
 
 ### Hosted MCP sign-in

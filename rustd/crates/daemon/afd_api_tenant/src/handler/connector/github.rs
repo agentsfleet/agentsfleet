@@ -218,13 +218,16 @@ pub(crate) async fn branches<D: TenantPlane>(
 
 pub(crate) fn github_discovery_refusal(error: GithubDiscoveryError) -> Refusal {
     match error {
-        GithubDiscoveryError::NotConnected => Refusal::coded(
+        GithubDiscoveryError::NotConnected => Refusal::conflict(
             error_code::FLEET_PROVIDER_NOT_CONNECTED,
             DETAIL_NOT_CONNECTED,
+            "not_connected",
         ),
-        GithubDiscoveryError::ReconnectRequired => {
-            Refusal::coded(error_code::GH_RECONNECT_REQUIRED, DETAIL_RECONNECT_REQUIRED)
-        }
+        GithubDiscoveryError::ReconnectRequired => Refusal::conflict(
+            error_code::GH_RECONNECT_REQUIRED,
+            DETAIL_RECONNECT_REQUIRED,
+            "reconnect_required",
+        ),
         GithubDiscoveryError::UnauthorizedRepository(_repo) => {
             Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_UNAUTHORIZED_REPOSITORY)
         }

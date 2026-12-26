@@ -14,6 +14,7 @@ describe("git-branch helpers", () => {
       "   ",
       "a".repeat(256),
       "HEAD",
+      "@",
       "-leading-dash",
       "trailing.",
       "a..b",

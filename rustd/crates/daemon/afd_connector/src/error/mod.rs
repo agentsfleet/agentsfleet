@@ -165,6 +165,8 @@ pub(crate) enum ErrorKind {
     McpVersionConflict,
     #[error("workspace MCP server configuration rejected: {reason}")]
     McpInvalidInput { reason: &'static str },
+    #[error("organization MCP vault credential write requires secret:write scope")]
+    McpCredentialScopeRequired,
 }
 
 impl Error {
@@ -206,7 +208,8 @@ impl Error {
             | ErrorKind::McpSecretNotFound
             | ErrorKind::McpProbeFailed { .. }
             | ErrorKind::McpVersionConflict
-            | ErrorKind::McpInvalidInput { .. } => false,
+            | ErrorKind::McpInvalidInput { .. }
+            | ErrorKind::McpCredentialScopeRequired => false,
         }
     }
 
@@ -267,6 +270,10 @@ impl Error {
             ErrorKind::McpInvalidInput { .. } => {
                 (error_code::INVALID_REQUEST, detail::MCP_INVALID_INPUT)
             }
+            ErrorKind::McpCredentialScopeRequired => (
+                error_code::AUTH_INSUFFICIENT_SCOPE,
+                detail::MCP_CREDENTIAL_SCOPE_REQUIRED,
+            ),
         }
     }
 

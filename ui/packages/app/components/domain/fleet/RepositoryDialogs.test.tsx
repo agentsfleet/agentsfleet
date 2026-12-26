@@ -60,7 +60,7 @@ describe("RepositoryDirectoryDialog", () => {
 
     // Keyboard: Enter / Down from search moves to first checkbox; Up returns to search.
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    const alphaBox = screen.getByLabelText("acme/alpha") as HTMLInputElement;
+    const alphaBox = screen.getByLabelText("acme/alpha");
     expect(document.activeElement).toBe(alphaBox);
     fireEvent.keyDown(alphaBox, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByLabelText("acme/beta"));
@@ -76,8 +76,8 @@ describe("RepositoryDirectoryDialog", () => {
     fireEvent.change(search, { target: { value: "nonexistent" } });
     expect(screen.getByRole("status").textContent).toContain("No matching repositories.");
     fireEvent.change(search, { target: { value: "" } });
-    expect((screen.getByLabelText("acme/alpha") as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText("acme/gamma") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByLabelText("acme/alpha").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByLabelText("acme/gamma").getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
@@ -257,7 +257,7 @@ describe("RepositoryDirectoryDialog", () => {
 describe("ConfigureBranchesDialog", () => {
   it("loads branches, supports Repo default, existing branches, validated custom branch entry, and server refusal", async () => {
     fetcher
-      .mockResolvedValueOnce(response({ items: ["main", "develop"], default_branch: "main", next_cursor: null }))
+      .mockResolvedValueOnce(response({ items: [{ name: "main" }, { name: "develop" }], default_branch: "main", next_cursor: null }))
       .mockRejectedValueOnce(new Error("branch read offline"));
     const onCommit = vi
       .fn()
@@ -352,9 +352,21 @@ describe("ConfigureBranchesDialog", () => {
       />,
     );
     view.unmount();
-    held.resolve(response({ items: ["main"], default_branch: "main", next_cursor: null }));
+    held.resolve(response({ items: [{ name: "main" }], default_branch: "main", next_cursor: null }));
     await Promise.resolve();
     await Promise.resolve();
+
+    const emptyView = render(
+      <ConfigureBranchesDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        repositories={[]}
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    emptyView.unmount();
   });
 
   it("aborts in-flight loadMore requests cleanly on unmount for both resolve and reject", async () => {

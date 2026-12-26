@@ -55,6 +55,11 @@ const ADD_SENTENCES: Sentences = Sentences::new(
     DETAIL_INVALID_REPOSITORY,
 );
 
+const UPDATE_SENTENCES: Sentences = Sentences::new(
+    &[("base_branch", DETAIL_INVALID_BASE_BRANCH)],
+    DETAIL_INVALID_BASE_BRANCH,
+);
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct FleetRepositoryPath {
     pub fleet_id: String,
@@ -199,7 +204,7 @@ pub(crate) async fn update<D: TenantPlane>(
         .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_UPDATE_BODY))?;
     let request = Unvalidated::new(parsed)
         .validate()
-        .map_err(|_report| Refusal::malformed(DETAIL_INVALID_BASE_BRANCH))?;
+        .map_err(|report| Refusal::malformed(UPDATE_SENTENCES.pick(&report)))?;
     let base_branch = request
         .base_branch
         .as_deref()
@@ -277,7 +282,11 @@ fn fleet_not_found() -> Refusal {
 }
 
 fn fleet_archived() -> Refusal {
-    Refusal::coded(error_code::AGENTSFLEET_ARCHIVED, DETAIL_FLEET_ARCHIVED)
+    Refusal::conflict(
+        error_code::AGENTSFLEET_ARCHIVED,
+        DETAIL_FLEET_ARCHIVED,
+        "archived",
+    )
 }
 
 fn repository_not_found() -> Refusal {

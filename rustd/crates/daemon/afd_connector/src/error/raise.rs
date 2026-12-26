@@ -95,6 +95,10 @@ pub(crate) fn mcp_invalid_input(reason: &'static str) -> Error {
     ErrorKind::McpInvalidInput { reason }.into()
 }
 
+pub(crate) fn mcp_credential_scope_required() -> Error {
+    ErrorKind::McpCredentialScopeRequired.into()
+}
+
 /// One error of every kind, for tests that walk the whole surface.
 ///
 /// The M-TEST-UTIL seam, and the same argument `afd_db::error` makes for its
@@ -191,5 +195,9 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ),
         ("mcp version conflict", mcp_version_conflict()),
         ("mcp invalid input", mcp_invalid_input("invalid slug")),
+        (
+            "mcp credential scope required",
+            mcp_credential_scope_required(),
+        ),
     ]
 }

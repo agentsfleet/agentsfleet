@@ -124,14 +124,14 @@ describe("the lists beside a fleet's chat", () => {
       response({...repo, base_branch: "release"}),
       response({connected: true, items: [{full_name: "org/app", default_branch: "main", private: false}], next_cursor: "c2"}),
       response({connected: true, items: [], next_cursor: null}),
-      response({default_branch: "main", items: ["main", "develop"], next_cursor: "b2"}),
+      response({default_branch: "main", items: [{name: "main"}, {name: "develop"}], next_cursor: "b2"}),
       response({default_branch: "main", items: [], next_cursor: null}),
     );
     expect(await addRepository(WORKSPACE, FLEET_ID, {provider: "github", repository: "org/app", base_branch: "main"}, signal())).toEqual(repo);
     expect(await updateRepository(WORKSPACE, FLEET_ID, REPOSITORY_ID, {base_branch: "release"}, signal())).toMatchObject({base_branch: "release"});
     expect(await listGithubRepositories(WORKSPACE, {query: "app", cursor: "c1"}, signal())).toMatchObject({connected: true, next_cursor: "c2"});
     expect(await listGithubRepositories(WORKSPACE, {}, signal())).toMatchObject({connected: true, items: []});
-    expect(await listGithubBranches(WORKSPACE, "org", "app", "b1", signal())).toMatchObject({default_branch: "main"});
+    expect(await listGithubBranches(WORKSPACE, "org", "app", "b1", signal())).toMatchObject({default_branch: "main", items: ["main", "develop"]});
     expect(await listGithubBranches(WORKSPACE, "org", "app", undefined, signal())).toMatchObject({items: []});
     expect(calls.map(call => [call.init.method ?? "GET", call.path])).toEqual([
       ["POST", `${BASE}/${FLEET_ID}/repositories`],

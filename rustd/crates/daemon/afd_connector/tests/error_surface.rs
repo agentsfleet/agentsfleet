@@ -33,14 +33,14 @@ fn the_error_surface_holds() {
     let samples = one_of_each_kind();
     assert_eq!(
         samples.len(),
-        21,
+        22,
         "a kind was added or dropped without its sample"
     );
     grade(
         &samples,
         Expect {
             with_source: 8,
-            distinct_codes: 15,
+            distinct_codes: 16,
         },
     );
 }
@@ -63,6 +63,7 @@ fn every_sentence_is_one_of_the_declared_details() {
         detail::MCP_PROBE_FAILED,
         detail::MCP_VERSION_CONFLICT,
         detail::MCP_INVALID_INPUT,
+        detail::MCP_CREDENTIAL_SCOPE_REQUIRED,
     ];
     for (label, error) in one_of_each_kind() {
         assert!(

@@ -52,29 +52,51 @@ struct Create<'a> {
 }
 
 impl Creations {
-    /// Reports whether `operation_id` already has an unexpired replay receipt
-    /// for this caller in `access.workspace`, so the handler can pass an
-    /// idempotent retry straight into `create` / `ensure_fleet` without calling
-    /// external GitHub verification again.
+    /// Checks for an existing unexpired replay receipt matching `request`'s
+    /// exact digest for a JSON (non-multipart) create.
+    ///
+    /// Returns `Ok(Some(created))` on exact replay, `Err(Replay)` on digest
+    /// mismatch (`409 UZ-FLEET-004`), `Err(Gone)` if the fleet was deleted
+    /// (`410 UZ-FLEET-006`), or `Ok(None)` when no live receipt exists.
     ///
     /// # Errors
-    /// Reports datastore unavailability or query failure.
-    pub async fn has_replay_receipt(&self, access: Access<'_>, operation_id: &str) -> Result<bool> {
-        let Ok(operation) = Uuid7::parse(operation_id) else {
-            return Ok(false);
+    /// Propagates membership, digest conflict, gone, or datastore failures.
+    pub async fn try_replay(
+        &self,
+        access: Access<'_>,
+        request: &garde::Valid<CreateFleetRequest>,
+        now: Timestamp,
+    ) -> Result<Option<CreatedFleet>> {
+        self.refuse_system_workspace(access.workspace)?;
+        if let Some(name) = &request.name {
+            FleetName::parse(name)?;
+        }
+        let canonical_repos = canonical_repositories(&request.repositories);
+        let digest = replay::digest(&(
+            &request.message,
+            &request.model_ref,
+            &request.name,
+            false,
+            &canonical_repos,
+        ))?;
+        let create = Create {
+            access,
+            request,
+            operation: Uuid7::parse(&request.operation_id)?,
+            digest,
+            now,
         };
         let mut connection = self.database.acquire().await?;
-        let Ok(person) = person::current(&mut connection, access).await else {
-            return Ok(false);
-        };
+        let person = person::current(&mut connection, access).await?;
         let scope = format!("{}:fleet:create:{}", access.workspace, person.id);
-        replay::exists(
-            &mut connection,
-            &scope,
-            &operation,
-            self.tuning.replay_window,
-        )
-        .await
+        let Some(existing) = self
+            .receipt(&mut connection, &create, &scope, &person)
+            .await?
+        else {
+            return Ok(None);
+        };
+        drop(connection);
+        self.replayed(&create, &existing).await.map(Some)
     }
 
     /// Creates an active fleet, its thread and its first turn from `request`.

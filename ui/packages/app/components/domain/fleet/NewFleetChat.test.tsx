@@ -305,8 +305,8 @@ describe("the creation owner", () => {
         ],
         next_cursor: null,
       }),
-      () => response({default_branch: "main", items: ["main", "develop"], next_cursor: null}),
-      () => response({default_branch: "main", items: ["main"], next_cursor: null}),
+      () => response({default_branch: "main", items: [{name: "main"}, {name: "develop"}], next_cursor: null}),
+      () => response({default_branch: "main", items: [{name: "main"}], next_cursor: null}),
     );
 
     const view = mount();
@@ -435,6 +435,43 @@ describe("New fleet model catalogue", () => {
     view.rerender(<TooltipProvider><NewFleetChat workspace="ws-second" /></TooltipProvider>);
     view.unmount();
     await Promise.resolve();
+    await Promise.resolve();
+
+    // Abort mid-file-loop after clearAttachments yields.
+    const thirdFile = new File(["c"], "c.txt", { type: "text/plain" });
+    newFleetDrafts.setFiles("ws-loop", [fileA, fileB, thirdFile]);
+    const loopView = render(<TooltipProvider><NewFleetChat workspace="ws-loop" /></TooltipProvider>);
+    await Promise.resolve();
+    await Promise.resolve();
+    loopView.unmount();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Switching workspaces mid-create aborts the old workspace request cleanly without leaking state.
+    const heldCreate = Promise.withResolvers<Response>();
+    answers.push(() => heldCreate.promise);
+    const { result, rerender } = renderHook(
+      ({ ws }: { ws: string }) => useFleetCreation(ws, null),
+      { initialProps: { ws: WORKSPACE } },
+    );
+    let pendingPromise: Promise<void> | undefined;
+    act(() => {
+      pendingPromise = result.current.onNew({
+        createdAt: new Date("2026-11-25T10:00:00Z"),
+        role: "user",
+        parentId: null,
+        sourceId: null,
+        content: [{ type: "text", text: MESSAGE }],
+        attachments: [],
+        runConfig: {},
+        metadata: { custom: {} },
+      });
+    });
+    rerender({ ws: "0199a801-1000-7000-8000-000000000099" });
+    await expect(pendingPromise).rejects.toThrow();
+    expect(result.current.error).toBeNull();
+    expect(result.current.pending).toEqual([]);
+    expect(result.current.creating).toBe(false);
 
     // Swallowed attachment restore error does not break NewFleetChat.
     const badFile = new File(["x"], "bad.txt", { type: "text/plain" });

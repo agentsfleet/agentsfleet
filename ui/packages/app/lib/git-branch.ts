@@ -12,6 +12,7 @@ export function validateBranchName(raw: string): string | null {
   if (name.length > MAX_BRANCH_LENGTH) return INVALID_BRANCH_MESSAGE;
   if (
     name === "HEAD" ||
+    name === "@" ||
     name.startsWith("-") ||
     name.endsWith(".") ||
     name.includes("..") ||

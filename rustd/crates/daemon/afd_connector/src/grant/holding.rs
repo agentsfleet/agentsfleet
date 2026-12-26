@@ -312,8 +312,7 @@ impl Grants {
         let (tenant_id, provider) = (tenant.as_str(), provider.id());
         {
             let event = &"connector_disconnected";
-            // log-id-allowed: connector disconnect audit correlates organization lifecycle across logs
-            tracing::info!(tenant_id, provider, credential_removed, event);
+            tracing::info!(tenant_id, provider, credential_removed, event); // log-id-allowed: connector disconnect audit correlates organization lifecycle across logs
         };
         Ok(forgotten)
     }

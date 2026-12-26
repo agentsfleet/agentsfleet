@@ -3,6 +3,7 @@ import { getConnectorCatalog, type ConnectorCatalogEntry } from "@/lib/api/conne
 import { ApiError } from "@/lib/api/errors";
 import { listMcpServers, type McpServer } from "@/lib/api/mcp-servers";
 import { Suspense } from "react";
+import { z } from "zod";
 import { ConnectorsUnavailable } from "./components/ConnectorsUnavailable";
 import IntegrationsConnectors from "./components/IntegrationsConnectors";
 import { McpServersSection } from "./components/McpServersSection";
@@ -16,7 +17,9 @@ type Props = {
 export default async function AppsSettingsPage({ searchParams }: Props = {}) {
   const params = searchParams ? await searchParams : undefined;
   const rawWorkspace = params?.workspace_id;
-  const workspace = typeof rawWorkspace === "string" && rawWorkspace.trim() ? rawWorkspace.trim() : undefined;
+  const parsedWorkspace =
+    typeof rawWorkspace === "string" ? z.uuidv7().safeParse(rawWorkspace.trim()) : null;
+  const workspace = parsedWorkspace?.success ? parsedWorkspace.data : undefined;
   const token = await requireCredential();
   const servers = (workspace ? listMcpServers(token, workspace) : listMcpServers(token)).then(result => result.items, () => null);
   const {catalog, error} = await (workspace ? getConnectorCatalog(token, workspace) : getConnectorCatalog(token)).then(

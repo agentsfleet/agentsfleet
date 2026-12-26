@@ -124,7 +124,8 @@ The suites stay strict on purpose, because a test cannot run without the connect
 | `acceptance-e2e` | `No workspace of the fixture person has connected Slack.` (and the same for GitHub) |
 | `acceptance-cli` | `no workspace of the fixture person has connected slack (<workspace id>: not_connected; ...)` (and the same for github) |
 
-The fixture person can read organization app connections from any organization they belong to, including the owner's organization (every workspace in that organization inherits the connection).
+The fixture person reads organization app connections from any organization they belong to, including the owner's.
+Every workspace in that organization inherits those connections.
 After a wipe, choose either route:
 
 **Owner organization + autonomous invite accept (preferred; no Clerk password reset):**

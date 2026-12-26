@@ -61,23 +61,6 @@ pub(crate) struct Receipt {
     live: bool,
 }
 
-/// Reports whether any unexpired receipt exists for `(scope, operation)`.
-pub(crate) async fn exists(
-    connection: &mut PgConnection,
-    scope: &str,
-    operation: &Uuid7,
-    window: Duration,
-) -> Result<bool> {
-    let receipt = sqlx::query_as::<_, Receipt>(sql::READ)
-        .bind(scope)
-        .bind(operation)
-        .bind(window)
-        .fetch_optional(connection)
-        .await
-        .map_err(query(CONTEXT))?;
-    Ok(receipt.is_some())
-}
-
 /// The fleet this operation already created inside `window`, when it
 /// created one.
 ///

@@ -159,12 +159,14 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
     )
     .await;
     assert_eq!(disc_br.status(), StatusCode::CONFLICT);
+    let disc_body = json_body(disc_br).await;
     assert_eq!(
-        json_body(disc_br)
-            .await
-            .get("error_code")
-            .and_then(Value::as_str),
+        disc_body.get("error_code").and_then(Value::as_str),
         Some(error_code::FLEET_PROVIDER_NOT_CONNECTED.as_str())
+    );
+    assert_eq!(
+        disc_body.get("current_state").and_then(Value::as_str),
+        Some("not_connected")
     );
 
     let reconnect = router_with(
@@ -173,12 +175,14 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
     );
     let rc_resp = harness::send(&reconnect, Method::GET, REPOS_PATH, Some(SESSION), "").await;
     assert_eq!(rc_resp.status(), StatusCode::CONFLICT);
+    let rc_body = json_body(rc_resp).await;
     assert_eq!(
-        json_body(rc_resp)
-            .await
-            .get("error_code")
-            .and_then(Value::as_str),
+        rc_body.get("error_code").and_then(Value::as_str),
         Some(error_code::GH_RECONNECT_REQUIRED.as_str())
+    );
+    assert_eq!(
+        rc_body.get("current_state").and_then(Value::as_str),
+        Some("reconnect_required")
     );
 
     let unavailable = router_with(

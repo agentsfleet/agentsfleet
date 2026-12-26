@@ -187,16 +187,10 @@ pub(crate) async fn update<D: TenantPlane>(
     };
 
     let servers = services.connectors().mcp();
-    let current = servers
-        .get(&owned.tenant, &id)
-        .await
-        .map_err(Refusal::at(EVENT_WRITE))?;
-    super::authorize_credential(&principal, current.auth_kind)?;
-    if let Some(next_kind) = auth_kind {
-        super::authorize_credential(&principal, next_kind)?;
-    }
+    let allow_secret_write =
+        afd_auth::require_scope(&principal, &[afd_auth::Scope::SecretWrite]).is_ok();
     let saved = servers
-        .update(
+        .update_authorized(
             &owned.tenant,
             &id,
             McpServerPatch {
@@ -208,6 +202,7 @@ pub(crate) async fn update<D: TenantPlane>(
                 enabled: req.enabled,
                 expected_version: Some(expected_version),
             },
+            allow_secret_write,
             services.now(),
         )
         .await
@@ -245,16 +240,10 @@ pub(crate) async fn remove<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
     let servers = services.connectors().mcp();
-    let current = match servers.get(&owned.tenant, &id).await {
-        Ok(record) => record,
-        Err(error) if error.code() == error_code::MCP_SERVER_NOT_FOUND => {
-            return Ok(StatusCode::NO_CONTENT.into_response());
-        }
-        Err(error) => return Err(Refusal::at(EVENT_WRITE)(error)),
-    };
-    super::authorize_credential(&principal, current.auth_kind)?;
+    let allow_secret_write =
+        afd_auth::require_scope(&principal, &[afd_auth::Scope::SecretWrite]).is_ok();
     let _removed = servers
-        .delete(&owned.tenant, &id)
+        .delete_authorized(&owned.tenant, &id, allow_secret_write)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
     Ok(StatusCode::NO_CONTENT.into_response())

@@ -43,7 +43,7 @@ const MINT_UNAVAILABLE = "This browser cannot name the message, so it was not se
 export type FleetCreationOptions = {
   repositories?: readonly DraftRepository[];
   githubDisconnected?: boolean;
-  onCreated?: () => void;
+  onCreated?: (workspace: string) => void;
 };
 
 /**
@@ -101,8 +101,8 @@ export function useFleetCreation(
     [creating, destination, pending, error, onNew, resend, heldFilesFor, dismiss]);
 }
 
-/** One `POST W/fleets` at a time, cancelled with its page; a create that made no fleet stays as the unsent message. */
-function useCreateRequest(workspace: string, onCreated?: () => void) {
+/** One `POST W/fleets` at a time, cancelled with its page or workspace switch; a create that made no fleet stays as the unsent message. */
+function useCreateRequest(workspace: string, onCreated?: (createdWorkspace: string) => void) {
   const router = useRouter();
   const [stage, setStage] = useState<"idle" | "creating" | {destination: string}>("idle");
   const [unsent, setUnsent] = useState<PendingCreation | null>(null);
@@ -115,12 +115,18 @@ function useCreateRequest(workspace: string, onCreated?: () => void) {
   useEffect(() => {
     const controller = new AbortController();
     owner.current = controller;
+    latest.current = null;
+    busy.current = false;
+    setUnsent(null);
+    setError(null);
+    setStage("idle");
     return () => controller.abort();
-  }, []);
+  }, [workspace]);
   const remember = useCallback((entry: PendingCreation | null) => {latest.current = entry; setUnsent(entry);}, []);
   const create = useCallback(async ({operationId, model, repositories, files}: CreateOperation, text: string): Promise<boolean> => {
     if (busy.current) return false;
     busy.current = true;
+    const requestController = owner.current;
     setStage("creating"); setError(null);
     try {
       const created = await createBeforeDeadline(workspace, {
@@ -133,15 +139,16 @@ function useCreateRequest(workspace: string, onCreated?: () => void) {
           ...(repo.base_branch ? {base_branch: repo.base_branch} : {}),
         }))} : {}),
         ...(files.length ? {files} : {}),
-      }, owner.current.signal);
+      }, requestController.signal);
+      onCreatedRef.current?.(workspace);
       remember(null);
-      onCreatedRef.current?.();
       // Keep creation pending until navigation replaces this composer.
       const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);
       router.replace(href);
       setStage({destination: href});
       return true;
     } catch (cause) {
+      if (requestController.signal.aborted) return false;
       remember({operationId, model, repositories, text, files, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
       setError(requestErrorMessage(cause));
       busy.current = false;

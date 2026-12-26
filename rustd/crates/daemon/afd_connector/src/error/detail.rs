@@ -76,3 +76,7 @@ pub const MCP_VERSION_CONFLICT: &str =
 
 /// What a caller is told when an MCP server field fails input validation.
 pub const MCP_INVALID_INPUT: &str = "Invalid MCP server configuration";
+
+/// What a caller is told when mutating a credential-backed MCP server without vault write scope.
+pub const MCP_CREDENTIAL_SCOPE_REQUIRED: &str =
+    "Managing an authenticated MCP server requires vault write authority";

@@ -35,14 +35,14 @@ it("sends the row tag for updates and uses the unconditioned delete route", asyn
     auth_header: null,
     enabled: true,
   }, "session");
-  expect(() => patchMcpServer(id, '"6"', {
+  await expect(patchMcpServer(id, '"6"', {
     display_name: "Docs",
     endpoint_url: "https://example.test/mcp",
     auth_kind: "none",
     token: "forbidden",
     auth_header: null,
     enabled: true,
-  }, "session")).toThrow();
+  }, "session")).rejects.toThrow();
   await deleteMcpServer(id, "session");
   expect(request).toHaveBeenCalledWith(path, {method: "DELETE"}, "session");
 });
@@ -53,11 +53,11 @@ it("returns only the connection outcome from a probe", async () => {
   expect(request).toHaveBeenCalledWith(`${path}/probe`, {method: "POST"}, "session");
 });
 
-it("rejects invalid credential combinations before sending a create", () => {
-  expect(() => createMcpServer({slug: "test", display_name: "Test", endpoint_url: "https://example.test/mcp",
-    enabled: true, auth_kind: "none", token: "secret-val", auth_header: null}, "session")).toThrow();
-  expect(() => createMcpServer({slug: "test", display_name: "Test", endpoint_url: "https://example.test/mcp",
-    enabled: true, auth_kind: "bearer_secret", token: "", auth_header: null}, "session")).toThrow();
+it("rejects invalid credential combinations before sending a create", async () => {
+  await expect(createMcpServer({slug: "test", display_name: "Test", endpoint_url: "https://example.test/mcp",
+    enabled: true, auth_kind: "none", token: "secret-val", auth_header: null}, "session")).rejects.toThrow();
+  await expect(createMcpServer({slug: "test", display_name: "Test", endpoint_url: "https://example.test/mcp",
+    enabled: true, auth_kind: "bearer_secret", token: "", auth_header: null}, "session")).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -70,8 +70,8 @@ it("creates and lists organization servers with inline write-only tokens", async
   const sent = vi.mocked(request).mock.calls.at(-1)?.[1]?.body;
   if (typeof sent !== "string") throw new Error("Expected a JSON request body");
   expect(JSON.parse(sent)).toEqual(data);
-  expect(() => createMcpServer({...data, endpoint_url: "https://me:pw@example.test/"}, "session")).toThrow();
-  expect(() => createMcpServer({...data, endpoint_url: "https://:pw@example.test/"}, "session")).toThrow();
+  await expect(createMcpServer({...data, endpoint_url: "https://me:pw@example.test/"}, "session")).rejects.toThrow();
+  await expect(createMcpServer({...data, endpoint_url: "https://:pw@example.test/"}, "session")).rejects.toThrow();
 });
 
 it("normalizes HTTPS endpoints and compares credential destinations case-insensitively on header name", () => {

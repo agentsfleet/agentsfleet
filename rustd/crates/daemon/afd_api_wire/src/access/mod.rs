@@ -343,6 +343,8 @@ fn valid_base_branch(value: &str, (): &()) -> garde::Result {
         part.is_empty() || part.starts_with('.') || part.to_ascii_lowercase().ends_with(".lock")
     });
     let bad = trimmed == "HEAD"
+        || trimmed == "@"
+        || trimmed.len() > 255
         || trimmed.starts_with('-')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')

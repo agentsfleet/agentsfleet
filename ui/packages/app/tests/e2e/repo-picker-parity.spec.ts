@@ -16,7 +16,12 @@ const REPOS = {
 const LONG_BRANCH = "release/2026-q4-production-hardening-and-zero-downtime-migration-branch";
 const BRANCHES = {
   default_branch: "main",
-  items: ["main", "dev", "staging", LONG_BRANCH],
+  items: [
+    { name: "main" },
+    { name: "dev" },
+    { name: "staging" },
+    { name: LONG_BRANCH },
+  ],
   next_cursor: null,
 };
 

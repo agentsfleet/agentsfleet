@@ -8,6 +8,7 @@ mod refresh;
 mod row;
 pub mod store;
 mod store_probe;
+mod store_write;
 
 pub use self::model::{
     AuthKind, EnabledMcpServer, MAX_AUTH_HEADER_LEN, MAX_DISPLAY_NAME_LEN, MAX_ENDPOINT_URL_LEN,

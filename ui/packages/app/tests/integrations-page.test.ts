@@ -86,14 +86,21 @@ describe("organization apps loading", () => {
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
-  it("forwards optional workspace_id searchParams for multi-org callers", async () => {
+  it("forwards valid UUIDv7 workspace_id searchParams and ignores malformed values", async () => {
+    const ws2 = "0199a801-1000-7000-8000-000000000002";
     getCatalog.mockResolvedValueOnce(CATALOG);
     listMcpServers.mockResolvedValueOnce({ items: [] });
-    const shell = await Page({ searchParams: Promise.resolve({ workspace_id: " ws-org-2 " }) });
-    expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token", "ws-org-2");
-    expect(listMcpServers).toHaveBeenCalledExactlyOnceWith("session-token", "ws-org-2");
+    const shell = await Page({ searchParams: Promise.resolve({ workspace_id: ` ${ws2} ` }) });
+    expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token", ws2);
+    expect(listMcpServers).toHaveBeenCalledExactlyOnceWith("session-token", ws2);
     const tools = shell.props.children[1].props.children;
-    expect(renderToStaticMarkup(await tools.type(tools.props))).toContain("ws-org-2");
+    expect(renderToStaticMarkup(await tools.type(tools.props))).toContain(ws2);
+
+    getCatalog.mockResolvedValueOnce(CATALOG);
+    listMcpServers.mockResolvedValueOnce({ items: [] });
+    await Page({ searchParams: Promise.resolve({ workspace_id: "not-a-uuid" }) });
+    expect(getCatalog).toHaveBeenLastCalledWith("session-token");
+    expect(listMcpServers).toHaveBeenLastCalledWith("session-token");
   });
 
   it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {

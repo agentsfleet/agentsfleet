@@ -7,7 +7,7 @@ import { sameMcpDestination } from "@/lib/api/mcp-destination";
 import type { McpAuthKind, McpServer } from "@/lib/api/mcp-servers";
 import { presetSettings, type McpFormSettings, type Preset } from "../mcp-presets";
 import { addMcpServer, editMcpServer, type McpPatchInput } from "../mcp-actions";
-import { HostedSignIn } from "./HostedMcpConnection";
+import { DisplayNameField, McpServerFormFields } from "./McpServerFormFields";
 import { failure } from "./mcp-errors";
 
 type Props = {
@@ -23,28 +23,10 @@ type Props = {
   restoreFocus: (event: Event) => void;
 };
 
-const selectStyle = "min-h-11 w-full rounded-control border border-border bg-background px-lg py-sm text-label text-foreground max-summary:text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-
-function suggestedSlug(name: string, servers: McpServer[]) {
-  const stem = name.normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu, "").replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "").slice(0, 32).replace(/-$/, "") || "mcp-server";
-  let value = stem;
-  for (let n = 2; servers.some(server => server.slug === value); n++) {
-    const suffix = `-${n}`;
-    value = stem.slice(0, 32 - suffix.length).replace(/-$/, "") + suffix;
-  }
-  return value;
-}
-
-function settings(server: McpServer | null): McpFormSettings {
-  return {
-    display_name: server?.display_name ?? "",
-    endpoint_url: server?.endpoint_url ?? "",
-    auth_kind: server?.auth_kind ?? "none",
-    auth_header: server?.auth_header ?? null,
-    enabled: server?.enabled ?? true,
-  };
-}
+type CustomDraftRef = {
+  draft: McpFormSettings;
+  slug: string | null;
+};
 
 export function McpServerEditor({
   workspace,
@@ -65,7 +47,7 @@ export function McpServerEditor({
   const [preset, setPreset] = useState(initialPreset);
   const [draft, setDraft] = useState<McpFormSettings>(() => initialPreset ? presetSettings(initialPreset) : settings(server));
   const [credentialInput, setCredentialInput] = useState("");
-  const custom = useRef({draft: settings(null), slug: null as string | null});
+  const custom = useRef<CustomDraftRef>({draft: settings(null), slug: null});
   const [slug, setSlug] = useState<string | null>(server?.slug ?? null);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -93,9 +75,9 @@ export function McpServerEditor({
     setError("");
   }
 
-const AUTH_KINDS: readonly McpAuthKind[] = ["none", "bearer_secret", "header_secret"];
-const isMcpAuthKind = (value: string): value is McpAuthKind =>
-  AUTH_KINDS.some(kind => kind === value);
+  function changeDisplayName(display_name: string) {
+    setDraft({...draft, display_name});
+  }
 
   function changeAuthKind(nextAuth: McpAuthKind) {
     setDraft({
@@ -197,39 +179,6 @@ const isMcpAuthKind = (value: string): value is McpAuthKind =>
     });
   }
 
-  const nameField = (
-    <div className="grid gap-sm">
-      <Label htmlFor={id + "name"}>Display name</Label>
-      <Input
-        id={id + "name"}
-        required
-        maxLength={128}
-        value={draft.display_name}
-        onChange={e => setDraft({...draft, display_name: e.target.value})}
-      />
-    </div>
-  );
-
-  const authHint = draft.auth_kind === "none"
-    ? base?.has_token
-      ? "Saving with no authentication removes the saved token."
-      : "Use for servers that allow access without credentials."
-    : draft.auth_kind === "bearer_secret"
-      ? "Enter a token or API key accepted by this server."
-      : "Use the header name from the server’s setup guide and enter its value.";
-
-  const tokenLabel = draft.auth_kind === "header_secret" ? "Header value" : "Token or API key";
-  const tokenPlaceholder = canKeepSavedToken
-    ? "Leave blank to keep saved token"
-    : draft.auth_kind === "header_secret"
-      ? "Paste header value"
-      : "Paste token or API key";
-  const tokenHint = canKeepSavedToken
-    ? "Leave blank to keep the saved token. Enter a replacement to rotate it."
-    : base?.has_token
-      ? "Enter a token for the new endpoint or authentication settings."
-      : "Saved for your organization. The value is hidden after saving.";
-
   return (
     <Dialog
       open
@@ -257,115 +206,32 @@ const isMcpAuthKind = (value: string): value is McpAuthKind =>
             }
           }}
         >
-          {!base && presets.length > 0 && (
-            <div className="grid gap-sm">
-              <Label htmlFor={id + "preset"}>Quick setup</Label>
-              <select
-                id={id + "preset"}
-                className={selectStyle}
-                disabled={pending}
-                value={preset?.name ?? ""}
-                onChange={e => choosePreset(e.target.value)}
-              >
-                <option value="">Custom server</option>
-                {presets.map(item => (
-                  <option key={item.name} value={item.name}>
-                    {item.name}{item.read_only ? " (read-only)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {preset ? (
-            <div id={id + "url"} tabIndex={-1} className="grid min-w-0 gap-sm rounded-control bg-muted p-lg text-label" aria-live="polite">
-              <span className="font-mono wrap-anywhere">{preset.url}</span>
-              <span className="font-medium">{preset.header ? "Custom header · " + preset.header : "Bearer token"}</span>
-              <p className="text-muted-foreground">{preset.hint}</p>
-            </div>
-          ) : nameField}
-
-          {!preset && (
-            <div className="grid gap-sm">
-              <Label htmlFor={id + "url"}>Endpoint URL</Label>
-              <Input
-                id={id + "url"}
-                type="url"
-                readOnly={managed}
-                required
-                maxLength={2048}
-                className="font-mono"
-                placeholder="https://"
-                value={draft.endpoint_url}
-                onChange={e => setDraft({...draft, endpoint_url: e.target.value})}
-              />
-            </div>
-          )}
-
-          {managed && base && (
-            <div className="flex flex-wrap items-center justify-between gap-md">
-              <span className="text-label text-muted-foreground">Authentication · Browser sign-in</span>
-              {canReconnect && <HostedSignIn workspace={workspace} provider={base.slug} label="Sign in again" />}
-            </div>
-          )}
-
-          {!managed && !preset && (
-            <div className="grid gap-sm">
-              <Label htmlFor={id + "auth"}>Authentication</Label>
-              <select
-                aria-describedby={id + "auth-hint"}
-                className={selectStyle}
-                id={id + "auth"}
-                value={draft.auth_kind}
-                onChange={e => {
-                  if (isMcpAuthKind(e.target.value)) changeAuthKind(e.target.value);
-                }}
-              >
-                <option value="none">No authentication</option>
-                <option value="bearer_secret">Bearer token</option>
-                <option value="header_secret">Custom header</option>
-              </select>
-              <p id={id + "auth-hint"} className="text-label text-muted-foreground">{authHint}</p>
-            </div>
-          )}
-
-          {!managed && !preset && draft.auth_kind === "header_secret" && (
-            <div className="grid gap-sm">
-              <Label htmlFor={id + "header"}>Header name</Label>
-              <Input
-                id={id + "header"}
-                className="font-mono"
-                required
-                placeholder="X-API-Key"
-                value={draft.auth_header ?? ""}
-                onChange={e => setDraft({...draft, auth_header: e.target.value})}
-              />
-            </div>
-          )}
-
-          {usesToken && (
-            <div className="grid gap-sm">
-              <Label htmlFor={id + "credential"}>{tokenLabel}</Label>
-              <Input
-                id={id + "credential"}
-                type="password"
-                className="font-mono ph-no-capture ph-no-record"
-                autoComplete="off"
-                spellCheck={false}
-                required={!canKeepSavedToken}
-                aria-describedby={id + "credential-hint"}
-                placeholder={tokenPlaceholder}
-                value={credentialInput}
-                onChange={e => setCredentialInput(e.target.value)}
-              />
-              <p id={id + "credential-hint"} className="text-eyebrow leading-eyebrow text-text-dim">{tokenHint}</p>
-            </div>
-          )}
+          <McpServerFormFields
+            id={id}
+            base={base}
+            preset={preset}
+            presets={presets}
+            pending={pending}
+            managed={managed}
+            canReconnect={canReconnect}
+            workspace={workspace}
+            draft={draft}
+            credentialInput={credentialInput}
+            usesToken={usesToken}
+            canKeepSavedToken={canKeepSavedToken}
+            onChoosePreset={choosePreset}
+            onChangeDisplayName={changeDisplayName}
+            onChangeDraft={setDraft}
+            onChangeAuthKind={changeAuthKind}
+            onChangeCredential={setCredentialInput}
+          />
 
           <details ref={advanced} className="border-y border-border-subtle">
             <summary className="cursor-pointer py-md text-label font-medium leading-6 pointer-coarse:min-h-11">Advanced</summary>
             <div className="grid gap-sm pb-lg">
-              {preset && nameField}
+              {preset && (
+                <DisplayNameField id={id} value={draft.display_name} onChange={changeDisplayName} />
+              )}
               <Label htmlFor={id + "slug"}>Slug</Label>
               <Input
                 id={id + "slug"}
@@ -411,4 +277,25 @@ const isMcpAuthKind = (value: string): value is McpAuthKind =>
       </DialogContent>
     </Dialog>
   );
+}
+
+function suggestedSlug(name: string, servers: McpServer[]) {
+  const stem = name.normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu, "").replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "").slice(0, 32).replace(/-$/, "") || "mcp-server";
+  let value = stem;
+  for (let n = 2; servers.some(server => server.slug === value); n++) {
+    const suffix = `-${n}`;
+    value = stem.slice(0, 32 - suffix.length).replace(/-$/, "") + suffix;
+  }
+  return value;
+}
+
+function settings(server: McpServer | null): McpFormSettings {
+  return {
+    display_name: server?.display_name ?? "",
+    endpoint_url: server?.endpoint_url ?? "",
+    auth_kind: server?.auth_kind ?? "none",
+    auth_header: server?.auth_header ?? null,
+    enabled: server?.enabled ?? true,
+  };
 }

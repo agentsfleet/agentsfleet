@@ -291,7 +291,10 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
     route.fulfill({
       json: {
         default_branch: "main",
-        items: ["main", "release/2026-q4-production-hardening-branch"],
+        items: [
+          {name: "main"},
+          {name: "release/2026-q4-production-hardening-branch"},
+        ],
         next_cursor: null,
       },
     }),

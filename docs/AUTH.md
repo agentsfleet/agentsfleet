@@ -1430,13 +1430,16 @@ Scopes: `connector:write` gates connection and authenticated callback completion
 App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`Ownership::CurrentTenant`).
 They live under `/v1/tenants/me/connectors*` and `/v1/tenants/me/mcp-servers*`.
 GitHub discovery lives at `/v1/tenants/me/connectors/github/repositories` and `/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`.
-Multi-organization callers may pass `?workspace_id=<uuidv7>` to select the owning organization through a workspace they belong to.
+
+Multi-organization callers may pass `?workspace_id=<uuidv7>` to select the owning organization via a workspace.
 Invited organization `member`s may `GET` organization apps, MCP servers, and GitHub discovery.
 Writes (`POST`, `PATCH`, `DELETE`) enforce `OWNER_ONLY` (`403 UZ-AUTH-026`).
 
 `POST /v1/tenants/me/connectors/{provider}/connect` (Bearer, `connector:write`, `OWNER_ONLY`) mints a **signed single-use `state`**. A Hash-based Message Authentication Code (HMAC) signs the organization (`tenant_id`), a keyed tag of the starter identity, a nonce, and expiry. The provider receives the tag, never the raw identity-provider subject.
 
-The provider returns to `GET https://<APP_HOST>/api/connectors/{provider}/callback`. The signed-in dashboard forwards its current Bearer token and the original query to `POST /v1/connectors/{provider}/callback`. That endpoint requires `connector:write`, the same identity that started the state, and current owner access to the state organization (`tenant_id`). It checks those three conditions before consuming the nonce, exchanging a provider code, or writing a connector row, then redirects the browser to `/settings/apps#app-{provider}`. A copied provider URL therefore cannot bind the approving person's provider account to the starter's organization. The API host serves no `GET` on that path, so a provider registration must name the dashboard URL.
+The provider returns to `GET https://<APP_HOST>/api/connectors/{provider}/callback`. The signed-in dashboard forwards its Bearer token and query to `POST /v1/connectors/{provider}/callback`. That route requires `connector:write`, the starter identity, and owner access to the state organization (`tenant_id`).
+
+It verifies those three checks before consuming the nonce, exchanging a code, or writing rows. On success, it redirects the browser to `/settings/apps#app-{provider}`. A copied URL cannot bind another person's provider account, and the API host serves no `GET` there.
 
 A missing state is malformed (`UZ-REQ-001`). A forged, expired, replayed, or identity-mismatched state returns `UZ-CONN-002 connector_state_invalid`.
 
@@ -1458,13 +1461,13 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 - **Zoho Desk, Jira, Linear** (M108) are OAuth-2.0 code exchanges that issue a **refresh token**. The callback trades the `code` for `{access_token, refresh_token, expires_in}` and vaults a refresh handle. Jira's hook additionally resolves the Atlassian **cloud id** via the accessible-resources probe (bounded); Zoho captures its data-center label.
 
   The broker later mints fresh access tokens from the refresh handle (see *Broker refresh-mint* below). The runner never sees the refresh token.
-- **Apps reached over an MCP server** (the `-mcp` IDs, such as `notion-mcp`) run OAuth 2.0 with S256 PKCE. The callback saves the token in `vault.tenant_secrets` and the organization's `connector.mcp_servers` row in one transaction.
-  Custom MCP servers save write-only inline tokens sealed to `(tenant_id, server_id)` in `vault.tenant_secrets`.
-  Reads return only the `has_token` boolean.
-  A blank edit keeps the saved token only when the normalized HTTPS endpoint, `auth_kind`, and case-insensitive header name match.
-  Routing changes require token rotation, and `auth_kind: "none"` deletes the saved token.
+- **Apps reached over an MCP server** (such as `notion-mcp`) run OAuth 2.0 with S256 PKCE. The callback saves the token in `vault.tenant_secrets` and `connector.mcp_servers` in one transaction. The daemon renews hosted OAuth tokens itself; runs receive only the access token.
 
-  The daemon renews hosted OAuth tokens itself. A run receives only the access token.
+  Custom MCP servers store write-only inline tokens sealed to `(tenant_id, server_id)` in `vault.tenant_secrets`.
+  Reads return only the `has_token` boolean.
+  Blank edits keep a token only when endpoint, `auth_kind`, and case-insensitive header name match.
+
+  Routing changes require token rotation, and `auth_kind: "none"` deletes the saved token.
 - **Pushover** is a **subscription** connector (`Archetype::Subscription`). The deployment holds one platform bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state.
 
   On return, the dashboard strips `pushover_user_key` from the query and sends it in a POST body to `POST /v1/connectors/pushover/callback`. The daemon verifies and spends the state, then validates the key at `https://api.pushover.net/1/users/validate.json`. It seals `{integration: "pushover", user_key, connected_at_ms}` (`connection`) under `pushover` in the organization vault (`vault.tenant_secrets`).
@@ -1474,10 +1477,12 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
-  Every new or replaced `custom_secret` requires one of those three sign-in shapes and a canonical destination `host`.
-  Inputs accept a hostname or HTTP/HTTPS URL normalized to lowercase hostname, rejecting URL credentials and invalid hosts.
-  Hostless secret creation is retired. Legacy hostless rows stay readable and deletable until replaced with a host.
-  A workspace may hold several sign-ins per host, such as two accounts or a saved token beside a connected app.
+  Every new or replaced `custom_secret` requires one of those three shapes and a destination `host`.
+  Inputs accept a hostname or HTTP/HTTPS URL normalized to lowercase, rejecting credentials and invalid hosts.
+
+  Hostless secret creation is retired.
+  Legacy hostless rows stay readable and deletable until replaced with a host.
+  A workspace may hold several sign-ins per host, such as two accounts beside a connected app.
 
   On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; otherwise the guard sends nothing and lists the names.
 
@@ -1487,7 +1492,9 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
 The rows themselves:
 
-- **Per-install handle** `<provider>` (and `mcp:<server_id>` for custom MCP inline credentials) in the **organization** vault (`vault.tenant_secrets`): Slack keeps `{bot_token}`, and an app reached over an MCP server keeps only token fields. Pushover keeps `{integration, user_key, connected_at_ms}` and never enters a runner. GitHub stores `{integration, installation_id, connected_at_ms}`, while refresh providers store `{integration, refresh_token, connected_at_ms}` plus refresh or webhook fields.
+- **Per-install handle** `<provider>` (or `mcp:<server_id>` for custom MCP tokens) lives in `vault.tenant_secrets`. Slack keeps `{bot_token}`, and hosted MCP apps keep only token fields. Pushover keeps `{integration, user_key, connected_at_ms}` and never enters a runner.
+
+  GitHub stores `{integration, installation_id, connected_at_ms}`. Refresh providers store `{integration, refresh_token, connected_at_ms}` plus refresh or webhook fields.
 
   Public account IDs (`cloud_id`, `org_id`) live in `connector.installs.external_account_id`. Display and routing fields (`team_name`, `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`) live in `connector.installs.metadata`. When Linear or Zoho org discovery returns `None`, fallback display fields stay on the brokered handle.
 

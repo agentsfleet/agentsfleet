@@ -81,20 +81,7 @@ pub(crate) async fn create<D: TenantPlane>(
                 .await?;
         let parsed = input::create(&body)?;
         let who = access(&owned, &person);
-        if !services
-            .creations()
-            .has_replay_receipt(who, &parsed.operation_id)
-            .await
-            .map_err(fleet_refusal)?
-        {
-            verify_initial_repositories(services.as_ref(), &owned.tenant, &parsed.repositories)
-                .await?;
-        }
-        services
-            .creations()
-            .create(who, &parsed, services.now())
-            .await
-            .map_err(fleet_refusal)?
+        create_verified_json(services.as_ref(), &owned.tenant, who, &parsed).await?
     };
     if !created.replayed {
         services.analytics().report(&Telemetry::Fleet {
@@ -108,19 +95,46 @@ pub(crate) async fn create<D: TenantPlane>(
     render::created(services.as_ref(), &owned.workspace, created).await
 }
 
+async fn create_verified_json<D: TenantPlane>(
+    services: &D,
+    tenant: &Uuid7,
+    who: Access<'_>,
+    parsed: &Valid<CreateFleetRequest>,
+) -> Result<CreatedFleet, Refusal> {
+    let github_repos = validate_initial_repositories(&parsed.repositories)?;
+    let now = services.now();
+    if !github_repos.is_empty() {
+        if let Some(replayed) = services
+            .creations()
+            .try_replay(who, parsed, now)
+            .await
+            .map_err(fleet_refusal)?
+        {
+            return Ok(replayed);
+        }
+        services
+            .github()
+            .verify_repositories(tenant, &github_repos)
+            .await
+            .map_err(github_discovery_refusal)?;
+    }
+    services
+        .creations()
+        .create(who, parsed, now)
+        .await
+        .map_err(fleet_refusal)
+}
+
 async fn create_without_files<D: TenantPlane>(
     services: &D,
+    tenant: &Uuid7,
     who: Access<'_>,
     parsed: &Valid<CreateFleetRequest>,
 ) -> Result<CreatedFleet, Refusal> {
     if parsed.message.is_empty() {
         return Err(Refusal::malformed(input::empty_message_detail()));
     }
-    services
-        .creations()
-        .create(who, parsed, services.now())
-        .await
-        .map_err(fleet_refusal)
+    create_verified_json(services, tenant, who, parsed).await
 }
 
 async fn create_multipart<D: TenantPlane>(
@@ -132,28 +146,41 @@ async fn create_multipart<D: TenantPlane>(
     let (parsed, mut form) =
         multipart::open_multipart(request, input::create_allowing_empty).await?;
     let who = access(owned, person);
-    if !services
-        .creations()
-        .has_replay_receipt(who, &parsed.operation_id)
-        .await
-        .map_err(fleet_refusal)?
-    {
-        verify_initial_repositories(services, &owned.tenant, &parsed.repositories).await?;
-    }
+    let github_repos = validate_initial_repositories(&parsed.repositories)?;
     let Some(first_part) = multipart::next_file_part(&mut form, || {
         ensure_storage_ready(services.uploads(), &owned.workspace, None)
     })
     .await?
     else {
-        return create_without_files(services, who, &parsed).await;
+        return create_without_files(services, &owned.tenant, who, &parsed).await;
     };
     let operation = Uuid7::parse(&parsed.operation_id)
         .map_err(|_bad| Refusal::malformed(input::DETAIL_OPERATION_ID))?;
-    let (fleet_id, replayed_shell) = services
+    let (fleet_id, replayed_shell) = if github_repos.is_empty() {
+        services
+            .creations()
+            .ensure_fleet(who, &parsed, services.now())
+            .await
+            .map_err(fleet_refusal)?
+    } else if let Some(existing_fleet) = services
         .creations()
-        .ensure_fleet(who, &parsed, services.now())
+        .try_replay_shell(who, &parsed)
         .await
-        .map_err(fleet_refusal)?;
+        .map_err(fleet_refusal)?
+    {
+        (existing_fleet, true)
+    } else {
+        services
+            .github()
+            .verify_repositories(&owned.tenant, &github_repos)
+            .await
+            .map_err(github_discovery_refusal)?;
+        services
+            .creations()
+            .ensure_fleet(who, &parsed, services.now())
+            .await
+            .map_err(fleet_refusal)?
+    };
     let upload_ids = store_create_parts(
         services.uploads(),
         &owned.workspace,
@@ -247,16 +274,15 @@ async fn store_create_part(
         })
 }
 
-/// Validates initial checkout repositories before creating the fleet or
-/// staging Turn 1: rejects duplicate entries, checkout folder basename
-/// collisions, disconnected GitHub, and unauthorized GitHub repositories.
-async fn verify_initial_repositories<D: TenantPlane>(
-    services: &D,
-    tenant: &Uuid7,
+/// Validates initial checkout repositories unconditionally before any replay
+/// shortcut or fleet creation: rejects duplicate entries and checkout folder
+/// basename collisions (`UZ-AGT-034`), and returns the GitHub repository names
+/// requiring organization installation verification.
+fn validate_initial_repositories(
     repositories: &[InitialFleetRepository],
-) -> Result<(), Refusal> {
+) -> Result<Vec<String>, Refusal> {
     if repositories.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut seen_repos: std::collections::BTreeSet<(&'static str, String)> =
         std::collections::BTreeSet::new();
@@ -280,14 +306,7 @@ async fn verify_initial_repositories<D: TenantPlane>(
             github_repos.push(trimmed.to_owned());
         }
     }
-    if !github_repos.is_empty() {
-        services
-            .github()
-            .verify_repositories(tenant, &github_repos)
-            .await
-            .map_err(github_discovery_refusal)?;
-    }
-    Ok(())
+    Ok(github_repos)
 }
 
 /// Where a first message came from, by the class of the credential that sent it.
