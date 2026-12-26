@@ -180,7 +180,6 @@ Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[r
 | `dev_namespace` | `AGENTSFLEET_DEV_NAMESPACE` | Several developers share one NATS cluster |
 | `wake_queue_capacity_fleets` | `AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY`, then `default_wake_queue_size` | Wake-ups are evicted under load |
 | `default_wake_queue_size` | 1,024 | You want another queue size when neither of the above names one |
-| `max_wake_queue_size` | 65,536 | You need a wake queue larger than 65,536 |
 
 #### `[fleet.turns]` and `[fleet.turns.checkpoints]`
 
@@ -467,6 +466,8 @@ The runner and the guest agent inside each sandbox use the same frame size limit
 
 ### Boot checks
 
+A setting has a highest value only where Postgres, the operating system, a message size, a provider or the number's own type forces one.
+
 For an invalid file, `agentsfleetd` reports `UZ-STARTUP-001` and names `AGENTSFLEET_CONFIG_FILE` before opening a socket.
 `agentsfleet-runner run` prints the same code and exits before sending telemetry or connecting to the daemon.
 
@@ -474,20 +475,19 @@ For an invalid file, `agentsfleetd` reports `UZ-STARTUP-001` and names `AGENTSFL
 |---|---|---|
 | both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]`, `[setup]` and `[context]` daemon sections, and the runner's `[telemetry]` | a typo must not pass as a default |
 | both | a count, size or timeout of `0` | zero disables the limit it names |
-| both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
+| both | a default above its ceiling: page sizes, `min_connections` above `max_connections` | the default could never be served |
 | both | a URL that is not absolute HTTP or HTTPS, or that embeds a user or password | credentials never ride a URL |
-| daemon | `max_in_flight_requests` or `max_sse_streams` over 65,536; `max_concurrent_recovery_assignments` over 64 | bounds on one process |
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
 | daemon | `max_message_mib` over 32; `max_control_message_mib` over 2 | the runner frame sizes |
-| daemon | `ttl_seconds` outside 29 to 3,600, or an uncordon time outside the heartbeat and offline times | a heartbeat TTL must outlive several heartbeats |
+| daemon | `ttl_seconds` under 29, or an uncordon time outside the heartbeat and offline times | a heartbeat TTL must outlive several heartbeats |
 | daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` − 10 (self-fence margin) and half the offline time − 1 | each `Up::Heartbeat` renews the host connection heartbeat ahead of self-fence |
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
-| daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |
-| daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |
-| daemon | `[auth]` lifetimes over one day or provider calls over 60 seconds | each would weaken sign-in |
-| daemon | `installation_token_ttl_minutes` over 60 | GitHub's own ceiling |
+| daemon | `max_connections` over 262,143 | the most connections one Postgres server takes |
+| daemon | `recall_timeout_ms` over 15,000 | a lookup must end inside the runner's own call |
+| daemon | `installation_token_ttl_minutes` over 60 | GitHub ends the token then |
 | runner | `[egress] connect_timeout_seconds` above `request_timeout_seconds` | connecting is part of the request |
 | runner | `default_shell_timeout_seconds` over 2,147,483 | the longest timer tokio holds |
+| runner | `cpu_millicores` over 32,000; `pids_max` over 4,194,304 | Firecracker's 32 virtual processors, and the kernel's own most |
 | runner | `max_shell_processes_per_run` of 8 or fewer | the 8 newest shells are never closed to make room |
 | runner | `max_subagent_depth` over 2 or `[daemon] call_timeout_seconds` of 12 or less | subagents can nest only twice and the daemon needs time to answer |
 | runner | `max_activity_batches_held` under 2 | one batch in flight and one queued |

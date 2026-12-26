@@ -65,25 +65,30 @@ impl Default for PoolDefaults {
     }
 }
 
+/// The most connections one Postgres server takes, whatever its
+/// `max_connections` says (`MAX_BACKENDS`, 18 bits).
+// limit: DB01
+pub const POSTGRES_CONNECTIONS_MAX: u32 = 262_143;
+
 /// Checked together after file and environment precedence has been applied.
 #[derive(Debug, Clone, Copy, Validate)]
 pub struct PoolSettings {
-    #[garde(range(min = 1, max = 65_535))]
+    #[garde(range(min = 1, max = POSTGRES_CONNECTIONS_MAX))]
     /// Maximum open sessions for this process and database role.
     pub max_connections: u32,
     #[garde(range(max = self.max_connections))]
     /// Sessions warmed before traffic and retained while idle.
     pub min_connections: u32,
-    #[garde(range(min = 1, max = 86_400_000))]
+    #[garde(range(min = 1))]
     /// Deadline for obtaining a pooled session, including a new handshake.
     pub acquire_timeout_ms: u64,
-    #[garde(range(min = 1, max = 86_400_000))]
+    #[garde(range(min = 1))]
     /// Deadline for the direct startup connection probe.
     pub connect_timeout_ms: u64,
     #[garde(range(min = 1, max = self.max_lifetime_seconds))]
     /// Unused lifetime before the pool closes a session.
     pub idle_timeout_seconds: u64,
-    #[garde(range(min = 1, max = 31_536_000))]
+    #[garde(range(min = 1))]
     /// Total lifetime before the pool replaces a session.
     pub max_lifetime_seconds: u64,
     #[garde(range(max = self.idle_timeout_seconds.saturating_mul(1000).saturating_sub(1)))]

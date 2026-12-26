@@ -5,6 +5,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use af_core::env::EnvSource;
 use garde::Validate;
+use tokio::sync::Semaphore;
 
 use super::{Fault, Refusal};
 
@@ -55,9 +56,11 @@ pub(crate) const CHECKPOINT_CIPHER_KNOB: &str = "AGENTSFLEET_CHECKPOINT_CIPHER";
 struct Readings {
     #[garde(skip)]
     clock: RunClock,
-    #[garde(custom(|value: &NonZeroUsize, &()| maximum::<64>(value.get())))]
+    #[garde(skip)]
     assignments: NonZeroUsize,
-    #[garde(custom(|value: &NonZeroUsize, &()| maximum::<65_536>(value.get())))]
+    // limit: DM01
+    // A semaphore counts the open requests, up to the most one counts.
+    #[garde(custom(|value: &NonZeroUsize, &()| maximum::<{ Semaphore::MAX_PERMITS }>(value.get())))]
     requests: NonZeroUsize,
 }
 

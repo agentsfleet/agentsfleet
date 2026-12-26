@@ -8,25 +8,25 @@ use serde::Deserialize;
 #[serde(default, deny_unknown_fields)]
 pub struct PipelineSettings {
     /// Seconds between metric collection and export.
-    #[garde(range(min = 1, max = 86_400))]
+    #[garde(range(min = 1))]
     pub metrics_export_interval_seconds: u64,
     /// Maximum wait before exporting a partial span batch.
-    #[garde(range(min = 1, max = 3600))]
+    #[garde(range(min = 1))]
     pub trace_export_interval_seconds: u64,
     /// Maximum wait before exporting a partial log batch.
-    #[garde(range(min = 1, max = 3600))]
+    #[garde(range(min = 1))]
     pub log_export_interval_seconds: u64,
     /// Optional file override for each export request's timeout.
-    #[garde(range(min = 1, max = 300))]
+    #[garde(range(min = 1))]
     pub export_timeout_seconds: Option<u64>,
     /// Maximum queued spans across this process.
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub trace_queue_capacity: usize,
     /// Maximum spans in one export batch.
     #[garde(range(min = 1, max = self.trace_queue_capacity))]
     pub trace_batch_size: usize,
     /// Maximum queued log records across this process.
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub log_queue_capacity: usize,
     /// Maximum log records in one export batch.
     #[garde(range(min = 1, max = self.log_queue_capacity))]

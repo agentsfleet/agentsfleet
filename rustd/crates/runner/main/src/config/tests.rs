@@ -112,12 +112,12 @@ const INVALID_PROFILES: &[(&str, &str)] = &[
         "connect_timeout_seconds",
     ),
     (
-        "[inference]\nstream_idle_timeout_seconds=3601",
+        "[inference]\nstream_idle_timeout_seconds=0",
         "stream_idle_timeout_seconds",
     ),
     ("[provider_retries]\nmax_attempts=0", "max_attempts"),
     (
-        "[provider_retries]\nmax_stream_open_attempts=11",
+        "[provider_retries]\nmax_stream_open_attempts=0",
         "max_stream_open_attempts",
     ),
     (

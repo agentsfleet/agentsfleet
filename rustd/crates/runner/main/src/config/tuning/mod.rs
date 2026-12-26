@@ -33,7 +33,8 @@ const SHELL_TIMEOUT_SECONDS_MAX: u64 = guffbolt::tools::process::oneshot::TIMEOU
 /// at or below their count would not hold.
 const SHELL_PROCESSES_MIN: usize = guffbolt::tools::process::sessions::SESSIONS_PROTECTED + 1;
 
-/// A restore checks a checkpoint's children against this depth.
+/// The daemon opens no subagent below this depth, and a restore checks a
+/// checkpoint's children against it.
 const SUBAGENT_DEPTH_MAX: u8 = afr_agent::RunLimits::DEFAULT.caps.depth;
 
 /// One live-tail batch in flight and one queued.

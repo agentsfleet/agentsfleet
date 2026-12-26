@@ -10,8 +10,8 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    HEARTBEAT_SELF_FENCE_MARGIN, HOST_HEARTBEAT_INTERVAL, HOST_HEARTBEAT_TTL, MAX_RUN_SECONDS,
-    RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
+    HEARTBEAT_SELF_FENCE_MARGIN, HOST_HEARTBEAT_INTERVAL, HOST_HEARTBEAT_TTL, RENEWAL_WINDOW,
+    STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
 };
 
 mod run;
@@ -79,10 +79,6 @@ const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() < UNCORDON_AFTER.as_nanos()
         && UNCORDON_AFTER.as_nanos() < RUNNER_OFFLINE_AFTER.as_nanos(),
     "lifting quarantine requires several healthy beats before another offline interval"
-);
-const _: () = assert!(
-    RUN_TTL.as_secs() <= MAX_RUN_SECONDS,
-    "the default host heartbeat lifetime must be one a deployment may configure"
 );
 
 #[cfg(test)]

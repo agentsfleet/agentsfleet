@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use af_core::timing::{DAY, MAX_RUN_SECONDS};
-
 use super::{
     HEARTBEAT_INTERVAL, MIN_RUN_SECONDS, RUN_TTL, RUNNER_OFFLINE_AFTER, RunClock, RunSettings,
     SANDBOX_PARK_IDLE, UNCORDON_AFTER,
@@ -48,19 +46,32 @@ fn omitted_offline_threshold_follows_ttl_and_an_explicit_threshold_wins() -> Che
     Ok(())
 }
 
+/// A deployment may hold a run, a silent runner and a parked sandbox for as
+/// long as it says: two hours, a day and a week here.
+#[test]
+fn long_times_are_a_deployments_to_choose() -> Checked {
+    let settings = RunSettings {
+        ttl_seconds: 7_200,
+        offline_after_seconds: Some(86_400),
+        sandbox_idle_park_seconds: 604_800,
+        ..RunSettings::default()
+    };
+    let clock = RunClock::new(&garde::Unvalidated::new(settings).validate()?);
+    assert_eq!(clock.ttl(), Duration::from_hours(2));
+    assert_eq!(clock.offline_after(), Duration::from_hours(24));
+    Ok(())
+}
+
 #[test]
 fn each_invalid_safety_relationship_is_rejected() -> Checked {
-    let changes: [fn(&mut RunSettings); 10] = [
+    let changes: [fn(&mut RunSettings); 7] = [
         |s| s.ttl_seconds = MIN_RUN_SECONDS - 1,
-        |s| s.ttl_seconds = MAX_RUN_SECONDS + 1,
         |s| s.heartbeat_interval_seconds = 0,
         |s| s.heartbeat_interval_seconds = 53,
         |s| s.offline_after_seconds = Some(s.ttl_seconds - 1),
-        |s| s.offline_after_seconds = Some(MAX_RUN_SECONDS * 3 + 1),
         |s| s.healthy_before_uncordon_seconds = s.heartbeat_interval_seconds,
         |s| s.healthy_before_uncordon_seconds = RUNNER_OFFLINE_AFTER.as_secs(),
         |s| s.sandbox_idle_park_seconds = 0,
-        |s| s.sandbox_idle_park_seconds = DAY.as_secs() + 1,
     ];
     for change in changes {
         let mut settings = RunSettings::default();

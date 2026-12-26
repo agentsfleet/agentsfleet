@@ -14,10 +14,10 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 #[serde(default, deny_unknown_fields)]
 pub struct TimeoutSettings {
     /// Maximum time to establish a physical provider connection.
-    #[garde(range(min = 1, max = 120))]
+    #[garde(range(min = 1))]
     pub connect_timeout_seconds: u64,
     /// Longest a provider may send no byte: before its answer, or during it.
-    #[garde(range(min = 1, max = 3600))]
+    #[garde(range(min = 1))]
     pub stream_idle_timeout_seconds: u64,
 }
 

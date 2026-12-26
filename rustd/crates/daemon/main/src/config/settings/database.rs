@@ -16,8 +16,9 @@ pub(in crate::config) struct Database {
     pub api: afd_db::config::PoolOverrides,
     #[garde(dive)]
     pub migration: Migration,
-    /// Connections this daemon may hold.
-    #[garde(range(min = 1, max = 65_535))]
+    /// Connections this daemon may hold, up to the most Postgres itself takes.
+    // limit: DB01
+    #[garde(range(min = 1, max = afd_db::config::POSTGRES_CONNECTIONS_MAX))]
     pub max_connections: u32,
     /// Connections kept open so the first requests after idle are fast.
     /// Unset, a quarter of the resolved ceiling: 5 of the default 20.
@@ -86,9 +87,9 @@ pub(in crate::config) struct Migration {
     pub max_lifetime_seconds: Option<u64>,
     #[garde(skip)]
     pub ping_after_idle_ms: Option<u64>,
-    #[garde(range(min = 1, max = 1000))]
+    #[garde(range(min = 1))]
     pub lock_max_attempts: u32,
-    #[garde(range(min = 1, max = 300_000 / u64::from(self.lock_max_attempts.max(1))))]
+    #[garde(range(min = 1))]
     pub lock_retry_interval_ms: u64,
 }
 

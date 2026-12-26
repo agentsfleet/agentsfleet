@@ -76,7 +76,6 @@ mod tests {
     fn out_of_range_retry_and_export_settings_refuse_startup_by_section()
     -> Result<(), Box<dyn std::error::Error>> {
         for (contents, section) in [
-            ("[outbound.retries]\nmax_attempts = 11", "outbound.retries"),
             ("[outbound.retries]\nmax_attempts = 0", "outbound.retries"),
             (
                 "[telemetry]\nmetrics_export_interval_seconds = 0",

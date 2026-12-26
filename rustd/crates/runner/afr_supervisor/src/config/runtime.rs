@@ -10,16 +10,18 @@ use std::time::Duration;
 #[serde(default, deny_unknown_fields)]
 pub struct RuntimeSettings {
     /// Total bounded daemon sends, including the first send.
-    #[garde(range(min = 1, max = 10))]
+    #[garde(range(min = 1))]
     pub daemon_max_attempts: usize,
     /// Initial jittered pause for bounded calls and connection recovery.
     #[garde(range(min = 1, max = self.daemon_max_backoff_ms))]
     pub daemon_initial_backoff_ms: u64,
     /// Exponential ceiling before jitter; reconnect and reports are unbounded in count.
-    #[garde(range(min = 1, max = 30_000))]
+    #[garde(range(min = 1))]
     pub daemon_max_backoff_ms: u64,
-    /// Required file restores queue; optional captures skip when admission is full.
-    #[garde(range(min = 1, max = 16))]
+    /// Required file restores queue; optional captures skip when admission is
+    /// full. Up to the most a semaphore counts.
+    // limit: FS14
+    #[garde(range(min = 1, max = tokio::sync::Semaphore::MAX_PERMITS))]
     pub max_concurrent_file_operations: usize,
 }
 

@@ -9,44 +9,18 @@ use crate::Result;
 pub const ENV_WAKE_QUEUE_CAPACITY: &str = "AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY";
 /// Default scheduling look-ahead, rather than an admission or runner limit.
 pub const DEFAULT_WAKE_QUEUE_CAPACITY: usize = 1_024;
-/// Keeps a mistaken deployment setting from allocating an unbounded queue.
-pub const MAX_WAKE_QUEUE_CAPACITY: usize = 65_536;
-
-/// The size a queue takes when nothing names one, and the most it may be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueueBounds {
-    /// Capacity when [`ENV_WAKE_QUEUE_CAPACITY`] is unset.
-    pub default: usize,
-    /// The largest capacity a deployment may name.
-    pub max: usize,
-}
-
-impl Default for QueueBounds {
-    fn default() -> Self {
-        Self {
-            default: DEFAULT_WAKE_QUEUE_CAPACITY,
-            max: MAX_WAKE_QUEUE_CAPACITY,
-        }
-    }
-}
 
 #[derive(Validate)]
-#[garde(context(usize as max))]
 struct Capacity {
-    #[garde(range(min = 1, max = *max))]
+    #[garde(range(min = 1))]
     value: usize,
 }
 
-fn prove(value: usize, max: usize) -> Result<usize> {
-    Ok(Unvalidated::new(Capacity { value })
-        .validate_with(&max)?
-        .value)
-}
-
-pub(super) fn resolve(env: &(impl EnvSource + ?Sized), bounds: QueueBounds) -> Result<usize> {
+/// The capacity [`ENV_WAKE_QUEUE_CAPACITY`] names, or `default` when it is unset.
+pub(super) fn resolve(env: &(impl EnvSource + ?Sized), default: usize) -> Result<usize> {
     let value = match env.get(ENV_WAKE_QUEUE_CAPACITY) {
         Some(raw) => raw.parse()?,
-        None => bounds.default,
+        None => default,
     };
-    prove(value, bounds.max)
+    Ok(Unvalidated::new(Capacity { value }).validate()?.value)
 }

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    DAY, HEARTBEAT_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT,
-    STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
+    HEARTBEAT_SELF_FENCE_MARGIN, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT,
+    STREAM_RECOVERY_BUDGET,
 };
 use garde::Validate;
 use serde::Deserialize;
@@ -36,22 +36,21 @@ const IDLE_HEARTBEAT_SECONDS: u64 = STREAM_IDLE_TIMEOUT
 #[serde(default, deny_unknown_fields)]
 pub struct RunSettings {
     /// Every renewal leaves the complete connection-recovery safety budget.
-    #[garde(range(min = MIN_RUN_SECONDS, max = MAX_RUN_SECONDS))]
+    #[garde(range(min = MIN_RUN_SECONDS))]
     pub ttl_seconds: u64,
     /// The daemon advertises this cadence and uses it for connection silence. The
     /// host heartbeat rides it, so it stays strictly below the self-fence window,
     /// the expiry margin, and the transport idle timeout.
     #[garde(range(min = MIN_HEARTBEAT_SECONDS, max = self.heartbeat_ceiling()))]
     pub heartbeat_interval_seconds: u64,
-    /// Omission retains three run lifetimes; an explicit threshold is at most
-    /// three of the longest.
-    #[garde(range(min = self.ttl_seconds, max = MAX_RUN_SECONDS.saturating_mul(3)))]
+    /// Omission retains three run lifetimes.
+    #[garde(range(min = self.ttl_seconds))]
     pub offline_after_seconds: Option<u64>,
     /// Continuous healthy heartbeats required before automatic quarantine lifts.
     #[garde(range(min = self.heartbeat_interval_seconds.saturating_add(1), max = self.offline_seconds().saturating_sub(1)))]
     pub healthy_before_uncordon_seconds: u64,
     /// Maximum idle reservation for a frozen sandbox after a completed run.
-    #[garde(range(min = 1, max = DAY.as_secs()))]
+    #[garde(range(min = 1))]
     pub sandbox_idle_park_seconds: u64,
 }
 

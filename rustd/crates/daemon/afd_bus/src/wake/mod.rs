@@ -15,9 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Handle, Received, Result};
 
-pub use config::{
-    DEFAULT_WAKE_QUEUE_CAPACITY, ENV_WAKE_QUEUE_CAPACITY, MAX_WAKE_QUEUE_CAPACITY, QueueBounds,
-};
+pub use config::{DEFAULT_WAKE_QUEUE_CAPACITY, ENV_WAKE_QUEUE_CAPACITY};
 pub use publish::publish;
 
 /// Identity of an independent recovery request.
@@ -65,15 +63,13 @@ impl Default for Wake {
 
 impl Wake {
     /// Resolve the capacity once during daemon boot, before accepting
-    /// sessions, under the deployment's `[nats]` default and ceiling.
+    /// sessions: what the environment names, else `default`, the deployment's
+    /// `[nats] default_wake_queue_size`.
     ///
     /// # Errors
-    /// Refuses malformed, zero or above-`bounds.max` capacities without allocating the queue.
-    pub fn from_env(
-        env: &(impl af_core::env::EnvSource + ?Sized),
-        bounds: QueueBounds,
-    ) -> Result<Self> {
-        Ok(Self::bounded(config::resolve(env, bounds)?))
+    /// Refuses a malformed or zero capacity without allocating the queue.
+    pub fn from_env(env: &(impl af_core::env::EnvSource + ?Sized), default: usize) -> Result<Self> {
+        Ok(Self::bounded(config::resolve(env, default)?))
     }
 
     fn bounded(capacity: usize) -> Self {

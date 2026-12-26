@@ -37,7 +37,7 @@ pub(crate) struct HybridMemorySettings {
     pub embed_model: String,
     #[garde(range(min = 100, max = millis(RECALL_TIMEOUT_MAX)))]
     pub recall_timeout_ms: u64,
-    #[garde(range(min = 500, max = 120_000))]
+    #[garde(range(min = 500))]
     pub ingest_timeout_ms: u64,
 }
 

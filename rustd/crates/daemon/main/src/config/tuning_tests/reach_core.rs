@@ -69,15 +69,9 @@ fn database_values_are_defaults_the_environment_overrides() -> Checked {
 }
 
 #[test]
-fn nats_values_bound_the_wake_queue() -> Checked {
-    let tuning = tuned("[nats]\ndefault_wake_queue_size=8\nmax_wake_queue_size=128")?;
-    assert_eq!(
-        tuning.wake,
-        afd_bus::wake::QueueBounds {
-            default: 8,
-            max: 128
-        }
-    );
+fn nats_values_size_the_wake_queue() -> Checked {
+    let tuning = tuned("[nats]\ndefault_wake_queue_size=8")?;
+    assert_eq!(tuning.default_wake_queue_size, 8);
     Ok(())
 }
 

@@ -8,24 +8,19 @@ use serde::Deserialize;
 pub(in crate::config) struct Nats {
     #[garde(skip)]
     pub dev_namespace: Option<String>,
-    #[garde(range(min = 1, max = self.max_wake_queue_size))]
+    #[garde(range(min = 1))]
     pub wake_queue_capacity_fleets: Option<usize>,
     /// Wake-ups held per daemon when nothing else sets the queue's size.
-    #[garde(range(min = 1, max = self.max_wake_queue_size))]
-    pub default_wake_queue_size: usize,
-    /// The most the wake queue may be raised to.
     #[garde(range(min = 1))]
-    pub max_wake_queue_size: usize,
+    pub default_wake_queue_size: usize,
 }
 
 impl Default for Nats {
     fn default() -> Self {
-        let bounds = afd_bus::wake::QueueBounds::default();
         Self {
             dev_namespace: None,
             wake_queue_capacity_fleets: None,
-            default_wake_queue_size: bounds.default,
-            max_wake_queue_size: bounds.max,
+            default_wake_queue_size: afd_bus::wake::DEFAULT_WAKE_QUEUE_CAPACITY,
         }
     }
 }

@@ -186,7 +186,6 @@ fn egress_values_reach_the_network_limits() -> Checked {
     assert_eq!(selected.egress.connect_timeout, Duration::from_secs(5));
     assert_eq!(selected.egress.request_timeout, Duration::from_mins(1));
     assert_eq!(selected.egress.max_redirects, 1);
-    refused_naming("[egress]\nmax_redirects = 21\n", "max_redirects")?;
     assert_eq!(selected.egress.mask_matcher_bytes, 4 * 1024 * 1024);
     Ok(())
 }
@@ -244,6 +243,24 @@ fn every_zero_count_size_and_timeout_is_refused() -> Checked {
     Ok(())
 }
 
+/// Values past every number this project once chose are the host's to set.
+#[test]
+fn a_large_value_is_the_hosts_to_choose() -> Checked {
+    let selected = settings(
+        "[inference]\nconnect_timeout_seconds = 600\nstream_idle_timeout_seconds = 7_200\n\
+         [provider_retries]\nmax_attempts = 20\nmax_stream_open_attempts = 20\n\
+         initial_backoff_ms = 120_000\nmax_retry_after_seconds = 900\n\
+         [supervisor]\ndaemon_max_attempts = 20\ndaemon_max_backoff_ms = 60_000\n\
+         max_concurrent_file_operations = 64\n\
+         [sandbox]\nmemory_mib = 2_097_152\n\
+         [tools]\nmax_sleep_hours = 20_000\n\
+         [egress]\nmax_redirects = 50\n",
+    )?;
+    assert_eq!(selected.egress.max_redirects, 50);
+    assert_eq!(selected.inference.stream_idle(), Duration::from_hours(2));
+    Ok(())
+}
+
 #[test]
 fn values_past_their_bounds_are_refused() -> Checked {
     // A default command timeout past tokio's longest timer.
@@ -256,8 +273,13 @@ fn values_past_their_bounds_are_refused() -> Checked {
         "[tools]\nmax_shell_processes_per_run = 8\n",
         "max_shell_processes_per_run",
     )?;
-    // Deeper than a restore checks a checkpoint's children against.
+    // Deeper than the daemon opens a subagent.
     refused_naming("[tools]\nmax_subagent_depth = 3\n", "max_subagent_depth")?;
+    // More hours than a `Duration` counts seconds of.
+    refused_naming(
+        "[tools]\nmax_sleep_hours = 5_124_095_576_030_432\n",
+        "max_sleep_hours",
+    )?;
     // Connecting may not outlast the whole request.
     refused_naming(
         "[egress]\nconnect_timeout_seconds = 40\nrequest_timeout_seconds = 30\n",

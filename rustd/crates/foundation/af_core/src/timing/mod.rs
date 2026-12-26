@@ -58,12 +58,6 @@ pub const STREAM_OPEN_TIMEOUT: Duration = Duration::from_secs(3);
 /// Kept: a stuck attempt is abandoned so a fresh one fits inside a held run's heartbeat.
 pub const STREAM_RECOVERY_BUDGET: Duration = Duration::from_secs(7);
 
-/// Longest run lifetime a deployment may configure: one hour per grant.
-///
-/// A bound on one renewal slice, not on a run. A run renews for as long as its
-/// fleet's budget covers it and nobody stops it.
-pub const MAX_RUN_SECONDS: u64 = Duration::from_hours(1).as_secs();
-
 /// One day.
 ///
 /// Not a run value. It is the one spelling of a day for whatever counts in

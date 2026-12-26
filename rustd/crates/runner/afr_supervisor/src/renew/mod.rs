@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 use af_core::clock::Clock;
 use af_core::error_code::{self, RUN_CANCELLED};
 use af_core::id::Uuid7;
-use af_core::timing::{HEARTBEAT_SELF_FENCE_MARGIN, MAX_RUN_SECONDS};
+use af_core::timing::HEARTBEAT_SELF_FENCE_MARGIN;
 use af_wire::report::FailureClass;
 use afr_agent::Meter;
 use jiff::Timestamp;
@@ -39,9 +39,6 @@ const _: () = assert!(
 /// Retry delay after a transient `Up::UsageReport` failure while unrecorded lines wait.
 const USAGE_RETRY_BACKOFF: Duration = Duration::from_secs(1);
 
-/// The longest one grant can be: the longest run lifetime a daemon may be
-/// configured with.
-const LONGEST_GRANT: Duration = Duration::from_secs(MAX_RUN_SECONDS);
 const EVENT_RENEWED: &str = "run_renewed";
 const EVENT_TERMINATED: &str = "run_terminated_by_renewal";
 const EVENT_EXPIRED: &str = "run_timed_out";
@@ -218,7 +215,7 @@ impl<'a> Renewal<'a> {
 
     /// When to self-fence locally for a host heartbeat expiring at `expires_at`.
     fn deadline(&self, expires_at: Timestamp) -> Instant {
-        let left = af_core::clock::elapsed(self.clock.now(), expires_at).min(LONGEST_GRANT);
+        let left = af_core::clock::elapsed(self.clock.now(), expires_at);
         Instant::now() + left.saturating_sub(EXPIRY_MARGIN)
     }
 

@@ -1,15 +1,9 @@
 use af_core::id::Uuid7;
 
-use super::{QueueBounds, Wake};
+use super::Wake;
 
 /// The queue every case here is sized by.
 const CAPACITY: usize = 64;
-
-/// A deployment's default and ceiling.
-const BOUNDS: QueueBounds = QueueBounds {
-    default: CAPACITY,
-    max: 65_536,
-};
 
 type TestResult<T = ()> = crate::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -33,21 +27,24 @@ fn scheduling_can_read_locality_without_spending_the_placements_reminder() -> Te
 #[test]
 fn configured_capacity_is_applied_and_invalid_settings_fail() -> TestResult {
     use af_core::env::MapEnv;
-    for raw in ["0", "65537", "-1", "not-a-number"] {
+    for raw in ["0", "-1", "not-a-number"] {
         let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, raw)]);
-        let Err(_) = Wake::from_env(&env, BOUNDS) else {
+        let Err(_) = Wake::from_env(&env, CAPACITY) else {
             return Err("invalid capacity accepted".into());
         };
     }
+    // A deployment names as many as its memory holds.
+    let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, "1000000")]);
+    let _large = Wake::from_env(&env, CAPACITY)?;
     let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, "2")]);
-    let wake = Wake::from_env(&env, BOUNDS)?;
+    let wake = Wake::from_env(&env, CAPACITY)?;
     for id in 0..3 {
         wake.ring(fleet(id)?);
     }
     assert_eq!(wake.take(), Some(fleet(1)?));
     assert_eq!(wake.take(), Some(fleet(2)?));
     assert_eq!(wake.take(), None);
-    let default = Wake::from_env(&MapEnv::default(), BOUNDS)?;
+    let default = Wake::from_env(&MapEnv::default(), CAPACITY)?;
     default.ring(fleet(0)?);
     assert_eq!(default.take(), Some(fleet(0)?));
     Ok(())
