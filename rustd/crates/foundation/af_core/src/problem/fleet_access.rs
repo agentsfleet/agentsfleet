@@ -30,9 +30,9 @@ pub(super) const FLEET_ACCESS: &[Problem] = &[
         code: error_code::FLEET_SLACK_RECONNECT_REQUIRED,
         status: 409,
         title: "Slack reconnect required",
-        hint: "Reconnect Slack in Integrations to grant channel-read permissions, or pass a Slack channel ID such as C0123456789.",
+        hint: "Reconnect Slack in Apps & tools to grant channel-read permissions, or pass a Slack channel ID such as C0123456789.",
         user_message: Some(
-            "Reconnect Slack in Integrations so fleets can resolve channel names automatically.",
+            "Reconnect Slack in Apps & tools so fleets can resolve channel names automatically.",
         ),
     },
 ];

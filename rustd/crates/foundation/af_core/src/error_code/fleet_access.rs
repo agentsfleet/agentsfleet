@@ -25,6 +25,6 @@ pub const FLEET_CHANNEL_INVALID: ErrorCode = ErrorCode::declare("UZ-AGT-032");
 /// A workspace's Slack connection predates `channels:read,groups:read` and must
 /// be reconnected before channel names can be resolved.
 ///
-/// A 409: reconnecting Slack in Integrations grants channel lookup, or the
+/// A 409: reconnecting Slack in Apps & tools grants channel lookup, or the
 /// caller may pass a canonical channel ID directly.
 pub const FLEET_SLACK_RECONNECT_REQUIRED: ErrorCode = ErrorCode::declare("UZ-AGT-033");

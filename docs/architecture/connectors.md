@@ -64,8 +64,8 @@ Choose `none` for a public server or `bearer_secret` or `header_secret` for a se
 Reference a workspace vault secret by name.
 The server record never stores plaintext tokens.
 
-Remote hosts follow the same three network settings as other destinations and require **Allow all**.
-Enabling a server does not bypass **Restrict** or **Packages** egress rules.
+Remote hosts follow the same three network settings as other destinations and require **Public internet**.
+Enabling a server does not turn on **Public internet** or **Packages**.
 
 When you enable at least one server, the following steps apply.
 

@@ -323,7 +323,7 @@ The [admission check](../../rustd/crates/runner/afr_engine_firecracker/src/admis
 
 The runner [prestarts microVMs](../../rustd/crates/runner/afr_engine/src/warm_slots/mod.rs) using `WarmSlots` and `[firecracker] warm_pool`. Each reserves capacity, so the heartbeat subtracts the pool from the engine's `sandboxes_max`. Only runs with no network and default limits can use these slots.
 
-For all other runs, the runner builds a sandbox when capacity permits. It advertises [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) for the smallest of `worker_count`, the remaining sandbox capacity and the frame's run limit.
+For all other runs, the runner builds a sandbox when capacity permits. It advertises [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) for the smaller of `worker_count` and the remaining sandbox capacity.
 
 If guests exhaust host memory, the host kernel can stop a monitor. The engine logs `sandbox_lost` and returns `lost` for every call to that sandbox. Its run ends with a transport failure while the other sandboxes continue.
 
@@ -372,13 +372,13 @@ At startup the runner creates and removes a test table. If that check fails, the
 
 The lock prevents a second runner from deleting another runner's tables.
 
-Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start with **Public internet** on (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
 
 When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 
-**Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
+**Public internet** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
-Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet under **Allow all** cannot send a minted token to an arbitrary host.
+Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet with **Public internet** on cannot send a minted token to an arbitrary host.
 
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 

@@ -20,7 +20,7 @@ pub use http_egress::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 /// drops the base URL.
 pub const CUSTOM_PROVIDER_PREFIX: &str = "custom:";
 
-/// Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).
+/// Outbound HTTP egress posture (`Public internet`, `Packages`, or neither).
 ///
 /// Restricted mode blocks public HTTPS requests unless `package_manager_domains`
 /// admits curated package registries. Sandbox network access also depends on

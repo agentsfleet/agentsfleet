@@ -49,10 +49,10 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
     let network_line = match (network.http_egress, network.package_manager_domains) {
         (HttpEgress::Public, _) => "Network policy allows public web search.",
         (HttpEgress::Restricted, true) => {
-            "Web search is off (Packages preset only). A person can enable public access with Allow all in Network."
+            "Web search is off (Packages preset only). A person can turn on Public internet in Network."
         }
         (HttpEgress::Restricted, false) => {
-            "Web search is off. A person can enable it with Allow all in Network."
+            "Web search is off. A person can turn on Public internet in Network."
         }
     };
     let mut block = format!("{ENVIRONMENT}\n{network_line}");
@@ -68,8 +68,10 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
         if fresh_sandbox {
             block.push_str(
                 "\nA fresh sandbox was mounted for this turn; /workspace starts empty because \
-                 idle sandboxes reset after parking. Store cross-turn state with `memory_write`.",
+                 idle sandboxes reset after parking. Store cross-turn state with `",
             );
+            block.push_str(afr_tools::catalog::MEMORY_STORE.name());
+            block.push_str("`.");
         }
     }
     block

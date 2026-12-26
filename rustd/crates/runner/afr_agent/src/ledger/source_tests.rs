@@ -42,8 +42,11 @@ fn a_completed_search_carries_its_sources() {
         &ledger,
         &call,
         Some(
-            ToolOutput::failed(guffbolt::ErrorCode::new("network_restricted"), "Allow all")
-                .with_sources(input.to_vec()),
+            ToolOutput::failed(
+                guffbolt::ErrorCode::new("network_restricted"),
+                "Public internet is off",
+            )
+            .with_sources(input.to_vec()),
         ),
     );
     let (trace, records) = ledger.finish();

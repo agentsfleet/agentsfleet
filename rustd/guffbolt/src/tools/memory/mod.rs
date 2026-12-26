@@ -140,9 +140,8 @@ pub struct Store {
     /// What to remember.
     content: String,
     /// `core` is read first by every later run: name it only for standing
-    /// guidance the person's newest message asks you to keep. `daily` expires
-    /// after a retention sweep; `note` (the default) and any other label are
-    /// kept by recency.
+    /// guidance the person's newest message asks you to keep. `note` (the
+    /// default) and any other label are found by recall.
     category: Option<String>,
     /// `private` (the default) keeps it to this agent; `shared` lets other
     /// agents granted shared memory recall it, naming the writer.

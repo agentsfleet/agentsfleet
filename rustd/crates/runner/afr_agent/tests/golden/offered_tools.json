@@ -166,7 +166,7 @@
             "string",
             "null"
           ],
-          "description": "`core` is read first by every later run: name it only for standing\nguidance the person's newest message asks you to keep. `daily` expires\nafter a retention sweep; `note` (the default) and any other label are\nkept by recency."
+          "description": "`core` is read first by every later run: name it only for standing\nguidance the person's newest message asks you to keep. `note` (the\ndefault) and any other label are found by recall."
         },
         "visibility": {
           "anyOf": [
@@ -408,7 +408,7 @@
           ],
           "format": "uint32",
           "minimum": 0,
-          "description": "How many to read: up to 100 fleets, or up to 25 events."
+          "description": "How many fleets or events to read, up to 100."
         },
         "starting_after": {
           "type": [

@@ -104,11 +104,11 @@ The runner sends a [stored secret](user_flow.md#access) only to its configured `
 Two fleet settings control [outbound network access](runner_execution.md#network-egress).
 The runner's own network restrictions always apply.
 
-- **Restrict** (`deny_all_egress`) blocks public internet access.
+- With both switches off (`deny_all_egress`), the fleet reaches no public address.
 - **Packages** (`allow_list_egress`) allows only public registries for packages, source code and containers.
-- **Allow all** (`allow_all`) allows public internet access and enabled remote HTTPS servers that use the Model Context Protocol (MCP).
+- **Public internet** (`allow_all`) allows public internet access and enabled remote HTTPS servers that use the Model Context Protocol (MCP).
 
-Remote MCP servers require **Allow all**.
+Remote MCP servers require **Public internet**.
 Enabling a server never widens a fleet's network access.
 
 The daemon and supervisor protect credentials throughout the run.

@@ -85,7 +85,10 @@ impl Egressed<'_, '_> {
             if failure.refusal() == Some(Refusal::HostNotAllowed) {
                 Refused::new(
                     NETWORK_RESTRICTED,
-                    format!("{}. Allow all enables public web reads.", failure.detail()),
+                    format!(
+                        "{}. Public web reads need Public internet.",
+                        failure.detail()
+                    ),
                 )
             } else {
                 refused(tool, run.run_id, &failure)
