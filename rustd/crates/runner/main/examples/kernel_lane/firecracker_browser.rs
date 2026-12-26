@@ -18,8 +18,9 @@ const PROFILE: &str = "/dev/shm/chromium-trial";
 /// What it says before the port of its address.
 const ANNOUNCED: &str = "DevTools listening on ws://127.0.0.1:";
 /// The plainest question its `DevTools` server answers.
-const VERSION: &[u8] =
-    b"GET /json/version HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+const VERSION: &[u8] = b"GET /json/version HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+/// The field of its answer that names the address the browser tools open.
+const ADDRESS: &str = "webSocketDebuggerUrl";
 /// How long the browser may take to say where it listens, and to answer.
 const READY_WITHIN: Duration = Duration::from_secs(30);
 
@@ -39,7 +40,7 @@ pub(crate) fn browser_answers_the_host(lane: &Lane) -> Result<(), Failed> {
             let port = tokio::time::timeout(READY_WITHIN, announced(&mut browser)).await??;
             let answer = tokio::time::timeout(READY_WITHIN, version(agent, port)).await??;
             expect(
-                answer.contains("webSocketDebuggerUrl"),
+                answer.contains(ADDRESS),
                 format!("the browser answers the host, got {answer:?}"),
             )?;
             agent.kill(browser.id).await?;
@@ -94,11 +95,17 @@ async fn announced(browser: &mut Process) -> Result<u16, Failed> {
     )))
 }
 
-/// What the `DevTools` server on the guest's loopback `port` says of itself.
+/// What the `DevTools` server on the guest's loopback `port` says of itself,
+/// up to its address: Chromium keeps the connection open once it has answered.
 async fn version(agent: &dyn GuestAgent, port: u16) -> Result<String, Failed> {
     let mut link = agent.dial_loopback(port).await?;
     link.write_all(VERSION).await?;
-    let mut answer = String::new();
-    link.read_to_string(&mut answer).await?;
-    Ok(answer)
+    let mut answer = Vec::new();
+    loop {
+        let more = link.read_buf(&mut answer).await? > 0;
+        let said = String::from_utf8_lossy(&answer);
+        if !more || said.contains(ADDRESS) {
+            return Ok(said.into_owned());
+        }
+    }
 }
