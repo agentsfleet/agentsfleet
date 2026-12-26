@@ -255,6 +255,24 @@ fn first_chunk_timing_excludes_frames_a_viewer_must_suppress() {
     assert_eq!(first_visible_candidate_ms(&[valid]), Some(42));
 }
 
+// Value: protects=the time to a first word is counted under the lane it ran on;
+// fails_when=every run is counted as a chat; seam=the target a run is issued
+// with, for each lane.
+#[test]
+fn a_runs_first_chunk_is_timed_under_its_own_lane() {
+    use af_core::lane::lane_type;
+    for (lane, label) in [
+        (lane_type::CHAT, DeliveryLane::Chat),
+        (lane_type::TASK, DeliveryLane::Task),
+        (lane_type::SUBAGENT, DeliveryLane::Subagent),
+    ] {
+        let mut acquired = crate::run::test_dead::acquired();
+        lane.clone_into(&mut acquired.lane_type);
+        let target = Target::issued(&acquired, acquired.turn_created_at);
+        assert_eq!(target.lane, label, "{lane}");
+    }
+}
+
 #[test]
 fn first_chunk_marker_distinguishes_the_only_safe_stream_entry() {
     let target = target();

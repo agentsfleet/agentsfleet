@@ -63,3 +63,31 @@ pub(super) fn retry_delay(receipt: &DecisionReceipt, wait: Duration) -> Option<D
         DecisionRetryDelay::TooLong => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{DecisionUnavailableCause, Duration, unavailable};
+    use crate::recovery::TestHttpsServer;
+    use axum::http::{HeaderMap, StatusCode};
+
+    // Value: protects=a check whose provider stayed silent says it was not
+    // answered in time; fails_when=the request's own deadline reads as a lost
+    // connection; seam=one real request to a listener that never answers.
+    #[tokio::test]
+    async fn a_request_that_ran_out_of_time_is_a_timeout()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let (status, headers) = (StatusCode::OK, HeaderMap::new());
+        let server = TestHttpsServer::with_headers(status, Vec::new(), false, headers).await?;
+        let request = server
+            .client()
+            .get(format!("https://{}", silent.local_addr()?))
+            .timeout(Duration::from_millis(20));
+        let Err(late) = request.send().await else {
+            return Err("a silent provider answered".into());
+        };
+        let failure = af_providers::Error::lost(late);
+        assert_eq!(unavailable(&failure), DecisionUnavailableCause::Timeout);
+        Ok(())
+    }
+}

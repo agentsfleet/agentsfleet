@@ -5,6 +5,7 @@
     reason = "test fixture: poisoned state must fail the test"
 )]
 
+use super::super::super::recovery_boundary_tests::{Sink, recoverable};
 use super::*;
 
 #[derive(Debug)]
@@ -29,6 +30,8 @@ pub(super) struct Receipts {
     pub(super) refused_from: Option<usize>,
     /// The human message the run was assigned with, as the daemon sends it.
     pub(super) task_source: Option<af_wire::run::TaskSource>,
+    /// What answers the saves of a run whose identities a save can carry.
+    pub(super) sink: Option<Sink>,
 }
 
 #[async_trait::async_trait]
@@ -179,6 +182,7 @@ pub(super) fn receipts() -> Receipts {
         hangs_from: None,
         refused_from: None,
         task_source: None,
+        sink: None,
     }
 }
 
@@ -229,6 +233,13 @@ pub(super) async fn execute_until(
     let engine = super::super::super::tests::engine(canned, script);
     let mut this_run = assigned_run(tools, 16_384);
     this_run.task_source.clone_from(&native.task_source);
+    if native.sink.is_some() {
+        let named = recoverable();
+        this_run.event.workspace_id = named.event.workspace_id;
+        this_run.event.fleet_id = named.event.fleet_id;
+        this_run.event.turn_id = named.event.turn_id;
+        this_run.run_id = named.run_id;
+    }
     if let Some(answer) = answer {
         this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
         this_run.event.request_json = serde_json::json!({
@@ -246,7 +257,10 @@ pub(super) async fn execute_until(
         .run(AgentRun {
             uploads: &[],
             browser: None,
-            recovery: None,
+            recovery: native
+                .sink
+                .as_ref()
+                .map(|sink| sink as &dyn crate::RecoveryBoundarySink),
             run: &this_run,
             prepared_durable_task: Some(&prepared),
             recovered_durable_task: recovered,
