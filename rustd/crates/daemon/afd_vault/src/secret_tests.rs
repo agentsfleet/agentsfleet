@@ -199,3 +199,17 @@ fn check_object_bounds_enforces_non_empty_object_and_size_limit() {
     let err = SecretBody::check_object_bounds(&data(&oversized)).expect_err("oversized");
     assert_eq!(err.code(), af_core::error_code::VAULT_DATA_TOO_LARGE);
 }
+
+#[test]
+fn mcp_token_kind_requires_hostless_token_shape() {
+    SecretBody::parse(&data(r#"{"token":"tok_ok"}"#), Kind::McpToken)
+        .expect("hostless token object is accepted");
+    for rejected in [
+        r#"{"token":"tok_ok","host":"api.example.com"}"#,
+        r#"{"username":"ops","password":"pw"}"#,
+    ] {
+        let err = SecretBody::parse(&data(rejected), Kind::McpToken)
+            .expect_err("non-token or hosted mcp_token must fail");
+        assert_eq!(err.code(), af_core::error_code::VAULT_DATA_INVALID);
+    }
+}

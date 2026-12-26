@@ -199,4 +199,16 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
             .and_then(Value::as_str),
         Some(error_code::CONNECTOR_VENDOR_DEADLINE.as_str())
     );
+
+    let bad_q = format!("{REPOS_PATH}?q={}", "a".repeat(260));
+    let bad_q_resp = harness::send(&unavailable, Method::GET, &bad_q, Some(SESSION), "").await;
+    assert_eq!(bad_q_resp.status(), StatusCode::BAD_REQUEST);
+
+    let bad_cursor = format!(
+        "{REPOS_PATH}/acme/widget/branches?cursor={}",
+        "c".repeat(250)
+    );
+    let bad_cursor_resp =
+        harness::send(&unavailable, Method::GET, &bad_cursor, Some(SESSION), "").await;
+    assert_eq!(bad_cursor_resp.status(), StatusCode::BAD_REQUEST);
 }

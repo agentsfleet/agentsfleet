@@ -59,12 +59,6 @@ pub fn canonical_host(entry: &str) -> Option<String> {
         Url::parse(&format!("{ASSUMED_SCHEME}{entry}"))
     };
     let mut parsed = url.ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return None;
-    }
     let stripped_domain = parsed.domain().map(|domain| {
         let stripped = domain.strip_suffix('.').unwrap_or(domain);
         (stripped.len() != domain.len(), stripped.to_owned())

@@ -20,8 +20,8 @@ use tokio::task::JoinSet;
 
 use self::http::{
     BranchRow, CachedRepos, DEFAULT_API_BASE, InstallationRepositoriesBody, REPOS_PER_PAGE,
-    api_url, build_cache, build_cached, collect_page_result, fetch_json, push_active_repos,
-    repo_page_url,
+    api_url, build_cache, build_cached, collect_page_result, fetch_json, fetch_json_optional,
+    push_active_repos, repo_page_url,
 };
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -171,12 +171,8 @@ impl LiveGithubDirectory {
     ) -> Result<Arc<CachedRepos>, GithubDiscoveryError> {
         let token = Arc::new(self.mint_read_only(tenant, handle).await?);
         let first_url = repo_page_url(&self.api_base, 1)?;
-        let Some(first) =
-            fetch_json::<InstallationRepositoriesBody>(&self.client, first_url, &token, false)
-                .await?
-        else {
-            return Ok(Arc::new(build_cached(Vec::new())));
-        };
+        let first =
+            fetch_json::<InstallationRepositoriesBody>(&self.client, first_url, &token).await?;
         let first_len = first.repositories.len();
         let total_count = first.total_count;
         let mut collected = Vec::new();
@@ -219,7 +215,7 @@ impl LiveGithubDirectory {
             let url = repo_page_url(&self.api_base, page)?;
             let tok = Arc::clone(token);
             set.spawn(async move {
-                fetch_json::<InstallationRepositoriesBody>(&client, url, &tok, false).await
+                fetch_json::<InstallationRepositoriesBody>(&client, url, &tok).await
             });
         }
         while let Some(joined) = set.join_next().await {
@@ -292,7 +288,8 @@ impl GithubDirectory for LiveGithubDirectory {
         url.query_pairs_mut()
             .append_pair("per_page", &BRANCHES_PER_PAGE.to_string())
             .append_pair("page", &page_num.to_string());
-        let Some(branches) = fetch_json::<Vec<BranchRow>>(&self.client, url, &token, true).await?
+        let Some(branches) =
+            fetch_json_optional::<Vec<BranchRow>>(&self.client, url, &token).await?
         else {
             self.repos_cache
                 .invalidate(&(tenant.clone(), installation_id))

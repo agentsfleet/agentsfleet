@@ -281,3 +281,121 @@ async fn integration_mcp_anon_probe_and_jira_forget_cleanup() {
         .expect("forget Jira removes webhook secret");
     fx.cleanup().await;
 }
+
+#[tokio::test]
+async fn integration_mcp_scope_managed_and_invalid_patch_edges() {
+    let fx = Fixture::setup().await;
+    let created = fx
+        .servers
+        .create(
+            &fx.tenant,
+            sample_server("scoped-mcp", Some("tok_scoped")),
+            NOW,
+        )
+        .await
+        .expect("create bearer server");
+
+    // Missing `secret:write` authority refuses patching or deleting credential-backed servers.
+    let err = fx
+        .servers
+        .update_authorized(
+            &fx.tenant,
+            &created.id,
+            McpServerPatch {
+                display_name: Some("Denied".to_owned()),
+                ..McpServerPatch::default()
+            },
+            false,
+            NOW,
+        )
+        .await
+        .expect_err("update without secret:write must fail");
+    assert_eq!(err.code(), error_code::AUTH_INSUFFICIENT_SCOPE);
+    let del_denied = fx
+        .servers
+        .delete_authorized(&fx.tenant, &created.id, false)
+        .await
+        .expect_err("delete without secret:write must fail");
+    assert_eq!(del_denied.code(), error_code::AUTH_INSUFFICIENT_SCOPE);
+    assert!(
+        !fx.servers
+            .delete_authorized(&fx.tenant, &mint_id(), true)
+            .await
+            .expect("absent delete returns false")
+    );
+
+    // Invalid auth_kind/token/header combinations on PATCH are refused.
+    for bad_patch in [
+        McpServerPatch {
+            auth_kind: Some(AuthKind::None),
+            token: Some(af_crypto::secret::SecretString::new("tok".to_owned())),
+            ..McpServerPatch::default()
+        },
+        McpServerPatch {
+            auth_kind: Some(AuthKind::BearerSecret),
+            auth_header: Some(Some("X-API-Key".to_owned())),
+            ..McpServerPatch::default()
+        },
+        McpServerPatch {
+            auth_kind: Some(AuthKind::HeaderSecret),
+            auth_header: Some(None),
+            token: Some(af_crypto::secret::SecretString::new("tok".to_owned())),
+            ..McpServerPatch::default()
+        },
+    ] {
+        let err = fx
+            .servers
+            .update(&fx.tenant, &created.id, bad_patch, NOW)
+            .await
+            .expect_err("invalid auth combination must fail");
+        assert_eq!(err.code(), error_code::INVALID_REQUEST);
+    }
+
+    assert_managed_server_refusals(&fx).await;
+    fx.cleanup().await;
+}
+
+async fn assert_managed_server_refusals(fx: &Fixture) {
+    // Managed hosted MCP servers refuse endpoint/auth mutations and direct deletion.
+    let app = publish_app(&TestDatabase::shared(), app_entry("amber-otter-mcp")).await;
+    let managed_id = mint_id();
+    let mut conn = fx.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO connector.mcp_servers \
+           (id, tenant_id, name, display_name, endpoint_url, auth_kind, secret_name, \
+            enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'Hosted Otter', $4, 'bearer_secret', $3, true, '{}'::jsonb, 1, now(), now())",
+    )
+    .bind(&managed_id)
+    .bind(&fx.tenant)
+    .bind(app.id())
+    .bind(app.mcp_resource().expect("resource"))
+    .execute(&mut *conn)
+    .await
+    .expect("seed managed server");
+    drop(conn);
+
+    let managed_patch = fx
+        .servers
+        .update(
+            &fx.tenant,
+            &managed_id,
+            McpServerPatch {
+                endpoint_url: Some(
+                    afd_connector::mcp::McpEndpointUrl::parse("https://other.example/mcp")
+                        .expect("url"),
+                ),
+                ..McpServerPatch::default()
+            },
+            NOW,
+        )
+        .await
+        .expect_err("managed endpoint edit must fail");
+    assert_eq!(managed_patch.code(), error_code::INVALID_REQUEST);
+    let managed_del = fx
+        .servers
+        .delete(&fx.tenant, &managed_id)
+        .await
+        .expect_err("managed delete must fail");
+    assert_eq!(managed_del.code(), error_code::INVALID_REQUEST);
+}

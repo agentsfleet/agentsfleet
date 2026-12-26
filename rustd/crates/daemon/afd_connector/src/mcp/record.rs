@@ -155,3 +155,44 @@ pub struct ProbeOutcome {
     /// Timestamp when the probe completed.
     pub probed_at: Timestamp,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_formats_redact_inline_tokens() {
+        let secret = "tok_live_never_printed_in_debug";
+        let Ok(slug) = McpSlug::parse("docs") else {
+            return;
+        };
+        let Ok(endpoint_url) = McpEndpointUrl::parse("https://mcp.example.com/mcp") else {
+            return;
+        };
+        let create = NewMcpServer {
+            slug,
+            display_name: "Docs".to_owned(),
+            endpoint_url,
+            auth_kind: AuthKind::BearerSecret,
+            token: Some(SecretString::new(secret.to_owned())),
+            auth_header: None,
+            enabled: true,
+        };
+        let create_dbg = format!("{create:?}");
+        assert!(create_dbg.contains("<redacted>"));
+        assert!(!create_dbg.contains(secret));
+
+        let patch = McpServerPatch {
+            display_name: Some("Docs v2".to_owned()),
+            endpoint_url: Some(create.endpoint_url),
+            auth_kind: Some(AuthKind::HeaderSecret),
+            token: Some(SecretString::new(secret.to_owned())),
+            auth_header: Some(Some("X-API-Key".to_owned())),
+            enabled: Some(false),
+            expected_version: Some(2),
+        };
+        let patch_dbg = format!("{patch:?}");
+        assert!(patch_dbg.contains("<redacted>"));
+        assert!(!patch_dbg.contains(secret));
+    }
+}

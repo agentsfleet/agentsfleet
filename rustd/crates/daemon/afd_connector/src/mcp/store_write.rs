@@ -177,17 +177,12 @@ impl McpServers {
             .fetch_optional(&mut *tx)
             .await
             .map_err(query("update organization mcp server"))?;
-        match updated {
-            Some(row) => {
-                self.vault
-                    .commit_activity(tx, announcement)
-                    .await
-                    .map_err(query("commit organization mcp server update"))?;
-                Ok(row.into_record())
-            }
-            None if patch.expected_version.is_some() => Err(raise::mcp_version_conflict()),
-            None => Err(raise::mcp_server_not_found()),
-        }
+        let row = updated.ok_or_else(raise::mcp_version_conflict)?;
+        self.vault
+            .commit_activity(tx, announcement)
+            .await
+            .map_err(query("commit organization mcp server update"))?;
+        Ok(row.into_record())
     }
 
     #[expect(
@@ -233,16 +228,11 @@ impl McpServers {
             .fetch_optional(&mut *tx)
             .await
             .map_err(query("update hosted mcp server"))?;
-        match updated {
-            Some(row) => {
-                tx.commit()
-                    .await
-                    .map_err(query("commit hosted mcp server update"))?;
-                Ok(row.into_record())
-            }
-            None if patch.expected_version.is_some() => Err(raise::mcp_version_conflict()),
-            None => Err(raise::mcp_server_not_found()),
-        }
+        let row = updated.ok_or_else(raise::mcp_version_conflict)?;
+        tx.commit()
+            .await
+            .map_err(query("commit hosted mcp server update"))?;
+        Ok(row.into_record())
     }
 }
 

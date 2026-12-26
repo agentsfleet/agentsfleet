@@ -25,7 +25,7 @@ fn writable_kinds_accept_five_and_refuse_internal_kinds() {
     ] {
         assert!(parse_writable_kind(raw).is_ok(), "{raw}");
     }
-    for raw in ["connection", "encryption_key", "unknown", ""] {
+    for raw in ["connection", "encryption_key", "mcp_token", "unknown", ""] {
         assert!(parse_writable_kind(raw).is_err(), "{raw}");
     }
     assert_eq!(
@@ -42,7 +42,7 @@ fn read_body_refuses_empty_and_check_stored_kind_refuses_internal_kinds() {
     let Ok(name) = SecretName::parse("sample-secret") else {
         return;
     };
-    for internal in [Kind::Connection, Kind::EncryptionKey] {
+    for internal in [Kind::Connection, Kind::EncryptionKey, Kind::McpToken] {
         let refused = super::check_stored_kind_writable(internal, false, &name);
         assert!(refused.is_err(), "{internal:?} must be refused on PUT");
     }

@@ -1,7 +1,10 @@
 use af_core::error_code;
 use af_crypto::secret::SecretString;
 
-use super::{AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_create_auth};
+use super::{
+    AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_create_auth,
+    validate_inline_token,
+};
 
 #[test]
 fn should_reject_insecure_or_private_mcp_url() {
@@ -31,6 +34,41 @@ fn should_reject_insecure_or_private_mcp_url() {
     assert_eq!(
         ok.as_ref().ok().map(McpEndpointUrl::host),
         Some("mcp.sentry.dev")
+    );
+    let trailing_dot = McpEndpointUrl::parse("https://API.EXAMPLE.COM./mcp");
+    assert_eq!(
+        trailing_dot.as_ref().ok().map(McpEndpointUrl::as_str),
+        Some("https://api.example.com/mcp")
+    );
+    let ipv4 = McpEndpointUrl::parse("https://1.1.1.1/mcp");
+    assert_eq!(
+        ipv4.as_ref().ok().map(McpEndpointUrl::host),
+        Some("1.1.1.1")
+    );
+    let ipv6 = McpEndpointUrl::parse("https://[2606:4700:4700::1111]/mcp");
+    assert_eq!(
+        ipv6.as_ref().ok().map(McpEndpointUrl::host),
+        Some("[2606:4700:4700::1111]")
+    );
+}
+
+#[test]
+fn validate_inline_token_rejects_empty_oversized_and_non_header_values() {
+    assert_eq!(
+        validate_inline_token("   ").err().map(|e| e.code()),
+        Some(error_code::MCP_SECRET_NOT_FOUND)
+    );
+    assert_eq!(
+        validate_inline_token(&"v".repeat(70_000))
+            .err()
+            .map(|e| e.code()),
+        Some(error_code::INVALID_REQUEST)
+    );
+    assert_eq!(
+        validate_inline_token("bad\r\nheader")
+            .err()
+            .map(|e| e.code()),
+        Some(error_code::INVALID_REQUEST)
     );
 }
 

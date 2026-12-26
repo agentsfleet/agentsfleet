@@ -250,7 +250,7 @@ function RepositoryDirectoryBody({
             const isChecked = checked.some((item) => isSameRepository(item, name));
             return (
               <li key={name}>
-                <div className={cn(SWITCHER_ROW_CLASS, "wrap-anywhere")}>
+                <div className={cn(SWITCHER_ROW_CLASS, "py-0 wrap-anywhere")}>
                   <Checkbox
                     id={itemId}
                     data-repo-checkbox="true"
@@ -259,7 +259,7 @@ function RepositoryDirectoryBody({
                     onKeyDown={(event) => onCheckboxKeyDown(event, searchRef.current)}
                     className="shrink-0 data-[state=unchecked]:border-muted-foreground"
                   />
-                  <label htmlFor={itemId} className="min-w-0 flex-1 cursor-pointer">
+                  <label htmlFor={itemId} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center py-xs">
                     {name}
                   </label>
                 </div>

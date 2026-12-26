@@ -39,9 +39,29 @@ pub(super) async fn fetch_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: reqwest::Url,
     token: &SecretString,
-    treat_404_as_none: bool,
+) -> Result<T, GithubDiscoveryError> {
+    let response = send_github_request(client, url, token).await?;
+    decode_github_response(response).await
+}
+
+pub(super) async fn fetch_json_optional<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: reqwest::Url,
+    token: &SecretString,
 ) -> Result<Option<T>, GithubDiscoveryError> {
-    let mut response = client
+    let response = send_github_request(client, url, token).await?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    decode_github_response(response).await.map(Some)
+}
+
+async fn send_github_request(
+    client: &reqwest::Client,
+    url: reqwest::Url,
+    token: &SecretString,
+) -> Result<reqwest::Response, GithubDiscoveryError> {
+    let response = client
         .get(url)
         .bearer_auth(token.expose())
         .header(HEADER_USER_AGENT, USER_AGENT)
@@ -59,9 +79,13 @@ pub(super) async fn fetch_json<T: serde::de::DeserializeOwned>(
             "github_rate_limited".to_owned(),
         ));
     }
-    if treat_404_as_none && status == StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
+    Ok(response)
+}
+
+async fn decode_github_response<T: serde::de::DeserializeOwned>(
+    mut response: reqwest::Response,
+) -> Result<T, GithubDiscoveryError> {
+    let status = response.status();
     if status == StatusCode::FORBIDDEN {
         let error_bytes = read_bounded_prefix(&mut response, MAX_ERROR_BODY_BYTES).await;
         if is_rate_limited_body(&error_bytes) {
@@ -82,7 +106,6 @@ pub(super) async fn fetch_json<T: serde::de::DeserializeOwned>(
     }
     let bytes = read_bounded_body(&mut response, MAX_RESPONSE_BYTES).await?;
     serde_json::from_slice(&bytes)
-        .map(Some)
         .map_err(|_err| GithubDiscoveryError::Unavailable("github_response_malformed".to_owned()))
 }
 
@@ -191,17 +214,15 @@ pub(super) fn push_active_repos(
 
 pub(super) fn collect_page_result(
     joined: Result<
-        Result<Option<InstallationRepositoriesBody>, GithubDiscoveryError>,
+        Result<InstallationRepositoriesBody, GithubDiscoveryError>,
         tokio::task::JoinError,
     >,
     collected: &mut Vec<GithubRepository>,
 ) -> Result<(), GithubDiscoveryError> {
-    let page_res = joined.map_err(|_join| {
+    let body = joined.map_err(|_join| {
         GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
     })??;
-    if let Some(body) = page_res {
-        push_active_repos(collected, body.repositories);
-    }
+    push_active_repos(collected, body.repositories);
     Ok(())
 }
 

@@ -93,3 +93,54 @@ impl WorkspaceOwnership for afd_tenant::workspace::Workspaces {
         Self::authorize_tenant(self, principal, tenant)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceOwnership;
+    use af_core::env::MapEnv;
+    use af_core::id::Uuid7;
+    use af_crypto::entropy::Entropy;
+    use afd_auth::principal::{Person, PersonCredential, Principal, Subject};
+    use afd_auth::scope::ScopeSet;
+    use afd_db::{Db, DbRole, PoolConfig};
+    use afd_tenant::workspace::Workspaces;
+
+    const NOWHERE: &str = "postgres://runner:secret@127.0.0.1:1/agentsfleet";
+
+    fn refusing_workspaces() -> Workspaces {
+        let env = MapEnv::from_pairs([
+            (DbRole::Api.url_knob(), NOWHERE),
+            ("DATABASE_ACQUIRE_TIMEOUT_MS", "50"),
+        ]);
+        let pool = PoolConfig::resolve(&env, DbRole::Api).unwrap_or_else(|_| unreachable!());
+        Workspaces::new(Db::unreachable(&pool), Entropy::new())
+    }
+
+    #[tokio::test]
+    async fn production_workspace_ownership_delegates_tenant_resolution_and_authorization() {
+        let workspaces = refusing_workspaces();
+        let tenant =
+            Uuid7::parse("0199a801-1000-7000-8000-000000000001").unwrap_or_else(|_| unreachable!());
+        let subject = Subject::new("user_delegation").unwrap_or_else(|_| unreachable!());
+        let principal = Principal::Person(Person::new(
+            PersonCredential::SessionToken {
+                workspace_scope: None,
+            },
+            tenant.clone(),
+            subject,
+            ScopeSet::EMPTY,
+        ));
+        assert!(
+            WorkspaceOwnership::resolve_tenant(&workspaces, &principal)
+                .await
+                .err()
+                .is_some()
+        );
+        assert!(
+            WorkspaceOwnership::authorize_tenant(&workspaces, &principal, &tenant)
+                .await
+                .err()
+                .is_some()
+        );
+    }
+}

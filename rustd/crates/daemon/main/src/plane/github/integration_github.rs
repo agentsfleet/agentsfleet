@@ -287,6 +287,7 @@ async fn live_github_directory_covers_discovery_caching_refresh_and_failures() {
     assert_repo_pagination_and_cache(&env).await;
     assert_branches_pagination_and_stale_404(&env).await;
     assert_installation_isolation_and_eviction(&env).await;
+    assert_multipage_truncation_and_bad_origins(&env).await;
     assert_upstream_errors(&env).await;
     env.finish().await;
 }
@@ -627,7 +628,13 @@ async fn assert_upstream_errors(env: &Env) {
             );
         }
     }
+    *env.mock.repo_status.write().await = StatusCode::FORBIDDEN;
     *env.mock.rate_limit_header.write().await = false;
+    *env.mock.repo_error_body.write().await = "x".repeat(20 * 1024);
+    assert_eq!(
+        env.dir.list_repositories(&env.tenant_b, None, None).await,
+        Err(GithubDiscoveryError::ReconnectRequired)
+    );
     *env.mock.repo_status.write().await = StatusCode::OK;
     *env.mock.raw_repo_body.write().await = Some("not-json".to_owned());
     assert!(matches!(
@@ -639,6 +646,59 @@ async fn assert_upstream_errors(env: &Env) {
         env.dir.list_repositories(&env.tenant_b, None, None).await,
         Err(GithubDiscoveryError::Unavailable(_))
     ));
+}
+
+async fn assert_multipage_truncation_and_bad_origins(env: &Env) {
+    // 100 repos on page 1 + total_count > 5,000 triggers truncation warning and
+    // sliding-window JoinSet pagination across pages 2..=50.
+    let page1_repos: Vec<serde_json::Value> = (0..100)
+        .map(|i| json!({"full_name": format!("mega/repo-{i:03}"), "default_branch": "main", "private": true, "archived": false}))
+        .collect();
+    {
+        let mut pages = env.mock.repo_pages.write().await;
+        pages.clear();
+        pages.insert(1, json!({"total_count": 5500, "repositories": page1_repos}));
+        for page in 2..=50 {
+            pages.insert(
+                page,
+                json!({"total_count": 5500, "repositories": [{"full_name": format!("mega/p-{page:02}"), "default_branch": "main", "private": false, "archived": false}]}),
+            );
+        }
+    }
+    let big_install = env.install_id + 500;
+    let big_handle = format!(r#"{{"integration":"github","installation_id":{big_install}}}"#);
+    seed_github_install(
+        &env.grants,
+        &env.vault,
+        &env.tenant_b,
+        big_install,
+        &big_handle,
+        true,
+    )
+    .await;
+    let page = env
+        .dir
+        .list_repositories(&env.tenant_b, None, Some("mega/p-50"))
+        .await
+        .expect("50-page refresh succeeds");
+    assert_eq!(page.items.len(), 1);
+
+    // Invalid and unreachable API bases classify cleanly as Unavailable.
+    for bad_base in ["not-a-url", "data:text/plain,hi", "http://127.0.0.1:1"] {
+        let bad_dir = env
+            .dir
+            .clone()
+            .with_max_cache_entries(1)
+            .with_api_base(bad_base);
+        let err = bad_dir
+            .list_repositories(&env.tenant_b, None, None)
+            .await
+            .expect_err("bad api base fails");
+        assert!(
+            matches!(err, GithubDiscoveryError::Unavailable(_)),
+            "{bad_base}: {err:?}"
+        );
+    }
 }
 
 fn rand_suffix(id: &Uuid7) -> u32 {
