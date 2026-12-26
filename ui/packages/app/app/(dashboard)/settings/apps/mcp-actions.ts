@@ -1,6 +1,7 @@
 "use server";
 
-import { withToken } from "@/lib/actions/with-token";
+import { workspaceScope } from "@/lib/apps/workspace";
+import { withToken, type ActionResult } from "@/lib/actions/with-token";
 import {
   createMcpServer,
   deleteMcpServer,
@@ -23,19 +24,25 @@ function mapCredential<T extends { credential?: string | null }>(
   return credential === undefined ? rest : { ...rest, token: credential };
 }
 
+async function withWorkspace<T>(workspace: string | null | undefined, run: (token: string, id?: string | null) => Promise<T>): Promise<ActionResult<T>> {
+  const scope = workspaceScope(workspace);
+  if (!scope.ok) return scope;
+  return withToken(token => run(token, scope.data));
+}
+
 export async function addMcpServer(data: McpCreateInput, workspace?: string | null) {
-  return withToken(token => createMcpServer(mapCredential(data), token, workspace));
+  return withWorkspace(workspace, (token, scoped) => createMcpServer(mapCredential(data), token, scoped));
 }
 
 export async function editMcpServer(id: string, etag: string, data: McpPatchInput, workspace?: string | null) {
   const mapped: McpPatch = "endpoint_url" in data ? mapCredential(data) : data;
-  return withToken(token => patchMcpServer(id, etag, mapped, token, workspace));
+  return withWorkspace(workspace, (token, scoped) => patchMcpServer(id, etag, mapped, token, scoped));
 }
 
 export async function removeMcpServer(id: string, workspace?: string | null) {
-  return withToken(token => deleteMcpServer(id, token, workspace));
+  return withWorkspace(workspace, (token, scoped) => deleteMcpServer(id, token, scoped));
 }
 
 export async function testMcpServer(id: string, workspace?: string | null) {
-  return withToken(token => probeMcpServer(id, token, workspace));
+  return withWorkspace(workspace, (token, scoped) => probeMcpServer(id, token, scoped));
 }

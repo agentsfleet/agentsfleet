@@ -450,3 +450,19 @@ describe("SecretsList — management dialogs and protection guards", () => {
     expect(deleteSecretActionMock).toHaveBeenCalledTimes(1);
   });
 });
+
+it("keeps an accessible table and edit controls when the provider is new", () => {
+  renderList([{kind: SECRET_KIND.provider_key, name: "atlas", created_at: CREATED_AT, provider: "atlas-cloud"}]);
+  const table = screen.getByRole("table", {name: "Stored secrets"});
+  expect(table.getAttribute("aria-busy")).toBe("false");
+  expect(within(table).getAllByRole("columnheader").map(header => header.textContent))
+    .toEqual(["Name", "Type", "Sends to", "Value", "Available to", "Actions"]);
+  expect(within(table).getByText("Atlas Cloud key")).toBeTruthy();
+  expect(within(table).getByText("Hidden")).toBeTruthy();
+});
+
+it("uses the empty state when there are no stored secrets", () => {
+  renderList([]);
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByText("Nothing to show yet")).toBeTruthy();
+});

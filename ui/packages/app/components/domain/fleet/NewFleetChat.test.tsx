@@ -11,10 +11,13 @@ import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
 import * as fleetClient from "@/lib/api/fleet-client";
 import {DEFAULT_PROXY_WRITE_TIMEOUT_MS} from "@/lib/api/timeout-defaults";
 import { NewFleetChat } from "./NewFleetChat";
-import { newFleetDrafts } from "./new-fleet-drafts";
+import { draftKey, newFleetDrafts, NewFleetDraftStore } from "./new-fleet-drafts";
 import { useFleetCreation } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
 
+const viewer = vi.hoisted(() => ({isLoaded: true, isSignedIn: true, userId: "alice"}));
+vi.mock("@/lib/auth/client", () => ({useCurrentUser: () => viewer}));
+const owned = (workspace: string) => draftKey("account", "alice", workspace);
 const navigation = vi.hoisted(() => ({replace: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => navigation, usePathname: () => "/w/workspace/fleets/new"}));
 const mint = vi.hoisted(() => ({fail: false}));
@@ -37,6 +40,7 @@ let answers: (() => Response | Promise<Response>)[];
 let posts: {message: string; operation_id: string; model_ref?: string; repositories?: unknown[]}[];
 
 beforeEach(() => {
+  Object.assign(viewer, {isLoaded: true, isSignedIn: true, userId: "alice"});
   newFleetDrafts.reset();
   models = [MODEL, DEFAULT_MODEL]; modelReads = []; modelAnswers = [];
   githubAnswers = [];
@@ -59,7 +63,7 @@ beforeEach(() => {
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
 function mount() {
-  return render(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
+  return render(<TooltipProvider><NewFleetChat account="account" workspace={WORKSPACE} /></TooltipProvider>);
 }
 function composer(): HTMLTextAreaElement {return screen.getByRole("textbox", {name: "What would you like your fleet to do?"});}
 async function send(text: string) {
@@ -328,7 +332,7 @@ describe("the creation owner", () => {
 
     // Switch workspace with an existing saved draft in the target workspace:
     // the previous workspace's prompt must never overwrite the target workspace's draft.
-    newFleetDrafts.setText(OTHER_WORKSPACE, "Existing target prompt");
+    newFleetDrafts.setText(owned(OTHER_WORKSPACE), "Existing target prompt");
     fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
     const savedFile = new File(["notes"], "brief.txt", {type: "text/plain"});
     const fileInput = document.querySelector('input[type="file"]');
@@ -336,16 +340,16 @@ describe("the creation owner", () => {
     await act(async () => {fireEvent.change(fileInput, {target: {files: [savedFile]}});});
     expect(screen.getByTitle("brief.txt")).toBeTruthy();
     fireEvent.change(composer(), {target: {value: "Deploy acme"}});
-    view.rerender(<TooltipProvider><NewFleetChat workspace={OTHER_WORKSPACE} /></TooltipProvider>);
+    view.rerender(<TooltipProvider><NewFleetChat account="account" workspace={OTHER_WORKSPACE} /></TooltipProvider>);
     await waitFor(() => expect(composer().value).toBe("Existing target prompt"));
-    expect(newFleetDrafts.read(OTHER_WORKSPACE).text).toBe("Existing target prompt");
-    expect(newFleetDrafts.read(WORKSPACE).text).toBe("Deploy acme");
+    expect(newFleetDrafts.read(owned(OTHER_WORKSPACE)).text).toBe("Existing target prompt");
+    expect(newFleetDrafts.read(owned(WORKSPACE)).text).toBe("Deploy acme");
     await waitFor(() => expect(screen.queryByTitle("brief.txt")).toBeNull());
     expect(screen.getByRole("button", {name: "Choose repositories"}).textContent).toContain("Choose repositories");
 
-    view.rerender(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
+    view.rerender(<TooltipProvider><NewFleetChat account="account" workspace={WORKSPACE} /></TooltipProvider>);
     await waitFor(() => expect(composer().value).toBe("Deploy acme"));
-    expect(newFleetDrafts.read(OTHER_WORKSPACE).text).toBe("Existing target prompt");
+    expect(newFleetDrafts.read(owned(OTHER_WORKSPACE)).text).toBe("Existing target prompt");
     await waitFor(() => expect(screen.getByTitle("brief.txt")).toBeTruthy());
     // Remove the file so the create submits over the JSON proxy path and includes repositories.
     fireEvent.click(screen.getByRole("button", {name: "Remove attachment"}));
@@ -357,11 +361,11 @@ describe("the creation owner", () => {
       {provider: "github", repository: "acme/beta"},
     ]);
     // Draft clears on success.
-    expect(newFleetDrafts.read(WORKSPACE)).toEqual({text: "", files: [], model: null, repositories: []});
+    expect(newFleetDrafts.read(owned(WORKSPACE))).toEqual({text: "", files: [], model: null, repositories: []});
   });
 
   it("refuses sending and resending when GitHub is disconnected with selected repositories", async () => {
-    newFleetDrafts.setRepositories(WORKSPACE, [{provider: "github", repository: "acme/alpha", base_branch: null}]);
+    newFleetDrafts.setRepositories(owned(WORKSPACE), [{provider: "github", repository: "acme/alpha", base_branch: null}]);
     githubAnswers.push(() => response({connected: false, items: [], next_cursor: null}));
     mount();
     fireEvent.click(screen.getByRole("button", {name: /Choose repositories/}));
@@ -425,27 +429,27 @@ describe("New fleet model catalogue", () => {
   });
 
   it("renders SSR with EMPTY_DRAFT and handles workspace-switch file restore cancellation and failure", async () => {
-    newFleetDrafts.setText(WORKSPACE, "persisted");
-    const html = renderToStaticMarkup(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
+    newFleetDrafts.setText(owned(WORKSPACE), "persisted");
+    const html = renderToStaticMarkup(<TooltipProvider><NewFleetChat account="account" workspace={WORKSPACE} /></TooltipProvider>);
     expect(html).toContain("Choose repositories");
 
     const fileA = new File(["a"], "a.txt", { type: "text/plain" });
     const fileB = new File(["b"], "b.txt", { type: "text/plain" });
-    newFleetDrafts.setFiles(WORKSPACE, [fileA, fileB]);
+    newFleetDrafts.setFiles(owned(WORKSPACE), [fileA, fileB]);
     const view = mount();
     await waitFor(() => expect(screen.getByTitle("a.txt")).toBeTruthy());
 
     // Unmount mid-restore cancels remaining attachment restore without error.
-    newFleetDrafts.setFiles("ws-second", [fileA, fileB]);
-    view.rerender(<TooltipProvider><NewFleetChat workspace="ws-second" /></TooltipProvider>);
+    newFleetDrafts.setFiles(owned("ws-second"), [fileA, fileB]);
+    view.rerender(<TooltipProvider><NewFleetChat account="account" workspace="ws-second" /></TooltipProvider>);
     view.unmount();
     await Promise.resolve();
     await Promise.resolve();
 
     // Abort mid-file-loop after clearAttachments yields.
     const thirdFile = new File(["c"], "c.txt", { type: "text/plain" });
-    newFleetDrafts.setFiles("ws-loop", [fileA, fileB, thirdFile]);
-    const loopView = render(<TooltipProvider><NewFleetChat workspace="ws-loop" /></TooltipProvider>);
+    newFleetDrafts.setFiles(owned("ws-loop"), [fileA, fileB, thirdFile]);
+    const loopView = render(<TooltipProvider><NewFleetChat account="account" workspace="ws-loop" /></TooltipProvider>);
     await Promise.resolve();
     await Promise.resolve();
     loopView.unmount();
@@ -512,9 +516,50 @@ describe("New fleet model catalogue", () => {
     // Swallowed attachment restore error does not break NewFleetChat.
     const badFile = new File(["x"], "bad.txt", { type: "text/plain" });
     Object.defineProperty(badFile, "type", { get() { throw new Error("unreadable file"); } });
-    newFleetDrafts.setFiles("ws-err", [badFile]);
-    const errView = render(<TooltipProvider><NewFleetChat workspace="ws-err" /></TooltipProvider>);
+    newFleetDrafts.setFiles(owned("ws-err"), [badFile]);
+    const errView = render(<TooltipProvider><NewFleetChat account="account" workspace="ws-err" /></TooltipProvider>);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(errView.container).toBeTruthy();
   });
+});
+
+it("isolates same-tab drafts across identity hydration, sign-out and changes of account", async () => {
+  const alice = owned(WORKSPACE);
+  const legacy = "af:new-fleet-draft:" + WORKSPACE;
+  sessionStorage.setItem(legacy, JSON.stringify({text: "unowned draft", model: null, repositories: []}));
+  try {
+    newFleetDrafts.setText(alice, "Private draft");
+    newFleetDrafts.setModel(alice, MODEL.ref);
+    newFleetDrafts.setRepositories(alice, [{provider: "github", repository: "private/app", base_branch: "dev"}]);
+    newFleetDrafts.setFiles(alice, [new File(["private"], "private.txt")]);
+    viewer.isLoaded = false;
+    const view = mount();
+    const update = (account = "account") => view.rerender(<TooltipProvider><NewFleetChat account={account} workspace={WORKSPACE} /></TooltipProvider>);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    viewer.isLoaded = true;
+    update();
+    await waitFor(() => expect(composer().value).toBe("Private draft"));
+    expect(await screen.findByTitle("private.txt")).toBeTruthy();
+    viewer.isSignedIn = false;
+    update();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    viewer.isSignedIn = true;
+    viewer.userId = "";
+    update();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    viewer.userId = "bob";
+    update();
+    expect(composer().value).toBe("");
+    expect(screen.queryByTitle("private.txt")).toBeNull();
+    expect(screen.queryByText("private/app")).toBeNull();
+    expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toBe("Default model");
+    fireEvent.change(composer(), {target: {value: "Bob’s message"}});
+    update("another");
+    expect(composer().value).toBe("");
+    const restored = new NewFleetDraftStore();
+    expect(restored.read(draftKey("account", "bob", WORKSPACE)).text).toBe("Bob’s message");
+    expect(restored.read(alice)).toMatchObject({text: "Private draft", model: MODEL.ref, repositories: [{repository: "private/app"}]});
+  } finally {
+    sessionStorage.removeItem(legacy);
+  }
 });

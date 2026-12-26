@@ -84,14 +84,14 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   }
   await page.emulateMedia({reducedMotion: "no-preference"});
   await reference.emulateMedia({reducedMotion: "no-preference"});
-  const labels = ["Changes", "Output", "Sources"];
+  const labels = ["Results", "Output", "Sources"];
   for (const panel of [summary, design]) {
     await expectSummaryFonts(panel);
     await panel.getByText("Run activity", {exact: true}).click();
     const processes = panel.getByRole("region", {name: "Background processes", exact: true});
     await expect(processes.getByText("Running", {exact: true})).toHaveCSS("animation-name", "chat-status-sweep");
     await expectSummaryColumns(panel, labels.map(label => panel.getByRole("heading", {name: label})), [
-      changes(panel).getByRole("listitem").first(),
+      changes(panel).locator("summary"),
       panel.getByRole("region", {name: "Output"}).locator("a,button").first(),
       panel.getByRole("region", {name: "Sources"}).locator("summary"),
     ]);
@@ -181,9 +181,10 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   const sources = page.getByRole("region", {name: "Sources", exact: true});
   const design = reference.getByRole("region", {name: "Sources", exact: true});
   // Compare the policy-only disclosure after removing this checkout.
-  await design.getByRole("button", {name: "Manage repositories"}).click();
+  await design.getByRole("button", {name: "Manage repositories and branches"}).click();
   const picker = reference.getByRole("dialog");
   await picker.getByRole("checkbox", {name: "agentsfleet/platform-images"}).uncheck();
+  await picker.getByRole("checkbox", {name: "agentsfleet/linkwarden"}).uncheck();
   await picker.getByRole("button", {name: "Done"}).click();
   await picker.getByRole("button", {name: "Confirm removal"}).click();
   const row = sources.locator("summary");
@@ -285,9 +286,11 @@ async function expectRepositoryColumns(sources: Locator, prototype: Locator, row
 test("the change count reveals paths and moving a path leaves its counts in place", async ({page, chatProbe, isMobile}) => {
   await page.goto(chatProbe + "?visual=1&state=activity");
   const toggle = page.getByRole("button", {name: "Summary", exact: true});
-  if (!isMobile) await toggle.click();
   const files = page.getByRole("region", {name: "Changed file paths"});
   const flap = page.getByRole("button", {name: /6 files changed/});
+  await page.getByRole("region", {name: "Changes", exact: true}).locator("summary").click();
+  await expect(files).toBeHidden();
+  if (!isMobile) await toggle.click();
   await flap.click();
   await expect(files).toBeFocused();
   const path = files.getByRole("button", {name: "src/components/MobileNav.tsx"});
@@ -298,7 +301,7 @@ test("the change count reveals paths and moving a path leaves its counts in plac
     await page.emulateMedia({reducedMotion: "no-preference"});
     await path.hover();
     await expect(path.locator("span")).toHaveCSS("transition-property", "transform");
-    await expect(path.locator("span")).toHaveCSS("transition-duration", "2.6s");
+    await expect(path.locator("span")).toHaveCSS("transition-duration", "4s");
   }
   await path.press("Enter");
   await expect(path).toHaveAttribute("aria-expanded", "true");

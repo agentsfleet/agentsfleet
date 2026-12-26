@@ -14,7 +14,7 @@ test("configuration rows keep long text and controls reachable with reduced moti
     total: 1, next_cursor: null,
   }}));
   await page.goto(chatProbe + "?visual=1&state=wake-up");
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const wakes = page.getByRole("region", {name: "Wakes on"});
   const schedule = wakes.locator("details").filter({hasText: "Every 30 minutes"});
   const toggle = schedule.locator("summary");
@@ -77,7 +77,7 @@ test("configuration starts with the first visible heading after work finishes lo
     if (state === "reopened") await page.reload();
     await expect(work).toBeEmpty();
     await expect(rail.getByRole("heading")).toHaveText(["Sources"]);
-    await rail.getByText("Fleet settings", {exact: true}).press("Enter");
+    await rail.getByText("Environment", {exact: true}).press("Enter");
     await expect(rail.getByRole("heading")).toHaveText(["Sources", "Wakes on", "Can access", "Remembers", "Network"]);
     const sources = rail.getByRole("region", {name: "Sources", exact: true});
     await expect(sources).toHaveCSS("border-top-width", "0px");
@@ -100,14 +100,14 @@ test("configuration starts with the first visible heading after work finishes lo
       if (!sidebar || !banner) throw new Error("Missing Summary panel or landscape");
       return Math.round(el.getBoundingClientRect().top - banner.getBoundingClientRect().bottom
         - parseFloat(getComputedStyle(sidebar).paddingTop));
-    })).toBe(isMobile ? 12 : 8);
+    })).toBe(0);
   }
   await page.screenshot({path: info.outputPath("config-only-summary.png"), animations: "disabled", scale: "css"});
 });
 
 test("package help opens inline and leaves both network settings alone", async ({page, chatProbe, isMobile}) => {
   await page.goto(chatProbe + "?research=1");
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const network = page.getByRole("region", {name: "Network", exact: true});
   const help = network.getByRole("button", {name: "About package downloads"});
   const note = network.getByText(/Public internet already includes package downloads/);
@@ -150,7 +150,7 @@ test("a long access list opens on demand with its row actions", async ({page, ch
     return route.fulfill({status: 201, json: {id, name: sentry.name, namespace: sentry.namespace, created_at}});
   });
   await page.goto(chatProbe + "?visual=1&state=completed");
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const access = page.getByRole("region", {name: "Can access", exact: true});
   const rows = access.getByRole("listitem");
   const toggle = access.getByRole("button", {name: "View all 10 access entries"});

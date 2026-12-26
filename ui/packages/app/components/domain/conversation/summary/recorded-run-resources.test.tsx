@@ -37,7 +37,9 @@ it("merges policy access into matching GitHub checkouts and keeps attachments", 
   expect(screen.queryByText("agentsfleet/linkwarden", {exact: true})).toBeNull();
   expect(screen.getByText("agentsfleet/docs", {exact: true})).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"]));
-  expect(screen.getByRole("link", {name: /Agentsfleet\/Linkwarden · main · Read-only/})).toBeTruthy();
+  fireEvent.click(screen.getByText("Agentsfleet/Linkwarden"));
+  expect(screen.getByText("Read-only access")).toBeTruthy();
+  expect(screen.getByText("main")).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"], [{id: "log", name: "check.log"}]));
   expect(screen.getByRole("region", {name: "Sources"})).toBeTruthy();
   expect(screen.getByText("1 attached file")).toBeTruthy();

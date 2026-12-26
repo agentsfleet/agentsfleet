@@ -30,7 +30,7 @@ describe("connector recovery hints", () => {
       `/settings/apps?workspace_id=${WORKSPACE_V7}`,
     );
     expect(appsSettingsHref()).toBe("/settings/apps");
-    expect(appsSettingsHref("not-a-uuid", "app-github")).toBe("/settings/apps#app-github");
+    expect(appsSettingsHref("not-a-uuid", "app-github")).toBe("/settings/apps?workspace_id=not-a-uuid#app-github");
     expect(appsSettingsHref(WORKSPACE_V7)).toBe(`/settings/apps?workspace_id=${WORKSPACE_V7}`);
     expect(appsSettingsHref(WORKSPACE_V7, "app-github")).toBe(`/settings/apps?workspace_id=${WORKSPACE_V7}#app-github`);
   });

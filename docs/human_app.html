@@ -555,30 +555,63 @@ customElements.define('fleet-orbit', class extends HTMLElement {
   .summary-add-action { min-width:44px; }
 }
 .workspace .summary .summary-add-action { font-size:13px; font-weight:500; min-height:var(--access-control); gap:var(--s2); color:var(--aurora); }
-.workspace .summary .summary-add-action[data-action="configure-branches"] { padding:0; }
-.summary .repo-row > .summary-row { min-width:0; text-decoration:none; }
-.summary .repo-base { color:var(--muted); font-size:12px; font-weight:400; }
+.workspace .summary .summary-add-action { width:100%; padding:0; }
+.summary .summary-add-action > i:last-child { margin-left:auto; }
+.summary .repo-row details[open] > summary .overflow-label > span { width:100%; white-space:normal; overflow-wrap:anywhere; transform:none; }
+.summary .repo-row summary, .summary-results summary { cursor:pointer; list-style:none; }
+.summary .repo-row details[open] > summary > i:last-child, .summary-results details[open] > summary > i:last-child { transform:rotate(90deg); }
+.summary .task-label { font-weight:650; line-height:20px; }
+.workspace .summary :is(.summary-results, [aria-label="Sources"]) .summary-row > i:first-child { color:var(--aurora); }
+.summary .summary-results .changed-file { padding-inline-start:24px; border:0; }
+.workspace .summary .summary-section[aria-label="Sources"] { display:block; container:sources / inline-size; }
+@container sources (width < 268px) { .manage-long { display:none; } }
+@container sources (width < 230px) {
+  .manage-prefix { display:none; }
+  .summary-add-action > span::first-letter { text-transform:uppercase; }
+}
+.summary .summary-add-action > span { white-space:nowrap; }
+@media (hover:none), (prefers-reduced-motion:reduce) {
+  .summary :is(button, summary):not(:focus) :is(.task-label, .repo-row .overflow-label) > span { width:100%; overflow:hidden; text-overflow:ellipsis; }
+}
+.summary .summary-results .diff-stat { font-size:12px; line-height:16px; color:var(--success); white-space:nowrap; }
+.summary .summary-results .diff-stat b { color:var(--error); font-weight:400; }
 .summary .repo-list { margin:0; padding:0; list-style:none; }
-.summary .fleet-settings .wake-strip { margin-block-end:0; }
+.summary .fleet-environment .wake-strip { display:block; min-height:0; border:0; padding:0; background:transparent; margin:0; }
+.summary .wake-strip > summary { cursor:pointer; list-style:none; }
+.summary .wake-strip > summary > span { flex:1; min-width:0; container-type:inline-size; }
+.summary .wake-strip > summary > i:first-child { color:var(--aurora); }
+.summary .wake-strip[open] > summary > i:last-child { transform:rotate(90deg); }
+.summary .wake-strip .wake-actions { margin:0; gap:0; }
+.summary .wake-strip .icon-button { width:var(--access-control); height:var(--access-control); margin:0; }
+.summary .example-plan { overflow-wrap:anywhere; }
+.summary .example-plan + div { display:flex; gap:4px; height:4px; }
+.summary .example-plan + div span { flex:1; border-radius:4px; background:var(--muted); }
+.summary .example-plan summary small { color:var(--aurora); }
+.summary-example-choice { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:0 12px; border:0; border-radius:8px; font-size:13px; background:transparent; }
+.summary-example-choice:is(:hover,[aria-pressed=true]) { background:var(--raised); color:var(--aurora); }
+.summary .example-list { padding:0; margin:0; list-style:none; }
+.summary .example-list.example-files { padding-inline-start:24px; overflow-wrap:anywhere; font-size:13px; line-height:24px; }
+.summary .example-list summary { cursor:pointer; list-style:none; }
+.summary .example-list .summary-resource .access-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.summary .example-list .summary-row > i:first-child { color:var(--aurora); }
+.summary .example-list details[open] > summary > i:last-child { transform:rotate(180deg); }
+.summary .example-list details[open] > summary > i[data-icon="caret-right"]:last-child { transform:rotate(90deg); }
+.workspace .summary button.file-list-action { gap:8px; }
 .summary .summary-fold > summary { cursor:pointer; list-style:none; font-weight:600; }
 .summary .summary-fold > summary > i:last-child { margin-left:auto; }
 .summary .summary-fold[open] > summary > i:last-child { transform:rotate(90deg); }
 .summary .summary-fold > .summary-section { padding-block:var(--s2) var(--s1); }
 .summary .summary-fold > .summary-section > .summary-label { margin-block:0 var(--s1); }
-.summary .fleet-settings { border-top:1px solid var(--horizon-line); padding-block-start:var(--s1); }
+.summary .fleet-environment { border-top:1px solid var(--horizon-line); padding-block-start:var(--s1); }
 .workspace .summary .summary-results > .summary-section { border:0; padding:0; }
 .workspace .summary .summary-results > .summary-section > h2 { font-size:12px; font-weight:500; margin:0; }
 .workspace .summary .summary-results > .summary-section + .summary-section { margin-top:var(--s1); }
 @media(prefers-reduced-motion:no-preference) {
-  .summary .repo-row .overflow-label > span { transition-duration:4s; transition-delay:.5s; }
+  .summary .file-path[aria-expanded=false]:is(:hover,:focus-visible) > span,
+  .summary .overflow-label > span { transition-duration:4s; transition-delay:.5s; }
 }
 @media(max-width:680px) { .repo-owner { display:none; } }
-@media(max-width:361px) { .repo-action-tail { display:none; } }
 .repo-row i { flex:none; width:16px; height:16px; color:var(--secondary); }
-.repo-row > a.summary-row > i:first-child { align-self:center; margin:0; }
-.repo-row a > i:last-child { color:var(--muted); }
-.summary [data-action=configure-branches] { gap:6px; padding-inline:0; }
-.summary [data-action=configure-branches] i { width:16px; height:16px; }
 </style>
 </head>
 <body>
@@ -707,6 +740,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 </svg>Play Orbit</button><div class="rule"></div><button data-action="sign-out"><i data-icon="sign-out"></i>Sign out</button></div>
 <div class="popover fleet-menu" id="fleet-menu" role="menu" aria-labelledby="fleet-more" hidden>
   <button role="menuitem" tabindex="-1" data-action="rename-fleet"><i data-icon="pencil-simple"></i>Rename fleet</button>
+  <button role="menuitem" tabindex="-1" data-action="summary-examples" hidden><i data-icon="stack"></i>Summary examples</button>
   <div class="rule" role="separator"></div>
   <div role="group" aria-labelledby="memory-menu-label">
     <p class="fleet-menu-label" id="memory-menu-label">Workspace memory</p>
@@ -1143,7 +1177,8 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
 Object.assign(window.FLEET_ICONS, {
-  'gear-six': '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"></path></svg>',
+  'brain': '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M248,124a56.11,56.11,0,0,0-32-50.61V72a48,48,0,0,0-88-26.49A48,48,0,0,0,40,72v1.39a56,56,0,0,0,0,101.2V176a48,48,0,0,0,88,26.49A48,48,0,0,0,216,176v-1.41A56.09,56.09,0,0,0,248,124ZM88,208a32,32,0,0,1-31.81-28.56A55.87,55.87,0,0,0,64,180h8a8,8,0,0,0,0-16H64A40,40,0,0,1,50.67,86.27,8,8,0,0,0,56,78.73V72a32,32,0,0,1,64,0v68.26A47.8,47.8,0,0,0,88,128a8,8,0,0,0,0,16,32,32,0,0,1,0,64Zm104-44h-8a8,8,0,0,0,0,16h8a55.87,55.87,0,0,0,7.81-.56A32,32,0,1,1,168,144a8,8,0,0,0,0-16,47.8,47.8,0,0,0-32,12.26V72a32,32,0,0,1,64,0v6.73a8,8,0,0,0,5.33,7.54A40,40,0,0,1,192,164Zm16-52a8,8,0,0,1-8,8h-4a36,36,0,0,1-36-36V80a8,8,0,0,1,16,0v4a20,20,0,0,0,20,20h4A8,8,0,0,1,208,112ZM60,120H56a8,8,0,0,1,0-16h4A20,20,0,0,0,80,84V80a8,8,0,0,1,16,0v4A36,36,0,0,1,60,120Z"></path></svg>',
+  'sliders-horizontal': '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"></path></svg>',
   'wrench': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0,88,96,72.34,72.34,0,0,0,94,124.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0,226.76,69ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"></path></svg>',
   'moon': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg>',
   'clock-counter-clockwise': '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 256 256"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"></path></svg>',
@@ -1920,6 +1955,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if(canRename){title.tabIndex=0;title.title='Click to rename fleet';}
   else{title.removeAttribute('tabindex');title.removeAttribute('title');}
   for (const item of $('#fleet-menu').children) item.hidden = !canRename && item.dataset.action !== 'delete';
+  $('[data-action="summary-examples"]').hidden = view !== 'linkwarden-restore' || !canRename;
   syncMemoryAccess(view);
   syncFleetList();
   const reviewView = account ? view.replace('-loading', '') : appLoading ? 'app-loading'
@@ -2097,7 +2133,7 @@ function changeTotals(groups) {
   };
 }
 const summaryPreviewRows = 3;
-function fileGroupList(groups, preview, interactive) {
+function fileGroupList(groups, preview, interactive, compact = false) {
   let offset = 0;
   return groups.map(group => {
     const start = offset;
@@ -2112,13 +2148,13 @@ function fileGroupList(groups, preview, interactive) {
       const path = interactive && file.path.includes('/')
         ? `<button type="button" class="file-path" data-action="show-path" aria-expanded="false" title="${esc(file.path)}"><span>${segments}</span></button>`
         : `<span class="file-path">${segments}</span>`;
-      return `<li class="changed-file">${icon('file-text')}${path}${changeStat(file)}</li>`;
+      return `<li class="changed-file">${compact ? '' : icon('file-text')}${path}${changeStat(file)}</li>`;
     }).join('');
     return `<div class="file-group">${heading}
       <ul class="changed-file-list" aria-label="${group.repository ? `Files changed in ${esc(group.repository)}` : 'Changed files'}">${rows}</ul></div>`;
   }).join('');
 }
-function inlineChangedFiles(source, placement) {
+function inlineChangedFiles(source, placement, compact = false) {
   const groups = conversationChanges[source];
   const count = groups.reduce((total, group) => total + group.files.length, 0);
   if (placement === 'composer' && evidenceViews.has(source)) return `<div class="changed-files"><button class="work-flap" type="button"
@@ -2128,7 +2164,7 @@ function inlineChangedFiles(source, placement) {
   const id = `changed-paths-${esc(source)}`;
   const toggle = count > summaryPreviewRows ? `<button type="button" class="text-button file-list-action"
       data-all-changes="${esc(source)}" aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${count} files</span></button>` : '';
-  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true, source !== 'pr-895')}</section>` + toggle;
+  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true, source !== 'pr-895', compact)}</section>` + toggle;
 }
 function recordedWorkSections({subagents = [], processes = []}) {
   function section(title, glyph, records) {
@@ -2136,22 +2172,28 @@ function recordedWorkSections({subagents = [], processes = []}) {
     const rows = records.map(([label, state, detail]) =>
       `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}" data-chat-loading="${state === 'Running'}">${esc(state)}</small></summary>
         <pre class="summary-detail">${esc(detail)}</pre></details>`);
-    const body = title === 'Background processes'
-      ? summaryListPreview(rows.map(row => `<li>${row}</li>`), 'summary-processes', 'Recorded processes', 'background processes', 'summary-process-list')
-      : rows.join('');
+    const agents = title === 'Subagents';
+    const body = summaryListPreview(rows.map(row => `<li>${row}</li>`), agents ? 'summary-agents' : 'summary-processes',
+      agents ? 'Recorded subagents' : 'Recorded processes', title.toLowerCase(), 'summary-process-list');
     return summarySection(title, body, '', records.length);
   }
   return section('Subagents', 'users', subagents) + section('Background processes', 'terminal-window', processes);
 }
+function summaryChanges(source) {
+  const groups = conversationChanges[source];
+  const count = groups.reduce((total, group) => total + group.files.length, 0);
+  return `<section aria-label="Changes"><details open><summary class="summary-row">${icon('file-text')}${overflowLabel('Changes')}
+    <small>${count} ${count === 1 ? 'file' : 'files'} ${changeStat(changeTotals(groups))}</small>${icon('caret-right')}</summary>
+    ${inlineChangedFiles(source, 'summary', true)}</details></section>`;
+}
 function activitySummary() {
-  const changes = inlineChangedFiles('activity', 'summary');
   const work = recordedWorkSections({
     subagents: [['UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.']],
     processes: [['Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']],
   });
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${summaryFold('Run activity', 'terminal-window', work, 'run-activity', 2)}
-    ${summaryResults(summarySection('Changes', changes) +
+    ${summaryResults(summaryChanges('activity') +
       summarySection('Output', `<a class="summary-row" href="./human_web.html" target="_blank" rel="noopener noreferrer">${icon('globe')}${overflowLabel('Launch preview')}${icon('arrow-up-right')}</a>`))}
     ${repositoriesSection('activity')}
   </aside>`;
@@ -2291,7 +2333,7 @@ function summaryListPreview(rows, id, label, kind, listClass) {
 function reviewEvidenceSummary(view) {
   const sources = view === 'posthog-sources';
   const content = sources
-    ? summarySection('Sources', summaryWebSources(posthogSources))
+    ? repositoriesSection(view)
     : summarySection('Changes', inlineChangedFiles(view, 'summary')) + (view === 'many-changed-files'
       ? summarySection('Sources', summaryFact('paperclip', '6 attached files', '<ul class="summary-attachments" role="list">' + checkpointAttachments.map(file => `<li>${esc(file.name)}</li>`).join('') + '</ul>'))
       : '');
@@ -2529,8 +2571,8 @@ function runningIndicator(label) {
 }
 function repositorySources() {
   const repository = 'agentsfleet/platform-images';
-  return `<details><summary class="summary-row">${icon('shield')}
-    <strong class="overflow-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-down')}</summary>
+  return `<details><summary class="summary-row">${icon('folder-simple')}
+    <strong class="overflow-label" title="${repository}"><span>${repository}</span></strong>${icon('caret-right')}</summary>
     <div class="summary-detail"><p>Set up for write access.</p><a href="https://github.com/agentsfleet/platform-images" aria-label="Open ${repository} on GitHub" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div></details>`;
 }
 function summaryTask(view) {
@@ -2564,7 +2606,7 @@ function summaryTask(view) {
     <details class="summary-task${restore ? ' trace' : ''}" data-state="${state}" ${restore ? 'id="restore-task-details" open' : ''}>
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
         ${icon(restore ? 'stack' : glyph)}
-        <span id="task-title" class="task-title">${esc(title)}</span>
+        ${restore ? `<span id="task-title" class="task-title">${esc(title)}</span>` : `<span id="task-title" class="task-label overflow-label"><span>${esc(title)}</span></span>`}
         <small id="task-status" class="row-state${blocked ? ' attention' : ''}">${restore && blocked ? 'Blocked' : trackingTask(view) ? runningIndicator(status) : status}</small>
         ${icon('caret-down')}
       </summary>
@@ -2770,7 +2812,7 @@ function openWorkspacePicker() {
 function fleetRepositories(view = appState.view) {
   const workspace = currentWorkspace();
   const selected = view === 'empty' ? workspace.draftRepositories : appState.fleetRepositories[view];
-  return selected ?? (view === 'activity' ? [] : workspace.repositories);
+  return selected ?? (view === 'activity' || view === 'posthog-sources' ? [] : workspace.repositories);
 }
 function draftRepositories() {
   const repos = fleetRepositories();
@@ -2794,12 +2836,11 @@ function repositoryName(name) {
 function repositoryRow(repo, policy) {
   const name = esc(repo.name);
   const base = esc(repo.base || 'Repo default');
-  const permission = policy && repo.name === 'agentsfleet/platform-images' ? ' · Write' : '';
-  const title = `${name} · ${base}${permission}`;
-  return `<li class="repo-row"><a class="summary-row" href="https://github.com/${name}" target="_blank" rel="noopener noreferrer"
-      title="${title}" aria-label="${title}, opens in a new tab">
-      ${icon('folder-simple')}<span class="overflow-label"><span>${repositoryName(repo.name)}<span class="repo-base"> · ${base}${permission}</span></span></span>${icon('arrow-up-right')}
-    </a></li>`;
+  const permission = policy && repo.name === 'agentsfleet/platform-images' ? '<p>Write access</p>' : '';
+  return `<li class="repo-row"><details><summary class="summary-row">${icon('folder-simple')}${overflowLabel(repo.name)}${icon('caret-right')}</summary>
+    <div class="summary-detail"><p>Base branch · ${base}</p>${permission}
+    <a href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" aria-label="Open ${name} on GitHub">Open on GitHub</a></div>
+  </details></li>`;
 }
 function summaryFold(label, glyph, body, kind, count = '') {
   return `<details class="summary-fold ${kind}"><summary class="summary-row">${icon(glyph)}<span>${label}</span>${count ? `<small>${count}</small>` : ''}${icon('caret-right')}</summary>${body}</details>`;
@@ -2808,10 +2849,12 @@ function summaryResults(body) {
   return body ? `<section class="summary-section summary-results" aria-label="Results"><h2 class="summary-label">Results</h2>${body}</section>` : '';
 }
 function repositoriesSection(view) {
-  const attachments = view === 'activity' ? summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>') : '';
+  const attachments = view === 'posthog-sources' ? summaryFold('Files and links', 'paperclip', summaryWebSources(posthogSources), 'chat-evidence', '7 links')
+    : view === 'activity' ? summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>') : '';
   const repos = fleetRepositories(view);
-  const action = repos.length ? 'Manage' : 'Add';
-  const manage = `<button type="button" class="summary-add-action" data-action="choose-repos" aria-haspopup="dialog" aria-label="${action} repositories"><span>${action}<span class="repo-action-tail"> repositories</span></span></button>`;
+  const action = repos.length ? 'Manage repositories and branches' : 'Add repositories';
+  const manage = `<button type="button" class="summary-row summary-add-action" aria-label="${action}" data-action="choose-repos" aria-haspopup="dialog">
+    ${icon('git-branch')}<span>${repos.length ? '<span class="manage-prefix">Manage </span>repos<span class="manage-long">itories</span> and branches' : action}</span>${icon('caret-right')}</button>`;
   const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
     : !appState.connections.github && repos.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
   const policy = view === 'conversation' || view === 'scheduled';
@@ -2820,10 +2863,9 @@ function repositoriesSection(view) {
     : ['curious-otter','nosy-magpie'].includes(view) ? exampleDomainPages : [];
   const references = links.length ? summaryFold('Files and links','paperclip',
     `<ul class="web-sources">${webSourceRows(links)}</ul>`, 'chat-evidence', `${links.length} link${links.length === 1 ? '' : 's'}`) : '';
-  const rows = repos.length ? summaryListPreview(repos.map(repo => repositoryRow(repo, policy)), 'summary-repos', 'Checkout repositories', 'repositories', 'repo-list') +
-    `<button type="button" class="summary-add-action" data-action="configure-branches" aria-haspopup="dialog">${icon('git-branch')}Configure branches</button>`
+  const rows = repos.length ? summaryListPreview(repos.map(repo => repositoryRow(repo, policy)), 'summary-repos', 'Checkout repositories', 'repositories', 'repo-list')
     : extra || references || attachments ? '' : '<p class="summary-empty">No sources configured.</p>';
-  return summarySection('Sources', rows + (issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : '') + extra + references + attachments, '', '', manage);
+  return summarySection('Sources', rows + (issue ? `<p class="summary-empty repo-blocked">${issue}</p>` : '') + extra + references + attachments + manage);
 }
 const repoDone = '<div class="modal-actions"><button class="primary" type="submit">Done</button></div>';
 function openRepositoryDirectory() {
@@ -2838,6 +2880,7 @@ function openRepositoryDirectory() {
     ${connected ? searchField('repo-search', 'Search GitHub repositories') : ''}
     <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}</ul>
     <p id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</p>
+    ${appState.view !== 'empty' ? '<div class="modal-actions"><button type="button" data-action="edit-selected-branches">Configure branches</button></div>' : ''}
     ${options.length ? repoDone : ''}
   </form>`);
   const field = $('#repo-search');
@@ -2907,7 +2950,8 @@ function saveRepositorySelection(form) {
   }
   const repos = names.map(name => previous.find(repo => repo.name === name)
     ?? currentWorkspace().repositories.find(repo => repo.name === name) ?? {name, base:''});
-  saveFleetRepositories(repos, 'choose-repos');
+  const selected = $$('input[name=repositories]:checked', form);
+  saveFleetRepositories(repos.map((repo, i) => ({...repo, base:selected[i].dataset.base ?? repo.base})), 'choose-repos');
 }
 
 function filterRepositories(input) {
@@ -2923,10 +2967,10 @@ function fleetLists(view) {
   const wake = [];
   if (['active','paused'].includes(schedule.state)) wake.push(['schedule','clock','Every 30 minutes',schedule.state === 'active' ? `Next wake-up at ${wakeupTime(schedule)} UTC` : 'The schedule is paused.', 'Delete schedule: Every 30 minutes','trash',schedule.state === 'paused' ? 'Paused' : '']);
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
-  return repositoriesSection(view) + summaryFold('Fleet settings', 'gear-six', fleetList('Wakes on',wake,'Messages only')
+  return repositoriesSection(view) + summaryFold('Environment', 'sliders-horizontal', fleetList('Wakes on',wake,'Messages only')
     + fleetAccessSection(view)
     + pinnedMemories(view)
-    + networkSummary(view), 'fleet-settings');
+    + networkSummary(view), 'fleet-environment');
 }
 function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
@@ -2971,7 +3015,7 @@ function summary(view) {
   const work = [];
   if (view === 'conversation') {
     work.push(releaseApprovalSummary(), summaryTask(view));
-    let results = summarySection('Changes', inlineChangedFiles(view, 'summary'));
+    let results = summaryChanges(view);
     if (appState.publication) results += summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
       ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`);
     work.push(summaryResults(results));
@@ -3028,12 +3072,16 @@ function connectionFlap(view) {
 function reviewQuestionPending(view) {
   return isRestoreTask(view) && appState.taskStates[view] === 'blocked';
 }
-function wakeStrip(view) {
+function wakeStrip(view, summary = false) {
   const wakeup = scheduleFor(view);
   if (!['active','paused'].includes(wakeup.state)) return '';
   const paused = wakeup.state === 'paused';
   const nextWakeup = wakeupTime(wakeup);
-  return `<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`;
+  const time = `<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span>`;
+  const actions = `<div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div>`;
+  if (summary) return `<details class="wake-strip"><summary class="summary-row">${icon('clock')}${time}${icon('caret-right')}</summary>
+    <div class="summary-detail">Every 30 minutes${actions}</div></details>`;
+  return `<div class="wake-strip">${icon('clock')}${time}${actions}</div>`;
 }
 function composer(empty=false) {
   const view=appState.view;
@@ -3667,6 +3715,7 @@ function refreshRestoreJourney(follow=false) {
 
 function refreshRestoreSummary() {
   const button = $('.restore-summary-task');
+  if (!button) return;
   button.querySelector('.row-state').outerHTML = restoreSummaryStatus(appState.view);
   syncPlanProgress();
   icons(button);
@@ -3676,7 +3725,8 @@ function syncRestoreJump() {
   const button = $('#restore-jump');
   if (!button) return;
   const scrollPort = restoreScrollPort();
-  button.hidden = scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
+  const readingSummary = phoneLayout.matches && $('#transcript').getBoundingClientRect().top >= scrollPort.getBoundingClientRect().bottom;
+  button.hidden = readingSummary || scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
 }
 
 function restoreScrollPort() {
@@ -4183,9 +4233,93 @@ function fleetAccessSection(view) {
   const access = fleetAccessPreview([...github, ...secretAccessRows(), ...apps]);
   return summarySection('Can access', access || '<p class="summary-empty">No access configured</p>');
 }
+/* Restore and verify → fleet menu → Summary examples. These fixtures only replace the rail. */
+const summaryExamples = new Map([
+  ['default','Restore and verify'], ['0','No data'], ['1','One row'], ['3','Three rows'],
+  ['4','Four rows · first overflow'], ['10','Ten rows'], ['long','Long names'],
+  ['error','Load errors and retry'], ['archive','Archived work'],
+]);
+function chooseSummaryExample() {
+  const selected = $('#fleet-summary').dataset.example || 'default';
+  dialog('Summary examples', [...summaryExamples].map(([value, title]) =>
+    `<button type="button" class="summary-example-choice" data-summary-example="${value}" aria-pressed="${value === selected}">
+      ${title}${icon(value === selected ? 'check' : 'caret-right')}</button>`).join(''));
+}
+function showSummaryExample(value) {
+  if (!summaryExamples.has(value)) return;
+  const panel = $('#fleet-summary');
+  const rail = $('aside.summary', panel);
+  if ($('#modal').open) $('#modal').close();
+  const ordinary = value === 'default';
+  panel.dataset.example = value;
+  const plan = $('.plan-snapshot', panel);
+  if (plan) plan.hidden = !ordinary;
+  if (ordinary) {
+    const original = document.createElement('template');
+    original.innerHTML = linkwardenSummary(appState.view);
+    rail.replaceWith($('aside.summary', original.content));
+  } else rail.innerHTML = sampleSummaryContents(value);
+  icons(panel);
+  summaryCollapsed = false;
+  syncSummaryToggle();
+  if (phoneLayout.matches) toggleSummary();
+  panel.scrollTop = 0;
+  syncRestoreJump();
+  $('.summary-banner', panel).focus({preventScroll:true});
+}
+function sampleSummaryContents(value) {
+  const view = 'linkwarden-restore';
+  const names = value === 'long' ? ['platform-observability-dashboard-and-workspace-restoration']
+    : ['callback','workspace','sessions','permissions','exports','bookmarks','collections','search','imports','redirects'].slice(0, Number(value));
+  const count = names.length;
+  const plural = count === 1 ? '' : 's';
+  const list = (kind, rows, css = 'example-list') => summaryListPreview(rows.map(row => `<li>${row}</li>`),
+    'example-' + kind.replaceAll(' ','-'), 'Recorded ' + kind, kind, css);
+  const empty = label => `<p class="summary-empty">${label}</p>`;
+  const fold = (label, glyph, body) => summaryFold(label, glyph, body, 'fleet-environment').replace('<details ', '<details open ');
+  const retry = label => summaryFact('warning-circle', label, '<p>Couldn’t load this section.</p><button class="text-button" data-summary-example="1">Try again</button>');
+  const environment = (wakes, access, memories) => fold('Environment','sliders-horizontal',
+    summarySection('Wakes on',wakes) + summarySection('Can access',access) + summarySection('Remembers',memories) + networkSummary(view));
+  if (value === 'error') return retry('Current work unavailable') + summarySection('Sources',retry('Repositories unavailable'))
+    + environment(retry('Wake-ups unavailable'),retry('Access list unavailable'),retry('Memory list unavailable'));
+  if (value === 'archive') return summarySection('Status', summaryFact('archive', 'Archived',
+    '<p>Permanently stopped. This fleet cannot resume.</p>' + summaryChanges(view)));
+  const manage = summaryButton('choose-repos','git-branch',count ? 'Manage repositories and branches' : 'Add repositories');
+  if (!count) return summarySection('Sources', empty('No sources configured.') + manage)
+    + environment(empty('Messages only'),empty('No workspace access configured'),empty('No pinned memories'));
+  const plan = summarySection('Plan', `<details class="example-plan">
+    <summary class="summary-row">${overflowLabel('Verify ' + names[0] + ' compatibility')}<small>0 of ${count} step${plural}</small></summary>
+    <ol>${names.map(name => '<li>Verify ' + esc(name) + ' compatibility</li>').join('')}</ol>
+    </details><div aria-hidden="true">${'<span></span>'.repeat(count)}</div>`);
+  const approval = summarySection('Needs a response', '<div class="summary-approval"><a href="#fleet-approvals" data-action="view-restore-approval">Review in chat' + icon('caret-right') + '</a><small>Pending</small></div>', 'attention', String(count));
+  const tasks = summarySection('Durable tasks', list('tasks', names.map(name => summaryFact('stack',
+    'Validate the ' + name + ' migration','<p>Check the restored workspace and verify the title regression.</p>','Waiting'))), '', '', '', 'Current work');
+  const activity = summaryFold('Run activity','terminal-window', recordedWorkSections({
+    subagents: names.map(name => ['Verify the ' + name + ' migration','Done','All checks passed.']),
+    processes: names.map((name,i) => [i ? 'pnpm test ' + name : 'Preview server','Unconfirmed','No exit status was recorded.']),
+  }), 'run-activity', 2 * count);
+  conversationChanges['summary-example'] = [{files:names.map((name,i) => ({path:'src/' + name + '.ts', added:i+3, removed:1})).reverse()}];
+  const results = summaryResults(summaryChanges('summary-example') + '<section aria-label="Pull requests">' + list('pull requests', names.map((name,i) =>
+    `<a class="summary-row" href="https://github.com/agentsfleet/linkwarden/pull/${58+i}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Pull request #' + (58+i))}<small>Related</small>${icon('caret-right')}</a>`)) + '</section>' +
+    summarySection('Output', list('outputs',names.map(name => `<a href="./human_web.html" class="summary-row">${icon('globe')}${overflowLabel(count === 1 ? 'Launch preview' : name + '.preview.example.test')}${icon('arrow-up-right')}</a>`))));
+  const repos = summaryListPreview(names.map(name => repositoryRow({name:'agentsfleet/' + name, base:'main'},false)), 'example-repos','Checkout repositories','repositories','repo-list');
+  const files = list('attachments',names.map(name => overflowLabel(name + '-migration.md')), 'example-list example-files');
+  const links = summaryWebSources(names.map(name => ({title:'Migration guide for ' + name,url:'https://docs.example.test/' + name})));
+  const sources = summarySection('Sources',repos + summaryFold('Files and links','paperclip',files + links,'chat-evidence',
+    count + ' file' + plural + ' · ' + count + ' link' + plural) + manage);
+  const wakes = list('wake-ups',names.map((name,i) => i ? summaryFact('lightning','Webhook · ' + name + '-deployment',
+    '<p>https://example.test/hooks/' + esc(name) + '</p>') : wakeStrip(view,true)));
+  const access = list('access entries',names.map((name,i) => i ? resourceAccessRow('mcp/' + name,name + ' tools','plugs-connected','') : resourceAccessRow('github','GitHub','key','Primary destination api.github.com')));
+  const memory = list('memories',names.map(name => {
+    const text = 'Include ' + name + ' checks in the release report.';
+    return summaryFact('brain',text,'<p>' + esc(text) + '</p>');
+  }));
+  return plan + approval + tasks + activity + results + sources + environment(wakes,access,memory);
+}
+
 function linkwardenSummary(view) {
   const task = summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
-    ${icon('stack')}<span class="task-title">${esc(linkwardenTask.title)}</span>${restoreSummaryStatus(view)}${icon('caret-right')}
+    ${icon('stack')}<span class="task-label overflow-label"><span>${esc(linkwardenTask.title)}</span></span>${restoreSummaryStatus(view)}${icon('caret-right')}
   </button>`, '', '', '', 'Current work');
   const work = recordedWorkSections({
     subagents: [[exampleChildName, 'Done', exampleChildReport]],
@@ -4193,16 +4327,16 @@ function linkwardenSummary(view) {
   });
   const access = fleetAccessSection(view);
   const repositories = repositoriesSection(view);
-  const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
+  const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view, true)) : '';
   const output = summarySection('Output', `
     <button class="summary-row" data-outcome="files-restored">${icon('file-text')}title-check.txt · 2 versions${icon('caret-right')}</button>
     <a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
-  const related = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
-  const results = summarySection('Changes', inlineChangedFiles(view, 'summary')) + related + output;
+  const related = `<section aria-label="Pull requests"><a class="summary-row" href="${restorePull}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Pull request #11')}<small>Related</small>${icon('caret-right')}</a></section>`;
+  const results = summaryChanges(view) + related + output;
   return `<div class="summary-stack"><aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summaryFold('Run activity', 'terminal-window', work, 'run-activity', 2)}
     ${summaryResults(results)}${repositories}
-    ${summaryFold('Fleet settings', 'gear-six', wake + access + pinnedMemories(view) + networkSummary(view), 'fleet-settings')}
+    ${summaryFold('Environment', 'sliders-horizontal', wake + access + pinnedMemories(view) + networkSummary(view), 'fleet-environment')}
   </aside></div>`;
 }
 function linkwardenLiveAccess() {
@@ -4331,7 +4465,7 @@ function recordedPrWorkspace() {
     <p class="summary-detail">Goal check stopped attempt 10 of 12.</p>
     <div class="summary-row">${icon('stack')}${overflowLabel('Follow-up title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
     <p class="summary-detail">Fix published. The task stopped on an uncertain wait.</p>`, '', 2);
-  const pullRequest = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
+  const pullRequest = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}" target="_blank" rel="noopener noreferrer" title="The task targets this pull request. Publication is unconfirmed.">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
   return `<div class="workspace recorded-run"><section class="chat" aria-label="Fleet conversation">
     <div class="transcript" id="transcript"><div class="conversation">
       ${recordedPrTurns()}${fleetExamples('guffbolt-review')}
@@ -5787,9 +5921,9 @@ function changePreviewAccess(button) {
     const selector = '[aria-controls="summary-access"]';
     const expanded = $(selector)?.getAttribute('aria-expanded') === 'true';
     const restoreFocus = document.activeElement === button;
-    const settingsOpen = $(".fleet-settings")?.open;
+    const environmentOpen = $(".fleet-environment")?.open;
     showView(view);
-    if (settingsOpen) $(".fleet-settings").open = true;
+    if (environmentOpen) $(".fleet-environment").open = true;
     const preview = $(selector);
     if (expanded && preview) toggleSummaryPreview(preview);
     if (restoreFocus) $$('[data-toggle-access]').find(control => control.dataset.toggleAccess === key)?.focus({preventScroll:true});
@@ -5802,6 +5936,7 @@ document.addEventListener('click', e=>{
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
   }
+  if (b.dataset.summaryExample) return showSummaryExample(b.dataset.summaryExample);
   if (b.dataset.summaryPreview) return toggleSummaryPreview(b);
   if (b.dataset.allChanges) {
     const groups = conversationChanges[b.dataset.allChanges];
@@ -5813,7 +5948,7 @@ document.addEventListener('click', e=>{
     files.classList.toggle('all-changed-files', expand);
     if (expand) files.tabIndex = 0;
     else files.removeAttribute('tabindex');
-    files.innerHTML = fileGroupList(groups, !expand, !expand && b.dataset.allChanges !== 'pr-895');
+    files.innerHTML = fileGroupList(groups, !expand, !expand && b.dataset.allChanges !== 'pr-895', !!files.closest('.summary-results'));
     icons(files);
     return;
   }
@@ -6041,6 +6176,8 @@ document.addEventListener('click', e=>{
       syncSummaryToggle();
       const changes = $('#fleet-summary [aria-label="Changes"]');
       if (phoneLayout.matches) conversationPosition = $('#main').scrollHeight - $('#main').scrollTop;
+      const disclosure = changes.querySelector(":scope > details");
+      if (disclosure) disclosure.open = true;
       changes.tabIndex = -1;
       changes.focus({preventScroll:true});
       changes.scrollIntoView({block:'nearest'});
@@ -6076,6 +6213,7 @@ document.addEventListener('click', e=>{
     case 'expand-nav':setSidebarExpanded(!document.body.classList.contains('expanded'), true);break;
     case 'account-toggle':toggleMenu('account-menu',b);break;
     case 'show-workspaces': openWorkspacePicker(); break;
+    case 'summary-examples':chooseSummaryExample();break;
     case 'fleet-more':toggleMenu('fleet-menu',b);break;
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
@@ -6116,6 +6254,30 @@ document.addEventListener('click', e=>{
       if (!request) break;
       request.scrollIntoView({block:'center'});
       request.focus({preventScroll:true});
+      break;
+    }
+    case 'edit-selected-branches': {
+      const form = $('#repo-form');
+      const inputs = $$('input[name=repositories]:checked', form);
+      if (!inputs.length) { $('input[name=repositories]', form)?.focus(); break; }
+      const repoFields = Array.from(form.children);
+      const pane = document.createElement('div');
+      pane.innerHTML = inputs.map(input => branchOption({name:input.value, base:input.dataset.base ?? fleetRepositories().find(r => r.name === input.value)?.base ?? ''})).join('') +
+        '<div class="modal-actions"><button type="button" class="primary">Done</button></div>';
+      repoFields.forEach(el => el.hidden = true);
+      form.append(pane);
+      icons(pane);
+      $('select', pane).focus();
+      $('button', pane).onclick = () => {
+        if (!form.reportValidity()) return;
+        $$('.branch-option', pane).forEach((row, index) => {
+          const input = $('input', row);
+          inputs[index].dataset.base = input.disabled ? $('select', row).value : input.value;
+        });
+        pane.remove();
+        repoFields.forEach(el => el.hidden = false);
+        b.focus();
+      };
       break;
     }
     case 'choose-repos': openRepositoryDirectory(); break;
@@ -6280,7 +6442,7 @@ document.addEventListener('change',e=>{
     $('[role=alert]', form).remove();
     $('button[type=submit]', form).textContent = 'Done';
   }
-  if (e.target.matches('#branch-options select')) {
+  if (e.target.matches('.branch-option select')) {
     const select = e.target;
     const option = select.selectedOptions[0];
     const input = $('input', select.closest('.branch-option'));
@@ -6321,7 +6483,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   if (e.target.id === 'repo-search') filterRepositories(e.target);
-  if (e.target.matches('#branch-options input')) validateBranch(e.target);
+  if (e.target.matches('.branch-option input')) validateBranch(e.target);
   if(e.target.id==='message') {
     appState.inputs[appState.view]=e.target.value;
     syncPreviewControls(appState.view);

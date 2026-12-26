@@ -54,10 +54,12 @@ export function RetryConnectors() {
 
 export default function AppsCatalogSection({
   workspaceId,
+  organization,
   catalog,
   unavailable,
 }: {
   workspaceId?: string;
+  organization?: string;
   catalog: readonly ConnectorCatalogEntry[];
   /** Shown in place of the list when it could not be read. */
   unavailable?: ReactNode;
@@ -70,7 +72,10 @@ export default function AppsCatalogSection({
   return (
     <Section aria-label="App connections" data-testid="apps-catalog">
       <div className="flex flex-wrap items-center justify-between gap-sm">
-        <h2 className="text-body font-semibold">App connections</h2>
+        <div className="min-w-0">
+          <h2 className="text-body font-semibold">App connections</h2>
+          {organization && <p className="mt-xs wrap-anywhere text-label text-muted-foreground">Disconnecting an app affects every workspace in {organization}’s organization.</p>}
+        </div>
         {!!catalog.length && <output className="text-label text-muted-foreground">{connected} of {visible.size} connected</output>}
       </div>
       {unavailable ?? <>

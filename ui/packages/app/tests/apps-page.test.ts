@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const { auth, getCatalog, listMcpServers, listSecrets } = vi.hoisted(() => ({auth: vi.fn(), getCatalog: vi.fn(), listMcpServers: vi.fn(), listSecrets: vi.fn()}));
+const memberships = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/workspace", () => ({listTenantWorkspacesCached: memberships}));
 vi.mock("@/lib/api/mcp-servers", () => ({listMcpServers}));
 vi.mock("@/lib/api/secrets", () => ({listSecrets}));
 vi.mock("@/app/(dashboard)/settings/apps/components/McpServersSection", () => ({
@@ -30,6 +32,7 @@ const load = () => Page();
 const CATALOG = [{ id: "jira", connected: true, label: "Support Jira" }, { id: "slack", connected: false, label: null }];
 beforeEach(() => {
   vi.resetAllMocks();
+  memberships.mockResolvedValue({tenant_id: "default", items: []});
   auth.mockResolvedValue({ getToken: vi.fn().mockResolvedValue("session-token") });
   getCatalog.mockResolvedValue(CATALOG);
   listMcpServers.mockResolvedValue({items: []});
@@ -86,7 +89,7 @@ describe("organization apps loading", () => {
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
-  it("forwards valid UUIDv7 workspace_id searchParams and ignores malformed values", async () => {
+  it("forwards valid UUIDv7 workspace_id searchParams", async () => {
     const ws2 = "0199a801-1000-7000-8000-000000000002";
     getCatalog.mockResolvedValueOnce(CATALOG);
     listMcpServers.mockResolvedValueOnce({ items: [] });
@@ -96,11 +99,15 @@ describe("organization apps loading", () => {
     const tools = shell.props.children[1].props.children;
     expect(renderToStaticMarkup(await tools.type(tools.props))).toContain(ws2);
 
-    getCatalog.mockResolvedValueOnce(CATALOG);
-    listMcpServers.mockResolvedValueOnce({ items: [] });
-    await Page({ searchParams: Promise.resolve({ workspace_id: "not-a-uuid" }) });
-    expect(getCatalog).toHaveBeenLastCalledWith("session-token");
-    expect(listMcpServers).toHaveBeenLastCalledWith("session-token");
+  });
+
+  it.each(["", "  ", "not-a-uuid", "550e8400-e29b-41d4-a716-446655440000",
+    ["0199a801-1000-7000-8000-000000000002", "0199a801-1000-7000-8000-000000000002"]].map(id => ({id})))(
+    "rejects an invalid supplied workspace before either organization read ($id)", async ({id}) => {
+      const shell = await Page({ searchParams: Promise.resolve({workspace_id: id}) });
+      expect(renderToStaticMarkup(shell)).toContain("Invalid workspace");
+      expect(getCatalog).not.toHaveBeenCalled();
+      expect(listMcpServers).not.toHaveBeenCalled();
   });
 
   it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {
@@ -132,4 +139,23 @@ it("lists an app reached with a saved key once, and separately when the app take
   };
   expect(serverRows([x], [manual])).toEqual([{server: manual, app: x}]);
   expect(serverRows([{...x, mcp: {resource}}], [manual])).toEqual([{app: {...x, mcp: {resource}}}, {server: manual}]);
+});
+
+
+it("names the organization selected by scope and isolates the editor across account changes", async () => {
+  const workspace = "0199a801-1000-7000-8000-000000000002";
+  memberships.mockResolvedValue({tenant_id: "home", items: [
+    {id: workspace, account: {tenant_id: "shared", owner_name: "Indy"}},
+    {id: "own", account: {tenant_id: "home", owner_name: "Nila"}},
+  ]});
+  const scoped = await Page({searchParams: Promise.resolve({workspace_id: workspace})});
+  const home = await load();
+  expect(scoped.props.children[0].props.organization).toBe("Indy");
+  expect(scoped.props.children[1].props.children.props.organization).toBe("Indy");
+  expect(home.props.children[0].props.organization).toBe("Nila");
+  expect(scoped.key).not.toBe(home.key);
+  memberships.mockRejectedValueOnce(new Error("owner unavailable"));
+  const missing = await Page({searchParams: Promise.resolve({workspace_id: workspace})});
+  expect(missing.props.children[0].props.organization).toBeUndefined();
+  expect(getCatalog).toHaveBeenLastCalledWith("session-token", workspace);
 });

@@ -30,7 +30,8 @@ import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
 import { appsSettingsHref } from "@/lib/apps/completion";
-import { EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
+import { useCurrentUser } from "@/lib/auth/client";
+import { draftKey, EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
@@ -42,11 +43,19 @@ const ignore = (): void => undefined;
 const serverDraftSnapshot = () => EMPTY_DRAFT;
 
 /** New fleet: the first message creates the fleet and its first turn, then the page becomes that fleet's chat. */
-export function NewFleetChat({ workspace }: { workspace: string }) {
+export function NewFleetChat({ account, workspace }: { account: string; workspace: string }) {
+  const {isLoaded, isSignedIn, userId} = useCurrentUser();
+  if (!isLoaded || !isSignedIn || !userId) return <RouteLoading label="Loading new fleet" />;
+  // Recreate the composer too: the runtime owns text, files and failed sends.
+  return <OwnedNewFleet key={JSON.stringify([account, userId])} account={account} viewer={userId} workspace={workspace} />;
+}
+
+function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: string; workspace: string}) {
+  const key = draftKey(account, viewer, workspace);
   const { models, loading, error, open } = useNewFleetModels(workspace);
-  const readDraft = useCallback(() => newFleetDrafts.read(workspace), [workspace]);
+  const readDraft = useCallback(() => newFleetDrafts.read(key), [key]);
   const draft = useSyncExternalStore(
-    useCallback((listener) => newFleetDrafts.subscribe(workspace, listener), [workspace]),
+    useCallback((listener) => newFleetDrafts.subscribe(key, listener), [key]),
     readDraft,
     serverDraftSnapshot,
   );
@@ -61,8 +70,8 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
   const [announcement, setAnnouncement] = useState("");
   const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
   const handleCreated = useCallback((createdWorkspace: string) => {
-    newFleetDrafts.clear(createdWorkspace);
-  }, []);
+    newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
+  }, [account, viewer]);
   useEffect(() => {
     setRepoDialogOpen(false);
     setBranchDialogOpen(false);
@@ -95,9 +104,9 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
       loading,
       error,
       open,
-      select: (ref) => newFleetDrafts.setModel(workspace, ref === WORKSPACE_DEFAULT.ref ? null : ref),
+      select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
     }),
-    [models, draft.model, defaultModel, loading, error, open, workspace],
+    [models, draft.model, defaultModel, loading, error, open, key],
   );
 
   const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
@@ -114,20 +123,20 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
 
   const commitRepositories = useCallback(
     (next: readonly DraftRepository[]) => {
-      newFleetDrafts.setRepositories(workspace, next);
+      newFleetDrafts.setRepositories(key, next);
       setAnnouncement("Repository selection updated.");
       return null;
     },
-    [workspace],
+    [key],
   );
 
   const commitBranches = useCallback(
     (next: readonly DraftRepository[]) => {
-      newFleetDrafts.setRepositories(workspace, next);
+      newFleetDrafts.setRepositories(key, next);
       setAnnouncement("Base branches updated.");
       return null;
     },
-    [workspace],
+    [key],
   );
 
   const repoBar = (
@@ -142,7 +151,7 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <FleetModelContext value={choice}>
-        <NewFleetDraftSync workspace={workspace} creating={creation.creating} />
+        <NewFleetDraftSync storageKey={key} creating={creation.creating} />
         {creation.creating ? (
           <RouteLoading label="Starting your fleet…">
             {visibleRecoveryHref ? (
@@ -292,7 +301,7 @@ function DraftRepositoryBar({
 }
 
 /** Keeps composer text and attachments synced with the per-workspace draft store. */
-function NewFleetDraftSync({ workspace, creating }: { workspace: string; creating: boolean }) {
+function NewFleetDraftSync({ storageKey, creating }: { storageKey: string; creating: boolean }) {
   const aui = useAui();
   const auiRef = useRef(aui);
   auiRef.current = aui;
@@ -305,10 +314,10 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
 
   useEffect(() => {
     const controller = new AbortController();
-    const saved = newFleetDrafts.read(workspace);
+    const saved = newFleetDrafts.read(storageKey);
     const composer = auiRef.current.composer();
-    const switchedWorkspace = lastWorkspace.current !== null && lastWorkspace.current !== workspace;
-    lastWorkspace.current = workspace;
+    const switchedWorkspace = lastWorkspace.current !== null && lastWorkspace.current !== storageKey;
+    lastWorkspace.current = storageKey;
     pendingTextRestore.current = saved.text;
     composer.setText(saved.text);
     if (!switchedWorkspace && saved.files.length === 0) {
@@ -334,7 +343,7 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
     return () => {
       controller.abort();
     };
-  }, [workspace]);
+  }, [storageKey]);
 
   useEffect(() => {
     if (creating) return;
@@ -342,13 +351,13 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
       if (text === pendingTextRestore.current) pendingTextRestore.current = null;
       return;
     }
-    newFleetDrafts.setText(workspace, text);
-  }, [workspace, text, creating]);
+    newFleetDrafts.setText(storageKey, text);
+  }, [storageKey, text, creating]);
 
   useEffect(() => {
     if (restoringAttachments.current || creating) return;
-    newFleetDrafts.setFiles(workspace, messageFiles({ attachments }));
-  }, [workspace, attachments, creating]);
+    newFleetDrafts.setFiles(storageKey, messageFiles({ attachments }));
+  }, [storageKey, attachments, creating]);
 
   return null;
 }

@@ -80,3 +80,14 @@ it("describes deleting intent without inventing a next wake-up", () => {
   expect(screen.getByText("Removal requested")).toBeTruthy();
   expect(document.querySelector("time")).toBeNull();
 });
+
+it("keeps the Summary wake-up time visible and reveals controls under its description", () => {
+  render(<RecordedWakeups workspace="workspace" schedules={[SCHEDULE]} renderSummary={rows => <ul>{rows}</ul>} />, {wrapper: TooltipProvider});
+  const trigger = screen.getByTitle("Release check");
+  expect(trigger.textContent).toContain("12:30 PM");
+  expect(trigger.parentElement).toHaveProperty("open", false);
+  fireEvent.click(trigger);
+  expect(trigger.parentElement).toHaveProperty("open", true);
+  expect(screen.getByRole("group", {name: "Release check"}).textContent).toContain("Release check");
+  expect(screen.getByRole("button", {name: "Edit wake-up"})).toBeTruthy();
+});

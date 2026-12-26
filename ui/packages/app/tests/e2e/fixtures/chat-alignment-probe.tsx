@@ -1,3 +1,5 @@
+import {areas} from "./summary-data";
+import {SummaryCase} from "./summary-cases";
 import { useState, type ReactNode } from "react";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import FleetRouteLoading from "@/app/(dashboard)/w/[workspaceId]/fleets/[id]/loading";
@@ -19,8 +21,9 @@ import { CONNECTION_STATUS, type ConnectionStatus } from "@/components/domain/co
 import { RENDER_KIND, RENDER_KIND_KEY } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { CONTEXT_STATE } from "@/lib/context-progress";
-import { FleetDetailSchema } from "@/lib/api/fleet-detail";
-import { FLEET_DETAIL, WORKSPACE, FLEET_ID, SCHEDULE } from "@/tests/helpers/fleet-fixtures";
+import { AccessEntrySchema, FleetDetailSchema, FleetRepositorySchema, TriggerSchema } from "@/lib/api/fleet-detail";
+import { ScheduleSchema } from "@/lib/api/schedule-types";
+import { FLEET_DETAIL, WORKSPACE, FLEET_ID, SCHEDULE, TRIGGER_ID, TURN_ID } from "@/tests/helpers/fleet-fixtures";
 import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
@@ -83,20 +86,26 @@ const recoveryActivity = {items: (["preparing", "scanning", "verifying", "saved"
     operation: "capture" as const, phase, provider: null, model: null, completed: index === 3 ? 128 : 0, total: null},
 }))};
 
-function toolReceiptTurn(scenario: string) {
+function toolReceiptTurn(scenario: string, longLabels: boolean) {
   if (scenario === "restore") {
     const plan = [
       {step: "Restore workspace", status: "completed"},
       {step: "Verify title", status: "completed"},
-      {step: "Waiting for CI", status: "in_progress"},
+      {step: longLabels ? "Verify the restored workspace against the last successful deployment" : "Waiting for CI", status: "in_progress"},
     ];
     const tools = savedToolTrace([
-      ...linkwardenToolCases,
-      {name: "spawn", label: "Verify", arguments: {task: "Workspace verifier"}, output: ['{"child_id":7}']},
+      ...linkwardenToolCases.map(tool => {
+        if (!longLabels) return tool;
+        if (tool.name === "run_command") return {...tool, arguments: {...tool.arguments,
+          command_line: "pnpm test --filter linkwarden --runInBand tests/restore/title-regression.test.ts"}};
+        if (tool.name === "file_write") return {...tool, changes: [{path: "workspace-restoration-verification-report.md", added: 2, removed: 0}]};
+        return tool;
+      }),
+      {name: "spawn", label: "Verify", arguments: {task: longLabels ? "Review the restored workspace against the deployment audit log" : "Workspace verifier"}, output: ['{"child_id":7}']},
       {name: "wait_agent", label: "Verify", arguments: {child_id: 7}, output: ['{"status":"done","answer":"Verified"}']},
       {name: "update_plan", label: "Update plan", arguments: {plan}, output: ["Updated"]},
     ]);
-    return rowToTurn(row({tool_calls: tools, wall_ms: 3000, response_text: "The workspace matched."}));
+    return rowToTurn(row({turn_id: TURN_ID, fleet_id: FLEET_ID, workspace_id: WORKSPACE, tool_calls: tools, wall_ms: 3000, response_text: "The workspace matched."}));
   }
   if (scenario === "mcp") return rowToTurn(row({tool_calls: savedToolTrace([
     {name: "tool_search", label: "Search tools", arguments: {query: "issues"}, output: ["mcp__linear__list_issues: List issues", "These tools are offered from your next step."]},
@@ -114,7 +123,19 @@ export function ChatAlignmentFixture() {
   const geometry = query.has("geometry");
   const scaleWork = query.has("scaleWork");
   const toolCases = query.get("toolCases");
-  const repositories = query.has("longScope")
+  const compact = query.has("compactSummary");
+  const longLabels = query.has("longLabels");
+  const triggers = longLabels ? [{
+    id: TRIGGER_ID, kind: "webhook", source: "production-deployment-verification",
+    url: "https://api.example.test/v1/webhooks/fleet/production-deployment-verification", created_at: "2026-11-24T10:00:00Z",
+  }] : [];
+  const access = longLabels ? [
+    {...geometryAccess[0]!, label: "GitHub Enterprise Cloud for the engineering organization", host: "api.github.com"},
+    {...geometryAccess[0]!, name: "observability", namespace: "mcp", resource_type: "mcp", label: "Production observability and incident response tools"},
+  ] : geometryAccess;
+  const repositories = compact ? [...geometryRepositories,
+    {...geometryRepositories[0]!, id: "0199a801-1000-7000-8000-0000000000ec", repository: "agentsfleet/platform-observability-dashboard"}]
+    : query.has("longScope")
     ? [
         ...geometryRepositories,
         {id: "0199a801-1000-7000-8000-0000000000ea", provider: "github", repository: "agentsfleet/repository-with-a-long-name", base_branch: null, created_at: "2026-11-24T10:00:00Z"},
@@ -123,8 +144,27 @@ export function ChatAlignmentFixture() {
     : toolCases === "linkwarden"
       ? []
       : geometryRepositories;
-  const [receiptTurns] = useState(() => toolCases ? [toolReceiptTurn(toolCases)] : []);
-  const [messages, setMessages] = useState(() => query.has("tasks") ? [{
+  const schedules = toolCases === "restore" ? [ScheduleSchema.parse({
+    ...SCHEDULE, cron: longLabels ? "30 12 * * 1-5" : "30 12 * * *", timezone: "UTC",
+    description: longLabels ? "Every weekday at 12:30 PM after the European deployment" : "Daily check",
+    message: "Verify the restored workspace and report the deployment status.", next_run_at: "2026-12-08T12:30:00Z",
+  })] : [];
+  const [receiptTurns] = useState(() => {
+    if (compact) return [{...rowToTurn(row({response_text: "I updated the restore path and added regression tests."})), tools: [
+      {name: "apply_patch", args: {}, startedAtMs: 0, ms: 20, done: true, status: "succeeded" as const, changes: [
+        {path: "tests/restore.test.ts", added: 12, removed: 0}, {path: "src/restore.ts", added: 6, removed: 4},
+      ]},
+    ]}];
+    return toolCases ? [toolReceiptTurn(toolCases, longLabels)] : [];
+  });
+  const scenario = query.get("summaryCase");
+  const [messages, setMessages] = useState(() => Number(scenario) > 0 ? [toReplyMessage({id: TURN_ID, role: "assistant", content: []},
+    rowToTurn(row({turn_id: TURN_ID, fleet_id: FLEET_ID, workspace_id: WORKSPACE, tool_calls: savedToolTrace([{
+      name: "update_plan", label: "Migration plan", output: ["Updated"],
+      arguments: {plan: Array.from({length: Number(scenario)}, (_, i) => ({
+        step: "Verify " + areas[i] + " compatibility", status: i === 0 ? "in_progress" : "pending",
+      }))},
+    }])})))] : query.has("tasks") ? [{
     id: "tasks", role: "assistant" as const, content: [
       "- [x] Completed", "  - [ ] A longer nested task that wraps across several lines on a phone",
       "  - A plain nested bullet", "- A plain bullet", "- [X] Checked", "",
@@ -138,14 +178,17 @@ export function ChatAlignmentFixture() {
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
-  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel lists={geometry ? <FleetListSections workspace={WORKSPACE} /> : null} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
-    sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
+  const work = scenario ? <SummaryCase scenario={scenario} /> : scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel lists={geometry ? <FleetListSections workspace={WORKSPACE} /> : null} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
+    sources={{repositories: compact ? [] : geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     {connectionStatus === CONNECTION_STATUS.CONNECTING && <button className="fixed top-0 right-0 z-50" onClick={() => setConnectionStatus(CONNECTION_STATUS.LIVE)}>Connect stream</button>}
     <FleetThreadPanel>
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime} config={toolCases ? FLEET_CHAT_CONFIG : undefined}><FleetConversationLayout work={geometry
-      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: toolCases === "restore" ? [{...SCHEDULE, description: "Daily check", next_run_at: "2026-12-08T12:30:00Z"}] : [], triggers: [], access: geometryAccess, repositories}}>{work}</FleetListsProvider>
+      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{
+          schedules, triggers: TriggerSchema.array().parse(triggers),
+          access: AccessEntrySchema.array().parse(access), repositories: FleetRepositorySchema.array().parse(repositories),
+        }}>{work}</FleetListsProvider>
       : work}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />

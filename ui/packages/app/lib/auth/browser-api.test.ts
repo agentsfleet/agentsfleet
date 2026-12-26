@@ -8,6 +8,7 @@ import {
   reloadBrowserApiConfig,
 } from "./browser-api";
 import { probeMcpDirectOrAction } from "@/app/(dashboard)/settings/apps/components/McpServerRow";
+import { disconnectApp } from "@/app/(dashboard)/settings/apps/components/app-rows";
 import {
   checkApprovalDirectOrAction,
   resolveApprovalDirectOrAction,
@@ -66,7 +67,7 @@ describe("browser-api", () => {
       ok: true,
       data: "fb",
     });
-    expect(await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).toEqual({ ok: true, data: "fb" });
+    expect(await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).toEqual({ ok: true, data: "fb" });
 
     registerBrowserTokenSource(async () => null);
     expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
@@ -78,7 +79,7 @@ describe("browser-api", () => {
       ok: true,
       data: "fb",
     });
-    expect(await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).toEqual({ ok: true, data: "fb" });
+    expect(await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).toEqual({ ok: true, data: "fb" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -265,22 +266,31 @@ describe("browser-api", () => {
     const fallback = vi.fn();
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    expect(await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).toEqual({ ok: true, data: { connected: true } });
+    expect(await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).toEqual({ ok: true, data: { connected: true } });
 
     fetchMock.mockResolvedValueOnce(new Response("null", { status: 200 }));
     expect(await probeMcpDirectOrAction("srv_1", fallback)).toEqual({ ok: true, data: { connected: false } });
 
     fetchMock.mockResolvedValueOnce(new Response("not-json", { status: 200 }));
-    expect(await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).toEqual({ ok: true, data: { connected: false } });
+    expect(await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).toEqual({ ok: true, data: { connected: false } });
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ detail: "unreachable", error_code: "UZ-MCP-005" }), { status: 502 }),
     );
-    expect(await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).toEqual({
+    expect(await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).toEqual({
       ok: false, error: "unreachable", status: 502, errorCode: "UZ-MCP-005",
     });
 
     fetchMock.mockRejectedValueOnce(new Error("offline"));
-    expect((await probeMcpDirectOrAction("srv_1", fallback, "ws_1")).ok).toBe(false);
+    expect((await probeMcpDirectOrAction("srv_1", fallback, "0199a801-1000-7000-8000-000000000001")).ok).toBe(false);
   });
+});
+
+it.each(["", " ", "ws_1", "550e8400-e29b-41d4-a716-446655440000"])("refuses %j before direct browser or fallback requests", async workspace => {
+  const fallback = vi.fn();
+  registerBrowserTokenSource(async () => "browser-session");
+  expect(await disconnectApp("github", workspace)).toMatchObject({ok: false, status: 400});
+  expect(await probeMcpDirectOrAction("server", fallback, workspace)).toMatchObject({ok: false, status: 400});
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(fallback).not.toHaveBeenCalled();
 });

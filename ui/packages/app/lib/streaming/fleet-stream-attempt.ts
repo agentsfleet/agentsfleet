@@ -1,7 +1,7 @@
 import type { LiveFrame } from "@/lib/api/turns";
 import type { Entry } from "./fleet-stream-entry";
 import type { ApplyTurns } from "./fleet-stream-detail-recovery";
-import * as v from "valibot";
+import { z } from "zod";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { closeLivePass } from "./fleet-stream-detail-recovery";
 import { applyLiveFrame } from "./fleet-stream-frames";
@@ -9,8 +9,8 @@ import { TERMINAL_STATUSES } from "./fleet-stream-row";
 import { interruptOpenCalls } from "./fleet-stream-tool-trace";
 
 const MAX_FENCE = "9223372036854775807";
-const FENCE = v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,18}$/u),
-  v.check(value => value.length < MAX_FENCE.length || value <= MAX_FENCE));
+const FENCE = z.string().regex(/^[1-9][0-9]{0,18}$/u)
+  .refine(value => value.length < MAX_FENCE.length || value <= MAX_FENCE);
 /** The run's output frames: each carries the attempt's fence, and one without it is dropped. */
 export const OUTPUT_KINDS: ReadonlySet<string> = new Set([
   FRAME_KIND.CHUNK, FRAME_KIND.TOOL_CALL_STARTED, FRAME_KIND.TOOL_CALL_PROGRESS,
@@ -28,9 +28,9 @@ export function acceptAttemptFrame(entry: Entry, frame: LiveFrame, apply: ApplyT
   // Live output normally belongs to the newest row in a long conversation.
   const current = entry.snapshot.turns.findLast(turn => turn.id === turnId);
   if (current && TERMINAL_STATUSES.has(current.status)) return false;
-  const parsed = v.safeParse(FENCE, frame.fencing_token);
+  const parsed = FENCE.safeParse(frame.fencing_token);
   if (!parsed.success) return false;
-  const fence = parsed.output;
+  const fence = parsed.data;
   const previous = entry.replyAttempts.get(turnId);
   if (previous !== undefined && (fence.length < previous.length
     || (fence.length === previous.length && fence < previous))) return false;

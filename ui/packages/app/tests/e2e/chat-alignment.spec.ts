@@ -47,7 +47,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const taskButton = tasks.getByRole("button", {name: /Validate the Linkwarden repair/});
   const backgroundTask = taskButton.locator(".overflow-label");
   const sourceSection = summary.getByRole("region", {name: "Sources"});
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const access = summary.getByRole("region", {name: "Can access"});
   await expect(sourceSection).toHaveCount(1);
   await expect(summary.getByRole("heading", {name: "Repositories"})).toHaveCount(0);
@@ -55,20 +55,20 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const accessLabel = access.getByText("GitHub", {exact: true});
   const accessRow = access.getByRole("listitem").filter({hasText: "GitHub"});
   await expect(accessLabel).toBeVisible();
-  const checkout = sourceSection.getByRole("link", {name: "agentsfleet/linkwarden"});
+  const checkout = sourceSection.locator("summary").filter({hasText: "agentsfleet/linkwarden"});
   await expect(checkout).toBeVisible();
   const name = checkout.getByText("agentsfleet/linkwarden", {exact: true});
-  const base = checkout.getByText("main", {exact: true});
+  await expect(checkout).toHaveText("agentsfleet/linkwarden");
   await expect(name).toHaveCSS("font-family", /Manrope/);
   await expect(name).toHaveCSS("font-size", "13px");
-  await expect(base).toHaveCSS("font-size", "12px");
-  const configure = sourceSection.getByRole("button", {name: "Configure branches"});
-  for (const icon of [checkout.locator("svg").first(), checkout.locator("svg").last(), configure.locator("svg")]) {
+  await expect(sourceSection.getByText("main", {exact: true})).toBeHidden();
+  const configure = sourceSection.getByRole("button", {name: "Manage repositories and branches"});
+  for (const icon of [checkout.locator("svg").first(), checkout.locator("svg").last(), configure.locator("svg").first()]) {
     await expect(icon).toHaveCSS("width", "16px");
     await expect(icon).toHaveCSS("height", "16px");
     await expect(icon).toHaveAttribute("aria-hidden", "true");
   }
-  await expect(sourceSection.getByRole("link", {name: /agentsfleet\/linkwarden/})).toHaveCount(1);
+  await expect(checkout).toHaveCount(1);
   if (isMobile) expect(await checkout.locator(".overflow-label").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
@@ -104,7 +104,7 @@ test("long checkout names pan inside a single fixed row with a manual reduced mo
   await page.setViewportSize({width: 375, height: 844});
   await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
   const repositories = page.getByRole("region", {name: "Sources", exact: true});
-  const longLink = repositories.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"});
+  const longLink = repositories.locator("summary").filter({hasText: "agentsfleet/another-repository-with-a-long-name"});
   await expect(longLink).toBeVisible();
   const label = longLink.locator(".overflow-label");
   const text = label.locator(":scope > span");
@@ -197,14 +197,14 @@ test("the expanded task keeps its goal and control icons aligned", async ({page,
     return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
       bounds("summary svg").left - glyph.left,
       bounds("fieldset svg").right - bounds("summary svg:last-child").right];
-  })).toEqual([8, 8, 0, 0]);
+  })).toEqual([8, 8, 24, 0]);
   const panel = page.getByRole("complementary", {name: "Summary"});
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   await page.getByText("Run activity", {exact: true}).click();
   for (const name of ["Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
     const region = panel.getByRole("region", {name, exact: true});
     const rowHeight = isMobile ? 44 : 36;
-    const headerHeight = name === "Sources" ? rowHeight : 24;
+    const headerHeight = 24 + (name === "Sources" ? rowHeight : 0);
     await expect(region).toHaveCSS("height", `${13 + headerHeight + rowHeight}px`);
     await expect(region.getByRole("heading")).toHaveCSS("color", await tasks.locator("h2").evaluate(h => getComputedStyle(h).color));
   }

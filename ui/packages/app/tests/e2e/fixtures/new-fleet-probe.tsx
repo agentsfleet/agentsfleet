@@ -55,7 +55,7 @@ export function NewFleetFixture({research = false}: {research?: boolean}) {
   return <AppRouterContext value={router}><PathnameContext value={path}><SearchParamsContext value={new URLSearchParams()}>
     <TooltipProvider><ShellFrame workspaces={visibleWorkspaces}>
       {fleet && fleet !== "new" ? <FleetRoute key={fleet} fleetId={fleet} research={research} restore={restore} />
-        : <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={activeWorkspace} /></PageLayout>}
+        : <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat account="fixture-account" workspace={activeWorkspace} /></PageLayout>}
     </ShellFrame></TooltipProvider>
   </SearchParamsContext></PathnameContext></AppRouterContext>;
 }

@@ -21,8 +21,8 @@ import {
   updateRepository,
 } from "@/lib/api/fleet-client";
 import { ACCESS_STATUS } from "@/lib/api/fleet-detail";
-import { isSameRepository } from "@/lib/git-branch";
-import { requestErrorMessage } from "@/lib/api/live-request";
+import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
+import { definiteRefusal, requestErrorMessage } from "@/lib/api/live-request";
 import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
@@ -55,8 +55,6 @@ export type FleetLists = FleetListCommands & {
   toggleAccess: (action: AccessToggle) => Promise<string | null>;
   /** Reconciles this fleet's configured checkout repositories (adds new, removes unchecked). */
   syncRepositories: (next: readonly DraftRepository[]) => Promise<string | null>;
-  /** Updates configured base branches in place (`PATCH .../repositories/{id}`). */
-  updateBranches: (next: readonly DraftRepository[]) => Promise<string | null>;
 };
 
 const LOADING = {kind: "loading"} as const;
@@ -140,65 +138,66 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     if (!error && access.items.some(row => row.namespace === "mcp")) reloadAccess();
     return error;
   }, [workspace, fleet, access, setAccess, reloadAccess]);
+  const savingRepositories = useRef(false);
   const syncRepositories = useCallback(async (next: readonly DraftRepository[]): Promise<string | null> => {
-    const current = repositories.kind === "ready" ? repositories.items.filter(row => row.provider === "github") : [];
+    if (repositories.kind !== "ready") return "Reload repositories before saving.";
+    if (savingRepositories.current) return "A repository update is already in progress.";
+    const current = repositories.items.filter(row => row.provider === "github");
+    const toRemove = current.filter(row => !next.some(item => isSameRepository(item.repository, row.repository)));
+    const toAdd = next.filter(item => !current.some(row => isSameRepository(row.repository, item.repository)));
+    // There is no atomic swap on this API. Never free a slot or folder by
+    // deleting a working checkout before its replacement has been accepted.
+    const problem = repositorySelectionProblem([...repositories.items, ...toAdd].map(row => row.repository));
+    if (problem) return problem + " No changes saved. Remove a checkout separately before adding its replacement.";
     const {signal} = owner.current;
+    const saved: string[] = [];
+    savingRepositories.current = true;
     try {
-      const toRemove = current.filter(
-        row => !next.some(item => isSameRepository(item.repository, row.repository)),
-      );
-      const toAdd = next.filter(
-        item => !current.some(row => isSameRepository(row.repository, item.repository)),
-      );
+      const fresh = await readRepositories(workspace, fleet, signal);
+      signal.throwIfAborted();
+      if (fresh.length !== repositories.items.length || fresh.some(row => !repositories.items.some(
+        old => old.id === row.id && old.provider === row.provider && old.repository === row.repository && old.base_branch === row.base_branch,
+      ))) {
+        setRepositories(() => ({kind: "ready", items: fresh}));
+        return "Repositories changed. Review the latest checkouts before saving.";
+      }
+      for (const item of toAdd) {
+        const created = await addRepository(workspace, fleet, {
+          provider: item.provider, repository: item.repository,
+          ...(item.base_branch ? {base_branch: item.base_branch} : {}),
+        }, signal);
+        signal.throwIfAborted();
+        saved.push("Added " + created.repository);
+        setRepositories(state => state.kind === "ready" && !state.items.some(row => row.id === created.id)
+          ? {kind: "ready", items: [...state.items, created]} : state);
+      }
+      for (const item of next) {
+        const existing = current.find(row => isSameRepository(row.repository, item.repository));
+        if (!existing || existing.base_branch === item.base_branch) continue;
+        const updated = await updateRepository(workspace, fleet, existing.id, {base_branch: item.base_branch}, signal);
+        signal.throwIfAborted();
+        saved.push("Updated " + updated.repository);
+        setRepositories(state => replace(state, row => row.id === existing.id, () => updated));
+      }
       for (const row of toRemove) {
         await removeRepository(workspace, fleet, row.id, signal);
         signal.throwIfAborted();
+        saved.push("Removed " + row.repository);
         setRepositories(state => replace(state, existing => existing.id === row.id, () => null));
       }
-      for (const item of toAdd) {
-        const created = await addRepository(
-          workspace,
-          fleet,
-          {
-            provider: item.provider,
-            repository: item.repository,
-            ...(item.base_branch ? {base_branch: item.base_branch} : {}),
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        setRepositories(state =>
-          state.kind === "ready" ? {kind: "ready", items: [...state.items, created]} : state,
-        );
-      }
       return null;
     } catch (cause) {
-      return requestErrorMessage(cause);
-    }
-  }, [workspace, fleet, repositories, setRepositories]);
-  const updateBranches = useCallback(async (next: readonly DraftRepository[]): Promise<string | null> => {
-    const current = repositories.kind === "ready" ? repositories.items : [];
-    const {signal} = owner.current;
-    try {
-      for (const item of next) {
-        const existing = current.find(
-          row => row.provider === "github" && isSameRepository(row.repository, item.repository),
-        );
-        if (!existing) continue;
-        const desired = item.base_branch ?? null;
-        if ((existing.base_branch ?? null) === desired) continue;
-        const updated = await updateRepository(workspace, fleet, existing.id, {base_branch: desired}, signal);
-        signal.throwIfAborted();
-        setRepositories(state => replace(state, row => row.id === existing.id, () => updated));
+      if (!signal.aborted && (saved.length || !definiteRefusal(cause))) {
+        await loadRepositories(readRepositories(workspace, fleet, signal), signal);
       }
-      return null;
-    } catch (cause) {
-      return requestErrorMessage(cause);
+      return [...saved, requestErrorMessage(cause)].join(". ");
+    } finally {
+      savingRepositories.current = false;
     }
-  }, [workspace, fleet, repositories, setRepositories]);
+  }, [workspace, fleet, repositories, setRepositories, loadRepositories]);
   const value = useMemo(
-    () => ({schedules, triggers, access, repositories, pinned, ...commands, remove, toggleAccess, syncRepositories, updateBranches}),
-    [schedules, triggers, access, repositories, pinned, commands, remove, toggleAccess, syncRepositories, updateBranches],
+    () => ({schedules, triggers, access, repositories, pinned, ...commands, remove, toggleAccess, syncRepositories}),
+    [schedules, triggers, access, repositories, pinned, commands, remove, toggleAccess, syncRepositories],
   );
   return <Commands value={commands}><Context value={value}>{children}</Context></Commands>;
 }

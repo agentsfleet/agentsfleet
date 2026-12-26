@@ -6,7 +6,7 @@ import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const approval = page.getByRole("region", {name: "Restore GitHub access", exact: true});
   const approve = approval.getByRole("button", {name: "Approve"});
   const deny = approval.getByRole("button", {name: "Deny"});
@@ -37,9 +37,10 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
 test("Linkwarden exposes scheduled work, both access modes, sources and the captured page", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const wake = summary.getByRole("region", {name: "Wakes on"});
   await expect(wake).toContainText("12:30 PM");
+  await wake.locator("summary").click();
   await wake.getByRole("button", {name: "Edit scheduled wake-up"}).click();
   await expect(page.getByRole("dialog").getByLabel("Repeat")).toHaveValue("Every 30 minutes");
   await page.keyboard.press("Escape");
@@ -58,6 +59,7 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
   const repositories = summary.getByRole("region", {name: "Sources"});
+  for (const repo of ["agentsfleet/linkwarden", "agentsfleet/platform-images"]) await repositories.locator("summary").filter({hasText: repo}).click();
   await expect(repositories.getByRole("link", {name: /agentsfleet\/linkwarden/})).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
   await expect(repositories.getByRole("link", {name: /agentsfleet\/platform-images/})).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
@@ -77,7 +79,7 @@ test("the restore drill and separate tool reference share one receipt presentati
   await expect(flap.locator("button, details, [data-icon*=caret]")).toHaveCount(0);
   const files = page.getByRole("region", {name: "Changes", exact: true});
   await expect(files.locator("li")).toHaveText("CAUSE.md+2");
-  await expect(files.locator("button, details, pre, [data-icon*=caret]")).toHaveCount(0);
+  await expect(files.locator("li :is(button, details, pre, [data-icon*=caret])")).toHaveCount(0);
 
   await expect(chat.locator("#tool-reference")).toHaveCount(0);
   const design = await page.context().newPage();
@@ -204,7 +206,7 @@ test("the public search conversation keeps the page read and the other search re
   await expect(page.getByRole("textbox", {name: "Message Restore and verify"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
   await page.reload();
   await page.getByText("Files and links", {exact: true}).click();
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const links = page.getByRole("region", {name: "Sources", exact: true}).locator(".web-sources a");
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);
   await expect(links.nth(0)).toHaveAttribute("href", firstPage);
@@ -255,7 +257,7 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page).toHaveURL(/#fleet-1$/);
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
   await expect(page.getByRole("region", {name: "Sources"})).toContainText("agentsfleet/linkwarden");
   await expect(page.getByRole("region", {name: "Sources"})).toContainText("agentsfleet/platform-images");

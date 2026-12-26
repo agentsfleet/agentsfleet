@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 
 import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
 import { fleetTurnItemUrl } from "@/lib/api/turns-types";
@@ -54,14 +54,14 @@ export type ToolCallRead =
 
 // Each word narrows on its own: one this build does not spell reads as absent,
 // and the call still opens.
-const DETAIL = v.object({
-  kind: v.fallback(v.optional(v.picklist(Object.values(ITEM_KIND))), undefined),
-  tool: v.fallback(v.optional(v.pipe(v.string(), v.nonEmpty())), undefined),
-  status: v.fallback(v.optional(TOOL_CALL_STATUS_SCHEMA), undefined),
-  arguments: v.optional(v.unknown()),
-  truncated_arguments: v.fallback(v.boolean(), false),
-  output: v.string(),
-  truncated: v.fallback(v.boolean(), false),
+const DETAIL = z.object({
+  kind: z.enum(Object.values(ITEM_KIND)).optional().catch(undefined),
+  tool: z.string().min(1).optional().catch(undefined),
+  status: TOOL_CALL_STATUS_SCHEMA.optional().catch(undefined),
+  arguments: z.optional(z.unknown()),
+  truncated_arguments: z.boolean().catch(false),
+  output: z.string(),
+  truncated: z.boolean().catch(false),
   changes: FILE_CHANGES,
 });
 
@@ -79,9 +79,9 @@ export async function readToolCall(at: ToolCallAt, signal: AbortSignal): Promise
     });
     if (res.status === HTTP_STATUS_NOT_FOUND) return { kind: TOOL_CALL_READ.NOT_KEPT };
     if (!res.ok) return { kind: TOOL_CALL_READ.FAILED };
-    const parsed = v.safeParse(DETAIL, await res.json());
+    const parsed = DETAIL.safeParse(await res.json());
     if (!parsed.success) return { kind: TOOL_CALL_READ.FAILED };
-    const { kind, tool, status, arguments: args, truncated_arguments, output, truncated, changes } = parsed.output;
+    const { kind, tool, status, arguments: args, truncated_arguments, output, truncated, changes } = parsed.data;
     return {
       kind: TOOL_CALL_READ.FULL,
       call: {

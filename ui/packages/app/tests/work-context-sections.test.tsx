@@ -145,7 +145,7 @@ it.each([1, 3, 4, 6, 32])("previews %i unique web sources independently of uploa
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(count);
   expect(section.getByRole("link", {name: `Article ${count}`})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(0);
-  fireEvent.click(section.getByText("1 attached file"));
+  expect(section.getByText("brief.md")).toBeTruthy();
   fireEvent.click(section.getByText("a/b"));
   fireEvent.click(section.getByRole("button", {name: "Show fewer sources"}));
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(3);

@@ -1,3 +1,4 @@
+import { withWorkspaceQuery } from "../apps/workspace";
 import { z } from "zod";
 import { request } from "./client";
 
@@ -57,11 +58,6 @@ export type McpServer = {
 };
 
 export { sameMcpDestination } from "./mcp-destination";
-
-function withWorkspaceQuery(path: string, workspace?: string | null): string {
-  if (!workspace) return path;
-  return `${path}?workspace_id=${encodeURIComponent(z.uuidv7().parse(workspace))}`;
-}
 
 function collection(workspace?: string | null) {
   return withWorkspaceQuery("/v1/tenants/me/mcp-servers", workspace);

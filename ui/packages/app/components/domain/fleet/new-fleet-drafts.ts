@@ -1,6 +1,6 @@
 "use client";
 
-// Per-workspace New fleet draft store. Separates message text, attachments,
+// Per-viewer and workspace New fleet draft store. Separates message text, attachments,
 // model override, and repository/branch choices by workspace so switching
 // workspaces, reconnecting, or recovering from a failed create keeps each
 // workspace's draft intact and clears it only on confirmed success.
@@ -21,6 +21,11 @@ export type NewFleetDraft = {
 };
 
 const STORAGE_PREFIX = "af:new-fleet-draft:";
+
+// A legacy workspace-only key has no verifiable owner. Never restore it.
+export function draftKey(account: string, viewer: string, workspace: string) {
+  return JSON.stringify([account, viewer, workspace]);
+}
 
 export const EMPTY_DRAFT: NewFleetDraft = Object.freeze({
   text: "",

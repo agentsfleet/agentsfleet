@@ -28,9 +28,7 @@ const UUID_V7_SCHEMA = z.uuidv7();
 const RETURN_PATH_PATTERN = /^\/settings\/apps(?:\?workspace_id=([0-9a-f-]+))?$/i;
 
 export function appsSettingsHref(workspace?: string | null, hash?: string): string {
-  const query = workspace && UUID_V7_SCHEMA.safeParse(workspace).success
-    ? `?workspace_id=${encodeURIComponent(workspace)}`
-    : "";
+  const query = workspace == null ? "" : `?workspace_id=${encodeURIComponent(workspace)}`;
   return `${APPS_SETTINGS_PATH}${query}${hash ? `#${encodeURIComponent(hash)}` : ""}`;
 }
 

@@ -29,7 +29,7 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
   const section = within(await screen.findByRole("region", {name: "Sources"}));
   fireEvent.click(section.getByText("Files and links"));
   fireEvent.click(section.getByRole("button", {name: "View all 8 sources"}));
-  expect(section.getByText("1 attached file")).toBeTruthy();
+  expect(section.getByText("brief.md")).toBeTruthy();
   paint.mockClear();
   for (let count = 1; count <= FLUSHES; count += 1) {
     shell.stream.mockReturnValue({...stream, turns: [{...running, reply: `Reply update ${count}`}], workTurns});
@@ -43,7 +43,7 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
       outputHead: href, outputTail: leftRunning(12), startedAtMs: 2, ms: 1, status: "succeeded", done: true}]}];
   shell.stream.mockReturnValue({...stream, turns: updated, workTurns: updated});
   view.rerender(thread());
-  expect(section.getByText("2 attached files")).toBeTruthy();
+  expect(section.getByText("2 files · 8 links")).toBeTruthy();
   expect(section.getByText("Unnamed file")).toBeTruthy();
   expect(within(screen.getByRole("region", {name: "Output"})).getByRole("link", {name: "Launch preview"}).getAttribute("href")).toBe(href);
 });
@@ -61,6 +61,14 @@ it.each([["server", "server"], [null, "recovered"]])("loads history using the pa
 
 it("leaves the reader in Summary when its focus scrolls the viewport to the start", async () => {
   const browser = stubBrowserLayout();
+  let visibility!: (visible: boolean) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: {isIntersecting: boolean}[]) => void) {
+      visibility = visible => callback([{isIntersecting: visible}]);
+    }
+    observe() {}
+    disconnect() {}
+  });
   const turns = [evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "Ready."})];
   shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
   const request = vi.fn(async () => Response.json({items: [], next_cursor: null}));
@@ -70,6 +78,8 @@ it("leaves the reader in Summary when its focus scrolls the viewport to the star
   const frame = browser.frameOf(view);
   browser.layout(frame.log);
   const panel = screen.getByRole("complementary", {name: "Summary"});
+  visibility(false);
+  expect(frame.viewport.hasAttribute("data-log-offscreen")).toBe(true);
   panel.focus();
   frame.viewport.scrollTop = 0;
   fireEvent.scroll(frame.viewport);
@@ -83,6 +93,8 @@ it("leaves the reader in Summary when its focus scrolls the viewport to the star
   browser.layout(frame.log);
   expect(request).not.toHaveBeenCalledWith(expect.stringContaining("starting_after="), expect.anything());
   expect(frame.viewport.scrollTop).toBe(0);
+  visibility(true);
+  expect(frame.viewport.hasAttribute("data-log-offscreen")).toBe(false);
   fireEvent.wheel(frame.viewport, {deltaY: -20});
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("starting_after=earlier"), expect.anything()));
 });
@@ -113,6 +125,7 @@ it("keeps the last confirmed plan during an outage and points to the reconnect a
   const step = within(await within(screen.getByRole("complementary", {name: "Summary"})).findByRole("region", {name: "Plan"}));
   expect(step.getByText("Last confirmed progress")).toBeTruthy();
   expect(step.getByText("Verify the restored workspace")).toBeTruthy();
+  expect(step.getByText("0 of 1 step")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Review connection"}));
   expect(document.activeElement).toBe(screen.getByRole("button", {name: "Reconnect"}));
 

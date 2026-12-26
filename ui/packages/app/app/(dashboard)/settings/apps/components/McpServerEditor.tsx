@@ -79,6 +79,14 @@ export function McpServerEditor({
     setDraft({...draft, display_name});
   }
 
+  function changeDestination(next: McpFormSettings) {
+    if (credentialInput && !sameMcpDestination(draft, next.endpoint_url, next.auth_kind, next.auth_header)) {
+      setCredentialInput("");
+      setError("The destination changed. Enter the credential again.");
+    }
+    setDraft(next);
+  }
+
   function changeAuthKind(nextAuth: McpAuthKind) {
     setDraft({
       ...draft,
@@ -221,7 +229,7 @@ export function McpServerEditor({
             canKeepSavedToken={canKeepSavedToken}
             onChoosePreset={choosePreset}
             onChangeDisplayName={changeDisplayName}
-            onChangeDraft={setDraft}
+            onChangeDraft={changeDestination}
             onChangeAuthKind={changeAuthKind}
             onChangeCredential={setCredentialInput}
           />

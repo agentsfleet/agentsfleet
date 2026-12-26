@@ -1,3 +1,4 @@
+import { withWorkspaceQuery } from "../apps/workspace";
 import { z } from "zod";
 import { request } from "./client";
 
@@ -13,11 +14,6 @@ export interface ConnectorConnectStart {
   // The provider authorize/install URL the browser is redirected to. Carries the
   // signed `state` that binds this organization and guards CSRF at the callback.
   install_url: string;
-}
-
-function withWorkspaceQuery(path: string, workspaceId?: string | null): string {
-  if (!workspaceId) return path;
-  return `${path}?workspace_id=${encodeURIComponent(workspaceId)}`;
 }
 
 // `provider` is an app id sourced from the catalog at runtime; encode it as a

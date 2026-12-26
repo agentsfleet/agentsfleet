@@ -190,3 +190,12 @@ it("deletes an organization MCP server without an explicit workspace parameter",
   await click(button("Delete server"));
   expect(actions.remove).toHaveBeenCalledWith(server.id, undefined);
 });
+
+it("prevents direct MCP removal with a blank workspace", async () => {
+  render(<McpServersSection organization="Indy" workspace=" " servers={[server]} />);
+  await click(button("Delete Support tools"));
+  expect(screen.getByText(/Indy’s organization/)).toBeTruthy();
+  await click(button("Delete server"));
+  expect(screen.getByRole("alert").textContent).toContain("Invalid workspace");
+  expect(actions.remove).not.toHaveBeenCalled();
+});

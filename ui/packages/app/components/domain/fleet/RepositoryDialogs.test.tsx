@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within, act } from "@testing-library/react";
 import { WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
+import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
+import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const fetcher = vi.fn<typeof fetch>();
 
@@ -16,6 +17,25 @@ afterEach(() => {
 });
 
 describe("RepositoryDirectoryDialog", () => {
+  it("requires a fresh review if a checkout arrives while confirming removal", async () => {
+    fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null, items: []}));
+    const commit = vi.fn();
+    const saved = [{provider: "github" as const, repository: "org/app", base_branch: "main"}];
+    const props = {open: true, onOpenChange: vi.fn(), workspace: WORKSPACE, mode: "existing" as const, onCommit: commit};
+    const view = render(<RepositoryDirectoryDialog {...props} selected={saved} />);
+    fireEvent.click(await screen.findByLabelText("org/app"));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    const confirm = screen.getByRole("button", {name: "Confirm removal"});
+    const updated = [...saved, {provider: "github" as const, repository: "org/web", base_branch: "next"}];
+    view.rerender(<RepositoryDirectoryDialog {...props} selected={updated} />);
+    expect(confirm.isConnected).toBe(false);
+    fireEvent.submit(screen.getByLabelText("org/app").closest("form")!);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Review saved repositories"}));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith(updated));
+  });
+
   it("counts other providers toward the 50 checkouts and lets the user undo an excess selection", async () => {
     const otherRepositories = Array.from({length: 49}, (_, index) => `team/repo-${index}`);
     fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null,
@@ -32,6 +52,28 @@ describe("RepositoryDirectoryDialog", () => {
     fireEvent.click(screen.getByLabelText("org/beta"));
     fireEvent.click(done);
     await waitFor(() => expect(commit).toHaveBeenCalledWith([{provider: "github", repository: "org/alpha", base_branch: null}]));
+  });
+
+  it("pages a search, keeps its picks and rejects duplicate folders across providers", async () => {
+    const directory = (name: string, cursor: string | null) => response({connected: true, next_cursor: cursor,
+      items: [{full_name: name, default_branch: "main", private: true}]});
+    fetcher.mockResolvedValueOnce(directory("org/core", "1"))
+      .mockResolvedValueOnce(directory("org/api", "2"))
+      .mockResolvedValueOnce(directory("org/api-docs", null));
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE}
+      selected={[]} otherRepositories={["team/API"]} mode="existing" onCommit={vi.fn()} />);
+    const input = await screen.findByRole("searchbox");
+    fireEvent.change(input, {target: {value: "api"}});
+    const api = await screen.findByLabelText("org/api");
+    fireEvent.click(api);
+    expect(screen.getByRole("alert").textContent).toContain("folder");
+    fireEvent.click(api);
+    fireEvent.click(screen.getByRole("button", {name: "Load more repositories"}));
+    fireEvent.click(await screen.findByLabelText("org/api-docs"));
+    expect(fetcher.mock.calls[2]?.[0]).toContain("q=api");
+    expect(fetcher.mock.calls[2]?.[0]).toContain("cursor=2");
+    fireEvent.change(input, {target: {value: ""}});
+    expect(screen.getByLabelText("org/api-docs").getAttribute("aria-checked")).toBe("true");
   });
 
   it("filters repositories without losing checked selections, supports keyboard navigation, pagination, and commits", async () => {
@@ -77,9 +119,12 @@ describe("RepositoryDirectoryDialog", () => {
     await screen.findByLabelText("acme/gamma");
 
     // Keyboard: Enter / Down from search moves to first checkbox; Up returns to search.
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByLabelText("acme/gamma"));
     fireEvent.keyDown(search, { key: "ArrowDown" });
     const alphaBox = screen.getByLabelText("acme/alpha");
     expect(document.activeElement).toBe(alphaBox);
+    expect(fireEvent.keyDown(alphaBox, {key: " "})).toBe(true);
     fireEvent.keyDown(alphaBox, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByLabelText("acme/beta"));
     fireEvent.keyDown(screen.getByLabelText("acme/beta"), { key: "ArrowUp" });
@@ -92,6 +137,7 @@ describe("RepositoryDirectoryDialog", () => {
     expect(screen.queryByLabelText("acme/alpha")).toBeNull();
     fireEvent.click(screen.getByLabelText("acme/gamma"));
     fireEvent.change(search, { target: { value: "nonexistent" } });
+    fireEvent.keyDown(search, {key: "ArrowDown"});
     expect(screen.getByRole("status").textContent).toContain("No matching repositories.");
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByLabelText("acme/alpha").getAttribute("aria-checked")).toBe("true");
@@ -184,9 +230,11 @@ describe("RepositoryDirectoryDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     expect(await screen.findByText("GitHub repository removal failed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     expect(await screen.findByText("We couldn’t confirm this request. Please try again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     await waitFor(() => expect(onCommit).toHaveBeenCalledTimes(3));
@@ -273,6 +321,13 @@ describe("RepositoryDirectoryDialog", () => {
 });
 
 describe("ConfigureBranchesDialog", () => {
+  it("never requests branches for a closed dialog", () => {
+    render(<ConfigureBranchesDialog open={false} workspace={WORKSPACE} onOpenChange={vi.fn()}
+      repositories={[{provider: "github", repository: "org/app", base_branch: "main"}]} onCommit={vi.fn()} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("loads branches, supports Repo default, existing branches, validated custom branch entry, and server refusal", async () => {
     fetcher
       .mockResolvedValueOnce(response({ items: [{ name: "main" }, { name: "develop" }], default_branch: "main", next_cursor: null }))
@@ -301,6 +356,10 @@ describe("ConfigureBranchesDialog", () => {
     // Wait for branch fetch to settle (bare-repo is skipped because splitRepository returns null).
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
 
+    const match = window.matchMedia.bind(window);
+    const compact = match("(max-height: 32rem)");
+    Object.defineProperty(compact, "matches", {value: true});
+    vi.spyOn(window, "matchMedia").mockImplementation(query => query.includes("max-height") ? compact : match(query));
     // Open dropdown for acme/alpha and select an existing branch first, then Other branch…
     const triggerAlpha = screen.getByRole("combobox", { name: "Base branch for acme/alpha" });
     fireEvent.click(triggerAlpha);

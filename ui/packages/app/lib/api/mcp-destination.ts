@@ -23,5 +23,5 @@ export function sameMcpDestination(
   if (prevUrl.protocol !== "https:" || nextUrl.protocol !== "https:") return false;
   if (prevUrl.href !== nextUrl.href) return false;
   if (nextAuth !== "header_secret") return true;
-  return (server.auth_header ?? "").toLowerCase() === (nextHeader ?? "").trim().toLowerCase();
+  return (server.auth_header ?? "").trim().toLowerCase() === (nextHeader ?? "").trim().toLowerCase();
 }

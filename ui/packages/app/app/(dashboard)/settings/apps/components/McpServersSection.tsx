@@ -11,7 +11,7 @@ import { HostedMcpConnection } from "./HostedMcpConnection";
 import { McpServerRow } from "./McpServerRow";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
-type Props = {hosted?: ConnectorCatalogEntry[]; workspace?: string; servers: McpServer[] | null};
+type Props = {organization?: string; hosted?: ConnectorCatalogEntry[]; workspace?: string; servers: McpServer[] | null};
 const NO_HOSTED: ConnectorCatalogEntry[] = [];
 const ServerEditor = lazy(() => import("./McpServerEditor").then(module => ({default: module.McpServerEditor})));
 
@@ -40,7 +40,7 @@ function useReturnFocus() {
   return {returnTo: (id: string) => {target.current = id;}, restore};
 }
 
-export function McpServersSection({workspace, servers, hosted = NO_HOSTED}: Props) {
+export function McpServersSection({workspace, organization, servers, hosted = NO_HOSTED}: Props) {
   const router = useRouter();
   const {rows, update, remove} = useServers(servers);
   const items = useMemo(() => serverRows(hosted, rows ?? []), [hosted, rows]);
@@ -60,7 +60,7 @@ export function McpServersSection({workspace, servers, hosted = NO_HOSTED}: Prop
   }
   function row(server: McpServer, hidden: boolean, app?: ConnectorCatalogEntry) {
     const actionId = prefix + server.id;
-    return <McpServerRow key={server.id} hidden={hidden} actionId={actionId} server={server} app={app} workspace={workspace}
+    return <McpServerRow key={server.id} hidden={hidden} actionId={actionId} server={server} app={app} workspace={workspace} organization={organization}
       edit={() => {returnTo(actionId + "-edit"); setEditor(server);}}
       remove={() => {remove(server.id); requestAnimationFrame(() => add.current?.focus());}} />;
   }

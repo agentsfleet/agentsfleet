@@ -91,3 +91,10 @@ it("scopes search to the organization and never returns identities, secrets or d
   expect(await serviceDestinations()).toEqual([]);
   expect(catalog).toHaveBeenLastCalledWith("tok", undefined);
 });
+
+it.each(["", "  ", "malformed", "550e8400-e29b-41d4-a716-446655440000"])("never falls back to another organization for %j", async invalid => {
+  expect(await disconnectConnectorAction("github", invalid)).toMatchObject({ok:false, status:400});
+  expect(await serviceDestinations(invalid)).toEqual([]);
+  expect(withTokenMock).not.toHaveBeenCalled();
+  expect(disconnectConnectorMock).not.toHaveBeenCalled();
+});

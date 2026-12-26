@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceScope } from "@/lib/apps/workspace";
 import type { ActionResult } from "@/lib/actions/with-token";
 import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
@@ -18,7 +19,9 @@ export function probeMcpDirectOrAction(
   fallback: () => Promise<ActionResult<{ connected: boolean }>>,
   workspaceId?: string,
 ): Promise<ActionResult<{ connected: boolean }>> {
-  const suffix = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+  const scope = workspaceScope(workspaceId);
+  if (!scope.ok) return Promise.resolve(scope);
+  const suffix = scope.query;
   const path = `/v1/tenants/me/mcp-servers/${encodeURIComponent(serverId)}/probe${suffix}`;
   return directRequestOrAction(path, { method: "POST" }, fallback, async (res) => {
     if (!res.ok) return parseDirectProblem(res);
@@ -55,7 +58,7 @@ function useProbe(server: McpServer, workspace?: string) {
   return {pending, probe, probeError, tested: !!current || !!server.last_probed_at};
 }
 
-export function McpServerRow({server, app, workspace, edit, remove, actionId, hidden}: {hidden?: boolean; actionId: string; server: McpServer; workspace?: string; edit: () => void;
+export function McpServerRow({server, app, workspace, organization, edit, remove, actionId, hidden}: {organization?: string; hidden?: boolean; actionId: string; server: McpServer; workspace?: string; edit: () => void;
   app?: ConnectorCatalogEntry; remove: () => void}) {
   const router = useRouter();
   const focusReturningApp = useReturningAppFocus();
@@ -89,7 +92,7 @@ export function McpServerRow({server, app, workspace, edit, remove, actionId, hi
       open={deleting}
       onOpenChange={setDeleting}
       title={managed ? "Disconnect MCP server?" : "Delete MCP server?"}
-      description={`Remove ${server.display_name} and its tools from your organization. Fleets in all workspaces lose access on their next run.`}
+      description={`Remove ${server.display_name} and its tools from ${organization ? organization + "’s" : "your"} organization. Fleets in all workspaces lose access on their next run.`}
       intent="destructive"
       confirmLabel={managed ? "Disconnect" : "Delete server"}
       errorMessage={deleteError}
@@ -103,7 +106,9 @@ export function McpServerRow({server, app, workspace, edit, remove, actionId, hi
 }
 
 function deleteServer(serverId: string, workspace?: string) {
-  const suffix = workspace ? `?workspace_id=${encodeURIComponent(workspace)}` : "";
+  const scope = workspaceScope(workspace);
+  if (!scope.ok) return Promise.resolve(scope);
+  const suffix = scope.query;
   return directVoidOrAction(
     `/v1/tenants/me/mcp-servers/${encodeURIComponent(serverId)}${suffix}`,
     { method: "DELETE" },

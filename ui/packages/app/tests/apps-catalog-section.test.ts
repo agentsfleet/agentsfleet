@@ -24,7 +24,7 @@ import { AppsUnavailable } from "@/app/(dashboard)/settings/apps/components/Apps
 import { type ConnectorCatalogEntry } from "@/lib/api/apps";
 import { EVENTS } from "@/lib/analytics/events";
 
-const WS = "ws_test";
+const WS = "0199a801-1000-7000-8000-000000000001";
 const PAGE_SHOW_EVENT = "pageshow";
 
 function entry(
@@ -400,4 +400,11 @@ it("starts and disconnects organization apps without a workspace query parameter
   } finally {
     location.restore();
   }
+});
+
+it("identifies which organization loses app access", () => {
+  render(React.createElement(AppsCatalogSection, {
+    workspaceId: WS, organization: "Indy", catalog: [{...GITHUB, connected: true}],
+  }));
+  expect(screen.getByText(/every workspace in Indy’s organization/)).toBeTruthy();
 });

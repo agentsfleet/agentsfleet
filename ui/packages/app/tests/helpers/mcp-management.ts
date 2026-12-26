@@ -4,7 +4,7 @@ import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { sampleMcpServer } from "../e2e/fixtures/mcp-browser-actions";
 
 export const server = sampleMcpServer;
-export const workspace = "review-workspace";
+export const workspace = "0199a801-1000-7000-8000-000000000001";
 export const notion: ConnectorCatalogEntry = {id: "notion-mcp", display_name: "Notion", description: "Search and edit pages", keywords: ["docs"],
   retired: false, connected: false, configured: true, label: null};
 const actionMocks = vi.hoisted(() => ({refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), disconnect: vi.fn()}));

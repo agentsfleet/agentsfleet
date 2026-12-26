@@ -273,11 +273,12 @@ function identityReady(): boolean {
 async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
   await waitForAnalyticsIdle();
   if (onAuthenticationRoute() || !identityGate.ready()) return;
-  const loaded = await import("posthog-js");
+  const loaded = await import("./analytics-client");
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const posthog = loaded.default;
   posthog.init(cfg.key, {
     ...POSTHOG_PRIVACY_OPTIONS,
+    extensionClasses: loaded.AnalyticsExtensions,
     before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
     // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
     loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },

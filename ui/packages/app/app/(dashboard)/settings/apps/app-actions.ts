@@ -1,6 +1,6 @@
 "use server";
 
-import { z } from "zod";
+import { workspaceScope } from "@/lib/apps/workspace";
 import { listMcpServers } from "@/lib/api/mcp-servers";
 import { withToken, type ActionResult } from "@/lib/actions/with-token";
 import {
@@ -28,14 +28,16 @@ export async function disconnectConnectorAction(
   if (!providerIsValid(provider)) {
     return { ok: false, error: UNKNOWN_PROVIDER };
   }
-  const safeWorkspace = workspaceId && z.uuidv7().safeParse(workspaceId).success ? workspaceId : undefined;
-  return withToken((t) => disconnectConnector(provider, t, safeWorkspace));
+  const scope = workspaceScope(workspaceId);
+  if (!scope.ok) return scope;
+  return withToken((t) => disconnectConnector(provider, t, scope.data));
 }
 
 // Return navigation labels only. Never put connection identities, endpoints or secrets in search.
 export async function serviceDestinations(workspace?: string | null) {
-  if (workspace && !z.uuidv7().safeParse(workspace).success) return [];
-  const safeWorkspace = workspace || undefined;
+  const scope = workspaceScope(workspace);
+  if (!scope.ok) return [];
+  const safeWorkspace = scope.data;
   const result = await withToken(async token => {
     const [catalog, servers] = await Promise.all([
       getConnectorCatalog(token, safeWorkspace),
