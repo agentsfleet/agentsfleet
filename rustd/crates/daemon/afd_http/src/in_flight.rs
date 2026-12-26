@@ -27,6 +27,7 @@ pub const SHED_DETAIL: &str = "Server is at its in-flight request ceiling";
 
 /// How long a shed caller is asked to wait before retrying: the slot frees
 /// when whichever request finishes next.
+// limit: DM01
 pub const RETRY_AFTER_SECONDS: i64 = 1;
 
 /// How many concurrent requests this instance admits.

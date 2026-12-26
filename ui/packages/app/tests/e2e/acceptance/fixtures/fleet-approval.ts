@@ -1,6 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
+import type { ApprovalGate } from "@/lib/api/approvals";
 import { expect } from "@playwright/test";
+import { APPROVAL_GATE_TYPE } from "@/lib/api/approvals-types";
 import { workspaceHref } from "./nav";
+
+type Card = Pick<ApprovalGate, "gate_id" | "gate_type" | "proposed_action" | "evidence">;
 
 /** What a person clicks on an access card, and the sentence the card answers with. */
 export const CARD_DECISION = {
@@ -9,13 +13,11 @@ export const CARD_DECISION = {
 } as const;
 export type CardDecision = (typeof CARD_DECISION)[keyof typeof CARD_DECISION];
 
-type Card = {gate_id: string; proposed_action: string};
-
 /** Opens the fleet's chat at its inline approval card. */
 export async function openFleetRequest(page: Page, workspaceId: string, fleetId: string, gate: Card, timeoutMs: number): Promise<Locator> {
   await page.goto(`${workspaceHref(workspaceId, `fleets/${fleetId}`)}#fleet-approvals`);
   const request = page.getByRole("log", {name: "Chat"}).locator(`[data-approval-gate="${gate.gate_id}"]`);
-  await expect(request.getByText(gate.proposed_action, {exact: true})).toBeVisible({timeout: timeoutMs});
+  await expect(request.getByText(expectedCardTitle(gate), {exact: true})).toBeVisible({timeout: timeoutMs});
   return request;
 }
 
@@ -27,4 +29,12 @@ export async function decideFleetRequest(
   await request.getByRole("button", {name: decision.button, exact: true}).click();
   await expect(request.getByText(decision.outcome, {exact: true})).toBeVisible({timeout: timeoutMs});
   await expect(request.getByRole("button", {name: decision.button, exact: true})).toHaveCount(0);
+}
+
+function expectedCardTitle(gate: Card): string {
+  const service = gate.evidence?.service;
+  if (gate.gate_type === APPROVAL_GATE_TYPE.ACCESS && typeof service === "string" && service.length > 0) {
+    return `Restore ${service} access?`;
+  }
+  return gate.proposed_action;
 }

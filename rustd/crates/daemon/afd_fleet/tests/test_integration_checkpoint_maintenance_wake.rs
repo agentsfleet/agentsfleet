@@ -71,7 +71,6 @@ fn build_tasks_with_missing_bag(db: &afd_db::Db, bus: &afd_bus::Handle) -> Durab
         Runs::new(db.clone(), bus.clone(), Entropy::new()),
         Turns::new(db.clone(), bus.clone(), Entropy::new()),
         DurableTaskDependencies {
-            policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
             admin_workspace: None,
             biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
             providers: afd_credential::provider::Providers::new(db.clone(), kek, Entropy::new()),

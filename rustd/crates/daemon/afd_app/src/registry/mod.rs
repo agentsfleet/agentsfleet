@@ -118,10 +118,10 @@ pub struct EventIngress {
     pub refresh_after_secs: Option<i64>,
 }
 
-/// What a connector's verified deliveries become.
+/// What an app's verified deliveries become.
 ///
 /// Named in the registry so the events route dispatches on data and never on
-/// a provider's name: a second chat connector that delivers mentions is one
+/// a provider's name: a second chat app that delivers mentions is one
 /// more arm returning [`EventProducer::Mention`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventProducer {
@@ -130,6 +130,10 @@ pub enum EventProducer {
     /// An application event (issue, comment, ticket) fanned out to subscribed
     /// fleets and answered back in the originating thread.
     AppEvent,
+    /// A GitHub App installation delivery (`ping`, pull requests, issue
+    /// comments, workflow runs, check runs) fanned out to subscribed fleets
+    /// and waking waiting durable tasks.
+    GitHubApp,
 }
 
 impl Provider {
@@ -144,6 +148,12 @@ impl Provider {
                     echo_field: "challenge",
                 }),
                 producer: EventProducer::Mention,
+                validation_get: false,
+                refresh_after_secs: None,
+            }),
+            Self::GitHub => Some(EventIngress {
+                handshake: Handshake::None,
+                producer: EventProducer::GitHubApp,
                 validation_get: false,
                 refresh_after_secs: None,
             }),
@@ -166,7 +176,7 @@ impl Provider {
                 validation_get: true,
                 refresh_after_secs: None,
             }),
-            Self::GitHub | Self::Hosted(_) | Self::Pushover => None,
+            Self::Hosted(_) | Self::Pushover => None,
         }
     }
 

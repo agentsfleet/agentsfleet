@@ -3,26 +3,13 @@
 use garde::Validate;
 use serde::Deserialize;
 
-#[derive(Deserialize, Validate)]
+#[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Nats {
     #[garde(skip)]
     pub dev_namespace: Option<String>,
     #[garde(range(min = 1))]
     pub wake_queue_capacity_fleets: Option<usize>,
-    /// Wake-ups held per daemon when nothing else sets the queue's size.
-    #[garde(range(min = 1))]
-    pub default_wake_queue_size: usize,
-}
-
-impl Default for Nats {
-    fn default() -> Self {
-        Self {
-            dev_namespace: None,
-            wake_queue_capacity_fleets: None,
-            default_wake_queue_size: afd_bus::wake::DEFAULT_WAKE_QUEUE_CAPACITY,
-        }
-    }
 }
 
 #[derive(Default, Deserialize, Validate)]

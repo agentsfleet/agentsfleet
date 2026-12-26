@@ -18,6 +18,25 @@ import { hydrateWorkspacesForToken } from "./fixtures/workspace-hydration.ts";
 import { sweepSecrets } from "./fixtures/secret-ops.ts";
 import { API_URL_ENV, NO_COLOR_ENV, STATE_DIR_ENV } from "../../src/constants/env.ts";
 
+export interface SecretListEnvelope {
+  readonly secrets?: ReadonlyArray<{ readonly name?: string }>;
+}
+
+export interface CliErrorEnvelope {
+  readonly error?: { readonly code?: string; readonly message?: string };
+}
+
+export interface VaultSession {
+  readonly apiUrl: () => string;
+  readonly token: () => string;
+  readonly workspaceId: () => string;
+  readonly run: (
+    args: ReadonlyArray<string>,
+    extraEnv?: Record<string, string>,
+  ) => Promise<RunResult>;
+  readonly runUnroutable: (args: ReadonlyArray<string>) => Promise<RunResult>;
+}
+
 export const target = process.env[ACCEPTANCE_TARGET_ENV] ?? "";
 export const isLive = target.startsWith("https://");
 
@@ -29,6 +48,7 @@ export const SUB_LIST = "list" as const;
 export const SUB_DELETE = "delete" as const;
 export const SUB_UPDATE = "update" as const;
 export const FLAG_DATA = "--data" as const;
+export const FLAG_HOST = "--host" as const;
 export const FLAG_FORCE = "--force" as const;
 export const FLAG_JSON = "--json" as const;
 
@@ -43,6 +63,7 @@ export const STATUS_SKIPPED = "skipped" as const;
 export const STATUS_DELETED = "deleted" as const;
 export const STATUS_UPDATED = "updated" as const;
 export const REASON_ALREADY_EXISTS = "already_exists" as const;
+export const ERROR_CODE_VAULT_INVALID = "UZ-VAULT-001" as const;
 
 export const NO_COLOR_ON = "1" as const;
 
@@ -82,19 +103,18 @@ export const SECRET_VALUES: ReadonlyArray<string> = [
 
 export const secretName = (label: string): string => `${ACCEPTANCE_RUN_PREFIX}-${label}`;
 
+export const secretHost = (label: string): string =>
+  `${label}.${ACCEPTANCE_RUN_PREFIX}.acceptance.example`;
+
 export const secretPayload = (): string =>
   JSON.stringify({ username: SECRET_TOKEN_VALUE, password: SECRET_PASSWORD_VALUE });
 
-export interface SecretListEnvelope {
-  readonly secrets?: ReadonlyArray<{ readonly name?: string }>;
-}
-
-export function parseJson<T>(stdout: string, label: string): T {
-  const trimmed = stdout.trim();
+export function parseJson<T>(raw: string, label: string): T {
+  const trimmed = raw.trim();
   try {
     return JSON.parse(trimmed) as T;
   } catch {
-    throw new Error(`${label}: stdout was not parseable JSON: ${trimmed}`);
+    throw new Error(`${label}: output was not parseable JSON: ${trimmed}`);
   }
 }
 
@@ -128,17 +148,6 @@ export function assertNoSecretMaterialLeak(captured: RunResult, jwt: string): vo
  * per file also keeps the live lane honest: a second spec file would mint a
  * second Clerk session against the real API for no extra coverage.
  */
-export interface VaultSession {
-  readonly apiUrl: () => string;
-  readonly token: () => string;
-  readonly workspaceId: () => string;
-  readonly run: (
-    args: ReadonlyArray<string>,
-    extraEnv?: Record<string, string>,
-  ) => Promise<RunResult>;
-  readonly runUnroutable: (args: ReadonlyArray<string>) => Promise<RunResult>;
-}
-
 export function vaultSession(): VaultSession {
   let apiUrl = "";
   let sessionJwt = "";

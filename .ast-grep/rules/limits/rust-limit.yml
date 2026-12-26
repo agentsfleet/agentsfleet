@@ -16,9 +16,18 @@ ignores:
   - rustd/**/src/**/{tests,*_tests,test_util,test_support,testing,fixture,fixtures,examples,benches,conformance,transfer_http}/**
   - rustd/**/src/**/{test,tests,*_test,*_tests,tests_*,test_*,integration_*,test_util,test_support,testing,fixture,double,scripted,samples,conformance}.rs
 utils:
-  # A number, a product of numbers or a span of time, written out. Zero and one
-  # are flags and floors; 9_223…, 9_007… and 599 end a number type and a status.
+  # A number, a product of numbers or a span of time, written out.
+  # 9_223…, 9_007… and 599 end a number type and a status.
+  const_literal: { regex: '^((\w+::)*Duration::from_\w+\()?([1-9]|[0-9]{2}|[0-9][_.][0-9]|1 <<)', not: { regex: '^(9_(007|223)_|599)' } }
   literal: { regex: '^((\w+::)*Duration::from_\w+\()?([2-9]|[0-9]{2}|[0-9][_.][0-9]|1 <<)|::from_(mins|hours|days)\(1', not: { regex: '^(9_(007|223)_|599)' } }
+  not_a_limit_here:
+    inside:
+      stopBy: { any: [{ kind: block }, { kind: struct_item }, { kind: impl_item }, { kind: function_item }] }
+      any: [{ kind: let_declaration }, { kind: expression_statement }, { kind: field_initializer }]
+      follows:
+        kind: line_comment
+        regex: '^// not a limit: \S.*\s*$'
+        stopBy: { not: { any: [{ kind: line_comment }, { kind: block_comment }, { kind: attribute_item }] } }
 rule:
   not: { any: [{ matches: rust-in-cfg-test }, { matches: rust-limit-marked }] }
   any:
@@ -26,27 +35,47 @@ rule:
     - any: [{ kind: const_item }, { kind: static_item }]
       all:
         - has: { field: name, matches: rust-limit-name }
-        - has: { field: value, any: [{ matches: literal }, { regex: '^("[0-9]+ ?(ms|s|min|h)"|NonZero.*[0-9])|(^|[^\w])[A-Z_]+ \* .*[0-9]' }] }
-    # What a request or a setting may hold: #[garde(range(max = 64))]. Equal ends
-    # are a format. A length counts on a public request, which has a schema.
+        - has: { field: value, any: [{ matches: const_literal }, { regex: '^("[0-9]+ ?(ms|s|min|h)"|NonZero.*[0-9])|(^|[^\w])[A-Z_]+(\.[a-z_]+\(\))? \* .*[0-9]|\.(saturating_mul|div_euclid|checked_mul)\([1-9]' }] }
+    # What a request, wire type or setting may hold: #[garde(range(max = 64))],
+    # #[garde(length(bytes, min = 1, max = 4096))]. Equal ends are a format.
     - kind: attribute_item
       regex: '^#\[garde\('
-      any:
-        - regex: 'range\('
-        - inside: { stopBy: end, kind: struct_item, follows: { kind: attribute_item, regex: 'ToSchema|IntoParams', stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }] } } } }
       has:
         stopBy: end
         pattern: $N
-        matches: literal
+        matches: const_literal
         kind: integer_literal
         follows: { regex: '^=$', follows: { regex: '^max$' } }
         not: { inside: { kind: token_tree, has: { pattern: $N, follows: { regex: '^=$', follows: { regex: '^min$' } } } } }
     # What a setting is when nobody sets it: max_attempts: 5
     - kind: field_initializer
       all:
-        - has: { field: field, regex: '(^|_)(attempts|capacity|deadline|max|timeout)(_|$)', not: { regex: 'backoff|batch' } }
-        - has: { field: value, matches: literal }
+        - has: { field: field, regex: '(^|_)(attempts|capacity|deadline|lease|limit|max|retry_after|timeout|ttl)(_|$)' }
+        - has: { field: value, matches: const_literal }
       inside: { stopBy: end, any: [{ kind: function_item, has: { field: name, regex: '^default$' } }, { kind: const_item, has: { field: name, regex: '^DEFAULT$' } }] }
+    # Runtime concurrency, cache and stream caps with an unmarked literal:
+    # Semaphore::new(8), .max_capacity(100), .take(7). Literal 1 is a mutex.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '(^|::)Semaphore::new$|\.(max_capacity|take)$' }
+        - has:
+            field: arguments
+            not: { has: { nthChild: 2 } }
+            has: { any: [{ kind: integer_literal }, { kind: call_expression }], matches: literal }
+        - not: { matches: not_a_limit_here }
+    # Bounded mpsc::channel(N) (N >= 2) in a file that drops via try_send.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '(^|::)mpsc::channel$' }
+        - has:
+            field: arguments
+            not: { has: { nthChild: 2 } }
+            has: { any: [{ kind: integer_literal }, { kind: call_expression }], matches: literal }
+        - inside:
+            kind: source_file
+            stopBy: end
+            has: { kind: call_expression, stopBy: end, has: { field: function, regex: '\.try_send$' } }
+        - not: { matches: not_a_limit_here }
     # A number with no name where something ends or is refused:
     # .timeout(Duration::from_secs(60)), text.truncate(80), text.len() > 253
     - any: [{ kind: integer_literal }, { kind: call_expression }]

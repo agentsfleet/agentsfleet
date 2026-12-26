@@ -187,6 +187,7 @@ pub(super) fn valid_link(path: &str, target: &str) -> Result<()> {
 
 #[derive(garde::Validate)]
 struct PathText<'a> {
+    // limit: FS08
     #[garde(length(bytes, min = 1, max = 4096), custom(path_characters))]
     value: &'a str,
 }

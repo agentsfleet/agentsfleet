@@ -11,7 +11,6 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use af_wire::durable_task::CheckpointCipher;
-use afd_fleet::durable_task::policy::DurableTaskPolicy;
 use afd_fleet::durable_task::storage::{CheckpointKeys, R2CheckpointStore};
 use afd_fleet::durable_task::{
     CheckpointMaintenanceCursor, DurableTaskControl, DurableTaskDependencies,
@@ -154,7 +153,6 @@ fn maintenance_plane(scene: &Scenario, admin: &Uuid7, s3: &S3Server) -> DurableT
         runs,
         turns,
         DurableTaskDependencies {
-            policy: DurableTaskPolicy::default(),
             admin_workspace: Some(admin.clone()),
             biller,
             providers,

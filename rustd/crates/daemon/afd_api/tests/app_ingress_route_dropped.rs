@@ -1,4 +1,4 @@
-//! `POST /v1/ingress/{provider}` — the deliveries acknowledged and dropped.
+//! `POST /v1/apps/github/events` — the deliveries acknowledged and dropped.
 //!
 //! Split from `app_ingress_route.rs` at the seam the file cap draws and the
 //! surface already has: that file proves what wakes a fleet and what is

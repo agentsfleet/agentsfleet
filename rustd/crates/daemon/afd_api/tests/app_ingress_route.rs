@@ -1,4 +1,4 @@
-//! `POST /v1/ingress/{provider}` — one App's deliveries, fanned out.
+//! `POST /v1/apps/github/events` — GitHub App deliveries, fanned out.
 //!
 //! Where the per-fleet routes serve a fleet whose id the URL carries, this
 //! serves an INSTALLATION whose fleets have to be looked up: a provider App
@@ -73,7 +73,7 @@ const STATUS_PONG: &str = "pong";
 
 /// Where an App's deliveries arrive.
 fn path(provider: &str) -> String {
-    format!("/v1/ingress/{provider}")
+    format!("/v1/apps/{provider}/events")
 }
 
 /// A deployment holding the App secret, its installation, and its subscribers.

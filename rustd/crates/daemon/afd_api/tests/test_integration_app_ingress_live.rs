@@ -36,8 +36,8 @@ use serde_json::Value;
 /// A failed run delivered through an App installation.
 const RUN_FAILURE_APP: &str = afd_api_ingress::test_util::GITHUB_RUN_FAILURE_APP;
 
-/// Where one App's deliveries arrive.
-const PATH: &str = "/v1/ingress/github";
+/// Where GitHub App deliveries arrive.
+const PATH: &str = "/v1/apps/github/events";
 
 /// The event kind the fixture delivery is.
 const EVENT_WORKFLOW_RUN: &str = "workflow_run";

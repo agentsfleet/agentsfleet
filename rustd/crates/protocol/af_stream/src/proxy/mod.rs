@@ -100,6 +100,7 @@ fn authorization(url: &url::Url) -> Option<Zeroizing<String>> {
 
 #[derive(garde::Validate)]
 struct Address<'a> {
+    // limit: RN18
     #[garde(length(bytes, min = 1, max = 4096))]
     value: &'a str,
 }

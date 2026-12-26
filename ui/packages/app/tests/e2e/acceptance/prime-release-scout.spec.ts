@@ -134,7 +134,6 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   });
 
   test(proof(1), async ({page}) => {
-    await signInAs(page, PRIME_PERSON);
     const scheduleToken = uniqueTag();
     await clientFor(PRIME_PERSON).post(`${fleetPath()}/schedules`, {
       cron: schedule.cron, timezone: "UTC", message: tokenMessage(entry(fixture, fixture.remembers, 0, "memory"), scheduleToken),
@@ -145,15 +144,18 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     if (woken === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: `scheduler held ${scheduled?.schedule_id} with no wake`});
     assertPassed(classifyTerminalTurn(woken));
     expect(woken.response_text).toContain(probeReply(scheduleToken));
+    // Establish the browser session after the cron wait so the 60s Clerk
+    // session cookie does not expire while the page sits idle on about:blank.
+    await signInAs(page, PRIME_PERSON);
     await page.goto(workspaceHref(workspaceId, `fleets/${primed().id}`));
     await expect(page.getByLabel("Fleet chat").getByText("Woke up on schedule").first()).toBeVisible({timeout: RENDER_TIMEOUT_MS});
   });
 
   test(proof(2), async ({page}) => {
-    await signInAs(page, PRIME_PERSON);
     for (const row of await schedules()) await clientFor(PRIME_PERSON).delete(`${fleetPath()}/schedules/${row.schedule_id}`);
     await expect.poll(async () => (await schedules()).length, {timeout: SYNC_TIMEOUT_MS}).toBe(0);
     await expect.poll(async () => (await threadOf(workspaceId, primed().id)).every((turn) => turnHasSettled(turn.status)), {timeout: RUN_TIMEOUT_MS}).toBe(true);
+    await signInAs(page, PRIME_PERSON);
     const token = uniqueTag();
     const answered = await say(page, workspaceId, primed().id, probeMessage(token));
     assertPassed(classifyTerminalTurn(answered));

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { startTransition, useCallback, useEffect, useId } from "react";
+import { useRouter } from "next/navigation";
 import { Button, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
@@ -36,25 +37,19 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const retry = useErrorRetry(reset);
+  const router = useRouter();
+  const retryRoute = useCallback(() => {
+    // Re-fetch the failed Server Component segment alongside resetting the
+    // boundary; `reset()` alone replays the cached RSC error payload.
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+  }, [router, reset]);
+  const retry = useErrorRetry(retryRoute);
   const { attempt, slow, secondsRemaining } = retry;
   const titleId = useId();
-
-  useEffect(() => {
-    // One capture per failure, not per countdown tick. `attempt` is fixed for
-    // the life of a mount (the ladder position is read once, in a useState
-    // initializer), and a remounted boundary carries a NEW Error object — so
-    // this fires exactly once per real failure. The last one counted is the
-    // first at the slow pace: past it, an open page repeats one outage at least
-    // every half minute, and each repeat says nothing new.
-    if (attempt > RETRY_DELAYS_MS.length + 1) return;
-    captureProductEvent(EVENTS.dashboard_error_shown, {
-      error_name: error.name,
-      digest: error.digest,
-      // Reported 0-based, so a first failure reads as 0.
-      attempt: attempt - 1,
-    });
-  }, [error, attempt]);
+  useDashboardErrorReporting(error, attempt);
 
   return (
     <PageLayout className="dashboard-recovery-layout">
@@ -79,4 +74,25 @@ export default function DashboardError({
       </Section>
     </PageLayout>
   );
+}
+
+function useDashboardErrorReporting(
+  error: Error & { digest?: string },
+  attempt: number,
+): void {
+  useEffect(() => {
+    // One capture per failure, not per countdown tick. `attempt` is fixed for
+    // the life of a mount (the ladder position is read once, in a useState
+    // initializer), and a remounted boundary carries a NEW Error object — so
+    // this fires exactly once per real failure. The last one counted is the
+    // first at the slow pace: past it, an open page repeats one outage at least
+    // every half minute, and each repeat says nothing new.
+    if (attempt > RETRY_DELAYS_MS.length + 1) return;
+    captureProductEvent(EVENTS.dashboard_error_shown, {
+      error_name: error.name,
+      digest: error.digest,
+      // Reported 0-based, so a first failure reads as 0.
+      attempt: attempt - 1,
+    });
+  }, [error, attempt]);
 }

@@ -44,6 +44,7 @@ impl Default for PipelineSettings {
             trace_batch_size: crate::SPAN_BATCH,
             // limit: TE04
             log_queue_capacity: 2048,
+            // limit: TE04
             log_batch_size: 512,
         }
     }

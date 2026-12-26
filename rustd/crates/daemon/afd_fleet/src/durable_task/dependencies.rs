@@ -10,8 +10,6 @@ use crate::run::RunService;
 /// Handles only; the task lifecycle owns behavior and introduces no dispatcher.
 #[derive(Debug, Clone)]
 pub struct DurableTaskDependencies {
-    /// Validated durable-task policy: slice length, checkpoint storage and fleet capacity.
-    pub policy: super::policy::DurableTaskPolicy,
     /// Deployment-owned Secrets workspace, never selected by fleet/model input.
     pub admin_workspace: Option<af_core::id::Uuid7>,
     /// The same payer funds check as fleet runs; logging a line charges it.
@@ -27,7 +25,6 @@ pub struct DurableTaskDependencies {
 impl From<&RunService> for DurableTaskDependencies {
     fn from(plane: &RunService) -> Self {
         Self {
-            policy: super::policy::DurableTaskPolicy::default(),
             admin_workspace: None,
             biller: Arc::clone(&plane.biller),
             providers: plane.providers.clone(),

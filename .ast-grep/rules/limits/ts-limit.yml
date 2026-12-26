@@ -1,14 +1,13 @@
-# rust-limit, for the app and the command line. A component and a terminal's
-# picture only draw, so what they shorten opens on a click.
+# rust-limit, for the app and the command line.
 id: ts-limit
 language: Tsx
 severity: error
 message: "a limit is a named constant with its row of docs/architecture/config_reference.md above it, as `// limit: AP01`; one that only looks like a limit says `// not a limit: <why>`"
 files:
-  - ui/packages/app/{app,lib}/**/*.{ts,tsx}
+  - ui/packages/app/{app,lib,components}/**/*.{ts,tsx}
+  - ui/packages/app/proxy.ts
   - cli/src/**/*.ts
 ignores:
-  - cli/src/{commands/pet,output}/**
   - "**/*{.,_}{test,spec}.*"
 utils:
   literal: { regex: '^([2-9]|[0-9]{2}|[0-9][_.][0-9])', not: { regex: '^9_223_' } }

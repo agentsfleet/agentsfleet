@@ -63,13 +63,12 @@ impl Default for Wake {
 
 impl Wake {
     /// Resolve the capacity once during daemon boot, before accepting
-    /// sessions: what the environment names, else `default`, the deployment's
-    /// `[nats] default_wake_queue_size`.
+    /// sessions: what the environment names, else [`DEFAULT_WAKE_QUEUE_CAPACITY`].
     ///
     /// # Errors
     /// Refuses a malformed or zero capacity without allocating the queue.
-    pub fn from_env(env: &(impl af_core::env::EnvSource + ?Sized), default: usize) -> Result<Self> {
-        Ok(Self::bounded(config::resolve(env, default)?))
+    pub fn from_env(env: &(impl af_core::env::EnvSource + ?Sized)) -> Result<Self> {
+        Ok(Self::bounded(config::resolve(env)?))
     }
 
     fn bounded(capacity: usize) -> Self {

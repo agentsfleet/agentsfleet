@@ -24,6 +24,7 @@
  * an https URL; otherwise the suite skips cleanly (CI runs it live).
  */
 
+import type { CliErrorEnvelope, SecretListEnvelope } from "./helpers-secret-vault.ts";
 import { describe, it, beforeAll, afterAll } from "bun:test";
 import assert from "node:assert/strict";
 import { ACCEPTANCE_RUN_PREFIX, ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
@@ -38,6 +39,7 @@ import {
   SUB_DELETE,
   SUB_UPDATE,
   FLAG_DATA,
+  FLAG_HOST,
   FLAG_FORCE,
   FLAG_JSON,
   KEY_SECRETS,
@@ -53,6 +55,7 @@ import {
   UNKNOWN_NAME_SUFFIX,
   FLAG_PROVIDER,
   FLAG_BASE_URL,
+  ERROR_CODE_VAULT_INVALID,
   FLAG_API_KEY,
   FLAG_MODEL,
   CUSTOM_ENDPOINT_MODEL,
@@ -63,8 +66,8 @@ import {
   SECRET_REPLACED_VALUE,
   SECRET_VALUES,
   secretName,
+  secretHost,
   secretPayload,
-  type SecretListEnvelope,
   parseJson,
   listIncludesName,
   vaultSession,
@@ -79,12 +82,13 @@ if (!isLive) {
     const session = vaultSession();
     const { run, runUnroutable } = session;
     const roundTripName = secretName("roundtrip");
+    const roundTripHost = secretHost("roundtrip");
 
 
     describe("happy-path round-trip", () => {
       it("create stores a named JSON secret", async () => {
         const result = await run([
-          CMD_SECRET, SUB_CREATE, roundTripName, FLAG_DATA, secretPayload(), FLAG_JSON,
+          CMD_SECRET, SUB_CREATE, roundTripName, FLAG_HOST, roundTripHost, FLAG_DATA, secretPayload(), FLAG_JSON,
         ]);
         assert.equal(result.code, 0, `create exited ${result.code}: ${result.stderr}`);
         const parsed = parseJson<Record<string, unknown>>(result.stdout, SUB_CREATE);
@@ -120,7 +124,7 @@ if (!isLive) {
       it("update replaces the whole body in one call — the name never lapses", async () => {
         const replacement = JSON.stringify({ token: SECRET_REPLACED_VALUE });
         const result = await run([
-          CMD_SECRET, SUB_UPDATE, roundTripName, FLAG_DATA, replacement, FLAG_JSON,
+          CMD_SECRET, SUB_UPDATE, roundTripName, FLAG_HOST, roundTripHost, FLAG_DATA, replacement, FLAG_JSON,
         ]);
         assert.equal(result.code, 0, `update exited ${result.code}: ${result.stderr}`);
         const parsed = parseJson<Record<string, unknown>>(result.stdout, SUB_UPDATE);
@@ -160,6 +164,7 @@ if (!isLive) {
 
     describe("name claim", () => {
       const upsertName = secretName("upsert");
+      const upsertHost = secretHost("upsert");
 
       afterAll(async () => {
         await run([CMD_SECRET, SUB_DELETE, upsertName, FLAG_JSON]).catch(() => undefined);
@@ -167,7 +172,7 @@ if (!isLive) {
 
       it("first create stores; a repeat is skipped; --force is gone and never reaches the API", async () => {
         const first = await run([
-          CMD_SECRET, SUB_CREATE, upsertName, FLAG_DATA, secretPayload(), FLAG_JSON,
+          CMD_SECRET, SUB_CREATE, upsertName, FLAG_HOST, upsertHost, FLAG_DATA, secretPayload(), FLAG_JSON,
         ]);
         assert.equal(first.code, 0, `first create exited ${first.code}: ${first.stderr}`);
         assert.equal(
@@ -178,7 +183,7 @@ if (!isLive) {
         // The live daemon answers UZ-VAULT-005 and writes nothing. The CLI
         // reports that as a skip so a re-run of a provisioning script is quiet.
         const repeatCreate = await run([
-          CMD_SECRET, SUB_CREATE, upsertName, FLAG_DATA, secretPayload(), FLAG_JSON,
+          CMD_SECRET, SUB_CREATE, upsertName, FLAG_HOST, upsertHost, FLAG_DATA, secretPayload(), FLAG_JSON,
         ]);
         assert.equal(repeatCreate.code, 0, `repeat create exited ${repeatCreate.code}: ${repeatCreate.stderr}`);
         const reParsed = parseJson<Record<string, unknown>>(repeatCreate.stdout, "repeat-create");
@@ -188,7 +193,7 @@ if (!isLive) {
         // Replacing a value is delete-then-create; the flag that used to claim
         // otherwise is rejected before anything is sent.
         await runUnroutable([
-          CMD_SECRET, SUB_CREATE, upsertName, FLAG_DATA, secretPayload(), FLAG_FORCE, FLAG_JSON,
+          CMD_SECRET, SUB_CREATE, upsertName, FLAG_HOST, upsertHost, FLAG_DATA, secretPayload(), FLAG_FORCE, FLAG_JSON,
         ]);
       });
     });
@@ -205,12 +210,33 @@ if (!isLive) {
       it("update of an unknown name fails without creating it", async () => {
         const ghost = secretName(UNKNOWN_NAME_SUFFIX);
         const result = await run([
-          CMD_SECRET, SUB_UPDATE, ghost, FLAG_DATA, secretPayload(), FLAG_JSON,
+          CMD_SECRET, SUB_UPDATE, ghost, FLAG_HOST, secretHost(UNKNOWN_NAME_SUFFIX), FLAG_DATA, secretPayload(), FLAG_JSON,
         ]);
         assert.notEqual(result.code, 0, `unknown update should fail; stdout=${result.stdout}`);
         const list = await run([CMD_SECRET, SUB_LIST, FLAG_JSON]);
         const parsed = parseJson<SecretListEnvelope>(list.stdout, SUB_LIST);
         assert.ok(!listIncludesName(parsed, ghost), `failed update created ${ghost}: ${list.stdout}`);
+      });
+
+      it("create without --host or a host field is rejected by the API (UZ-VAULT-001)", async () => {
+        const hostless = secretName("nohost");
+        const result = await run([
+          CMD_SECRET, SUB_CREATE, hostless, FLAG_DATA, secretPayload(), FLAG_JSON,
+        ]);
+        assert.notEqual(result.code, 0, `hostless create should fail; stdout=${result.stdout}`);
+        const errBody = parseJson<CliErrorEnvelope>(result.stderr, "hostless-create-error");
+        assert.equal(
+          errBody.error?.code,
+          ERROR_CODE_VAULT_INVALID,
+          `expected ${ERROR_CODE_VAULT_INVALID}; stderr=${result.stderr}`,
+        );
+        assert.ok(
+          typeof errBody.error?.message === "string" && errBody.error.message.length > 0,
+          `expected non-empty error message; stderr=${result.stderr}`,
+        );
+        const list = await run([CMD_SECRET, SUB_LIST, FLAG_JSON]);
+        const parsed = parseJson<SecretListEnvelope>(list.stdout, SUB_LIST);
+        assert.ok(!listIncludesName(parsed, hostless), `hostless create stored ${hostless}: ${list.stdout}`);
       });
 
       it("update without --data is rejected client-side (no network)", async () => {

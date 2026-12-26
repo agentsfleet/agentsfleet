@@ -85,6 +85,7 @@ impl Endpoint {
 
 #[derive(garde::Validate)]
 struct Origin<'a> {
+    // limit: RN18
     #[garde(length(bytes, min = 1, max = 4096))]
     text: &'a str,
 }
