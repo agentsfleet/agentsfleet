@@ -2,7 +2,7 @@
 //! routed and admitted (`M269_002` §3).
 //!
 //! Split from `events.rs`, which keeps the wall and the handshake. Everything
-//! here runs on a body [`super::webhook::verified_connector_events`] already
+//! here runs on a body [`super::webhook::verified_app_events`] already
 //! proved, and every outcome is a 200 — a drop with its reason, or the event
 //! the mention woke — except a datastore that would not answer, which is a 503
 //! so the provider retries.
@@ -175,7 +175,7 @@ async fn answerer<D: IngressPlane>(
         return Ok(None);
     };
     let identity = services
-        .connectors()
+        .apps()
         .bot_identity(&workspace, provider)
         .await
         .map_err(Refusal::at(EVENT_MENTION))?;

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PENDING_SEND_STATE,
-  PENDING_SEND_TTL_MS,
   __resetPendingSendsForTests,
   beginPendingSend,
   dismissPendingSend,
@@ -208,13 +207,15 @@ describe("pending-sends ledger", () => {
     expect(states()).toEqual([["op-1", PENDING_SEND_STATE.UNKNOWN]]);
   });
 
-  it("expires entries after a day, and sweeps ledgers whose entries all expired", () => {
-    const old: PendingSend = { operationId: "op-old", text: "yesterday", state: PENDING_SEND_STATE.REFUSED, submittedAtMs: NOW_MS - PENDING_SEND_TTL_MS };
-    const fresh: PendingSend = { operationId: "op-fresh", text: "today", state: PENDING_SEND_STATE.REFUSED, submittedAtMs: NOW_MS - HOUR_MS };
-    window.localStorage.setItem(STORAGE_KEY, stored([old, fresh]));
-    window.localStorage.setItem(OTHER_FLEET_KEY, stored([old]));
+  it("keeps a person's unsent words for a year, and forgets a dismissal after a day", () => {
+    const YEAR_MS = 365 * 24 * HOUR_MS;
+    const old: PendingSend = { operationId: "op-old", text: "last year", state: PENDING_SEND_STATE.REFUSED, submittedAtMs: NOW_MS - YEAR_MS };
+    const dismissed = (operationId: string, ageMs: number): PendingSend =>
+      ({ operationId, text: "", state: PENDING_SEND_STATE.DISMISSED, submittedAtMs: NOW_MS - ageMs });
+    window.localStorage.setItem(STORAGE_KEY, stored([old, dismissed("op-today", HOUR_MS), dismissed("op-forgotten", 24 * HOUR_MS)]));
+    window.localStorage.setItem(OTHER_FLEET_KEY, stored([dismissed("op-forgotten", 24 * HOUR_MS)]));
     window.localStorage.setItem(UNRELATED_KEY, "kept");
-    expect(states()).toEqual([["op-fresh", PENDING_SEND_STATE.REFUSED]]);
+    expect(states()).toEqual([["op-old", PENDING_SEND_STATE.REFUSED], ["op-today", PENDING_SEND_STATE.DISMISSED]]);
     expect(window.localStorage.getItem(OTHER_FLEET_KEY)).toBeNull();
     expect(window.localStorage.getItem(UNRELATED_KEY)).toBe("kept");
   });

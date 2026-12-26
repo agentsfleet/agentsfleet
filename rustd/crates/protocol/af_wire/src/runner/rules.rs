@@ -17,14 +17,16 @@ use garde::Validate as _;
 /// The index is `runner.runners`' UNIQUE (`tenant_id`, `host_id`). Postgres
 /// refuses an index row past 2,704 bytes; less its 8-byte tuple header, the
 /// 16-byte `uuid` and the host id's 4-byte varlena header, 2,676 remain.
+// limit: DB10
 pub const HOST_ID_MAX_BYTES: usize = 2704 - 8 - 16 - 4;
 
 /// The longest registry entry: a 253-character host, a colon, a five-digit
 /// port.
+// limit: CN12
 pub const REGISTRY_ENTRY_MAX_BYTES: usize = 259;
 
 /// The longest decimal port a registry entry may carry.
-pub const REGISTRY_PORT_MAX_DIGITS: usize = 5;
+pub const REGISTRY_PORT_DIGITS: usize = 5;
 
 /// What [`label_list`] reports. Never read by a caller: each daemon route
 /// answers the path with its own sentence.
@@ -72,7 +74,7 @@ pub(super) fn registry_entry<C: ?Sized>(entry: &str, context: &C) -> garde::Resu
         .map_or((entry, None), |(host, port)| (host, Some(port)));
     let host_ok = !host.is_empty() && charset(is_registry_host_char)(host, context).is_ok();
     let port_ok = port.is_none_or(|port| {
-        (1..=REGISTRY_PORT_MAX_DIGITS).contains(&port.len()) && ascii_digits(port, context).is_ok()
+        (1..=REGISTRY_PORT_DIGITS).contains(&port.len()) && ascii_digits(port, context).is_ok()
     });
     if host_ok && port_ok {
         Ok(())

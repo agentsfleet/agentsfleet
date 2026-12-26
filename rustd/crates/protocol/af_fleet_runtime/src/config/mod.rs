@@ -20,9 +20,9 @@ mod trigger;
 pub use self::policy::http_egress::HttpEgress;
 pub use self::repository::{Access, RepositoryBinding};
 pub use self::trigger::{
-    ChannelId, Cron, CronSchedule, Mention, Trigger, VERIFIED_WEBHOOK_SOURCES,
-    WEBHOOK_SOURCE_APPROVAL, WEBHOOK_SOURCE_GITHUB, WEBHOOK_SOURCE_LINEAR, WEBHOOK_SOURCE_SLACK,
-    Webhook, WebhookVerifier, check_schedule, parse_triggers, prove_unique,
+    ChannelId, CronSchedule, Mention, Trigger, VERIFIED_WEBHOOK_SOURCES, WEBHOOK_SOURCE_APPROVAL,
+    WEBHOOK_SOURCE_GITHUB, WEBHOOK_SOURCE_LINEAR, WEBHOOK_SOURCE_SLACK, Webhook, WebhookVerifier,
+    check_schedule, parse_triggers, prove_unique,
 };
 
 #[cfg(test)]

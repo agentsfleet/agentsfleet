@@ -79,7 +79,7 @@ describe("GET /api/apps/[provider]/start", () => {
     expect(headers.Authorization).toBe("Bearer tok_1");
     expect(headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
     expect(cookieSetMock).toHaveBeenCalledWith(
-      "connector_return_jira",
+      "app_return_jira",
       `/settings/apps?workspace_id=${WORKSPACE_UUID}`,
       expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/" }),
     );
@@ -95,7 +95,7 @@ describe("GET /api/apps/[provider]/start", () => {
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_ORIGIN}/v1/tenants/me/apps/github/connect`);
     expect(cookieSetMock).toHaveBeenCalledWith(
-      "connector_return_github",
+      "app_return_github",
       "/settings/apps",
       expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/" }),
     );

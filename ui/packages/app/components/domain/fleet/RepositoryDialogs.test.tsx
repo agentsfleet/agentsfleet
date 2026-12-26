@@ -36,7 +36,7 @@ describe("RepositoryDirectoryDialog", () => {
     await waitFor(() => expect(commit).toHaveBeenCalledWith(updated));
   });
 
-  it("counts other providers toward the 50 checkouts and lets the user undo an excess selection", async () => {
+  it("allows selecting more than 50 repositories across providers when folder names stay unique", async () => {
     const otherRepositories = Array.from({length: 49}, (_, index) => `team/repo-${index}`);
     fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null,
       items: ["alpha", "beta"].map(name => ({full_name: "org/" + name, default_branch: "main", private: false}))}));
@@ -44,14 +44,15 @@ describe("RepositoryDirectoryDialog", () => {
     render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE}
       selected={[]} otherRepositories={otherRepositories} mode="existing" onCommit={commit} />);
     fireEvent.click(await screen.findByLabelText("org/alpha"));
+    fireEvent.click(screen.getByLabelText("org/beta"));
     const done = screen.getByRole("button", {name: "Done"});
     expect(done.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(screen.getByLabelText("org/beta"));
-    expect(screen.getByRole("alert").textContent).toContain("50 repositories");
-    expect(done.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByLabelText("org/beta"));
+    expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(done);
-    await waitFor(() => expect(commit).toHaveBeenCalledWith([{provider: "github", repository: "org/alpha", base_branch: null}]));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith([
+      {provider: "github", repository: "org/alpha", base_branch: null},
+      {provider: "github", repository: "org/beta", base_branch: null},
+    ]));
   });
 
   it("pages a search, keeps its picks and rejects duplicate folders across providers", async () => {
@@ -625,7 +626,8 @@ describe("ConfigureBranchesDialog", () => {
         onCommit={vi.fn()}
       />,
     );
-    expect((await screen.findByRole("alert")).textContent).toContain("Choose up to 50 repositories");
+    await screen.findByLabelText("acme/repo-0");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("uses item-aligned branch select on short viewports and covers paginated search/loadMore", async () => {

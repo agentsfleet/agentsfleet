@@ -6,6 +6,11 @@ use dashmap::DashSet;
 use std::{num::NonZeroU64, sync::Arc};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+/// Of the [`PENDING_MAX`] requests one session keeps, how many ask for a run's
+/// new messages; the next one waits.
+// limit: RN17
+const WORK_REQUESTS: usize = 64;
+
 /// Separate operation slots preserve control capacity when reports or progress are slow.
 pub(super) struct RequestSlots {
     control: Arc<Semaphore>,
@@ -17,11 +22,9 @@ pub(super) struct RequestSlots {
 impl Default for RequestSlots {
     fn default() -> Self {
         Self {
-            control: Arc::new(Semaphore::new(
-                PENDING_MAX - af_wire::protocol::RUNS_MAX - 24,
-            )),
+            control: Arc::new(Semaphore::new(PENDING_MAX - WORK_REQUESTS - 24)),
             reports: Arc::new(Semaphore::new(8)),
-            work: Arc::new(Semaphore::new(af_wire::protocol::RUNS_MAX)),
+            work: Arc::new(Semaphore::new(WORK_REQUESTS)),
             progress: Arc::new(Semaphore::new(16)),
         }
     }

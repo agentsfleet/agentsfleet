@@ -13,7 +13,7 @@ use super::{
 };
 
 /// The connector a thread's destination belongs to.
-const CONNECTOR: &str = "slack";
+const APP: &str = "slack";
 
 /// A thread's address, as its connector writes it.
 const ADDRESS: &str =
@@ -47,7 +47,7 @@ async fn inherit_copies_a_destination_only_inside_its_own_workspace() -> Fallibl
     let (ours, theirs) = (Lane::seed().await?, Lane::seed().await?);
     let (here, there) = (over_lane(&ours).await?, over_lane(&theirs).await?);
     let at = ReplyTo::To {
-        connector: CONNECTOR,
+        app: APP,
         address: ADDRESS,
     };
 
@@ -63,7 +63,7 @@ async fn inherit_copies_a_destination_only_inside_its_own_workspace() -> Fallibl
     let inherited = inherit_from(&here, &ours, &from_ours.stored.id).await?;
     assert_eq!(
         destination(&ours, &inherited.stored.id).await?,
-        (Some(CONNECTOR.to_owned()), Some(ADDRESS.to_owned())),
+        (Some(APP.to_owned()), Some(ADDRESS.to_owned())),
         "an event of the same workspace lends its destination"
     );
 

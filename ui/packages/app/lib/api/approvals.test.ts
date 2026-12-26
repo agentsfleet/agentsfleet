@@ -49,7 +49,6 @@ function gateFixture(over: Partial<ApprovalGate> = {}): ApprovalGate {
     status: "pending",
     detail: "",
     created_at: "2023-11-14T22:13:20Z",
-    expires_at: "2023-11-15T22:13:20Z",
     resolved_at: null,
     resolved_by: "",
     resolved_by_name: "",
@@ -62,29 +61,22 @@ function gateFixture(over: Partial<ApprovalGate> = {}): ApprovalGate {
 it("reads only the selected gate with the active credential and no cached response", async () => {
   const scope = {workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID};
   fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture()));
-  await expect(getApprovalStatus(scope, TOKEN)).resolves.toEqual({kind: "open", status: "pending"});
+  await expect(getApprovalStatus(scope, TOKEN)).resolves.toEqual({kind: "open"});
   expect(fetchMock).toHaveBeenCalledWith(`${BACKEND_BASE}${PATH_PREFIX}/${GATE_ID}`,
     expect.objectContaining({method: "GET", cache: "no-store", headers: expect.objectContaining({Authorization: `Bearer ${TOKEN}`})}));
   fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture({fleet_id: "other"})));
   await expect(getApprovalStatus(scope, TOKEN)).rejects.toMatchObject({status: 502});
 });
 
-it.each([
-  ["status", () => getApprovalStatus({workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID}, TOKEN)],
-  ["list", () => listApprovals(WORKSPACE_ID, TOKEN, {fleetId: FLEET_ID, status: "pending", limit: 1})],
-] as const)("aborts an unanswered approvals %s at its ten-second deadline", async (_, readApproval) => {
-  const controller = new AbortController();
-  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
+it("reads and decides approvals on no clock of its own", async () => {
+  const deadline = vi.spyOn(AbortSignal, "timeout");
   try {
-    fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
-      expect(init.signal).toBe(controller.signal);
-      controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {once: true});
-    }));
-    const read = readApproval();
-    expect(deadline).toHaveBeenCalledExactlyOnceWith(10_000);
-    const timedOut = expect(read).rejects.toMatchObject({status: 408, code: "TIMEOUT"});
-    controller.abort(new DOMException("Deadline reached", "TimeoutError"));
-    await timedOut;
+    fetchMock.mockResolvedValueOnce(jsonResponse(gateFixture()));
+    await getApprovalStatus({workspace_id: WORKSPACE_ID, fleet_id: FLEET_ID, gate_id: GATE_ID}, TOKEN);
+    fetchMock.mockResolvedValueOnce(jsonResponse({items: [], next_cursor: null}));
+    await listApprovals(WORKSPACE_ID, TOKEN, {fleetId: FLEET_ID, status: "pending", limit: 1});
+    expect(fetchMock.mock.calls.map(([, init]) => init.signal)).toEqual([undefined, undefined]);
+    expect(deadline).not.toHaveBeenCalled();
   } finally {
     deadline.mockRestore();
   }

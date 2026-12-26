@@ -45,14 +45,14 @@ it("checks the original gate while another request waits, and shows the recorded
   expect(await screen.findByText("Next request")).toBeTruthy();
 });
 
-it.each(["pending", "timed_out"] as const)("returns a %s gate to the original controls", async status => {
+it("returns a gate that is still open to the original controls", async () => {
   mocks.list.mockResolvedValue(page([gate]));
-  mocks.check.mockResolvedValue({ok: true, data: {kind: "open", status}});
+  mocks.check.mockResolvedValue({ok: true, data: {kind: "open"}});
   render(<FleetApprovalSummary {...PROPS} />);
   await loseDecision();
   fireEvent.click(button("Check status"));
   await screen.findByText("This request is still awaiting a decision.");
-  expect(screen.getByText(status === "pending" ? "Pending" : "Deadline passed", {selector: "summary span"})).toBeTruthy();
+  expect(screen.getByText("Pending", {selector: "summary span"})).toBeTruthy();
   expect(button("Deny")).toHaveProperty("disabled", false);
   expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
   expect(mocks.list).toHaveBeenCalledTimes(1);

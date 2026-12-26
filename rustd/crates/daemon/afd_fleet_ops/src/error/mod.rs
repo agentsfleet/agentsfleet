@@ -37,10 +37,10 @@ enum ErrorKind {
 impl Error {
     #[must_use]
     /// Registry code exposed to the API shell.
-    pub const fn code(&self) -> ErrorCode {
-        match *self.kind() {
+    pub fn code(&self) -> ErrorCode {
+        match self.kind() {
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
-            ErrorKind::Query { .. } => error_code::INTERNAL_DB_QUERY,
+            ErrorKind::Query { source, .. } => afd_db::error::query_code(source),
             ErrorKind::RunnerNotFound => error_code::RUNNER_NOT_FOUND,
             ErrorKind::CursorInvalid => error_code::INVALID_REQUEST,
         }

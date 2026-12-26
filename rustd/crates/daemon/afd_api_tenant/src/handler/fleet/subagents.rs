@@ -8,7 +8,7 @@ use af_wire::subagent_verb::{SubagentListResponse, SubagentSummary};
 use afd_fleet::subagent::SubagentRow;
 use afd_http::handler::Refusal;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::response::{IntoResponse as _, Response};
 use http::header;
 
@@ -25,8 +25,15 @@ const EVENT_READ: &str = "fleet_subagents_read_failed";
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "list_fleet_subagents",
     summary = "List asynchronous subagent lanes for a fleet",
-    description = "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first.",
-    params(afd_http::openapi::path::Fleet),
+    description = concat!(
+        "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest ",
+        "first. Continue with `starting_after` and `limit`.",
+    ),
+    params(
+        afd_http::openapi::path::Fleet,
+        ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged."),
+        ("limit" = Option<u32>, Query, description = "Page size, 1 to 100. Defaults to 50."),
+    ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = SubagentListResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -38,23 +45,28 @@ pub(crate) async fn list<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
     Path(FleetPath { fleet_id }): Path<FleetPath>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
+    let walk = afd_http::paging::walk(&query.unwrap_or_default(), services.pages().list)?;
     services
         .fleets()
         .ingress_status(&owned.workspace, &fleet)
         .await
         .map_err(Refusal::at(EVENT_READ))?
         .ok_or_else(crate::handler::fleet_not_found)?;
-    let rows = services
+    let page = services
         .subagents()
-        .list_fleet_subagents(&owned.workspace, &fleet)
+        .list_fleet_subagents(&owned.workspace, &fleet, &walk)
         .await
         .map_err(Refusal::at(EVENT_READ))?;
+    let next_cursor = page.next_cursor().map(Cow::Owned);
     Ok((
         [(header::CACHE_CONTROL, "private, no-store")],
         Json(SubagentListResponse {
-            subagents: rows.into_iter().map(summary_of).collect(),
+            items: page.rows.into_iter().map(summary_of).collect(),
+            total: None,
+            next_cursor,
         }),
     )
         .into_response())

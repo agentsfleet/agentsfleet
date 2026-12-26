@@ -30,8 +30,8 @@ pub(super) fn connect_flow(
     notices: &afd_turns::view::activity::Notices,
     vendor_client: reqwest::Client,
     timing: afd_app::Timing,
-) -> afd_app::Connectors {
-    afd_app::Connectors::new(
+) -> afd_app::Apps {
+    afd_app::Apps::new(
         afd_app::PlatformApp::new(SecretVault::new(
             database.clone(),
             Arc::clone(kek),

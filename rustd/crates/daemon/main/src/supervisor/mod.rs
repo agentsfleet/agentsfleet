@@ -45,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 /// alternative is worse: a task that ignores its token would hang shutdown
 /// forever, and an operator would see a process that will not die rather than
 /// a line naming the task that would not stop.
+// limit: DM08
 pub const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The supervised-task boundary's three stable event names.
@@ -192,22 +193,35 @@ impl Supervisor {
         };
         self.token.cancel();
 
+        // All supervised tasks were cancelled together above and are already
+        // winding down concurrently, so every handle shares one wall-clock
+        // deadline instead of stacking `join_timeout` per task. `timeout_at`
+        // polls the handle before checking the deadline, so a task that
+        // already finished while an earlier task timed out still records as
+        // joined, while another hung task times out immediately.
+        let deadline = tokio::time::Instant::now() + self.join_timeout;
+        let timeout = self.join_timeout;
         let mut report = ShutdownReport::default();
         for task in self.tasks {
-            settle(task, self.join_timeout, &mut report).await;
+            settle_at(task, deadline, timeout, &mut report).await;
         }
         report
     }
 }
 
-async fn settle(task: Supervised, timeout: Duration, report: &mut ShutdownReport) {
+async fn settle_at(
+    task: Supervised,
+    deadline: tokio::time::Instant,
+    timeout: Duration,
+    report: &mut ShutdownReport,
+) {
     let Supervised {
         task_id,
         name,
         started,
         handle,
     } = task;
-    match tokio::time::timeout(timeout, handle).await {
+    match tokio::time::timeout_at(deadline, handle).await {
         Ok(Ok(())) => completed(task_id, name, started, report),
         Ok(Err(_panicked)) => panicked(task_id, name, started, report),
         Err(_elapsed) => timed_out(task_id, name, started, timeout, report),

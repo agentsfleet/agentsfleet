@@ -11,12 +11,11 @@ import { logsEffectFromFlags } from "../src/commands/fleet/logs.ts";
 import { instantCell } from "../src/output/index.ts";
 import { HttpClient } from "../src/services/http-client.ts";
 import { wsFleetTurnsPath } from "../src/lib/api-paths.ts";
-import { ValidationError } from "../src/errors/index.ts";
+import { ServerError, ValidationError } from "../src/errors/index.ts";
 import {
   configLayer,
   credentialsLayer,
   failureOf,
-  httpLayerReturning,
   newCapture,
   runWith,
   workspacesLayer,
@@ -47,7 +46,12 @@ const runLogs = async (
     config: configLayer(jsonMode, { accessToken: Option.none() }),
     credentials: credentialsLayer(STORED_TOKEN),
     workspaces: workspacesLayer(WORKSPACE_ID),
-    http: opts.http ?? httpLayerReturning(opts.response ?? { items: [] }, paths),
+    http: opts.http ?? Layer.succeed(HttpClient, {
+      request: (<T>(input: { path: string }) => {
+        paths.push(input.path);
+        return Effect.succeed((input.path.endsWith("/subagents") ? { items: [], next_cursor: null } : opts.response ?? { items: [] }) as T);
+      }) as HttpClient["request"],
+    }),
     cap,
   });
   return { exit, cap, paths };
@@ -154,5 +158,43 @@ describe("instantCell — malformed input never throws", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(cap.infos.some((line) => line.includes(FALLBACK))).toBe(true);
+  });
+});
+
+describe("logsEffectFromFlags — nothing is left out without a word", () => {
+  const FAILED = new ServerError({ code: "UZ-INTERNAL-001", detail: "The database is busy", status: 503, requestId: null, suggestion: "retry" });
+  const turn = { created_at: "2025-01-01T00:00:00Z", actor: "fleet", status: "processed" };
+  // The subagent read is refused; the turns answer.
+  const halfHttp = (response: unknown): Layer.Layer<HttpClient> =>
+    Layer.succeed(HttpClient, {
+      request: (<T>(input: { path: string }) =>
+        input.path.endsWith("/subagents") ? Effect.fail(FAILED) : Effect.succeed(response as T)) as HttpClient["request"],
+    });
+
+  test("a reply cut to one line ends in an ellipsis, and a short one is whole", async () => {
+    const { cap } = await runLogs({ fleetId: VALID_FLEET_ID }, {
+      response: { items: [{ ...turn, response_text: "a".repeat(81) }, { ...turn, response_text: "Done\nand dusted" }] },
+    });
+    const text = cap.infos.join("\n");
+    expect(text).toMatch(/ a+…$/m);
+    expect(text).toContain("  Done and dusted");
+  });
+
+  test("the next-page command runs as it is printed", async () => {
+    const response = { items: [turn], next_cursor: CURSOR_TOKEN };
+    const plain = await runLogs({ fleetId: VALID_FLEET_ID }, { response });
+    expect(plain.cap.infos.join("\n")).toContain(`More: agentsfleet fleet logs --fleet=${VALID_FLEET_ID} --cursor=${CURSOR_TOKEN}`);
+    const sized = await runLogs({ fleetId: VALID_FLEET_ID, limit: "5" }, { response });
+    expect(sized.cap.infos.join("\n")).toContain(`--fleet=${VALID_FLEET_ID} --limit=5 --cursor=${CURSOR_TOKEN}`);
+  });
+
+  test("a failed subagent read is said beside the turns, on a terminal and in JSON", async () => {
+    const response = { items: [turn], next_cursor: null };
+    const shown = await runLogs({ fleetId: VALID_FLEET_ID }, { http: halfHttp(response) });
+    expect(Exit.isSuccess(shown.exit)).toBe(true);
+    expect(shown.cap.stderr).toEqual(["warn: Subagents could not be read: The database is busy"]);
+    expect(shown.cap.infos.join("\n")).toContain("processed");
+    const json = await runLogs({ fleetId: VALID_FLEET_ID }, { jsonMode: true, http: halfHttp(response) });
+    expect(json.cap.jsons[0]).toEqual({ ...response, subagents_error: { code: "UZ-INTERNAL-001", message: "The database is busy" } });
   });
 });

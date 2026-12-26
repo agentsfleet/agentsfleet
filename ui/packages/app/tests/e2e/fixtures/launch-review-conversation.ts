@@ -12,7 +12,7 @@ export const LAUNCH_UPLOADS = [
 /** Durable turns have one reply string. Only this example supplies prose boundaries and a named responsive-check result. */
 export function launchReviewConversation(turn: FleetTurn, answer: ThreadMessageLike, actor: string): ThreadMessageLike[] {
   const trace = recordedActivityTrace(turn);
-  const integration = trace.findIndex(row => row.kind === "integration");
+  const appStep = trace.findIndex(row => row.kind === "app");
   const checks = turn.tools?.find(tool => tool.name === "run_command" && tool.args?.command_line === "bun run test:responsive");
   const layout = checks?.done && checks.status === "succeeded" && checks.exitCode === 0 && checks.outputHead
     ? [{kind: "check" as const, label: "Checked desktop and mobile layouts", detail: checks.outputHead}] : [];
@@ -20,8 +20,8 @@ export function launchReviewConversation(turn: FleetTurn, answer: ThreadMessageL
   return [
     {id: "launch-request", role: "user", createdAt: turn.createdAt, content: LAUNCH_REQUEST,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor, uploads: LAUNCH_UPLOADS}}},
-    {...answer, content: [{type: "text", text: LAUNCH_REPLIES[0]}, activityTracePart(trace.slice(0, integration)),
-      {type: "text", text: LAUNCH_REPLIES[1]}, activityTracePart([...trace.slice(integration), ...layout]),
+    {...answer, content: [{type: "text", text: LAUNCH_REPLIES[0]}, activityTracePart(trace.slice(0, appStep)),
+      {type: "text", text: LAUNCH_REPLIES[1]}, activityTracePart([...trace.slice(appStep), ...layout]),
       {type: "text", text: LAUNCH_REPLIES[2]}, ...raw]},
   ];
 }

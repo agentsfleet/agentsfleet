@@ -20,7 +20,7 @@ pub(crate) enum ErrorKind {
         #[source]
         source: reqwest::Error,
     },
-    #[error("the decision response exceeds its 64 KiB byte bound")]
+    #[error("the decision response is larger than 32 MiB")]
     DecisionOversize,
     #[error("the decision provider refused the physical call with status {status}")]
     DecisionStatus {
@@ -35,6 +35,8 @@ pub(crate) enum ErrorKind {
         /// The provider's own name for the refusal, such as
         /// `context_length_exceeded`, never its message.
         code: Option<String>,
+        /// Whether it refused the request as longer than the model reads.
+        context_full: bool,
         /// The original library failure when the provider answered.
         #[source]
         source: Option<Cause>,
@@ -66,6 +68,8 @@ pub(crate) enum ErrorKind {
     Ended {
         /// The provider's own name for the error, never its message.
         reason: String,
+        /// Whether it ended the turn for a request longer than the model reads.
+        context_full: bool,
         /// The provider's typed failure, retained for the diagnostic chain.
         #[source]
         source: Cause,
@@ -114,12 +118,10 @@ pub(crate) enum ErrorKind {
     },
 
     /// The policy names a `custom:` model endpoint at a private, loopback or
-    /// reserved address, which this runner never dials.
-    #[error("the policy names a model endpoint at a private or reserved address: {provider}")]
-    BlockedEndpoint {
-        /// The provider, as the policy spells it.
-        provider: String,
-    },
+    /// reserved address, which this runner never dials. The address is logged
+    /// and never told: this sentence can reach a pull request or a chat.
+    #[error("the model's address is private or reserved, so no request was sent to it")]
+    BlockedEndpoint,
 
     /// The conversation cannot be sent as it stands: a result answers no
     /// call, a call names no tool, or a turn's record will not read. The

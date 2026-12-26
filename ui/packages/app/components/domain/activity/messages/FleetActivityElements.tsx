@@ -11,7 +11,7 @@ import { FleetPayloadDisclosure } from "./FleetPayloadDisclosure";
 import { FleetRunDetails } from "../../conversation/chrome/FleetRunDetails";
 import { HasCurrentRequest } from "../../approvals/FleetQuestionPresentation";
 
-export function IntegrationActivityElement({data}: {data: ActivityElementData}) {
+export function AppActivityElement({data}: {data: ActivityElementData}) {
   return <ActivityRow data={data} annotation={data.source ? <SourceLink source={data.source} /> : null} />;
 }
 

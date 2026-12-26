@@ -14,6 +14,7 @@ const ROW = {schedule_id: SCHEDULE, fleet_id: FLEET, cron: "0 9 * * *", timezone
 const INVALID = "SCHEDULE_RESPONSE_INVALID";
 const VERBS = ["list", "show", "create", "update"] as const;
 type Verb = typeof VERBS[number];
+const page = (items: unknown[], next_cursor: string | null = null) => ({items, total: null, next_cursor});
 
 async function run(verb: Verb, body: unknown, json = false) {
   const method = verb === "create" ? "POST" : verb === "update" ? "PATCH" : "GET";
@@ -32,14 +33,14 @@ async function run(verb: Verb, body: unknown, json = false) {
 
 describe("schedule responses are checked before rendering", () => {
   test.each([
-    ["missing collection", {}], ["non-array collection", {schedules: {}}], ["null row", {schedules: [null]}],
-    ["missing summary", {schedules: [{...ROW, description: undefined}]}],
-    ["empty summary", {schedules: [{...ROW, description: ""}]}],
-    ["numeric state", {schedules: [{...ROW, run_state: 7}]}],
-    ["missing next run", {schedules: [{...ROW, next_run_at: undefined}]}],
-    ["numeric next run", {schedules: [{...ROW, next_run_at: 7}]}],
-    ["impossible next run", {schedules: [{...ROW, next_run_at: "2026-13-01T00:00:00Z"}]}],
-    ["object message", {schedules: [{...ROW, message: {text: "secret"}}]}],
+    ["missing collection", {next_cursor: null}], ["missing cursor", {items: [ROW]}], ["non-array collection", {items: {}, next_cursor: null}], ["null row", page([null])],
+    ["missing summary", page([{...ROW, description: undefined}])],
+    ["empty summary", page([{...ROW, description: ""}])],
+    ["numeric state", page([{...ROW, run_state: 7}])],
+    ["missing next run", page([{...ROW, next_run_at: undefined}])],
+    ["numeric next run", page([{...ROW, next_run_at: 7}])],
+    ["impossible next run", page([{...ROW, next_run_at: "2026-13-01T00:00:00Z"}])],
+    ["object message", page([{...ROW, message: {text: "secret"}}])],
   ])("refuses %s in text and raw JSON", async (_name, body) => {
     for (const json of [false, true]) {
       const result = await run("list", body, json);
@@ -52,7 +53,7 @@ describe("schedule responses are checked before rendering", () => {
   });
 
   test.each(VERBS)("%s refuses malformed schedule success", async (verb) => {
-    const result = await run(verb, verb === "list" ? {schedules: [{}]} : {}, true);
+    const result = await run(verb, verb === "list" ? page([{}]) : {}, true);
     expect(result.code).not.toBe(0);
     expect(result.stdout + result.stderr).toContain(INVALID);
     expect(result.calls).toHaveLength(verb === "update" ? 2 : 1);
@@ -60,10 +61,9 @@ describe("schedule responses are checked before rendering", () => {
 
   test.each(VERBS)("%s retains extra server fields in valid raw JSON", async (verb) => {
     const row = {...ROW, source: "api", once: true, etag: "opaque"};
-    const body = verb === "list" ? {schedules: [row], metadata: {served: true}} : row;
-    const result = await run(verb, body, true);
+    const result = await run(verb, verb === "list" ? page([row]) : row, true);
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(body);
+    expect(JSON.parse(result.stdout)).toEqual(verb === "list" ? {schedules: [row]} : row);
     expect(result.calls).toHaveLength(verb === "update" ? 2 : 1);
   });
 
@@ -74,7 +74,7 @@ describe("schedule responses are checked before rendering", () => {
   ] as const)("renders server %s without promising a stale next run", async (run_state, next_run_at, label, showTime) => {
     for (const verb of ["list", "show"] as const) {
       const row = {...ROW, run_state, next_run_at};
-      const result = await run(verb, verb === "list" ? {schedules: [row]} : row);
+      const result = await run(verb, verb === "list" ? page([row]) : row);
       expect(result.code).toBe(0);
       expect(result.stdout).toContain(ROW.description);
       expect(result.stdout).toContain(label);
@@ -84,7 +84,7 @@ describe("schedule responses are checked before rendering", () => {
   });
 
   test("an explicitly empty list has a clear empty state", async () => {
-    const result = await run("list", {schedules: []});
+    const result = await run("list", page([]));
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("No schedules for this Fleet.");
   });

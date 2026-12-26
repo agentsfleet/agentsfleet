@@ -139,7 +139,7 @@ export function convertTurn(turn: FleetTurn): ThreadMessageLike {
     role: turn.role,
     id: turn.id,
     createdAt: turn.createdAt,
-    // Content carries the TRIGGER — the operator's message or the integration
+    // Content carries the TRIGGER — the operator's message or the app
     // headline. The fleet's answer, reasoning and tool calls become parts of
     // the reply message (`toReplyMessage`), so a reply never appears as
     // operator speech.

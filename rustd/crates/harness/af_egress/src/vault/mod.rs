@@ -100,8 +100,8 @@ impl<'run> Vault<'run> {
         chosen: &HostSignIn<'_>,
     ) -> Result<Vec<(String, Secret)>> {
         match chosen {
-            HostSignIn::Mintable { name, integration } => {
-                let bearer = self.hold_bearer(name, integration).await?;
+            HostSignIn::Mintable { name, app } => {
+                let bearer = self.hold_bearer(name, app).await?;
                 Ok(vec![("authorization".to_owned(), bearer)])
             }
             HostSignIn::Static { sign_in, .. } => {
@@ -122,7 +122,7 @@ impl<'run> Vault<'run> {
     }
 
     /// Makes sure a fresh token for `name` is held, minting one if not, and returns its Bearer header value.
-    async fn hold_bearer(&mut self, name: &str, integration: &str) -> Result<Secret> {
+    async fn hold_bearer(&mut self, name: &str, app: &str) -> Result<Secret> {
         let needed_until = clock::after(self.clock.now(), REFRESH_MARGIN);
         if let Some(held) = self
             .minted
@@ -131,7 +131,7 @@ impl<'run> Vault<'run> {
         {
             return Ok(Secret::new(format!("Bearer {}", held.expose())));
         }
-        let minted = self.mint.mint(integration).await?;
+        let minted = self.mint.mint(app).await?;
         // The masker is built before the token is held: a token nothing can
         // mask is never kept, so no later call sends it. It covers the token
         // this one replaces and every one replaced before it.
@@ -148,7 +148,7 @@ impl<'run> Vault<'run> {
         let expires_at = minted.expires_at();
         let run_id = self.run_id;
         let event = EVENT_CREDENTIAL_MINTED;
-        tracing::info!(run_id, integration, %expires_at, event);
+        tracing::info!(run_id, app, %expires_at, event);
         if let Some(replaced) = self.minted.insert(name.to_owned(), minted) {
             self.retired.push((name.to_owned(), replaced));
         }

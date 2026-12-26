@@ -11,8 +11,8 @@ const DEFAULT_PROFILE: &str = r"
 connect_timeout_seconds = 10
 stream_idle_timeout_seconds = 300
 [provider_retries]
-max_attempts = 3
-max_stream_open_attempts = 3
+max_attempts = 5
+max_stream_open_attempts = 6
 initial_backoff_ms = 1000
 max_retry_after_seconds = 60
 [supervisor]
@@ -112,12 +112,12 @@ const INVALID_PROFILES: &[(&str, &str)] = &[
         "connect_timeout_seconds",
     ),
     (
-        "[inference]\nstream_idle_timeout_seconds=3601",
+        "[inference]\nstream_idle_timeout_seconds=0",
         "stream_idle_timeout_seconds",
     ),
     ("[provider_retries]\nmax_attempts=0", "max_attempts"),
     (
-        "[provider_retries]\nmax_stream_open_attempts=11",
+        "[provider_retries]\nmax_stream_open_attempts=0",
         "max_stream_open_attempts",
     ),
     (

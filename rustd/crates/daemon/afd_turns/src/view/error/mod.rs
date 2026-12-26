@@ -91,7 +91,13 @@ impl Error {
     /// The code and the sentence, decided together — see the module note.
     fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
-            ErrorKind::Query { .. } | ErrorKind::RowMalformed { .. } => {
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                DETAIL_DATABASE_UNAVAILABLE,
+                DETAIL_DATABASE_ERROR,
+            ),
+            ErrorKind::RowMalformed { .. } => {
                 (error_code::INTERNAL_DB_QUERY, DETAIL_DATABASE_ERROR)
             }
             ErrorKind::CursorMalformed => (error_code::INVALID_REQUEST, DETAIL_CURSOR),

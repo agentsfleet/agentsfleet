@@ -16,6 +16,7 @@ use afr_guest_client::{GuestAgent, Process, ProcessEvent};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
+use crate::firecracker_browser::browser_answers_the_host;
 use crate::firecracker_monitors::{monitors_of, running_monitor};
 use crate::firecracker_walls::walled_off;
 use crate::lane::{Lane, id_of, isolated, plan, spec};
@@ -133,6 +134,10 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
         restored_in_place,
     ),
     ("test_one_sandbox_cannot_reach_another", walled_off),
+    (
+        "test_the_host_reaches_a_browser_on_the_guests_own_loopback",
+        browser_answers_the_host,
+    ),
 ];
 
 /// What a Firecracker lane lacks: a usable KVM device, and the guest kernel

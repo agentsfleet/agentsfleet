@@ -1,6 +1,6 @@
 import { listTenantWorkspacesCached } from "@/lib/workspace";
 import { requireCredential } from "@/lib/auth/credential";
-import { getConnectorCatalog, type ConnectorCatalogEntry } from "@/lib/api/apps";
+import { getAppCatalog, type AppCatalogEntry } from "@/lib/api/apps";
 import { ApiError } from "@/lib/api/errors";
 import { listMcpServers, type McpServer } from "@/lib/api/mcp-servers";
 import { Suspense } from "react";
@@ -26,7 +26,7 @@ export default async function AppsSettingsPage({ searchParams }: Props = {}) {
   const account = listTenantWorkspacesCached(token).then(list => list.items.find(item =>
     workspace ? item.id === workspace : item.account.tenant_id === list.tenant_id)?.account, () => undefined);
   const servers = (workspace ? listMcpServers(token, workspace) : listMcpServers(token)).then(result => result.items, () => null);
-  const {catalog, error} = await (workspace ? getConnectorCatalog(token, workspace) : getConnectorCatalog(token)).then(
+  const {catalog, error} = await (workspace ? getAppCatalog(token, workspace) : getAppCatalog(token)).then(
     catalog => ({catalog, error: null}),
     (cause: unknown) => ({catalog: [], error: cause instanceof ApiError
       ? {code: cause.code, status: cause.status}
@@ -44,7 +44,7 @@ export default async function AppsSettingsPage({ searchParams }: Props = {}) {
 }
 
 async function Tools({workspace, organization, hosted, servers}: {
-  workspace?: string; organization?: string; hosted: ConnectorCatalogEntry[]; servers: Promise<McpServer[] | null>;
+  workspace?: string; organization?: string; hosted: AppCatalogEntry[]; servers: Promise<McpServer[] | null>;
 }) {
   return <McpServersSection workspace={workspace} organization={organization} hosted={hosted} servers={await servers} />;
 }

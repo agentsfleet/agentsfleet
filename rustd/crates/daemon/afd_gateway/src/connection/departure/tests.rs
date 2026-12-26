@@ -43,15 +43,12 @@ fn gateway(wake: &Wake) -> Result<crate::Gateway, Box<dyn std::error::Error + Se
 /// Holds run `index`, lapsing `after` [`NOW`].
 fn hold(cache: &RunCache, index: u32, after: Duration) -> crate::Result<Uuid7> {
     let run = id(index)?;
-    cache.insert(
-        AssignedRun {
-            run_id: run.clone(),
-            expires_at: clock::after(NOW, after),
-            target: None,
-            reported: None,
-        },
-        NOW,
-    )?;
+    cache.insert(AssignedRun {
+        run_id: run.clone(),
+        expires_at: clock::after(NOW, after),
+        target: None,
+        reported: None,
+    });
     Ok(run)
 }
 

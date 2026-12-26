@@ -31,6 +31,7 @@ const CALL_ID: &str = "call_id must be a UUIDv7";
         (status = 201, description = "One physical send authorized", body = af_wire::durable_task::DecisionReservationResult<'_>),
         (status = 200, description = "Saved call without another credential", body = af_wire::durable_task::DecisionReservationResult<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
+        (status = 402, description = afd_http::openapi::PAYMENT_REQUIRED),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),

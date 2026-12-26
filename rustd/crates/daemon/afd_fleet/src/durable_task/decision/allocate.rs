@@ -185,9 +185,10 @@ impl Reservation<'_> {
         fund::proposed(connection, self.run).await
     }
 
-    /// A money refusal may have counted a twin of this very reservation that issued
-    /// after the lookups ran: the saved call then answers, as it would have before any
-    /// money check. Without one, or for any other failure, `refusal` stands.
+    /// A money refusal, an empty wallet included, may have counted a twin of this very
+    /// reservation that issued after the lookups ran: the saved call then answers, as it
+    /// would have before any money check. Without one, or for any other failure, `refusal`
+    /// stands.
     async fn twin_or(
         &self,
         connection: &mut PgConnection,
@@ -198,6 +199,7 @@ impl Reservation<'_> {
         if !matches!(
             refusal.kind(),
             crate::error::ErrorKind::DurableTaskRefused { .. }
+                | crate::error::ErrorKind::RenewalNoCredits
         ) {
             return Err(refusal);
         }

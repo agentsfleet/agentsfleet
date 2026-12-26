@@ -4,4 +4,4 @@ mod patch;
 mod view;
 
 pub use patch::{Patch, Status};
-pub use view::{Page, RunState, View};
+pub use view::{RunState, View};

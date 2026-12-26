@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
 
 import { PENDING_SEND_STATE, useFleetPendingSends } from "./useFleetPendingSends";
-import { SEND_TIMEOUT_MS, useMessageDelivery } from "./useFleetMessageDelivery";
+import { useMessageDelivery } from "./useFleetMessageDelivery";
 import {releaseRoute, routeOf} from "./useFleetMessageRoute";
 import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { SteerComposer } from "../composer/SteerComposer";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
 import { sendMarks } from "@/lib/streaming/send-marks";
+import { sendsOut } from "@/lib/streaming/sends-out";
 import { RESEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 
 // A chat message that opens with `@name`, through the real ledger, the real
@@ -185,14 +186,14 @@ describe("an addressed chat message", () => {
     daemon(() => Response.json({ detail: "Unavailable" }, { status: 503 }));
     await refused(hook, "@agentbob rerun");
     vi.useFakeTimers();
-    // A lookup that outlasts the send's deadline is aborted with it.
+    // A lookup that never answers waits, and ends with the send the person cancels.
     daemon((signal) => new Promise((_resolve, reject) => {
       signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
     }));
     const late = hook.result.current.delivery.onNew(message("@agentbob later")).catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 1);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(ended(hook).at(-1)).toEqual({ text: "@agentbob later", state: PENDING_SEND_STATE.SENDING });
-    await vi.advanceTimersByTimeAsync(1);
+    sendsOut.cancel(hook.result.current.ledger.writers.list().at(-1)?.operationId ?? "");
     expect(await late).toBeInstanceOf(MessageNotSentError);
     expect(ended(hook)).toEqual([
       { text: "@agentbob retry", state: PENDING_SEND_STATE.SESSION },
@@ -200,6 +201,23 @@ describe("an addressed chat message", () => {
       { text: "@agentbob later", state: PENDING_SEND_STATE.UNKNOWN },
     ]);
     expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP, BOB_LOOKUP]);
+    expect(posts()).toEqual([]);
+  });
+
+  it("asks the daemon about a name longer than any fleet's, and never hands its words to the open fleet", async () => {
+    const refusal = "name must be 1 to 64 lower-case letters, digits or hyphens";
+    daemon(() => Response.json({
+      detail: refusal, error_code: "UZ-REQ-001", user_message: "That request wasn't valid. Double-check the values you entered and try again.",
+    }, { status: 400 }));
+    render(<RefusalComposer />);
+    const words = `@${"a".repeat(65)} delete the staging fleet`;
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message your fleet…" });
+    fireEvent.change(input, { target: { value: words } });
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    await screen.findByText(refusal);
+    expect(screen.getByText("Message not sent.")).toBeTruthy();
+    await waitFor(() => expect(input.value).toBe(words));
+    expect(lookups()).toEqual([`${LIST_ROUTE}name=${"a".repeat(65)}`]);
     expect(posts()).toEqual([]);
   });
 
@@ -330,7 +348,7 @@ describe("an addressed chat message", () => {
 
   it("routes a file-only addressed message to the named fleet", async () => {
     const api = await import("@/lib/auth/browser-api");
-    using direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(
+    using direct = vi.spyOn(api, "directFilesFetch").mockResolvedValueOnce(
       Response.json({ status: "accepted", turn_id: TURN_ID, replayed: false }, { status: 202 }),
     );
     daemon(() => listOf(summary(BOB, BOB_NAME)));

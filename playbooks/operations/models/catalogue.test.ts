@@ -9,6 +9,9 @@ const FREE = { input: "0", cached_input: "0", output: "0" };
 const RATES = ["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"];
 const HOLE = `${KEY}: prices must start with a base price already in force, run with no gap or overlap, and end open and paid`;
 const EVERY_PROMPT = `prompts over 0 tokens from ${START}`;
+const OUTPUT_UNSOURCED = "max_output_tokens must link to the provider's own site, or to OpenRouter with the reason that site does not settle it";
+const LISTED_OUTPUT = { max_output_source_url: "https://openrouter.ai/api/v1/models/z-ai/glm-5.3-flash/endpoints#fireworks",
+  max_output_unverified_reason: "Fireworks states no output limit." };
 
 function list(...models: unknown[]): unknown {
   return { pricing_unit: "USD per 1000000 tokens", models };
@@ -91,11 +94,15 @@ describe("dates and amounts leave no token uncharged", () => {
 describe("entries", () => {
   test.each<[string, Partial<Model>]>([
     ["a price must link to the provider's own site", { prices: [price({ source_url: "https://prices.example.com/fireworks.ai" })] }],
-    ["a price must link to the provider's own site", { provider: "newcomer" }],
+    ["a price must link to the provider's own site", { provider: "newcomer", ...LISTED_OUTPUT }],
     ["give the context window, or the reason it is unproved", { context: null }],
     ["give the context window, or the reason it is unproved", { context_unverified_reason: "The API needs a key." }],
     ["context must link to the provider's own API or OpenRouter", { context: { tokens: 1_048_576, source_url: "https://example.com/1M", verified_at: START } }],
     ["max_output_tokens is larger than the context window", { inference: { ...model().inference, max_output_tokens: 1_048_577 } }],
+    ["max_input_tokens is larger than the context window", { context: { tokens: 1_050_000, max_input_tokens: 1_050_001, source_url: "https://openrouter.ai/api/v1/models", verified_at: START } }],
+    [OUTPUT_UNSOURCED, { max_output_source_url: "https://example.com/limits" }],
+    [OUTPUT_UNSOURCED, { max_output_source_url: "https://example.com/limits", max_output_unverified_reason: "No page states it." }],
+    [OUTPUT_UNSOURCED, { max_output_source_url: LISTED_OUTPUT.max_output_source_url }],
     ["inputs must include text and repeat nothing", { inference: { ...model().inference, inputs: ["image"] }, inputs_source_url: "https://fireworks.ai/docs" }],
     ["inputs must include text and repeat nothing", { inference: { ...model().inference, inputs: ["text", "text"] }, inputs_source_url: "https://fireworks.ai/docs" }],
     ["inputs need a link to the provider's own site", { inference: { ...model().inference, inputs: ["text"] } }],
@@ -104,6 +111,25 @@ describe("entries", () => {
   ])("%s: %j", (rule, change) => {
     const entry = model(change);
     expect(refusals(list(entry))).toEqual([`${entry.provider}/${entry.model_name}: ${rule}`]);
+  });
+
+  test.each(["max_output_source_url", "max_output_verified_at"])("refuses an output limit that does not state its %s", (field) => {
+    expect(refusals(list({ ...model(), [field]: undefined }))).toEqual([`models.0.${field}`]);
+  });
+
+  test("takes an output limit from OpenRouter when the entry says why", () => {
+    expect(refusals(list(model(LISTED_OUTPUT)))).toEqual([]);
+  });
+
+  // The daemon refuses a field it does not know, so one here would cost the model its connection.
+  test("where a limit was read stays out of the stored row", () => {
+    expect(desiredRows(parseModels(list(model(LISTED_OUTPUT))))).toEqual(desiredRows([model()]));
+  });
+
+  test("the longest prompt is stored with the connection, and only where a provider has one", () => {
+    const context = { tokens: 1_050_000, max_input_tokens: 922_000, source_url: "https://openrouter.ai/api/v1/models", verified_at: START };
+    expect(desiredRows(parseModels(list(model({ context }))))[0]?.inference).toEqual({ ...model().inference, max_input_tokens: 922_000 });
+    expect(desiredRows([model()])[0]?.inference).toEqual(model().inference);
   });
 
   test.each([

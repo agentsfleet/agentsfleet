@@ -2,15 +2,15 @@ import { withWorkspaceQuery } from "../apps/workspace";
 import { z } from "zod";
 import { request } from "./client";
 
-// Organization-scoped Connectors API client (`/v1/tenants/me/apps*`).
+// Organization-scoped Apps API client (`/v1/tenants/me/apps*`).
 // The dashboard renders its cards from the published app list
-// (`getConnectorCatalog`): each app's name, description and search keywords
+// (`getAppCatalog`): each app's name, description and search keywords
 // arrive from the backend, and nothing here re-declares them.
 // Connecting is a redirect round-trip via `startConnect`, no token paste.
 // Static vendor keys are workspace `custom_secret` sign-ins bound to their
-// host rather than connectors. Reads return public metadata only.
+// host rather than OAuth apps. Reads return public metadata only.
 
-export interface ConnectorConnectStart {
+export interface AppConnectStart {
   // The provider authorize/install URL the browser is redirected to. Carries the
   // signed `state` that binds this organization and guards CSRF at the callback.
   install_url: string;
@@ -19,16 +19,16 @@ export interface ConnectorConnectStart {
 // `provider` is an app id sourced from the catalog at runtime; encode it as a
 // single path segment. The server action that reaches here re-validates the id's
 // shape, and the backend is the authority on which providers exist.
-const connectorPath = (provider: string): string =>
+const appPath = (provider: string): string =>
   `/v1/tenants/me/apps/${encodeURIComponent(provider)}`;
 
 export async function startConnect(
   provider: string,
   token: string,
   options?: { workspaceId?: string | null; traceparent?: string; signal?: AbortSignal },
-): Promise<ConnectorConnectStart> {
-  return request<ConnectorConnectStart>(
-    withWorkspaceQuery(`${connectorPath(provider)}/connect`, options?.workspaceId),
+): Promise<AppConnectStart> {
+  return request<AppConnectStart>(
+    withWorkspaceQuery(`${appPath(provider)}/connect`, options?.workspaceId),
     {
       method: "POST",
       ...(options?.signal ? { signal: options.signal } : {}),
@@ -38,13 +38,13 @@ export async function startConnect(
   );
 }
 
-export async function disconnectConnector(
+export async function disconnectAppRequest(
   provider: string,
   token: string,
   workspaceId?: string | null,
 ): Promise<void> {
   return request<void>(
-    withWorkspaceQuery(connectorPath(provider), workspaceId),
+    withWorkspaceQuery(appPath(provider), workspaceId),
     { method: "DELETE" },
     token,
   );
@@ -74,12 +74,12 @@ const catalog = z.array(z.object({
   }).nullish(),
 }));
 
-export type ConnectorCatalogEntry = z.infer<typeof catalog>[number];
+export type AppCatalogEntry = z.infer<typeof catalog>[number];
 
-export async function getConnectorCatalog(
+export async function getAppCatalog(
   token: string,
   workspaceId?: string | null,
-): Promise<ConnectorCatalogEntry[]> {
+): Promise<AppCatalogEntry[]> {
   const value = await request<unknown>(
     withWorkspaceQuery("/v1/tenants/me/apps", workspaceId),
     { method: "GET" },

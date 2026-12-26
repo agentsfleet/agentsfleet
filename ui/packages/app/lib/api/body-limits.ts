@@ -10,6 +10,8 @@
  * (`afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX`). Next's proxy
  * buffers this much of one request body (`proxyClientMaxBodySize`): past it,
  * Next hands the route a truncated body without an error. */
+// limit: AP01
 export const TEXT_BODY_LIMIT_BYTES = 12_599_296;
 /** New and existing fleet messages share the runner frame's 32 MiB body cap. */
+// limit: AP01
 export const CHAT_BODY_LIMIT_BYTES = 32 * 1024 * 1024;

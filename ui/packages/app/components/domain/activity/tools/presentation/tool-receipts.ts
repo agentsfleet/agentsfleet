@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Instant } from "@/lib/api/decode";
 import { TOOL_NAME } from "./tool-call-shape";
+import { CLIP_MARK, isClipped } from "./tool-call-text";
 import type { ToolResult } from "../../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
@@ -39,7 +40,8 @@ export function sessionReceipt<T extends Recorded>(outcome: T | undefined): {id:
 /** The head of a clipped answer can end partway into the line its tail holds whole. */
 function withoutCutLine(head: string, line: string): string {
   const last = head.lastIndexOf("\n");
-  return last >= 0 && line.startsWith(head.slice(last)) ? head.slice(0, last) : head;
+  const cut = isClipped(head) ? -CLIP_MARK.length : undefined;
+  return last >= 0 && line.startsWith(head.slice(last, cut)) ? head.slice(0, last) : head;
 }
 
 /** Which process a `manage_process` status speaks of, and what it says. */

@@ -2,8 +2,8 @@ use af_core::error_code;
 use af_crypto::secret::SecretString;
 
 use super::{
-    AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_create_auth,
-    validate_inline_token,
+    AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_auth_header,
+    validate_create_auth, validate_display_name, validate_inline_token,
 };
 
 #[test]
@@ -30,6 +30,14 @@ fn should_reject_insecure_or_private_mcp_url() {
         );
     }
 
+    let long = format!("https://mcp.example.com/{}", "a".repeat(100_000));
+    assert_eq!(
+        McpEndpointUrl::parse(&long)
+            .ok()
+            .map(|url| url.as_str().len()),
+        Some(long.len()),
+        "an address is as long as its server needs"
+    );
     let ok = McpEndpointUrl::parse("https://MCP.Sentry.dev/mcp");
     assert_eq!(
         ok.as_ref().ok().map(McpEndpointUrl::host),
@@ -59,7 +67,7 @@ fn validate_inline_token_rejects_empty_oversized_and_non_header_values() {
         Some(error_code::MCP_SECRET_NOT_FOUND)
     );
     assert_eq!(
-        validate_inline_token(&"v".repeat(70_000))
+        validate_inline_token(&"v".repeat(af_validate::TEXT_MAX_CHARS + 1))
             .err()
             .map(|e| e.code()),
         Some(error_code::INVALID_REQUEST)
@@ -100,6 +108,39 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
             .is_some()
     );
     Ok(())
+}
+
+/// The caller fixes one field, so the sentence names it.
+#[test]
+fn each_refused_field_is_named_to_the_caller() {
+    let tok = SecretString::new("key".to_owned());
+    let refused = [
+        (McpSlug::parse("Has Space").err(), "Slug must be"),
+        (validate_display_name("  ").err(), "Display name must be"),
+        (
+            validate_create_auth(AuthKind::HeaderSecret, Some(&tok), Some("bad name")).err(),
+            "Header name must be",
+        ),
+        (
+            validate_inline_token("bad\r\nheader").err(),
+            "MCP token must be",
+        ),
+        (
+            McpEndpointUrl::parse("http://plain.example").err(),
+            "Endpoint URL must be",
+        ),
+    ];
+    for (error, names) in refused {
+        let detail = error.as_ref().map(crate::Error::detail);
+        assert!(
+            detail.is_some_and(|detail| detail.starts_with(names)),
+            "{names}: {detail:?}"
+        );
+    }
+    let name = "n".repeat(200);
+    assert_eq!(validate_display_name(&name).ok(), Some(name));
+    let header = format!("x-{}", "h".repeat(300));
+    assert_eq!(validate_auth_header(&header).ok(), Some(header));
 }
 
 #[test]

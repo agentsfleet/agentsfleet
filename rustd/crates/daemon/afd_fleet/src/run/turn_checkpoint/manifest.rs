@@ -31,7 +31,7 @@ pub(super) async fn validate(
                 return Err(TurnCheckpointRefusal::Incompatible.into());
             }
             entry.path().clone_into(&mut previous);
-            apply(&mut tree, entry)?;
+            tree.apply(entry);
         }
     }
     let mut contents = Contents::default();
@@ -59,20 +59,12 @@ async fn ancestors(owner: &mut TurnRunGuard<'_>, plan: &Plan) -> Result<Resolved
                 digest: page.digest,
                 body: page.body,
             })?;
-            page.entries
-                .into_iter()
-                .try_for_each(|entry| apply(&mut tree, entry))
+            page.entries.into_iter().for_each(|entry| tree.apply(entry));
+            Ok(())
         })
         .await?;
     }
     Ok(tree)
-}
-
-/// Applies `entry` over `tree`, which holds no more entries than an expanded
-/// tree may.
-fn apply(tree: &mut Resolved, entry: CheckpointEntry) -> Result<()> {
-    tree.apply(entry)
-        .map_err(|_bound| TurnCheckpointRefusal::Limit.into())
 }
 
 #[derive(Default)]

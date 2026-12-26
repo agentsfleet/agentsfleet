@@ -25,4 +25,8 @@ describe("the app's proxy limits", () => {
     expect(TEXT_BODY_LIMIT_BYTES).toBeGreaterThan(NEXT_PROXY_DEFAULT_BYTES);
     expect(nextConfig.experimental?.proxyClientMaxBodySize).toBe(CHAT_BODY_LIMIT_BYTES);
   });
+
+  it("let a Server Action carry whatever text the daemon takes, past Next's 1 MB default", () => {
+    expect(nextConfig.experimental?.serverActions?.bodySizeLimit).toBe(TEXT_BODY_LIMIT_BYTES);
+  });
 });

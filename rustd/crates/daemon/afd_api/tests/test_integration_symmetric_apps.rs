@@ -201,14 +201,14 @@ impl SymmetricFixture {
         .router()
     }
 
-    pub(super) fn router_with_connector_endpoint(&self, endpoint: String) -> axum::Router {
+    pub(super) fn router_with_app_endpoint(&self, endpoint: String) -> axum::Router {
         harness::Fleet::live(
             self.database.clone(),
             &self.subject,
             afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
         )
         .with_platform_admin(self.admin.clone())
-        .with_connector_endpoint(endpoint)
+        .with_app_endpoint(endpoint)
         .router()
     }
 

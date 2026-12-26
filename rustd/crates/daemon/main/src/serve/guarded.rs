@@ -10,10 +10,11 @@ use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
-/// The longest one storage request may take, end to end.
+/// The longest one storage request may sit silent without reading a byte.
 ///
-/// Kept: `afd_identity::direct` builds no client without one, and it is the
-/// only bound on a storage or GitHub peer that stops answering.
+/// Using an idle read timeout (rather than a whole-body wall-clock timeout)
+/// stops hung peers while letting large artifact streams finish inside `EX08`.
+// limit: FS15
 pub(super) const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Builds the storage client.
@@ -21,7 +22,14 @@ pub(super) const TIMEOUT: Duration = Duration::from_secs(300);
 /// # Errors
 /// Reports a client or TLS initialisation failure.
 pub(super) fn storage_client() -> reqwest::Result<reqwest::Client> {
-    afd_identity::direct(TIMEOUT)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "storage_client uses connect_timeout + idle read_timeout instead of a total wall-clock timeout so large artifact streams are not cut mid-transfer, while still enforcing no_proxy and the Guarded DNS resolver"
+    )]
+    reqwest::Client::builder()
+        .connect_timeout(TIMEOUT)
+        .read_timeout(TIMEOUT)
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .dns_resolver(Arc::new(Guarded))

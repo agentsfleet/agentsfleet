@@ -202,6 +202,22 @@ async fn retains_last_confirmed_keys_when_refresh_fails_and_throttles_retries() 
     server.abort();
 }
 
+/// A sender that publishes many keys is still read: 300 KiB is one small reply.
+#[tokio::test]
+async fn a_large_key_set_is_read() {
+    let keys = format!("{}{}", jwks_json("kid-1"), " ".repeat(300 * 1024));
+    let app = Router::new().route("/.well-known/jwks.json", get(async move || keys));
+    let (origin, server) = bind_router(app).await;
+
+    let fetched = HttpWebhookJwks::new(test_client(), Some(origin))
+        .fetch("https://desk.zoho.com/.well-known/jwks.json", false)
+        .await
+        .expect("a large key set");
+
+    assert!(fetched.find("kid-1").is_some());
+    server.abort();
+}
+
 #[tokio::test]
 async fn rejects_status_parse_oversized_invalid_url_and_transport_faults() {
     let app = Router::new()

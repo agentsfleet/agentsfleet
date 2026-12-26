@@ -9,24 +9,21 @@ import { ERROR_CODE } from "@/lib/errors";
 // read sent as one waits behind a send in flight, and the next send waits
 // behind the read.
 
-// Kept: the registry joins a turn's pending read, so one hung read would stop that turn ever settling.
-export const TURN_DETAIL_TIMEOUT_MS = 10_000;
-
 const MALFORMED_DETAIL = "malformed turn detail";
 const SIGNED_OUT = "Not authenticated";
 
-/** Reads one turn's saved row, in the result shape the registry consumes. */
+/** Reads one turn's saved row, in the result shape the registry consumes. It has
+ * no clock of its own: a very long reply on a slow link takes as long as it
+ * takes, and the read ends with the connection or with its owner. */
 export async function readTurnDetailRoute(
   workspaceId: string,
   fleetId: string,
   turnId: string,
-  owner?: AbortSignal,
+  owner: AbortSignal,
 ): Promise<ActionResult<TurnDetail>> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TURN_DETAIL_TIMEOUT_MS);
   try {
     const res = await fetch(fleetTurnDetailUrl(workspaceId, fleetId, turnId), {
-      signal: owner ? AbortSignal.any([controller.signal, owner]) : controller.signal,
+      signal: owner,
       // The session check answers a signed-out read with a redirect to
       // sign-in. Followed, the sign-in page fails to parse with no status, and
       // recovery would poll it at the transient cadence forever; as a 401 it
@@ -40,11 +37,9 @@ export async function readTurnDetailRoute(
     const body: unknown = await res.json();
     return isTurnDetail(body) ? { ok: true, data: body } : { ok: false, error: MALFORMED_DETAIL };
   } catch (err) {
-    // A timeout, a dropped connection or an unreadable body: the caller keeps
-    // the row as it is and reads again on its own cadence.
+    // A cancelled read, a dropped connection or an unreadable body: the caller
+    // keeps the row as it is and reads again on its own cadence.
     return { ok: false, error: String(err) };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

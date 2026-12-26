@@ -116,7 +116,7 @@ impl<'p> EgressPolicy<'p> {
         })
     }
 
-    /// Whether `host` is admitted by the run's egress posture (`Allow all` or `Packages`).
+    /// Whether `host` is admitted by the run's egress posture (`Public internet` or `Packages`).
     fn listed(self, host: &str) -> Result<()> {
         (self.is_public() || self.is_package_domain(host))
             .then_some(())

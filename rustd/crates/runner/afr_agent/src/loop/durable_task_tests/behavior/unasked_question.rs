@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use afr_tools::ToolContext;
-use afr_tools::catalog::{ASK_USER, REQUEST_ACCESS, UPDATE_PLAN};
+use afr_tools::catalog::{ASK_USER, REQUEST_ACCESS, RUN_COMMAND, UPDATE_PLAN};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use tokio_util::sync::CancellationToken;
 
@@ -151,5 +151,31 @@ async fn an_access_request_a_stop_cut_short_is_not_said_to_be_unseen() -> crate:
              it was granted before you ask again."
         )]
     );
+    Ok(())
+}
+
+// Value: protects=a person reads whether the task ran out of time or was stopped;
+// fails_when=either end reports the other's words, or both the same; why_new=one
+// sentence stood for every way a run stopped; seam=the loop's budget and its stop.
+#[tokio::test(start_paused = true)]
+async fn a_run_cut_short_says_whether_its_time_ran_out_or_it_was_stopped() -> crate::Result<()> {
+    for (stopped_after, why) in [
+        (None, "the run used all of its time before it finished"),
+        (
+            Some(Duration::from_secs(1)),
+            "the run was stopped before it finished",
+        ),
+    ] {
+        let canned = vec![Canned::boxed(&RUN_COMMAND, "ok")];
+        let output = cut_short(RUN_COMMAND.name(), canned, stopped_after).await?;
+
+        assert_eq!(
+            output.result.outcome,
+            crate::ResultOutcome::Failed(crate::Failure {
+                class: None,
+                detail: why.into(),
+            })
+        );
+    }
     Ok(())
 }

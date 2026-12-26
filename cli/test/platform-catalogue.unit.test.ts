@@ -68,6 +68,20 @@ test("should refuse invalid, duplicate, or text-less inference.inputs in a model
   expect(fixture.calls[0]?.body).toMatchObject({inference: validInference});
 });
 
+test("sends a model's longest prompt and a label of any length, and refuses a prompt of nothing", async () => {
+  const inference = {api: "responses", base_url: "https://api.openai.com/v1", max_output_tokens: 128_000, max_input_tokens: 922_000};
+  const metadata = {...MODEL.metadata, display_name: "m".repeat(200)};
+  const input = {...MODEL_INPUT, metadata, inference};
+  fixture.respond = () => Response.json({...MODEL, metadata, inference});
+  const accepted = await fixture.run(["models", "create", "--file", "-", "--json"], JSON.stringify(input));
+  expect(accepted.code).toBe(0);
+  expect(fixture.calls[0]?.body).toMatchObject({metadata, inference});
+  const refused = await fixture.run(["models", "create", "--file", "-", "--json"],
+    JSON.stringify({...input, inference: {...inference, max_input_tokens: 0}}));
+  expect(refused.code).toBe(4);
+  expect(fixture.calls).toHaveLength(1);
+});
+
 test("surfaces a scoped model refusal without retrying", async () => {
   fixture.respond = () => Response.json({error_code: "UZ-AUTH-022", user_message: "Missing model administration scope"}, {status: 403});
   const result = await fixture.run(["models", "delete", RUNNER_ID, "--json"]);

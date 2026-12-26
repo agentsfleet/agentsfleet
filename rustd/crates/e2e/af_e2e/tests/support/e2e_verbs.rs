@@ -91,7 +91,7 @@ pub(crate) async fn enqueue_from_thread(scene: &Scenario) -> Uuid7 {
             event_type: crate::e2e::EVENT_TYPE,
             request_json: REQUEST_JSON,
             reply: Reply::To {
-                connector: Provider::Slack.id(),
+                app: Provider::Slack.id(),
                 address: &address,
             },
             sender_id: None,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { APP_COMPLETION_PATH, CONNECTOR_RETURN_COOKIE } from "@/lib/apps/completion";
+import { APP_COMPLETION_PATH, APP_RETURN_COOKIE } from "@/lib/apps/completion";
 import { CLERK_DEV_BROWSER_JWT_PARAM, SIGN_IN_PATH } from "@/lib/auth/sign-in-redirect";
 
 const { middleware, protect, authMock, fetchMock, cookieDelete } = vi.hoisted(() => ({
@@ -35,8 +35,8 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe("connector recovery through the dashboard proxy", () => {
-  // Pin the provider grammar, including its upper bound and separators.
-  it.each(["github", "slack", "jira", "linear", "zoho", "a".repeat(64), "custom_provider-1"])("lets an expired %s session reach recovery without exchanging a code", async provider => {
+  // Pin the provider grammar: its separators, and that a name has no length limit.
+  it.each(["github", "slack", "jira", "linear", "zoho", "a".repeat(65), "custom_provider-1"])("lets an expired %s session reach recovery without exchanging a code", async provider => {
     const { request } = await visit(`/api/apps/${provider}/callback${CALLBACK_QUERY}`);
     expect(protect).not.toHaveBeenCalled();
     const { GET } = await import("../app/api/apps/[provider]/callback/route");
@@ -49,14 +49,14 @@ describe("connector recovery through the dashboard proxy", () => {
     await visit(location.pathname + location.search);
     expect(protect).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(cookieDelete).toHaveBeenCalledWith(`${CONNECTOR_RETURN_COOKIE}${provider}`);
+    expect(cookieDelete).toHaveBeenCalledWith(`${APP_RETURN_COOKIE}${provider}`);
   });
 
   // Pin the route boundaries: neighboring paths must never inherit public access.
   it.each([
     "/", PRIVATE_DESTINATION, "/api/apps/jira/connect", "/api/apps/jira/callback/extra",
     "/api/apps//callback", "/api/apps/Jira/callback", "/api/apps/-jira/callback",
-    `/api/apps/${"a".repeat(65)}/callback`, "/api/apps/jira/other/callback",
+    "/api/apps/jira/other/callback",
     "/apps/complete/extra", "/apps/complete-other", "/api/live", "/settings/billing",
   ])("protects private or non-callback path %s", async path => {
     const { request } = await visit(path);

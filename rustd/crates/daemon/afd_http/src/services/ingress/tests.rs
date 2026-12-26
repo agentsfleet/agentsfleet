@@ -146,7 +146,7 @@ fn mention<'a>(fleet: &'a Uuid7, workspace: &'a Uuid7) -> MentionTurn<'a> {
         event_id: "EvSeam",
         user: "U0SEAM",
         request_json: EMPTY_OBJECT,
-        connector: "slack",
+        app: "slack",
         address: EMPTY_OBJECT,
     }
 }

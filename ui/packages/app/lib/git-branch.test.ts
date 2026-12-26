@@ -3,7 +3,7 @@ import { isSameRepository, splitRepository, validateBranchName } from "./git-bra
 
 describe("git-branch helpers", () => {
   it("accepts valid Git branch names", () => {
-    for (const valid of ["main", "release/v1.2", "feat_123-abc", "  develop  ", "a".repeat(255)]) {
+    for (const valid of ["main", "release/v1.2", "feat_123-abc", "  develop  ", "a".repeat(255), `${"a".repeat(200)}/${"b".repeat(200)}`]) {
       expect(validateBranchName(valid)).toBeNull();
     }
   });
@@ -14,6 +14,7 @@ describe("git-branch helpers", () => {
       "   ",
       "a".repeat(256),
       "é".repeat(128),
+      Array.from({ length: 21 }, () => "a".repeat(200)).join("/"),
       "HEAD",
       "@",
       "-leading-dash",

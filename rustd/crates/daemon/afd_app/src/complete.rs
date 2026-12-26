@@ -21,7 +21,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 use tracing::Instrument as _;
 
-use crate::connect::{Connectors, Spent};
+use crate::connect::{Apps, Spent};
 use crate::error::{self, Result};
 use crate::exchange::Exchanged;
 use crate::github::{self, Found};
@@ -77,7 +77,7 @@ pub enum Landed {
     NotConfigured,
 }
 
-impl Connectors {
+impl Apps {
     /// Redeems `code` and lands the grant in the workspace the state named.
     ///
     /// Takes a [`Spent`] rather than a workspace: the receipt is what proves
@@ -144,13 +144,12 @@ impl Connectors {
             .instrument(tracing::info_span!("vault.land", provider))
             .await?;
         if let Some(registrar) = pending_webhook {
-            let connectors = self.clone();
+            let apps = self.clone();
             let tenant = tenant.clone();
             let span = tracing::info_span!("webhook.register", provider);
             self.webhook_tasks.spawn(
                 async move {
-                    connectors
-                        .finish_pending_webhook(&tenant, registrar.as_ref())
+                    apps.finish_pending_webhook(&tenant, registrar.as_ref())
                         .await;
                 }
                 .instrument(span),
@@ -218,19 +217,19 @@ impl Connectors {
             .await
         {
             Ok(0) => {
-                let event = "connector_webhook_id_orphaned";
+                let event = "app_webhook_id_orphaned";
                 tracing::warn!(provider = provider_id, event);
                 registrar
                     .unregister(&self.client, pinned, &webhook_id)
                     .await;
             }
             Ok(_) => {
-                let event = "connector_webhook_registered";
+                let event = "app_webhook_registered";
                 tracing::info!(provider = provider_id, event);
             }
             Err(fault) => {
                 let code = fault.code();
-                let event = "connector_webhook_id_persist_failed";
+                let event = "app_webhook_id_persist_failed";
                 tracing::warn!(provider = provider_id, error_code = %code, event);
             }
         }
@@ -316,7 +315,7 @@ impl Connectors {
                 let provider = Provider::GitHub.id();
                 let claimed = installation_id.is_some();
                 {
-                    let event = &"connector_installation_unresolved";
+                    let event = &"app_installation_unresolved";
                     tracing::warn!(provider, reason, claimed, event);
                 };
                 Err(error::installation_unresolved(reason))

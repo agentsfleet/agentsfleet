@@ -130,14 +130,14 @@ fn every_digested_field_changes_the_digest() {
 fn two_fields_cannot_slide_into_each_other() {
     let left = IncomingTurn {
         reply: Reply::To {
-            connector: "ab",
+            app: "ab",
             address: "c",
         },
         ..sample()
     };
     let right = IncomingTurn {
         reply: Reply::To {
-            connector: "a",
+            app: "a",
             address: "bc",
         },
         ..sample()

@@ -124,7 +124,7 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   expect(errors).toEqual([]);
 });
 
-test("an oversized file stays local and a refused multipart send keeps its draft", async ({page, chatProbe}) => {
+test("a refused multipart send keeps its draft and resends the same file", async ({page, chatProbe}) => {
   const sent: {message: unknown; bytes: Buffer; filename: string}[] = [];
   const posts: string[] = [];
   page.on("request", request => {if (request.method() === "POST") posts.push(new URL(request.url()).pathname);});
@@ -147,14 +147,9 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   const chooser = page.waitForEvent("filechooser");
   await form.getByRole("button", {name: "Attach files"}).click();
-  await (await chooser).setFiles([
-    {name: "too-large.png", mimeType: "image/png", buffer: Buffer.alloc(21 * 1024 * 1024)},
-    {name: "picture.png", mimeType: "image/png", buffer: bytes},
-  ]);
+  await (await chooser).setFiles([{name: "picture.png", mimeType: "image/png", buffer: bytes}]);
   await expect(form.getByTitle("picture.png")).toBeVisible();
-  await expect(form.getByRole("alert")).toContainText("too-large.png exceeds the 20 MiB");
   expect(posts).toEqual([]);
-  await form.getByRole("button", {name: "Dismiss attachment error"}).click();
   const message = researchChat.follow_ups[2];
   if (!message) throw new Error("Expected third research follow-up");
   await form.getByRole("textbox").fill(message);
@@ -170,6 +165,26 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   expect(posts).toHaveLength(2);
   expect(posts.every(path => path.startsWith("/v1/"))).toBe(true);
   await expect(form.getByText("picture.png")).toHaveCount(0);
+});
+
+test("a file the daemon refuses comes back with the daemon's own sentence", async ({page, chatProbe}) => {
+  await page.route("**/v1/workspaces/*/fleets/*/messages", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({status: 413, contentType: "application/problem+json", json: {
+      title: "Payload too large", detail: "Uploaded file exceeds the 20 MiB limit", error_code: "UZ-REQ-002",
+    }});
+  });
+  await page.goto(`${chatProbe}?research=1&directFiles=1`);
+  const form = page.getByRole("form", {name: "Chat composer"});
+  const chooser = page.waitForEvent("filechooser");
+  await form.getByRole("button", {name: "Attach files"}).click();
+  await (await chooser).setFiles([{name: "too-large.png", mimeType: "image/png", buffer: Buffer.alloc(21 * 1024 * 1024)}]);
+  await expect(form.getByTitle("too-large.png")).toBeVisible();
+  await form.getByRole("textbox").fill("Review this picture");
+  await form.getByRole("button", {name: "Send", exact: true}).click();
+  await expect(form.getByText("Uploaded file exceeds the 20 MiB limit")).toBeVisible();
+  await expect(form.getByRole("textbox")).toHaveValue("Review this picture");
+  await expect(form.getByTitle("too-large.png")).toBeVisible();
 });
 
 test("keyboard users can inspect both long failed messages before retrying", async ({page, chatProbe}) => {

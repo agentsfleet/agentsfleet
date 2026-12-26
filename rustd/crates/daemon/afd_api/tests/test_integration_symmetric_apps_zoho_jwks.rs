@@ -214,7 +214,7 @@ async fn assert_zoho_rotation_and_unavailable(
     )
     .await;
 
-    let dead_router = fixture.router_with_connector_endpoint("http://127.0.0.1:1".to_owned());
+    let dead_router = fixture.router_with_app_endpoint("http://127.0.0.1:1".to_owned());
     let unavailable = post_zoho_jwt(&dead_router, zoho_org, &k1, &body_rot).await;
     assert_problem(
         unavailable,
@@ -243,7 +243,7 @@ async fn test_integration_zoho_inbound_jwks_and_key_rotation() {
         )
         .await;
 
-    let router = fixture.router_with_connector_endpoint(jwks_origin);
+    let router = fixture.router_with_app_endpoint(jwks_origin);
     let zoho_body = json!([
         { "orgId": zoho_org, "eventType": "Ticket_Add", "payload": { "id": "tk-501", "subject": "Billing question" } },
         { "orgId": zoho_org, "eventType": "Ticket_Add", "payload": { "id": "tk-502", "subject": "Second batched ticket" } }

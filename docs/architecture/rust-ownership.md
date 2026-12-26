@@ -71,7 +71,7 @@ The table records earlier decisions and the behavior a replacement must preserve
 
 | Proposed replacement | Why it was refused |
 |---|---|
-| `url::Url` for the connector token pin, the vault projection guard and the runner allowlist | WHATWG URL parsing reads `\` as `/`, collapses `///`, accepts `scheme:host` and empty userinfo; each hand guard refuses these |
+| `url::Url` for the app token pin, the vault projection guard and the runner allowlist | WHATWG URL parsing reads `\` as `/`, collapses `///`, accepts `scheme:host` and empty userinfo; each hand guard refuses these |
 | `backon` for regenerating a name on collision | not a retry: no transient fault and no wait, just a new draw inside one held connection |
 | `headers::IfMatch` for write preconditions | `*` and tag lists would pass where these routes answer 412, and a malformed member would be skipped instead of refused |
 | `garde` or `af_validate::Limit` for a raw body cap or a clamping `?limit` | a byte cap is checked before parsing, with its own code; `Limit` refuses where these routes clamp |

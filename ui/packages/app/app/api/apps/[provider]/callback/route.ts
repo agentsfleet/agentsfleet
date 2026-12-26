@@ -4,14 +4,14 @@ import { requireApiOrigin } from "@/lib/api/client";
 import { withServerSpan } from "@/lib/telemetry/otlp";
 import {
   APP_COMPLETION_PATH,
-  CONNECTOR_RETURN_COOKIE, connectorReturnPath,
-  type CONNECTOR_FAILURE_COPY,
+  APP_RETURN_COOKIE, appReturnPath,
+  type APP_FAILURE_COPY,
 } from "@/lib/apps/completion";
 
 type Params = { params: Promise<{ provider: string }> };
-type FailureReason = keyof typeof CONNECTOR_FAILURE_COPY;
+type FailureReason = keyof typeof APP_FAILURE_COPY;
 
-const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const COMPLETE_PATH_PREFIX = "/v1/apps/";
 const COMPLETE_PATH_SUFFIX = "/callback";
 const AUTHORIZATION_HEADER = "Authorization";
@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request, { params }: Params): Promise<Response> {
   const { provider } = await params;
   if (!PROVIDER_ID_PATTERN.test(provider)) {
-    return Response.json({ error: "Invalid connector provider" }, { status: INVALID_PROVIDER_STATUS });
+    return Response.json({ error: "Invalid app provider" }, { status: INVALID_PROVIDER_STATUS });
   }
   try {
     return await relay(req, provider, req.signal);
@@ -67,8 +67,8 @@ async function relay(req: Request, provider: string, signal: AbortSignal): Promi
   const hasJsonBody = Object.keys(bodyPayload).length > 0;
 
   const response = await withServerSpan(
-    "connector.oauth.callback",
-    { "connector.provider": provider },
+    "app.oauth.callback",
+    { "app.provider": provider },
     async (traceparent, recordAttr) => {
       const headers: Record<string, string> = {
         [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}`,
@@ -95,8 +95,8 @@ async function relay(req: Request, provider: string, signal: AbortSignal): Promi
 
 async function failed(req: Request, provider: string, reason: FailureReason): Promise<Response> {
   const jar = await cookies();
-  const name = `${CONNECTOR_RETURN_COOKIE}${provider}`;
-  const destination = connectorReturnPath(jar.get(name)?.value);
+  const name = `${APP_RETURN_COOKIE}${provider}`;
+  const destination = appReturnPath(jar.get(name)?.value);
   jar.delete(name);
   const landing = new URL(APP_COMPLETION_PATH, req.url);
   landing.searchParams.set("reason", reason);
@@ -107,12 +107,12 @@ async function failed(req: Request, provider: string, reason: FailureReason): Pr
 async function completed(req: Request, provider: string, location: string | null): Promise<Response> {
   const destination = location ? new URL(location, req.url) : null;
   if (!destination || destination.origin !== new URL(req.url).origin
-      || !connectorReturnPath(destination.pathname)) {
+      || !appReturnPath(destination.pathname)) {
     return failed(req, provider, "unavailable");
   }
   const jar = await cookies();
-  const name = `${CONNECTOR_RETURN_COOKIE}${provider}`;
-  const savedReturn = connectorReturnPath(jar.get(name)?.value);
+  const name = `${APP_RETURN_COOKIE}${provider}`;
+  const savedReturn = appReturnPath(jar.get(name)?.value);
   jar.delete(name);
   const landing = savedReturn ? new URL(savedReturn, req.url) : destination;
   if (!savedReturn) landing.search = "";

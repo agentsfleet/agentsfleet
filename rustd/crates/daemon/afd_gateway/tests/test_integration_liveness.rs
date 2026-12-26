@@ -249,8 +249,7 @@ async fn verify_supersede_and_drain(
         ],
         true,
         false,
-    )
-    .expect("superseded depart");
+    );
 
     let supersede_fire = wait_for_expiry_reaper(database).await;
     assert!(
@@ -280,8 +279,7 @@ async fn verify_supersede_and_drain(
         }],
         false,
         true,
-    )
-    .expect("drain depart");
+    );
     drain_gateway
         .drain(tokio::time::Instant::now() + Duration::from_secs(5))
         .await

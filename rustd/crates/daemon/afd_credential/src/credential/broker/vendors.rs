@@ -17,7 +17,7 @@ use crate::credential::platform::Platform;
 use crate::credential::{github, oauth};
 use crate::error::{Result, query};
 use crate::provider::endpoint::{Rejection, validate};
-use crate::secrets::connector::{Connector, Exchange};
+use crate::secrets::app::{AppCredential, Exchange};
 
 use af_secrets::FIELD_TOKEN;
 
@@ -34,7 +34,7 @@ pub trait Exchanger: std::fmt::Debug + Send + Sync {
     /// Mints through `connector`, or says why it could not.
     fn exchange<'a>(
         &'a self,
-        connector: &'a dyn Connector,
+        app: &'a dyn AppCredential,
         ask: Ask<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
 }
@@ -167,11 +167,11 @@ impl Exchanger for Vendors {
     /// what the three refresh providers sharing one arm demonstrates.
     fn exchange<'a>(
         &'a self,
-        connector: &'a dyn Connector,
+        app: &'a dyn AppCredential,
         ask: Ask<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         Box::pin(async move {
-            match connector.exchange() {
+            match app.exchange() {
                 Exchange::Stored => stored(ask.handle),
                 Exchange::GithubApp => match self.platform.github() {
                     Some(app) => {
@@ -193,10 +193,7 @@ impl Exchanger for Vendors {
                 },
                 Exchange::OAuthRefresh {
                     allowed_accounts_bases,
-                } => {
-                    self.renew(connector.name(), allowed_accounts_bases, ask)
-                        .await
-                }
+                } => self.renew(app.name(), allowed_accounts_bases, ask).await,
             }
         })
     }
@@ -221,6 +218,7 @@ pub(super) fn stored(handle: &Value) -> Outcome {
                 // of.
                 expires_at: NEVER_EXPIRES,
                 rotated_refresh_token: None,
+                edits_workflows: false,
             })
         })
 }

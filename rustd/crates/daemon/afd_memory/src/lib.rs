@@ -22,6 +22,7 @@
 mod access;
 mod admit;
 pub mod backend;
+mod captured;
 pub mod error;
 pub mod ingest;
 mod load;
@@ -35,8 +36,9 @@ pub mod window;
 
 pub use self::access::Access;
 pub use self::backend::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
+pub use self::captured::Captured;
 pub use self::error::{Error, Result};
-pub use self::ingest::worker::IngestWorker;
-pub use self::memories::{Captured, Memories};
+pub use self::ingest::worker::{DEFAULT_INGEST_TIMEOUT, IngestWorker};
+pub use self::memories::{DEFAULT_RECALL_TIMEOUT, Memories};
 pub use self::postgres::PgStore;
 pub use self::record::{Housekept, Owner, Record};

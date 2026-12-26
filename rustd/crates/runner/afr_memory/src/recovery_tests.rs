@@ -1,10 +1,8 @@
-//! Local stores, forgets and recall limits survive without restoring permissions.
-
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! Local stores and forgets survive without restoring permissions.
 
 use af_wire::memory::{MemoryDelta, MemoryRecallResponse, Visibility};
 
-use crate::{Loaded, MemoryRecovery, RECALL_MISS_CAP, Recall, Seed};
+use crate::{Loaded, MemoryRecovery, Recall, Seed};
 
 type TestResult = crate::Result<(), Box<dyn std::error::Error>>;
 
@@ -17,8 +15,8 @@ fn entry(key: &str, content: &str) -> MemoryDelta<'static> {
     }
 }
 
-#[derive(Debug, Default)]
-struct Remote(AtomicUsize);
+#[derive(Debug)]
+struct Remote;
 
 #[async_trait::async_trait]
 impl Recall for Remote {
@@ -27,7 +25,6 @@ impl Recall for Remote {
         _query: &str,
         _limit: usize,
     ) -> crate::Result<MemoryRecallResponse<'static>> {
-        self.0.fetch_add(1, Ordering::Relaxed);
         Ok(MemoryRecallResponse {
             memory: vec![entry("forgotten", "old remote copy")],
             shared: vec![],
@@ -36,28 +33,21 @@ impl Recall for Remote {
 }
 
 #[tokio::test]
-async fn recovery_preserves_local_memory_changes_and_recall_budget() -> TestResult {
+async fn recovery_preserves_local_memory_changes() -> TestResult {
     let window = [
         entry("forgotten", "old copy"),
         entry("updated", "old value"),
     ];
-    let remote = Remote::default();
-    let mut original = Loaded::new(Seed {
-        recall: Some(&remote),
-        ..Seed::window(&window)
-    });
+    let mut original = Loaded::new(Seed::window(&window));
     original.forget("forgotten");
     original.store(entry("updated", "new private value"))?;
     original.store(entry("added", "new entry"))?;
-    for _miss in 0..RECALL_MISS_CAP {
-        original.recall("missing", 50).await?;
-    }
     let encoded = serde_json::to_vec(&original.snapshot()?)?;
     let saved: MemoryRecovery = serde_json::from_slice(&encoded)?;
     let scrub = af_secrets::Scrub::of([("current-secret".to_owned(), "private")])?;
     let recovered = Loaded::recover(
         Seed {
-            recall: Some(&remote),
+            recall: Some(&Remote),
             ..Seed::window(&window)
         },
         saved,
@@ -72,9 +62,9 @@ async fn recovery_preserves_local_memory_changes_and_recall_budget() -> TestResu
             .any(|found| found.content.contains("«secret:current-secret»"))
     );
     assert_eq!(recovered.pending().len(), 2);
-    recovered.recall("missing", 50).await?;
-    assert_eq!(remote.0.load(Ordering::Relaxed), RECALL_MISS_CAP);
-    assert_eq!(recovered.snapshot()?.misses, RECALL_MISS_CAP);
+    let recalled = recovered.recall("copy", 50).await?;
+    assert_eq!(recalled.found, [], "the forgotten key stays forgotten");
+    assert!(recalled.is_complete, "the replacement asks agentsfleetd");
     Ok(())
 }
 
@@ -94,17 +84,15 @@ fn recovery_refuses_a_revoked_shared_publish_grant() -> TestResult {
 }
 
 #[test]
-fn inconsistent_keys_and_unbounded_recall_state_cannot_restore() -> TestResult {
+fn inconsistent_keys_cannot_restore() -> TestResult {
     let scrub = af_secrets::Scrub::of([])?;
     for invalid in [
-        MemoryRecovery::new(vec![entry("missing_custody", "value")], vec![], 0),
-        MemoryRecovery::new(vec![], vec!["z".to_owned(), "a".to_owned()], 0),
+        MemoryRecovery::new(vec![entry("missing_custody", "value")], vec![]),
+        MemoryRecovery::new(vec![], vec!["z".to_owned(), "a".to_owned()]),
         MemoryRecovery::new(
             vec![entry("same", "one"), entry("same", "two")],
             vec!["same".to_owned()],
-            0,
         ),
-        MemoryRecovery::new(vec![], vec![], RECALL_MISS_CAP + 1),
     ] {
         assert!(
             Loaded::recover(Seed::default(), invalid, &scrub)
@@ -123,7 +111,7 @@ fn an_overlay_larger_than_one_push_is_refused_by_its_bound() -> TestResult {
     let pending = (0..past)
         .map(|index| entry(&format!("k{index:02}"), &content))
         .collect();
-    let Err(report) = MemoryRecovery::new(pending, vec![], 0).validate() else {
+    let Err(report) = MemoryRecovery::new(pending, vec![]).validate() else {
         return Err("one entry past the push frame still fit".into());
     };
     assert!(
@@ -140,11 +128,10 @@ fn the_debug_view_counts_the_overlay_without_printing_it() {
     let recovery = MemoryRecovery::new(
         vec![entry("private-key", "private content")],
         vec!["hidden".to_owned()],
-        2,
     );
     assert_eq!(
         format!("{recovery:?}"),
-        "MemoryRecovery { pending_count: 1, hidden_count: 1, recall_misses: 2 }"
+        "MemoryRecovery { pending_count: 1, hidden_count: 1 }"
     );
 }
 
@@ -162,7 +149,6 @@ fn hidden_keys_that_scrub_to_one_key_cannot_restore() -> TestResult {
             "token_first-value".to_owned(),
             "token_second-value".to_owned(),
         ],
-        0,
     );
     let refused = Loaded::recover(Seed::default(), saved, &scrub);
     assert!(refused.is_err_and(|failure| failure.code() == af_core::error_code::INVALID_REQUEST));

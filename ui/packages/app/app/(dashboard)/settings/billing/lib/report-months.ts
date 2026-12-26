@@ -1,18 +1,16 @@
 import { previousReportingMonthEnd } from "@agentsfleet/design-system";
 
-const RECENT_MONTHS = 12;
 type Month = {value: string; instant: string; through?: string};
 
-/** Reporting months follow the API calendar; labels never regroup monetary buckets. */
-export function reportingMonths(now: Date, from: string): Month[] {
-  const current = monthIndex(now.toISOString().slice(0, 7));
-  const months = Array.from({length: RECENT_MONTHS}, (_, index) => monthChoice(current - index, current));
-  const selected = monthIndex(from.slice(0, 7));
-  for (const serial of [selected, selected - 1]) {
-    const choice = monthChoice(serial, current);
-    if (!months.some(month => month.value === choice.value)) months.push(choice);
-  }
-  return months;
+/**
+ * Every month from the account's first to this one, newest first, and the
+ * month on screen when a link names an earlier one. Reporting months follow the
+ * API calendar; labels never regroup monetary buckets.
+ */
+export function reportingMonths(now: Date, from: string, since = from): Month[] {
+  const current = monthIndex(now.toISOString());
+  const first = Math.min(monthIndex(since), monthIndex(from), current);
+  return Array.from({length: current - first + 1}, (_, index) => monthChoice(current - index, current));
 }
 
 function monthIndex(value: string): number {

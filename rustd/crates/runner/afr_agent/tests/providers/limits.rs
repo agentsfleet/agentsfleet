@@ -28,6 +28,7 @@ fn provider(fake: &Fake, wire: Wire, budget: u32) -> Box<Provider> {
         base_url: format!("{}/v1", fake.base),
         dialect: None,
         max_output_tokens: CONTEXT,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
     // The run wire carries the saved physical limit separately from its operating budget.
@@ -82,8 +83,8 @@ async fn a_prompt_that_exhausts_context_never_reaches_the_provider() {
     for wire in Wire::ALL {
         let mut fake = Fake::serve(vec![wire.answer("unused")]).await;
         let provider = provider(&fake, wire, CONTEXT);
-        // One estimated token per "x ", so the prompt alone fills the window.
-        let messages = [Message::user("x ".repeat(CONTEXT as usize))];
+        // One estimated token per "xyz ", so the prompt alone fills the window.
+        let messages = [Message::user("xyz ".repeat(CONTEXT as usize))];
         let chunks: Vec<_> = provider.stream(request(&messages)).collect().await;
         let [Err(failure)] = chunks.as_slice() else {
             panic!("{wire:?}: {chunks:?}")

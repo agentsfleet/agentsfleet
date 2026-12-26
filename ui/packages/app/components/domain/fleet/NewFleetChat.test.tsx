@@ -8,8 +8,8 @@ import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/t
 import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
+import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/browser-api";
 import * as fleetClient from "@/lib/api/fleet-client";
-import {DEFAULT_PROXY_WRITE_TIMEOUT_MS} from "@/lib/api/timeout-defaults";
 import { NewFleetChat } from "./NewFleetChat";
 import { draftKey, newFleetDrafts, NewFleetDraftStore } from "./new-fleet-drafts";
 import { useFleetCreation } from "./useFleetCreation";
@@ -38,13 +38,14 @@ let modelAnswers: (() => Response | Promise<Response>)[];
 let githubAnswers: (() => Response | Promise<Response>)[];
 let answers: (() => Response | Promise<Response>)[];
 let posts: {message: string; operation_id: string; model_ref?: string; repositories?: unknown[]}[];
+let uploads: FormData[];
 
 beforeEach(() => {
   Object.assign(viewer, {isLoaded: true, isSignedIn: true, userId: "alice"});
   newFleetDrafts.reset();
   models = [MODEL, DEFAULT_MODEL]; modelReads = []; modelAnswers = [];
   githubAnswers = [];
-  answers = []; posts = []; mint.fail = false; navigation.replace.mockReset();
+  answers = []; posts = []; uploads = []; mint.fail = false; navigation.replace.mockReset();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
     if (path.startsWith("/live/v1/tenants/me/apps/github/")) {
       const next = githubAnswers.shift();
@@ -54,13 +55,14 @@ beforeEach(() => {
       modelReads.push(path);
       return modelAnswers.shift()?.() ?? response({items: models, next_cursor: null}, 200);
     }
+    if (init.body instanceof FormData) {uploads.push(init.body); throw new TypeError("Failed to fetch");}
     if (!path.endsWith("/fleets") || init.method !== "POST") return response({}, 599);
     if (typeof init.body === "string") posts.push(JSON.parse(init.body));
     const next = answers.shift();
     return next ? next() : CREATED();
   }));
 });
-afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); registerBrowserTokenSource(null); reloadBrowserApiConfig();});
 
 function mount() {
   return render(<TooltipProvider><NewFleetChat account="account" workspace={WORKSPACE} /></TooltipProvider>);
@@ -170,6 +172,23 @@ describe("New fleet", () => {
     }
   });
 
+  it("offers to cancel a create that is slow to answer, and gives the words back", async () => {
+    answers.push(() => new Promise<Response>(() => undefined));
+    vi.useFakeTimers();
+    try {
+      mount();
+      await send(MESSAGE);
+      expect(screen.queryByRole("button", {name: "Cancel"})).toBeNull();
+      act(() => {vi.advanceTimersByTime(5_000);});
+      await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Cancel"}));});
+      expect(screen.getByText("Sending was interrupted.")).toBeTruthy();
+      expect(composer().value).toBe(MESSAGE);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clears the model override when switching back to Default model", async () => {
     mount();
     const picker = screen.getByRole("combobox", {name: "Fleet model"});
@@ -223,6 +242,25 @@ describe("the creation owner", () => {
     expect(posts).toEqual([]);
   });
 
+  it("says plainly that sending broke off when the connection resets during an upload, and keeps the file", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    registerBrowserTokenSource(async () => "browser-session");
+    mount();
+    fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
+    const file = new File(["hello"], "recording.mov", {type: "video/quicktime"});
+    const input = document.querySelector('input[type="file"]');
+    if (!input) throw new Error("Expected file input");
+    await act(async () => {fireEvent.change(input, {target: {files: [file]}});});
+    await send(MESSAGE);
+    expect(await screen.findByText("Sending was interrupted.")).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch|TypeError/)).toBeNull();
+    expect(composer().value).toBe(MESSAGE);
+    expect(screen.getAllByTitle(file.name).length).toBeGreaterThan(0);
+    await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Resend"}));});
+    expect(uploads.map(body => (body.get("file") as File).name)).toEqual([file.name, file.name]);
+  });
+
   it("sends nothing for an empty message, and ignores a Resend or Dismiss for another operation", async () => {
     answers.push(REFUSED);
     const {result} = renderHook(() => useFleetCreation(WORKSPACE, null));
@@ -265,7 +303,7 @@ describe("the creation owner", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("returns a stalled upload and replays its operation once without late navigation", async () => {
+  it("holds a slow upload until the person cancels it, then replays its operation once without late navigation", async () => {
     vi.useFakeTimers();
     const held = Promise.withResolvers<fleetClient.CreatedFleet>();
     const answer = {fleetId: FLEET_ID, turnId: TURN_ID, replayed: true};
@@ -278,8 +316,12 @@ describe("the creation owner", () => {
       }]};
       await act(async () => {
         void result.current.onNew(request).catch(() => undefined);
-        await vi.advanceTimersByTimeAsync(DEFAULT_PROXY_WRITE_TIMEOUT_MS);
+        await vi.advanceTimersByTimeAsync(600_000);
       });
+      expect(result.current.creating).toBe(true);
+      expect(create.mock.calls[0]?.[2].aborted).toBe(false);
+      await act(async () => {result.current.cancel();});
+      expect(result.current.error).toBeNull();
       expect(result.current.creating).toBe(false);
       expect(result.current.pending[0]).toMatchObject({state: "unknown", text: MESSAGE, hasFiles: true});
       expect(create.mock.calls[0]?.[2].aborted).toBe(true);

@@ -10,10 +10,8 @@ use super::book::{
 };
 use super::{ProcessEvent, ProcessExitKind, ProcessExitObserver};
 use crate::tools::env::{Ending, Process, ProcessEvent as EnvEvent, ProcessId};
+use crate::tools::process::output::DEFAULT_BYTES;
 use crate::tools::process::saturating_millis;
-
-/// Maximum bytes included in a `ProcessEvent` output tail snippet.
-pub(super) const EVENT_TAIL_BYTES: usize = 4096;
 
 /// Shared references handed to the background reader task for one process.
 pub(super) struct WatchTarget {
@@ -105,7 +103,7 @@ fn emit_still_running(target: &WatchTarget) {
             return;
         }
         guard.status_polls_since_event = 0;
-        render_tail(&guard.tail, EVENT_TAIL_BYTES)
+        render_tail(&guard.tail, DEFAULT_BYTES)
     };
     let event = ProcessEvent::StillRunning {
         process_id: target.id,
@@ -135,7 +133,7 @@ fn finalize_watcher(target: &WatchTarget, ending: Ending) {
         };
         guard.lifecycle = ProcessLifecycle::Finished { ending, exit_kind };
         guard.status_polls_since_event = 0;
-        (exit_kind, render_tail(&guard.tail, EVENT_TAIL_BYTES))
+        (exit_kind, render_tail(&guard.tail, DEFAULT_BYTES))
     };
     let event = ProcessEvent::Exited {
         process_id: target.id,

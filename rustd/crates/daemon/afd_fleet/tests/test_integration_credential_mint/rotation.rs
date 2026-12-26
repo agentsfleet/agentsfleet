@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use af_core::test_util::trace::{Capture, CapturedEvent};
 use afd_credential::credential::{Ask, Broker, Exchanger, Minted, Outcome};
-use afd_credential::secrets::connector::{Connector, Registry};
+use afd_credential::secrets::app::{AppCredential, Registry};
 use afd_db::Db;
 use serde_json::Value;
 use tracing::Level;
@@ -58,7 +58,7 @@ struct Rotating {
 impl Exchanger for Rotating {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         Box::pin(async move {
@@ -78,6 +78,7 @@ impl Exchanger for Rotating {
                 token: Zeroizing::new(ACCESS.to_owned()),
                 expires_at: af_core::clock::after(af_core::clock::now(), RUN_WINDOW),
                 rotated_refresh_token: Some(Zeroizing::new(REPLACEMENT.to_owned())),
+                edits_workflows: false,
             })
         })
     }

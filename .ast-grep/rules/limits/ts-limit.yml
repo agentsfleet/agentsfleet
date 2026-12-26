@@ -1,0 +1,31 @@
+# rust-limit, for the app and the command line. A component and a terminal's
+# picture only draw, so what they shorten opens on a click.
+id: ts-limit
+language: Tsx
+severity: error
+message: "a limit is a named constant with its row of docs/architecture/config_reference.md above it, as `// limit: AP01`; one that only looks like a limit says `// not a limit: <why>`"
+files:
+  - ui/packages/app/{app,lib}/**/*.{ts,tsx}
+  - cli/src/**/*.ts
+ignores:
+  - cli/src/{commands/pet,output}/**
+  - "**/*{.,_}{test,spec}.*"
+utils:
+  literal: { regex: '^([2-9]|[0-9]{2}|[0-9][_.][0-9])', not: { regex: '^9_223_' } }
+rule:
+  any:
+    - kind: lexical_declaration
+      not: { matches: ts-limit-marked }
+      any:
+        # const SEND_TIMEOUT_MS = 30_000;
+        - has: { kind: variable_declarator, all: [{ has: { field: name, matches: ts-limit-name } }, { has: { field: value, matches: literal } }] }
+        # z.array(row).max(50) in a schema
+        - has: { stopBy: end, kind: call_expression, all: [{ has: { field: function, regex: '^z\.[^)]*\)?.*\.max$' } }, { has: { field: arguments, has: { nthChild: 1, matches: literal } } }] }
+    # A number with no name where something ends or is cut:
+    # AbortSignal.timeout(5_000), { idleTimeoutMs: 45_000 }, maxLength={64}
+    - kind: number
+      matches: literal
+      any:
+        - inside: { kind: arguments, inside: { kind: call_expression, has: { field: function, regex: '^AbortSignal\.timeout$' } } }
+        - inside: { kind: pair, has: { field: key, regex: '[tT]imeout(Ms)?$|^max[A-Z]' } }
+        - inside: { stopBy: { kind: jsx_attribute }, kind: jsx_attribute, regex: '^maxLength=' }

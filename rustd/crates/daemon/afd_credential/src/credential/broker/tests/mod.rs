@@ -28,7 +28,7 @@ use super::vendors::stored;
 use super::{Ask, Broker, Exchanger};
 use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{Minted, Outcome, Retry};
-use crate::secrets::connector::{Connector, Registry};
+use crate::secrets::app::{AppCredential, Registry};
 
 /// The instant every decision here is measured from.
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
@@ -115,7 +115,7 @@ impl Counting {
 impl Exchanger for Counting {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         Box::pin(async move {
@@ -127,6 +127,7 @@ impl Exchanger for Counting {
                     expires_at: IN_AN_HOUR,
                     rotated_refresh_token: rotates
                         .then(|| Zeroizing::new(ROTATED_REFRESH_TOKEN.to_owned())),
+                    edits_workflows: false,
                 }),
                 Answer::Refused(refusal) => refusal.clone(),
             }
@@ -213,7 +214,7 @@ async fn a_refusal_is_handed_to_every_waiter_and_cached_by_none() {
     for (refusal, expected) in [
         (Outcome::MintFailed(Retry::Transient), "a transient failure"),
         (Outcome::ReconnectRequired, "a dead connection"),
-        (Outcome::UnknownIntegration, "an unknown integration"),
+        (Outcome::UnknownApp, "an unknown integration"),
         (Outcome::Unconfigured, "an unconfigured integration"),
     ] {
         let vendor = Counting::new(Answer::Refused(refusal), Duration::from_millis(20));

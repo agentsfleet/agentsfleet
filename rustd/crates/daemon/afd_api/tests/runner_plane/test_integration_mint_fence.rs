@@ -21,7 +21,7 @@ use af_wire::runner::{
 };
 use afd_auth::runner::Liveness;
 use afd_credential::credential::{Ask, Broker, Exchanger, Outcome, outcome::Minted};
-use afd_credential::secrets::{Connector, Registry};
+use afd_credential::secrets::{AppCredential, Registry};
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, OwnedRows, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_fleet::run::{RunService, Runs};
@@ -40,7 +40,7 @@ struct CountingExchanger {
 impl Exchanger for CountingExchanger {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -48,6 +48,7 @@ impl Exchanger for CountingExchanger {
             token: "ghs_fenced_mint_token".to_owned().into(),
             expires_at: clock::after(clock::now(), Duration::from_secs(300)),
             rotated_refresh_token: None,
+            edits_workflows: false,
         })))
     }
 }

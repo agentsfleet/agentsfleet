@@ -6,7 +6,7 @@ fn should_never_checkpoint_at_a_zero_cadence_and_every_n_calls_otherwise() {
     let cadence = |every: u32| {
         let run = payload(
             &[],
-            serde_json::json!({"tool_window": 0, "memory_checkpoint_every": every,
+            serde_json::json!({"memory_checkpoint_every": every,
                 "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": 0}),
         );
         let mut checkpoints = Checkpoints::new(&run.policy.context);

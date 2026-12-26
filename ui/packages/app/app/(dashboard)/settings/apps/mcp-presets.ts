@@ -1,7 +1,7 @@
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { McpSettings } from "@/lib/api/mcp-servers";
 
-export function tokenPresets(hosted: readonly ConnectorCatalogEntry[]) {
+export function tokenPresets(hosted: readonly AppCatalogEntry[]) {
   return hosted.flatMap(({display_name: name, id, retired, mcp}) => mcp?.token && !retired
     ? [{id, name, url: mcp.resource, ...mcp.token}] : []);
 }

@@ -141,7 +141,7 @@ impl Fixture {
         .with_live_api_key(&self.bystander_token, &self.bystander)
         .with_owned_workspace(self.workspace.clone())
         .with_platform_admin(self.admin.clone())
-        .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url())
+        .with_live_apps(self.database.clone(), self.bus.clone(), provider.url())
         .router()
     }
 
@@ -156,7 +156,7 @@ impl Fixture {
         .with_live_api_key(&self.token, &self.subject)
         .with_owned_workspace(self.workspace.clone())
         .with_platform_admin(self.admin.clone())
-        .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url());
+        .with_live_apps(self.database.clone(), self.bus.clone(), provider.url());
         fleet.ownership().hold_as(Grant::Platform);
         fleet.router()
     }

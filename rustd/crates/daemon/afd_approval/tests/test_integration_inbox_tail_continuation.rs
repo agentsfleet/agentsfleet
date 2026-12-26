@@ -17,7 +17,7 @@ use afd_approval::{Decision, Inbox, Resolution};
 use afd_turns::{IncomingTurn, Key, Producer, Turns};
 use serde_json::json;
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 use crate::tail_watch::{CONTINUATION_ACTOR_PREFIX, NOTE, OPERATOR, answer_body, next_frame, tail};
 
 /// What an approved card's answer turn tells the run that waited.
@@ -38,8 +38,8 @@ async fn an_approval_opens_the_continued_run_before_it_announces_the_answer() {
 
     let mut tail = tail(&lane).await;
 
-    let approved = lane.seed_gate(Window::Open).await;
-    let _still_waiting = lane.seed_gate(Window::Open).await;
+    let approved = lane.seed_gate().await;
+    let _still_waiting = lane.seed_gate().await;
     let before = afd_turns::view::fleet_counters(&lane.pool, &lane.fleet)
         .await
         .expect("the counters read before the resolve");
@@ -75,7 +75,7 @@ async fn an_approval_with_a_lost_notification_still_commits_its_continuation() {
         afd_bus::test_util::unreachable(),
         Turns::for_tests(lane.pool.clone(), afd_bus::test_util::unreachable()),
     );
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
 
     let outcome = inbox
         .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
@@ -117,7 +117,7 @@ async fn an_approval_with_a_lost_notification_still_commits_its_continuation() {
 async fn a_converged_continuation_announces_nothing() {
     let lane = Lane::isolated().await;
 
-    let approved = lane.seed_gate(Window::Open).await;
+    let approved = lane.seed_gate().await;
     let admitted = preinsert_continuation(&lane, &approved).await;
 
     // Read AFTER the pre-insert: that row moved the counter legitimately, and

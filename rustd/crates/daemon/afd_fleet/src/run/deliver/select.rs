@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use afd_credential::secrets::{Connectors, Supply};
+use afd_credential::secrets::{AppCredentials, Supply};
 use afd_vault::{Kind, SecretSummary};
 
 use crate::policy::access::Restrictions;
@@ -74,16 +74,16 @@ pub(super) fn collect_tenant_secret_names<'a>(
     enabled_mcp: &'a [afd_app::mcp::EnabledMcpServer],
     hosted_mcp: &BTreeSet<&str>,
     org_connection_names: &'a [String],
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Vec<&'a str> {
     let mut names: Vec<&'a str> = Vec::new();
     for name in org_connection_names {
         if restrictions.is_vault_restricted(name) {
             continue;
         }
-        let on_demand = connectors
+        let on_demand = apps
             .resolve(name)
-            .is_some_and(|connector| connector.supply() == Supply::OnDemand);
+            .is_some_and(|entry| entry.supply() == Supply::OnDemand);
         if on_demand && !names.contains(&name.as_str()) {
             names.push(name.as_str());
         }

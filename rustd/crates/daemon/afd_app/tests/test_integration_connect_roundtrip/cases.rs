@@ -58,12 +58,12 @@ async fn a_spent_nonce_cannot_be_spent_again() {
     round.configure(Provider::Jira).await;
     let state = state_of(&consent_of(start(&round, Provider::Jira).await));
     let first = round
-        .connectors
+        .apps
         .verify(Provider::Jira, &secret, &state, SUBJECT, NOW)
         .expect("the state verifies");
     assert!(
         round
-            .connectors
+            .apps
             .spend(Provider::Jira, &first)
             .await
             .expect("the nonce store answers")
@@ -71,12 +71,12 @@ async fn a_spent_nonce_cannot_be_spent_again() {
         "the first spend must succeed"
     );
     let replayed = round
-        .connectors
+        .apps
         .verify(Provider::Jira, &secret, &state, SUBJECT, NOW)
         .expect("a replayed state still carries a valid signature");
     assert!(
         round
-            .connectors
+            .apps
             .spend(Provider::Jira, &replayed)
             .await
             .expect("the nonce store answers")
@@ -132,7 +132,7 @@ async fn an_unsubscribe_lands_after_its_app_is_retired() {
         api_base_url: API_BASE_URL,
         secret: &signing_secret(),
     };
-    let landed = round.connectors.finish(returned, NOW).await;
+    let landed = round.apps.finish(returned, NOW).await;
     assert_eq!(landed.expect("a disconnect"), Landed::Disconnected);
     let held = round
         .vault
@@ -166,7 +166,7 @@ pub(super) async fn start(round: &Round, provider: Provider) -> Started {
         secret: &signing_secret(),
     };
     round
-        .connectors
+        .apps
         .start(starting, NOW)
         .await
         .expect("a connect starts")
@@ -176,7 +176,7 @@ pub(super) async fn start(round: &Round, provider: Provider) -> Started {
 pub(super) async fn begin(round: &Round, provider: Provider) -> (url::Url, Spent) {
     let consent = consent_of(start(round, provider).await);
     let verified = round
-        .connectors
+        .apps
         .verify(
             provider,
             &signing_secret(),
@@ -186,7 +186,7 @@ pub(super) async fn begin(round: &Round, provider: Provider) -> (url::Url, Spent
         )
         .expect("this deployment's own state verifies for its own starter");
     let spent = round
-        .connectors
+        .apps
         .spend(provider, &verified)
         .await
         .expect("the nonce store answers")
@@ -217,7 +217,7 @@ pub(super) async fn land(
         secret: &signing_secret(),
     };
     round
-        .connectors
+        .apps
         .finish(finishing, NOW)
         .await
         .expect("the loopback vendor answers a redeemable code")

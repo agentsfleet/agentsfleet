@@ -14,7 +14,7 @@ mod replies;
 
 pub use self::answered::{
     ANSWER_CHECK_DEADLINE, ANSWER_EVENT_TYPE, AnswerMarker, Check, INTERIM_EVENT_TYPE, Part, Stamp,
-    holds_answer,
+    holds_answer, posted_chunks,
 };
 pub use self::channels::{
     ChannelLookupError, ChannelTarget, InvalidChannelTarget, resolve_channel,

@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 
+use af_validate::{TEXT_MAX_CHARS, nul_free};
 use serde::{Deserialize, Deserializer, Serialize};
 
 fn default_auth_kind() -> String {
@@ -32,13 +33,13 @@ pub enum NullablePatch {
     reason = "garde custom validator signature takes &Context"
 )]
 fn bounded_nullable_patch(value: &NullablePatch, &(): &()) -> garde::Result {
-    if let NullablePatch::Set(text) = value {
-        if text.is_empty() || text.len() > 128 {
-            return Err(garde::Error::new("must be 1 to 128 bytes"));
+    match value {
+        NullablePatch::Absent | NullablePatch::Clear => Ok(()),
+        NullablePatch::Set(text) => {
+            garde::rules::length::chars::apply(text, (1, TEXT_MAX_CHARS))?;
+            nul_free(text, &())
         }
-        af_validate::rules::nul_free(text, &())?;
     }
-    Ok(())
 }
 
 impl<'de> Deserialize<'de> for NullablePatch {
@@ -101,28 +102,30 @@ pub struct McpServersResponse<'a> {
 #[derive(Clone, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreateMcpServerRequest {
-    /// Organization-unique lowercase slug (`[a-z0-9-]`, 1–32 chars).
-    #[garde(length(min = 1, max = 32), custom(af_validate::rules::nul_free))]
+    /// Organization-unique lowercase slug (`[a-z0-9-]`, 1–64 chars).
+    // limit: TL23
+    #[garde(length(min = 1, max = 64), custom(nul_free))]
     pub slug: String,
-    /// Human-readable server display name (1–128 chars).
-    #[garde(length(min = 1, max = 128), custom(af_validate::rules::nul_free))]
+    /// Human-readable server display name (1 to 1,048,576 characters).
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub display_name: String,
-    /// Remote public `https://` endpoint URL.
-    #[garde(length(min = 8, max = 2_048), custom(af_validate::rules::nul_free))]
+    /// Remote public `https://` endpoint URL (at most 1,048,576 characters).
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, or `header_secret`).
     #[serde(default = "default_auth_kind")]
-    #[garde(length(min = 4, max = 32), custom(af_validate::rules::nul_free))]
+    // not a limit: every kind is shorter, and any other word is refused
+    #[garde(length(min = 4, max = 32), custom(nul_free))]
     pub auth_kind: String,
     /// Write-only inline bearer token or custom header value (sealed to organization and server).
     #[cfg_attr(
         feature = "openapi",
         schema(write_only = true, extensions(("x-secret-handling" = json!("write-only"))))
     )]
-    #[garde(inner(length(max = 4_096), custom(af_validate::rules::nul_free)))]
+    #[garde(inner(length(chars, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub token: Option<String>,
     /// Custom HTTP header name (required only for `header_secret`).
-    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
+    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub auth_header: Option<String>,
     /// Whether this server starts enabled (defaults to `true`).
     #[serde(default = "default_enabled")]
@@ -136,21 +139,22 @@ pub struct CreateMcpServerRequest {
 #[derive(Clone, Default, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct PatchMcpServerRequest {
-    /// Replacement display name.
-    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
+    /// Replacement display name (1 to 1,048,576 characters).
+    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub display_name: Option<String>,
-    /// Replacement public `https://` endpoint URL.
-    #[garde(inner(length(min = 8, max = 2_048), custom(af_validate::rules::nul_free)))]
+    /// Replacement public `https://` endpoint URL (at most 1,048,576 characters).
+    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub endpoint_url: Option<String>,
     /// Replacement authentication mode (`none`, `bearer_secret`, `header_secret`).
-    #[garde(inner(length(min = 4, max = 32), custom(af_validate::rules::nul_free)))]
+    // not a limit: every kind is shorter, and any other word is refused
+    #[garde(inner(length(min = 4, max = 32), custom(nul_free)))]
     pub auth_kind: Option<String>,
     /// Write-only replacement token (omitted or blank keeps saved token only when routing matches).
     #[cfg_attr(
         feature = "openapi",
         schema(write_only = true, extensions(("x-secret-handling" = json!("write-only"))))
     )]
-    #[garde(inner(length(max = 4_096), custom(af_validate::rules::nul_free)))]
+    #[garde(inner(length(chars, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub token: Option<String>,
     /// Replacement custom HTTP auth header name, or explicit `null` to clear.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]

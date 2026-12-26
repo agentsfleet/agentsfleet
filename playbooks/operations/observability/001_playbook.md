@@ -9,9 +9,10 @@ executable: false
 
 ## What this does
 
-Installs one environment folder, six dashboards and four Grafana-managed alerts from `assets/`.
+Installs one environment folder, six dashboards and seven Grafana-managed alerts from `assets/`.
 The six `dashboard*.json` files and `alerts.json` are the source for apply, review and drift checks.
-Reconcile any change made in the Grafana editor back into them.
+
+Reconcile any change made in the Grafana editor back into those asset files.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
 
 Both environments share one Grafana stack, namespace, datasource and ingest credential.
@@ -80,7 +81,9 @@ Run each command for `dev`, then repeat with `prod`.
 - The folder holds Overview, Chat latency, API & Database, Scheduler, Models and Sandbox, and their links work.
 - Queries use the pinned Prometheus datasource.
   Chat latency also takes a Tempo datasource and fleet identifier, which do not filter the other pages.
-- The four alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
+- The seven alert rules match `alerts.json`; `runner-silent` uses the freshest last-seen epoch per runner.
+- The Overview page starts with the panels that show trouble.
+  They are run success, chat response, where a chat's time goes, memory saves, tasks stopped without a result and runner check-ins.
 - `agentsfleet_worker_running` returns at least one series.
 - No token appears in process arguments or logs.
 
@@ -89,13 +92,10 @@ A family with no activity has no series; check a real run first.
 An unmapped provider omits `gen_ai.provider.name`, not the whole span.
 Check collector logs for downstream and metrics-ingest refusals, plus SDK export-loss counters.
 
-## Collector metric conversion
+## Where totals are kept
 
-- The daemon accumulates cumulative totals in process; the Fly collector forwards them unchanged.
-- The Fly collector keeps `memory_limiter`, `delta_to_cumulative`, then `batch` for older producers.
-- The runner's host collector (`deploy/baremetal/otelcol-runner.yml`) still converts the runner's delta histograms.
-- `delta_to_cumulative` keeps at most 10,000 streams in memory and drops a stream idle for five minutes.
-  A restart or expired stream starts a new cumulative window.
+- The daemon and the runner each accumulate cumulative totals in process. Their collectors forward them unchanged and convert nothing.
+- A restart starts a new total, which `rate()` handles.
 - The exporter queue is also in memory.
 
 ## Round-trip percentiles (p95 and p99, per fleet)
@@ -150,11 +150,11 @@ One daemon stage per fleet (`agentsfleet.<verb>.<stage>_ms`):
 { name = "fleet.report" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(span."agentsfleet.report.commit_ms", .95, .99)
 ```
 
-Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_assign`, `assign_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `assign_to_report`, `report_to_complete`, or `event_to_complete`):
+Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_assign`, `assign_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `assign_to_report`, `report_to_complete`, `event_to_complete`, `model`, or `tools`). `lane` is `chat`, `task` or `subagent`; keep it in the query, because one durable task's minutes can set the p99 for every chat:
 
 ```promql
-histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
-histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane="chat"}[5m])))
+histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket{lane="chat"}[5m])))
 ```
 
 `duration` is in nanoseconds and each `agentsfleet.delivery.*_ms` attribute is in milliseconds. Each Tempo panel reads at most 1,000 matching spans in the selected range; narrow the time window when a search reaches that limit. To verify, send ten chats to one fleet and run the first query in Grafana Explore against Tempo. If empty, check the daemon's OpenTelemetry Protocol (OTLP) export settings in [Before you begin](#before-you-begin) and confirm a report settled.

@@ -2,7 +2,7 @@
  * Release-readiness probes — the preflight group's shared surface.
  *
  * Every probe is a read: deployed service liveness (/healthz + /readyz),
- * runtime-model availability, connector-registry configuration, runner
+ * runtime-model availability, app-registry configuration, runner
  * liveness, and the built CLI artifact. Deciders are pure functions over
  * already-fetched values so the absent-prerequisite behavior is unit-testable
  * without a deployment; probes are thin GET wrappers around them.
@@ -13,7 +13,7 @@
  * land in CI logs or uploaded artifacts.
  */
 import * as fs from "node:fs";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { RunnerListItem, RunnerListResponse } from "@/tests/helpers/runner-control";
 import { RunnerLiveness } from "@/tests/helpers/runner-control-types";
 import type { TenantModelEntryList } from "@/lib/types";
@@ -28,9 +28,9 @@ const READYZ_PATH = "/readyz";
 const TENANT_MODELS_PATH = "/v1/tenants/me/models";
 const FLEET_RUNNERS_PATH = "/v1/admin/runners";
 // Runner host-heartbeat cadence: HOST_HEARTBEAT_INTERVAL in
-// rustd/crates/foundation/af_core/src/timing/mod.rs:28 and
-// health.heartbeat_interval_seconds default (15 s) in
-// docs/architecture/config_reference.md:161.
+// rustd/crates/foundation/af_core/src/timing/mod.rs, the default (15 s) of
+// `[runner.health] heartbeat_interval_seconds`: row RN11 in
+// docs/architecture/config_reference.md.
 const RUNNER_HEARTBEAT_INTERVAL_MS = 15_000;
 // Two heartbeat intervals guarantee at least one healthy beat even when the
 // first read lands immediately after a heartbeat.
@@ -48,7 +48,7 @@ type RunnerHeartbeatSnapshot = Pick<RunnerListItem, "id" | "last_seen_at" | "liv
 // Values are operator guidance, deliberately free of any response-body echo.
 const DIAGNOSIS_BY_ERROR_CODE: Readonly<Record<string, string>> = {
   "UZ-APP-001":
-    "A connector provider bag is missing platform-side. Re-run the provider " +
+    "An app provider bag is missing platform-side. Re-run the provider " +
     "registration playbook under playbooks/operations/ for the failing provider.",
   "UZ-AUTH-002":
     "The fixture bearer token was rejected. Re-run global setup so fixture " +
@@ -98,13 +98,13 @@ function assertRuntimeModelAvailable(list: Pick<TenantModelEntryList, "platform_
   }
 }
 
-function assertConnectorConfigured(entries: readonly ConnectorCatalogEntry[]): void {
+function assertAppConfigured(entries: readonly AppCatalogEntry[]): void {
   if (entries.length === 0) {
-    throw new ReleasePreflightError("the connector registry returned no providers");
+    throw new ReleasePreflightError("the app registry returned no providers");
   }
   if (!entries.some((entry) => entry.configured)) {
     throw new ReleasePreflightError(
-      "no connector provider is configured platform-side. Provider app bags are " +
+      "no app provider is configured platform-side. Provider app bags are " +
         "missing from this environment's deployment inputs.",
     );
   }
@@ -225,13 +225,13 @@ export async function probeRuntimeModel(): Promise<void> {
 export async function probeConnectorRegistry(): Promise<void> {
   try {
     const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
-    const entries = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(
+    const entries = await clientFor(FIXTURE_KEY.regular).get<AppCatalogEntry[]>(
       `/v1/tenants/me/apps?workspace_id=${workspaceId}`,
     );
-    assertConnectorConfigured(entries);
+    assertAppConfigured(entries);
   } catch (error) {
     if (error instanceof ReleasePreflightError) throw error;
-    throw diagnoseApiError(error, "connector-registry probe");
+    throw diagnoseApiError(error, "app-registry probe");
   }
 }
 

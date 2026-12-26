@@ -152,13 +152,17 @@ obs_runner_offline_seconds() {
   # judges by: a read derives a runner offline once `RUNNER_OFFLINE_AFTER`
   # passes without a heartbeat. Deriving the alert threshold from the same line
   # keeps the alert and the daemon from disagreeing about when a runner is gone.
+  # The run's own span is the host heartbeat's, which `af_core` declares.
   local constants="$OBS_REPO_ROOT/rustd/crates/daemon/afd_runner/src/timing/mod.rs"
-  local run_seconds multiplier
-  run_seconds="$(
-    sed -n \
-      's/^pub const RUN_TTL: Duration = Duration::from_secs(\([0-9_]*\));/\1/p' \
-      "$constants" | tr -d '_'
-  )"
+  local shared="$OBS_REPO_ROOT/rustd/crates/foundation/af_core/src/timing/mod.rs"
+  local run_seconds="" multiplier
+  if grep -q '^pub const RUN_TTL: Duration = HOST_HEARTBEAT_TTL;$' "$constants"; then
+    run_seconds="$(
+      sed -n \
+        's/^pub const HOST_HEARTBEAT_TTL: Duration = Duration::from_secs(\([0-9_]*\));/\1/p' \
+        "$shared" | tr -d '_'
+    )"
+  fi
   multiplier="$(
     sed -n \
       's/^pub const RUNNER_OFFLINE_AFTER: Duration = RUN_TTL.saturating_mul(\([0-9]*\));/\1/p' \

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-12-26
 executable: false
 ---
 
@@ -28,7 +28,7 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
-| Slice per run | At most 10 minutes | `durable_task/run.rs` |
+| Time per run | Time for work, then time kept for the goal check and the hand-off ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)) | `durable_task/run.rs`, `af_wire::durable_task` |
 | Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
 ```text
@@ -110,7 +110,7 @@ The fleet's model writes them in its `task_start` call, from the outcome the per
 Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
 Keys must be unique within the task.
-Use 1 to 64 ASCII letters, digits, `_`, `.` or `-`.
+Use ASCII letters, digits, `_`, `.` or `-`.
 Question and criterion text must fit the size limit, contain no NUL byte and include more than whitespace.
 
 The daemon rejects empty lists, duplicate keys and missing criteria.
@@ -125,10 +125,10 @@ A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-
 ### How a task runs
 
 The runner receives a `TurnKind::Continuation` turn from `DurableTaskContinuation` with actor `durable_task:<id>`.
-Each attempt gets up to ten minutes regardless of how long earlier attempts took.
-With three minutes left, the runner stops starting new work.
+Each attempt gets the same time ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)), regardless of how long earlier attempts took.
+When its time for work ends, the runner stops starting new work.
 
-It reserves one minute to check the goal and two minutes to save progress and report the result.
+It then checks the goal, saves progress and reports the result in the time kept for them.
 The decision model evaluates the statements and picks a next action.
 The daemon uses those answers to update the task.
 
@@ -155,6 +155,16 @@ Each stop creates one `durable_task_report` turn with key `<task_id>:<generation
 If the daemon needs a next action, an unknown choice or a missing or non-finite number leaves it without a usable goal report.
 It blocks the task as `completion_unverified`.
 
+A run that fails before it reports also blocks the task as `completion_unverified`.
+The task's message then repeats the runner's own reason and says the task can be resumed.
+One such reason is a goal check that could not run.
+
+The runner's reason is the report's `failure_detail`.
+The task loop writes most of these reasons, as the constants in `afr_agent`'s `loop/stopped.rs`.
+The supervisor and the model provider write their own.
+
+A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
+
 History turns carry `durable_task_id` and `durable_task_title`.
 The conversation groups them by task in `TaskRunBlock`.
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
@@ -171,7 +181,7 @@ A completion event without individual check details can also wake the task.
 GitHub events must match the installation, repository and commit the task watches.
 The daemon uses a fingerprint of the event body to ignore repeat deliveries (`afd_fleet/src/durable_task/waits/wake.rs`).
 
-The daemon checks the head again after saving the wait and rechecks GitHub every 30 seconds.
+The daemon checks the head again after saving the wait, then rechecks GitHub at [growing intervals](./config_reference.md#durable-tasks-and-the-goal-check).
 It clears the wait if the pull request closes or the head changes.
 A person can also send new instructions in chat, which the fleet can pass through `task_input` to end the wait.
 
@@ -198,6 +208,16 @@ The runner first sends the entire group of completed actions.
 If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before checking funds.
 The runner then sends one summary of that group.
 
+The summary may use the model's whole output limit and the run's remaining time.
+If that time ends first, the task's message says the summary was not ready in time.
+If the summary is cut off, the runner asks for it once more.
+
+If the summary is cut off again, empty or still too large, no goal check runs.
+The task then blocks, and its message says the summary was cut off or that the work could not be summarized.
+
+If the workspace's wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
+The task blocks, and its message says the workspace is out of credit.
+
 The summary cannot prove that GitHub accepted a change or that the branch still points to the expected commit.
 The daemon verifies each goal report against the recorded call and the thresholds from that call's profile (`decision/authorize.rs`).
 
@@ -222,6 +242,9 @@ It rejects the stop if the call belongs to another run, satisfies every statemen
 A decision profile specifies the provider, model, endpoint, reference to a vault key, rates, thresholds and input limit.
 The model catalogue stores reviewed versions in `model.decision_revisions`.
 An operator sets `decision_model_id` in each runner's assigned policy.
+
+Each call asks for the model identifier of the assigned catalogue entry, and the answer counts whatever model name it came under.
+The call's receipt keeps the name the provider reported.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
@@ -254,8 +277,10 @@ Before a goal call, `Accounts::estimate_on` prices the headroom and `LedgerBille
 Each provider call creates one `decision` usage line under the issuing run's work ID at the decision model's rates.
 A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
-The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and 12 seconds for each request.
-A decision has 30 seconds in total and allows one retry after HTTP 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`).
+[Rows DT01 to DT03](./config_reference.md#durable-tasks-and-the-goal-check) give the time for one call, how often one goal check is sent, and its total time.
+A check is sent again only after HTTP 429 or 529.
+The runner and the daemon read `DECISION_SENDS` and `DECISION_TIME` from `af_wire::durable_task`.
+
 The reply can be up to 32 MiB.
 
 The daemon skips retries if it cannot tell whether the provider received the request.
@@ -296,14 +321,33 @@ It also refuses force pushes, merges and deployments.
 When linking a task to a pull request, the daemon reads the request, branch and latest commit without inspecting workflow files.
 
 **Granting write access also allows changes to GitHub workflows.**
-The fleet's write token includes `workflows: write`.
+The fleet's write token includes `workflows: write` when the account allows it.
+Without it, the daemon refuses a change to a workflow file before sending anything, and says how to allow it.
 GitHub runs the repository's workflows on commits the fleet pushes, with any secrets those workflows load.
 
 The repository owner accepts that risk by granting write access, just as for a person with push access.
 
 Only ordinary files with mode `100644` can change.
-Symlinks, submodule changes and other file modes block publication.
+Symlinks, submodule changes and other file modes block publication, and the refusal names the file.
 Before sending, the daemon rebuilds the proposed file tree from its base and compares it with the tree the runner tested.
+
+No count of files or folder depth limits a change.
+Its files travel in one runner message of at most 32 MiB, and encoding makes them a third longer.
+
+The runner reads the change with the sandbox's own `git`, once before the validation command and once after it.
+Both readings must match.
+
+The fleet controls everything in its checkout, so `git` opens a scratch repository beside it instead.
+No setting, hook or filter from the checkout runs.
+The files and trees it writes stay in the checkout's own objects, so the next publication has the last one to compare with.
+
+- The repository's `.gitattributes` decide line ends, for edited files only.
+- An ignored file is published only once the fleet stages it.
+- A sparse checkout is refused, because its missing files would read as deletions.
+
+The validation command may run for the working time its run has left.
+After that, the run still has the time kept for its goal check and its hand-off.
+A failed command returns the start and the end of its output, up to 40,000 bytes, with the cut marked.
 
 The daemon records the planned write, called an effect, before contacting GitHub.
 It saves the expected commit and a fingerprint of the request.
@@ -311,8 +355,19 @@ A task can have only one unresolved publication at a time.
 
 - If GitHub reports `Expected branch to point to` on `createCommitOnBranch`, the [publisher](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs) knows the write failed.
   It marks the effect `refused` and updates the task to the live head, just as if it had detected the change before sending.
-- A lost acknowledgement, timeout, HTTP 5xx response or other GraphQL error leaves the effect `unknown` (`UZ-DT-010`).
+- If GitHub answers the write with any other error, it wrote nothing.
+  The effect is `refused`, the fleet reads GitHub's own words, and it can publish again.
+- A lost acknowledgement, timeout or HTTP 5xx response leaves the effect `unknown` (`UZ-DT-010`).
+  So does GitHub's "Something went wrong", which says that GitHub does not know either.
   The daemon must read the branch to find out what happened before it can safely retry.
+
+To settle an `unknown` effect, the daemon reads the branch back to the commit the change was written on, however many commits followed.
+
+The daemon has 90 seconds to rebuild a change and 90 more to write it (`PUBLICATION_TIME`).
+A write may outlast the runner heartbeat it started under, but not the task's own end.
+
+The daemon reads each folder the change touches once and sends text files in one request.
+GitHub allows 80 requests a minute that create content, and each file that is not text needs one.
 
 When the runner offers `propose_change`, its instructions tell the model to use that tool for publication.
 The runner refuses `git push`.
@@ -322,7 +377,13 @@ If the tool is unavailable, `withheld_by` identifies the reason as `no_shell` or
 
 Several tasks can work on one pull request.
 When a person or another task advances the branch, the daemon updates the stored head and file tree without changing the checkpoint.
+
 If GitHub is unreachable during this refresh, the task stays `ready` and keeps the stored head.
+The daemon asks again after two seconds, doubling the wait to a minute, until GitHub answers.
+
+If GitHub says the repository or pull request is gone (404, 410 or 451), the task is `blocked`.
+Its report says what to check before resuming it.
+The daemon follows a renamed repository on GitHub's own host.
 
 A run that detects a new head stops without saving because it based its edits on the previous commit.
 It logs `task_save_skipped` with `reason` set to `head_moved`.
@@ -367,7 +428,7 @@ The runner uses `L/durable_tasks/` for bindings, inputs, input receipts, decisio
 
 ## Limits
 
-The ten-minute limit applies to each attempt.
+[Row DT05](./config_reference.md#durable-tasks-and-the-goal-check) limits the time of each attempt.
 A task has no deadline or limit on total running time, runs, publications or decision calls.
 The fleet has no separate budget, so the payer's balance is the only spending limit.
 

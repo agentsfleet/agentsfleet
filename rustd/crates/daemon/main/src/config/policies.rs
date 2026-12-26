@@ -8,7 +8,7 @@ pub(super) fn read(
 ) -> Result<OperationalSettings, crate::preflight::Refusal> {
     let tasks = garde::Unvalidated::new(settings.fleet.durable_tasks)
         .validate()
-        .map_err(|report| invalid(format!("fleet.tasks: {report}")))?;
+        .map_err(|report| invalid(format!("fleet.durable_tasks: {report}")))?;
     Ok(OperationalSettings {
         outbound_retries: afd_outbound::retry::RetryPolicy::new(
             &garde::Unvalidated::new(settings.outbound.retries)
@@ -76,7 +76,6 @@ mod tests {
     fn out_of_range_retry_and_export_settings_refuse_startup_by_section()
     -> Result<(), Box<dyn std::error::Error>> {
         for (contents, section) in [
-            ("[outbound.retries]\nmax_attempts = 11", "outbound.retries"),
             ("[outbound.retries]\nmax_attempts = 0", "outbound.retries"),
             (
                 "[telemetry]\nmetrics_export_interval_seconds = 0",

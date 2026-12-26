@@ -16,11 +16,11 @@
  * reported as skipped, with the reason, never passed.
  */
 import { expect, test } from "@playwright/test";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import { signInAs } from "./fixtures/auth";
 import { clientFor, FixtureHttpError } from "./fixtures/api-client";
 import { FIXTURE_KEY } from "./fixtures/constants";
-import { CONNECTOR_SERVICE_SLACK } from "./fixtures/access";
+import { APP_SERVICE_SLACK } from "./fixtures/access";
 import { ensureSecondWorkspace } from "./fixtures/seed";
 
 const JOURNEY_WORKSPACE = "fixture-browser-connect-journey";
@@ -33,10 +33,10 @@ const SLACK_CONSENT = "https://slack.com/**";
 const APP_NOT_CONFIGURED = "UZ-APP-001";
 const UNAVAILABLE = 503;
 
-async function slackEntry(workspaceId: string): Promise<ConnectorCatalogEntry> {
-  const catalogue = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(`/v1/tenants/me/apps?workspace_id=${workspaceId}`);
-  const entry = catalogue.find(row => row.id === CONNECTOR_SERVICE_SLACK);
-  if (!entry) throw new Error("the connector catalogue no longer lists Slack");
+async function slackEntry(workspaceId: string): Promise<AppCatalogEntry> {
+  const catalogue = await clientFor(FIXTURE_KEY.regular).get<AppCatalogEntry[]>(`/v1/tenants/me/apps?workspace_id=${workspaceId}`);
+  const entry = catalogue.find(row => row.id === APP_SERVICE_SLACK);
+  if (!entry) throw new Error("the app catalogue no longer lists Slack");
   return entry;
 }
 
@@ -85,7 +85,7 @@ test.describe("connect Slack", () => {
 
     // The connect the page withholds is refused by the daemon too, not merely hidden.
     const refused: unknown = await clientFor(FIXTURE_KEY.regular)
-      .post(`/v1/tenants/me/apps/${CONNECTOR_SERVICE_SLACK}/connect?workspace_id=${workspaceId}`, {})
+      .post(`/v1/tenants/me/apps/${APP_SERVICE_SLACK}/connect?workspace_id=${workspaceId}`, {})
       .then(() => null, (error: unknown) => error);
     expect(refused).toBeInstanceOf(FixtureHttpError);
     expect(refused).toMatchObject({ status: UNAVAILABLE, message: expect.stringContaining(APP_NOT_CONFIGURED) });

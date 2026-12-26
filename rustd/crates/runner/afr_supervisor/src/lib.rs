@@ -92,7 +92,7 @@ pub(crate) struct Runner {
     /// The daemon.
     pub(crate) plane: ControlPlane,
     pub(crate) downlink: downlink::Downlink,
-    pub(crate) assignments: tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    pub(crate) assignments: tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     /// The storage root.
     pub(crate) home: StorageHome,
     /// Builds each run's sandbox.
@@ -257,7 +257,7 @@ async fn serve_from_with(
 
 type BuiltLessee = (
     downlink::Downlink,
-    tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     Arc<Lessee>,
 );
 
@@ -302,10 +302,11 @@ fn build_lessee(
 async fn serve_composed(
     lessee: Arc<Lessee>,
     downlink: downlink::Downlink,
-    assignments: tokio::sync::mpsc::Receiver<downlink::Assigned>,
+    assignments: tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     (probe, sandboxes): (&HostProbe, &std::path::Path),
 ) -> Result<()> {
     let (assignment, watching) = watch::channel(Assignment::initial());
+    let drained = CancellationToken::new();
     let heartbeat = Heartbeat::new(
         &lessee.plane,
         probe,
@@ -314,10 +315,13 @@ async fn serve_composed(
         sandboxes,
     )
     .with_sandboxes_max(lessee.engine.admission_bound().map(|b| b.sandboxes_max))
-    .keep_beating(&assignment, &lessee.halt);
+    .keep_beating_until(&assignment, &lessee.halt, &drained);
     let pool = worker_pool::serve(Arc::clone(&lessee), watching, assignments);
     let duties = shutdown::finish(&lessee.halt, async {
-        tokio::join!(heartbeat, pool);
+        tokio::join!(heartbeat, async {
+            pool.await;
+            drained.cancel();
+        });
     });
     tokio::pin!(duties);
     // The connection remains available while accepted workers finish and their reports settle.

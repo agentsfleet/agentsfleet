@@ -18,7 +18,7 @@ import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
-import { clipMarked, mayBeClipped, stringArg } from "./presentation/tool-call-text";
+import { isClipped, stringArg } from "./presentation/tool-call-text";
 
 type ToolDetailsProps = {
   card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
@@ -37,8 +37,8 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
   const structured = state === CELL_STATE.SUCCEEDED ? subagentOutput(name, outcome?.outputHead ?? outcome?.outputTail, args, outcome?.outputTail) : null;
   const plan = name === TOOL_NAME.UPDATE_PLAN && card.body.kind === TOOL_BODY.PLAN && card.body.steps.length > 0 && !showOutcome ? card.body : undefined;
   const shortenedPlan = plan && (
-    mayBeClipped(plan.explanation ?? "") ||
-    plan.steps.some(({step}) => mayBeClipped(step)) ||
+    isClipped(plan.explanation ?? "") ||
+    plan.steps.some(({step}) => isClipped(step)) ||
     (outcome?.outputLineCount ?? 0) > plan.steps.length + Number(Boolean(plan.explanation))
   );
   const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : undefined;
@@ -79,9 +79,9 @@ export function ToolCallDetails(props: ToolDetailsProps) {
   const {Icon, weight} = receiptIcon(name, kind);
   if (compact) {
     const onlyServer = resourceList(name) && args && Object.keys(args).length === 1
-      && typeof args.server === "string" && !!args.server && !mayBeClipped(args.server) && !args.server.includes("\n");
+      && typeof args.server === "string" && !!args.server && !isClipped(args.server) && !args.server.includes("\n");
     return <>
-      {taskText && <FleetMarkdown external preserveBreaks>{clipMarked(taskText)}</FleetMarkdown>}
+      {taskText && <FleetMarkdown external preserveBreaks>{taskText}</FleetMarkdown>}
       {body}
       {argsText === undefined || onlyServer ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
     </>;
@@ -91,7 +91,7 @@ export function ToolCallDetails(props: ToolDetailsProps) {
     {copy}</>} footer={footer}>
       <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label has-[[data-tool-duration]]:pt-lg" : "py-lg leading-[1.65]")}>
         <CallDuration running={state === CELL_STATE.RUNNING} />
-        {taskText ? <FleetMarkdown external preserveBreaks>{clipMarked(taskText)}</FleetMarkdown> : null}
+        {taskText ? <FleetMarkdown external preserveBreaks>{taskText}</FleetMarkdown> : null}
         {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}
         {plan && fullOutput ? null : <ToolCallInputPreview copy={card} />}
         {body}

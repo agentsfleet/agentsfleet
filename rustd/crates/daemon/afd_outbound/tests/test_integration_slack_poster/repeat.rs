@@ -15,6 +15,7 @@ fn marker(fixture: &Fixture) -> AnswerMarker {
         fleet_id: job.fleet_id.into(),
         turn_id: job.turn_id.into(),
         part: None,
+        chunk: None,
     }
 }
 
@@ -229,6 +230,40 @@ async fn a_repeat_whose_grant_names_no_bot_user_posts_without_looking() {
             .collect::<Vec<_>>(),
         [true],
         "one post and no thread read"
+    );
+
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_multi_part_repeat_resumes_from_the_first_missing_chunk() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    fixture.seal_grant(BOT_TOKEN).await;
+
+    let mut job = fixture.job();
+    // 40,005 'a' characters split into two Slack chunks (40,000 + 5).
+    job.answer = "a".repeat(40_005);
+
+    let slack = slack_answering(200, r#"{"ok":true}"#).await;
+    let chunk0 = marker(&fixture).for_chunk(0);
+    slack.answer(THREAD, 200, &thread_holding(&chunk0));
+    let verdict = fixture.poster(&slack.api_base()).redeliver(&job).await;
+
+    assert_eq!(verdict, Verdict::Delivered);
+    let posts: Vec<_> = slack
+        .requests()
+        .into_iter()
+        .filter(Request::is_post)
+        .collect();
+    assert_eq!(posts.len(), 1, "chunk 0 must not be reposted");
+    let post = posts.first().expect("one post verified above");
+    assert_eq!(post.field("text"), Some("aaaaa"));
+    assert_eq!(
+        post.body
+            .pointer("/metadata/event_payload/chunk")
+            .and_then(serde_json::Value::as_u64),
+        Some(1)
     );
 
     fixture.cleanup().await;

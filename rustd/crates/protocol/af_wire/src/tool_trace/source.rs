@@ -90,13 +90,13 @@ pub(crate) fn requested_source(
     let arg = args.get("url").and_then(serde_json::Value::as_str);
     // The saved trace cuts arguments at the leaf limit and may drop the
     // whole object. The uncut item and live payload keep the complete URL.
-    match arg {
-        Some(url) if bounded && url.len() >= super::ARGS_LEAF_MAX_BYTES => {
-            page.url.starts_with(url)
-        }
-        Some(url) => page.url == url,
-        None => false,
+    let cut = arg
+        .filter(|url| bounded && url.len() >= super::ARGS_LEAF_MAX_BYTES)
+        .and_then(|url| url.strip_suffix(super::CUT_MARK));
+    if let Some(kept) = cut {
+        return page.url.starts_with(kept);
     }
+    arg.is_some_and(|url| page.url == url)
 }
 
 /// The first fetch citation is the requested page. Later citations can only
@@ -121,6 +121,31 @@ mod tests {
     use super::*;
     use crate::tool_trace::ToolTrace;
     use serde_json::json;
+
+    // Value: protects=a run that fetched a long address keeps its trace;
+    // fails_when=the mark that ends the cut address is read as part of it.
+    #[test]
+    fn a_fetched_page_is_matched_by_the_start_of_its_cut_address() -> Result<(), serde_json::Error>
+    {
+        let page = format!("https://docs.test/{}", "a".repeat(400));
+        let kept = page
+            .get(..super::super::ARGS_LEAF_MAX_BYTES - 3)
+            .unwrap_or_default();
+        for (url, usable) in [
+            (format!("{kept}…"), true),
+            (format!("{}…", kept.replacen("docs", "evil", 1)), false),
+            ("https://docs.test/…".to_owned(), false),
+            ("…".to_owned(), false),
+        ] {
+            let encoded =
+                json!({"calls":[{"call_id":"1","name":"web_fetch","arguments":{"url":url},
+                "status":"succeeded","duration_ms":1,"sources":[{"url":page}]}]})
+                .to_string();
+            let parsed: ToolTrace<'_> = serde_json::from_str(&encoded)?;
+            assert_eq!(parsed.validate().is_ok(), usable, "{url}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn untrusted_sources_cannot_persist_active_urls_signed_destinations_or_redirect_titles()

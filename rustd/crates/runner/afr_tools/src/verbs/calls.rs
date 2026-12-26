@@ -35,8 +35,11 @@ pub enum ScheduleCall<'a> {
         /// Keep the recurring timer alive after its owning task completes.
         daemon: bool,
     },
-    /// List active timers of the fleet.
-    List,
+    /// List active timers of the fleet, the next to fire first.
+    List {
+        /// The cursor an earlier page named, for the one after it.
+        starting_after: Option<&'a str>,
+    },
     /// Cancel an armed timer of the fleet.
     Cancel {
         /// The timer identifier.
@@ -155,8 +158,11 @@ pub enum SubagentCall<'a> {
         /// Message body to deliver.
         message: &'a str,
     },
-    /// List subagent lanes in the caller's conversation tree.
-    List,
+    /// List subagent lanes in the caller's conversation tree, newest first.
+    List {
+        /// The cursor an earlier page named, for the one after it.
+        starting_after: Option<&'a str>,
+    },
     /// Recursively cancel one subagent lane and all its descendants.
     Kill {
         /// Target child lane identifier.

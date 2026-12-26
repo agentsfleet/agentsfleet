@@ -70,8 +70,6 @@ pub enum DecisionAnswer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionInvalid {
-    /// No model evidence, or a model outside the frozen accepted set.
-    Model,
     /// Missing, unparseable or internally inconsistent token accounting.
     Usage,
     /// Answers are absent, duplicate, incomplete, mismatched or out of range.
@@ -102,7 +100,8 @@ pub enum DecisionOutcome {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionResult {
-    /// Provider-reported name, without claiming an observable serving revision.
+    /// The model name the provider answered with, kept as information: any
+    /// name, or none, is accepted.
     pub reported_model: Option<String>,
     /// Measured usage, or an unknown reservation when unavailable.
     pub usage: Option<DecisionUsage>,

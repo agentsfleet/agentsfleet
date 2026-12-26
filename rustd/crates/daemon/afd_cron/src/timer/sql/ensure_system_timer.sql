@@ -14,6 +14,7 @@ DO UPDATE SET
     -- `stamp_fired` or `reschedule_system_claim` from an older sweep affects
     -- 0 rows rather than clobbering work armed while that sweep was running.
     fired_count = CASE
+        -- not a limit: the column's last number, after which it counts from zero
         WHEN loops.timers.fired_count < 2147483647 THEN loops.timers.fired_count + 1
         ELSE 0
     END,

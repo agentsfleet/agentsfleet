@@ -24,6 +24,7 @@ import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import { ChatThread } from "../shared/chat/ChatThread";
+import { useSlowRequest } from "../shared/chat/use-slow-request";
 import { SteerComposer } from "../conversation/composer/SteerComposer";
 import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelContext";
 import { useNewFleetModels } from "./use-new-fleet-models";
@@ -36,7 +37,6 @@ import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./Repository
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
-const NAVIGATION_RECOVERY_MS = 5_000;
 const WORKSPACE_DEFAULT = { ref: "@workspace-default", label: "Default model" };
 const ignore = (): void => undefined;
 
@@ -81,14 +81,9 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
   });
-  const [recoveryHref, setRecoveryHref] = useState<string | null>(null);
   const { destination } = creation;
-  const visibleRecoveryHref = destination && recoveryHref === destination ? recoveryHref : null;
-  useEffect(() => {
-    if (!destination) return;
-    const timer = window.setTimeout(() => setRecoveryHref(destination), NAVIGATION_RECOVERY_MS);
-    return () => window.clearTimeout(timer);
-  }, [destination]);
+  const slowCreate = useSlowRequest(creation.creating && destination === null);
+  const slowOpen = useSlowRequest(destination !== null);
 
   const choice = useMemo<FleetModelChoice>(
     () => ({
@@ -108,7 +103,6 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     }),
     [models, draft.model, defaultModel, loading, error, open, key],
   );
-
   const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
   const adapter = useMemo(
     () => ({
@@ -154,9 +148,14 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         <NewFleetDraftSync storageKey={key} creating={creation.creating} />
         {creation.creating ? (
           <RouteLoading label="Starting your fleet…">
-            {visibleRecoveryHref ? (
+            {slowCreate ? (
+              <Button type="button" variant="outline" onClick={creation.cancel}>
+                Cancel
+              </Button>
+            ) : null}
+            {destination && slowOpen ? (
               <Button asChild variant="outline">
-                <a href={visibleRecoveryHref}>Open fleet conversation</a>
+                <a href={destination}>Open fleet conversation</a>
               </Button>
             ) : null}
           </RouteLoading>

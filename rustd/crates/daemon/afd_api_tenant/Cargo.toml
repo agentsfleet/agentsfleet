@@ -42,7 +42,6 @@ af_core.workspace = true
 # A garde report answered with the route's own sentence (`Sentences`), and the
 # shared `?limit` bound.
 af_validate.workspace = true
-const_format.workspace = true
 garde.workspace = true
 afd_turns.workspace = true
 # Native task ownership and keyset values used by fleet task reads.

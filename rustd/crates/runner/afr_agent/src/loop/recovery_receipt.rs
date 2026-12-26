@@ -75,12 +75,12 @@ impl Harness<'_, '_> {
             Ok(RecoverySave::Committed(_)) => {
                 self.durable_task_report = None;
                 tracing::warn!(event = "run_checkpoint_receipt_mismatch", error_code = %af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE);
-                return Some(Ending::Stopped);
+                return Some(self.save_failed());
             }
             Err(failure) => {
                 self.durable_task_report = None;
                 tracing::warn!(event = "run_checkpoint_cleanup_failed", error_code = %failure.code());
-                return Some(Ending::Stopped);
+                return Some(self.save_failed());
             }
         }
         None

@@ -31,7 +31,7 @@ const DETAIL_APP_NAME: &str = "This name belongs to an app; connect it from Apps
 const DETAIL_KIND_REQUIRED: &str = "kind is required; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
 const DETAIL_KIND_INVALID: &str = "unknown kind; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
 const DETAIL_KIND_CONNECTION: &str =
-    "connection secrets are managed by Connectors and cannot be written directly";
+    "connection secrets are managed by Apps and cannot be written directly";
 const DETAIL_KIND_ENCRYPTION_KEY: &str =
     "encryption_key secrets are managed by the platform and cannot be written directly";
 const DETAIL_KIND_MCP_TOKEN: &str =
@@ -119,7 +119,7 @@ pub(crate) async fn provider_named<D: TenantPlane>(
     event: &'static str,
 ) -> Result<Option<Provider>, Refusal> {
     services
-        .connectors()
+        .apps()
         .mcp()
         .resolve(id)
         .await
@@ -251,14 +251,14 @@ fn check_known_platform_name(
     app: Option<Provider>,
     storage_credential_name: &str,
 ) -> Result<(), Refusal> {
-    let connectors: Vec<&str> = app.iter().map(|provider| provider.id()).collect();
+    let app_ids: Vec<&str> = app.iter().map(|provider| provider.id()).collect();
     let search_vendors: Vec<&str> = afd_fleet::run::web::VendorName::ALL
         .iter()
         .map(|v| v.name())
         .collect();
     if PlatformName::parse_known(
         name.as_str(),
-        &connectors,
+        &app_ids,
         afd_credential::provider::DECISION_API_IDS,
         &search_vendors,
         Some(storage_credential_name),

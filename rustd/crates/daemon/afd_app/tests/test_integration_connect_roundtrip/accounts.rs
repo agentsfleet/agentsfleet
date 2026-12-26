@@ -47,7 +47,7 @@ async fn linear_and_zoho_callbacks_bind_the_verified_account_to_the_connecting_w
     for (provider, account) in [(Provider::Linear, linear_org), (Provider::Zoho, zoho_org)] {
         cases::connect_provider(&round, provider, Some("eu")).await;
         if provider == Provider::Zoho {
-            round.connectors.shutdown_webhooks().await;
+            round.apps.shutdown_webhooks().await;
         }
         let handle = round
             .grants()
@@ -168,7 +168,7 @@ async fn jira_orphan_webhook_is_unregistered_when_install_is_removed_mid_flight(
         .await
         .expect("delete install mid-flight");
     fixture.release.notify_one();
-    round.connectors.shutdown_webhooks().await;
+    round.apps.shutdown_webhooks().await;
     assert!(
         fixture.unreg.load(Ordering::SeqCst),
         "orphaned Jira webhook must be unregistered when install row is gone"

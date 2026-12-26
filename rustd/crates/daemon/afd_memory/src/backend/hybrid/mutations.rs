@@ -5,6 +5,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
 use jiff::Timestamp;
+use sqlx::PgConnection;
 
 use super::store::{PreparedMutation, acquire, begin_memory_tx, db_err};
 use crate::backend::{BackendError, MemoryScope};
@@ -17,12 +18,16 @@ const FK_ENTRIES_FLEET_WORKSPACE: &str = "fk_entries_fleet_workspace";
 
 /// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction
 /// using at most three batched statements (one per operation kind).
+///
+/// Each fact is dated `settled_at`, when its turn settled, and none that a later
+/// turn has written since is changed. Earlier turns still to be saved are told
+/// what was deleted.
 pub(super) async fn apply_mutations(
     database: &Db,
     entropy: &Entropy,
     scope: &MemoryScope,
     mutations: Vec<PreparedMutation>,
-    now: Timestamp,
+    settled_at: Timestamp,
 ) -> Result<(), BackendError> {
     if mutations.is_empty() {
         return Ok(());
@@ -37,7 +42,7 @@ pub(super) async fn apply_mutations(
                 shared,
             } => {
                 let id = entropy
-                    .uuid7(now)
+                    .uuid7(settled_at)
                     .map_err(|err| BackendError::Unavailable(err.to_string()))?;
                 inserts.push(id, true, content, shared, embedding);
             }
@@ -52,7 +57,7 @@ pub(super) async fn apply_mutations(
     }
     let mut connection = acquire(database).await?;
     let mut tx = begin_memory_tx(&mut connection).await?;
-    let ts = jiff_sqlx::ToSqlx::to_sqlx(now);
+    let ts = jiff_sqlx::ToSqlx::to_sqlx(settled_at);
     if !inserts.ids.is_empty()
         && let Err(err) = sqlx::query(INSERT_FACT)
             .bind(&inserts.ids)
@@ -89,16 +94,35 @@ pub(super) async fn apply_mutations(
             .map_err(db_err)?;
     }
     if !deletes.is_empty() {
-        sqlx::query(DELETE_FACT)
-            .bind(&deletes)
-            .bind(&scope.fleet_id)
-            .bind(&scope.workspace_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
+        delete_facts(&mut tx, scope, &deletes, settled_at).await?;
     }
     tx.commit().await.map_err(db_err)?;
     Ok(())
+}
+
+/// Deletes the facts `ids`, and tells the earlier turns still to be saved what
+/// they said.
+async fn delete_facts(
+    connection: &mut PgConnection,
+    scope: &MemoryScope,
+    ids: &[Uuid7],
+    settled_at: Timestamp,
+) -> Result<(), BackendError> {
+    let forgotten: Vec<String> = sqlx::query_scalar(DELETE_FACT)
+        .bind(ids)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .bind(jiff_sqlx::ToSqlx::to_sqlx(settled_at))
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(db_err)?;
+    if forgotten.is_empty() {
+        return Ok(());
+    }
+    let whose = (&scope.workspace_id, &scope.fleet_id);
+    crate::ingest::tell_forgotten(connection, whose, &forgotten, settled_at)
+        .await
+        .map_err(db_err)
 }
 
 #[derive(Default)]

@@ -94,16 +94,13 @@ export function useAccountSessions(client: AccountSettingsClient) {
   return {state, pending: operation !== null, refresh, revoke, revokeOthers};
 }
 
-
-const SESSION_PAGE_LIMIT = 100;
-
-/** Read the complete target set before revoking; a failed page must not imply success. */
+/** Read the complete target set before revoking, however many pages it takes; a failed page must not imply success. */
 async function otherSessionIds(client: AccountSettingsClient, current: () => boolean): Promise<string[]> {
   const ids = new Set<string>();
   const ownIds = new Set<string>();
   const offsets = new Set<number>();
   let offset = 0;
-  for (let page = 0; page < SESSION_PAGE_LIMIT; page += 1) {
+  for (;;) {
     if (!current()) throw new Error("Account changed");
     offsets.add(offset);
     const result = await client.listSessions(offset);
@@ -117,5 +114,4 @@ async function otherSessionIds(client: AccountSettingsClient, current: () => boo
     if (offsets.has(next)) throw new Error("Session paging repeated");
     offset = next;
   }
-  throw new Error("Session paging exceeded its bound");
 }

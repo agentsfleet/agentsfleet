@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { Button, Card, CardDescription, CardFooter, CardHeader, PageTitle } from "@agentsfleet/design-system";
 import { CaretRightIcon, PlugsConnectedIcon, SquaresFourIcon } from "@phosphor-icons/react/ssr";
-import { connectorFailureCopy, connectorReturnPath } from "@/lib/apps/completion";
+import { appFailureCopy, appReturnPath } from "@/lib/apps/completion";
 
 export const dynamic = "force-dynamic";
 
 // Outside the dashboard group so a failed callback can explain itself without
-// waiting for billing, invites or connector status. No provider query is echoed.
-export default async function ConnectorCompletionPage({ searchParams }: {
+// waiting for billing, invites or app status. No provider query is echoed.
+export default async function AppCompletionPage({ searchParams }: {
   searchParams: Promise<{ reason?: string | string[]; return_to?: string | string[] }>;
 }) {
   const { reason, return_to: returnTo } = await searchParams;
-  const destination = connectorReturnPath(returnTo);
-  const { title, description } = connectorFailureCopy(reason);
+  const destination = appReturnPath(returnTo);
+  const { title, description } = appFailureCopy(reason);
   return (
     <main aria-labelledby="connection-title" className="grid min-h-dvh place-items-center bg-background p-xl sm:p-2xl">
       <Card className="w-full max-w-auth-card overflow-hidden p-0">

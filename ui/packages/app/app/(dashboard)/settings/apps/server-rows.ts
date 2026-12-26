@@ -1,18 +1,18 @@
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
 /** One line of the MCP list: an app to sign in to, a server, or an app and the server it is reached through. */
-type ServerRow = {app: ConnectorCatalogEntry; server?: undefined} | {app?: ConnectorCatalogEntry; server: McpServer};
+type ServerRow = {app: AppCatalogEntry; server?: undefined} | {app?: AppCatalogEntry; server: McpServer};
 
 // Keep one directory row for a manually configured provider until OAuth is connected.
-export function serverRows(hosted: ConnectorCatalogEntry[], servers: McpServer[]): ServerRow[] {
+export function serverRows(hosted: AppCatalogEntry[], servers: McpServer[]): ServerRow[] {
   const hostedIds = new Set(hosted.map(app => app.id));
   const managed = new Map(
     servers
       .filter(server => hostedIds.has(server.slug))
       .map(server => [server.slug, server]),
   );
-  const manual = new Map<string, ConnectorCatalogEntry>();
+  const manual = new Map<string, AppCatalogEntry>();
   const rows = hosted.flatMap((app): ServerRow[] => {
     const server = managed.get(app.id);
     if (app.connected && server) return [{app, server}];

@@ -92,7 +92,7 @@ async fn a_person_opens_a_fleets_network() {
     assert_eq!(
         network(&f, &fleet).await,
         ("public".to_owned(), false),
-        "a new fleet defaults to Allow all"
+        "a new fleet starts with Public internet on"
     );
 
     let body = json!({"http_egress": "restricted", "package_domains": true});

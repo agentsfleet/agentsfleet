@@ -2,7 +2,7 @@
 //!
 //! `app_events_route.rs` proves the two refusals that happen before the
 //! vault. Everything past them needs one, because
-//! `verified_connector_events` reads the `<provider>-app` bag's
+//! `verified_app_events` reads the `<provider>-app` bag's
 //! `signing_secret` out of the platform admin workspace — so a suite about what
 //! a VERIFIED delivery earns cannot exist without a sealed bag.
 //!

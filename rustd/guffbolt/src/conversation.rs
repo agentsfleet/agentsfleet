@@ -57,6 +57,14 @@ pub trait Conversation: Send + Sync {
         ready(Fitted::Ready(Window::whole(self.transcript().messages())))
     }
 
+    /// Whether a call that ended in `failure` is made once more, over a window
+    /// [`Self::window`] fits anew: yes when the provider refused the last one
+    /// as longer than its model reads and this conversation can be shortened.
+    /// Asked at most once for each call. The default ends the loop.
+    fn refit(&mut self, _failure: &Self::Failure) -> bool {
+        false
+    }
+
     /// The model the next call goes to.
     fn model(&self) -> &Self::Model;
 

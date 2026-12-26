@@ -45,12 +45,12 @@ fn a_half_missing_or_empty_is_refused_by_its_name() {
     }
 }
 
-/// R2 issues neither half past 256 bytes; the bound is declared once, and the
-/// fault names the half that is over, the first when both are.
+/// Both halves follow the shared text ceiling (`CH01`), and the fault names
+/// the half that is over, the first when both are.
 #[test]
 fn a_half_past_the_bound_is_refused_by_its_name() {
-    let longest = "k".repeat(256);
-    let too_long = "k".repeat(257);
+    let longest = "k".repeat(af_validate::TEXT_MAX_CHARS);
+    let too_long = "k".repeat(af_validate::TEXT_MAX_CHARS + 1);
 
     assert_eq!(
         parsed(&pair(&longest, &longest)).err(),
@@ -83,5 +83,36 @@ fn an_unknown_field_or_a_body_that_is_not_an_object_is_malformed() {
         "",
     ] {
         assert_eq!(parsed(json).err(), Some(BagFault::Malformed), "{json:?}");
+    }
+}
+
+/// A private store may sit under a long host name, over 200 characters here; what
+/// is not an address of a host over HTTPS is still refused.
+#[test]
+fn a_storage_address_may_be_long_and_must_be_an_https_origin() {
+    let label = "storage".repeat(7);
+    let long = format!("https://{label}.{label}.{label}.{label}.example.test");
+    let refused = [(
+        "endpoint".to_owned(),
+        "must be an https:// origin naming a host, with no credentials, path, query or fragment"
+            .to_owned(),
+    )];
+    for (endpoint, broken) in [
+        (long.as_str(), &[][..]),
+        ("http://storage.example.test", &refused),
+        ("https://storage.example.test/bucket", &refused),
+    ] {
+        let config = super::super::CheckpointStorageConfig {
+            endpoint: endpoint.to_owned(),
+            bucket: "test-bucket".to_owned(),
+            credential_name: "r2".to_owned(),
+        };
+        let report = garde::Unvalidated::new(config).validate().err();
+        let named: Vec<_> = report
+            .iter()
+            .flat_map(garde::Report::iter)
+            .map(|(path, error)| (path.to_string(), error.to_string()))
+            .collect();
+        assert_eq!(named, broken, "{endpoint}");
     }
 }

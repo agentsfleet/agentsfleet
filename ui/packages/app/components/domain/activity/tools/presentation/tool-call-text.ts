@@ -2,17 +2,13 @@ import type { JsonValue, ToolArgs } from "@/lib/streaming/fleet-stream-tool-trac
 import { truncate } from "@/lib/utils";
 
 // The text a tool cell draws from a call's arguments and output, read the way
-// the runner wrote it: argument strings it may have cut at its leaf cap,
-// sandbox paths, lines, and terminal output. Split out of `tool-call-copy` so
+// the runner wrote it: argument strings it may have cut short, sandbox paths, lines, and terminal output. Split out of `tool-call-copy` so
 // every copy map shares one reading.
 
-/** `af_wire::tool_trace::ARGS_LEAF_MAX_BYTES`: the runner cuts any longer
- * argument string to this many bytes, on a character boundary, unmarked. */
-export const ARGS_LEAF_MAX_BYTES = 256;
-/** Marks text the runner may have cut short at its argument leaf cap. */
+/** Where the runner cut a text short, it says so with this: at the end of an
+ * argument or an output's first lines, at the start of its last lines
+ * (`afr_agent::trace`). How much it keeps is its own business. */
 export const CLIP_MARK = "…";
-// A cut lands on the last whole character, at most one character short.
-const UTF8_MAX_CHAR_BYTES = 4;
 const WORKSPACE_ROOT = "/workspace/";
 const PATH_ARG = "path";
 const LINE_BREAK = /\r?\n/;
@@ -24,18 +20,12 @@ const TERMINAL_CONTROL = /\u001B\[[0-?]*[ -/]*[@-~]|\u001B[\]PX^_][^\u0007\u001B
 const CARRIAGE_RETURN = "\r";
 // A line ending in a return leaves its text on screen; only text after one overwrites.
 const TRAILING_RETURNS = /\r+$/;
-const UTF8 = new TextEncoder();
 // A one-line preview for the row; opening the call shows its whole arguments.
 const COMPACT_ARGS_MAX_CHARS = 120;
 
-/** Whether a string argument may have been cut by the runner. */
-export function mayBeClipped(text: string): boolean {
-  return UTF8.encode(text).length > ARGS_LEAF_MAX_BYTES - UTF8_MAX_CHAR_BYTES;
-}
-
-/** Text marked where the runner may have cut it short. */
-export function clipMarked(text: string): string {
-  return mayBeClipped(text) ? `${text}${CLIP_MARK}` : text;
+/** Whether the runner cut this argument, or an output's first lines, short. */
+export function isClipped(text: string): boolean {
+  return text.endsWith(CLIP_MARK);
 }
 
 /** A sandbox path as the operator reads it: relative to the workspace. */
@@ -82,16 +72,22 @@ export function scalarArg(args: ToolArgs | undefined, key: string): string | und
   return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
 }
 
-/** The path a call names, relative to the workspace and marked where the
- * runner may have cut it. */
-export function pathArg(args: ToolArgs | undefined): string {
-  return clipMarked(workspacePath(stringArg(args, PATH_ARG) ?? ""));
+/** A URL argument and the page it names, the cut mark kept only when the cut fell in its path. */
+export function urlArg(raw: string): {url: URL; page: string} | null {
+  const cut = isClipped(raw);
+  const url = URL.parse(cut ? raw.slice(0, -CLIP_MARK.length) : raw);
+  return url && {url, page: `${url.origin}${url.pathname}${cut && !url.search && !url.hash ? CLIP_MARK : ""}`};
 }
 
-/** A text argument's first line, marked if the line or the text was cut. */
+/** The path a call names, relative to the workspace. */
+export function pathArg(args: ToolArgs | undefined): string {
+  return workspacePath(stringArg(args, PATH_ARG) ?? "");
+}
+
+/** A text argument's first line, marked when there is more. */
 export function firstLine(text: string): string {
   const [first = ""] = linesOf(text);
-  return mayBeClipped(text) || first.length < text.trimEnd().length ? `${first}${CLIP_MARK}` : first;
+  return first.length < text.trimEnd().length ? `${first}${CLIP_MARK}` : first;
 }
 
 /** Arguments as they came, compact and bounded: `name(arguments)`. */

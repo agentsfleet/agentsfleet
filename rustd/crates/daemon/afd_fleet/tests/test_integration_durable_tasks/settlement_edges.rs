@@ -27,6 +27,7 @@ async fn settlement_heavy_usage_question_snapshot_mismatch_and_original_request_
     exercise(settle_many_runs_on_unread_input).await;
     exercise(settle_blocked_waiting_question).await;
     exercise(settle_snapshot_mismatch).await;
+    exercise(settle_stopped_while_reporting).await;
     exercise(original_request_on_expired_run_keeps_heavy_task).await;
 }
 
@@ -164,6 +165,34 @@ async fn settle_snapshot_mismatch(case: &Case) {
             .context
             .state,
         DurableTaskState::Blocked
+    );
+}
+
+/// A person stops the task while its run's report waits: the stop stands, and
+/// the run's own claim about the task gives way to what happened.
+async fn settle_stopped_while_reporting(case: &Case) {
+    let task = attach_task(case, "stopped-reporting").await;
+    let at = af_core::clock::after(case.held.now, crate::report_seed::SLICE);
+    Box::pin(race_report_mutation(
+        case,
+        &task,
+        "UPDATE fleet.tasks SET status = 'cancelled', stop_generation = stop_generation + 1 \
+         WHERE id = $1",
+        at,
+    ))
+    .await;
+
+    let snapshot = case.tasks.read(&case.scope, &task).await.expect("snap");
+    assert_eq!(snapshot.context.state, DurableTaskState::Cancelled);
+    let answer: String =
+        sqlx::query_scalar("SELECT answer_text FROM loops.done_turns WHERE id = $1")
+            .bind(&case.held.turn_id)
+            .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+            .await
+            .expect("the settled turn");
+    assert_eq!(
+        answer,
+        "This task changed while the run was finishing. Its current state is preserved."
     );
 }
 

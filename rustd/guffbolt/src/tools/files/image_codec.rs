@@ -19,8 +19,10 @@ use guffbolt_ai::{Media, MediaType};
 
 /// Maximum decoded pixel allocation accepted by `image` to bound decompression
 /// bombs while accommodating a 6000x4000 RGBA photo (~96 MiB plus decoder buffers).
+// limit: CH09
 const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
 /// Maximum source pixel dimension decoded before refusing a picture.
+// limit: CH09
 const MAX_DECODE_DIMENSION: u32 = 16_384;
 /// The quality a scaled JPEG is written at.
 const JPEG_QUALITY: u8 = 85;

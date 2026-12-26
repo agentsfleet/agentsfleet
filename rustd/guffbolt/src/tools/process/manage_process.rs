@@ -6,14 +6,13 @@ use bytes::Bytes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::output::DEFAULT_BYTES;
 use super::sessions::{ProcessExitKind, ProcessRecord, Sessions};
 use super::unavailable;
 use crate::tool::ToolOutput;
 use crate::tools::env::{Ending, Env, ProcessId};
 use crate::tools::{Context, Handler, code};
 
-/// Maximum output tail bytes returned by `manage_process(status)`.
-const STATUS_TAIL_BYTES: usize = 16 * 1024;
 /// Message returned when a running process refuses input.
 pub const INPUT_REFUSED: &str =
     "the write was not taken: the process closed its input, or has not read what it was sent";
@@ -147,7 +146,7 @@ impl ManageProcess<'_> {
             );
         };
         let id = ProcessId::new(raw);
-        let Some(record) = self.sessions.status(id, STATUS_TAIL_BYTES) else {
+        let Some(record) = self.sessions.status(id, DEFAULT_BYTES) else {
             return not_found(id);
         };
         let hint = (record.running && record.status_polls_since_event >= 2).then_some(POLL_HINT);

@@ -96,7 +96,7 @@ impl PlatformName {
     /// Returns `PlatformNameInvalid` if `raw` is not in the closed list.
     pub fn parse_known(
         raw: &str,
-        connector_providers: &[&str],
+        app_providers: &[&str],
         decision_apis: &[&str],
         search_vendors: &[&str],
         storage_credential_name: Option<&str>,
@@ -108,7 +108,7 @@ impl PlatformName {
         let in_fixed = FIXED_NAMES.contains(&candidate);
         let in_apps = candidate
             .strip_prefix(PREFIX_APP)
-            .is_some_and(|suffix| connector_providers.contains(&suffix));
+            .is_some_and(|suffix| app_providers.contains(&suffix));
         let in_decisions = candidate
             .strip_prefix(PREFIX_DECISION)
             .is_some_and(|suffix| decision_apis.contains(&suffix));

@@ -56,7 +56,7 @@ model_ref from fleet.fleets.tenant_model_id
 
 If a run fails before the first model call, check the model registration, catalogue entry and vault key. `Providers::resolve_reference` in `afd_credential` loads these for the owner's model or the platform default. The daemon rejects missing or invalid settings.
 
-`afd_fleet::policy` puts the resolved settings into `ExecutionPolicy`. The model's context window limits how much input and output each request can hold. See [context lifecycle](./context_lifecycle.md) for how the runner shortens the history.
+`afd_fleet::policy` puts the resolved settings into `ExecutionPolicy`. The model's context window limits each request, and so does its longest prompt where the provider sets one. See [context lifecycle](./context_lifecycle.md) for how the runner shortens the history.
 
 The runner limits output to the smaller of the saved maximum and the space left after encoding the input. If even the pinned input cannot fit, the runner sends no request.
 
@@ -119,7 +119,7 @@ Platform model defaults in the system workspace follow `model-<provider>` and re
 
 ### Routing from saved settings
 
-If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, and an optional `inputs` list. The provider and model names identify the row without choosing its endpoint or request format.
+If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, an optional `max_input_tokens`, and an optional `inputs` list. The provider and model names identify the row without choosing its endpoint or request format.
 
 The `inputs` list draws from `text`, `image`, `pdf`, `audio`, and `video`. An omitted `inputs` list defaults to `text` and `image`. Every explicit list must include `text` with no duplicate kinds.
 
@@ -143,7 +143,7 @@ The reviewed list is `rustd/crates/protocol/af_observability/src/semconv/model-l
 
 The command refuses a price list with a gap, an overlap or an unpaid end, which would leave requests with no clear price. Each price links to the provider's own site. Each context window links to the provider's models API or OpenRouter's public listing.
 
-An entry states `inference.inputs` when the model reads anything but `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's own site, which stays out of Postgres.
+An entry states `inference.inputs` when the model reads anything but `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's own site, which stays out of Postgres. Every entry links its longest reply to the provider's own site, or to OpenRouter's listing with the reason.
 
 If two entries show the same name, compare their API identifiers. Native Gemini uses `gemini`, while Gemini through OpenRouter uses `openrouter`. They have separate keys, prices and routes.
 

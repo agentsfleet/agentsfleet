@@ -15,7 +15,8 @@ import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireValidId, requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
-import { HEADER_IF_MATCH, wsFleetsPath, wsFleetPath } from "../../lib/api-paths.ts";
+import { HEADER_IF_MATCH, wsFleetPath, wsFleetsPath } from "../../lib/api-paths.ts";
+import { readEveryPage } from "../../lib/every-page.ts";
 import { ui, EMPTY_CELL } from "../../output/index.ts";
 import { pendingGateCounts } from "../approvals/pending.ts";
 import { AGENTSFLEET_STATUS } from "../../constants/fleet-status.ts";
@@ -71,10 +72,8 @@ const statusEffectFromId = (
   const wsId = yield* requireWorkspaceId;
   const token = yield* resolveAuthToken;
   const read: FleetsRead = fleetId === undefined
-    ? yield* Effect.flatMap(
-        http.request<Record<string, unknown>>({ path: wsFleetsPath(wsId), token }),
-        (body) => Effect.map(decodeFleetList(body), (listed): FleetsRead => ({ body, fleets: listed.items })),
-      )
+    ? yield* Effect.map(readEveryPage("fleet", wsFleetsPath(wsId), token, decodeFleetList),
+        ({ body, items }): FleetsRead => ({ body, fleets: items }))
     : yield* Effect.flatMap(
         http.request<Record<string, unknown>>({
           path: wsFleetPath(wsId, yield* requireValidId(fleetId, FLEET_ID_FIELD, `usage: ${FLEET_SHOW_USAGE}`)),

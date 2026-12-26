@@ -21,7 +21,7 @@ use super::{EDGE_BYTES, Ending, Events, ProcessEvent, Stream};
 
 /// The most bytes before the tail's first character that can belong to one
 /// cut off ahead of them: a character is at most four bytes.
-const MAX_CONTINUATION: usize = 3;
+const CONTINUATION_BYTES: usize = 3;
 
 /// One chunk of output and the stream it came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +130,7 @@ impl Unread {
                 .tail
                 .iter()
                 .flat_map(|chunk| chunk.data.iter())
-                .take(MAX_CONTINUATION)
+                .take(CONTINUATION_BYTES)
                 .take_while(|byte| continues_a_character(**byte))
                 .count();
             self.drop_front(remains);

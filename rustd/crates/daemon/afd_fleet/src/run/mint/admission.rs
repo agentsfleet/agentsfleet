@@ -4,13 +4,13 @@ use af_core::error_code::{Coded as _, Logged};
 use afd_credential::credential::GithubAccess;
 use afd_credential::credential::broker::Ask;
 use afd_credential::credential::outcome::{Minted, Outcome};
-use afd_credential::secrets::connector::{Connector, Exchange};
+use afd_credential::secrets::app::{AppCredential, Exchange};
 use jiff::Timestamp;
 use serde_json::Value;
 
 use super::claim::{Claim, claim};
 use crate::error::{
-    Result, access_restricted, app_not_connected, app_reconnect_required, connector_mint_failed,
+    Result, access_restricted, app_mint_failed, app_not_connected, app_reconnect_required,
     github_mint_failed, github_reconnect_required, mint_unconfigured, vault_data_invalid,
 };
 use crate::run::{pull::RunService, scope::MintScope};
@@ -22,42 +22,41 @@ impl RunService {
     pub(super) async fn mint_scoped(
         &self,
         scope: &MintScope,
-        integration: &str,
+        app: &str,
         github_access: GithubAccess,
         now: Timestamp,
+        anew: bool,
     ) -> Result<Minted> {
-        let connector = self.broker.connectors().resolve(integration);
+        let credential = self.broker.apps().resolve(app);
 
-        Self::admit_mint(scope, integration)?;
+        Self::admit_mint(scope, app)?;
 
-        let handle = self.handle(scope, integration).await?;
-        self.admit_handle(scope, integration, &handle).await?;
-        let outcome = self
-            .broker
-            .mint(Ask {
-                tenant_id: &scope.tenant_id,
-                handle: &handle,
-                github_access,
-                now,
-            })
-            .await;
-
-        let minted = accept(outcome, connector)?;
-        self.persist_rotation(scope, integration, &handle, &minted)
-            .await;
+        let handle = self.handle(scope, app).await?;
+        self.admit_handle(scope, app, &handle).await?;
+        let ask = Ask {
+            tenant_id: &scope.tenant_id,
+            handle: &handle,
+            github_access,
+            now,
+        };
+        if anew {
+            self.broker.forget(&ask).await;
+        }
+        let minted = accept(self.broker.mint(ask).await, credential)?;
+        self.persist_rotation(scope, app, &handle, &minted).await;
         Ok(minted)
     }
 
-    /// Refuses any integration that has an active restriction on this fleet
-    /// before touching the organization vault.
-    fn admit_mint(scope: &MintScope, integration: &str) -> Result<()> {
-        check_unrestricted(scope, integration)
+    /// Refuses any app that has an active restriction on this fleet before
+    /// touching the organization vault.
+    fn admit_mint(scope: &MintScope, app: &str) -> Result<()> {
+        check_unrestricted(scope, app)
     }
 
-    async fn handle(&self, scope: &MintScope, integration: &str) -> Result<Value> {
+    async fn handle(&self, scope: &MintScope, app: &str) -> Result<Value> {
         let opened = self
             .vault
-            .tenant_load_with_kind(&scope.tenant_id, integration)
+            .tenant_load_with_kind(&scope.tenant_id, app)
             .await?
             .ok_or_else(app_not_connected)?;
         if opened.kind != afd_vault::Kind::Connection {
@@ -66,25 +65,20 @@ impl RunService {
         serde_json::from_slice(opened.bytes.expose()).map_err(|_shape| vault_data_invalid())
     }
 
-    async fn admit_handle(
-        &self,
-        scope: &MintScope,
-        integration: &str,
-        handle: &Value,
-    ) -> Result<()> {
-        let held = match claim(self.broker.connectors(), integration, handle) {
+    async fn admit_handle(&self, scope: &MintScope, app: &str, handle: &Value) -> Result<()> {
+        let held = match claim(self.broker.apps(), app, handle) {
             Ok(Claim::Unowned) => true,
             Ok(Claim::Installation { provider, id }) => {
                 self.runs
                     .holds_install(&scope.tenant_id, provider.id(), &id.to_string())
                     .await?
             }
-            Err(refusal) => return Err(refused(scope, integration, refusal)),
+            Err(refusal) => return Err(refused(scope, app, refusal)),
         };
         if held {
             Ok(())
         } else {
-            Err(refused(scope, integration, github_reconnect_required()))
+            Err(refused(scope, app, github_reconnect_required()))
         }
     }
 
@@ -158,23 +152,22 @@ fn refused(scope: &MintScope, app: &str, refusal: crate::Error) -> crate::Error 
     refusal
 }
 
-pub(super) fn check_unrestricted(scope: &MintScope, integration: &str) -> Result<()> {
-    if scope.vault_restrictions.contains(integration) {
+pub(super) fn check_unrestricted(scope: &MintScope, app: &str) -> Result<()> {
+    if scope.vault_restrictions.contains(app) {
         return Err(access_restricted());
     }
     Ok(())
 }
 
-pub(super) fn accept(outcome: Outcome, connector: Option<&dyn Connector>) -> Result<Minted> {
-    let is_github =
-        connector.is_some_and(|connector| matches!(connector.exchange(), Exchange::GithubApp));
+pub(super) fn accept(outcome: Outcome, credential: Option<&dyn AppCredential>) -> Result<Minted> {
+    let is_github = credential.is_some_and(|cred| matches!(cred.exchange(), Exchange::GithubApp));
     match outcome {
         Outcome::Ok(minted) => Ok(minted),
-        Outcome::UnknownIntegration => Err(app_not_connected()),
+        Outcome::UnknownApp => Err(app_not_connected()),
         Outcome::Unconfigured => Err(mint_unconfigured()),
         Outcome::ReconnectRequired if is_github => Err(github_reconnect_required()),
         Outcome::ReconnectRequired => Err(app_reconnect_required()),
         Outcome::MintFailed(_) if is_github => Err(github_mint_failed()),
-        Outcome::MintFailed(_) => Err(connector_mint_failed()),
+        Outcome::MintFailed(_) => Err(app_mint_failed()),
     }
 }

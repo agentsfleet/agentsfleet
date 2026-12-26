@@ -99,7 +99,7 @@ impl View {
     fn applied(&self, delta: &Catalog) -> Result<Self> {
         let mut tree = Resolved::from(self.entries.clone());
         for entry in delta.entries.values() {
-            tree.apply(entry.clone())?;
+            tree.apply(entry.clone());
         }
         let entries = tree.into_entries();
         let mut view = Self::default();

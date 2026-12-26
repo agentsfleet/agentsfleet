@@ -189,7 +189,7 @@ fn pending(server: &Server, head: &str) {
     let runs = json!([{"id":100,"name":"test","app":{"slug":"github-actions"},
         "head_sha":head,"status":"in_progress","conclusion":null}]);
     server.push(json!({"fixture_request":{"method":"GET",
-        "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response":{"total_count":1,"check_runs":runs}}));
 }
 

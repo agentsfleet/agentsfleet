@@ -309,14 +309,7 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
     AssignedRun {
         run_id: issued.run_id.clone(),
         expires_at: issued.expires_at,
-        target: Some(Target {
-            fleet_id: acquired.fleet_id.clone(),
-            turn_id: acquired.turn_id.clone(),
-            run_created_at: issued.created_at,
-            turn_created_at: acquired.turn_created_at,
-            timing_eligible: true,
-            fence: acquired.fence.as_i64(),
-        }),
+        target: Some(Target::issued(acquired, issued.created_at)),
         // Columns `select_run_for_report.sql` reads; durable tasks renew on their own path.
         reported: issued.task.is_none().then(|| crate::run::Reported {
             lane_id: acquired.lane_id.clone(),

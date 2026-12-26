@@ -498,7 +498,7 @@ async fn sweep_the_seams_the_registry_never_touches(
     )
     .await;
     assert!(
-        schedules["schedules"].as_array().is_some_and(Vec::is_empty),
+        schedules["items"].as_array().is_some_and(Vec::is_empty),
         "nothing scheduled this fleet: {schedules}"
     );
     // The retired `/v1/cli-credentials` path is unmounted (404), and a

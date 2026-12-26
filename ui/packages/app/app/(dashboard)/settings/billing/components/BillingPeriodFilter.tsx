@@ -7,14 +7,16 @@ import { BillingFilter } from "./BillingFilter";
 
 type Props = {
   report: BillingReport;
+  /** When the account began: the oldest month to offer. */
+  since?: string;
   hasCutoff: boolean;
   disabled: boolean;
   onChange: (period: string, through?: string) => void;
 };
 
-export function BillingPeriodFilter({report, hasCutoff, disabled, onChange}: Props) {
+export function BillingPeriodFilter({report, since, hasCutoff, disabled, onChange}: Props) {
   const [calendarNow, setCalendarNow] = useState(() => new Date());
-  const months = reportingMonths(calendarNow, report.from_at);
+  const months = reportingMonths(calendarNow, report.from_at, since);
   const monthKey = report.from_at.slice(0, 7);
   const month = months.find(choice => choice.value === monthKey);
   const choices: {value: string; label: ReactNode}[] = months.map(choice => ({

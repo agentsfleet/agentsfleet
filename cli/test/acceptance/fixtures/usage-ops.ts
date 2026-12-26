@@ -26,8 +26,8 @@ const PAGE_ROWS = 100;
 // A thousand ledger rows newer than the run under test is far past what the
 // lane's other files bill while one test runs.
 const MAX_PAGES = 10;
-// The text view's continuation line: `(more costs available — re-run with --cursor <token>)`.
-const NEXT_PAGE_HINT = /re-run with --cursor (\S+)\)/u;
+// The text view's continuation line: `More costs available. Next: agentsfleet usage show --limit=<n> --cursor=<token>`.
+const NEXT_PAGE_HINT = /More costs available\. Next: .* --cursor=(\S+)/u;
 
 const UsageWorkSchema = Schema.Struct({
   fleet_id: Schema.optionalKey(Schema.NullOr(Schema.String)),

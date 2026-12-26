@@ -26,6 +26,7 @@ use crate::tools::process::saturating_millis;
 use crate::tools::{Context, Handler, Limits, NoArguments, Schema, code};
 
 /// How long a wait lasts when the model names no timeout.
+// limit: SA03
 const WAIT_DEFAULT: Duration = Duration::from_secs(30);
 /// What a `fork_turns` the tool cannot read answers.
 const FORK_TURNS: &str = "fork_turns must be `none`, `all` or a number of turns";

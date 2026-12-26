@@ -4,18 +4,18 @@ import { APPROVAL_DECISION } from "./approvals-types";
 
 const Receipt = z.object({
   gate_id: z.string().min(1), action_id: z.string().min(1),
-  outcome: z.enum(["approved", "denied", "answered", "timed_out", "archived"]),
+  outcome: z.enum(["approved", "denied", "answered", "archived"]),
   resolved_at: z.iso.datetime({offset: true}), resolved_by: z.string().min(1),
 });
 export type RecordedApproval = z.infer<typeof Receipt> & {resolved_by_name?: string};
 export type ApprovalIdentity = {workspace_id: string; fleet_id: string; gate_id: string; action_id?: string};
-export type CheckedApproval = {kind: "open"; status: "pending" | "timed_out"} | {kind: "decided"; receipt: RecordedApproval};
+export type CheckedApproval = {kind: "open"} | {kind: "decided"; receipt: RecordedApproval};
 const GateStatus = z.object({
   workspace_id: z.string(), fleet_id: z.string(), gate_id: z.string().min(1), action_id: z.string().min(1),
   status: z.string(), resolved_at: z.string().nullable(), resolved_by: z.string(), resolved_by_name: z.string().optional(),
 });
 
-/** The deadline can pass without a decision. Only a recorded receipt closes the request. */
+/** Only a recorded receipt closes the request. */
 export function checkedApproval(value: unknown, identity: ApprovalIdentity): CheckedApproval | null {
   const parsed = GateStatus.safeParse(value);
   if (!parsed.success) return null;
@@ -23,8 +23,7 @@ export function checkedApproval(value: unknown, identity: ApprovalIdentity): Che
   if (row.workspace_id !== identity.workspace_id || row.fleet_id !== identity.fleet_id || row.gate_id !== identity.gate_id ||
       (identity.action_id !== undefined && row.action_id !== identity.action_id)) return null;
   if (row.resolved_at === null) {
-    return (row.status === "pending" || row.status === "timed_out") && row.resolved_by === ""
-      ? {kind: "open", status: row.status} : null;
+    return row.status === "pending" && row.resolved_by === "" ? {kind: "open"} : null;
   }
   const receipt = Receipt.safeParse({...row, outcome: row.status});
   return receipt.success ? {kind: "decided", receipt: {...receipt.data, resolved_by_name: row.resolved_by_name}} : null;

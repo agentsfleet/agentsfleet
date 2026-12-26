@@ -80,16 +80,23 @@ pub(super) fn receipt_scope(workspace: &Uuid7, task: &Uuid7) -> String {
 }
 
 /// How long a checkpoint's uploads or restore may run in total, by default.
+// limit: FS11
 pub(crate) const TRANSFER: Duration = Duration::from_mins(15);
 /// How long a restoring checkpoint is pinned, by default.
+// limit: FS13
 pub(crate) const PIN: Duration = Duration::from_mins(30);
 /// How long a runner's presigned upload or download link stays valid, by default.
+// limit: FS12
 pub(crate) const LINK: Duration = Duration::from_mins(5);
 /// How long an uncommitted upload is kept, by default.
+// limit: FS13
 pub(crate) const ORPHAN: Duration = Duration::from_hours(1);
 /// Objects deleted per storage call, by default.
+// limit: FS16
 pub(crate) const GC_BATCH: u32 = 256;
 /// Newest checkpoints kept per task, by default.
+// limit: FS10
 pub(crate) const LIVE_GENERATIONS: u32 = 3;
 /// How long a finished task's records are kept, by default.
+// limit: FS10
 pub(crate) const TERMINAL: Duration = af_core::timing::DAY.saturating_mul(7);

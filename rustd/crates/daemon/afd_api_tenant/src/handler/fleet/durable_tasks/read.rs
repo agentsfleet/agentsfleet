@@ -30,7 +30,7 @@ const EVENT_READ: &str = "fleet_task_read_failed";
     description = "Returns unfinished durable tasks newest first. Durable task details remain readable after completion. An empty page does not imply that a conversation request has completed.",
     params(afd_http::openapi::path::Fleet,
         ("starting_after" = Option<String>, Query, description = "Opaque next_cursor from the previous page."),
-        ("limit" = Option<u32>, Query, minimum = 1, maximum = 100, description = "Page size; defaults to 20.")),
+        ("limit" = Option<u32>, Query, minimum = 1, maximum = 100, description = "Page size; defaults to 50.")),
     responses((status = 200, body = DurableTasksResponse<'_>, description = "Current work"),
         (status = 400, description = "Invalid page"), (status = 404, description = "Workspace or fleet unavailable"),
         afd_http::openapi::GuardedFailures,

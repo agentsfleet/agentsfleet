@@ -11,7 +11,7 @@ function jsonResponse(body: unknown) {
 }
 
 describe("listTenantModelEntries", () => {
-  it("GETs /v1/tenants/me/models with bearer, asking for a full page", async () => {
+  it("GETs /v1/tenants/me/models with bearer, and lets the server size the page", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ models: [], platform_default_available: true, total: null, next_cursor: null }),
     );
@@ -21,12 +21,10 @@ describe("listTenantModelEntries", () => {
       expect.stringContaining("/v1/tenants/me/models"),
       expect.objectContaining({ method: "GET", headers: expect.objectContaining({ Authorization: "Bearer tok" }) }),
     );
-    // The endpoint pages at 50 unless asked otherwise, so the limit is not
-    // decoration: without it a tenant's 51st entry never reaches the page.
+    // `next_cursor` carries the entries past the page, so no size is asked for.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0]![0] as string;
-    expect(url).toContain("limit=100");
-    expect(url).not.toContain("starting_after");
+    expect(url).not.toContain("?");
     expect(res.platform_default_available).toBe(true);
   });
 
@@ -83,8 +81,7 @@ describe("listTenantModelEntries", () => {
     const res = await listTenantModelEntries("tok", "cur_2");
 
     const url = fetchMock.mock.calls[0]![0] as string;
-    expect(url).toContain("starting_after=cur_2");
-    expect(url).toContain("limit=100");
+    expect(url).toMatch(/\?starting_after=cur_2$/);
     // A null next_cursor is the server saying this is the last page.
     expect(res.next_cursor).toBeNull();
     expect(res.platform_default_available).toBe(true);

@@ -60,6 +60,32 @@ fn saved_roots_bind_the_issued_model_and_each_scope_dimension() -> crate::Result
     Ok(())
 }
 
+// Value: protects=a long turn, or one on a model with a long name, resumes;
+// fails_when=the saved root is refused for how many messages it folded or how
+// long its model's name is; seam=root::validate, on both save and restore.
+#[test]
+fn a_root_with_many_folds_and_a_long_model_name_is_accepted()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scope = scope();
+    let folds: Vec<_> = (1..=16_385_u32)
+        .map(|fold| FoldRef {
+            turn_id: CheckpointOperationId(format!("01900000-0000-7000-8000-{:012x}", fold + 1)),
+            sequence: fold.into(),
+        })
+        .collect();
+    let mut history: serde_json::Value = serde_json::from_str(&saved(&scope, &folds).history)?;
+    let (model, provider) = ("m".repeat(1_025), "p".repeat(129));
+    for (field, name) in [("model", &model), ("provider", &provider)] {
+        *history.get_mut(field).ok_or("fixture names both")? = json!(name);
+    }
+    let bytes = TurnPrivateRoot {
+        history: history.to_string(),
+    };
+
+    root::validate(&bytes, &scope, &folds, Some((&model, &provider)))?;
+    Ok(())
+}
+
 #[test]
 fn a_root_cannot_silently_advance_only_its_fold_cursor() -> crate::Result<()> {
     let scope = scope();

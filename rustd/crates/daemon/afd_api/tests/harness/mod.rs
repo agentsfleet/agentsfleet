@@ -245,7 +245,7 @@ pub(crate) struct Fleet {
     ingress: HarnessIngress,
     signup_writeback: RecordingWriteback,
     schedules: SchedulePlane,
-    connectors: afd_app::Connectors,
+    apps: afd_app::Apps,
     github: HarnessGithub,
     platform_admin: Option<Uuid7>,
     /// Opening a personal account, over whatever pool this fixture holds.

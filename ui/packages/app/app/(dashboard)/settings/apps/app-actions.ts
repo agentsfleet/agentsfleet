@@ -4,24 +4,24 @@ import { workspaceScope } from "@/lib/apps/workspace";
 import { listMcpServers } from "@/lib/api/mcp-servers";
 import { withToken, type ActionResult } from "@/lib/actions/with-token";
 import {
-  getConnectorCatalog,
-  disconnectConnector,
+  getAppCatalog,
+  disconnectAppRequest,
 } from "@/lib/api/apps";
 import { serverRows } from "./server-rows";
 
-// A connector id is a registry provider slug. Server-action arguments arrive from
-// the client untrusted, so before an id reaches the connector URL path we validate
+// An app id is a registry provider slug. Server-action arguments arrive from
+// the client untrusted, so before an id reaches the app URL path we validate
 // its SHAPE — a lowercase path segment (letters, digits, `_`, `-`, all unreserved
 // URL chars) — rather than checking it against a hand-maintained allowlist that
 // would just duplicate the registry.
 const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]*$/;
-const UNKNOWN_PROVIDER = "Unknown connector provider";
+const UNKNOWN_PROVIDER = "Unknown app provider";
 
 function providerIsValid(provider: string): boolean {
   return PROVIDER_ID_PATTERN.test(provider);
 }
 
-export async function disconnectConnectorAction(
+export async function disconnectAppAction(
   provider: string,
   workspaceId?: string | null,
 ): Promise<ActionResult<void>> {
@@ -30,7 +30,7 @@ export async function disconnectConnectorAction(
   }
   const scope = workspaceScope(workspaceId);
   if (!scope.ok) return scope;
-  return withToken((t) => disconnectConnector(provider, t, scope.data));
+  return withToken((t) => disconnectAppRequest(provider, t, scope.data));
 }
 
 // Return navigation labels only. Never put connection identities, endpoints or secrets in search.
@@ -40,7 +40,7 @@ export async function serviceDestinations(workspace?: string | null) {
   const safeWorkspace = scope.data;
   const result = await withToken(async token => {
     const [catalog, servers] = await Promise.all([
-      getConnectorCatalog(token, safeWorkspace),
+      getAppCatalog(token, safeWorkspace),
       listMcpServers(token, safeWorkspace),
     ]);
     const apps = catalog.filter(entry => !entry.mcp)

@@ -63,15 +63,15 @@ enum ErrorKind {
 impl Error {
     /// Registry code exposed to the API shell.
     #[must_use]
-    pub const fn code(&self) -> ErrorCode {
-        match *self.kind() {
+    pub fn code(&self) -> ErrorCode {
+        match self.kind() {
             ErrorKind::Page
             | ErrorKind::Inference { .. }
             | ErrorKind::DecisionSettings { .. }
             | ErrorKind::DecisionRevision
             | ErrorKind::CodingPrices => error_code::INVALID_REQUEST,
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
-            ErrorKind::Query { .. } => error_code::INTERNAL_DB_QUERY,
+            ErrorKind::Query { source, .. } => afd_db::error::query_code(source),
             #[cfg(not(feature = "test-util"))]
             ErrorKind::Entropy { .. } => error_code::INTERNAL_OPERATION_FAILED,
             #[cfg(feature = "test-util")]

@@ -13,14 +13,18 @@ use std::collections::HashSet;
 
 pub(super) const DEFAULT_API_BASE: &str = "https://api.github.com";
 pub(super) const REPOS_PER_PAGE: usize = 100;
+// not a limit: moka cache freshness window; expired entries refresh from GitHub
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const USER_AGENT: &str = "agentsfleetd";
 const ACCEPT_GITHUB: &str = "application/vnd.github+json";
 const GITHUB_API_VERSION: &str = "2022-11-28";
 const HEADER_RATELIMIT_REMAINING: &str = "x-ratelimit-remaining";
+// limit: DT06
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_ERROR_BODY_BYTES: usize = 16 * 1024;
+// limit: DT06
+const MAX_RESPONSE_BYTES: usize = af_wire::protocol::MESSAGE_BYTES_MAX;
+// limit: CH08
+const MAX_ERROR_BODY_BYTES: usize = 1024 * 1024;
 
 pub(super) fn api_url(
     api_base: &str,

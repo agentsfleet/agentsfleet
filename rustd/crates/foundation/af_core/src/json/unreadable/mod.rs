@@ -43,6 +43,7 @@ const UNKNOWN_VARIANT: &str = "unknown variant";
 /// The refusal that names a key the document supplied.
 const UNKNOWN_FIELD: &str = "unknown field";
 /// Longest `expected …` clause kept; past it the wording is not a type's.
+// not a limit: it only shortens the wording of a refusal
 const EXPECTED_MAX_CHARS: usize = 256;
 /// What a found value reads as when serde named a kind this does not list.
 const ANY_VALUE: &str = "a value";

@@ -40,8 +40,9 @@ const DETAIL_ANSWER_MISSING: &str = "answer is required";
 /// The refusal a gate of an archived fleet earns.
 const DETAIL_FLEET_ARCHIVED: &str = "The fleet is archived, so its approvals take no answer";
 
-/// The refusal a note past the column's working bound earns.
-const DETAIL_REASON_TOO_LONG: &str = "reason or answer is out of bounds";
+/// The refusal a note or an answer outside its bounds earns.
+const DETAIL_NOTE_OUT_OF_BOUNDS: &str =
+    "The note or answer must be at most 1,048,576 characters, and an answer cannot be empty";
 
 /// The refusal a body this daemon cannot read earns.
 const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
@@ -58,12 +59,11 @@ const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
     summary = "Approve, reject or answer a pending request",
     description = concat!(
         "Approves or rejects a pending request, or answers a question with ",
-        "`answer` and a body of `{\"answer\":\"…\"}`. A request past its ",
-        "deadline still takes a decision. If two callers resolve it, the first ",
-        "result wins. A repeat of the standing decision receives 200 with the ",
-        "same result; any other caller receives 409 with the existing result ",
-        "and resolver. A request whose fleet is archived receives 409. Requires ",
-        "`approval:resolve`.",
+        "`answer` and a body of `{\"answer\":\"…\"}`. A request never expires. ",
+        "If two callers resolve it, the first result wins. A repeat of the ",
+        "standing decision receives 200 with the same result; any other caller ",
+        "receives 409 with the existing result and resolver. A request whose ",
+        "fleet is archived receives 409. Requires `approval:resolve`.",
     ),
     request_body = ResolveApprovalRequest<'_>,
     params(
@@ -235,7 +235,7 @@ fn read_detail(body: &Bytes, outcome: Decision) -> Result<Cow<'_, str>, Refusal>
     // without cloning either one.
     request
         .validate()
-        .map_err(|_report| Refusal::malformed(DETAIL_REASON_TOO_LONG))?;
+        .map_err(|_report| Refusal::malformed(DETAIL_NOTE_OUT_OF_BOUNDS))?;
     if outcome == Decision::Answered {
         return request
             .answer

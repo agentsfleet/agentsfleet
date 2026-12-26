@@ -87,7 +87,7 @@ impl super::DurableTasks {
                 .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
                 .bind(af_wire::durable_task::DurableTaskState::Running.as_str())
                 .bind(generation)
-                .bind(self.times().slice_seconds())
+                .bind(self.times().run_seconds())
                 .bind(&fleet_id)
                 .bind(&workspace_id)
                 .fetch_optional(&mut *tx)

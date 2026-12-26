@@ -51,7 +51,7 @@ fn a_broken_bound_is_told_as_the_field_that_broke_it() {
     // asserted the old one and still passed.
     let provider_past_cap = format!(
         r#"{{"provider":"{}","source_workspace_id":"{WORKSPACE}","model":"claude-opus-5","base_url":null}}"#,
-        "p".repeat(KEY_PROVIDER_MAX_BYTES + 1)
+        "p".repeat(PROVIDER_MAX_BYTES + 1)
     );
     assert_eq!(
         request(provider_past_cap.as_bytes()),
@@ -93,8 +93,9 @@ fn a_provider_path_segment_is_bounded_like_the_body() {
         .err()
         .map(|report| BOUNDS.pick(&report))
     };
-    assert_eq!(picked(KEY_PROVIDER_MAX_BYTES), None);
-    for refused in [0, KEY_PROVIDER_MAX_BYTES + 1] {
+    assert_eq!(picked(33), None, "as long as the catalogue takes");
+    assert_eq!(picked(PROVIDER_MAX_BYTES), None);
+    for refused in [0, PROVIDER_MAX_BYTES + 1] {
         assert_eq!(
             picked(refused),
             Some(DETAIL_PROVIDER_LEN),

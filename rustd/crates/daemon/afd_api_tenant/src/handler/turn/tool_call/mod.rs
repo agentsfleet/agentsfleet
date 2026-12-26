@@ -18,7 +18,7 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize;
 
-use super::{TURN_ID_MAX_LEN, bounded_path, parse_fleet};
+use super::parse_fleet;
 use crate::auth::WorkspaceContext;
 use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceTurns as _};
@@ -30,21 +30,16 @@ const EVENT_TOOL_CALL: &str = "fleet_turn_item_detail_failed";
 const DETAIL_TOOL_CALL_NOT_FOUND: &str = "Tool call not found";
 
 /// The segments the read's template carries, each renamed from its segment.
-#[derive(Debug, Deserialize, garde::Validate)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct ToolCallPath {
     /// The fleet named in the path, still text.
     #[serde(rename = "fleet_id")]
-    // Parsed rather than bounded: an identifier has one length.
-    #[garde(skip)]
     pub fleet: String,
     /// The turn named in the path.
     #[serde(rename = "turn_id")]
-    #[garde(length(bytes, min = 1, max = TURN_ID_MAX_LEN))]
     pub event: String,
     /// The item, as the thread names its call.
     #[serde(rename = "item_id")]
-    // Parsed rather than bounded: `{fence}:{n}` is a grammar.
-    #[garde(skip)]
     pub call: String,
 }
 
@@ -111,7 +106,6 @@ pub(crate) async fn read<D: TenantPlane>(
     Path(path): Path<ToolCallPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet(&path.fleet)?;
-    let path = bounded_path(path)?;
     let not_found = || Refusal::coded(error_code::TOOL_CALL_NOT_FOUND, DETAIL_TOOL_CALL_NOT_FOUND);
     let call = parse_call_id(&path.call).ok_or_else(not_found)?;
     let found = services

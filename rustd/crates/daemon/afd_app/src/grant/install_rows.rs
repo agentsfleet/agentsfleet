@@ -34,7 +34,7 @@ pub(super) async fn tenant_install_on(
         .bind(provider.id())
         .fetch_optional(connection)
         .await
-        .map_err(query("read organization connector install"))
+        .map_err(query("read organization app install"))
 }
 
 pub(super) async fn tenant_installs_on(
@@ -45,7 +45,7 @@ pub(super) async fn tenant_installs_on(
         .bind(tenant)
         .fetch_all(connection)
         .await
-        .map_err(query("list organization connector installs"))
+        .map_err(query("list organization app installs"))
 }
 
 pub(super) async fn hosted_mcp_slugs_on(
@@ -71,7 +71,7 @@ pub(super) async fn delete_tenant_installs_in(
         .execute(&mut **transaction)
         .await
         .map(|_| ())
-        .map_err(query("clear organization connector install"))
+        .map_err(query("clear organization app install"))
 }
 
 pub(super) async fn link_slack_person_in(

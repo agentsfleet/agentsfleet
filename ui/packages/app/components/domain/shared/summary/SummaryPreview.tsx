@@ -7,7 +7,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 
 export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
-export const SUMMARY_PREVIEW_ROWS = 3;
+export const SUMMARY_PREVIEW_MAX_ROWS = 3;
 const LIST_LABEL = {
   tasks: "Saved tasks",
   subagents: "Recorded subagents",
@@ -30,7 +30,7 @@ export function SummaryPreview({kind, count, children}: {
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
   const files = kind === "files";
-  const canExpand = count > SUMMARY_PREVIEW_ROWS;
+  const canExpand = count > SUMMARY_PREVIEW_MAX_ROWS;
   if (!files && !canExpand) return children(false);
   const showAll = canExpand && expanded;
   return <>
@@ -51,6 +51,6 @@ export function SummaryItems<T>({kind, items, children}: {
   kind: SummaryPreviewKind; items: readonly T[]; children: (visible: readonly T[]) => ReactNode;
 }) {
   return <SummaryPreview kind={kind} count={items.length}>
-    {preview => children(preview ? items.slice(0, SUMMARY_PREVIEW_ROWS) : items)}
+    {preview => children(preview ? items.slice(0, SUMMARY_PREVIEW_MAX_ROWS) : items)}
   </SummaryPreview>;
 }

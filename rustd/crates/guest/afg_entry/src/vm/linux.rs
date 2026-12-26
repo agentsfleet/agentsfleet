@@ -11,6 +11,8 @@
 //!                  reaches the inner environment, downstream of this namespace
 //!               ─► fork ─► guest agent: root, never the out-of-memory killer's
 //!                          pick, its files as the sandbox user, on vsock
+//!                          ├─► a second vsock port, passed on to the guest's
+//!                          │   own 127.0.0.1, where a browser listens
 //!                          ├─► what is touched on vdb recorded from here on,
 //!                          │   so a save reads only that
 //!                          ├─► the tenant leaf, its memory counted, its
@@ -43,17 +45,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use af_cgroup::{CGROUP_PROCS, CGROUP_ROOT};
-use af_guest_wire::{AGENT_PORT, BROWSER_SANDBOX_HELPER, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
+use af_guest_wire::{BROWSER_SANDBOX_HELPER, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
 use afg_agent::InnerEnvironment;
 use rustix::fs::{Gid, Uid};
 use rustix::mount::{
     MountFlags, MountPropagationFlags, mount, mount_bind, mount_change, mount_remount,
 };
-use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener};
 
 use super::cgroup::{leaf, tenant};
 use super::tracker::tracker;
-use super::{host_connection, loopback, run};
+use super::{listen, loopback, run};
 use crate::confine::{DEV_SHM, Namespaced};
 use crate::error::Result;
 
@@ -322,24 +323,17 @@ fn agent(entry: GuestEntry) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(async {
-        let listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, AGENT_PORT))?;
-        let mut accept = async || {
-            let (stream, peer) = listener.accept().await?;
-            Ok((stream, peer.cid()))
-        };
-        while let Ok(stream) = host_connection(&mut accept).await {
-            let (tenant, inner, tracker) = (
-                Arc::clone(&tenant),
-                Arc::clone(&inner),
-                Arc::clone(&tracker),
-            );
-            afg_agent::guest(stream, tenant, inner, tracker, entry.sizes())
-                .serve(workspace)
-                .await?;
-        }
+    runtime.block_on(listen::serve(async |stream| {
+        let (tenant, inner, tracker) = (
+            Arc::clone(&tenant),
+            Arc::clone(&inner),
+            Arc::clone(&tracker),
+        );
+        afg_agent::guest(stream, tenant, inner, tracker, entry.sizes())
+            .serve(workspace)
+            .await?;
         Ok(())
-    })
+    }))
 }
 
 #[cfg(test)]

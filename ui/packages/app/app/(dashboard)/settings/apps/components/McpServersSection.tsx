@@ -3,7 +3,7 @@
 import { Button, DashboardPanel, Section } from "@agentsfleet/design-system";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import { useDirectory } from "./AppsCatalogSection";
 import { serverRows } from "../server-rows";
 import { tokenPresets, type Preset } from "../mcp-presets";
@@ -11,8 +11,8 @@ import { HostedMcpConnection } from "./HostedMcpConnection";
 import { McpServerRow } from "./McpServerRow";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
-type Props = {organization?: string; hosted?: ConnectorCatalogEntry[]; workspace?: string; servers: McpServer[] | null};
-const NO_HOSTED: ConnectorCatalogEntry[] = [];
+type Props = {organization?: string; hosted?: AppCatalogEntry[]; workspace?: string; servers: McpServer[] | null};
+const NO_HOSTED: AppCatalogEntry[] = [];
 const ServerEditor = lazy(() => import("./McpServerEditor").then(module => ({default: module.McpServerEditor})));
 
 /** The servers as last read, with an edit shown before the page reads them again. */
@@ -58,7 +58,7 @@ export function McpServersSection({workspace, organization, servers, hosted = NO
     setInitialPreset(preset);
     setEditor("new");
   }
-  function row(server: McpServer, hidden: boolean, app?: ConnectorCatalogEntry) {
+  function row(server: McpServer, hidden: boolean, app?: AppCatalogEntry) {
     const actionId = prefix + server.id;
     return <McpServerRow key={server.id} hidden={hidden} actionId={actionId} server={server} app={app} workspace={workspace} organization={organization}
       edit={() => {returnTo(actionId + "-edit"); setEditor(server);}}

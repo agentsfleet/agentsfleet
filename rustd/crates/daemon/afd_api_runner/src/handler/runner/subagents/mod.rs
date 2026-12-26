@@ -8,6 +8,7 @@ pub(crate) mod message;
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
+use af_validate::Sentences;
 use af_wire::subagent_verb::{SubagentKillResponse, SubagentSummary};
 use afd_fleet::run::Standing;
 use afd_fleet::run::effect::{Claimed, Effect, Landing};
@@ -23,14 +24,16 @@ use crate::handler::runner::effect;
 use crate::services::RunnerPlane;
 
 pub(super) const EVENT_FAILED: &str = "runner_subagents_failed";
+pub(super) const DETAIL_OPERATION_ID: &str = "operation_id must be a valid UUIDv7";
 pub(super) const DETAIL_CHILD_ID: &str = "child_id must be a valid UUIDv7";
 pub(super) const DETAIL_RECIPIENT_ID: &str = "recipient_lane_id must be a valid UUIDv7";
 
-/// Parses a strict JSON body and validates all `garde` rules before any service call.
+/// Parses a strict JSON body and validates all `garde` rules before any service
+/// call; `invalid` names the field out of its bounds.
 pub(super) fn parse_validated<'a, T>(
     body: &'a Bytes,
     malformed: &'static str,
-    invalid: &'static str,
+    invalid: Sentences,
 ) -> Result<T, Refusal>
 where
     T: Deserialize<'a> + Validate,
@@ -39,7 +42,7 @@ where
     let request: T = read_strict_body(body).map_err(|_bad| Refusal::malformed(malformed))?;
     request
         .validate()
-        .map_err(|_bad| Refusal::malformed(invalid))?;
+        .map_err(|report| Refusal::malformed(invalid.pick(&report)))?;
     Ok(request)
 }
 

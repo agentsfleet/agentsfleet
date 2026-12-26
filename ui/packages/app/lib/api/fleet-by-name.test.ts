@@ -78,7 +78,7 @@ describe("findFleetByName", () => {
 
   it("carries a refusal's status", async () => {
     fetchMock.mockResolvedValueOnce(answer(HTTP_STATUS_UNAUTHORIZED, { detail: "Not authenticated" }));
-    expect(await lookup()).toEqual({ ok: false, error: `status ${HTTP_STATUS_UNAUTHORIZED}`, status: HTTP_STATUS_UNAUTHORIZED });
+    expect(await lookup()).toEqual({ ok: false, error: "Not authenticated", status: HTTP_STATUS_UNAUTHORIZED });
     fetchMock.mockResolvedValueOnce(answer(HTTP_UNAVAILABLE, "<html>unavailable</html>"));
     expect(await lookup()).toEqual({ ok: false, error: `status ${HTTP_UNAVAILABLE}`, status: HTTP_UNAVAILABLE });
   });

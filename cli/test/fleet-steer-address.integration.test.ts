@@ -25,7 +25,7 @@ const REPLY = "Run 991 passed on retry.";
 const VALIDATION_EXIT_CODE = 4;
 const INVALID_ARGUMENT = "INVALID_ARGUMENT";
 const UNKNOWN_NAME = "No fleet named `agentbob` in this workspace";
-const NOT_A_NAME = "expected @ and a fleet name of 1 to 64 a-z, 0-9 or - characters (e.g. @support-triage)";
+const NOT_A_NAME = "expected @ and a fleet name of a-z, 0-9 or - characters (e.g. @support-triage)";
 const NOT_AN_ID = "expected uuidv7 format (e.g. 0192a3b4-c5d6-7e8f-9012-345678901234)";
 
 interface Run {
@@ -131,7 +131,6 @@ describe("fleet steer reaches a fleet by the name it was saved under", () => {
     const refused: ReadonlyArray<readonly [string, string]> = [
       ["@agent_bob", NOT_A_NAME],
       ["@", NOT_A_NAME],
-      [`@${"a".repeat(65)}`, NOT_A_NAME],
       ["@agentböb", NOT_A_NAME],
       ["@agentbob retry", NOT_A_NAME],
       ["not-a-uuid", NOT_AN_ID],
@@ -145,6 +144,20 @@ describe("fleet steer reaches a fleet by the name it was saved under", () => {
         requests: [],
       });
     }
+  });
+
+  test("fleet_steer_shows_the_servers_own_refusal_of_a_name_no_fleet_can_have", async () => {
+    const refusal = "name must be 1 to 64 lower-case letters, digits or hyphens";
+    const long = "a".repeat(65);
+    const run = await steer([`@${long}`, "retry", "--json"], {
+      ...steerRoutes(FLEET_ID),
+      [`GET ${FLEETS}`]: () => jsonResponse(400, {
+        title: "Invalid request", detail: refusal, error_code: "UZ-REQ-001",
+        user_message: "That request wasn't valid. Double-check the values you entered and try again.",
+      }),
+    });
+    expect(JSON.parse(run.stderr).error).toMatchObject({ code: "UZ-REQ-001", message: refusal });
+    expect(requested(run)).toEqual([`GET ${FLEETS}?name=${long}`]);
   });
 
   test("fleet_steer_never_steers_a_fleet_the_lookup_did_not_name", async () => {

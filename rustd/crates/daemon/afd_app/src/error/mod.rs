@@ -58,7 +58,7 @@ af_core::error_shell!(
 /// What actually went wrong. Crate-visible so a raise site can name the variant.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ErrorKind {
-    #[error("the datastore holding the connector rows would not answer")]
+    #[error("the datastore holding the app rows would not answer")]
     Datastore {
         #[source]
         source: afd_db::Error,
@@ -71,7 +71,7 @@ pub(crate) enum ErrorKind {
         source: sqlx::Error,
     },
 
-    #[error("the vault would not answer for a connector secret")]
+    #[error("the vault would not answer for an app secret")]
     Vault {
         #[source]
         source: afd_vault::Error,
@@ -88,7 +88,7 @@ pub(crate) enum ErrorKind {
         source: af_crypto::error::Error,
     },
 
-    #[error("a minted connector install identifier is not a canonical one")]
+    #[error("a minted app connection identifier is not a canonical one")]
     IdentifierShape {
         #[source]
         source: af_core::error::Error,
@@ -98,7 +98,7 @@ pub(crate) enum ErrorKind {
     ///
     /// A handle built from strings and integers has no failing case today; a
     /// field added later that can fail is reported here rather than panicking.
-    #[error("the connector handle would not serialize")]
+    #[error("the app handle would not serialize")]
     HandleUnserializable {
         #[source]
         source: serde_json::Error,
@@ -109,7 +109,7 @@ pub(crate) enum ErrorKind {
     /// A transport failure, a timeout, a name that would not resolve. Nothing
     /// was spent: the authorization code is still redeemable, so the person can
     /// simply try the connect again.
-    #[error("the connector's provider could not be reached")]
+    #[error("the app's provider could not be reached")]
     VendorUnreachable {
         #[source]
         source: reqwest::Error,
@@ -120,7 +120,7 @@ pub(crate) enum ErrorKind {
     /// Carries the status because it is the one fact that decides what an
     /// operator does next — a 401 is an app credential to rotate, a 400 is a
     /// code that is spent or a redirect URI that does not match.
-    #[error("the connector's provider refused the token exchange with status {status}")]
+    #[error("the app's provider refused the token exchange with status {status}")]
     ExchangeRefused {
         /// The HTTP status, as the vendor sent it.
         status: u16,
@@ -133,7 +133,7 @@ pub(crate) enum ErrorKind {
     /// token is in hand, so the credential a reader would go check is the one
     /// that just worked. `api.github.com` answering 403 to a request carrying
     /// no `User-Agent` is what made that distinction worth having.
-    #[error("the connector's provider refused the installation listing with status {status}")]
+    #[error("the app's provider refused the installation listing with status {status}")]
     InstallationListingRefused {
         /// The HTTP status, as the vendor sent it.
         status: u16,
@@ -145,7 +145,7 @@ pub(crate) enum ErrorKind {
     /// fact: the exchange SUCCEEDED as far as the transport is concerned and
     /// what came back is not a token — a Slack `{"ok":false}`, a document
     /// missing the access token, a body that is not JSON at all.
-    #[error("the connector's provider answered the exchange with no readable grant")]
+    #[error("the app's provider answered the exchange with no readable grant")]
     GrantUnreadable,
     #[error("the authorized person reaches no single App installation to bind ({reason})")]
     InstallationUnresolved { reason: &'static str },
@@ -220,7 +220,12 @@ impl Error {
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
             ),
-            ErrorKind::Query { .. } => (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR),
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                detail::DATABASE_UNAVAILABLE,
+                detail::DATABASE_ERROR,
+            ),
             ErrorKind::VendorUnreachable { .. } => {
                 (error_code::APP_VENDOR_DEADLINE, detail::VENDOR_UNREACHABLE)
             }
@@ -260,15 +265,14 @@ impl Error {
                 error_code::MCP_SECRET_NOT_FOUND,
                 detail::MCP_VAULT_ENTRY_NOT_FOUND,
             ),
-            ErrorKind::McpProbeFailed { .. } => {
-                (error_code::MCP_PROBE_FAILED, detail::MCP_PROBE_FAILED)
-            }
+            // Each names what the probe met: a fixed sentence, never the
+            // server's own words.
+            ErrorKind::McpProbeFailed { reason } => (error_code::MCP_PROBE_FAILED, reason),
             ErrorKind::McpVersionConflict => {
                 (error_code::FLEET_STALE, detail::MCP_VERSION_CONFLICT)
             }
-            ErrorKind::McpInvalidInput { .. } => {
-                (error_code::INVALID_REQUEST, detail::MCP_INVALID_INPUT)
-            }
+            // Each names the field to change.
+            ErrorKind::McpInvalidInput { reason } => (error_code::INVALID_REQUEST, reason),
             ErrorKind::McpCredentialScopeRequired => (
                 error_code::AUTH_INSUFFICIENT_SCOPE,
                 detail::MCP_CREDENTIAL_SCOPE_REQUIRED,

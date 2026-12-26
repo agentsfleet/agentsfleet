@@ -10,13 +10,14 @@ import { CELL_STATE } from "../activity/tools/copy/tool-call-copy";
 import { DurableTaskActivityTimeline } from "./TaskActivityTimeline";
 
 const STOP_REASON = /^Work is blocked because its run ended without a result:\s*(.*?)\s*Resume the task to try again from its last saved progress\.$/su;
+const RUN_STOPPED = "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.";
 const GENERIC_STOP = "The run ended before the goal could be confirmed.";
 
 export function taskStopReason(rawOutcome: string) {
   const outcome = rawOutcome.trim();
   const reason = STOP_REASON.exec(outcome)?.[1]?.trim();
   if (reason) return /[.!?]$/u.test(reason) ? reason : `${reason}.`;
-  if (outcome === "Work is blocked because someone stopped its run.") return "Someone stopped the run.";
+  if (outcome === RUN_STOPPED) return "Someone stopped the run.";
   if (outcome === "Work is blocked because its completion or recovery evidence could not be verified.") return GENERIC_STOP;
   return undefined;
 }

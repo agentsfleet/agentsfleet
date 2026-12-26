@@ -117,6 +117,7 @@ fn test_the_body_escapes_an_answer_carrying_json_punctuation() {
         fleet_id: "0199a0b0-0000-7000-8000-000000000002".to_owned(),
         turn_id: "0199a0b0-0000-7000-8000-000000000003".to_owned(),
         part: None,
+        chunk: None,
     };
     let round_tripped: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",
@@ -145,6 +146,7 @@ fn every_post_carries_its_answer_marker() {
         fleet_id: "0199a0b0-0000-7000-8000-000000000002".to_owned(),
         turn_id: "0199a0b0-0000-7000-8000-000000000003".to_owned(),
         part: None,
+        chunk: None,
     };
     let body: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",

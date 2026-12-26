@@ -155,6 +155,9 @@ async fn exercise_recall_and_ingest(
 
 #[tokio::test]
 async fn test_integration_recall_and_ingest_emit_latency_histograms() {
+    let _guard = crate::test_integration_hybrid::INGEST_QUEUE_LOCK
+        .lock()
+        .await;
     let capture = Capture::install();
     let backend = Arc::new(ToggleMemoryBackend::default());
     let (lane, owner, database, workspace, fleet) = seed_fleet().await;

@@ -1,6 +1,7 @@
 //! Opened grant handle wrapper, webhook secret reader, and install renewal claims.
 
 use std::fmt;
+use std::time::Duration;
 
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
@@ -21,19 +22,19 @@ use crate::{sql, webhook_reg};
 ///
 /// Combines the vault credential document with non-secret routing fields
 /// loaded from `app.connections`.
-pub struct ConnectorHandle {
+pub struct AppHandle {
     raw: Value,
     external_account_id: Option<String>,
     metadata: Option<Value>,
 }
 
-impl fmt::Debug for ConnectorHandle {
+impl fmt::Debug for AppHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ConnectorHandle(<redacted>)")
+        f.write_str("AppHandle(<redacted>)")
     }
 }
 
-impl ConnectorHandle {
+impl AppHandle {
     /// Wraps a verified landed grant JSON document alongside optional
     /// `app.connections` account identifier and public metadata.
     #[must_use]
@@ -94,7 +95,7 @@ impl Grants {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> Result<Option<ConnectorHandle>> {
+    ) -> Result<Option<AppHandle>> {
         Ok(self
             .landed_handle_with_install(tenant, provider)
             .await?
@@ -102,7 +103,7 @@ impl Grants {
                 let (external_account_id, metadata) = install.map_or((None, None), |row| {
                     (Some(row.external_account_id), Some(row.metadata))
                 });
-                ConnectorHandle::new(raw, external_account_id, metadata)
+                AppHandle::new(raw, external_account_id, metadata)
             }))
     }
 
@@ -171,7 +172,7 @@ impl Grants {
             .bind(external_account_id)
             .execute(&mut *conn)
             .await
-            .map_err(query("record a connector install"))?;
+            .map_err(query("record an app install"))?;
         Ok(done.rows_affected())
     }
 
@@ -200,7 +201,30 @@ impl Grants {
             .bind(limit)
             .fetch_all(&mut *conn)
             .await
-            .map_err(query("claim stale connector webhooks"))
+            .map_err(query("claim stale app webhooks"))
+    }
+
+    /// When the next dynamic webhook of `provider` is due for renewal: `age`
+    /// after it was last renewed, and `lease` after a renewal that did not
+    /// finish was claimed. `None` when no workspace holds one.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while reading `connector.installs`.
+    pub async fn next_webhook_refresh(
+        &self,
+        provider: Provider,
+        age: Duration,
+        lease: Duration,
+    ) -> Result<Option<Timestamp>> {
+        let mut conn = self.database.acquire().await?;
+        let due: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::NEXT_WEBHOOK_REFRESH)
+            .bind(provider.id())
+            .bind(age.as_secs_f64())
+            .bind(lease.as_secs_f64())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(query("read the next app webhook renewal"))?;
+        Ok(due.map(jiff_sqlx::Timestamp::to_jiff))
     }
 }
 
@@ -245,16 +269,16 @@ fn parse_secret_bytes(raw: &[u8]) -> Option<SecretBytes> {
 mod tests {
     use serde_json::json;
 
-    use super::{ConnectorHandle, parse_secret_bytes};
+    use super::{AppHandle, parse_secret_bytes};
 
     #[test]
     fn handle_debug_is_redacted_and_secret_bytes_parse_json_or_plain() {
-        let handle = ConnectorHandle::new(
+        let handle = AppHandle::new(
             json!({"access_token": "tok-secret"}),
             Some("cloud-42".into()),
             Some(json!({"site_url": "https://acme.atlassian.net", "label": "Acme"})),
         );
-        assert_eq!(format!("{handle:?}"), "ConnectorHandle(<redacted>)");
+        assert_eq!(format!("{handle:?}"), "AppHandle(<redacted>)");
         assert_eq!(handle.field("cloud_id"), Some("cloud-42"));
         assert_eq!(handle.field("org_id"), Some("cloud-42"));
         assert_eq!(handle.field("site_url"), Some("https://acme.atlassian.net"));

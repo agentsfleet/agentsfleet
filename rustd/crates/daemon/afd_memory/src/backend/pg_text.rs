@@ -43,8 +43,7 @@ impl MemoryBackend for PgTextBackend {
         let records = self
             .store
             .search(owner, scope.include_shared, query, limit)
-            .await
-            .map_err(|err| BackendError::Unavailable(err.to_string()))?;
+            .await?;
         Ok(records
             .into_iter()
             .map(|rec| MemoryHit {

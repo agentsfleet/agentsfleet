@@ -177,7 +177,7 @@ describe("fleet_schedule floor arms", () => {
     const cap = newCapture();
     const exit = await runWith(
       scheduleListEffectFromArgs(VALID_ID, {}),
-      { cap, http: httpLayerReturning({ schedules: [] }, []) },
+      { cap, http: httpLayerReturning({ items: [], next_cursor: null }, []) },
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(cap.infos.join("\n")).toContain("No schedules for this Fleet.");

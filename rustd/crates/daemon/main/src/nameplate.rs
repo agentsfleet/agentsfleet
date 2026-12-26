@@ -44,7 +44,7 @@ const HAIRLINE_GLYPH: char = '\u{2504}';
 
 /// The widest hairline drawn, and the width used whenever the terminal's is
 /// unknown.
-const HAIRLINE_MAX: usize = 54;
+const HAIRLINE_WIDTH: usize = 54;
 
 /// Room left at the right of the terminal, so the rule never wraps.
 const HAIRLINE_MARGIN: usize = 6;
@@ -148,14 +148,14 @@ impl Style {
 /// How wide the hairline is drawn for a terminal of `columns` width.
 ///
 /// `None` — a width that could not be determined — draws the full
-/// [`HAIRLINE_MAX`], which is also the ceiling for any terminal wide enough to
+/// [`HAIRLINE_WIDTH`], which is also the ceiling for any terminal wide enough to
 /// take it. Saturating rather than wrapping: a terminal narrower than the
 /// margin yields zero, and a hairline of no glyphs is a hairline that does not
 /// wrap.
 #[must_use]
 pub fn hairline_width(columns: Option<usize>) -> usize {
-    columns.map_or(HAIRLINE_MAX, |width| {
-        width.saturating_sub(HAIRLINE_MARGIN).min(HAIRLINE_MAX)
+    columns.map_or(HAIRLINE_WIDTH, |width| {
+        width.saturating_sub(HAIRLINE_MARGIN).min(HAIRLINE_WIDTH)
     })
 }
 

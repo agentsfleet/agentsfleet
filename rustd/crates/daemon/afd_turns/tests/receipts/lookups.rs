@@ -4,7 +4,7 @@
 use afd_db::test_util::mint_id;
 use afd_turns::{Reply as ReplyTo, sql};
 
-use super::ledger::{CONNECTOR, THREAD, admit, steer};
+use super::ledger::{APP, THREAD, admit, steer};
 use super::{Fallible, lane::Lane, queue::over_lane};
 
 /// The run path's two lookups key on the fleet and the row id: another
@@ -14,7 +14,7 @@ async fn destination_lookup_is_scoped_to_the_turn_and_fleet() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
     let stated = ReplyTo::To {
-        connector: CONNECTOR,
+        app: APP,
         address: THREAD,
     };
     let admitted = admit(&turns, steer(&lane, mint_id().as_str(), stated)).await?;
@@ -26,7 +26,7 @@ async fn destination_lookup_is_scoped_to_the_turn_and_fleet() -> Fallible {
         .bind(id)
         .fetch_optional(&mut *connection)
         .await?;
-    assert_eq!(found, Some((CONNECTOR.to_owned(), THREAD.to_owned())));
+    assert_eq!(found, Some((APP.to_owned(), THREAD.to_owned())));
     let elsewhere: Option<(String, String)> = sqlx::query_as(sql::SELECT_REPLY_DESTINATION)
         .bind(mint_id())
         .bind(id)
@@ -49,7 +49,7 @@ async fn an_inherited_destination_is_copied_from_the_named_row() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
     let stated = ReplyTo::To {
-        connector: CONNECTOR,
+        app: APP,
         address: THREAD,
     };
     let earlier = admit(&turns, steer(&lane, mint_id().as_str(), stated)).await?;
@@ -64,10 +64,7 @@ async fn an_inherited_destination_is_copied_from_the_named_row() -> Fallible {
     .bind(&later.stored.id)
     .fetch_one(&mut *lane.database.acquire().await?)
     .await?;
-    assert_eq!(
-        copied,
-        (Some(CONNECTOR.to_owned()), Some(THREAD.to_owned()))
-    );
+    assert_eq!(copied, (Some(APP.to_owned()), Some(THREAD.to_owned())));
     lane.cleanup().await;
     Ok(())
 }

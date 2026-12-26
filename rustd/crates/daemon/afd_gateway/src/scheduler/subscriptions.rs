@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 /// The longest wait between two subscription repairs, when the deployment's
 /// `[runners] max_repair_backoff_seconds` names no other.
+// limit: RN25
 pub(crate) const REPAIR_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(super) async fn run(gateway: Gateway, stop: CancellationToken) {

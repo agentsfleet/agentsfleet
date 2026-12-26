@@ -22,3 +22,14 @@ use guffbolt::Request;
 pub fn measure(request: Request<'_>) -> crate::Result<u64> {
     guffbolt_ai::wire::estimate(request).map_err(crate::error::raise::wire)
 }
+
+/// A provider's refusal of a request longer than its model reads.
+#[must_use]
+pub fn too_long() -> crate::Error {
+    crate::Error::from(crate::error::ErrorKind::Refused {
+        status: 400,
+        code: None,
+        context_full: true,
+        source: None,
+    })
+}

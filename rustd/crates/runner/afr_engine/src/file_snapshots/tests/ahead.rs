@@ -35,8 +35,7 @@ impl Counting {
     fn of(files: &[(&str, usize)]) -> Self {
         let mut tree = Resolved::default();
         let (dir, link) = ("dir".to_owned(), "link".to_owned());
-        tree.apply(CheckpointEntry::Directory { path: dir })
-            .unwrap();
+        tree.apply(CheckpointEntry::Directory { path: dir });
         for (path, count) in files {
             let objects: Vec<String> = (0..*count).map(|at| format!("{path}{at};")).collect();
             tree.apply(CheckpointEntry::File(CheckpointFile {
@@ -45,12 +44,10 @@ impl Counting {
                 size: objects.iter().map(|object| object.len() as u64).sum(),
                 content: CheckpointContent::Chunked { objects },
                 tier: af_wire::durable_task::CheckpointTier::Required,
-            }))
-            .unwrap();
+            }));
         }
         let target = "a".to_owned();
-        tree.apply(CheckpointEntry::Symlink { path: link, target })
-            .unwrap();
+        tree.apply(CheckpointEntry::Symlink { path: link, target });
         Self {
             tree,
             ..Self::default()

@@ -72,7 +72,7 @@ async fn a_call_id_that_is_not_one_answers_as_an_unknown_call() {
 }
 
 #[tokio::test]
-async fn a_fleet_or_event_this_surface_will_not_look_up_is_malformed() {
+async fn a_fleet_that_is_not_one_is_malformed_and_a_turn_that_is_not_one_is_unknown() {
     let refused = read(
         FLEET_READ,
         &tool_call("not-a-uuid", "7:3"),
@@ -81,12 +81,12 @@ async fn a_fleet_or_event_this_surface_will_not_look_up_is_malformed() {
     .await;
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
 
-    let long_event = format!(
+    let no_turn = format!(
         "/v1/workspaces/{OWNED_WORKSPACE}/fleets/{FLEET}/turns/{}/items/7:3",
         "e".repeat(257)
     );
-    let refused = read(FLEET_READ, &long_event, Some(TENANT_KEY)).await;
-    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let refused = read(FLEET_READ, &no_turn, Some(TENANT_KEY)).await;
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

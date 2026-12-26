@@ -10,10 +10,6 @@ import {
   memoryListEffectFromFlags,
   memorySearchEffectFromArgs,
 } from "../../commands/memory/memory.ts";
-import {
-  DEFAULT_LIST_LIMIT,
-  DEFAULT_RECALL_LIMIT,
-} from "../../constants/memory-limits.ts";
 import { categoryFlag, fleetFlag, memoryLimitFlag, opt, optNum, queryArgument, startingAfterFlag, workspaceFlag } from "./flags.ts";
 import { stdoutIsTty } from "./tty.ts";
 
@@ -25,7 +21,7 @@ const memoryListCommand = Command.make("list", {
   workspace: workspaceFlag,
 }).pipe(
   Command.withDescription(
-    `List what a fleet remembers, newest first (${DEFAULT_LIST_LIMIT} unless you say)`,
+    "List what a fleet remembers, newest first",
   ),
   guardedHandler(({ fleet, category, limit, startingAfter, workspace }) =>
     Effect.gen(function* () {
@@ -46,17 +42,19 @@ const memorySearchCommand = Command.make("search", {
   query: queryArgument,
   fleet: fleetFlag,
   limit: memoryLimitFlag,
+  startingAfter: startingAfterFlag,
   workspace: workspaceFlag,
 }).pipe(
   Command.withDescription(
-    `Search what a fleet remembers for some text (${DEFAULT_RECALL_LIMIT} results unless you say)`,
+    "Search what a fleet remembers for some text",
   ),
-  guardedHandler(({ query, fleet, limit, workspace }) =>
+  guardedHandler(({ query, fleet, limit, startingAfter, workspace }) =>
     Effect.gen(function* () {
       const isTty = yield* stdoutIsTty;
       return yield* memorySearchEffectFromArgs(  query, {
         fleetId: opt(fleet),
         limit: optNum(limit),
+        startingAfter: opt(startingAfter),
         workspaceId: opt(workspace),
         stdoutIsTty: isTty,
       });

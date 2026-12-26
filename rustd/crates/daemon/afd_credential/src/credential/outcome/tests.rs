@@ -17,6 +17,7 @@ fn only_a_success_can_expose_a_minted_token() {
         token: Zeroizing::new("secret-token".to_owned()),
         expires_at: EXPIRES,
         rotated_refresh_token: Some(Zeroizing::new("new-refresh".to_owned())),
+        edits_workflows: false,
     });
     let minted = success
         .minted()
@@ -31,7 +32,7 @@ fn only_a_success_can_expose_a_minted_token() {
         Outcome::MintFailed(Retry::Transient),
         Outcome::MintFailed(Retry::Permanent),
         Outcome::Unconfigured,
-        Outcome::UnknownIntegration,
+        Outcome::UnknownApp,
     ] {
         assert!(refusal.minted().is_none());
     }

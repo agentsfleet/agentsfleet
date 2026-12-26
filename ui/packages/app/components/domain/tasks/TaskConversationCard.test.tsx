@@ -13,7 +13,7 @@ const task = summary(undefined, "blocked");
 const turns = [evt({id: "t1", durableTaskId: task.id})];
 
 function Conversation({rows, archived = false, revision = 0, showProgress = false}: {rows: string[]; archived?: boolean; revision?: number; showProgress?: boolean}) {
-  const progress = showProgress ? {content: [], activity: null, outcome: "Work is blocked because someone stopped its run.",
+  const progress = showProgress ? {content: [], activity: null, outcome: "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.",
     running: false, stopped: true} : undefined;
   return <FleetDurableTaskProvider {...scope} revision={revision} turns={turns} readOnly={archived}>
     <section aria-label="Replies">{rows.map(row => <TaskRunBlock key={row} title={task.title} state={task.status} durableTaskId={task.id} progress={progress}>{row}</TaskRunBlock>)}</section>
@@ -22,7 +22,7 @@ function Conversation({rows, archived = false, revision = 0, showProgress = fals
 }
 
 it("opens and focuses the single task editor from Summary while every attempt stays readable", async () => {
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.endsWith("/durable_tasks")
     ? {items: [task], next_cursor: null} : detail(task), {headers: {etag: `"${"a".repeat(64)}"`}}));
   vi.stubGlobal("fetch", network);
   const view = render(<Conversation rows={["Original attempt", "Follow-up attempt"]} />);
@@ -64,7 +64,7 @@ it("tries the same stopped task again from its saved progress and leaves the sto
   let current = task;
   const network = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     if (init?.method === "PATCH") return pending.promise;
-    const isList = typeof input === "string" && input.includes("?limit=");
+    const isList = typeof input === "string" && input.endsWith("/durable_tasks");
     return Response.json(isList ? {items: [current], next_cursor: null} : detail(current, task.id), {headers});
   });
   vi.stubGlobal("fetch", network);
@@ -90,7 +90,7 @@ it("retains the terminal task's goal and repository progress from a native turn 
   const saved = detail(done, done.id);
   const target = {kind: "existing_pr", repository: "api/console", number: 123, branch: "repair",
     head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/api/console/pull/123"};
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.endsWith("/durable_tasks")
     ? {items: [], next_cursor: null} : {...saved, context: {...saved.context, target}}));
   vi.stubGlobal("fetch", network);
   render(<Conversation rows={["Published the repair"]} />);
@@ -113,7 +113,7 @@ it("places a newer blocked detail ahead of the list's waiting work and shows the
   const first = summary(DURABLE_TASK_IDS[1], "waiting");
   const initial = summary(task.id, "running");
   const latest = summary(task.id, "blocked", 2);
-  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=") ? {items: [first, initial], next_cursor: null}
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks") ? {items: [first, initial], next_cursor: null}
     : detail(path.endsWith(first.id) ? first : latest))));
   render(<Conversation rows={["Checked the result"]} />);
   const work = within(await screen.findByRole("region", {name: "Durable tasks"}));

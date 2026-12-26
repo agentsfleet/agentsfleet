@@ -58,19 +58,19 @@ async fn provider_of<D: TenantPlane>(
 }
 
 /// The scoped event a failed connector read is logged under.
-pub(crate) const EVENT_READ: &str = "connector_read_failed";
+pub(crate) const EVENT_READ: &str = "app_read_failed";
 
 /// The scoped event a failed connector write is logged under.
-pub(crate) const EVENT_WRITE: &str = "connector_write_failed";
+pub(crate) const EVENT_WRITE: &str = "app_write_failed";
 
 /// The scoped event a failed state-secret read is logged under.
-const EVENT_SECRET: &str = "connector_state_secret_failed";
+const EVENT_SECRET: &str = "app_state_secret_failed";
 
 /// The refusal a provider this deployment has not been set up for earns.
 ///
 /// An operator's fault rather than a tenant's, which is why
 /// [`error_code::APP_NOT_CONFIGURED`] is a 503.
-pub(crate) const DETAIL_NOT_CONFIGURED: &str = "Connector is not configured";
+pub(crate) const DETAIL_NOT_CONFIGURED: &str = "App is not configured";
 
 /// What this deployment signs connector install states with.
 ///

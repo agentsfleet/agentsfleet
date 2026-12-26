@@ -58,7 +58,7 @@ async fn assignment_reports_waiting_input() -> Checked {
     let elsewhere = held().await;
     let workspace = workspace_of(&elsewhere).await?;
     let thread = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: OTHER_THREAD,
     };
     send_to(

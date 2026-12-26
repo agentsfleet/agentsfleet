@@ -199,11 +199,11 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
   expect(errors).toEqual([]);
 });
 
-test("a connector refusal stays on its row at desktop and phone widths", async ({page, chatProbe}, info) => {
+test("an app refusal stays on its row at desktop and phone widths", async ({page, chatProbe}, info) => {
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({width, height: width === 1440 ? 960 : 844});
     for (const theme of ["dark", "light"]) {
-      await page.goto(`${chatProbe}?resourcePages=1&resource=integrations&disconnectRoute=1`);
+      await page.goto(`${chatProbe}?resourcePages=1&resource=apps&disconnectRoute=1`);
       await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
       await page.evaluate(() => document.fonts.ready);
       const github = page.getByTestId("app-github");
@@ -264,7 +264,7 @@ function textLineCount(el: Element) {
 
 test("resource pages share a tablet gutter and keep secret names readable beside the rail", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 768, height: 900});
-  await page.goto(chatProbe + "?resourcePages=1&resource=integrations");
+  await page.goto(chatProbe + "?resourcePages=1&resource=apps");
   const main = page.locator("main.app-dashboard-canvas");
   const title = main.getByRole("heading", {level: 1});
   const left = () => title.evaluate(el => el.getBoundingClientRect().left);

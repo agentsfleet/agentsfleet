@@ -1,8 +1,15 @@
 //! Immutable native publication requests and recoverable effect receipts.
 
+use std::time::Duration;
+
 use super::DecisionDurableTaskVersion;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
+
+/// How long an authority to publish lasts before it lapses. The daemon rebuilds
+/// the change within it, and gives GitHub as long to write one.
+// limit: DT09
+pub const PUBLICATION_TIME: Duration = Duration::from_secs(90);
 
 /// Complete content for one supported regular-file change.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -79,7 +86,8 @@ impl DurableTaskEffectState {
     }
 }
 
-/// No token or arbitrary remote response is exposed in this receipt.
+/// No token is exposed in this receipt, and of a remote response only GitHub's
+/// own sentence about a change it refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableTaskEffect {
@@ -97,6 +105,10 @@ pub struct DurableTaskEffect {
     pub commit: Option<String>,
     /// Exact accepted PR URL.
     pub pull_request_url: String,
+    /// Why a publication just refused wrote nothing, as the fleet and a person
+    /// read it. A later read of the same receipt does not repeat it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
 }
 
 /// Fenced task-local effect pagination after a saved recovery watermark.
@@ -159,11 +171,8 @@ fn file_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
     if value.contains('\\') || value.chars().any(char::is_control) {
         return Err(garde::Error::new("unsupported publication path"));
     }
-    let mut depth = 0_usize;
     for part in value.split('/') {
-        depth += 1;
-        if depth > 32
-            || matches!(part, "" | "." | "..")
+        if matches!(part, "" | "." | "..")
             || part.eq_ignore_ascii_case(".git")
             || part.eq_ignore_ascii_case(".gitmodules")
         {

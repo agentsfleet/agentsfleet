@@ -15,36 +15,41 @@ use crate::{Result, error::ErrorKind};
 pub struct Tuning {
     /// Messages a slow local reader may fall behind before it is told how
     /// many it lost.
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub channel_capacity: usize,
     /// Messages the client buffers per native subscription before it reports
     /// a slow consumer. The pump drains each at once, so only a stalled
     /// runtime fills it.
-    #[garde(range(min = 1, max = 1_048_576))]
+    #[garde(range(min = 1))]
     pub subscription_capacity: usize,
     /// A seed that does not answer inside this window refuses boot.
-    #[garde(range(min = 100, max = 60_000))]
+    #[garde(range(min = 100))]
     pub connect_timeout_ms: u64,
     /// A publish or flush that cannot reach the client inside this window
     /// fails and is owed a gap, so an outage costs a caller this, not a hang.
-    #[garde(range(min = 10, max = 10_000))]
+    #[garde(range(min = 10))]
     pub publish_deadline_ms: u64,
     /// Subjects published this recently before a disconnect are owed a marker.
-    #[garde(range(min = 100, max = 60_000))]
+    #[garde(range(min = 100))]
     pub debt_window_ms: u64,
     /// Subjects the debt names before one broadcast marker replaces them.
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub debt_subjects_max: usize,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
         Self {
+            // limit: DM07
             channel_capacity: 4_096,
+            // limit: DM07
             subscription_capacity: 4_096,
+            // limit: DB08
             connect_timeout_ms: 5_000,
+            // limit: DB08
             publish_deadline_ms: 250,
             debt_window_ms: 2_000,
+            // limit: DB08
             debt_subjects_max: 4_096,
         }
     }
@@ -137,7 +142,7 @@ mod tests {
                 ..Tuning::default()
             },
             Tuning {
-                debt_subjects_max: 70_000,
+                debt_subjects_max: 0,
                 ..Tuning::default()
             },
         ] {

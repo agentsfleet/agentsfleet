@@ -182,14 +182,14 @@ impl Exchange {
             .inspect_err(|_source| {
                 // The provider and nothing else: the form held the client
                 // secret, and `reqwest`'s own error renders the URL it dialled.
-                let (provider, event) = (provider.id(), &"connector_exchange_unreachable");
+                let (provider, event) = (provider.id(), &"app_exchange_unreachable");
                 tracing::warn!(provider, event);
             })?;
 
         let status = answer.status();
         if !status.is_success() {
             let refused = status.as_u16();
-            let (provider, status, event) = (provider.id(), refused, &"connector_exchange_refused");
+            let (provider, status, event) = (provider.id(), refused, &"app_exchange_refused");
             tracing::warn!(provider, status, event);
             return Err(error::exchange_refused(refused));
         }

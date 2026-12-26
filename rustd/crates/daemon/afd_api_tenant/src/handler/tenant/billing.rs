@@ -142,7 +142,7 @@ const fn wallet_response(wallet: &Wallet) -> BillingResponse {
 /// come back as an empty page the client asked for.
 fn page_response(rows: &[ChargeRow], limit: u32) -> ChargesResponse<'_> {
     // `try_from` rather than a cast: a page longer than `u32` cannot happen —
-    // the limit is bounded at two hundred — and a cast would say so by
+    // the limit is bounded at the list page — and a cast would say so by
     // silently truncating rather than by being unreachable.
     let full = u32::try_from(rows.len()).is_ok_and(|count| count == limit);
     let next_cursor = full

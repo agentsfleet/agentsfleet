@@ -2,7 +2,7 @@
 
 import { workspaceScope } from "@/lib/apps/workspace";
 import type { ActionResult } from "@/lib/actions/with-token";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { ServiceMark, ServiceStatus, Button, ConfirmDialog } from "@agentsfleet/design-system";
 import { useState, useTransition } from "react";
@@ -59,7 +59,7 @@ function useProbe(server: McpServer, workspace?: string) {
 }
 
 export function McpServerRow({server, app, workspace, organization, edit, remove, actionId, hidden}: {organization?: string; hidden?: boolean; actionId: string; server: McpServer; workspace?: string; edit: () => void;
-  app?: ConnectorCatalogEntry; remove: () => void}) {
+  app?: AppCatalogEntry; remove: () => void}) {
   const router = useRouter();
   const focusReturningApp = useReturningAppFocus();
   const {icons} = useDirectory();

@@ -1,6 +1,7 @@
 //! The runner plane's HTTP seam: what the run family of verbs acts through.
 
 use af_core::id::Uuid7;
+use af_core::paging::{Walk, Walked};
 use af_wire::access_verb::AccessRequest;
 use af_wire::credentials::MintCredentialRequest;
 use af_wire::memory::{
@@ -296,14 +297,16 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<DeliveredMessage>> + Send;
 
-    /// Lists all subagent lanes in the caller's conversation tree.
+    /// One page of the subagent lanes in the caller's conversation tree, newest
+    /// first.
     ///
     /// # Errors
     /// Reports missing lanes or datastore failures.
     fn list_tree_subagents(
         &self,
         standing: &Standing,
-    ) -> impl Future<Output = afd_fleet::Result<Vec<SubagentRow>>> + Send;
+        walk: &Walk,
+    ) -> impl Future<Output = afd_fleet::Result<Walked<SubagentRow>>> + Send;
 
     /// Recursively cancels the named subagents and all their descendants.
     ///

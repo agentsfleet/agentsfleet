@@ -8,7 +8,7 @@ use af_core::id::Uuid7;
 use af_validate::Sentences;
 use afd_admin::{PlatformKey, PlatformKeyInput, SetPlatformKey};
 use afd_api_wire::admin::{
-    KEY_PROVIDER_MAX_BYTES, PlatformKeyDeactivateResponse, PlatformKeyItem, PlatformKeyPut,
+    PROVIDER_MAX_BYTES, PlatformKeyDeactivateResponse, PlatformKeyItem, PlatformKeyPut,
     PlatformKeySetResponse, PlatformKeysResponse,
 };
 use axum::Json;
@@ -24,7 +24,7 @@ use crate::request_id::RequestId;
 
 const DETAIL_BODY_REQUIRED: &str = "Request body required";
 const DETAIL_MALFORMED_JSON: &str = "Malformed JSON";
-const DETAIL_PROVIDER_LEN: &str = "provider must be 1–32 chars";
+const DETAIL_PROVIDER_LEN: &str = "provider must be 1–64 bytes";
 const DETAIL_MODEL_LEN: &str = "model must be 1–2595 chars";
 const DETAIL_WORKSPACE_ID: &str = "source_workspace_id must be a canonical UUIDv7";
 const DETAIL_BASE_URL: &str = "base_url invalid: openai-compatible needs an https SSRF-safe URL; a named provider must omit it";
@@ -220,7 +220,7 @@ const FIELD_PROVIDER: &str = "provider";
 #[derive(Debug, garde::Validate)]
 struct ProviderSegment {
     #[garde(
-        length(bytes, min = 1, max = KEY_PROVIDER_MAX_BYTES),
+        length(bytes, min = 1, max = PROVIDER_MAX_BYTES),
         custom(af_validate::rules::nul_free)
     )]
     provider: String,

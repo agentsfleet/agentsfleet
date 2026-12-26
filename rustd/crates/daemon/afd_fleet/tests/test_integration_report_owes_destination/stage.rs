@@ -89,7 +89,7 @@ impl Stage {
             Producer::Webhook,
             delivery,
             Reply::To {
-                connector: Provider::Slack.id(),
+                app: Provider::Slack.id(),
                 address: super::THREAD,
             },
         )

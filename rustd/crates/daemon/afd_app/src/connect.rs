@@ -9,10 +9,10 @@
 //!
 //! # The ordering is enforced by the types, not by a comment
 //!
-//! [`Spent`] is constructible only by [`Connectors::spend`], and
-//! [`Connectors::finish`] takes one. So a caller cannot redeem a code for a
+//! [`Spent`] is constructible only by [`Apps::spend`], and
+//! [`Apps::finish`] takes one. So a caller cannot redeem a code for a
 //! state it has not spent, and it cannot spend one it has not verified —
-//! [`Connectors::spend`] takes a [`Verified`], which only [`Connectors::verify`]
+//! [`Apps::spend`] takes a [`Verified`], which only [`Apps::verify`]
 //! produces. Writing the four steps in one function would reach the same
 //! ordering by trusting nobody reorders them; the types make the trust unneeded.
 //!
@@ -55,7 +55,7 @@ pub use self::types::{Spent, Started, Starting};
 /// Cheap to clone: every field is a handle over a shared pool, a shared key, or
 /// a shared client.
 #[derive(Debug, Clone)]
-pub struct Connectors {
+pub struct Apps {
     platform_admin: Option<Uuid7>,
     mcp_probe: Arc<dyn McpProbe>,
     webhook_jwks: Arc<dyn WebhookJwks>,
@@ -101,7 +101,7 @@ impl Default for Timing {
     }
 }
 
-impl Connectors {
+impl Apps {
     /// Workspace remote HTTPS MCP server store backed by this connector plane's
     /// database pool, vault, entropy source, and HTTP client.
     #[must_use]
@@ -290,7 +290,7 @@ impl Connectors {
         let tenant_id = tenant.as_str();
         let provider_id = provider.id();
         {
-            let event = &"connector_connect_initiated";
+            let event = &"app_connect_initiated";
             tracing::debug!(tenant_id, provider = provider_id, event);
         };
     }

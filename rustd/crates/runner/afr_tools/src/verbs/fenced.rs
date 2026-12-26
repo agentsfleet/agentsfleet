@@ -139,8 +139,8 @@ impl Scheduler for Fenced<'_, '_> {
         })
     }
 
-    fn list(&self) -> ScheduleFuture<'_> {
-        Box::pin(self.schedules(ScheduleCall::List))
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> ScheduleFuture<'a> {
+        Box::pin(self.schedules(ScheduleCall::List { starting_after }))
     }
 
     fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {
@@ -257,11 +257,11 @@ impl SubagentBackend for Fenced<'_, '_> {
         })
     }
 
-    fn list(&self) -> SubagentFuture<'_> {
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> SubagentFuture<'a> {
         Box::pin(async move {
             self.run
                 .verbs
-                .subagents(SubagentCall::List)
+                .subagents(SubagentCall::List { starting_after })
                 .await
                 .map_err(refusal)
         })

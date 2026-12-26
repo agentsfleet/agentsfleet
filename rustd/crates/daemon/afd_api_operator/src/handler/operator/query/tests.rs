@@ -145,9 +145,10 @@ fn event_query_parses_sets_and_windows_and_refuses_partial_shapes() {
     );
 }
 
-/// Each bounded filter refuses one past its bound and takes its bound.
+/// A fleet's name filters at any length and only an empty one is refused; the
+/// event types of a set are read whole.
 #[test]
-fn the_fleet_filter_and_the_event_type_set_are_bounded() {
+fn the_fleet_filter_takes_any_name_and_the_event_type_set_any_count() {
     let fleet = |length: usize| {
         runs(&HashMap::from([(
             QUERY_FLEET.to_owned(),
@@ -155,8 +156,8 @@ fn the_fleet_filter_and_the_event_type_set_are_bounded() {
         )]))
         .err()
     };
-    assert_eq!(fleet(MAX_FLEET_FILTER_LEN), None);
-    assert_eq!(fleet(MAX_FLEET_FILTER_LEN + 1), Some(Bad::Fleet));
+    assert_eq!(fleet(201), None);
+    assert_eq!(fleet(0), Some(Bad::Fleet));
 
     let set = |count: usize| {
         let raw = vec!["runner_online"; count].join(",");

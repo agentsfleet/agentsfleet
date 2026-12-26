@@ -46,6 +46,20 @@ describe("turnsEffectFromFlags — ValidationError guard", () => {
   });
 });
 
+test("the next-page command keeps the filters and quotes what a shell would read", async () => {
+  const cap = newCapture();
+  await runWith(turnsEffectFromFlags({ fleetId: FLEET_ID, actor: "github:*", since: "2h", limit: "5" }), {
+    http: Layer.succeed(HttpClient, {
+      request: <T>() => Effect.succeed({ items: [{ status: TURN_STATUS.PROCESSED }], next_cursor: "next\u001b" } as T),
+    }),
+    cap,
+  });
+  // The duration is printed as the instant it named, so the window stays put.
+  expect(cap.infos.join("\n")).toMatch(
+    new RegExp(`More: agentsfleet fleet turns ${FLEET_ID} --actor='github:\\*' --since=\\d{4}-\\S+Z --limit=5 --cursor=next$`, "m"),
+  );
+});
+
 describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
   test("fails with ValidationError and structured guidance when fleetId or turnId is missing", async () => {
     for (const [fleetId, turnId] of [[undefined, TURN_ID], [FLEET_ID, undefined], ["", TURN_ID]] as const) {

@@ -69,7 +69,7 @@ pub(crate) type StoredSecret = StoredSecretResponse<'static>;
     summary = "Store a workspace secret",
     description = concat!(
         "Creates an encrypted secret with an explicit `kind`; values are never returned. ",
-        "Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return ",
+        "Send a nonempty JSON object in `data`, up to 1 MiB. Invalid shapes return ",
         "`UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\n",
         "An existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets ",
         "may sign in to one host; a fleet names the one a request uses. The name ",

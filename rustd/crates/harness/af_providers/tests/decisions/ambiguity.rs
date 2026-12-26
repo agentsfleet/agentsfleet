@@ -43,17 +43,30 @@ pub(super) async fn refuses_ambiguous_documents() {
                 "{}",
                 case.name
             );
-            if case.reason == DecisionInvalid::Model {
-                assert!(
-                    result.reported_model.is_none(),
-                    "ambiguous model is not evidence"
-                );
-            }
             server.next().await;
             assert_eq!(server.unconsumed(), 0, "ambiguity does not buy a retry");
             server.shutdown().await;
         }
     }
+}
+
+// The name an answer comes under decides nothing, so a repeated one does not
+// either: the last is kept, as any JSON reader keeps it.
+#[tokio::test]
+async fn a_repeated_model_name_does_not_make_the_answers_ambiguous() {
+    let body = fixture::native_reply().to_string();
+    let body = format!("{{\"model\":\"first\",{}", body.trim_start_matches('{'));
+    let mut server = Server::start(vec![Reply::Bytes(body.into_bytes())]).await;
+    let client = DecisionClient::with_client(
+        server.client.clone(),
+        fixture::profile(&server, DecisionApi::Typesafe),
+        fixture::credential(),
+    );
+    let result = client.evaluate(&fixture::request()).await.expect("answer");
+    assert_eq!(result.result, fixture::assessment());
+    assert_eq!(result.reported_model.as_deref(), Some("evaluated-model-1"));
+    server.next().await;
+    server.shutdown().await;
 }
 
 fn cases(api: DecisionApi) -> Vec<Case> {
@@ -85,15 +98,6 @@ fn cases(api: DecisionApi) -> Vec<Case> {
             reason: DecisionInvalid::Usage,
             known_usage: false,
         },
-        Case {
-            name: "ambiguous reported model",
-            body: format!(
-                "{{\"model\":\"unreviewed-model\",{}",
-                body.trim_start_matches('{')
-            ),
-            reason: DecisionInvalid::Model,
-            known_usage: true,
-        },
     ];
     if api == DecisionApi::Cloudflare {
         for case in &mut cases {
@@ -105,7 +109,7 @@ fn cases(api: DecisionApi) -> Vec<Case> {
         cases.push(Case {
             name: "ambiguous provider envelope",
             body: format!("{{\"success\":true,\"result\":{{}},\"result\":{body}}}"),
-            reason: DecisionInvalid::Model,
+            reason: DecisionInvalid::Usage,
             known_usage: false,
         });
     }

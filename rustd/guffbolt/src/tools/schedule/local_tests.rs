@@ -94,7 +94,7 @@ async fn an_expression_is_read_in_its_zone_and_bounded_cron_retires() {
     assert_eq!(answer["timezone"], "Asia/Kolkata");
 
     let due = scheduler.due(after(next, Duration::ZERO)).expect("written");
-    let listed = read(&scheduler.list().await.expect("a list"));
+    let listed = read(&scheduler.list(None).await.expect("a list"));
 
     assert_eq!(due.len(), 1);
     assert_eq!(
@@ -145,7 +145,7 @@ async fn one_shot_retires_after_fire_and_cancel_removes_active_timer() {
         .expect("written");
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].id, first["timer_id"].as_str().expect("id"));
-    let listed = read(&scheduler.list().await.expect("a list"));
+    let listed = read(&scheduler.list(None).await.expect("a list"));
     assert_eq!(listed["timers"], Value::Array(Vec::new()));
 }
 
@@ -165,7 +165,7 @@ async fn the_local_scheduler_rejects_an_ambiguous_timer_without_arming_it() {
         .expect_err("a timer cannot be both one-shot and recurring");
 
     assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
-    let listed = read(&scheduler.list().await.expect("a list"));
+    let listed = read(&scheduler.list(None).await.expect("a list"));
     assert_eq!(listed["timers"], Value::Array(Vec::new()));
 }
 
@@ -199,18 +199,21 @@ async fn an_unrepresentable_next_fire_keeps_the_due_timers_in_place() {
         .create(&call("c-2"), daily("UTC", None))
         .await
         .expect("a valid cron");
-    let before = scheduler.list().await.expect("scheduled timers");
+    let before = scheduler.list(None).await.expect("scheduled timers");
     let latest = SystemTime::try_from(Timestamp::MAX).expect("a system time");
 
     let failure = scheduler.due(latest).expect_err("no next cron date fits");
 
     assert_eq!(failure.kind(), std::io::ErrorKind::InvalidData);
     assert_eq!(failure.to_string(), "cron never matches a moment");
-    assert_eq!(scheduler.list().await.expect("unchanged timers"), before);
+    assert_eq!(
+        scheduler.list(None).await.expect("unchanged timers"),
+        before
+    );
     drop(scheduler);
     let reopened = LocalScheduler::open(directory.path()).expect("saved timers");
     assert_eq!(
-        reopened.list().await.expect("unchanged saved timers"),
+        reopened.list(None).await.expect("unchanged saved timers"),
         before
     );
 }
@@ -271,7 +274,7 @@ async fn a_cron_polled_inside_a_repeated_hour_is_due_once_and_moves_past_the_pol
 
     let first = scheduler.due(after(poll, Duration::ZERO)).expect("written");
     let again = scheduler.due(after(poll, Duration::ZERO)).expect("read");
-    let listed = read(&scheduler.list().await.expect("a list"));
+    let listed = read(&scheduler.list(None).await.expect("a list"));
 
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(again, Vec::new(), "the same poll hands it over once");
@@ -300,7 +303,7 @@ async fn the_same_call_of_another_run_arms_a_timer_of_its_own() {
             .expect("armed");
     }
 
-    let listed = read(&scheduler.list().await.expect("listed"));
+    let listed = read(&scheduler.list(None).await.expect("listed"));
     let timers = listed["timers"].as_array().expect("timers").len();
     assert_eq!(timers, 2, "one for each run");
 }
@@ -325,7 +328,7 @@ async fn a_message_retires_the_timers_that_waited_for_one() {
     }
 
     let left = async || {
-        let listed = read(&scheduler.list().await.expect("listed"));
+        let listed = read(&scheduler.list(None).await.expect("listed"));
         listed["timers"].as_array().expect("timers").len()
     };
     scheduler.message_arrived(Some("grace")).expect("saved");
@@ -337,6 +340,6 @@ async fn a_message_retires_the_timers_that_waited_for_one() {
 
     drop(scheduler);
     let reopened = LocalScheduler::open(directory.path()).expect("reopens");
-    let kept = read(&reopened.list().await.expect("listed"));
+    let kept = read(&reopened.list(None).await.expect("listed"));
     assert_eq!(kept["timers"][0]["cancel_condition"], "never", "{kept}");
 }

@@ -5,6 +5,7 @@
     reason = "test fixture: poisoned state must fail the test"
 )]
 
+use super::super::super::recovery_boundary_tests::{Sink, recoverable};
 use super::*;
 
 #[derive(Debug)]
@@ -18,9 +19,22 @@ pub(super) struct Receipts {
     pub(super) wrong_receipt: bool,
     /// Every effects page names a later one, past the walk's page bound.
     pub(super) endless: bool,
+    /// The first read of the task's inputs that finds `inputs`, counted from 0.
+    pub(super) inputs_from: usize,
     /// Where the task's pull request is from the second read of its inputs.
     pub(super) moved_after_first_read: Option<DurableTaskTarget>,
     pub(super) input_reads: AtomicUsize,
+    /// The first read of the task's inputs that never answers, counted from 0.
+    pub(super) hangs_from: Option<usize>,
+    /// The first read of the task's inputs that is refused, counted from 0.
+    pub(super) refused_from: Option<usize>,
+    /// When the run must end, as every read during it says; a read says what
+    /// the start said otherwise.
+    pub(super) ends_at: Option<jiff::Timestamp>,
+    /// The human message the run was assigned with, as the daemon sends it.
+    pub(super) task_source: Option<af_wire::run::TaskSource>,
+    /// What answers the saves of a run whose identities a save can carry.
+    pub(super) sink: Option<Sink>,
 }
 
 #[async_trait::async_trait]
@@ -37,8 +51,14 @@ impl RunVerbs for Receipts {
     ) -> Result<DurableTaskInputsResponse<'static>, Unanswered> {
         assert!(query.starting_after.is_none());
         let mut input = self.goals.inputs.clone();
-        input.accepted_inputs = self
-            .inputs
+        input.execution_deadline = self.ends_at.or(input.execution_deadline);
+        let earlier_reads = self.input_reads.fetch_add(1, Ordering::SeqCst);
+        let sent = if earlier_reads < self.inputs_from {
+            &[]
+        } else {
+            self.inputs.as_slice()
+        };
+        input.accepted_inputs = sent
             .iter()
             .filter(|item| item.sequence > query.after_input_sequence.unwrap_or(0))
             .take(1)
@@ -52,12 +72,13 @@ impl RunVerbs for Receipts {
             .filter(|receipt| receipt.mode == DurableTaskInputMode::ApplyHere)
             .count();
         let covered = u64::try_from(applied).expect("a receipt count fits a u64");
-        let reread = self.input_reads.fetch_add(1, Ordering::SeqCst) > 0;
+        self.answers(earlier_reads).await?;
+        let reread = earlier_reads > 0;
         if let Some(task) = input.current_durable_task.as_mut() {
             if let Some(moved) = self.moved_after_first_read.as_ref().filter(|_| reread) {
                 task.target = moved.clone();
             }
-            task.input_sequence = self.inputs.last().map_or(0, |item| item.sequence);
+            task.input_sequence = sent.last().map_or(0, |item| item.sequence);
             task.covered_input_sequence = self
                 .inputs
                 .iter()
@@ -141,6 +162,46 @@ impl RunVerbs for Receipts {
     }
 }
 
+impl Receipts {
+    /// Never comes back for a read that hangs, and refuses one that is refused.
+    async fn answers(&self, earlier_reads: usize) -> Result<(), Unanswered> {
+        if self.hangs_from.is_some_and(|first| earlier_reads >= first) {
+            return std::future::pending().await;
+        }
+        if self
+            .refused_from
+            .is_some_and(|first| earlier_reads >= first)
+        {
+            return Err(Unanswered::Unreachable);
+        }
+        Ok(())
+    }
+
+    /// The run assigned with this task, offered `tools`; `answer` is what a
+    /// person answered its question with.
+    fn assigned(&self, tools: &[&str], answer: Option<&str>) -> af_wire::run::RunPayload<'static> {
+        let mut this_run = assigned_run(tools, 16_384);
+        this_run.task_source.clone_from(&self.task_source);
+        if self.sink.is_some() {
+            let named = recoverable();
+            this_run.event.workspace_id = named.event.workspace_id;
+            this_run.event.fleet_id = named.event.fleet_id;
+            this_run.event.turn_id = named.event.turn_id;
+            this_run.run_id = named.run_id;
+        }
+        if let Some(answer) = answer {
+            this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
+            this_run.event.request_json = serde_json::json!({
+                "message": answer,
+                "asked_turn_id": SOURCE,
+            })
+            .to_string()
+            .into();
+        }
+        this_run
+    }
+}
+
 pub(super) fn receipts() -> Receipts {
     Receipts {
         goals: goals([evaluation("WAIT", Some(1.0), 0.0)]),
@@ -151,8 +212,14 @@ pub(super) fn receipts() -> Receipts {
         reads: Mutex::new(vec![]),
         wrong_receipt: false,
         endless: false,
+        inputs_from: 0,
         moved_after_first_read: None,
         input_reads: AtomicUsize::new(0),
+        hangs_from: None,
+        refused_from: None,
+        ends_at: None,
+        task_source: None,
+        sink: None,
     }
 }
 
@@ -201,16 +268,7 @@ pub(super) async fn execute_until(
     (recovered, tools, answer): (Option<&crate::DurableTaskRecovery>, &[&str], Option<&str>),
 ) -> crate::Result<crate::RunOutput> {
     let engine = super::super::super::tests::engine(canned, script);
-    let mut this_run = assigned_run(tools, 16_384);
-    if let Some(answer) = answer {
-        this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
-        this_run.event.request_json = serde_json::json!({
-            "message": answer,
-            "asked_turn_id": SOURCE,
-        })
-        .to_string()
-        .into();
-    }
+    let this_run = native.assigned(tools, answer);
     let prepared = PreparedDurableTask {
         execution_deadline: native.goals.inputs.execution_deadline,
         inputs: native.goals.inputs.clone(),
@@ -219,7 +277,10 @@ pub(super) async fn execute_until(
         .run(AgentRun {
             uploads: &[],
             browser: None,
-            recovery: None,
+            recovery: native
+                .sink
+                .as_ref()
+                .map(|sink| sink as &dyn crate::RecoveryBoundarySink),
             run: &this_run,
             prepared_durable_task: Some(&prepared),
             recovered_durable_task: recovered,

@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
-use afd_app::{Connectors, Exchange, Grant, Grants, Install, InstallClaim, PlatformApp, Provider};
+use afd_app::{Apps, Exchange, Grant, Grants, Install, InstallClaim, PlatformApp, Provider};
 use afd_credential::credential::{Ask, Broker, Exchanger, Minted, NEVER_EXPIRES, Outcome};
-use afd_credential::secrets::connector::{Connector, Registry};
+use afd_credential::secrets::app::{AppCredential, Registry};
 use afd_db::config::DbRole;
 use afd_db::test_util::{OwnedRows, TenantSeed, TestDatabase, mint_id};
 use afd_vault::{Kind, SecretBody, Vault};
@@ -31,7 +31,7 @@ struct ScriptedExchanger(Arc<RwLock<Outcome>>);
 impl Exchanger for ScriptedExchanger {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         Box::pin(async { self.0.read().await.clone() })
@@ -222,7 +222,7 @@ impl Env {
             Entropy::new(),
         );
         let grants = Grants::new(vault.clone(), db.clone(), Entropy::new());
-        let connectors = Connectors::new(
+        let connectors = Apps::new(
             PlatformApp::new(vault.clone()),
             grants.clone(),
             Exchange::new(test_http_client()),
@@ -234,6 +234,7 @@ impl Env {
             token: String::from("ghs_mock_token").into(),
             expires_at: NEVER_EXPIRES,
             rotated_refresh_token: None,
+            edits_workflows: false,
         })));
         let broker = Arc::new(Broker::new(
             Arc::new(Registry::default()),

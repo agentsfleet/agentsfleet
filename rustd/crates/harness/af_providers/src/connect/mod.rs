@@ -93,6 +93,13 @@ impl Connector {
             retries: RetryPolicy::DEFAULT,
         }
     }
+
+    /// The same connector, sending and opening each turn under `retries`.
+    #[must_use]
+    pub const fn with_retries(mut self, retries: RetryPolicy) -> Self {
+        self.retries = retries;
+        self
+    }
 }
 
 fn configured(policy: &ExecutionPolicy<'_>) -> Result<Configured> {

@@ -111,7 +111,7 @@ pub struct DurableTaskInputsResponse<'a> {
     pub execution_deadline: Option<jiff::Timestamp>,
     /// Current turn's complete saved meaning, including a conversation-only replay.
     pub current_interpretation: Option<DurableTaskAcceptedInterpretation>,
-    /// At most sixteen unfinished native objectives.
+    /// Unfinished native objectives visible to this turn.
     pub durable_tasks: Vec<DurableTaskInputCandidate>,
     /// Absent when no next eligible input exists.
     pub next_cursor: Option<String>,

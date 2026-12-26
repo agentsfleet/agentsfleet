@@ -26,7 +26,7 @@
 
 use afd_app::Provider;
 use afd_credential::credential::{github, oauth};
-use afd_credential::secrets::connector::{Connectors, Exchange, FIELD_APP};
+use afd_credential::secrets::app::{AppCredentials, Exchange, FIELD_APP};
 use serde_json::Value;
 
 use crate::error::{Result, app_not_connected, app_reconnect_required, github_reconnect_required};
@@ -50,30 +50,30 @@ pub(in crate::run) enum Claim {
 /// Reads what `handle`, opened under `requested`, would have the broker do.
 ///
 /// # Errors
-/// Refuses an on-demand handle filed under a name other than its connector's,
-/// as not connected: the requested integration holds no connection of its own.
+/// Refuses an on-demand handle filed under a name other than its app's,
+/// as not connected: the requested app holds no connection of its own.
 /// Refuses a GitHub handle that names no readable installation as a reconnect,
 /// the same answer the exchange would give it, and a refresh handle steering
 /// its post anywhere the connect flow does not write as a reconnect too.
 pub(in crate::run) fn claim(
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
     requested: &str,
     handle: &Value,
 ) -> Result<Claim> {
-    let Some(connector) = handle
+    let Some(entry) = handle
         .get(FIELD_APP)
         .and_then(Value::as_str)
-        .and_then(|named| connectors.resolve(named))
+        .and_then(|named| apps.resolve(named))
     else {
         return Ok(Claim::Unowned);
     };
-    match connector.exchange() {
+    match entry.exchange() {
         Exchange::Stored => Ok(Claim::Unowned),
         Exchange::OAuthRefresh { .. } => {
-            let provider = filed_as(connector.name(), requested)?;
+            let provider = filed_as(entry.name(), requested)?;
             refresh(provider, handle)
         }
-        Exchange::GithubApp => filed_as(connector.name(), requested)?
+        Exchange::GithubApp => filed_as(entry.name(), requested)?
             .zip(github::installation(handle))
             .map(|(provider, id)| Claim::Installation { provider, id })
             .ok_or_else(github_reconnect_required),

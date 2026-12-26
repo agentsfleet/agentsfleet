@@ -80,7 +80,7 @@ async fn verify_jira_registrations(
         capture
             .events()
             .iter()
-            .any(|ev| ev.field("event") == Some("connector_webhook_registration_rejected"))
+            .any(|ev| ev.field("event") == Some("app_webhook_registration_rejected"))
     );
     drop(capture);
     assert!(
@@ -161,7 +161,7 @@ async fn verify_zoho_registration(
     let skipped = capture
         .events()
         .into_iter()
-        .find(|ev| ev.field("event") == Some("connector_webhook_registration_skipped"))
+        .find(|ev| ev.field("event") == Some("app_webhook_registration_skipped"))
         .ok_or("expected skipped event")?;
     assert_eq!(
         skipped.field("vendor_error_code"),

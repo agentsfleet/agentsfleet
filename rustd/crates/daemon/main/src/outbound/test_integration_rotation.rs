@@ -2,7 +2,7 @@
 
 use super::*;
 use afd_credential::credential::{Exchanger, Minted, NEVER_EXPIRES};
-use afd_credential::secrets::connector::{Connector, Registry};
+use afd_credential::secrets::app::{AppCredential, Registry};
 use afd_db::config::DbRole;
 use afd_db::test_util::{OwnedRows, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_vault::SecretBody;
@@ -14,7 +14,7 @@ struct ExchangeAnswer(Outcome);
 impl Exchanger for ExchangeAnswer {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         Box::pin(async { self.0.clone() })
@@ -90,6 +90,7 @@ async fn outbound_reply_persists_replacement_before_returning()
         token: String::from("fixture-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: Some(String::from("replacement").into()),
+        edits_workflows: false,
     })));
     assert!(matches!(
         source.resolve(&workspace, None, Provider::Jira).await,
@@ -112,7 +113,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     let (workspace, mut source, mut cleanup) = workspace_source().await?;
     assert!(matches!(
         source.resolve(&workspace, None, Provider::Linear).await,
-        TokenLookup::Permanent("connector_grant_missing")
+        TokenLookup::Permanent("app_connection_missing")
     ));
     grant(
         &source,
@@ -123,16 +124,13 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     .await?;
     assert!(matches!(
         source.resolve(&workspace, None, Provider::Linear).await,
-        TokenLookup::Permanent("connector_broker_unavailable")
+        TokenLookup::Permanent("app_broker_unavailable")
     ));
     for (outcome, reason) in [
-        (
-            Outcome::MintFailed(Retry::Permanent),
-            "connector_mint_permanent",
-        ),
-        (Outcome::ReconnectRequired, "connector_reconnect_required"),
-        (Outcome::Unconfigured, "connector_unconfigured"),
-        (Outcome::UnknownIntegration, "connector_unknown_integration"),
+        (Outcome::MintFailed(Retry::Permanent), "app_mint_permanent"),
+        (Outcome::ReconnectRequired, "app_reconnect_required"),
+        (Outcome::Unconfigured, "app_unconfigured"),
+        (Outcome::UnknownApp, "app_unknown"),
     ] {
         source.broker = Some(broker(outcome));
         let reply = source.resolve(&workspace, None, Provider::Linear).await;
@@ -144,7 +142,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     source.broker = Some(broker(Outcome::MintFailed(Retry::Transient)));
     assert!(matches!(
         source.resolve(&workspace, None, Provider::Linear).await,
-        TokenLookup::Retryable("connector_mint_retry")
+        TokenLookup::Retryable("app_mint_retry")
     ));
     grant(&source, &workspace, Provider::Zoho,
         r#"{"app":"zoho","access_token":"direct","org_id":"my-org","api_domain":"https://desk.zoho.eu"}"#).await?;
@@ -177,7 +175,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
         dead_grants
             .resolve(&workspace, None, Provider::Linear)
             .await,
-        TokenLookup::Retryable("connector_grant_load_failed")
+        TokenLookup::Retryable("app_connection_load_failed")
     ));
     let mut split = BrokerTokens {
         restrictions: source.restrictions,
@@ -187,6 +185,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
             token: String::from("rotated-token").into(),
             expires_at: NEVER_EXPIRES,
             rotated_refresh_token: Some(String::from("new-refresh").into()),
+            edits_workflows: false,
         }))),
     };
     assert!(matches!(

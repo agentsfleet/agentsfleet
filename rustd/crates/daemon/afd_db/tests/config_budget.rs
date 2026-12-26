@@ -125,7 +125,7 @@ const INVALID_BUDGETS: [(PoolOverrides, &str); 8] = [
     ),
     (
         PoolOverrides {
-            max_connections: Some(65_536),
+            max_connections: Some(262_144),
             ..OMITTED
         },
         "max_connections",

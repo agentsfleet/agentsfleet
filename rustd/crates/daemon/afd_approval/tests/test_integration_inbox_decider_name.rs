@@ -30,7 +30,7 @@
 use af_core::id::Uuid7;
 use afd_approval::{Decision, Filter, Resolution};
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 
 /// A subject this deployment has a user row for.
 const KNOWN_SUBJECT: &str = "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu";
@@ -68,7 +68,7 @@ const WHOLE_PAGE: i64 = 50;
 async fn a_decider_with_a_user_row_reads_as_their_name() {
     let lane = Lane::isolated().await;
     seed_person(&lane, &lane.tenant, KNOWN_SUBJECT, KNOWN_NAME).await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     resolve_as(&lane, &action, KNOWN_SUBJECT).await;
 
     let page = lane
@@ -97,7 +97,7 @@ async fn a_decider_with_a_user_row_reads_as_their_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_decider_with_no_user_row_keeps_the_row_and_answers_no_name() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     resolve_as(&lane, &action, STRANGER_SUBJECT).await;
 
     let page = lane
@@ -126,7 +126,7 @@ async fn a_user_row_in_another_tenant_does_not_name_this_gate() {
     let lane = Lane::isolated().await;
     let other_tenant = seed_other_tenant(&lane).await;
     seed_person(&lane, &other_tenant, FOREIGN_SUBJECT, KNOWN_NAME).await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     resolve_as(&lane, &action, FOREIGN_SUBJECT).await;
 
     let page = lane
@@ -149,7 +149,7 @@ async fn a_user_row_in_another_tenant_does_not_name_this_gate() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pending_gate_carries_neither_a_decider_nor_a_name() {
     let lane = Lane::isolated().await;
-    lane.seed_gate(Window::Open).await;
+    lane.seed_gate().await;
 
     let page = lane
         .inbox
@@ -170,7 +170,7 @@ async fn a_pending_gate_carries_neither_a_decider_nor_a_name() {
 async fn the_single_gate_read_names_the_decider_too() {
     let lane = Lane::isolated().await;
     seed_person(&lane, &lane.tenant, KNOWN_SUBJECT, KNOWN_NAME).await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     resolve_as(&lane, &action, KNOWN_SUBJECT).await;
 
     let listed = lane
@@ -200,7 +200,7 @@ async fn the_single_gate_read_names_the_decider_too() {
 async fn a_decider_with_no_display_name_reads_as_their_address() {
     let lane = Lane::isolated().await;
     seed_nameless_person(&lane, NAMELESS_SUBJECT, NAMELESS_EMAIL).await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     resolve_as(&lane, &action, NAMELESS_SUBJECT).await;
 
     let page = lane

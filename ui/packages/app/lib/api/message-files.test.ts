@@ -1,6 +1,6 @@
 import type { AppendMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
-import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, MAX_UPLOAD_BYTES, messageFiles, oversizeFileError, sameFiles, TurnUploadSchema } from "./message-files";
+import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, messageFiles, sameFiles, TurnUploadSchema } from "./message-files";
 
 const adapter = new FileAttachmentAdapter();
 const draft: AppendMessage = {parentId: null, sourceId: null, createdAt: new Date(), role: "user", content: [],
@@ -34,16 +34,12 @@ describe("file attachments", () => {
     } finally {network.mockRestore();}
   });
 
-  it("refuses an oversized file on add, send and request construction", async () => {
-    const file = new File([], "large.pdf");
+  it("leaves a file's size to the daemon: 21 MiB is staged and sent whole", async () => {
+    const file = new File([new Uint8Array(21 * 1024 * 1024)], "large.pdf");
     const staged = await adapter.add({file});
-    Object.defineProperty(file, "size", {value: MAX_UPLOAD_BYTES, configurable: true});
     await expect(adapter.send(staged)).resolves.toMatchObject({file});
-    Object.defineProperty(file, "size", {value: MAX_UPLOAD_BYTES + 1});
-    await expect(adapter.add({file})).rejects.toThrow(file.name);
-    await expect(adapter.send(staged)).rejects.toThrow(file.name);
-    expect(oversizeFileError([file])).toContain(file.name);
-    expect(() => buildMultipartRequest({}, [file])).toThrow(file.name);
+    const part = buildMultipartRequest({}, [file]).get("file");
+    expect(part).toMatchObject({name: "large.pdf", size: 22_020_096});
   });
 
   it("normalizes omitted upload names to null", () => {
@@ -52,13 +48,13 @@ describe("file attachments", () => {
   });
 
   it("formats byte sizes on both sides of binary unit boundaries", () => {
-    expect([0, 1023, 1024, 1536, MAX_UPLOAD_BYTES].map(formatUploadSize)).toEqual(["0 B", "1023 B", "1 KiB", "1.5 KiB", "20 MiB"]);
+    expect([0, 1023, 1024, 1536, 20 * 1024 * 1024].map(formatUploadSize)).toEqual(["0 B", "1023 B", "1 KiB", "1.5 KiB", "20 MiB"]);
   });
 });
 
-it("keeps all six file parts, including a file exactly at the per-file limit", () => {
+it("keeps all six file parts, whatever their size", () => {
   const files = Array.from({length: 6}, (_, index) =>
-    new File([index === 0 ? new Uint8Array(MAX_UPLOAD_BYTES) : "text"], `source-${index}.txt`));
+    new File([index === 0 ? new Uint8Array(1024 * 1024) : "text"], `source-${index}.txt`));
   const body = buildMultipartRequest({message: "Review"}, files);
   const parts = body.getAll("file").filter(part => part instanceof File);
   expect(parts.map(part => [part.name, part.size])).toEqual(files.map(file => [file.name, file.size]));

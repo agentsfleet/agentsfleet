@@ -1,4 +1,4 @@
-//! Production [`WorkspaceApps`] implementation backed by [`Connectors`].
+//! Production [`WorkspaceApps`] implementation backed by [`Apps`].
 
 use std::sync::Arc;
 
@@ -8,21 +8,20 @@ use afd_app::grant::BotIdentity;
 use afd_app::mcp::McpServers;
 use afd_app::slack::{Replies, Thread, Unavailable};
 use afd_app::{
-    Catalogued, Connection, Connectors, Finishing, Forgotten, InstallWebhookContext,
-    JwksFetchError, Landed, Provider, Rejected, Result as ConnectorResult, Spent, Started,
-    Starting, Verified,
+    Apps, Catalogued, Connection, Finishing, Forgotten, InstallWebhookContext, JwksFetchError,
+    Landed, Provider, Rejected, Result as AppResult, Spent, Started, Starting, Verified,
 };
 use afd_identity::JwkKeySet;
 use jiff::Timestamp;
 
 use super::WorkspaceApps;
 
-impl WorkspaceApps for Connectors {
+impl WorkspaceApps for Apps {
     fn start(
         &self,
         starting: Starting<'_>,
         now: Timestamp,
-    ) -> impl Future<Output = ConnectorResult<Started>> + Send {
+    ) -> impl Future<Output = AppResult<Started>> + Send {
         Self::start(self, starting, now)
     }
 
@@ -41,7 +40,7 @@ impl WorkspaceApps for Connectors {
         &self,
         provider: Provider,
         verified: &Verified,
-    ) -> impl Future<Output = ConnectorResult<Option<Spent>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<Spent>>> + Send {
         Self::spend(self, provider, verified)
     }
 
@@ -49,7 +48,7 @@ impl WorkspaceApps for Connectors {
         &self,
         finishing: Finishing<'_>,
         now: Timestamp,
-    ) -> impl Future<Output = ConnectorResult<Landed>> + Send {
+    ) -> impl Future<Output = AppResult<Landed>> + Send {
         Self::finish(self, finishing, now)
     }
 
@@ -57,7 +56,7 @@ impl WorkspaceApps for Connectors {
         &self,
         admin: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send {
         Self::signing_secret(self, admin, provider)
     }
 
@@ -65,7 +64,7 @@ impl WorkspaceApps for Connectors {
         &self,
         admin: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send {
         Self::app_client_secret(self, admin, provider)
     }
 
@@ -73,7 +72,7 @@ impl WorkspaceApps for Connectors {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send {
         Self::tenant_webhook_secret(self, tenant, provider)
     }
 
@@ -81,7 +80,7 @@ impl WorkspaceApps for Connectors {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<InstallWebhookContext>>> + Send {
         Self::install_webhook_context(self, tenant, provider)
     }
 
@@ -97,7 +96,7 @@ impl WorkspaceApps for Connectors {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<Connection>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<Connection>>> + Send {
         Self::connection(self, tenant, provider)
     }
 
@@ -105,7 +104,7 @@ impl WorkspaceApps for Connectors {
         &self,
         admin: Option<&Uuid7>,
         tenant: &Uuid7,
-    ) -> impl Future<Output = ConnectorResult<Vec<Catalogued>>> + Send {
+    ) -> impl Future<Output = AppResult<Vec<Catalogued>>> + Send {
         Self::catalogue(self, admin, tenant)
     }
 
@@ -113,7 +112,7 @@ impl WorkspaceApps for Connectors {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Forgotten>> + Send {
+    ) -> impl Future<Output = AppResult<Forgotten>> + Send {
         Self::forget(self, tenant, provider)
     }
 
@@ -121,7 +120,7 @@ impl WorkspaceApps for Connectors {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<BotIdentity>>> + Send {
+    ) -> impl Future<Output = AppResult<Option<BotIdentity>>> + Send {
         Self::bot_identity(self, tenant, provider)
     }
 
@@ -129,7 +128,7 @@ impl WorkspaceApps for Connectors {
         &self,
         token: &SecretString,
         thread: &Thread,
-    ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send {
+    ) -> impl Future<Output = AppResult<Replies, Unavailable>> + Send {
         Self::thread(self, token, thread)
     }
 

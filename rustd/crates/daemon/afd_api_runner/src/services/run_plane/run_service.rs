@@ -6,6 +6,7 @@ use super::{
     NotifyRequest, RunPlane, Standing, SteerSender, Timestamp, ToolCallRecordsRequest,
     ToolCallRecordsStored, Uuid7,
 };
+use af_core::paging::{Walk, Walked};
 use af_wire::access_verb::AccessRequest;
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_fleet::run::RunService;
@@ -219,8 +220,9 @@ impl RunPlane for RunService {
     fn list_tree_subagents(
         &self,
         standing: &Standing,
-    ) -> impl Future<Output = afd_fleet::Result<Vec<SubagentRow>>> + Send {
-        self.runs.list_tree_subagents(standing)
+        walk: &Walk,
+    ) -> impl Future<Output = afd_fleet::Result<Walked<SubagentRow>>> + Send {
+        self.runs.list_tree_subagents(standing, walk)
     }
 
     fn kill_subagents(

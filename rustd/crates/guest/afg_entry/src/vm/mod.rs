@@ -4,7 +4,8 @@
 //! Booted as the guest kernel's `init`, the agent mounts the guest's file
 //! systems — the toolbox drive's `/usr` and `/etc`, the workspace drive at
 //! `/workspace` and `/tmp` — then serves on vsock, the host's only way in.
-//! Only the host may connect: a peer whose context identifier is not the
+//! A second port passes the host on to a server the tenant runs on the guest's
+//! own `127.0.0.1`. Only the host may connect: a peer whose context identifier is not the
 //! host's is dropped before it reads a byte, and the guest kernel has no
 //! vsock loopback, so no guest process can dial its own agent.
 
@@ -14,12 +15,18 @@ use af_guest_wire::HOST_CID;
 
 #[cfg(target_os = "linux")]
 mod cgroup;
+#[cfg(any(target_os = "linux", test))]
+mod forward;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod listen;
 #[cfg(target_os = "linux")]
 mod loopback;
 #[cfg(target_os = "linux")]
 mod run;
+#[cfg(any(target_os = "linux", test))]
+mod serving;
 #[cfg(target_os = "linux")]
 mod tracker;
 

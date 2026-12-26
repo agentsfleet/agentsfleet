@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 
-use crate::connect::Connectors;
+use crate::connect::Apps;
 use crate::error::Result;
 use crate::grant::{Connection, Forgotten};
 use crate::provider::Provider;
@@ -42,7 +42,7 @@ pub struct Catalogued {
     pub label: Option<String>,
 }
 
-impl Connectors {
+impl Apps {
     /// What `provider` signs its deliveries to this DEPLOYMENT with.
     ///
     /// Read from the admin workspace's `<provider>-app` bag rather than from a

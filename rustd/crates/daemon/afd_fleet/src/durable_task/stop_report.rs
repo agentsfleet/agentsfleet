@@ -61,7 +61,7 @@ impl StopReport {
     fn reply(&self) -> Reply<'_> {
         self.destination()
             .map_or(Reply::None, |(provider, address)| Reply::To {
-                connector: provider.id(),
+                app: provider.id(),
                 address,
             })
     }

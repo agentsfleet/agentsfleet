@@ -96,7 +96,7 @@ pub(in crate::config) struct DataBuffer {
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Run {
-    #[garde(range(min = afd_runner::timing::MIN_RUN_SECONDS, max = af_core::timing::MAX_RUN_SECONDS))]
+    #[garde(range(min = afd_runner::timing::MIN_RUN_SECONDS))]
     pub ttl_seconds: Option<u64>,
 }
 
@@ -110,7 +110,7 @@ pub(in crate::config) struct Recovery {
 #[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Scheduling {
-    #[garde(range(min = 1, max = 64))]
+    #[garde(range(min = 1))]
     pub max_concurrent_recovery_assignments: Option<usize>,
     /// Waiting turns considered per assignment pass.
     #[garde(range(min = 1))]

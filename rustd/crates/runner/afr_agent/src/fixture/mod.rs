@@ -19,9 +19,12 @@ use afr_tools::{CatalogTool, Entry, ToolContext};
 use guffbolt::tools::{NoArguments, Schema};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 
+pub(crate) use self::checkout::Checkout;
 pub(crate) use self::model::{Script, Sent, Unreachable, call, ended, say, spent, spent_caching};
 use af_secrets::{Clean, Scrub};
 
+pub(crate) mod checkout;
+pub(crate) mod losing;
 mod model;
 
 /// Why a fixture send cannot fail: the test holds the receiver until it reads.
@@ -77,7 +80,6 @@ pub(crate) fn decision_assignment() -> DecisionAssignment {
             api: DecisionApi::Typesafe,
             endpoint: "https://decision.example.test/v1".to_owned(),
             model: "decision-model".to_owned(),
-            accepted_models: vec!["decision-model".to_owned()],
             capabilities: DecisionCapabilities {
                 noul: true,
                 choice: true,
@@ -109,15 +111,10 @@ pub(crate) fn clean_json(value: serde_json::Value) -> Clean<serde_json::Value> {
     scrub().clean_json(value)
 }
 
-/// Context knobs that never bound a test: no window, no cap.
+/// Context knobs that never bound a test: no cap.
 pub(crate) fn unbounded() -> serde_json::Value {
-    budget(0, 0)
-}
-
-/// Context knobs keeping `tool_window` results, capped at `cap` tokens.
-pub(crate) fn budget(tool_window: u32, cap: u32) -> serde_json::Value {
-    serde_json::json!({"tool_window": tool_window, "memory_checkpoint_every": 0,
-        "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": cap})
+    serde_json::json!({"memory_checkpoint_every": 0, "stage_chunk_threshold": 0.75,
+        "model": "m", "context_cap_tokens": 0})
 }
 
 /// A tool answering every call with `output`, or never answering when

@@ -2,15 +2,14 @@ import { withWorkspaceQuery } from "../apps/workspace";
 import { z } from "zod";
 import { request } from "./client";
 
-const endpoint = z.url({ protocol: /^https$/ }).max(2048).refine(value => {
+const endpoint = z.url({ protocol: /^https$/ }).refine(value => {
   const url = new URL(value);
   return !url.username && !url.password;
 }, "Use a public HTTPS URL without credentials.");
-
 const authKind = z.enum(["none", "bearer_secret", "header_secret"]);
 
 const baseFields = z.object({
-  display_name: z.string().trim().min(1).max(128),
+  display_name: z.string().trim().min(1),
   endpoint_url: endpoint,
   auth_kind: authKind,
   token: z.string().trim().min(1).nullable().optional(),
@@ -27,7 +26,7 @@ const patchCredentialsMatch = (value: z.infer<typeof baseFields>) =>
   (value.auth_kind === "header_secret") === (value.auth_header !== null);
 
 export const createMcpSchema = baseFields
-  .extend({ slug: z.string().regex(/^[a-z0-9-]{1,32}$/) })
+  .extend({ slug: z.string().trim().min(1) })
   .strict()
   .refine(createCredentialsMatch);
 

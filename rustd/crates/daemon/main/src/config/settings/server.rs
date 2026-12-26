@@ -15,9 +15,9 @@ pub(in crate::config) struct Server {
     pub api_url: Option<String>,
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub app_url: Option<String>,
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub max_in_flight_requests: Option<usize>,
-    #[garde(range(min = 1, max = 65_536))]
+    #[garde(range(min = 1))]
     pub max_sse_streams: Option<usize>,
     /// Rows a list returns when the caller names no size.
     #[garde(range(min = 1, max = self.max_page_size))]

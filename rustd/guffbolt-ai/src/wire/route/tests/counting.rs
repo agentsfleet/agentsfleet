@@ -98,7 +98,7 @@ fn own_origin(api: InferenceApi) -> ModelInference {
 }
 
 #[test]
-fn every_api_counts_two_bytes_of_its_encoded_wire_a_token() {
+fn every_api_counts_four_bytes_of_its_encoded_wire_a_token() {
     for api in APIS {
         for settings in [settings(api), own_origin(api)] {
             let route = routed(&settings, LARGE_WINDOW).unwrap();
@@ -108,7 +108,7 @@ fn every_api_counts_two_bytes_of_its_encoded_wire_a_token() {
             let count = route.input_count("model-next", &request).unwrap();
             assert_eq!(
                 count.tokens(),
-                u64::try_from(bytes.len().div_ceil(2)).unwrap(),
+                u64::try_from(bytes.len().div_ceil(4)).unwrap(),
                 "{api:?} at {}",
                 settings.base_url
             );
@@ -118,9 +118,9 @@ fn every_api_counts_two_bytes_of_its_encoded_wire_a_token() {
 
 #[test]
 fn input_that_fills_the_window_refuses_output_and_the_rest_bounds_it() {
-    let route = routed(&own_origin(InferenceApi::Responses), 512).unwrap();
+    let route = routed(&own_origin(InferenceApi::Responses), 256).unwrap();
     let count = route.input_count("model-next", &body()).unwrap();
-    assert!(count.tokens() >= 512);
+    assert!(count.tokens() >= 256);
     assert!(
         route
             .bound_counted_output(body(), &count)

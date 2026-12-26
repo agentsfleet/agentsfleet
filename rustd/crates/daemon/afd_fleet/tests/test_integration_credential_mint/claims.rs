@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use af_core::error_code::ErrorCode;
 use af_core::test_util::trace::{Capture, CapturedEvent};
 use afd_credential::credential::{Ask, Broker, Exchanger, Minted, Outcome};
-use afd_credential::secrets::connector::{Connector, Registry};
+use afd_credential::secrets::app::{AppCredential, Registry};
 use zeroize::Zeroizing;
 
 use super::*;
@@ -36,7 +36,7 @@ struct Counting(AtomicUsize);
 impl Exchanger for Counting {
     fn exchange<'a>(
         &'a self,
-        _connector: &'a dyn Connector,
+        _connector: &'a dyn AppCredential,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
         self.0.fetch_add(1, Ordering::SeqCst);
@@ -44,6 +44,7 @@ impl Exchanger for Counting {
             token: Zeroizing::new(COUNTED_TOKEN.to_owned()),
             expires_at: af_core::clock::after(af_core::clock::now(), RUN_WINDOW),
             rotated_refresh_token: None,
+            edits_workflows: false,
         })))
     }
 }

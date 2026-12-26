@@ -68,7 +68,9 @@ describe("fleet list validates the served page", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(ROW.name);
     expect(result.stdout).toContain(FLEET_ID.slice(0, 8));
-    expect(result.stdout).toContain(`agentsfleet fleet list --starting-after ${CURSOR}`);
+    expect(result.stdout).toContain(`agentsfleet fleet list --starting-after=${CURSOR}`);
+    const scoped = await run(PAGE, ["--workspace", WS_ID, "--limit", "1"]);
+    expect(scoped.stdout).toContain(`agentsfleet fleet list --workspace=${WS_ID} --limit=1 --starting-after=${CURSOR}`);
   });
 
   test("an explicitly empty page is still a successful empty workspace", async () => {

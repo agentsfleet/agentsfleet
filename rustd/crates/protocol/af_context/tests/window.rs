@@ -37,6 +37,24 @@ fn should_compact_a_near_whole_output_allowance_window_only_at_its_trigger() {
     assert!(window.needs_compaction(943_718));
 }
 
+/// A provider that takes a shorter prompt than its window: summaries start at
+/// 90 percent of that prompt, and the output keeps the whole window.
+#[test]
+fn should_compact_below_the_longest_prompt_the_provider_takes() {
+    let window = Window::new(1_050_000, 128_000)
+        .unwrap()
+        .with_input_limit(Some(922_000));
+    for window in [window, window.physical(), window.with_operating_tokens(0)] {
+        assert!(!window.needs_compaction(829_799));
+        assert!(window.needs_compaction(829_800));
+        assert_eq!(window.fit_output(829_799).unwrap(), 128_000);
+    }
+    let whole = Window::new(1_050_000, 128_000)
+        .unwrap()
+        .with_input_limit(None);
+    assert!(!whole.needs_compaction(922_000));
+}
+
 #[test]
 fn should_reject_a_missing_window_or_empty_output_allowance() {
     Window::new(0, 10).unwrap_err();

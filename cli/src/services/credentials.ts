@@ -6,7 +6,7 @@
 // storing standard Clerk OIDC `id_token` + rotating `refresh_token` metadata.
 
 import { Effect, Layer, Option, Redacted, Context } from "effect";
-import { isSafeEndpointUrl } from "../commands/auth/login-oauth.ts";
+import { isSafeEndpointUrl } from "../commands/auth/login-oauth-endpoint.ts";
 import { isRecord } from "../lib/guards.ts";
 import {
   STATE_STORE_SUGGESTION,

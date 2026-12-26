@@ -98,7 +98,7 @@ pub(crate) async fn list<D: TenantPlane>(
     OrgContext(owned): OrgContext,
 ) -> Result<Response, Refusal> {
     let catalogue = services
-        .connectors()
+        .apps()
         .catalogue(services.platform_admin_workspace(), &owned.tenant)
         .await
         .map_err(Refusal::at(EVENT_READ))?;

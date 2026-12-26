@@ -55,7 +55,7 @@ describe("connector callback recovery", () => {
     expect(options).toMatchObject({ headers: { Authorization: `Bearer ${TOKEN}` }, method: "POST", redirect: "manual" });
     expect((options.headers as Record<string, string>).traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
     expect(options.signal).toBeInstanceOf(AbortSignal);
-    expect(cookieDelete).toHaveBeenCalledWith(`connector_return_${provider}`);
+    expect(cookieDelete).toHaveBeenCalledWith(`app_return_${provider}`);
   });
 
   it("recovers a missing browser session before forwarding provider data", async () => {
@@ -93,7 +93,7 @@ describe("connector callback recovery", () => {
     const response = await complete();
     expectFailure(response, status === 400 ? "expired" : "unavailable");
     expect(await response.text()).not.toContain("private-vendor-detail");
-    expect(cookieDelete).toHaveBeenCalledWith("connector_return_jira");
+    expect(cookieDelete).toHaveBeenCalledWith("app_return_jira");
   });
 
   it.each(["https://evil.example/settings/apps", "http://[", "/settings/billing", "/w/ws_1/integrations", "/settings/apps/evil", null])("recovers an unsafe or missing success location: %s", async (location) => {
@@ -129,7 +129,7 @@ describe("connector callback recovery", () => {
     expect(landing(await complete()).searchParams.has("return_to")).toBe(false);
   });
 
-  it.each(["github/../evil", "Datadog", "a".repeat(65)])("refuses provider path %s before session work", async provider => {
+  it.each(["github/../evil", "Datadog", ""])("refuses provider path %s before session work", async provider => {
     const { GET } = await import("../app/api/apps/[provider]/callback/route");
     const response = await GET(new Request(APP_ORIGIN), { params: Promise.resolve({ provider }) });
     expect(response.status).toBe(400);

@@ -37,6 +37,7 @@ use crate::Result;
 #[cfg(feature = "test-util")]
 pub const LOCKED_DECISION_CALL_STATEMENT: &str = sql::FIND_CALL;
 
+// limit: DT06
 pub(crate) const OPERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Encoded trusted response; Debug cannot expose its one-use credential.

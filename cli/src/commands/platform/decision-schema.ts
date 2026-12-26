@@ -1,5 +1,4 @@
 import {Schema} from "effect";
-import {instant} from "../../lib/instant.ts";
 
 const text = Schema.String.check(Schema.isMinLength(1), Schema.isPattern(/^[^\0]*$/u));
 const bps = Schema.Number.check(Schema.isInt(), Schema.isBetween({minimum: 0, maximum: 10000}));
@@ -11,9 +10,8 @@ const goal = Schema.Struct({
 export const DecisionProfileSchema = Schema.Struct({
   revision: text.check(Schema.isPattern(/^[A-Za-z0-9_.:-]+$/u)),
   api: Schema.Literals(["typesafe", "openai", "perplexity", "cloudflare"]),
-  endpoint: text, accepted_models: Schema.Array(text).check(Schema.isMinLength(1)),
+  endpoint: text,
   capabilities: Schema.Struct({noul: Schema.Boolean, choice: Schema.Boolean, score: Schema.Boolean}),
   input_max_bytes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
-  goal, evaluation_digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
-  evaluation_source_url: text, evaluated_at: instant,
+  goal,
 });

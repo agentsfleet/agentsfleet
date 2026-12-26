@@ -264,10 +264,10 @@ pub(crate) enum ErrorKind {
         source: af_secrets::Error,
     },
 
-    #[error("this workspace has connected no integration under that name")]
-    IntegrationNotConnected,
+    #[error("this workspace has connected no app under that name")]
+    AppNotConnected,
 
-    #[error("this deployment holds no platform credential for that connector")]
+    #[error("this deployment holds no platform credential for that app")]
     MintUnconfigured,
 
     #[error("the GitHub App installation this handle names is gone")]
@@ -276,11 +276,11 @@ pub(crate) enum ErrorKind {
     #[error("GitHub returned no installation token this daemon would hand over")]
     GithubMintFailed,
 
-    #[error("the connector's stored authorization is no longer redeemable")]
-    ConnectorReconnectRequired,
+    #[error("the app's stored authorization is no longer redeemable")]
+    AppReconnectRequired,
 
-    #[error("the connector's token exchange produced no credential")]
-    ConnectorMintFailed,
+    #[error("the app's token exchange produced no credential")]
+    AppMintFailed,
 
     #[error("access to that resource is restricted on this fleet")]
     AccessRestricted,

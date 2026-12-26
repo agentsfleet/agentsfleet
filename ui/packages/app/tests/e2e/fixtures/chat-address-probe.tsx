@@ -129,7 +129,7 @@ export function FleetStopFixture() {
   useEffect(() => {
     const timer = setInterval(() => {
       for (const turn of turns.filter(isReplyInFlight)) {
-        void readTurnDetailRoute(WORKSPACE, FLEET_ID, turn.id).then(read => { if (read.ok) reconcile([read.data]); });
+        void readTurnDetailRoute(WORKSPACE, FLEET_ID, turn.id, new AbortController().signal).then(read => { if (read.ok) reconcile([read.data]); });
       }
     }, STOP_READ_MS);
     return () => clearInterval(timer);

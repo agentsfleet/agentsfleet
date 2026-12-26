@@ -71,7 +71,7 @@ agentsfleet_run_history_read_failures_total	counter	u64	{run}	cumulative	-	-	fix
 agentsfleet_steer_dispositions_total	counter	u64	{message}	cumulative	outcome	-	fixed:3	no	traffic	accepted steers by where they went: started means a run of its own, folded means a live run took it, queued means it waits its turn
 agentsfleet_run_folds_total	counter	u64	{message}	cumulative	outcome	-	fixed:2	no	traffic	messages live runs took from their fleets: assigned when an assignment took one, settled when a report answered it; assigned above settled means runs ended before reading what they took
 agentsfleet_fleet_runs_started_total	counter	u64	1	cumulative	kind	-	fixed:2	no	traffic	fresh and reassigned run starts
-agentsfleet_fleet_delivery_stage_seconds	histogram	f64	s	cumulative	stage	0.05,0.1,0.25,0.5,1,2,5,10,20,40,80,160,320	fixed:7	no	latency	event-to-assign, assign-to-first-chunk, event-to-first-chunk, run-to-first-chunk, assign-to-report, report-to-complete and event-to-complete latency; event_to_complete is the chat round trip
+agentsfleet_fleet_delivery_stage_seconds	histogram	f64	s	cumulative	stage,lane	0.05,0.1,0.25,0.5,1,2,5,10,20,40,80,160,320,640,1280	fixed:27	no	latency	event-to-assign, assign-to-first-chunk, event-to-first-chunk, run-to-first-chunk, assign-to-report, report-to-complete, event-to-complete, model and tools latency by lane; event_to_complete on the chat lane is the chat round trip
 agentsfleet_fleet_ready_wake_failures_total	counter	u64	1	cumulative	kind	-	fixed:2	no	errors	failed or timed-out publishes and lost notification channels; Postgres polling still discovers the work
 agentsfleet_runner_stream_connect_total	counter	u64	{connection}	cumulative	transport,outcome	-	fixed:20	no	health	every native connection attempt including HTTP/3 failure before HTTP/2 fallback
 agentsfleet_runner_stream_connect_seconds	histogram	f64	s	cumulative	transport,outcome	0.001,0.005,0.01,0.05,0.1,0.25,0.5,1,2,5,10,30	fixed:20	no	latency	native connection duration including name resolution verification and cancellation
@@ -96,10 +96,13 @@ agentsfleet_memory_load_dropped_entries_total	counter	u64	1	cumulative	-	-	fixed
 agentsfleet_memory_load_dropped_bytes_total	counter	u64	By	cumulative	-	-	fixed:1	no	errors	load overflow (bytes)
 agentsfleet_memory_capture_skipped_total	counter	u64	1	cumulative	-	-	fixed:1	no	errors	captures lost to validation
 agentsfleet_memory_search_zero_hits_total	counter	u64	1	cumulative	-	-	fixed:1	no	health	searches finding nothing
+agentsfleet_memory_backend_degraded_total	counter	u64	1	cumulative	operation,http_status_class,provider_code	-	fixed:120	no	errors	memory backend fallbacks and failures by operation and provider reason
+agentsfleet_memory_unsaved_turns	gauge	u64	{turn}	-	-	-	fixed:1	no	errors	settled turns still queued after a failed memory save
+agentsfleet_memory_last_save_seconds	gauge	u64	s	-	-	-	fixed:1	no	errors	Unix time of the last memory save that worked
+agentsfleet_memory_last_failed_save_seconds	gauge	u64	s	-	-	-	fixed:1	no	errors	Unix time of the last memory save that failed and will be tried again
 agentsfleet.memory.search_ms	histogram	f64	1	cumulative	backend,outcome	1,5,10,25,50,100,250,350,500,1000,2500,5000,15000	fixed:15	no	latency	semantic memory backend search latency in milliseconds by backend and outcome
 agentsfleet.memory.ingest_ms	histogram	f64	1	cumulative	backend,outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:15	no	latency	async turn-settle memory extraction and reconciliation latency in milliseconds by backend and outcome
 agentsfleet.mcp.probe_ms	histogram	f64	1	cumulative	outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:2	no	latency	remote MCP server probe latency in milliseconds by outcome
-agentsfleet_process_resident_memory_bytes	gauge	u64	By	-	-	-	fixed:1	yes	saturation	process RSS
 agentsfleet_runner_failures_total	counter	u64	1	cumulative	runner_id,reason	-	runner:4096	no	errors	failure rate per reason
 agentsfleet_runner_failures_overflow_total	counter	u64	1	cumulative	-	-	fixed:1	no	health	increments only past 4096 runner slots
 agentsfleet_runner_runs_total	counter	u64	1	cumulative	runner_id,outcome	-	runner:4096	no	traffic	runs acquired, succeeded, failed and expired per runner; a rising expired share is a runner dying mid-run
@@ -122,8 +125,8 @@ agentsfleet_runner_active_runs	gauge	u64	{run}	-	runner_id	-	runner:4096	no	satu
 #
 # runner:<n> is the exception, and the only one: runner_id is supplied by the
 # customer spinning up runners, so it is bounded by admission or not at all.
-agentsfleet_task_operations_total	counter	u64	1	cumulative	operation,outcome	-	fixed:252	no	errors	native task operations by bounded outcome; replays do not count as new task admissions
-agentsfleet_task_operation_seconds	histogram	f64	s	cumulative	operation,outcome	0.005,0.01,0.025,0.05,0.1,0.25,0.5,1,2,5,10,30	fixed:252	no	latency	native task operation latency including lock waits and refusals
+agentsfleet_task_operations_total	counter	u64	1	cumulative	operation,outcome	-	fixed:273	no	errors	native task operations by bounded outcome; replays do not count as new task admissions
+agentsfleet_task_operation_seconds	histogram	f64	s	cumulative	operation,outcome	0.005,0.01,0.025,0.05,0.1,0.25,0.5,1,2,5,10,30	fixed:273	no	latency	native task operation latency including lock waits and refusals
 agentsfleet_model_tokens_total	counter	u64	{token}	cumulative	gen_ai.request.model,gen_ai.provider.name,gen_ai.token.type	-	shared:cost	no	traffic	provider-reported usage; cache is a subset of prompt and unknown stays absent
 agentsfleet_model_cache_read_tokens_total	counter	u64	{token}	cumulative	gen_ai.request.model,gen_ai.provider.name	-	shared:cost	no	traffic	provider-reported usage; cache is a subset of prompt and unknown stays absent
 agentsfleet_model_cache_write_tokens_total	counter	u64	{token}	cumulative	gen_ai.request.model,gen_ai.provider.name	-	shared:cost	no	traffic	provider-reported usage; cache is a subset of prompt and unknown stays absent

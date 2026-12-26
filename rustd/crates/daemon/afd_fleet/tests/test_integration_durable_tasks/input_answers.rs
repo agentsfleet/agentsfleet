@@ -30,7 +30,7 @@ async fn separate_source_answers_owe_one_reply_to_the_original_destination() {
         scenario(
             case,
             Reply::To {
-                connector: Provider::Slack.id(),
+                app: Provider::Slack.id(),
                 address: THREAD,
             },
         )
@@ -201,11 +201,9 @@ async fn assert_completed(case: &Case, source: &Uuid7, reply: Reply<'_>) -> Valu
     .await
     .expect("original reply deliveries");
     let expected = match reply {
-        Reply::To { connector, address } => vec![(
-            connector.to_owned(),
-            Some(address.to_owned()),
-            ANSWER.to_owned(),
-        )],
+        Reply::To { app, address } => {
+            vec![(app.to_owned(), Some(address.to_owned()), ANSWER.to_owned())]
+        }
         _ => Vec::new(),
     };
     assert_eq!(deliveries, expected);

@@ -20,7 +20,7 @@ use crate::{
 pub(crate) async fn serve(
     lessee: Arc<Lessee>,
     mut assignment: watch::Receiver<Assignment>,
-    assignments: mpsc::Receiver<Assigned>,
+    assignments: mpsc::UnboundedReceiver<Assigned>,
 ) {
     let (turns, coordinator) = FleetTurns::start();
     let coordinator = tokio::spawn(coordinator);
@@ -51,9 +51,9 @@ pub(crate) async fn serve(
     finish_pool(&lessee, turns, coordinator, &mut workers).await;
 }
 
-/// The workers `policy` wants, offered as credits within the engine's memory
-/// bound. Only an assignment that takes work names the network its runs get,
-/// so only that one tells the engine.
+/// The workers the pool holds: what `policy` wants, or as many as the engine
+/// admits sandboxes when that is fewer. Only an assignment that takes work
+/// names the network its runs get, so only that one tells the engine.
 fn offer(lessee: &Lessee, policy: &Assignment) -> u32 {
     let workers_wanted = if policy.takes_work(0) {
         lessee.engine.network_assigned(policy.egress.kind());
@@ -63,13 +63,12 @@ fn offer(lessee: &Lessee, policy: &Assignment) -> u32 {
     };
     // A `u32` always fits a `usize` on the 32- and 64-bit hosts a runner runs on.
     let wanted = usize::try_from(workers_wanted).unwrap_or(usize::MAX);
+    let bound = lessee.engine.admission_bound();
     lessee.parks.resize(wanted);
-    lessee
-        .plane
-        .stream
-        .running
-        .capacity(wanted, lessee.engine.admission_bound());
-    workers_wanted
+    lessee.plane.stream.running.capacity(wanted, bound);
+    bound.map_or(workers_wanted, |bound| {
+        workers_wanted.min(bound.sandboxes_max)
+    })
 }
 
 struct Worker {
@@ -77,7 +76,7 @@ struct Worker {
     lessee: Arc<Lessee>,
     turns: FleetTurns,
     assignment: watch::Receiver<Assignment>,
-    assignments: Arc<Mutex<mpsc::Receiver<Assigned>>>,
+    assignments: Arc<Mutex<mpsc::UnboundedReceiver<Assigned>>>,
 }
 
 impl Worker {

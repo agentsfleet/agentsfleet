@@ -27,13 +27,14 @@
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use af_observability::metrics::label::fleet::DeliveryStage;
+use af_observability::metrics::label::fleet::{DeliveryLane, DeliveryStage};
 use af_observability::producers;
 use af_wire::activity::ActivityFrame;
 use jiff::Timestamp;
 
 use self::published::Published;
 use crate::error::{Result, query};
+use crate::run::envelope::Acquired;
 use crate::run::sql;
 use crate::run::store::Runs;
 
@@ -60,6 +61,8 @@ pub struct Target {
     pub run_created_at: Timestamp,
     /// Producer event timestamp in epoch milliseconds.
     pub turn_created_at: Timestamp,
+    /// The lane the turn runs on.
+    pub lane: DeliveryLane,
     /// Expired or superseded holders can publish cosmetic frames but cannot
     /// contribute a latency sample to the active-run histogram.
     pub timing_eligible: bool,
@@ -67,6 +70,21 @@ pub struct Target {
     /// column's own `i64`: it only scopes a cosmetic id, so a value this daemon
     /// never writes is no reason to refuse the tail.
     pub fence: i64,
+}
+
+impl Target {
+    /// The target of the run just issued at `run_created_at` for `acquired`.
+    pub(crate) fn issued(acquired: &Acquired, run_created_at: Timestamp) -> Self {
+        Self {
+            fleet_id: acquired.fleet_id.clone(),
+            turn_id: acquired.turn_id.clone(),
+            run_created_at,
+            turn_created_at: acquired.turn_created_at,
+            lane: DeliveryLane::of(&acquired.lane_type),
+            timing_eligible: true,
+            fence: acquired.fence.as_i64(),
+        }
+    }
 }
 
 impl Runs {
@@ -218,10 +236,15 @@ fn record_first_chunk(target: &Target, frames: &[ActivityFrame<'_>]) {
         (DeliveryStage::AssignToFirstChunk, target.run_created_at),
         (DeliveryStage::EventToFirstChunk, target.turn_created_at),
     ] {
-        producers::fleet::delivery_stage(stage, af_core::clock::elapsed(since, received_at));
+        producers::fleet::delivery_stage(
+            stage,
+            target.lane,
+            af_core::clock::elapsed(since, received_at),
+        );
     }
     producers::fleet::delivery_stage(
         DeliveryStage::RunToFirstChunk,
+        target.lane,
         core::time::Duration::from_millis(first_ms),
     );
 }

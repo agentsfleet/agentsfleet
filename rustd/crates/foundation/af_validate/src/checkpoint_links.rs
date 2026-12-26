@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 ///
 /// # Errors
 /// Refuses absolute, empty, NUL-bearing or duplicate links, root escapes,
-/// cycles, and bounded-expansion failures across link chains.
+/// cycles, and chains past the forty links Linux itself follows.
 pub fn checkpoint_links<'a>(links: impl Iterator<Item = (&'a str, &'a str)>) -> garde::Result {
     let mut map = BTreeMap::new();
     for (path, target) in links {
@@ -50,6 +50,10 @@ fn is_canonical_link_path(path: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// Maximum symlink traversals permitted when validating checkpoint link chains (`MAXSYMLINKS`).
+// limit: FS08
+const MAX_LINKS: usize = 40;
+
 fn resolve<'a>(
     path: &'a str,
     target: &'a str,
@@ -68,14 +72,7 @@ fn resolve<'a>(
     }
     let mut pending: VecDeque<_> = target.split('/').collect();
     let mut followed = 0;
-    let mut components = 0;
     while let Some(part) = pending.pop_front() {
-        components += 1;
-        if components > 8192 {
-            return Err(garde::Error::new(
-                "checkpoint link resolution exceeds its bound",
-            ));
-        }
         match part {
             "" | "." => {}
             ".." => {
@@ -94,7 +91,7 @@ fn resolve<'a>(
                 resolved.push_str(part);
                 if let Some(&next_target) = links.get(resolved.as_str()) {
                     followed += 1;
-                    if followed > 40 {
+                    if followed >= MAX_LINKS {
                         return Err(garde::Error::new(
                             "checkpoint link chain is cyclic or too deep",
                         ));
@@ -156,9 +153,21 @@ mod tests {
     }
 
     #[test]
-    fn refuses_cycles_and_excessive_expansion() {
+    fn refuses_cycles_and_chains_past_forty_links() {
         assert!(checkpoint_links([("a", "b"), ("b", "a")].into_iter()).is_err());
-        let deep = format!("{}x", "./".repeat(8200));
-        assert!(checkpoint_links([("a", deep.as_str())].into_iter()).is_err());
+        let names: Vec<String> = (0..=42).map(|number| format!("link-{number:02}")).collect();
+        let chain = |links: usize| {
+            let pairs = names.iter().zip(names.iter().skip(1)).take(links);
+            checkpoint_links(pairs.map(|(path, target)| (path.as_str(), target.as_str())))
+        };
+        assert_eq!(chain(40), Ok(()), "forty links including the first");
+        assert!(chain(41).is_err());
+    }
+
+    /// A target of many pieces follows one link, so its length is no cycle.
+    #[test]
+    fn admits_a_target_of_any_number_of_pieces() {
+        let long = format!("{}x", "./".repeat(8200));
+        assert_eq!(checkpoint_links([("a", long.as_str())].into_iter()), Ok(()));
     }
 }

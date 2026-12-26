@@ -40,7 +40,7 @@ enum SeenSubagent {
         recipient: String,
         message: String,
     },
-    List,
+    List(Option<String>),
     Kill(String),
     KillAll,
 }
@@ -112,7 +112,9 @@ impl RunVerbs for SubagentStub {
                 recipient: recipient_lane_id.as_str().to_owned(),
                 message: message.to_owned(),
             },
-            SubagentCall::List => SeenSubagent::List,
+            SubagentCall::List { starting_after } => {
+                SeenSubagent::List(starting_after.map(str::to_owned))
+            }
             SubagentCall::Kill { child_id } => SeenSubagent::Kill(child_id.as_str().to_owned()),
             SubagentCall::KillAll => SeenSubagent::KillAll,
         };
@@ -145,7 +147,7 @@ async fn fenced_subagent_backend_forwards_define_invoke_send_and_list() {
         Ok(r#"{"id":"2"}"#.to_owned()),
         Ok(r#"{"id":"3"}"#.to_owned()),
         Ok(r#"{"delivered":true}"#.to_owned()),
-        Ok(r#"{"subagents":[]}"#.to_owned()),
+        Ok(r#"{"items":[]}"#.to_owned()),
     ]);
     let run = run_with(&stub);
     let fenced = Fenced::new(&run);
@@ -206,8 +208,10 @@ async fn fenced_subagent_backend_forwards_define_invoke_send_and_list() {
         .expect_err("malformed recipient rejected");
     assert_eq!(bad_send.code, ToolErrorCode::InvalidArguments.into());
 
-    assert_eq!(fenced.list().await.as_deref(), Ok(r#"{"subagents":[]}"#));
-    assert!(stub.seen().contains(&SeenSubagent::List));
+    let listed = fenced.list(Some("page-2")).await;
+    assert_eq!(listed.as_deref(), Ok(r#"{"items":[]}"#));
+    let asked = SeenSubagent::List(Some("page-2".to_owned()));
+    assert!(stub.seen().contains(&asked));
 }
 
 #[tokio::test]
@@ -269,7 +273,11 @@ async fn fenced_subagent_backend_aggregates_kills_and_default_verb_refuses() {
     );
     assert!(stub.seen().contains(&SeenSubagent::KillAll));
     assert!(matches!(
-        MinimalVerbs.subagents(SubagentCall::List).await,
+        MinimalVerbs
+            .subagents(SubagentCall::List {
+                starting_after: None
+            })
+            .await,
         Err(Unanswered::Refused(None))
     ));
 }

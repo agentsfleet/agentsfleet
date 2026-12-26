@@ -24,7 +24,7 @@ it("proxies scoped task pages and conditional details with server-only identity 
   const first = await list(new Request("https://dashboard.test/live?limit=2&starting_after=stamp%3Aid&token=untrusted"), {params: Promise.resolve(scope)});
   expect([first.status, first.headers.get("cache-control"), await first.json()]).toEqual([200, "no-store", nativePage]);
   const [url, request] = network.mock.calls[0]!;
-  expect(url).toMatch(/\/v1\/workspaces\/workspace%2Fone\/fleets\/fleet%3Ftwo\/durable_tasks\?starting_after=stamp%3Aid&limit=2$/);
+  expect(url).toMatch(/\/v1\/workspaces\/workspace%2Fone\/fleets\/fleet%3Ftwo\/durable_tasks\?starting_after=stamp%3Aid$/);
   expect(request).toMatchObject({method: "GET", cache: "no-store", headers: {Authorization: "Bearer fixture-bearer", Accept: "application/json"}});
   const fresh = await one(new Request("https://dashboard.test/live?limit=100"), {params: Promise.resolve(scope)});
   expect([fresh.status, fresh.headers.get("etag"), await fresh.json()]).toEqual([200, tag, nativeDetail]);

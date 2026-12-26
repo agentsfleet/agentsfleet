@@ -2,7 +2,7 @@
 //!
 //! Per-host allowlists do not bypass `http_egress = 'restricted'`; a restricted
 //! fleet fails closed without contacting DNS, TCP, or web vendors even when a
-//! historical host grant row exists, whereas a public (`Allow all`) fleet
+//! historical host grant row exists, whereas a public (`Public internet`) fleet
 //! follows redirects directly without raising per-host approval cards.
 
 mod boundaries;

@@ -13,6 +13,7 @@ use afd_app::Provider;
 use afd_vault::SecretSummary;
 use jiff::Timestamp;
 
+use crate::durable_task::HeadRefresh;
 use crate::error::Result;
 use crate::policy::access::{CheckoutRepositories, Restrictions};
 use crate::policy::{Network, build};
@@ -133,7 +134,6 @@ impl RunService {
             repository_binding,
             provider: &checked.resolved,
             repair_branch,
-            windows: self.runs.limits().tool_windows,
             judged: checked.acquired.opened.judged,
             durable_task,
             mcp_servers,
@@ -168,7 +168,7 @@ impl RunService {
             &enabled_mcp,
             &hosted_mcp,
             &org_connections,
-            self.broker.connectors(),
+            self.broker.apps(),
         );
         let declared = afd_credential::secrets::declared_workspace_defaults(
             &self.vault,
@@ -177,7 +177,7 @@ impl RunService {
             &workspace_names,
             &tenant_names,
             &hosted_mcp,
-            self.broker.connectors(),
+            self.broker.apps(),
         )
         .await?;
         let available_providers: std::collections::BTreeMap<&str, Option<&str>> = declared
@@ -227,17 +227,19 @@ impl RunService {
             fleet_id: acquired.fleet_id.clone(),
             workspace_id: acquired.workspace_id.clone(),
         };
-        if owner
+        match owner
             .refresh_head(scope.clone(), durable_task_id.clone())
             .await?
-            == crate::durable_task::HeadRefresh::Unavailable
         {
-            owner
-                .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
-                .await?;
-            return Ok(false);
+            HeadRefresh::Proceed => Ok(true),
+            HeadRefresh::Blocked => Ok(false),
+            HeadRefresh::Unavailable => {
+                owner
+                    .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
+                    .await?;
+                Ok(false)
+            }
         }
-        Ok(true)
     }
 
     async fn read_access_and_mcp(

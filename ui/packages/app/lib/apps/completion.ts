@@ -2,9 +2,9 @@ import { z } from "zod";
 
 // A return hint chooses navigation only. The backend still authorizes the
 // workspace from signed state; neither this cookie nor the query grants access.
-export const CONNECTOR_RETURN_COOKIE = "connector_return_";
+export const APP_RETURN_COOKIE = "app_return_";
 export const APP_COMPLETION_PATH = "/apps/complete";
-export const CONNECTOR_FAILURE_COPY = {
+export const APP_FAILURE_COPY = {
   denied: {
     title: "App access wasn’t granted",
     description: "To connect the app, start again from Apps & tools and approve access when prompted.",
@@ -32,7 +32,7 @@ export function appsSettingsHref(workspace?: string | null, hash?: string): stri
   return `${APPS_SETTINGS_PATH}${query}${hash ? `#${encodeURIComponent(hash)}` : ""}`;
 }
 
-export function connectorReturnPath(value: string | string[] | undefined): string | null {
+export function appReturnPath(value: string | string[] | undefined): string | null {
   if (typeof value !== "string") return null;
   const match = RETURN_PATH_PATTERN.exec(value);
   if (!match) return null;
@@ -41,8 +41,8 @@ export function connectorReturnPath(value: string | string[] | undefined): strin
   return value;
 }
 
-export function connectorFailureCopy(reason: string | string[] | undefined) {
-  return typeof reason === "string" && Object.hasOwn(CONNECTOR_FAILURE_COPY, reason)
-    ? CONNECTOR_FAILURE_COPY[reason as keyof typeof CONNECTOR_FAILURE_COPY]
-    : CONNECTOR_FAILURE_COPY.unavailable;
+export function appFailureCopy(reason: string | string[] | undefined) {
+  return typeof reason === "string" && Object.hasOwn(APP_FAILURE_COPY, reason)
+    ? APP_FAILURE_COPY[reason as keyof typeof APP_FAILURE_COPY]
+    : APP_FAILURE_COPY.unavailable;
 }

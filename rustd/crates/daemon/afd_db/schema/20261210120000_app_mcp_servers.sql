@@ -20,13 +20,9 @@ CREATE TABLE app.mcp_servers (
     resource_version   BIGINT      NOT NULL,
     created_at         TIMESTAMPTZ(3) NOT NULL,
     updated_at         TIMESTAMPTZ(3) NOT NULL,
+    -- Also what run policy assembly reads an organization's servers by. The address and the header
+    -- are in no index: an index row holds 2,704 bytes, and theirs may be longer.
     CONSTRAINT uq_mcp_servers_tenant_name UNIQUE (tenant_id, name)
 );
-
--- Hot-path index for fleet run policy assembly: index-only scan of enabled servers per org.
-CREATE INDEX idx_mcp_servers_tenant_enabled
-    ON app.mcp_servers (tenant_id, name)
-    INCLUDE (endpoint_url, auth_kind, secret_name, auth_header)
-    WHERE enabled = TRUE;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON app.mcp_servers TO api_runtime;

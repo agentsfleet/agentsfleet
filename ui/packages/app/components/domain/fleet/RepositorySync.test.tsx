@@ -109,18 +109,31 @@ it("protects checkouts during a case-insensitive folder swap", async () => {
   expect(r.writes()).toEqual([]);
 });
 
-it("counts other providers at capacity and permits an explicit removal", async () => {
+it("accepts more than 50 repositories across providers and permits an explicit removal", async () => {
   const others = Array.from({length: 49}, (_, i) => ({
     ...REPO, id: "0199a801-1000-7000-8000-" + String(i + 100).padStart(12, "0"),
     provider: "gitlab", repository: "team/r" + i,
   }));
-  lists({repositories: [REPO, ...others]});
-  serve("DELETE", path + "/" + REPO.id, () => response(null, 204));
+  let serverRows = [REPO, ...others];
+  lists({repositories: serverRows});
+  serve("GET", path, () => response({items: serverRows}));
+  serve("POST", path, () => {
+    serverRows = [...serverRows, second];
+    return response(second, 201);
+  });
+  serve("DELETE", path + "/" + REPO.id, () => {
+    serverRows = serverRows.filter(row => row.id !== REPO.id);
+    return response(null, 204);
+  });
+  serve("DELETE", path + "/" + second.id, () => {
+    serverRows = serverRows.filter(row => row.id !== second.id);
+    return response(null, 204);
+  });
   const r = reader();
-  expect(await r.save(draft(second.repository))).toContain("50 repositories");
-  expect(r.writes()).toEqual([]);
+  expect(await r.save(draft(REPO.repository), draft(second.repository))).toBeNull();
+  expect(r.writes()).toEqual(["POST"]);
   expect(await r.save()).toBeNull();
-  expect(r.writes()).toEqual(["DELETE"]);
+  expect(r.writes()).toEqual(["POST", "DELETE", "DELETE"]);
   expect(r.rows()).toMatchObject({kind: "ready", items: others});
 });
 

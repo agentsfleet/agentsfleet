@@ -202,21 +202,29 @@ async fn a_decision_needs_no_note() {
     );
 }
 
-/// Plain and escaped notes are both valid JSON strings and reach the store.
+/// Plain, escaped and long notes are all valid JSON strings and reach the
+/// store.
 #[tokio::test]
-async fn a_decision_accepts_borrowed_and_decoded_notes() {
+async fn a_decision_accepts_borrowed_decoded_and_long_notes() {
+    let long = serde_json::json!({"reason": "🙂".repeat(af_validate::TEXT_MAX_CHARS)}).to_string();
     for body in [
         r#"{"reason":"reviewed"}"#,
         r#"{"reason":"line one\nline two"}"#,
+        long.as_str(),
     ] {
         let response = authorised(Method::POST, &decision("approve"), body).await;
         assert_ne!(
             response.status(),
             StatusCode::BAD_REQUEST,
-            "a valid note must not be rejected as malformed: {body}"
+            "a valid note must not be rejected as malformed: {} bytes",
+            body.len()
         );
     }
 }
+
+/// What a note or an answer outside its bounds is told.
+const OUT_OF_BOUNDS: &str =
+    "The note or answer must be at most 1,048,576 characters, and an answer cannot be empty";
 
 /// An `answer` decision carries its answer, and a note past its bound is
 /// refused, each before the gate is read; an answer inside its bound reaches
@@ -224,7 +232,7 @@ async fn a_decision_accepts_borrowed_and_decoded_notes() {
 #[tokio::test]
 async fn an_answer_needs_its_answer_and_a_note_stays_inside_its_bound() {
     let oversized = serde_json::json!({
-        "reason": "x".repeat(afd_api_wire::approval::APPROVAL_REASON_MAX_BYTES + 1)
+        "reason": "x".repeat(af_validate::TEXT_MAX_CHARS + 1)
     })
     .to_string();
     let blank_answer = serde_json::json!({"answer": ""}).to_string();
@@ -235,16 +243,8 @@ async fn an_answer_needs_its_answer_and_a_note_stays_inside_its_bound() {
             r#"{"reason":"looked at it"}"#,
             "answer is required",
         ),
-        (
-            "answer",
-            blank_answer.as_str(),
-            "reason or answer is out of bounds",
-        ),
-        (
-            "deny",
-            oversized.as_str(),
-            "reason or answer is out of bounds",
-        ),
+        ("answer", blank_answer.as_str(), OUT_OF_BOUNDS),
+        ("deny", oversized.as_str(), OUT_OF_BOUNDS),
     ] {
         let response = authorised(Method::POST, &decision(verb), body).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{verb} {body}");

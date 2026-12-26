@@ -147,7 +147,7 @@ pub(super) fn checked<D: IngressPlane>(
 /// `UZ-WH-020` for a deployment with no admin workspace, no app for this
 /// connector, or an app carrying no signing secret; `UZ-WH-010` for a
 /// signature that did not match and `UZ-WH-011` for one outside its window.
-pub(crate) async fn verified_connector_events<D: IngressPlane>(
+pub(crate) async fn verified_app_events<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
     scheme: Scheme,
@@ -159,7 +159,7 @@ pub(crate) async fn verified_connector_events<D: IngressPlane>(
     };
 
     let Some(secret) = services
-        .connectors()
+        .apps()
         .signing_secret(admin, provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?

@@ -151,6 +151,7 @@ impl WaitingVerbs<'_> {
                 call_id,
                 state,
                 recorded,
+                failure: None,
             }),
             DecisionReservationResult::Dispatch { call_id, dispatch } => {
                 self.record_wait(&client, call_id, dispatch.request).await
@@ -206,6 +207,7 @@ impl WaitingVerbs<'_> {
                     disposition: recorded.disposition,
                 })
             }),
+            failure: None,
         })
     }
 }

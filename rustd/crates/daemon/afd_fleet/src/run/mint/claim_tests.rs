@@ -12,8 +12,8 @@
 
 use af_core::error_code::{self, ErrorCode};
 use afd_app::Provider;
-use afd_credential::secrets::connector::{
-    Connector as _, Connectors as _, Exchange, Registry, Supply,
+use afd_credential::secrets::app::{
+    AppCredential as _, AppCredentials as _, Exchange, Registry, Supply,
 };
 use serde_json::{Value, json};
 

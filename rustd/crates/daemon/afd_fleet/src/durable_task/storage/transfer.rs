@@ -75,23 +75,20 @@ impl R2CheckpointStore {
         upload: &crate::upload::StoredUpload,
     ) -> Result<Option<Vec<u8>>> {
         let session = self.session().await?;
-        bounded::operation("read_upload", async {
-            let path = object_path(workspace, &upload.id);
-            let bytes = read_with_limit(
-                &session.backend,
-                &path,
-                upload.size_bytes,
-                crate::upload::MAX_UPLOAD_BYTES,
-            )
-            .await?;
-            if let Some(body) = &bytes
-                && af_core::etag::sha256_hex(body) != upload.sha256
-            {
-                return Err(DurableTaskRefusal::StorageUnavailable.into());
-            }
-            Ok(bytes)
-        })
-        .await
+        let path = object_path(workspace, &upload.id);
+        let bytes = read_with_limit(
+            &session.backend,
+            &path,
+            upload.size_bytes,
+            crate::upload::MAX_UPLOAD_BYTES,
+        )
+        .await?;
+        if let Some(body) = &bytes
+            && af_core::etag::sha256_hex(body) != upload.sha256
+        {
+            return Err(DurableTaskRefusal::StorageUnavailable.into());
+        }
+        Ok(bytes)
     }
 }
 

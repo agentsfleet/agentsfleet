@@ -40,7 +40,6 @@ pub fn provider_endpoint(value: &str) -> Result<Url> {
 pub fn validate_decision(configuration: &DecisionConfiguration) -> Result<()> {
     configuration.validate()?;
     provider_endpoint(&configuration.profile.endpoint)?;
-    provider_endpoint(&configuration.profile.evaluation_source_url)?;
     let capabilities = configuration.profile.capabilities;
     if configuration.enabled && !(capabilities.noul && capabilities.choice) {
         return Err(ErrorKind::DecisionCapabilities.into());

@@ -24,6 +24,8 @@ export type FleetDurableTaskProps = {
   approvals?: {count: number; href: string};
   approvalRevision?: number;
   readOnly?: boolean;
+  /** The fleet has older messages than `turns`, so a list read from them is not the whole of it. */
+  hasEarlier?: boolean;
 };
 export type FleetDurableTaskReadState = {scope: string; resource: DurableTaskResource<DurableTaskPage>; details: DurableTaskDetails; references: readonly DurableTaskReference[]; retry: () => void; retryDetails: () => void};
 type ViewState = FleetDurableTaskProps & {read: FleetDurableTaskReadState | null};
@@ -37,15 +39,15 @@ const ViewContext = createContext<ViewState | null>(null);
 const LinkedWorkContext = createContext<LinkedWorkState | null>(null);
 
 /** Key only the data owner: revocation must not remount the conversation draft. */
-export function FleetDurableTaskProvider({children, workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly = false}: FleetDurableTaskProps & {children: ReactNode}) {
-  const props = {workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly};
+export function FleetDurableTaskProvider({children, workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly = false, hasEarlier = false}: FleetDurableTaskProps & {children: ReactNode}) {
+  const props = {workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly, hasEarlier};
   const [read, publish] = useState<FleetDurableTaskReadState | null>(null);
   const scope = `${props.subject}:${props.workspaceId}:${props.fleetId}`;
   const owned = props.subject && read?.scope === scope ? read : null;
   const details = owned && confirmed(owned.resource) ? owned.details : EMPTY_DETAILS;
   useEffect(() => {if (!subject) publish(null);}, [subject]);
-  const view = useMemo<ViewState>(() => ({workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly, read: owned}),
-    [workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly, owned]);
+  const view = useMemo<ViewState>(() => ({workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly, hasEarlier, read: owned}),
+    [workspaceId, fleetId, subject, revision, turns, files, changeRepositories, sources, schedules, approvals, approvalRevision, readOnly, hasEarlier, owned]);
   const linked = useMemo<LinkedWorkState>(() => ({subject, read: owned}), [subject, owned]);
   return <DetailContext value={details}><LinkedWorkContext value={linked}><ViewContext value={view}>
     {props.subject ? <DurableTaskReadOwner key={scope} {...props} scope={scope} publish={publish} /> : null}
@@ -55,6 +57,8 @@ export function FleetDurableTaskProvider({children, workspaceId, fleetId, subjec
 
 export const useFleetDurableTaskDetails = () => useContext(DetailContext);
 export const useFleetDurableTaskView = () => useContext(ViewContext);
+/** What a list read from the thread's messages says of itself while older ones are not loaded. */
+export const useMessagesShownNote = () => useContext(ViewContext)?.hasEarlier ? "From the messages shown" : undefined;
 export const useFleetLinkedWork = () => useContext(LinkedWorkContext);
 
 function DurableTaskReadOwner({workspaceId, fleetId, revision, turns = EMPTY_TURNS, scope, publish}: FleetDurableTaskProps & {scope: string; publish: (read: FleetDurableTaskReadState) => void}) {

@@ -3,6 +3,7 @@ import type { FleetTurn, FleetToolCall } from "@/lib/streaming/fleet-stream-row"
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { TOOL_NAME } from "../../activity/tools/presentation/tool-call-shape";
+import { keptText } from "../../activity/tools/presentation/kept-output";
 import { printedLines, processStatus, sessionReceipt } from "@/components/domain/activity/tools/presentation/tool-receipts";
 
 import { recordAgent, type ProgressAgent, isSubagentTool, SUBAGENT_STATE_LABEL } from "../../activity/tools/presentation/subagent-receipt";
@@ -120,7 +121,7 @@ function observeProcess(tool: FleetToolCall, turnId: string, running: ResourceSt
     const command = tool.args.command_line;
     const key = turnId + ":process:" + session.id;
     const label = isPreviewCommand(command) ? "Preview server" : command.split("\n")[0] || "Command";
-    return record(rows, {key, kind: "process", label, state: running, detail: [command, session.output.outputHead, session.output.outputTail].filter(Boolean).join("\n")});
+    return record(rows, {key, kind: "process", label, state: running, detail: [command, keptText(session.output)].filter(Boolean).join("\n")});
   }
 }
 
@@ -132,7 +133,7 @@ function printed({name, outputHead, outputTail}: FleetToolCall): string {
 function previewLinks(detail: string, reply: string): string[] {
   const links: string[] = [];
   const reported = new Set(detail.split(/\s+/));
-  for (const match of reply.matchAll(/(?<=\[(?:launch|open|view) preview\]\()https?:\/\/[^\s()<>]{1,2048}(?=\))/gi)) {
+  for (const match of reply.matchAll(/(?<=\[(?:launch|open|view) preview\]\()https?:\/\/[^\s()<>]+(?=\))/gi)) {
     const href = match[0];
     if (!reported.has(href)) continue;
     const url = URL.parse(href);

@@ -102,8 +102,7 @@ pub use self::conversation::Conversation;
 #[cfg(feature = "tools")]
 pub use self::drive::format_process_event;
 pub use self::drive::{
-    ANSWER_JOIN, DriveState, HARNESS_TAG, Input, MAX_PARALLEL_READ_CALLS, Mark, RuntimeEvent,
-    drive, is_read_only_parallel,
+    ANSWER_JOIN, DriveState, HARNESS_TAG, Input, Mark, RuntimeEvent, drive, is_read_only_parallel,
 };
 pub use self::extension::{Answer, Budget, Extension, Plain};
 pub use self::observe::{CallEnd, CallOutcome, Observe, StepEnd, StepOutcome, Unobserved};

@@ -58,7 +58,7 @@ fn sample_history(ids: (&Uuid7, &Uuid7, &Uuid7)) -> String {
         "format": af_wire::run::TURN_CHECKPOINT_FORMAT, "scope": scope, "model": MODEL,
         "provider": PROVIDER, "root": {"messages": [{"User": "hi"}],
         "driver": {"answers": ["hi"], "completed_steps": 1},
-        "memory": {"pending": [], "superseded": [], "misses": 0}, "pinned": 0, "folds": [],
+        "memory": {"pending": [], "superseded": []}, "pinned": 0, "folds": [],
         "task_source": {"turn_id": scope.turn_id, "bytes": 2}}
     })
     .to_string()

@@ -215,14 +215,8 @@ async fn production_plane_maps_every_surface_to_its_owned_store() {
         RunnerPlane::schedules(&plane),
         &plane.outbound.schedules
     ));
-    assert!(same(
-        TenantPlane::connectors(&plane),
-        &plane.outbound.connectors
-    ));
-    assert!(same(
-        IngressPlane::connectors(&plane),
-        &plane.outbound.connectors
-    ));
+    assert!(same(TenantPlane::apps(&plane), &plane.outbound.apps));
+    assert!(same(IngressPlane::apps(&plane), &plane.outbound.apps));
     assert!(same(
         RunnerPlane::interjector(&plane),
         &plane.outbound.interjector

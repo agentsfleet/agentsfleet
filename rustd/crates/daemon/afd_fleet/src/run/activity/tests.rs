@@ -14,7 +14,10 @@ use af_wire::activity::{
 };
 use jiff::Timestamp;
 
-use super::{Published, Target, first_visible_candidate_ms};
+use super::{DeliveryLane, Published, Target, first_visible_candidate_ms};
+
+#[path = "completed_tests.rs"]
+mod completed;
 
 #[test]
 fn live_durable_task_frames_use_the_saved_counter_and_sequence() {
@@ -146,6 +149,7 @@ fn target() -> Target {
         turn_id: Uuid7::encode(FIXTURE, [1; ENTROPY_LEN]).expect("fixture event id"),
         run_created_at: Timestamp::UNIX_EPOCH,
         turn_created_at: Timestamp::UNIX_EPOCH,
+        lane: DeliveryLane::Chat,
         timing_eligible: true,
         fence: FENCE,
     }
@@ -251,6 +255,24 @@ fn first_chunk_timing_excludes_frames_a_viewer_must_suppress() {
     assert_eq!(first_visible_candidate_ms(&[valid]), Some(42));
 }
 
+// Value: protects=the time to a first word is counted under the lane it ran on;
+// fails_when=every run is counted as a chat; seam=the target a run is issued
+// with, for each lane.
+#[test]
+fn a_runs_first_chunk_is_timed_under_its_own_lane() {
+    use af_core::lane::lane_type;
+    for (lane, label) in [
+        (lane_type::CHAT, DeliveryLane::Chat),
+        (lane_type::TASK, DeliveryLane::Task),
+        (lane_type::SUBAGENT, DeliveryLane::Subagent),
+    ] {
+        let mut acquired = crate::run::test_dead::acquired();
+        lane.clone_into(&mut acquired.lane_type);
+        let target = Target::issued(&acquired, acquired.turn_created_at);
+        assert_eq!(target.lane, label, "{lane}");
+    }
+}
+
 #[test]
 fn first_chunk_marker_distinguishes_the_only_safe_stream_entry() {
     let target = target();
@@ -293,72 +315,6 @@ fn first_chunk_marker_distinguishes_the_only_safe_stream_entry() {
     assert_eq!(value["stream_start"], false);
     assert_eq!(value["stream_contiguous"], false);
     assert_eq!(value["text_kind"], "answer");
-}
-
-#[test]
-fn test_published_completed_carries_outcome() {
-    use af_wire::tool_trace::ToolCallStatus;
-    let frame = ActivityFrame::ToolCallCompleted(ToolCallCompleted {
-        name: Cow::Borrowed(TOOL),
-        ms: 2,
-        call_id: Cow::Borrowed(RUNNER_CALL),
-        status: ToolCallStatus::Failed,
-        output_head: Some(Cow::Borrowed("error: denied")),
-        output_tail: Some(Cow::Borrowed("exit")),
-        output_line_count: Some(40),
-        exit_code: Some(2),
-        sources: Vec::new(),
-        changes: Vec::new(),
-    });
-    let value = published(&frame);
-    assert_eq!(value["kind"], "tool_call_completed");
-    assert_eq!(value["status"], "failed");
-    assert_eq!(value["output_head"], "error: denied");
-    assert_eq!(value["output_tail"], "exit");
-    assert_eq!(value["output_line_count"], 40);
-    assert_eq!(value["exit_code"], 2);
-
-    let [.., completed, _chunk] = every_frame(RUNNER_CALL);
-    let bare = published(&completed);
-    assert_eq!(bare["status"], "succeeded");
-    for absent in [
-        "output_head",
-        "output_tail",
-        "output_line_count",
-        "exit_code",
-        "changes",
-    ] {
-        assert!(
-            bare.get(absent).is_none(),
-            "no {absent} is invented: {bare}"
-        );
-    }
-}
-
-#[test]
-fn a_published_edit_carries_each_files_counts() {
-    use af_wire::tool_trace::{FileChange, ToolCallStatus};
-    let frame = ActivityFrame::ToolCallCompleted(ToolCallCompleted {
-        name: Cow::Borrowed("apply_patch"),
-        ms: 2,
-        call_id: Cow::Borrowed(RUNNER_CALL),
-        status: ToolCallStatus::Succeeded,
-        output_head: None,
-        output_tail: None,
-        output_line_count: Some(3),
-        exit_code: None,
-        sources: Vec::new(),
-        changes: vec![FileChange {
-            path: Cow::Borrowed("src/a.rs"),
-            added: 24,
-            removed: 8,
-        }],
-    });
-    let value = published(&frame);
-    assert_eq!(
-        value["changes"],
-        serde_json::json!([{"path": "src/a.rs", "added": 24, "removed": 8}])
-    );
 }
 
 /// A batch the queue would not take costs the tail, and the debug line says

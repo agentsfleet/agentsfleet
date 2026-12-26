@@ -66,17 +66,13 @@ pub(super) fn configuration(revision: &str) -> DecisionConfiguration {
             "revision": revision,
             "api": "typesafe",
             "endpoint": "https://api.typesafe.ai/v1/systemone",
-            "accepted_models": ["evaluated-fixture-model"],
             "capabilities": {"noul":true,"choice":true,"score":true},
             "input_max_bytes": 24576,
             "goal": {
                 "questions_revision":"dt-goal-v1","statement_min_bps":9500,
                 "continue_action":{"probability_bps":8000,"confidence_bps":7000},
                 "wait":{"probability_bps":8500,"confidence_bps":7500}
-            },
-            "evaluation_digest":"ab".repeat(32),
-            "evaluation_source_url":"https://example.test/decision-evaluation",
-            "evaluated_at":"2026-11-03T00:00:00.000Z"
+            }
         }
     }))
     .expect("complete synthetic reviewed configuration")

@@ -23,6 +23,7 @@ pub(super) struct Effect {
     pub target: Option<Json<BoundPr>>,
     pub state: String,
     pub commit_oid: Option<String>,
+    pub created_at: jiff_sqlx::Timestamp,
 }
 
 impl Effect {
@@ -50,6 +51,7 @@ impl Effect {
             tested_tree: self.tested_tree.clone(),
             commit: self.commit_oid.clone(),
             pull_request_url: self.target()?.url.clone(),
+            refusal: None,
         })
     }
 }

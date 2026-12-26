@@ -25,7 +25,7 @@ const THREAD: &str = "C0FIXTURE/1700000000.000100";
 async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     let turn = stage.admit(Producer::Webhook, "retired", reply).await;
@@ -148,7 +148,7 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
 async fn test_restricted_slack_refuses_reply_message() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     let _turn = stage.admit(Producer::Webhook, "restricted", reply).await;

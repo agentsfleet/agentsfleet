@@ -8,22 +8,20 @@ import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
 import { PENDING_SEND_STATE, type PendingSendOutcome, type PendingSendWriters } from "./useFleetPendingSends";
 import { outcomeOf, releaseRoute, routeOf } from "./useFleetMessageRoute";
 import type { useFleetTurnStream } from "../stream/useFleetTurnStream";
-import { postSteer } from "@/lib/api/fleet-steer";
+import { postSteer, type SteerResult } from "@/lib/api/fleet-steer";
 import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
+import { sendsOut } from "@/lib/streaming/sends-out";
+import { untilAborted } from "@/lib/until-aborted";
 
 // Placeholder actor on an optimistic row until the stream's matching
 // `TURN_RECEIVED` lands and reconciliation replaces it with the real
 // authenticated principal.
 const OPTIMISTIC_ACTOR = ACTOR.PENDING_STEER;
 const settledEitherWay = (): void => undefined;
-/** How long a send has, from Send to its end. Longer than the steer route's
- * own worst case — its retry deadline plus one attempt's timeout, the ordering
- * a test pins — so a slow send that is still alive is not abandoned. */
-export const SEND_TIMEOUT_MS = 30_000;
 
 // One queue per fleet, in module state, so a composer that remounts mid-send
 // queues behind the send still out instead of overtaking it.
@@ -217,7 +215,9 @@ function useRestoredDraft(writers: PendingSendWriters) {
   return { take, forget, remember, noteDraft, dismissDraft };
 }
 
-// One send: recorded, painted, then POSTed behind the fleet's previous send.
+// One send: recorded, painted, then POSTed behind the fleet's previous send. It
+// takes as long as it takes: large files on a slow link finish, and a person who
+// does not want to wait cancels it (`sendsOut`).
 // Removing the browser-side queue let two rapid submissions race: their POSTs
 // could reach the server out of submission order, so "stop" could be assigned
 // an earlier turn id than the "deploy" it was meant to follow.
@@ -234,8 +234,7 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
           id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
         })))
         : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
-      // Queue time counts toward the original submission's deadline.
-      const deadline = startDeadline();
+      const signal = sendsOut.open(operationId);
       let dispatched = false;
       let over = false;
       const ended = (outcome: PendingSendOutcome, detail?: string): boolean => {
@@ -245,27 +244,24 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
         else writers.fail(operationId, outcome, detail);
         return false;
       };
-      // An expired queued send never reached the daemon.
+      // A send cancelled while it waited its turn never reached the daemon.
       const unsent = (): boolean => (over ? false : ended(PENDING_SEND_STATE.REFUSED));
       const send = async (): Promise<boolean> => {
-        if (deadline.passed()) return unsent();
+        if (signal.aborted) return unsent();
         dispatched = true;
-        try {
-          const route = await within(deadline, routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal, Boolean(files?.length)));
-          if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-          if (!route.ok) return ended(route.outcome);
-          const result = await within(deadline, files?.length
-            ? postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal, files)
-            : postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal));
-          if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-          if (result.ok) return acknowledged(operationId, tempId, result.data, route, original);
-          return ended(outcomeOf(result), files?.length ? result.error : undefined);
-        } finally {
-          deadline.clear();
-        }
+        const route = await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length)));
+        if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
+        if (!route.ok) return ended(route.outcome, route.detail);
+        const result = await answerOf(signal, () => (files?.length
+          ? postSteer(workspaceId, route.fleetId, route.words, operationId, signal, files)
+          : postSteer(workspaceId, route.fleetId, route.words, operationId, signal)));
+        if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
+        if (result.ok) return acknowledged(operationId, tempId, result.data, route, original);
+        return ended(outcomeOf(result), refusedFor(result, files));
       };
       const slot = enqueue(`${workspaceId}:${fleetId}`, send);
-      return Promise.race([slot, deadline.expired.then(() => (dispatched ? slot : unsent()))]);
+      return Promise.race([slot, whenAborted(signal).then(() => (dispatched ? slot : unsent()))])
+        .finally(() => sendsOut.close(operationId));
     },
     [workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers, acknowledged],
   );
@@ -308,28 +304,21 @@ function enqueue(key: string, send: () => Promise<boolean>): Promise<boolean> {
   return slot;
 }
 
-type Deadline = { signal: AbortSignal; expired: Promise<null>; passed: () => boolean; clear: () => void };
-
-// A send's clock: when it runs out it aborts the request on the wire, and
-// `expired` ends a send that is still waiting for its turn. `passed` reads the
-// time as well as the abort: of two timers due in the same instant the second
-// fires after the first one's work, which would otherwise dispatch a send
-// whose time is already up.
-function startDeadline(): Deadline {
-  const controller = new AbortController();
-  const endsAtMs = Date.now() + SEND_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
-  const expired = new Promise<null>((resolve) => {
-    controller.signal.addEventListener("abort", () => resolve(null), { once: true });
-  });
-  const passed = () => controller.signal.aborted || Date.now() >= endsAtMs;
-  return { signal: controller.signal, expired, passed, clear: () => clearTimeout(timer) };
+// The lookup's or the steer's answer, or null when the send was cancelled or
+// the transport failed. Whatever the transport does with the abort, the send
+// ends with it.
+function answerOf<T>(signal: AbortSignal, ask: () => Promise<T>): Promise<T | null> {
+  return untilAborted(signal, ask).catch(() => null);
 }
 
-// The lookup's or the steer's answer, or null when none came before the clock
-// ran out. Whatever the transport does with the abort, the send ends with it.
-function within<T>(deadline: Deadline, answer: Promise<T>): Promise<T | null> {
-  return Promise.race([answer.catch(() => null), deadline.expired]);
+// Why the daemon said no, in its own words. A send nothing answered has none.
+function refusedFor(result: Extract<SteerResult, { ok: false }>, files?: readonly File[]): string | undefined {
+  if (result.status === undefined) return undefined;
+  return files?.length || outcomeOf(result) === PENDING_SEND_STATE.REFUSED ? result.error : undefined;
+}
+
+function whenAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); });
 }
 
 // A fresh operation id, or null on a platform with no generator: the send is

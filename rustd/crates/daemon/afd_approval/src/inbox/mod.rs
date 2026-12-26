@@ -1,7 +1,6 @@
 //! The operator's side of an approval gate: read the queue and answer one.
 //!
-//! Nothing expires a gate. A read reports `timed_out` for an unanswered gate
-//! past its `expires_at`, and the gate stays answerable.
+//! Nothing expires a gate: it waits, `pending`, until a person answers it.
 //!
 //! # Two sides of one table, and they are not symmetric
 //!
@@ -92,20 +91,13 @@ impl Inbox {
         limit: i64,
     ) -> Result<Vec<GateRow>> {
         let mut connection = self.database.acquire().await?;
-        // `timed_out` is never stored: it is a pending gate past its deadline, so
-        // that filter asks for the stored word and for the overdue rows among it.
-        let (status, overdue) = match filter.status {
-            None => (NO_FILTER, false),
-            Some(GateStatus::TimedOut) => (GateStatus::Pending.as_str(), true),
-            Some(status) => (status.as_str(), false),
-        };
         let rows = sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE)
             // Planned with its values on every call. A cached statement settles on one plan
             // for every filter once an early page is costly, and that plan reads the
             // workspace's whole history for each page.
             .persistent(false)
             .bind(workspace)
-            .bind(status)
+            .bind(filter.status.map_or(NO_FILTER, GateStatus::as_str))
             .bind(filter.fleet_id)
             .bind(filter.gate_type.unwrap_or(NO_FILTER))
             .bind(cursor.is_some())
@@ -115,8 +107,6 @@ impl Inbox {
             .bind(cursor.map(|at| at.created_at.to_sqlx()))
             .bind(cursor.map(|at| at.gate_id))
             .bind(limit)
-            .bind(GateStatus::TimedOut.as_str())
-            .bind(overdue)
             .fetch_all(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_PAGE))?;
@@ -137,7 +127,6 @@ impl Inbox {
         let row = sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_BY_ID)
             .bind(gate)
             .bind(workspace)
-            .bind(GateStatus::TimedOut.as_str())
             .fetch_optional(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_ONE))?;

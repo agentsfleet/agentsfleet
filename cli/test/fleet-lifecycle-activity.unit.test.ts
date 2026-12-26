@@ -136,7 +136,7 @@ const LIFECYCLE_FRAMES = [
 
 const runLogs = async (
   format: OutputFormat,
-  subagentsPayload: unknown,
+  subagentPages: Readonly<Record<string, unknown>>,
   turnsPayload: unknown,
   failSubagents = false,
 ) => {
@@ -166,10 +166,10 @@ const runLogs = async (
       })),
       Effect.provide(Layer.succeed(HttpClient, {
         request: (input) => {
-          if (input.path === subagentsPath) {
+          if (input.path.startsWith(subagentsPath)) {
             return failSubagents
               ? Effect.fail({ _tag: "ServerError" } as never)
-              : Effect.succeed(subagentsPayload as never);
+              : Effect.succeed(subagentPages[input.path.slice(subagentsPath.length)] as never);
           }
           return Effect.succeed(turnsPayload as never);
         },
@@ -245,17 +245,28 @@ describe("CLI subagent and process lifecycle rendering", () => {
         workspace_mode: "share",
         status: "completed",
       },
+      {
+        conversation_id: "019a42b0-0000-7000-8000-000000000102",
+        role: "Refactor B",
+        workspace_mode: "share",
+        status: "idle",
+      },
     ];
+    const pages = {
+      "": { items: subagents.slice(0, 1), total: null, next_cursor: "older" },
+      "?starting_after=older": { items: subagents.slice(1), total: null, next_cursor: null },
+    };
     const turns = {
       items: [{ created_at: "2026-12-08T10:00:00Z", actor: "steer:user", status: "processed", response_text: "Done" }],
       next_cursor: null,
     };
-    const ttyLogs = await runLogs(OUTPUT_FORMAT.text, { subagents }, turns);
+    const ttyLogs = await runLogs(OUTPUT_FORMAT.text, pages, turns);
     expect(Exit.isSuccess(ttyLogs.exit)).toBe(true);
     expect(ttyLogs.sections).toEqual(["Turn Stream", "Subagents"]);
     expect(ttyLogs.infoLines.some((l) => l.includes("Refactor A (share) · completed"))).toBe(true);
+    expect(ttyLogs.infoLines.some((l) => l.includes("Refactor B (share) · idle"))).toBe(true);
 
-    const jsonLogs = await runLogs(OUTPUT_FORMAT.json, { subagents }, turns);
+    const jsonLogs = await runLogs(OUTPUT_FORMAT.json, pages, turns);
     expect(Exit.isSuccess(jsonLogs.exit)).toBe(true);
     expect(jsonLogs.jsonPayloads[0]).toEqual({ ...turns, subagents });
 

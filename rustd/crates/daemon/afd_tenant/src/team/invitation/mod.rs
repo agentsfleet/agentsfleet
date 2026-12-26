@@ -25,6 +25,7 @@ use crate::workspace::access::Role;
 
 /// How many days an invitation can be accepted. The invite email states this
 /// count, so it never promises a window the invitation does not keep.
+// limit: AU09
 pub const INVITE_VALID_DAYS: i64 = 7;
 
 /// How long an invitation can be accepted: [`INVITE_VALID_DAYS`] of exact

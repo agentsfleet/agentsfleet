@@ -97,7 +97,9 @@ async fn test_schedule_tool_maps_onto_timer_verbs() {
     );
 
     let (list, _) = the_call(json!({"action": "list"})).await;
-    assert_eq!(list, OwnedCall::List);
+    assert_eq!(list, OwnedCall::List(None));
+    let (rest, _) = the_call(json!({"action": "list", "starting_after": "page-2"})).await;
+    assert_eq!(rest, OwnedCall::List(Some("page-2".to_owned())));
 
     let (cancel, _) = the_call(json!({"action": "cancel", "timer_id": TIMER_ID})).await;
     assert_eq!(cancel, OwnedCall::Cancel(TIMER_ID.to_owned()));

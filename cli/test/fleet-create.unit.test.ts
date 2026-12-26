@@ -159,16 +159,14 @@ describe("fleet create through the command line", () => {
     }
   });
 
-  test("should refuse --attach for a missing or oversize path before any request", async () => {
+  test("should refuse --attach for a missing or unreadable path before any request", async () => {
     const fs = await import("node:fs/promises");
     const dir = await fs.mkdtemp("/tmp/agentsfleet-create-bad-attach-");
     const unreadable = `${dir}/locked.txt`;
-    const huge = `${dir}/huge.bin`;
     try {
       await Bun.write(unreadable, "secret");
       await fs.chmod(unreadable, 0o000);
-      await Bun.write(huge, new Uint8Array(20 * 1024 * 1024 + 1));
-      for (const badPath of [`${dir}/missing.pdf`, unreadable, huge]) {
+      for (const badPath of [`${dir}/missing.pdf`, unreadable]) {
         const rec = makeRecorder();
         const exit = await Effect.runPromiseExit(
           fleetCreateEffect("check", { attach: [badPath] }).pipe(Effect.provide(makeLayer(rec, created))),

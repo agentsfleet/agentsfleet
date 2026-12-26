@@ -84,7 +84,7 @@ pub(crate) async fn read<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let connection = services
-        .connectors()
+        .apps()
         .connection(&owned.tenant, provider)
         .await
         .map_err(Refusal::at(EVENT_READ))?;
@@ -130,7 +130,7 @@ pub(crate) async fn disconnect<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let forgotten = services
-        .connectors()
+        .apps()
         .forget(&owned.tenant, provider)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;

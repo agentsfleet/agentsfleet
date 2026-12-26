@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use crate::fixture::Checkout;
 
 #[derive(Debug)]
 pub(super) struct Publisher {
@@ -23,6 +24,7 @@ impl Publisher {
             tested_tree: "b".repeat(40),
             commit: Some("c".repeat(40)),
             pull_request_url: "https://github.com/example/project/pull/7".to_owned(),
+            refusal: None,
         }
     }
 }
@@ -111,8 +113,24 @@ pub(super) fn publisher() -> Publisher {
     }
 }
 
-pub(super) fn candidate() -> String {
-    serde_json::json!({ "tested_tree": "b".repeat(40), "changes": [{"path": "src/lib.rs", "contents": "cmVwYWlyCg=="}] }).to_string()
+/// The pull request's checkout with one repair in it, and a publisher whose
+/// task stands at that pull request's tree.
+pub(super) async fn repaired() -> (Checkout, Publisher) {
+    let checkout = Checkout::start().await;
+    checkout.write("src/lib.rs", b"repair\n");
+    let native = publisher_of(&checkout);
+    (checkout, native)
+}
+
+/// A publisher whose task stands at `checkout`'s tree.
+pub(super) fn publisher_of(checkout: &Checkout) -> Publisher {
+    let mut native = publisher();
+    if let Some(task) = native.goals.inputs.current_durable_task.as_mut()
+        && let DurableTaskTarget::ExistingPr { tree, .. } = &mut task.target
+    {
+        tree.clone_from(&checkout.base);
+    }
+    native
 }
 
 pub(super) async fn publish(

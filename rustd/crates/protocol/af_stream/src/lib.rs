@@ -39,3 +39,12 @@ pub(crate) const STREAM_WINDOW: u32 = 64 * 1024;
 pub(crate) const CONNECTION_WINDOW: u32 = 512 * 1024;
 pub(crate) const STREAMS: u32 = 4;
 pub(crate) const HEADER_BYTES: u32 = 16 * 1024;
+/// How long a new connection may take over its secure handshake.
+// limit: RN18
+pub(crate) const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+// A runner gives up on an attempt first: a handshake the daemon ends reads as
+// refused, which stops the runner instead of making it try again.
+const _: () = assert!(
+    af_core::timing::STREAM_HTTP2_CONNECT_TIMEOUT.as_nanos() < HANDSHAKE_TIMEOUT.as_nanos()
+        && af_core::timing::STREAM_HTTP3_CONNECT_TIMEOUT.as_nanos() < HANDSHAKE_TIMEOUT.as_nanos()
+);

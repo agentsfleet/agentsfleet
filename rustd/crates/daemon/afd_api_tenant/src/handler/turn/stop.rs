@@ -22,8 +22,7 @@ use crate::auth::WorkspaceContext;
 use crate::services::{TenantPlane, WorkspaceTurns as _};
 
 use super::{
-    DETAIL_TURN_NOT_FOUND, TurnPath, bounded_path, expanded_with_uploads, load_uploads_for_turns,
-    parse_fleet,
+    DETAIL_TURN_NOT_FOUND, TurnPath, expanded_with_uploads, load_uploads_for_turns, parse_fleet,
 };
 
 /// The scoped event a fleet Stop's failure is logged under.
@@ -74,7 +73,6 @@ pub(crate) async fn fleet<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet(&path.fleet_id)?;
-    let path = bounded_path(path)?;
     read_body(&body)?;
     let turn = turn_id(&path.turn_id)?;
     let stopped = services

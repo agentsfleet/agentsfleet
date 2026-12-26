@@ -135,7 +135,7 @@ async fn platform_key_mutations_validate_pairing_before_io() {
     let bad_provider = send(
         &admin,
         Method::DELETE,
-        "/v1/admin/platform-keys/abcdefghijklmnopqrstuvwxyz1234567",
+        &format!("/v1/admin/platform-keys/{}", "p".repeat(65)),
         Some(PLATFORM_KEY),
         "",
     )

@@ -9,7 +9,8 @@ use super::{DAY, HOUR, MINUTE, SECOND, whole};
 #[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct DurableTasksTuning {
-    /// A task runs in slices of this length; its funds are checked before each.
+    /// How long a task works in one run before its goal is checked; its funds
+    /// are checked before each.
     #[garde(range(min = 1))]
     pub slice_seconds: u32,
     /// How long one task operation may take.

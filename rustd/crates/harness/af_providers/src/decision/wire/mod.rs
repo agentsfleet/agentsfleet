@@ -49,7 +49,6 @@ pub(super) fn decode(
     let reported_model = document
         .get("model")
         .and_then(Value::as_str)
-        .filter(|_| !parsed.model_ambiguous)
         .map(str::to_owned);
     let usage = if parsed.usage_ambiguous {
         None
@@ -58,13 +57,6 @@ pub(super) fn decode(
     };
     let result = if refused {
         DecisionOutcome::Refused
-    } else if reported_model
-        .as_ref()
-        .is_none_or(|model| !profile.accepted_models.contains(model))
-    {
-        DecisionOutcome::Invalid {
-            reason: DecisionInvalid::Model,
-        }
     } else if usage.is_none() {
         DecisionOutcome::Invalid {
             reason: DecisionInvalid::Usage,

@@ -75,12 +75,3 @@ pub enum RunState {
     /// expression has no future match.
     NextRunUnavailable,
 }
-
-/// A page of schedules.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Serialize)]
-pub struct Page<'s> {
-    /// The fleet's schedules, oldest first.
-    #[serde(borrow)]
-    pub schedules: Vec<View<'s>>,
-}

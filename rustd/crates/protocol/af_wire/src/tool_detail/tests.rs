@@ -71,9 +71,10 @@ fn a_record_is_kept_with_its_whole_output() {
 
 #[test]
 fn a_fetch_item_needs_the_full_requested_path_while_a_trace_can_keep_its_bounded_prefix() {
-    use crate::tool_trace::{ARGS_LEAF_MAX_BYTES, RawToolTrace};
+    use crate::tool_trace::{ARGS_LEAF_MAX_BYTES, CUT_MARK, RawToolTrace};
     let page = format!("https://docs.test/{}", "x".repeat(ARGS_LEAF_MAX_BYTES));
-    let preview = &page[..ARGS_LEAF_MAX_BYTES];
+    let kept = &page[..ARGS_LEAF_MAX_BYTES - CUT_MARK.len()];
+    let preview = [kept, CUT_MARK].concat();
     let mut item = fields(1, "page");
     item["tool"] = json!("web_fetch");
     item["arguments"] = json!({"url": preview});

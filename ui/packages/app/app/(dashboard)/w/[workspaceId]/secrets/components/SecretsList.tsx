@@ -20,7 +20,7 @@ type Props = {
   workspaceId: string;
   secrets: Secret[];
   protectedSecretName?: string | null;
-  /** Secret name → connector display name, for each live connection. */
+  /** Secret name → app display name, for each live connection. */
   connections?: Readonly<Record<string, string>>;
 };
 

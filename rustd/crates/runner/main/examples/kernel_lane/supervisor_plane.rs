@@ -219,7 +219,6 @@ fn run(
     run.event.request_json = json!({ "message": STEER }).to_string().into();
     run.name = NAME.into();
     run.policy.tools = tools.iter().map(|name| (*name).to_owned().into()).collect();
-    run.policy.context.tool_window = 32;
     run.policy.context.context_cap_tokens = 65_536;
     run.policy.model_context_tokens = run.policy.context.context_cap_tokens;
     if let Some(inference) = &mut run.policy.inference {

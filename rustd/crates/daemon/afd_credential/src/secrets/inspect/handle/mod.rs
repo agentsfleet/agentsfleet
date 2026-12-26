@@ -39,7 +39,7 @@ impl Handle<'_> {
     }
 
     pub(super) fn usable(&self, name: &str, supply: Supply, exchange: Option<Exchange>) -> bool {
-        if self.app().as_deref() == Some(crate::secrets::connector::SLACK_APP) {
+        if self.app().as_deref() == Some(crate::secrets::app::SLACK_APP) {
             return false;
         }
         if supply != Supply::Inline && self.app().as_deref() != Some(name) {

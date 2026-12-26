@@ -187,13 +187,6 @@ async fn history(connection: &mut PgConnection, plan: &Plan, ids: &[Uuid7]) -> R
     if rows.len() != ids.len() {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
-    let bytes = rows
-        .iter()
-        .try_fold(0_i64, |sum, row| sum.checked_add(row.plaintext_size))
-        .ok_or(DurableTaskRefusal::LimitExhausted)?;
-    if bytes > 64 * 1024 * 1024 {
-        return Err(DurableTaskRefusal::LimitExhausted.into());
-    }
     // `plaintext_size` is `CHECK (plaintext_size > 0)`, so it is its own magnitude.
     let chunks = rows.iter().map(|row| {
         (

@@ -16,7 +16,7 @@ const redirect = vi.fn((path: string) => {
 const auth = vi.fn();
 const listSecretsCached = vi.fn();
 const getTenantProviderCached = vi.fn();
-const getConnectorCatalogCached = vi.fn();
+const getAppCatalogCached = vi.fn();
 
 vi.mock("next/navigation", () => ({
   redirect,
@@ -27,7 +27,7 @@ vi.mock("@clerk/nextjs/server", () => ({ auth }));
 vi.mock("@/app/(dashboard)/w/[workspaceId]/secrets/lib/reads", () => ({
   listSecretsCached,
   getTenantProviderCached,
-  getConnectorCatalogCached,
+  getAppCatalogCached,
 }));
 
 // The page's own contract is just: pass workspaceId/secrets/protectedSecretName
@@ -99,7 +99,7 @@ beforeEach(() => {
   // Default: platform mode, no protected secret — most tests below override
   // listSecretsCached only and don't care about the provider branch.
   getTenantProviderCached.mockResolvedValue(platformProvider());
-  getConnectorCatalogCached.mockResolvedValue([]);
+  getAppCatalogCached.mockResolvedValue([]);
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -144,7 +144,7 @@ describe("Secrets page", () => {
     // The secret backing the active model can't be deleted from this page —
     // regression pin for the delete-protection guard being wired at all.
     expect(markup).toContain('data-protected-secret="anthropic-prod"');
-    expect(getConnectorCatalogCached).not.toHaveBeenCalled();
+    expect(getAppCatalogCached).not.toHaveBeenCalled();
   });
 
   it("explains an empty vault and still offers to add a secret", async () => {
@@ -180,7 +180,7 @@ describe("Secrets page", () => {
 
   it("names the app behind each live connection, including one the dashboard has no code for", async () => {
     listSecretsCached.mockResolvedValue({ secrets: [{ kind: "connection", name: "harbor-mcp" }] });
-    getConnectorCatalogCached.mockResolvedValue([
+    getAppCatalogCached.mockResolvedValue([
       { id: "harbor-mcp", display_name: "Harbor", configured: true, connected: true },
       { id: "jira", display_name: "Jira", configured: true, connected: false },
     ]);
@@ -188,13 +188,13 @@ describe("Secrets page", () => {
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
     const markup = renderToStaticMarkup(await renderPage(Page));
 
-    expect(getConnectorCatalogCached).toHaveBeenCalledWith("token_123", WORKSPACE_ID);
+    expect(getAppCatalogCached).toHaveBeenCalledWith("token_123", WORKSPACE_ID);
     expect(markup).toContain(`data-connections="${JSON.stringify({ "harbor-mcp": "Harbor" }).replaceAll('"', "&quot;")}"`);
   });
 
   it("still renders, with no connections, when the connector catalogue read fails", async () => {
     listSecretsCached.mockResolvedValue({ secrets: [{kind: "connection", name: "github"}] });
-    getConnectorCatalogCached.mockRejectedValue(new Error("503"));
+    getAppCatalogCached.mockRejectedValue(new Error("503"));
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
     const markup = renderToStaticMarkup(await renderPage(Page));

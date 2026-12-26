@@ -26,7 +26,7 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 | Scheduled crons, agent sleep timers, and liveness sweeps | `loops.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
 | Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
 | An outbound reply owed | `loops.done_app_turns` | None; a NATS ping only wakes a worker |
-| An OAuth connector nonce | `app.oauth_nonces` | None |
+| An OAuth app nonce | `app.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approvals` | None |
 | Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
 
@@ -110,9 +110,9 @@ The worker checks for replies at startup, on a signal and when a lane finishes.
 It also checks once when another worker's earliest claim expires.
 Up to eight deliveries run at once, and each lane holds at most 32 jobs (`afd_outbound/src/lanes/mod.rs`).
 
-### OAuth connector nonces
+### OAuth app nonces
 
-An OAuth connector nonce is a `app.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
+An OAuth app nonce is a `app.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
 Nothing sweeps expired rows; every read refuses them by `expires_at`.
 CLI logins use standard Clerk OAuth 2.0 (`PKCE` / `RFC 8628`) with zero Postgres session rows.
 
@@ -128,7 +128,7 @@ Use the subject name to find what the reader can recover from Postgres.
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.done_app_turns` |
 | `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
-| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s claim holds wake at exact `MIN(next_due)` |
+| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and claim holds (three times `ingest_timeout_ms`, plus a minute) wake at exact `MIN(next_due)` |
 | `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |
 | `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
 

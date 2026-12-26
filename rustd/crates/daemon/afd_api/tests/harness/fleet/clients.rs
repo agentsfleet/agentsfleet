@@ -1,15 +1,15 @@
 //! Vendor-facing fixture clients never reach a real provider.
 
 use super::*;
-use afd_app::{Connectors, Exchange, Grants, PlatformApp};
+use afd_app::{Apps, Exchange, Grants, PlatformApp};
 use afd_cron::{Fire, Schedules as CronSchedules};
 
 #[expect(
     clippy::disallowed_methods,
     reason = "the fixture connector clients stand in for production's vendor clients and never reach a real provider; a proxy rule and a deadline are not what the router suites prove"
 )]
-pub(super) fn connectors(database: &Db) -> Connectors {
-    Connectors::new(
+pub(super) fn apps(database: &Db) -> Apps {
+    Apps::new(
         PlatformApp::new(vault(database.clone())),
         Grants::new(vault(database.clone()), database.clone(), Entropy::new()),
         Exchange::new(reqwest::Client::new()),

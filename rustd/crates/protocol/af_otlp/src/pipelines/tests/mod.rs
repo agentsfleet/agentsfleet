@@ -5,17 +5,17 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the binaries"
 )]
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use af_observability::metrics::registry::Registry;
 use af_observability::semconv;
 use opentelemetry::KeyValue;
-use opentelemetry::trace::{Link, SpanKind, TraceId, TraceState, Tracer as _, TracerProvider as _};
-use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample, SpanData};
+use opentelemetry::trace::{
+    Link, Span as _, SpanKind, TraceId, TraceState, Tracer as _, TracerProvider as _,
+};
+use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample};
 
-use super::{Builder, LOGS_PATH, METRICS_PATH, SpanEnd, TRACES_PATH};
+use super::{Builder, LOGS_PATH, METRICS_PATH, TRACES_PATH};
 use crate::config::{Encoding, OTEL_ENDPOINT_KNOB, OtlpConfig};
 use crate::resource::Service;
 
@@ -172,38 +172,21 @@ impl ShouldSample for DropNamed {
     }
 }
 
-/// An observer that counts the spans it sees end.
-#[derive(Debug, Default)]
-struct Counting(Arc<AtomicUsize>);
-
-impl SpanEnd for Counting {
-    fn ended(&self, _span: &SpanData) {
-        self.0.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-/// A sampler and an observer the binary adds both reach the tracer: of two
-/// spans, the sampler drops one and the observer sees the other end.
+/// A sampler the binary adds reaches the tracer: of two spans, it drops one and
+/// keeps the other.
 #[test]
-fn the_observer_sees_exactly_what_the_sampler_keeps() {
+fn the_tracer_drops_exactly_what_the_sampler_does() {
     let config = configured(Encoding::HttpJson);
     let registry = Registry::declared().expect("the compiled-in census reads");
-    let ended = Arc::new(AtomicUsize::new(0));
     let (exports, _instruments) = Builder::new(&config, service(), registry)
         .with_sampler(DropNamed(REFUSED))
-        .with_span_end(Counting(Arc::clone(&ended)))
         .install()
         .expect("the pipeline builds");
 
     let tracer = exports.tracer().tracer(TEST_SCOPE);
-    drop(tracer.start(REFUSED));
-    drop(tracer.start("kept"));
 
-    assert_eq!(
-        ended.load(Ordering::SeqCst),
-        1,
-        "the sampler shed one span and the observer saw the other end"
-    );
+    assert!(!tracer.start(REFUSED).span_context().is_sampled());
+    assert!(tracer.start("kept").span_context().is_sampled());
 }
 
 /// A series ceiling the SDK refuses refuses the install, as a defect in the

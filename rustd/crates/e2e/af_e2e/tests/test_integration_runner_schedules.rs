@@ -43,7 +43,7 @@ async fn test_fleet_creates_its_own_schedule() {
 
     let (status, listed) = assigned.call(Method::GET, &assigned.fenced(""), None).await;
     assert_eq!(status, 200, "{listed}");
-    let schedules = listed["schedules"].as_array().expect("a list");
+    let schedules = listed["items"].as_array().expect("a list");
     assert_eq!(schedules.len(), 1);
     assert_eq!(schedules[0]["schedule_id"], created["schedule_id"]);
     assert_eq!(schedules[0]["source"], "fleet");

@@ -123,7 +123,7 @@ async fn reply_destination_is_both_or_neither() {
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
     let key = producer_key(&fleet, "stated");
     let stated = Reply::To {
-        connector: CONNECTOR,
+        app: CONNECTOR,
         address: THREAD_A,
     };
 
@@ -171,7 +171,7 @@ async fn continuation_inherits_the_resumed_destination() {
             &workspace,
             &asked_key,
             Reply::To {
-                connector: CONNECTOR,
+                app: CONNECTOR,
                 address: THREAD_A,
             },
         ),
@@ -221,7 +221,7 @@ async fn retried_key_with_a_new_destination_keeps_the_first() {
     let (fleet, workspace, _tenant, _runners) = seeded_parts::<0>(&fixtures).await;
     let key = producer_key(&fleet, "retried");
     let first_reply = Reply::To {
-        connector: CONNECTOR,
+        app: CONNECTOR,
         address: THREAD_A,
     };
     let retry = replying(
@@ -229,7 +229,7 @@ async fn retried_key_with_a_new_destination_keeps_the_first() {
         &workspace,
         &key,
         Reply::To {
-            connector: CONNECTOR,
+            app: CONNECTOR,
             address: THREAD_B,
         },
     );

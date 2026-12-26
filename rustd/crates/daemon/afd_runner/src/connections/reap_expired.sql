@@ -11,6 +11,7 @@ WITH instant AS MATERIALIZED (
     WHERE c.closed_at IS NULL
       AND c.heartbeat_expires_at <= statement_timestamp()
     ORDER BY c.heartbeat_expires_at ASC, c.id ASC
+    -- not a limit: the next pass takes the rest
     LIMIT 64
     FOR UPDATE OF c SKIP LOCKED
 ), closed_conns AS (

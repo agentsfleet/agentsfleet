@@ -174,16 +174,15 @@ async fn test_schedule_fields_validated() {
         validate::DETAIL_INVALID_TIMEZONE
     );
 
-    let over_cap = "m".repeat(validate::MAX_MESSAGE_LEN + 1);
+    let over_cap = "m".repeat(af_validate::TEXT_MAX_CHARS + 1);
     let too_long = checked(validate::Fields {
         message: Some(&over_cap),
         ..validate::Fields::default()
     })
-    .expect_err("a message one byte over the cap is refused");
-    assert_eq!(
-        body_of(too_long.into_response()).await["detail"],
-        validate::DETAIL_MESSAGE_TOO_LONG
-    );
+    .expect_err("a message past the text ceiling is refused");
+    let too_long = body_of(too_long.into_response()).await;
+    assert_eq!(too_long["detail"], af_validate::TEXT_TOO_LONG);
+    assert_eq!(too_long["error_code"], error_code::INPUT_TOO_LONG.as_str());
 
     let blank = checked(validate::Fields {
         message: Some(""),

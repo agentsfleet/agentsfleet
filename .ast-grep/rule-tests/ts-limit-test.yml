@@ -1,0 +1,31 @@
+id: ts-limit
+valid:
+  - |
+    /** How long. */
+    // limit: AP06
+    export const SEND_TIMEOUT_MS = 30_000;
+  - |
+    // not a limit: past it, help lists every command
+    const SCOPES_MAX_WAIT_MS = 10_000;
+  # A pace, a picture, a status and the end of a number's type.
+  - |
+    const TICK_MS = 1_000;
+    const MAX_RENDER_INTERVAL_MS = 200;
+    const PREVIEW_MAX = 80;
+    const HTTP_STATUS_REQUEST_TIMEOUT = 408;
+    const MAX_NANOS = 9_223_372_036_854_775_807n;
+    const LIST_LIMIT_MIN = 1;
+    const wait = Math.max(5, left);
+invalid:
+  - |
+    const SEND_TIMEOUT_MS = 30_000;
+  - |
+    export const maxDuration = 800;
+  - |
+    const page = z.object({ rows: z.array(row).max(50) });
+  - |
+    const signal = AbortSignal.timeout(5_000);
+  - |
+    const open = streamGet(url, { idleTimeoutMs: 45_000 });
+  - |
+    const field = <input maxLength={64} />;

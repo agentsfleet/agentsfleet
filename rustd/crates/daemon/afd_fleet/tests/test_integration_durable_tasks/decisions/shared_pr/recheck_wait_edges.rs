@@ -29,7 +29,7 @@ fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
 fn checks_response(head: &str, runs: &Value) -> Value {
     let total = runs.as_array().map_or(0, Vec::len);
     json!({
-        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response": { "total_count": total, "check_runs": runs }
     })
 }
@@ -271,14 +271,18 @@ async fn verify_empty_checks_block(
     empty_timer.fired_count = 2;
     server.push(pull_response("open", H0, repo));
     server.push(checks_response(H0, &json!([])));
-    assert_eq!(
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{H0}/status")},
+        "response": {"sha": H0, "state": "pending", "statuses": []}
+    }));
+    assert!(matches!(
         tasks
             .recheck_wait(&empty_timer)
             .await
-            .expect("empty checks block"),
-        TimerOutcome::Fired
-    );
-    assert_eq!(read_status(case, pr_task_id).await, "blocked");
+            .expect("empty checks keep waiting"),
+        TimerOutcome::RescheduleAt(_)
+    ));
+    assert_eq!(read_status(case, pr_task_id).await, "waiting");
 }
 
 async fn verify_in_progress_then_settled_wake(

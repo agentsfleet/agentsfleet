@@ -164,7 +164,7 @@ impl Scheduler for LocalScheduler {
         }))
     }
 
-    fn list(&self) -> ScheduleFuture<'_> {
+    fn list<'a>(&'a self, _starting_after: Option<&'a str>) -> ScheduleFuture<'a> {
         let views: Vec<Value> = self.store.held().timers.iter().map(Kept::view).collect();
         let listed = json!({ "timers": views }).to_string();
         Box::pin(std::future::ready(Ok(listed)))

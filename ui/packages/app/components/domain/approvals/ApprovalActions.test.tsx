@@ -98,7 +98,7 @@ it.each([{}, {kind: "resolved", data: {gate_id: "wrong-gate", outcome: "denied"}
 });
 
 it("shows the exact evidence with the decision without an optional reason input", async () => {
-  mocks.list.mockResolvedValue(page([{...ACCESS, detail: "Only the release tag", evidence: {service: "sentry", image: "runner:release"}, expires_at: "2026-11-12T12:00:00Z"}]));
+  mocks.list.mockResolvedValue(page([{...ACCESS, detail: "Only the release tag", evidence: {service: "sentry", image: "runner:release"}}]));
   mocks.approve.mockResolvedValue({ok: false, status: 403, error: "Not permitted", errorCode: "UZ-AUTH-022"});
   render(<FleetApprovalSummary {...PROPS} />);
   await openRequest();
@@ -120,66 +120,69 @@ it("shows the exact evidence with the decision without an optional reason input"
 });
 
 it("shows scope and recorded evidence alongside direct approval", async () => {
-  mocks.list.mockResolvedValue(page([{...GATE, detail: "Only the release tag", evidence: {image: "runner:release"}, expires_at: "2026-11-12T12:00:00Z"}]));
+  mocks.list.mockResolvedValue(page([{...GATE, detail: "Only the release tag", evidence: {image: "runner:release"}}]));
   render(<FleetApprovalSummary {...PROPS} />);
   await openRequest();
   expect(await screen.findByText("Only the release tag")).toBeTruthy();
-  expect(screen.getByText(/Deadline/)).toBeTruthy();
   expect(screen.queryByRole("button", {name: "View exact action"})).toBeNull();
   expect(screen.getByText(/runner:release/)).toBeTruthy();
   expect(screen.getByRole("button", {name: "Approve"})).toBeTruthy();
 });
 
-it("keeps Approve available after the deadline passes", async () => {
-  mocks.list.mockResolvedValue(page([{...GATE, status: "timed_out", expires_at: "2026-11-21T08:00:00Z"}]));
+it.each([
+  ["request", GATE, "Pending"], ["access card", ACCESS, "Pending"], ["question", QUESTION, "Reply in chat."],
+] as const)("an old %s waits like a new one, and names no time limit", async (_kind, gate, waiting) => {
+  mocks.list.mockResolvedValue(page([{...gate, created_at: "2023-01-01T00:00:00Z"}]));
+  const {container} = render(<FleetApprovalSummary {...PROPS} bindQuestion={vi.fn()} />);
+  expect(await screen.findByText(waiting)).toBeTruthy();
+  if (gate !== QUESTION) {
+    await openRequest();
+    expect(screen.getByRole("button", {name: "Approve"})).toHaveProperty("disabled", false);
+  }
+  expect(container.textContent).not.toMatch(/expire|deadline|time limit/i);
+});
+
+it("approves a request once it is decided", async () => {
   mocks.approve.mockResolvedValue(receipt("gate-one", "approved"));
   render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest("Deadline passed");
-  expect(await screen.findByText("Deadline passed")).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Approve"})).toHaveProperty("disabled", false);
+  await openRequest();
   expect(screen.queryByRole("button", {name: "Deny"})).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: "Approve"}));
   expect(await screen.findByText("Request approved.")).toBeTruthy();
   expect(mocks.approve).toHaveBeenCalledWith("workspace", "gate-one", undefined);
-  expect(screen.queryByText("Deadline passed", {exact:true})).toBeNull();
-});
-
-it("says nothing about a deadline while the gate is still pending", async () => {
-  render(<FleetApprovalSummary {...PROPS} />);
-  await screen.findByText(GATE.proposed_action);
-  expect(screen.queryByText("Deadline passed")).toBeNull();
 });
 
 it("shows the question without approval or separate answer controls", async () => {
-  mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out"}]));
+  mocks.list.mockResolvedValue(page([QUESTION]));
   render(<FleetApprovalSummary {...PROPS} />);
   expect(await screen.findByText(QUESTION.proposed_action)).toBeTruthy();
-  expect(screen.getByText("Question expired — reply to continue")).toBeTruthy();
   expect(screen.getByRole("region", {name: "Question for you"})).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", {name: "Dismiss"})).toBeNull();
 });
 
-it("lets an expired question focus the existing composer without sending or replacing its draft", async () => {
-  mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out", proposed_action: "Rollback to *which* `region`?"}]));
-  const bind = vi.fn<BindFleetQuestion>();
-  render(<div data-aui-thread-root="">
-    <FleetApprovalSummary {...PROPS} inline bindQuestion={bind} />
-    <div data-aui-composer-type="thread"><textarea aria-label="Draft" defaultValue="eu-west" /></div>
-  </div>);
-  fireEvent.click(await screen.findByRole("button", {name: "Reply in chat"}));
-  expect(screen.getByText("region").tagName).toBe("CODE");
+it.each([
+  [1, null], [2, "1 more request is waiting. It opens once you answer this one."],
+  [3, "2 more requests are waiting. The next one opens once you answer this one."],
+] as const)("says how many requests wait behind a question when %s are pending", async (count, note) => {
+  mocks.list.mockResolvedValue(page([QUESTION]));
+  render(<FleetApprovalSummary {...PROPS} inline count={count} />);
+  await screen.findByText(QUESTION.proposed_action);
+  expect(screen.queryByText(/waiting/)?.textContent ?? null).toBe(note);
+});
+
+it("renders the question's formatting", async () => {
+  mocks.list.mockResolvedValue(page([{...QUESTION, proposed_action: "Rollback to *which* `region`?"}]));
+  render(<FleetApprovalSummary {...PROPS} inline />);
+  expect((await screen.findByText("region")).tagName).toBe("CODE");
   expect(screen.getByText("which").tagName).toBe("EM");
-  expect(document.activeElement).toBe(screen.getByRole("textbox", {name: "Draft"}));
-  expect(document.activeElement).toHaveProperty("value", "eu-west");
-  expect(mocks.answer).not.toHaveBeenCalled();
 });
 
 it("rejects attachments, checks an uncertain answer, and unregisters the question on unmount", async () => {
   mocks.list.mockResolvedValue(page([QUESTION]));
   mocks.answer.mockResolvedValue({ok: false, status: 504, error: "Connection lost"});
-  mocks.check.mockResolvedValue({ok: true, data: {kind: "open", status: "pending"}});
+  mocks.check.mockResolvedValue({ok: true, data: {kind: "open"}});
   const bind = vi.fn<BindFleetQuestion>();
   const view = render(<FleetApprovalSummary {...PROPS} bindQuestion={bind} />);
   await screen.findByText(QUESTION.proposed_action);

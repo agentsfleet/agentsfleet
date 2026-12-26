@@ -44,7 +44,7 @@ impl Failure {
     pub const fn sentence(&self) -> &'static str {
         match self {
             Self::NotConnected => {
-                "Pushover is not connected for this workspace; a person connects it on the Integrations page"
+                "Pushover is not connected for this workspace; a person connects it in Apps & tools"
             }
             Self::Unconfigured => "Notifications are not configured on this deployment",
             Self::AllowanceExhausted => "Monthly notification allowance exhausted",

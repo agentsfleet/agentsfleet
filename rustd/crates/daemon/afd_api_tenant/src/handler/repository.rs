@@ -39,7 +39,6 @@ const DETAIL_FLEET_ARCHIVED: &str = "Archived fleets cannot edit checkout reposi
 const DETAIL_REPOSITORY_NOT_FOUND: &str = "Repository not found";
 const DETAIL_BASENAME_CONFLICT: &str =
     "Another repository with the same folder name is already attached to this fleet";
-const DETAIL_REPOSITORY_LIMIT: &str = "A fleet can attach at most 50 repositories";
 const DETAIL_REPOSITORY_ID_INVALID: &str = "repository_id must be a valid UUIDv7";
 const DETAIL_MALFORMED_BODY: &str =
     "Request body must be valid JSON with provider (github or gitlab) and repository";
@@ -173,7 +172,6 @@ pub(crate) async fn add<D: TenantPlane>(
         AddRepositoryOutcome::FleetAbsent => Err(fleet_not_found()),
         AddRepositoryOutcome::FleetArchived => Err(fleet_archived()),
         AddRepositoryOutcome::BasenameConflict => Err(basename_conflict()),
-        AddRepositoryOutcome::LimitReached => Err(Refusal::malformed(DETAIL_REPOSITORY_LIMIT)),
     }
 }
 

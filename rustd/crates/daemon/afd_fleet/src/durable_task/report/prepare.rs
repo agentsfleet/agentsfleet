@@ -108,12 +108,12 @@ pub(super) async fn prepare_moved_head(
         .generation
         .checked_add(1)
         .ok_or(crate::durable_task::DurableTaskRefusal::LimitExhausted)?;
-    let wake = Some(Continuation::new(
+    let wake = Continuation::new(
         &scope,
         &durable_task_id,
         generation,
         &snapshot.context.objective,
-    ));
+    );
     Ok(Some(PreparedReport {
         tasks: tasks.clone(),
         run_id: run.run_id.clone(),
@@ -203,22 +203,19 @@ async fn read_moved_head(
 
 /// The continuation a report may stage if it continues, its wait already
 /// finished, or an unread input arrived before commit (`M265_001` §6).
-fn wake(
-    owned: &execution::Owned,
-    durable_task_id: &af_core::id::Uuid7,
-) -> Result<Option<Continuation>> {
+fn wake(owned: &execution::Owned, durable_task_id: &af_core::id::Uuid7) -> Result<Continuation> {
     let generation = owned
         .snapshot
         .context
         .generation
         .checked_add(1)
         .ok_or(crate::durable_task::DurableTaskRefusal::LimitExhausted)?;
-    Ok(Some(Continuation::new(
+    Ok(Continuation::new(
         &owned.scope,
         durable_task_id,
         generation,
         &owned.snapshot.context.objective,
-    )))
+    ))
 }
 
 /// The bound pull request's head and checks, and the credential that read

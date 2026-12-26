@@ -13,8 +13,8 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use af_wire::tool_trace::{
-    ARGS_LEAF_MAX_BYTES, ARGS_MAX_BYTES, FileChange, OUTPUT_EDGE_MAX_BYTES, OUTPUT_EDGE_MAX_LINES,
-    ToolCallStatus, ToolTrace, ToolTraceCall, WebSource, encoded_len,
+    ARGS_LEAF_MAX_BYTES, ARGS_MAX_BYTES, CUT_MARK, FileChange, OUTPUT_EDGE_MAX_BYTES,
+    OUTPUT_EDGE_MAX_LINES, ToolCallStatus, ToolTrace, ToolTraceCall, WebSource, encoded_len,
 };
 use serde_json::{Map, Value};
 
@@ -46,8 +46,8 @@ impl Outcome {
         let tail = (head.len() < output.len()).then(|| edge_tail(output));
         Self {
             status,
-            head: (!head.is_empty()).then(|| head.to_owned()),
-            tail: tail.filter(|tail| !tail.is_empty()).map(str::to_owned),
+            head: (!head.is_empty()).then_some(head),
+            tail: tail.filter(|tail| !tail.is_empty()),
             line_count: Some(u64::try_from(output.lines().count()).unwrap_or(u64::MAX)),
             exit_code,
             elapsed,
@@ -72,27 +72,39 @@ impl Outcome {
 }
 
 /// The output's first lines, within both edge bounds.
-fn edge_head(output: &str) -> &str {
+fn edge_head(output: &str) -> String {
     let lines_end = output
         .split_inclusive('\n')
         .take(OUTPUT_EDGE_MAX_LINES)
         .map(str::len)
         .sum::<usize>();
     let head = output.get(..lines_end).unwrap_or_default();
-    head.get(..head.floor_char_boundary(OUTPUT_EDGE_MAX_BYTES))
-        .unwrap_or_default()
+    cut_after(head, OUTPUT_EDGE_MAX_BYTES).unwrap_or_else(|| head.to_owned())
 }
 
 /// The output's last lines, within both edge bounds.
-fn edge_tail(output: &str) -> &str {
+fn edge_tail(output: &str) -> String {
     let body = output.strip_suffix('\n').unwrap_or(output);
     let start = body
         .rmatch_indices('\n')
         .nth(OUTPUT_EDGE_MAX_LINES - 1)
         .map_or(0, |(newline, _)| newline + 1);
     let tail = output.get(start..).unwrap_or_default();
-    let cut = tail.len().saturating_sub(OUTPUT_EDGE_MAX_BYTES);
-    tail.get(tail.ceil_char_boundary(cut)..).unwrap_or_default()
+    if tail.len() <= OUTPUT_EDGE_MAX_BYTES {
+        return tail.to_owned();
+    }
+    let cut = tail.len() - (OUTPUT_EDGE_MAX_BYTES - CUT_MARK.len());
+    let kept = tail.get(tail.ceil_char_boundary(cut)..).unwrap_or_default();
+    [CUT_MARK, kept].concat()
+}
+
+/// The start of `text` on a character boundary and the mark after it, both
+/// within `most` bytes; none when `text` fits whole.
+fn cut_after(text: &str, most: usize) -> Option<String> {
+    (text.len() > most).then(|| {
+        let cut = text.floor_char_boundary(most - CUT_MARK.len());
+        [text.get(..cut).unwrap_or_default(), CUT_MARK].concat()
+    })
 }
 
 /// `arguments` as a trace row and a start frame may carry them: every key and
@@ -103,7 +115,7 @@ pub(crate) fn bounded_arguments(arguments: &Clean<Value>) -> Map<String, Value> 
         return Map::new();
     };
     let mut bounded = Value::Object(fields.clone());
-    json::rewrite(&mut bounded, &leaf);
+    json::rewrite(&mut bounded, &|text| cut_after(text, ARGS_LEAF_MAX_BYTES));
     match bounded {
         Value::Object(bounded) if encoded_len(&bounded) <= ARGS_MAX_BYTES => bounded,
         Value::Null
@@ -113,13 +125,6 @@ pub(crate) fn bounded_arguments(arguments: &Clean<Value>) -> Map<String, Value> 
         | Value::Array(_)
         | Value::Object(_) => Map::new(),
     }
-}
-
-/// `text` cut to `ARGS_LEAF_MAX_BYTES` on a character boundary, when it is
-/// longer.
-fn leaf(text: &str) -> Option<String> {
-    let cut = text.floor_char_boundary(ARGS_LEAF_MAX_BYTES);
-    (cut < text.len()).then(|| text.get(..cut).unwrap_or_default().to_owned())
 }
 
 /// The run's trace as it grows.

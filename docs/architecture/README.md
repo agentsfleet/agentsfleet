@@ -124,7 +124,7 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **`agentsfleet-runner`** | The program on the host that runs the agent loop and enforces tool permissions. [(more)](./runner_execution.md#process-model) |
 | **`agentsfleet-guest`** | The first process in each virtual machine. It handles requests from the runner to start processes and work with files. [(more)](./runner_execution.md#inside-a-microvm) |
 | **Tenant** (`identity.tenants`) | The account that pays for work. Its workspaces share one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
-| **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
+| **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and app connections belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
 | **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |

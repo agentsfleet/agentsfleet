@@ -76,10 +76,10 @@ async fn tools_that_share_a_name_are_logged_by_the_names_to_change() -> Result<(
     Ok(())
 }
 
-/// A server may name a tool past what the protocol allows. The log keeps as
-/// much of it as a name may hold.
+/// Long sibling tool names past 64 characters receive distinct deterministic
+/// hash suffixes so both are offered instead of colliding and vanishing.
 #[tokio::test]
-async fn a_name_longer_than_the_protocol_allows_is_cut_in_the_log() -> Result<(), Box<dyn Error>> {
+async fn long_sibling_tool_names_stay_distinct_under_protocol_cap() -> Result<(), Box<dyn Error>> {
     let named = |last: &str| {
         let name = format!("{}{last}", "a".repeat(200));
         json!({"name": name, "inputSchema": {"type": "object"}})
@@ -87,11 +87,13 @@ async fn a_name_longer_than_the_protocol_allows_is_cut_in_the_log() -> Result<()
 
     let (offered, logged) = listed(json!([named("1"), named("2")])).await?;
 
-    assert_eq!(offered, [""; 0]);
-    let cut = "a".repeat(128);
-    let tools = logged
-        .first()
-        .and_then(|(_level, fields)| fields.get("tools"));
-    assert_eq!(tools, Some(&format!("{cut}, {cut}")));
+    assert_eq!(
+        offered,
+        [
+            format!("{}1", "a".repeat(200)),
+            format!("{}2", "a".repeat(200))
+        ]
+    );
+    assert_eq!(logged.len(), 0);
     Ok(())
 }

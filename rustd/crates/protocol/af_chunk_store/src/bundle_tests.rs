@@ -223,7 +223,7 @@ fn test_small_files_pack_into_4mib_bundles_and_restore_identically() -> Checked 
     let mut saved = Saved::default();
     let mut tree = Resolved::default();
     for entry in save(&mut saved, &files)? {
-        tree.apply(entry)?;
+        tree.apply(entry);
     }
 
     assert!(saved.sealed.len() <= 15, "{} objects", saved.sealed.len());
@@ -259,7 +259,7 @@ fn test_small_files_pack_into_4mib_bundles_and_restore_identically() -> Checked 
     );
     let unchanged = tree.clone();
     for entry in delta {
-        tree.apply(entry)?;
+        tree.apply(entry);
     }
     let moved: Vec<&String> = tree
         .entries()

@@ -86,10 +86,10 @@ describe("--limit refuses out-of-range and non-numeric values in one voice", () 
     expect(err).toContain("must be ≥ 1");
   });
 
-  test("a value past the retired list cap reaches the server, whose refusal is shown", async () => {
+  test("a value past one page is accepted without a client cap, requests pages up to the server page size, and shows any server refusal", async () => {
     const { code, err, calls } = await toServer(["fleet", "list", "--limit", PAST_RETIRED_CAP], `GET ${wsFleetsPath(WS_ID)}`);
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.search).toContain(`limit=${PAST_RETIRED_CAP}`);
+    expect(calls[0]?.search).toContain("limit=100");
     expect(code).not.toBe(0);
     expect(err).toContain(SERVER_REFUSAL.user_message);
     expect(err).not.toContain("must be ≤");

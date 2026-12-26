@@ -31,6 +31,8 @@ export const inferenceSchema = z.object({
   api: z.enum(INFERENCE_API), base_url: z.string().min(1),
   dialect: z.string().min(1).optional(),
   max_output_tokens: z.uint32().positive(),
+  /** The longest prompt, where the provider refuses one before the window is full. */
+  max_input_tokens: z.uint32().positive().optional(),
 });
 export type CatalogueMetadata = z.infer<typeof metadataSchema>;
 export type CataloguePrice = z.infer<typeof priceSchema>;

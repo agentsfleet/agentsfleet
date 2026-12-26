@@ -11,12 +11,14 @@ use crate::error::{Result, query, row_unreadable};
 use crate::model::DEFAULT_TIMEZONE;
 
 /// Maximum due timers claimed in one short PostgreSQL transaction.
+// limit: SC02
 pub const CLAIM_BATCH_LIMIT: i64 = 64;
 
 /// Claim hold window placed on `loops.timers.fire_at` while a claimed timer
 /// executes its handler before committing `fired_at` or its next fire instant.
 /// If the replica crashes mid-dispatch, another replica reclaims the row after
 /// this claim hold expires and turn admission deduplicates on `timer:{id}:{fired_count}`.
+// limit: SC02
 const DISPATCH_CLAIM_HOLD_SECS: f64 = 30.0;
 
 const CONTEXT_CLAIM: &str = "claim due timers";

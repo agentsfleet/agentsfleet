@@ -203,7 +203,7 @@ async fn github_repositories_route_maps_unavailable_and_rejects_oversized_querie
         Some(error_code::APP_VENDOR_DEADLINE.as_str())
     );
 
-    let bad_q = format!("{REPOS_PATH}?q={}", "a".repeat(260));
+    let bad_q = format!("{REPOS_PATH}?q=abc%00def");
     let bad_q_resp = harness::send(&unavailable, Method::GET, &bad_q, Some(SESSION), "").await;
     assert_eq!(bad_q_resp.status(), StatusCode::BAD_REQUEST);
     let bad_q_body = json_body(bad_q_resp).await;

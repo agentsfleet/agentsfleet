@@ -16,37 +16,35 @@
 const SLACK_ENTITIES: [(char, &str); 3] = [('&', "&amp;"), ('<', "&lt;"), ('>', "&gt;")];
 
 /// The most characters a message's `text` may carry; Slack documents 40,000.
+// limit: CN07
 const TEXT_MAX_CHARS: usize = 40_000;
-
-/// What ends a text cut to fit.
-const TRUNCATED: &str = "… (truncated)";
 
 /// `text` with every character Slack reads as markup replaced by its entity,
 /// so no post notifies anyone or renders as a link it did not spell out.
 ///
-/// Cut to Slack's limit after escaping, since escaping lengthens the text,
-/// and only between whole entities, so a cut never leaves half of `&lt;`.
-pub(super) fn literal(text: &str) -> String {
-    let escaped_chars: usize = text.chars().map(width).sum();
-    let budget = if escaped_chars <= TEXT_MAX_CHARS {
-        usize::MAX
-    } else {
-        TEXT_MAX_CHARS - TRUNCATED.chars().count()
-    };
+/// Splits across consecutive Slack messages when escaped text passes
+/// [`TEXT_MAX_CHARS`], cutting only between whole entities so no content is
+/// lost and no `&lt;` is split in half.
+pub(super) fn literal_parts(text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
     let mut used = 0;
-    let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        used += width(c);
-        if used > budget {
-            out.push_str(TRUNCATED);
-            break;
+        let needed = width(c);
+        if used + needed > TEXT_MAX_CHARS && !current.is_empty() {
+            parts.push(std::mem::take(&mut current));
+            used = 0;
         }
+        used += needed;
         match entity(c) {
-            Some(entity) => out.push_str(entity),
-            None => out.push(c),
+            Some(entity) => current.push_str(entity),
+            None => current.push(c),
         }
     }
-    out
+    if parts.is_empty() || !current.is_empty() {
+        parts.push(current);
+    }
+    parts
 }
 
 /// The entity Slack shows `c` as itself through, when `c` is markup.
@@ -57,9 +55,11 @@ fn entity(c: char) -> Option<&'static str> {
         .map(|(_, entity)| *entity)
 }
 
-/// How many characters `c` takes once escaped (an entity is ASCII).
+/// How many UTF-16 code units `c` takes once escaped (Slack counts UTF-16
+/// code units, where astral characters count as 2 and ASCII entities count by
+/// their length).
 fn width(c: char) -> usize {
-    entity(c).map_or(1, str::len)
+    entity(c).map_or_else(|| c.len_utf16(), str::len)
 }
 
 #[cfg(test)]

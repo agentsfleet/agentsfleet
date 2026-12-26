@@ -174,42 +174,35 @@ fn prior_work() -> Vec<Message> {
     ]
 }
 
-/// The bytes past which private task history is refused: 64 MiB.
-const HISTORY_LIMIT: usize = 64 * 1024 * 1024;
-
+// Value: protects=a long task saves and comes back whole; fails_when=its
+// conversation is refused past a size nothing forces; seam=one capture and its
+// restore, of one message past 64 MiB.
 #[test]
-fn history_past_its_byte_limit_is_neither_captured_nor_restored() -> crate::Result<()> {
+fn a_history_of_any_length_is_captured_and_restored() -> crate::Result<()> {
     let task = task();
-    let captured = DurableTaskRecovery::capture(
+    let long = "x".repeat(64 * 1024 * 1024 + 1);
+    let saved = DurableTaskRecovery::capture(
         task.clone(),
         "model",
         "provider",
         RootRecovery {
-            messages: vec![Message::user("x".repeat(HISTORY_LIMIT))],
+            messages: vec![Message::user(long.clone())],
             ..RootRecovery::default()
         },
-    );
+    )?;
+
     let restored = DurableTaskRecovery::restore(
-        &vec![b' '; HISTORY_LIMIT + 1],
+        &saved.history,
         &task,
         "model",
         "provider",
         &crate::fixture::scrub(),
-    );
+    )?;
 
-    for refused in [captured.err(), restored.err()] {
-        let failure = refused.ok_or_else(crate::decision::unavailable)?;
-        assert_eq!(
-            failure.code(),
-            af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
-        );
-        assert!(
-            failure
-                .to_string()
-                .contains("private task history exceeds its byte limit"),
-            "{failure}"
-        );
-    }
+    assert!(
+        restored.messages == vec![Message::user(long)],
+        "the conversation came back changed"
+    );
     Ok(())
 }
 

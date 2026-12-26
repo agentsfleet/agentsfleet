@@ -37,14 +37,17 @@ pub use self::spawn::Spawn;
 /// The most of one file a read carries when its environment names none
 /// ([`Env::max_read_bytes`]): a file longer than this is read to here and
 /// marked truncated.
+// limit: TL10
 pub const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 /// The most of a process's unread output an environment keeps at each edge,
 /// its head and its tail, when it names none ([`Env::edge_bytes`]); what falls
 /// between them is dropped and counted.
+// limit: TL07
 pub const EDGE_BYTES: usize = 512 * 1024;
 /// How long past a command's timeout an environment takes to report how it
 /// ended, when it says nothing else: a kill's grace, a drain's grace, and a
 /// second to deliver the answer.
+// limit: TL08
 pub const ENDING_GRACE_DEFAULT: Duration = Duration::from_secs(5);
 /// One environment call's work.
 pub type EnvFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, EnvError>> + Send + 'a>>;

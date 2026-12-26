@@ -35,8 +35,8 @@ mod runtime;
 mod test_util;
 #[cfg(feature = "test-util")]
 pub use test_util::{
-    CLIENT_TIMEOUT, boot_with_connector_boundary, boot_with_github_client,
-    boot_with_identity_timing, boot_with_web_clients,
+    CLIENT_TIMEOUT, boot_with_app_boundary, boot_with_github_client, boot_with_identity_timing,
+    boot_with_web_clients,
 };
 
 use std::net::SocketAddr;
@@ -311,15 +311,15 @@ async fn start_workers(
             worker.run_with_wake(Some(memory_wake), token)
         });
     }
-    spawn_webhook_drain(supervisor, runtime.plane.connectors().clone());
+    spawn_webhook_drain(supervisor, runtime.plane.apps().clone());
     report_workers(supervisor, analytics);
     Ok(())
 }
 
-fn spawn_webhook_drain(supervisor: &mut Supervisor, connectors: afd_app::Connectors) {
-    supervisor.spawn(crate::CONNECTOR_WEBHOOK_DRAIN, async move |token| {
+fn spawn_webhook_drain(supervisor: &mut Supervisor, apps: afd_app::Apps) {
+    supervisor.spawn(crate::APP_WEBHOOK_DRAIN, async move |token| {
         token.cancelled().await;
-        connectors.shutdown_webhooks().await;
+        apps.shutdown_webhooks().await;
     });
 }
 

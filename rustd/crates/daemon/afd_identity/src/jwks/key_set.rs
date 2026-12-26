@@ -15,8 +15,10 @@ pub const ED25519_PUBLIC_KEY_BYTES: usize = 32;
 /// Equal to `RSA_PKCS1_2048_8192_SHA256`'s own floor: naming it here rather
 /// than trusting the constant means a key that would be rejected deep inside
 /// ring is rejected at parse, where the reason can be reported.
+// limit: AU06
 pub const MIN_MODULUS_BYTES: usize = 256;
 /// Largest, also matching the verification parameters (8192 bits).
+// limit: AU06
 pub const MAX_MODULUS_BYTES: usize = 1024;
 
 /// A published signing key with its prepared verification material.

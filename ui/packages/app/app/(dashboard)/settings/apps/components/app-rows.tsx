@@ -2,19 +2,19 @@
 
 import { workspaceScope } from "@/lib/apps/workspace";
 import type { ActionResult } from "@/lib/actions/with-token";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, ServiceStatus, Spinner } from "@agentsfleet/design-system";
-import { disconnectConnectorAction } from "../app-actions";
+import { disconnectAppAction } from "../app-actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { presentErrorString, unexpectedErrorMessage } from "@/lib/errors";
 import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 
-type ConnectorRowProps = {
-  entry: ConnectorCatalogEntry;
+type AppRowProps = {
+  entry: AppCatalogEntry;
   workspaceId?: string;
   onRequest: () => void;
   hidden: boolean;
@@ -27,7 +27,7 @@ const PAGE_SHOW_EVENT = "pageshow";
 const CONNECT_LABEL = "Connect";
 const DISCONNECT_LABEL = "Disconnect";
 const ROW_ACTION = "col-start-2 row-start-3 justify-self-start max-summary:min-h-11 @sm:col-start-3 @sm:row-start-1 @sm:justify-self-end @lg:col-start-4";
-const REQUEST_CONNECTOR_LABEL = "Request access";
+const REQUEST_APP_LABEL = "Request access";
 const CONNECTION_HINTS: Record<string, string> = {
   github: "Two-way sync active: pull requests and comments wake subscribed fleets and receive replies automatically.",
   slack: "Two-way sync active: mention the app in public or private channels, or send it a direct message.",
@@ -54,11 +54,11 @@ export function useReturningAppFocus() {
   }, [router]);
 }
 
-export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: ConnectorRowProps) {
+export function OAuthAppRow({entry, workspaceId, onRequest, hidden}: AppRowProps) {
   const focusReturningApp = useReturningAppFocus();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const {connecting, connect} = useConnectorRedirect(entry.id, workspaceId);
+  const {connecting, connect} = useAppRedirect(entry.id, workspaceId);
   const {disconnecting, disconnect} = useDisconnect(entry, workspaceId, setError);
   const isConnected = entry.connected;
   const identity = entry.label === entry.display_name ? null : entry.label;
@@ -94,14 +94,14 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest, hidden}: Conne
         {pending ? <Spinner size="sm" aria-hidden="true" /> : null}{actionLabel}
       </Button> : <Button variant="outline" className={ROW_ACTION} aria-label={`Request access to ${entry.display_name}`} onClick={() => {
         captureProductEvent(EVENTS.app_requested, {app_id: entry.id, app_name: entry.display_name}); onRequest();
-      }}>{REQUEST_CONNECTOR_LABEL}</Button>}
+      }}>{REQUEST_APP_LABEL}</Button>}
     </div>
     {hint && <p id={`about-${entry.id}`} hidden={!expanded} className="py-md text-label text-muted-foreground pl-11 @sm:pl-[52px]">{hint}</p>}
     {error ? <Alert className="mt-lg" variant="destructive">{error}</Alert> : null}
   </div>;
 }
 
-export function useConnectorRedirect(provider: string, workspaceId?: string) {
+export function useAppRedirect(provider: string, workspaceId?: string) {
   const [connecting, setConnecting] = useState(false);
   useEffect(() => {
     if (!connecting) return;
@@ -133,11 +133,11 @@ export function disconnectApp(provider: string, workspaceId?: string): Promise<A
   return directVoidOrAction(
     `/v1/tenants/me/apps/${encodeURIComponent(provider)}${suffix}`,
     { method: "DELETE" },
-    () => disconnectConnectorAction(provider, workspaceId),
+    () => disconnectAppAction(provider, workspaceId),
   );
 }
 
-function useDisconnect(entry: ConnectorCatalogEntry, workspaceId: string | undefined, setError: (error: string | null) => void) {
+function useDisconnect(entry: AppCatalogEntry, workspaceId: string | undefined, setError: (error: string | null) => void) {
   const router = useRouter();
   const [disconnecting, startDisconnect] = useTransition();
 

@@ -35,14 +35,19 @@ pub struct SubagentSummary<'a> {
     pub updated_at: jiff::Timestamp,
 }
 
-/// Response from `GET /v1/runners/me/runs/{run_id}/subagents` and
+/// One page from `GET /v1/runners/me/runs/{run_id}/subagents` or
 /// `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentListResponse<'a> {
-    /// Subagent lanes in creation order.
+    /// The subagent lanes on this page, newest first.
     #[serde(borrow)]
-    pub subagents: Vec<SubagentSummary<'a>>,
+    pub items: Vec<SubagentSummary<'a>>,
+    /// Unknown without a separate count; always null.
+    pub total: Option<u64>,
+    /// Pass back as `starting_after` for the next page; null on the last one.
+    #[serde(borrow)]
+    pub next_cursor: Option<Cow<'a, str>>,
 }
 
 /// Response from `DELETE /v1/runners/me/runs/{run_id}/subagents/{child_id}` and

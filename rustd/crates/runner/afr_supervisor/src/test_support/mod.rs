@@ -340,7 +340,8 @@ pub(crate) fn with_calls(calls: u64) -> RunOutput {
 }
 
 /// Only the first twelve links have matching, complete, safe writes.
-/// The screenshot is linked even when no browser capture was produced.
+/// The screenshot is linked even when no browser capture was produced, and the
+/// last link's path is longer than a file's may be.
 fn delivery() -> RunOutput {
     let mut output = with_calls(18);
     let mut links = Vec::new();
@@ -364,8 +365,10 @@ fn delivery() -> RunOutput {
         call.arguments.insert("content".into(), content.into());
     }
     output.result.content = format!(
-        "{} [other](/workspace/unrelated.txt) [repeat](/workspace/report-1.csv)",
-        links.join(" ")
+        "{} [other](/workspace/unrelated.txt) [repeat](/workspace/report-1.csv) \
+         [far](/workspace/{}far.csv)",
+        links.join(" "),
+        "deep/".repeat(600)
     )
     .into();
     output

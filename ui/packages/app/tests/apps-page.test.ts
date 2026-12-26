@@ -12,9 +12,9 @@ vi.mock("@/app/(dashboard)/settings/apps/components/McpServersSection", () => ({
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
-vi.mock("@/lib/api/apps", () => ({ getConnectorCatalog: getCatalog }));
+vi.mock("@/lib/api/apps", () => ({ getAppCatalog: getCatalog }));
 vi.mock("@/app/(dashboard)/settings/apps/components/AppsCatalogSection", () => ({
-  RetryConnectors: () => React.createElement("button", null, "Retry"),
+  RetryApps: () => React.createElement("button", null, "Retry"),
   default: ({ catalog, unavailable }: {
     catalog: ReadonlyArray<{ id: string; connected: boolean; label: string | null }>;
     unavailable?: React.ReactNode;
@@ -24,7 +24,7 @@ vi.mock("@/app/(dashboard)/settings/apps/components/AppsCatalogSection", () => (
 }));
 import Page from "@/app/(dashboard)/settings/apps/page";
 import { serverRows } from "@/app/(dashboard)/settings/apps/server-rows";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { ApiError } from "@/lib/api/errors";
 
@@ -127,7 +127,7 @@ describe("organization apps loading", () => {
 
 it("lists an app reached with a saved key once, and separately when the app takes no key", () => {
   const resource = "https://api.x.com/mcp";
-  const x: ConnectorCatalogEntry = {
+  const x: AppCatalogEntry = {
     id: "x-mcp", display_name: "X", description: "Search public posts", keywords: [], retired: false,
     configured: true, connected: false, label: null,
     mcp: {resource, token: {read_only: true, hint: "Uses your API quota"}},

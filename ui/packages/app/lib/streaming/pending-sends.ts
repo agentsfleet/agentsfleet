@@ -26,12 +26,12 @@
 // never sees — or resends as themselves — what the last one typed, and once
 // that person's page shows a ledger, the last one's leave storage and stay
 // out, in every tab. Nothing is mirrored until the
-// user is known, and entries expire after a day. The stored shape and every storage call live in
+// user is known. An unsent message stays until it is sent or dismissed; a
+// dismissal is forgotten after a day. The stored shape and every storage call live in
 // `pending-sends-storage.ts`.
 
 import {
   PENDING_SEND_STATE,
-  PENDING_SEND_TTL_MS,
   keptForeign,
   ledgerKey,
   live,
@@ -51,7 +51,7 @@ import {
 } from "./pending-sends-storage";
 import { SendLocks } from "./pending-sends-locks";
 
-export { PENDING_SEND_STATE, PENDING_SEND_TTL_MS, type LedgerScope, type PendingSend, type PendingSendOutcome };
+export { PENDING_SEND_STATE, type LedgerScope, type PendingSend, type PendingSendOutcome };
 
 const STORAGE_EVENT = "storage";
 const EMPTY: readonly PendingSend[] = Object.freeze([]);
@@ -164,7 +164,7 @@ function mutate(
   const base = stored === null ? held : mergeIncoming(live(stored.entries, nowMs), held, UNSAVED.get(key) ?? NONE_UNSAVED);
   const next = change(base);
   adopt(key, next);
-  const foreign = keptForeign(stored?.foreign ?? [], next, operationId, nowMs);
+  const foreign = keptForeign(stored?.foreign ?? [], next, operationId);
   if (store !== null) writeMirror(store, key, operationId, [...next, ...foreign]);
   notify(key);
 }
@@ -229,15 +229,15 @@ function listenToStorage(): void {
   target.addEventListener(STORAGE_EVENT, onStorage);
 }
 
-// Once per document: remove mirrored ledgers whose every entry has expired —
-// fleets never revisited, whoever's they were.
+// Once per document: remove mirrored ledgers that hold nothing but expired
+// dismissals — fleets never revisited, whoever's they were.
 function sweepExpired(): void {
   if (swept) return;
   swept = true;
   const nowMs = Date.now();
   removeMirrored((store, key) => {
     const stored = readLedger(store, key);
-    return stored === null || live([...stored.entries, ...stored.foreign], nowMs).length === 0;
+    return stored === null || stored.foreign.length + live(stored.entries, nowMs).length === 0;
   });
 }
 
@@ -286,7 +286,7 @@ export function settlePendingSend(scope: LedgerScope, operationId: string): void
 }
 
 /** The operator gave up on it: a tombstone, stamped now and without its text,
- * that expires a day later like any entry. */
+ * that expires a day later. */
 export function dismissPendingSend(scope: LedgerScope, operationId: string): void {
   const tombstone: PendingSend = { operationId, text: "", state: PENDING_SEND_STATE.DISMISSED, submittedAtMs: Date.now() };
   end(scope, operationId, (entries) => entries.map((entry) => (entry.operationId === operationId ? tombstone : entry)));

@@ -19,10 +19,11 @@ pub(super) const fn access_answer(
     }
 }
 
-/// A 5xx with a registered web problem carries a specific reason. A transport
-/// error, including a lost response, leaves the outcome unknown.
-pub(super) fn web_unanswered(failure: &crate::Error) -> Unanswered {
-    failure.web_problem_code().map_or_else(
+/// [`unanswered`], for a verb whose 5xx says what is wrong, such as a key
+/// nobody has set: a registered code is kept. A transport error, including a
+/// lost response, leaves the outcome unknown.
+pub(super) fn coded_unanswered(failure: &crate::Error) -> Unanswered {
+    failure.problem_code().map_or_else(
         || unanswered(failure),
         |code| Unanswered::Refused(Some(code)),
     )

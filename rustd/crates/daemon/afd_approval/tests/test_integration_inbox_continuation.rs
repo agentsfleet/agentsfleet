@@ -13,7 +13,7 @@ use af_core::id::Uuid7;
 use afd_approval::{Decision, Inbox, Resolution};
 use afd_turns::{Budgets, Turns};
 
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 
 /// Who answers, when a test needs an operator.
 const OPERATOR: &str = "human:fixture";
@@ -27,7 +27,7 @@ const NOTE: &str = "looks right";
 #[tokio::test(flavor = "multi_thread")]
 async fn an_approved_gate_lands_a_continuation_naming_what_it_resumes() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
 
     let outcome = lane
         .inbox
@@ -80,7 +80,7 @@ async fn an_approved_gate_lands_a_continuation_naming_what_it_resumes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_answer_does_not_continue_the_run_again() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
 
     lane.inbox
         .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
@@ -115,7 +115,7 @@ async fn a_second_answer_does_not_continue_the_run_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn resolving_a_gate_does_not_reopen_the_turn_that_waited() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let waited = Uuid7::parse(&lane.gate_column(&action, "turn_id").await)
         .expect("the card names the turn that waits on it");
     let row_before = waiting_row(&lane, &waited).await;
@@ -150,60 +150,6 @@ async fn waiting_row(lane: &Lane, turn: &Uuid7) -> (String, Option<String>) {
     .expect("the waiting turn is readable")
 }
 
-/// A gate nobody answered inside its window is still answerable HOURS later,
-/// and answering it still resumes the run.
-///
-/// The worked case is the one an operator actually meets: a fleet asks for a
-/// secret at 10:00, nobody is at their desk, and a person approves it after
-/// the card's window closed. That approval lands, and the run that waited
-/// resumes.
-///
-/// # Nothing sweeps a gate
-///
-/// A sweep would take the gate when its window closed and make the later
-/// approval answer `AlreadyResolved` instead of resuming anything. A read
-/// reports `timed_out` past the deadline and the gate stays answerable.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_gate_answered_long_after_its_window_still_resumes_the_run() {
-    let lane = Lane::isolated().await;
-
-    // The deadline passed an hour ago on the database's clock — the clock a
-    // sweeper would have taken the row on — and nothing swept it.
-    let action = lane.seed_gate(Window::Lapsed).await;
-
-    let outcome = lane
-        .inbox
-        .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
-        .await
-        .expect("the resolve must not fault");
-
-    let resolved = match outcome {
-        Resolution::Resolved(resolved) => resolved,
-        other => unreachable!(
-            "a gate past its window is still PENDING and must be answerable, got {other:?}"
-        ),
-    };
-
-    assert_eq!(
-        lane.status_of(&action).await,
-        "approved",
-        "a late answer is an answer: nothing swept this gate out from under it"
-    );
-
-    // The row flipping is not the claim — the run restarting is. An approval
-    // that changed a status and continued nothing is a person told "done" over
-    // work that never resumed.
-    let continuation = resolved
-        .continuation_turn_id
-        .expect("a late approval must still continue the run it unblocked");
-    assert_eq!(
-        lane.event_column(continuation.as_str(), "resumes_turn_id")
-            .await,
-        resolved.turn_id.map(String::from),
-        "the continuation names the blocked event it resumes"
-    );
-}
-
 /// An approval whose continuation could not be admitted is settled by the
 /// retry: exactly one continuation lands, and a third answer lands none.
 ///
@@ -213,7 +159,7 @@ async fn a_gate_answered_long_after_its_window_still_resumes_the_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retry_lands_the_continuation_the_first_answer_could_not() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let before = lane.event_count().await;
     refuse_continuation(&lane, &action, before).await;
 

@@ -46,7 +46,7 @@ pub(crate) async fn probe<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
     let started = Instant::now();
-    let servers = services.connectors().mcp();
+    let servers = services.apps().mcp();
     let record = servers
         .get(&owned.tenant, &id)
         .await

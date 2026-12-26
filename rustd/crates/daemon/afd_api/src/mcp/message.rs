@@ -13,6 +13,7 @@ use serde::de::{Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 /// The most the library spends on one value: 611 bytes when measured, for an
 /// entry of an object.
+// limit: DM10
 const PARSED_VALUE_BYTES: usize = 640;
 
 /// The most values a message may hold: as many as cost what the longest text

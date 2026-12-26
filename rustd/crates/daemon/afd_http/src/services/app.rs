@@ -32,7 +32,7 @@ use afd_app::mcp::McpServers;
 use afd_app::slack::{Replies, Thread, Unavailable};
 use afd_app::{
     Catalogued, Connection, Finishing, Forgotten, InstallWebhookContext, JwksFetchError, Landed,
-    Provider, Rejected, Result as ConnectorResult, Spent, Started, Starting, Verified,
+    Provider, Rejected, Result as AppResult, Spent, Started, Starting, Verified,
 };
 use afd_identity::JwkKeySet;
 use jiff::Timestamp;
@@ -54,7 +54,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         starting: Starting<'_>,
         now: Timestamp,
-    ) -> impl Future<Output = ConnectorResult<Started>> + Send;
+    ) -> impl Future<Output = AppResult<Started>> + Send;
 
     /// Verifies a presented state and that this is the person who started it.
     ///
@@ -82,7 +82,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         provider: Provider,
         verified: &Verified,
-    ) -> impl Future<Output = ConnectorResult<Option<Spent>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<Spent>>> + Send;
 
     /// Redeems the code and lands the grant in the workspace the state named.
     ///
@@ -94,7 +94,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         finishing: Finishing<'_>,
         now: Timestamp,
-    ) -> impl Future<Output = ConnectorResult<Landed>> + Send;
+    ) -> impl Future<Output = AppResult<Landed>> + Send;
 
     /// What `provider` signs its deliveries to this deployment with.
     ///
@@ -113,7 +113,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         admin: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send;
 
     /// Reads the platform OAuth `client_secret` for `provider` (used by OAuth 2.0
     /// `Authorization: Bearer <HS256 JWT>` dynamic webhook verification).
@@ -124,7 +124,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         admin: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send;
 
     /// Reads a per-organization manual Admin UI webhook signing secret.
     ///
@@ -134,7 +134,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<SecretBytes>>> + Send;
 
     /// Reads public installation metadata (`external_account_id`, `webhook_id`,
     /// `api_domain`) for dynamic webhook verification.
@@ -145,7 +145,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<InstallWebhookContext>>> + Send;
 
     /// Fetches a provider's cached regional RS256 JWKS key set.
     fn webhook_jwks(
@@ -163,7 +163,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<Connection>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<Connection>>> + Send;
 
     /// Every published app, with what this deployment and this organization hold.
     ///
@@ -173,7 +173,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         admin: Option<&Uuid7>,
         tenant: &Uuid7,
-    ) -> impl Future<Output = ConnectorResult<Vec<Catalogued>>> + Send;
+    ) -> impl Future<Output = AppResult<Vec<Catalogued>>> + Send;
 
     /// Forgets this organization's connection to `provider`.
     ///
@@ -184,7 +184,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Forgotten>> + Send;
+    ) -> impl Future<Output = AppResult<Forgotten>> + Send;
 
     /// The bot this organization's grant for `provider` speaks as: its token and
     /// the user id the provider knows it by.
@@ -197,7 +197,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         tenant: &Uuid7,
         provider: Provider,
-    ) -> impl Future<Output = ConnectorResult<Option<BotIdentity>>> + Send;
+    ) -> impl Future<Output = AppResult<Option<BotIdentity>>> + Send;
 
     /// Reads a Slack `thread` back with the bot's `token`: the parent and the
     /// latest replies, under one deadline.
@@ -213,7 +213,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         &self,
         token: &SecretString,
         thread: &Thread,
-    ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send;
+    ) -> impl Future<Output = AppResult<Replies, Unavailable>> + Send;
 
     /// Returns the workspace remote HTTP MCP server store and live prober.
     fn mcp(&self) -> McpServers;

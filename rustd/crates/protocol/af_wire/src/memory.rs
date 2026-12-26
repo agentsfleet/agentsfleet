@@ -1,6 +1,7 @@
 //! Durable fleet memory: the load and capture halves, and their byte budgets.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use af_validate::{TEXT_MAX_CHARS, nul_free};
 use garde::Validate;
@@ -16,7 +17,16 @@ use serde::{Deserialize, Serialize};
 ///
 /// The operator surface bounds a path segment by it before decoding one: a key
 /// too long to have been stored cannot name a row.
+// limit: ME07, DB10, FS05
 pub const INDEXED_TEXT_MAX_BYTES: usize = 2704 - 8 - 16 - 8 - 4;
+
+/// The longest a deployment may let one lookup wait for the memory provider.
+///
+/// The daemon then still runs the full-text search, and both must end inside
+/// the runner's call (pinned at compile time in
+/// `afr_supervisor::config::tuning`).
+// limit: ME01
+pub const RECALL_DEADLINE_MAX: Duration = Duration::from_secs(15);
 
 /// The one category that loads before recency is considered, and that
 /// is never swept: a fleet's pinned memory, which every run's prompt
@@ -27,12 +37,14 @@ pub const PINNED_CATEGORY: &str = "core";
 ///
 /// Bounds the payload a run seeds into the child regardless of how large the
 /// durable set has grown; dropped entries stay durable, just not loaded.
+// limit: ME06
 pub const LOAD_WINDOW_BYTES: usize = 256 * 1024;
 
 /// Byte budget for the workspace's shared entries one load carries.
 ///
 /// A quarter of the fleet's own window, spent after it: what other fleets
 /// published informs a run and never crowds out what the fleet itself learned.
+// limit: ME06
 pub const LOAD_SHARED_BYTES: usize = LOAD_WINDOW_BYTES.div_euclid(4);
 
 /// Who reads a stored entry: its own fleet, or every fleet in the workspace

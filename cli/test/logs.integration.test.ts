@@ -14,7 +14,7 @@ describe("logs (paginated event tail)", () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
         [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/subagents`]:
-          () => jsonResponse(200, { subagents: [] }),
+          () => jsonResponse(200, { items: [], total: null, next_cursor: null }),
         [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`]:
           () => jsonResponse(200, { items: [], next_cursor: null }),
       };

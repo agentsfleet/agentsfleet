@@ -18,7 +18,7 @@ it("reads fleet memories with the server credential and returns only response da
   expect(result).toEqual({ok: true, data: {items: []}});
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0] ?? [];
-  expect(url).toBe(`/backend/v1/workspaces/${WORKSPACE}/fleets/${FLEET}/memories?limit=100`);
+  expect(url).toBe(`/backend/v1/workspaces/${WORKSPACE}/fleets/${FLEET}/memories`);
   expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${SESSION}`);
   expect(JSON.stringify(result)).not.toContain(SESSION);
 });

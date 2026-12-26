@@ -10,7 +10,7 @@ import { BILLING_ALL, BILLING_QUERY, changedFilter, selectedBillingMonth } from 
 import { BillingFilter } from "./BillingFilter";
 import { BillingPeriodFilter } from "./BillingPeriodFilter";
 
-export function BillingFilters({report}: {report: BillingReport}) {
+export function BillingFilters({report, since}: {report: BillingReport; since?: string}) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -32,7 +32,7 @@ export function BillingFilters({report}: {report: BillingReport}) {
 
   return (
     <div className="flex flex-wrap items-center gap-md summary:gap-lg" aria-busy={pending}>
-      <BillingPeriodFilter report={report} hasCutoff={params.has(BILLING_QUERY.through)} disabled={pending}
+      <BillingPeriodFilter report={report} since={since} hasCutoff={params.has(BILLING_QUERY.through)} disabled={pending}
         onChange={(value, through) => change(BILLING_QUERY.period, value, through)} />
       <BillingFilter label="Fleet" value={fleet} choices={fleets} disabled={pending}
         onChange={value => change(BILLING_QUERY.fleet, value)} />

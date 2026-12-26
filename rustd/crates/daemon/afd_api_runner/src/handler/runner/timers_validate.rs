@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
+use af_validate::Sentences;
 use af_wire::schedule_verb::{TimerCancelCondition, TimerCreateRequest, TimerSummary};
 use afd_cron::model::DEFAULT_TIMEZONE;
 use afd_cron::timer::next_cron_fire;
@@ -10,11 +11,12 @@ use afd_cron::{CancelCondition, Timer, TimerType, validate};
 use afd_http::handler::Refusal;
 use afd_http::handler::parse_id;
 use afd_http::handler::schedule::checked;
+use garde::Validate as _;
 use jiff::SignedDuration;
 
-const DETAIL_PROMPT: &str = "prompt must be 1 to 4096 characters with no NUL";
+const DETAIL_PROMPT: &str = "prompt must hold text, with no NUL";
 const DETAIL_MODE: &str = "Specify exactly one of duration_seconds or cron_expression";
-const DETAIL_DURATION: &str = "duration_seconds must be between 1 and 31536000";
+const DETAIL_DURATION: &str = "duration_seconds must be at least 1, and end before the year 10000";
 const DETAIL_SENDER_REQUIRED: &str =
     "cancel_sender_id must be a valid UUIDv7 when timer_condition is sender";
 const DETAIL_SENDER_FORBIDDEN: &str =
@@ -22,10 +24,14 @@ const DETAIL_SENDER_FORBIDDEN: &str =
 const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1";
 const DETAIL_CRON_NEVER: &str = "cron_expression has no upcoming fire instant";
 
-/// Maximum allowed one-shot timer delay (365 days in seconds).
-const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
-/// Maximum prompt length, in characters, as the runner's tool counts it.
-const MAX_PROMPT_CHARS: usize = 4_096;
+/// The sentence each field out of its bounds earns.
+const INVALID: Sentences = Sentences::new(
+    &[
+        ("prompt", DETAIL_PROMPT),
+        ("max_iterations", DETAIL_MAX_ITERATIONS),
+    ],
+    DETAIL_DURATION,
+);
 
 pub(super) struct ValidatedTimer<'a> {
     pub(super) timer_type: TimerType,
@@ -41,16 +47,14 @@ pub(super) fn validate_create<'a>(
     timer_id: &Uuid7,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
-    let prompt = request.prompt.trim();
-    if prompt.is_empty()
-        || request.prompt.chars().count() > MAX_PROMPT_CHARS
-        || request.prompt.contains('\0')
-    {
-        return Err(Refusal::malformed(DETAIL_PROMPT));
-    }
-    if request.max_iterations == Some(0) {
-        return Err(Refusal::malformed(DETAIL_MAX_ITERATIONS));
-    }
+    request
+        .validate()
+        .map_err(|report| Refusal::malformed(INVALID.pick(&report)))?;
+    // The one ceiling every text has, as a schedule's message has it.
+    checked(validate::Fields {
+        message: Some(&request.prompt),
+        ..validate::Fields::default()
+    })?;
     match (request.duration_seconds, request.cron_expression.as_deref()) {
         (Some(seconds), None) => validate_one_shot(request, seconds, now),
         (None, Some(cron)) => validate_cron(request, timer_id, cron, now),
@@ -63,9 +67,6 @@ fn validate_one_shot<'a>(
     seconds: u64,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
-    if seconds == 0 || seconds > MAX_DURATION_SECONDS {
-        return Err(Refusal::malformed(DETAIL_DURATION));
-    }
     let condition = match request.timer_condition.unwrap_or_default() {
         TimerCancelCondition::Never => CancelCondition::Never,
         TimerCancelCondition::Any => CancelCondition::Any,
@@ -112,7 +113,7 @@ pub(super) fn validate_cron<'a>(
     checked(validate::Fields {
         expression: Some(cron),
         timezone: Some(timezone),
-        message: Some(&request.prompt),
+        message: None,
     })?;
     let fire_at = next_cron_fire(timer_id, 0, cron, timezone, now, request.exact_timing)
         .ok_or_else(|| Refusal::malformed(DETAIL_CRON_NEVER))?;

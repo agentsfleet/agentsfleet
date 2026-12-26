@@ -8,8 +8,8 @@ use crate::{Result, error};
 use af_chunk_store::READ_WINDOW;
 use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::{
-    CheckpointAuthorizationInput, CheckpointObjectsInput, CheckpointPinInput, CheckpointPlaintext,
-    CheckpointTransferPurpose, CheckpointUploadsInput,
+    CHECKPOINT_BATCH, CheckpointAuthorizationInput, CheckpointObjectsInput, CheckpointPinInput,
+    CheckpointPlaintext, CheckpointTransferPurpose, CheckpointUploadsInput,
 };
 use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
@@ -23,9 +23,8 @@ impl Session<'_> {
         if self.stop.is_cancelled() || self.plan.pin.operation_deadline <= clock::now() {
             return Err(error::config("checkpoint custody ended"));
         }
-        if clock::elapsed(clock::now(), self.plan.pin.expires_at)
-            > std::time::Duration::from_secs(90)
-        {
+        let renew_margin = std::time::Duration::from_secs(90);
+        if clock::elapsed(clock::now(), self.plan.pin.expires_at) > renew_margin {
             return Ok(());
         }
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
@@ -44,7 +43,7 @@ impl Session<'_> {
             )
             .await?;
         if renewed.id != self.plan.pin.id
-            || renewed.operation_deadline != self.plan.pin.operation_deadline
+            || renewed.operation_deadline < self.plan.pin.operation_deadline
         {
             return Err(error::config("checkpoint renewal changed native custody"));
         }
@@ -57,7 +56,7 @@ impl Session<'_> {
         descriptors: Vec<CheckpointPlaintext>,
     ) -> Result<Vec<Object>> {
         self.renew().await?;
-        if descriptors.is_empty() || descriptors.len() > 256 {
+        if descriptors.is_empty() || descriptors.len() > CHECKPOINT_BATCH {
             return Err(error::config("checkpoint registration batch is invalid"));
         }
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;

@@ -1,7 +1,10 @@
 // Git branch and repository path validation helpers mirroring the daemon's
 // authoritative `afd_api_wire::valid_base_branch` rules.
 
-const MAX_BRANCH_LENGTH = 255;
+// limit: FS05
+const MAX_BRANCH_SEGMENT_BYTES = 255;
+// limit: FS08
+const MAX_BRANCH_PATH_BYTES = 4096;
 const BRANCH_ENCODER = new TextEncoder();
 const FORBIDDEN_BRANCH_CHARS = /[\p{White_Space}\p{Cc}~^:?*\\[]/u;
 const INVALID_BRANCH_MESSAGE = "Enter a Git branch name such as main or feature/login.";
@@ -10,7 +13,7 @@ const INVALID_BRANCH_MESSAGE = "Enter a Git branch name such as main or feature/
 export function validateBranchName(raw: string): string | null {
   const name = raw.trim();
   if (name.length === 0) return INVALID_BRANCH_MESSAGE;
-  if (BRANCH_ENCODER.encode(name).length > MAX_BRANCH_LENGTH) return INVALID_BRANCH_MESSAGE;
+  if (BRANCH_ENCODER.encode(name).length > MAX_BRANCH_PATH_BYTES) return INVALID_BRANCH_MESSAGE;
   if (
     name === "HEAD" ||
     name === "@" ||
@@ -23,7 +26,15 @@ export function validateBranchName(raw: string): string | null {
     return INVALID_BRANCH_MESSAGE;
   }
   const parts = name.split("/");
-  if (parts.some((part) => part.length === 0 || part.startsWith(".") || part.toLowerCase().endsWith(".lock"))) {
+  if (
+    parts.some(
+      (part) =>
+        part.length === 0 ||
+        BRANCH_ENCODER.encode(part).length > MAX_BRANCH_SEGMENT_BYTES ||
+        part.startsWith(".") ||
+        part.toLowerCase().endsWith(".lock"),
+    )
+  ) {
     return INVALID_BRANCH_MESSAGE;
   }
   return null;
@@ -43,9 +54,8 @@ export function isSameRepository(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-// The daemon checks all providers against one fleet limit and checkout folder namespace.
+// The daemon checks all providers against one checkout folder namespace.
 export function repositorySelectionProblem(names: readonly string[]): string | null {
-  if (names.length > 50) return "Choose up to 50 repositories per fleet.";
   const folders = new Set<string>();
   for (const name of names) {
     const folder = name.slice(name.lastIndexOf("/") + 1).toLowerCase();

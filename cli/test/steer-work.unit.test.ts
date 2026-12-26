@@ -33,6 +33,21 @@ test("saved work selects the last occurrence, not the last distinct task identit
   expect(lines).toEqual(["Saved work details could not be refreshed. The admitted request was not resent."]);
 });
 
+test("saved work is found however many activities came after it", async () => {
+  const requests: HttpRequestInput[] = [];
+  const items = [{progress: {durable_task_id: DURABLE_TASK_A}}, ...Array.from({length: 500}, () => ({progress: {}}))];
+  const http = Layer.succeed(HttpClient, {request: <T>(input: HttpRequestInput) => Effect.sync(() => {
+    requests.push(input);
+    return (requests.length === 1 ? {turn_id: TURN, durable_task_activity: {items}} : durableTaskDetail()) as T;
+  })});
+  await Effect.runPromise(readSteeredWork(WORKSPACE, FLEET, TURN, TOKEN).pipe(Effect.provide(
+    Layer.merge(http, Layer.succeed(Output, outputDouble())),
+  )));
+  expect(requests[1]?.path).toEndWith(`/durable_tasks/${DURABLE_TASK_A}`);
+  // The saved record is read as it came: finding the task must not turn it round.
+  expect(items[0]).toEqual({progress: {durable_task_id: DURABLE_TASK_A}});
+});
+
 test("JSON mode does not make presentation-only detail requests", async () => {
   let requests = 0;
   const http = Layer.succeed(HttpClient, {request: <T>() => Effect.sync(() => { requests++; return {} as T; })});
@@ -69,10 +84,7 @@ test("successful readback validates saved task detail and presents the reviewed 
   await Effect.runPromise(readSteeredWork(WORKSPACE, FLEET, TURN, TOKEN).pipe(Effect.provide(Layer.merge(http, output))));
   expect(lines.join("\n")).toContain(`Saved check results at ${HEAD}`);
   expect(requests).toHaveLength(2);
-  for (const request of requests) {
-    expect(request.method ?? "GET").toBe("GET");
-    expect(request.timeoutMs).toBe(5000);
-  }
+  for (const request of requests) expect(request.method ?? "GET").toBe("GET");
 });
 
 test.each([null, {turn_id: "another-event"}, {turn_id: TURN}, {turn_id: TURN, durable_task_activity: {}},

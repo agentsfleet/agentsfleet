@@ -17,7 +17,7 @@ use guffbolt::tools::{Context, ContextTool, outbound::Outbound};
 use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
-use super::{McpConnectFuture, McpConnector};
+use super::{McpConnectFuture, McpTransport};
 use crate::backed::Backends;
 use crate::catalog::TOOL_SEARCH;
 use crate::runtime::{ToolContext, ToolErrorCode};
@@ -72,7 +72,7 @@ impl<'c> Tool<Context<'c>> for FixedTool {
 #[derive(Debug)]
 struct DualConnector;
 
-impl McpConnector for DualConnector {
+impl McpTransport for DualConnector {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
@@ -126,7 +126,7 @@ async fn mcp_connect_and_call_emit_latency_observations() {
     let run = fixture
         .run()
         .with_mcp_servers(&servers)
-        .with_mcp_connector(&DualConnector);
+        .with_mcp_transport(&DualConnector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
     let backends = Backends::new(&run, &slot, None);
     let built = backends.tools_with_mcp(&[TOOL_SEARCH]).await.unwrap();
@@ -154,7 +154,7 @@ struct FailingStatusConnector {
     status_url: String,
 }
 
-impl McpConnector for FailingStatusConnector {
+impl McpTransport for FailingStatusConnector {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
@@ -214,7 +214,7 @@ async fn connect_servers_logs_bounded_error_code_class_and_http_status() {
     let run = fixture
         .run()
         .with_mcp_servers(&servers)
-        .with_mcp_connector(&connector);
+        .with_mcp_transport(&connector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
     let _ = Backends::new(&run, &slot, None)
         .tools_with_mcp(&[TOOL_SEARCH])

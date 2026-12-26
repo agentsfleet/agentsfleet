@@ -33,7 +33,7 @@ use guffbolt::tools::{ToolsConfig, Typed};
 use guffbolt::{Describe as _, Tools};
 
 pub use self::mcp::{
-    HTTP_MCP_CONNECTOR, HttpMcpConnector, MCP_CONNECT_TIMEOUT, McpConnectFuture, McpConnector,
+    HTTP_MCP_TRANSPORT, HttpMcpTransport, MCP_CONNECT_TIMEOUT, McpConnectFuture, McpTransport,
 };
 use crate::catalog::{TOOL_SEARCH, builds};
 use crate::egress::Egressed;

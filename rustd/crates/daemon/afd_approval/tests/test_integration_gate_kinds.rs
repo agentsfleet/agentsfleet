@@ -15,7 +15,7 @@ use afd_turns::view::History;
 use afd_turns::view::stop::Stop;
 use sqlx::Connection as _;
 
-use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane, Window};
+use crate::lane::{DELETE_FLEET, LOCK_FLEET, Lane};
 use crate::tail_watch::{NOTE, OPERATOR, next_frame, tail};
 
 /// The first answer to `action`, which wins.
@@ -35,7 +35,7 @@ async fn deny(lane: &Lane, action: &af_core::id::Uuid7) -> Resolved {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_denied_question_continues_nothing() {
     let lane = Lane::isolated().await;
-    let question = lane.seed_question(Window::Open).await;
+    let question = lane.seed_question().await;
 
     let resolved = deny(&lane, &question).await;
 
@@ -58,7 +58,7 @@ async fn a_denied_question_continues_nothing() {
 async fn a_persons_new_message_closes_the_open_question_and_no_access_card() {
     let lane = Lane::isolated().await;
     let (question, asked) = lane.waiting_question().await;
-    let card = lane.seed_gate(Window::Open).await;
+    let card = lane.seed_gate().await;
     let mut chat = tail(&lane).await;
 
     lane.send("steer:fixture").await;
@@ -104,7 +104,7 @@ async fn another_fleets_message_leaves_the_question_open() {
 async fn a_stop_of_a_waiting_turn_closes_its_question_once() {
     let lane = Lane::isolated().await;
     let (question, asked) = lane.waiting_question().await;
-    let card = lane.seed_gate(Window::Open).await;
+    let card = lane.seed_gate().await;
     lane.gate_turn(&card, Some(&asked)).await;
     let history = History::new(lane.pool.clone());
     let stop = async || {
@@ -140,9 +140,9 @@ async fn a_stop_of_a_waiting_turn_closes_its_question_once() {
 async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending() {
     let lane = Lane::isolated().await;
     let asking = lane.queued_turn().await;
-    let question = lane.seed_question(Window::Open).await;
+    let question = lane.seed_question().await;
     lane.gate_turn(&question, Some(&asking)).await;
-    let card = lane.seed_gate(Window::Open).await;
+    let card = lane.seed_gate().await;
 
     let stopped = History::new(lane.pool.clone())
         .stop(&lane.workspace, &lane.fleet, &asking)
@@ -174,8 +174,8 @@ async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fleet_delete_takes_its_cards_and_questions_with_it() {
     let lane = Lane::isolated().await;
-    let card = lane.seed_gate(Window::Open).await;
-    let question = lane.seed_question(Window::Open).await;
+    let card = lane.seed_gate().await;
+    let question = lane.seed_question().await;
 
     let mut connection = lane.pool.acquire().await.expect("a connection");
     let mut deleting = connection.begin().await.expect("delete's transaction");

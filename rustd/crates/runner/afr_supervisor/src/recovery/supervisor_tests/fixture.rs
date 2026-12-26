@@ -38,7 +38,7 @@ pub(super) fn checkpoint(
     let private = json!({
         "format":af_wire::run::TURN_CHECKPOINT_FORMAT,"scope":scope,"model":run.policy.context.model,"provider":run.policy.provider,
         "root":{"messages":[{"User":{"parts":[{"Text":PREFIX}]}}],"driver":{"answers":[],"completed_steps":0},
-        "memory":{"pending":[],"superseded":[],"misses":0},"pinned":0,"folds":[]}
+        "memory":{"pending":[],"superseded":[]},"pinned":0,"folds":[]}
     })
     .to_string();
     let root = TurnPrivateRoot { history: private };

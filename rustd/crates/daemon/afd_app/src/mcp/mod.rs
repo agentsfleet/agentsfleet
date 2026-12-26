@@ -11,10 +11,9 @@ mod store_probe;
 mod store_write;
 
 pub use self::model::{
-    AuthKind, EnabledMcpServer, MAX_AUTH_HEADER_LEN, MAX_DISPLAY_NAME_LEN, MAX_ENDPOINT_URL_LEN,
-    MAX_SLUG_LEN, McpEndpointUrl, McpServerPatch, McpServerRecord, McpSlug, NewMcpServer,
-    ProbeOutcome, ProbedTool, extract_secret_token, validate_auth_header, validate_create_auth,
-    validate_display_name, validate_inline_token,
+    AuthKind, EnabledMcpServer, MAX_SLUG_LEN, McpEndpointUrl, McpServerPatch, McpServerRecord,
+    McpSlug, NewMcpServer, ProbeOutcome, ProbedTool, extract_secret_token, validate_auth_header,
+    validate_create_auth, validate_display_name, validate_inline_token,
 };
 pub use self::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
 pub use self::store::McpServers;

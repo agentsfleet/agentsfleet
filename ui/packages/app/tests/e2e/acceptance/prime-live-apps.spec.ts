@@ -17,7 +17,7 @@ import { clientFor } from "./fixtures/api-client";
 import { connectedWorkspaceId } from "./fixtures/connected-workspace";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
-import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO, listGatesForFleet } from "./fixtures/access";
+import { APP_SERVICE_JIRA, APP_SERVICE_LINEAR, APP_SERVICE_SLACK, APP_SERVICE_ZOHO, listGatesForFleet } from "./fixtures/access";
 import { extractJiraCommentText, FORGED_WEBHOOK_CASES, JiraCommentBodySchema, parseJsonSafe, sortedEvents, turnMarker, wakeForSource } from "./fixtures/live-apps";
 import { callGithub, callJira, callLinear, callSlack, callZoho, DEFAULT_ZOHO_API_BASE, optionalVariable, requiredVariable, requiredVariables } from "./fixtures/live-services";
 import { observed, POLL_INTERVAL_MS, pollFor, uniqueTag } from "./fixtures/observation";
@@ -29,10 +29,10 @@ const fixture = primeFleet(PRIME_FLEET.liveConnectors);
 const proof = proofs(fixture, 8);
 const EXTENDED_CONNECTOR_TAG = "@live-apps-extended";
 const githubWake = wakeForSource(fixture, "app_event", "github");
-const slackWake = wakeForSource(fixture, "mention", CONNECTOR_SERVICE_SLACK);
-const linearWake = wakeForSource(fixture, "app_event", CONNECTOR_SERVICE_LINEAR);
-const jiraWake = wakeForSource(fixture, "app_event", CONNECTOR_SERVICE_JIRA);
-const zohoWake = wakeForSource(fixture, "app_event", CONNECTOR_SERVICE_ZOHO);
+const slackWake = wakeForSource(fixture, "mention", APP_SERVICE_SLACK);
+const linearWake = wakeForSource(fixture, "app_event", APP_SERVICE_LINEAR);
+const jiraWake = wakeForSource(fixture, "app_event", APP_SERVICE_JIRA);
+const zohoWake = wakeForSource(fixture, "app_event", APP_SERVICE_ZOHO);
 const STEP_TIMEOUT_MS = 900_000;
 const WAKE_TIMEOUT_MS = 300_000;
 const REPLY_TIMEOUT_MS = 120_000;
@@ -139,7 +139,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
 
   test(proof(2), {tag: POST_DEPLOY_TAG}, async () => {
     const env = requiredVariables(["ACCEPTANCE_SLACK_CHANNEL_ID", "ACCEPTANCE_SLACK_USER_TOKEN", "ACCEPTANCE_SLACK_BOT_USER_ID"]);
-    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_SLACK, provider: "Slack"});
+    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: APP_SERVICE_SLACK, provider: "Slack"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
       `${fixture.first_message} The Slack channel is ${env.ACCEPTANCE_SLACK_CHANNEL_ID}.`));
     const cleanupMessages: {channel: string; ts: string}[] = [];
@@ -161,7 +161,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
       "ACCEPTANCE_SLACK_PRIVATE_CHANNEL_ID", "ACCEPTANCE_SLACK_DM_CHANNEL_ID",
       "ACCEPTANCE_SLACK_USER_TOKEN", "ACCEPTANCE_SLACK_BOT_USER_ID",
     ]);
-    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_SLACK, provider: "Slack"});
+    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: APP_SERVICE_SLACK, provider: "Slack"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
       `${fixture.first_message} Add a Slack mention trigger for private channel ${env.ACCEPTANCE_SLACK_PRIVATE_CHANNEL_ID}.`));
     const cleanupMessages: {channel: string; ts: string}[] = [];
@@ -179,7 +179,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
 
   test(proof(4), {tag: EXTENDED_CONNECTOR_TAG}, async () => {
     const env = requiredVariables(["ACCEPTANCE_LINEAR_API_KEY", "ACCEPTANCE_LINEAR_TEAM_ID"]);
-    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_LINEAR, provider: "Linear"});
+    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: APP_SERVICE_LINEAR, provider: "Linear"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
       `${fixture.first_message} Call trigger_add now with kind "app_event", source "linear", and events ["Issue", "Comment"], and reply with the issue identifier when woken.`));
     let issueId: string | null = null;
@@ -213,7 +213,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
   test(proof(5), {tag: EXTENDED_CONNECTOR_TAG}, async () => {
     const env = requiredVariables(["ACCEPTANCE_JIRA_SITE_URL", "ACCEPTANCE_JIRA_EMAIL", "ACCEPTANCE_JIRA_API_TOKEN", "ACCEPTANCE_JIRA_PROJECT_KEY"]);
     const jira = {siteUrl: env.ACCEPTANCE_JIRA_SITE_URL, email: env.ACCEPTANCE_JIRA_EMAIL, apiToken: env.ACCEPTANCE_JIRA_API_TOKEN};
-    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_JIRA, provider: "Jira"});
+    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: APP_SERVICE_JIRA, provider: "Jira"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
       `${fixture.first_message} Call trigger_add now with kind "app_event", source "jira", and events ["issue_created", "comment_created"], and reply with the Jira issue key when woken.`));
     let issueKey: string | null = null;
@@ -251,7 +251,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
   test(proof(6), {tag: EXTENDED_CONNECTOR_TAG}, async () => {
     const env = requiredVariables(["ACCEPTANCE_ZOHO_ACCESS_TOKEN", "ACCEPTANCE_ZOHO_ORG_ID", "ACCEPTANCE_ZOHO_DEPARTMENT_ID", "ACCEPTANCE_ZOHO_CONTACT_ID"]);
     const zoho = {apiBase: optionalVariable("ACCEPTANCE_ZOHO_API_BASE", DEFAULT_ZOHO_API_BASE), accessToken: env.ACCEPTANCE_ZOHO_ACCESS_TOKEN, orgId: env.ACCEPTANCE_ZOHO_ORG_ID};
-    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_ZOHO, provider: "Zoho Desk"});
+    const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: APP_SERVICE_ZOHO, provider: "Zoho Desk"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
       `${fixture.first_message} Call trigger_add now with kind "app_event", source "zoho", and events ["Ticket_Add", "Ticket_Thread_Add"], and reply with the ticket ID when woken.`));
     let ticketId: string | null = null;

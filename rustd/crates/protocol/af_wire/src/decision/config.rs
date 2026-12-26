@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{DecisionApi, DecisionCapabilities};
 
+/// One, in basis points: no share is larger.
+const WHOLE_BPS: u16 = 10_000;
+
 /// Probability and native confidence requirements, in integer basis points:
 /// 10,000 is one, so no requirement exceeds it.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -13,11 +16,11 @@ use super::{DecisionApi, DecisionCapabilities};
 pub struct DecisionThreshold {
     /// The selected option's required probability; 10,000 means one.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub probability_bps: u16,
     /// Required provider-native confidence; absence cannot meet this bound.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub confidence_bps: u16,
 }
 
@@ -34,7 +37,7 @@ pub struct GoalDecisionPolicy {
     /// threshold, whatever the next action says; independently checked native
     /// evidence still applies.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub statement_min_bps: u16,
     /// Continue acceptance, subject to native remaining limits.
     #[garde(dive)]
@@ -72,19 +75,6 @@ pub struct DecisionModelSettings {
         custom(af_validate::nul_free)
     )]
     pub endpoint: String,
-    /// Provider-reported names supported by this revision's evaluation evidence.
-    #[cfg_attr(
-        feature = "openapi",
-        schema(min_items = 1, min_length = 1, max_length = 1_048_576)
-    )]
-    #[garde(
-        length(min = 1),
-        inner(
-            length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS),
-            custom(af_validate::nul_free)
-        )
-    )]
-    pub accepted_models: Vec<String>,
     /// Question types verified against the provider API for this definition.
     #[garde(skip)]
     pub capabilities: DecisionCapabilities,
@@ -95,21 +85,6 @@ pub struct DecisionModelSettings {
     /// Goal question and threshold policy.
     #[garde(dive)]
     pub goal: GoalDecisionPolicy,
-    /// Digest of the frozen evaluation inputs and graded outcomes.
-    #[cfg_attr(feature = "openapi", schema(pattern = "^[0-9a-f]{64}$"))]
-    #[garde(pattern(r"^[0-9a-f]{64}$"))]
-    pub evaluation_digest: String,
-    /// Evidence location reviewed before activation; it carries no credentials.
-    #[cfg_attr(feature = "openapi", schema(min_length = 1, max_length = 1_048_576))]
-    #[garde(
-        length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS),
-        custom(af_validate::nul_free)
-    )]
-    pub evaluation_source_url: String,
-    /// Recorded evaluation instant; actual activation proof remains an operator duty.
-    #[serde(with = "crate::instant")]
-    #[garde(skip)]
-    pub evaluated_at: jiff::Timestamp,
 }
 
 /// Activation can change without mutating an immutable reviewed definition.

@@ -6,14 +6,18 @@ export type DirectTarget = Readonly<{
   getToken: (options?: BrowserTokenOptions) => Promise<string | null>;
 }>;
 
-// Bounded wait for Clerk JS SDK hydration on initial page mount so mount-time
-// direct API/SSE callers never race `null` nor hang forever if Clerk CDN stalls.
-const HYDRATION_WAIT_TIMEOUT_MS = 5_000;
+// How long a request that has another way to go waits for sign-in to load
+// before it takes that way. Nothing is refused at this point: the live stream
+// and every write but one have a same-origin route. A send with files has none,
+// so it waits for sign-in instead (`directTargetWhenSignedIn`).
+const SAME_ORIGIN_AFTER_MS = 5_000;
 
 class BrowserAuthState {
   #source: BrowserTokenSource | null = null;
   #hydrating = false;
-  #waiters: Array<(source: BrowserTokenSource | null) => void> = [];
+  // Sign-in is still loading past the pause: later requests take the other way at once.
+  #slow = false;
+  readonly #waiters = new Set<() => void>();
   #config: BrowserApiConfig = readBrowserApiConfig();
 
   beginHydration(): void {
@@ -24,34 +28,39 @@ class BrowserAuthState {
   register(source: BrowserTokenSource | null): void {
     this.#source = source;
     this.#hydrating = false;
-    if (this.#waiters.length > 0) {
-      const pending = this.#waiters.splice(0);
-      for (const resolve of pending) resolve(source);
-    }
+    this.#slow = false;
+    for (const wake of [...this.#waiters]) wake();
   }
 
   readSource(): BrowserTokenSource | null {
     return this.#source;
   }
 
+  /** True while a request with another way to go should still wait for sign-in. */
   isHydrating(): boolean {
-    return this.#hydrating;
+    return this.#hydrating && !this.#slow;
   }
 
-  waitForSource(timeoutMs = HYDRATION_WAIT_TIMEOUT_MS): Promise<BrowserTokenSource | null> {
-    if (!this.#hydrating) return Promise.resolve(this.#source);
+  async sourceOrPause(pauseMs: number): Promise<BrowserTokenSource | null> {
+    if (!this.isHydrating()) return this.#source;
+    const pause = new AbortController();
+    const timer = setTimeout(() => { this.#slow = true; pause.abort(); }, pauseMs);
+    try { return await this.#loaded(pause.signal); } finally { clearTimeout(timer); }
+  }
+
+  async sourceWhenLoaded(signal: AbortSignal): Promise<BrowserTokenSource | null> {
+    return this.#hydrating && !signal.aborted ? this.#loaded(signal) : this.#source;
+  }
+
+  #loaded(until: AbortSignal): Promise<BrowserTokenSource | null> {
     return new Promise((resolve) => {
-      const finish = (source: BrowserTokenSource | null) => {
-        clearTimeout(timer);
-        const idx = this.#waiters.indexOf(finish);
-        if (idx >= 0) this.#waiters.splice(idx, 1);
-        resolve(source);
+      const wake = () => {
+        until.removeEventListener("abort", wake);
+        this.#waiters.delete(wake);
+        resolve(this.#source);
       };
-      const timer = setTimeout(() => {
-        this.#hydrating = false;
-        finish(this.#source);
-      }, timeoutMs);
-      this.#waiters.push(finish);
+      until.addEventListener("abort", wake, { once: true });
+      this.#waiters.add(wake);
     });
   }
 
@@ -98,10 +107,20 @@ export function readDirectTargetSync(): DirectTarget | null {
   return origin && reader ? makeDirectTarget(origin, reader) : null;
 }
 
-/** Awaits Clerk hydration if active and returns the direct CORS target, else `null`. */
-export async function waitForDirectTarget(timeoutMs?: number): Promise<DirectTarget | null> {
+/** The direct CORS target for a request that has a same-origin route too: it
+ * waits a moment for sign-in to load, then answers `null` so that route is used. */
+export async function waitForDirectTarget(pauseMs = SAME_ORIGIN_AFTER_MS): Promise<DirectTarget | null> {
   const origin = eligibleApiOrigin();
-  const reader = origin ? await state.waitForSource(timeoutMs) : null;
+  const reader = origin ? await state.sourceOrPause(pauseMs) : null;
+  return origin && reader ? makeDirectTarget(origin, reader) : null;
+}
+
+/** The direct CORS target for a request with no other route: it waits until
+ * sign-in has loaded or `signal` ends the request. `null` means signed out,
+ * cancelled, or a page that may not call the API directly. */
+export async function directTargetWhenSignedIn(signal: AbortSignal): Promise<DirectTarget | null> {
+  const origin = eligibleApiOrigin();
+  const reader = origin ? await state.sourceWhenLoaded(signal) : null;
   return origin && reader ? makeDirectTarget(origin, reader) : null;
 }
 

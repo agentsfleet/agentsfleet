@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { MessageNotSentError, ThreadPrimitive, useAuiState, type AppendMessage } from "@assistant-ui/react";
 import { Alert, Button } from "@agentsfleet/design-system";
 import { FleetMarkdown } from "../shared/chat/FleetMarkdown";
-import { APPROVAL_DECISION, APPROVAL_STATUS } from "@/lib/api/approvals-types";
+import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 import { fleetMessageText } from "@/lib/chat-message-text";
 import { useApprovalDecision } from "./use-approval-decision";
 import type { SummaryApproval } from "./use-fleet-approval";
@@ -44,15 +44,13 @@ export function FleetQuestion({gate, bind, inline, onStart, onResolved}: {
     return () => {send.current = null; bind(null);};
   }, [bind]);
 
-  const expired = (decision.feedback.kind === "open" ? decision.feedback.status : gate.status) === APPROVAL_STATUS.TIMED_OUT;
   return <div className="space-y-sm py-sm text-conversation leading-conversation" data-approval-gate={gate.gate_id}>
-    {expired && <output className="block font-semibold text-attention">Question expired — reply to continue</output>}
     <FleetMarkdown external preserveBreaks>{gate.proposed_action}</FleetMarkdown>
-    {expired && inline && bind && !decision.pending && !decision.locked ? <Button type="button" size="sm" variant="ghost" onClick={focusDraft}>Reply in chat</Button> : <output data-chat-loading={decision.pending} className="block text-label text-muted-foreground">
+    <output data-chat-loading={decision.pending} className="block text-label text-muted-foreground">
       {decision.checking ? "Checking status…" : decision.pending ? "Sending answer…" : bind ? "Reply in chat." : "Open the conversation to reply."}
-    </output>}
+    </output>
     {inputError || decision.error ? <Alert variant="destructive">{inputError || decision.error}</Alert> : null}
-    {inline && bind && !expired && !decision.pending && !decision.locked && <DraftStarters />}
+    {inline && bind && !decision.pending && !decision.locked && <DraftStarters />}
     {decision.locked ? <Button type="button" size="sm" variant="ghost" disabled={decision.pending}
       onClick={() => void decision.checkStatus()}>Check status</Button> : null}
   </div>;

@@ -29,7 +29,7 @@ async fn subagent_tools_refuse_invalid_fields_without_calling_the_backend() {
             "define_subagent",
             &define,
             "description",
-            json!("a".repeat(513)),
+            json!("reviews\0"),
         ),
         (
             "define_subagent",
@@ -38,7 +38,7 @@ async fn subagent_tools_refuse_invalid_fields_without_calling_the_backend() {
             json!("check\0"),
         ),
         ("invoke_subagent", &invoke, "type_name", json!("   ")),
-        ("invoke_subagent", &invoke, "role", json!("a".repeat(129))),
+        ("invoke_subagent", &invoke, "role", json!("scout\0")),
         ("invoke_subagent", &invoke, "prompt", json!("read\0")),
         ("invoke_subagent", &invoke, "model", json!("   ")),
         ("send_message", &message, "recipient", json!("   ")),
@@ -100,6 +100,10 @@ async fn manage_subagents_refuses_invalid_kill_targets_and_kill_all_clears_live_
             json!({"action": "kill_all", "conversation_ids": []}),
             "conversation_ids is only accepted when action is kill",
         ),
+        (
+            json!({"action": "kill_all", "starting_after": "019a42b0"}),
+            "starting_after is only accepted when action is list",
+        ),
         (json!({"action": "kill"}), "conversation_ids"),
         (
             json!({"action": "kill", "conversation_ids": []}),
@@ -132,6 +136,64 @@ async fn manage_subagents_refuses_invalid_kill_targets_and_kill_all_clears_live_
     assert_eq!(listed.error_code, None);
     assert_eq!(
         serde_json::from_str::<Value>(&listed.text).expect("lane list"),
-        json!({"subagents": []})
+        json!({"items": [], "next_cursor": null})
     );
+}
+
+// Value: protects=the model can reach every subagent it started; fails_when=the
+// cursor a page names is not handed to the backend; seam=the tool's answers.
+#[tokio::test]
+async fn manage_subagents_reads_the_rest_of_a_list_from_the_cursor_a_page_names() {
+    let backend = StubSubagents::default();
+    let tools = tools(&backend);
+    for role in ["First", "Second", "Third"] {
+        let launch = json!({"role": role, "prompt": "Read the example"});
+        dispatch(&tools, "invoke_subagent", launch).await;
+    }
+    let mut roles = Vec::new();
+    let mut ask = json!({"action": "list"});
+    for _page in 0..2 {
+        let listed = dispatch(&tools, "manage_subagents", ask).await;
+        let page: Value = serde_json::from_str(&listed.text).expect("a page");
+        let items = page.get("items").and_then(Value::as_array).expect("items");
+        roles.extend(items.iter().filter_map(|item| item.get("role")).cloned());
+        ask = json!({"action": "list", "starting_after": page.get("next_cursor")});
+    }
+
+    assert_eq!(roles, ["Third", "Second", "First"]);
+    assert_eq!(
+        ask.get("starting_after"),
+        Some(&Value::Null),
+        "the last page names no cursor"
+    );
+}
+
+// Value: protects=the model can hand a subagent a long brief and stop as many
+// as it started in one call; fails_when=the tool refuses either for its size;
+// seam=the tools' own checks, before the backend that knows the text ceiling.
+#[tokio::test]
+async fn subagent_tools_take_long_text_and_stop_any_number_in_one_call() {
+    let backend = StubSubagents::default();
+    let tools = tools(&backend);
+    let long = "確".repeat(100_000);
+    let role = json!({"name": "a".repeat(2_000), "description": long, "system_prompt": long});
+    let saved = dispatch(&tools, "define_subagent", role).await;
+    assert_eq!(saved.error_code, None, "{}", saved.text);
+
+    let mut started = Vec::new();
+    for _ in 0..100 {
+        let launch = json!({"role": "r".repeat(2_000), "prompt": long});
+        let launched = dispatch(&tools, "invoke_subagent", launch).await;
+        let lane: Value = serde_json::from_str(&launched.text).expect("a lane");
+        started.push(lane.get("conversation_id").cloned().expect("its id"));
+    }
+    let tell = json!({"recipient": started.first(), "message": long});
+    let told = dispatch(&tools, "send_message", tell).await;
+    assert_eq!(told.error_code, None, "{}", told.text);
+
+    let kill = json!({"action": "kill", "conversation_ids": started});
+    let killed = dispatch(&tools, "manage_subagents", kill).await;
+    assert_eq!(killed.error_code, None, "{}", killed.text);
+    let left = dispatch(&tools, "manage_subagents", json!({"action": "list"})).await;
+    assert_eq!(left.text, r#"{"items":[],"next_cursor":null}"#);
 }

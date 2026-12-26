@@ -10,7 +10,10 @@ use std::sync::{
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
-use af_wire::decision::{DecisionApi, DecisionCapabilities, DecisionProfile, DecisionRequest};
+use af_wire::decision::{
+    DecisionAnswer, DecisionApi, DecisionCapabilities, DecisionOutcome, DecisionProfile,
+    DecisionRequest,
+};
 use axum::{
     Router,
     body::{Body, Bytes},
@@ -240,7 +243,6 @@ pub(super) fn profile(server: &Server, api: DecisionApi) -> Valid<DecisionProfil
         api,
         endpoint: format!("{}{path}", server.base),
         model: "requested-model".to_owned(),
-        accepted_models: vec!["evaluated-model-1".to_owned()],
         capabilities: DecisionCapabilities {
             noul: true,
             choice: true,
@@ -275,6 +277,28 @@ pub(super) fn native_reply() -> Value {
         "next":{"type":"choice", "choice":"WAIT", "confidence":0.96, "probabilities":{"WAIT":0.98, "DONE":0.02}},
         "risk":{"type":"score", "score":0.2, "confidence":0.8, "probabilities":{"0":0.8, "1":0.2}, "legend":{"0":"Low", "1":"High"}}
     }})
+}
+
+/// What [`native_reply`] and [`openai_reply`] answer.
+pub(super) fn assessment() -> DecisionOutcome {
+    let choice = DecisionAnswer::Choice {
+        choice: "WAIT".to_owned(),
+        confidence: Some(0.96),
+        probabilities: [("WAIT".to_owned(), 0.98), ("DONE".to_owned(), 0.02)].into(),
+    };
+    let score = DecisionAnswer::Score {
+        score: 0.2,
+        confidence: Some(0.8),
+        probabilities: [(0, 0.8), (1, 0.2)].into(),
+    };
+    DecisionOutcome::Answered {
+        answers: [
+            ("matches".to_owned(), DecisionAnswer::Noul { noul: 0.99 }),
+            ("next".to_owned(), choice),
+            ("risk".to_owned(), score),
+        ]
+        .into(),
+    }
 }
 
 pub(super) fn openai_reply() -> Value {

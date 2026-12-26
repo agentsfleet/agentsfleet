@@ -11,9 +11,9 @@ use crate::{
     test_support::{FLEET_ID, RUN_ID, payload},
 };
 use af_core::id::Uuid7;
-use af_stream::{Budget, OwnedFrame, Reader};
+use af_stream::{Budget, MemoryLimits, OwnedFrame, Reader};
 use af_wire::{
-    protocol::{Down, MESSAGE_BYTES_MAX, RUNS_MAX, StreamKind},
+    protocol::{Down, StreamKind},
     run::TaggedRun,
 };
 use serde_json::json;
@@ -31,8 +31,8 @@ const THIRD: &str = "019f0000-0000-7000-8000-000000000003";
 struct Pressure {
     requests: Arc<Requests>,
     running: Arc<Running>,
-    assignments: mpsc::Sender<Assigned>,
-    assigned: mpsc::Receiver<Assigned>,
+    assignments: mpsc::UnboundedSender<Assigned>,
+    assigned: mpsc::UnboundedReceiver<Assigned>,
     policies: watch::Sender<Option<Arc<OwnedFrame>>>,
     retained: Budget,
     stop: CancellationToken,
@@ -40,7 +40,7 @@ struct Pressure {
 
 impl Pressure {
     fn new(retained: Budget) -> Self {
-        let (assignments, assigned) = mpsc::channel(RUNS_MAX);
+        let (assignments, assigned) = mpsc::unbounded_channel();
         let (policies, _) = watch::channel(None);
         Self {
             requests: Requests::new(),
@@ -116,7 +116,7 @@ fn assign(id: &str) -> Proof<Vec<u8>> {
 async fn retained_assignments_and_a_waiting_work_reader_do_not_block_report_acknowledgements()
 -> Proof<()> {
     let [first, second, third] = [assign(RUN_ID)?, assign(SECOND)?, assign(THIRD)?];
-    let pressure = Pressure::new(Budget::new(0, RUNS_MAX * MESSAGE_BYTES_MAX)?);
+    let pressure = Pressure::new(Budget::new(0, MemoryLimits::MAX_BUFFER_BYTES)?);
     let mut report = pressure
         .requests
         .register(Expected::Report(Uuid7::parse(RUN_ID)?))
@@ -151,7 +151,7 @@ async fn retained_assignments_and_a_waiting_work_reader_do_not_block_report_ackn
 #[tokio::test(start_paused = true)]
 async fn folded_input_and_reconnected_assignments_share_a_bounded_retention_allowance() -> Proof<()>
 {
-    let retained = Budget::new(0, RUNS_MAX * MESSAGE_BYTES_MAX)?;
+    let retained = Budget::new(0, MemoryLimits::MAX_BUFFER_BYTES)?;
     let available = retained.available(StreamKind::Work);
     let pressure = Pressure::new(retained.clone());
     let input = Budget::new(0, 16 * 1024)?;

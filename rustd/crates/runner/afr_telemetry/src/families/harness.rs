@@ -90,7 +90,6 @@ pub(super) fn instruments() -> (Instruments, SdkMeterProvider, Receiver<Exported
     let instruments = Instruments::new(
         registry().expect("the runner census reads"),
         provider.meter(SCOPE),
-        provider.meter(SCOPE),
     );
     (instruments, provider, received)
 }

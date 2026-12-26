@@ -231,7 +231,7 @@ async fn analytics_kind<D: TenantPlane>(
     if resource_namespace == namespace::MCP {
         return resource_type::MCP;
     }
-    match services.connectors().mcp().resolve(resource_name).await {
+    match services.apps().mcp().resolve(resource_name).await {
         Ok(Some(_provider)) => resource_type::APP,
         _ => resource_type::SECRET,
     }

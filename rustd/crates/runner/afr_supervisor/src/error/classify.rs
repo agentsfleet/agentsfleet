@@ -16,8 +16,8 @@ impl Error {
         )
     }
 
-    /// Preserve web problems once even when they arrived with a 5xx.
-    pub(crate) const fn web_problem_code(&self) -> Option<ErrorCode> {
+    /// The registry code the daemon answered with, a 5xx included.
+    pub(crate) const fn problem_code(&self) -> Option<ErrorCode> {
         match self.kind() {
             ErrorKind::Unavailable { code, .. } | ErrorKind::Refused { code, .. } => *code,
             _ => None,

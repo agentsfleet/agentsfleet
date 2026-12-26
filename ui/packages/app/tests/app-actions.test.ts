@@ -6,23 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // connect/probe security boundary is the backend. The provider is NOT checked
 // against an allowlist — that would duplicate the registry — so a newly registered
 // provider connects with no change here. Mock both module boundaries.
-const { catalog, servers, disconnectConnectorMock, withTokenMock } = vi.hoisted(() => ({
+const { catalog, servers, disconnectAppRequestMock, withTokenMock } = vi.hoisted(() => ({
   catalog: vi.fn(),
   servers: vi.fn(),
-  disconnectConnectorMock: vi.fn(),
+  disconnectAppRequestMock: vi.fn(),
   withTokenMock: vi.fn(),
 }));
 
 vi.mock("@/lib/actions/with-token", () => ({ withToken: withTokenMock }));
 vi.mock("@/lib/api/mcp-servers", () => ({ listMcpServers: servers }));
 vi.mock("@/lib/api/apps", () => ({
-  getConnectorCatalog: catalog,
-  disconnectConnector: disconnectConnectorMock,
+  getAppCatalog: catalog,
+  disconnectAppRequest: disconnectAppRequestMock,
 }));
 
 import {
   serviceDestinations,
-  disconnectConnectorAction,
+  disconnectAppAction,
 } from "@/app/(dashboard)/settings/apps/app-actions";
 
 beforeEach(() => {
@@ -38,26 +38,26 @@ beforeEach(() => {
   });
 });
 
-describe("disconnectConnectorAction", () => {
+describe("disconnectAppAction", () => {
   it("forwards the provider and optional workspace through withToken", async () => {
     const workspace = "0195b4ba-8d3a-7f13-8abc-b00000000001";
-    disconnectConnectorMock.mockResolvedValue(undefined);
+    disconnectAppRequestMock.mockResolvedValue(undefined);
 
-    const result = await disconnectConnectorAction("github", workspace);
+    const result = await disconnectAppAction("github", workspace);
 
     expect(result).toEqual({ ok: true, data: undefined });
-    expect(disconnectConnectorMock).toHaveBeenCalledWith("github", "tok", workspace);
+    expect(disconnectAppRequestMock).toHaveBeenCalledWith("github", "tok", workspace);
 
-    expect(await disconnectConnectorAction("github")).toEqual({ ok: true, data: undefined });
-    expect(disconnectConnectorMock).toHaveBeenLastCalledWith("github", "tok", undefined);
+    expect(await disconnectAppAction("github")).toEqual({ ok: true, data: undefined });
+    expect(disconnectAppRequestMock).toHaveBeenLastCalledWith("github", "tok", undefined);
   });
 
   it("rejects a path-tampered provider before token or API work", async () => {
-    const result = await disconnectConnectorAction("evil/../provider", "ws_1");
+    const result = await disconnectAppAction("evil/../provider", "ws_1");
 
-    expect(result).toEqual({ ok: false, error: "Unknown connector provider" });
+    expect(result).toEqual({ ok: false, error: "Unknown app provider" });
     expect(withTokenMock).not.toHaveBeenCalled();
-    expect(disconnectConnectorMock).not.toHaveBeenCalled();
+    expect(disconnectAppRequestMock).not.toHaveBeenCalled();
   });
 
 });
@@ -93,8 +93,8 @@ it("scopes search to the organization and never returns identities, secrets or d
 });
 
 it.each(["", "  ", "malformed", "550e8400-e29b-41d4-a716-446655440000"])("never falls back to another organization for %j", async invalid => {
-  expect(await disconnectConnectorAction("github", invalid)).toMatchObject({ok:false, status:400});
+  expect(await disconnectAppAction("github", invalid)).toMatchObject({ok:false, status:400});
   expect(await serviceDestinations(invalid)).toEqual([]);
   expect(withTokenMock).not.toHaveBeenCalled();
-  expect(disconnectConnectorMock).not.toHaveBeenCalled();
+  expect(disconnectAppRequestMock).not.toHaveBeenCalled();
 });

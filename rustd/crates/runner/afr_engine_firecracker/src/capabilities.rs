@@ -22,6 +22,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
 pub(crate) const MILLIS_PER_VCPU: u32 = 1_000;
 /// The most virtual CPUs one microVM takes: Firecracker's
 /// `MAX_SUPPORTED_VCPUS`, which its machine configuration refuses past.
+// limit: RN03
 pub(crate) const MAX_VCPUS: u32 = 32;
 /// The most processor share one microVM takes, in thousandths of a core:
 /// `MAX_VCPUS` whole virtual CPUs, past which a grant is refused.

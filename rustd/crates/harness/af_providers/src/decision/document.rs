@@ -12,14 +12,12 @@ pub(super) struct Document {
     pub value: Value,
     pub ambiguous: bool,
     pub usage_ambiguous: bool,
-    pub model_ambiguous: bool,
 }
 
 #[derive(Default)]
 struct Ambiguity {
     any: bool,
     usage: bool,
-    model: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -47,11 +45,10 @@ impl Scope {
             )
     }
 
-    fn covers_model(self, key: &str) -> bool {
-        matches!(
-            (self, key),
-            (Self::Envelope, "model") | (Self::Outer, "result")
-        )
+    /// Whether `key` holds the name the provider answers under, which is kept
+    /// as information and never judged.
+    fn names_model(self, key: &str) -> bool {
+        matches!((self, key), (Self::Envelope, "model"))
     }
 }
 
@@ -73,7 +70,6 @@ pub(super) fn parse(bytes: &[u8], api: DecisionApi) -> Result<Document> {
         value,
         ambiguous: ambiguity.any,
         usage_ambiguous: ambiguity.usage,
-        model_ambiguous: ambiguity.model,
     })
 }
 
@@ -137,15 +133,14 @@ impl<'de> Visitor<'de> for Seed<'_> {
         let mut values = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             let covers_usage = self.scope.covers_usage(&key);
-            let covers_model = self.scope.covers_model(&key);
+            let names_model = self.scope.names_model(&key);
             let value = map.next_value_seed(Seed {
                 ambiguity: &mut *self.ambiguity,
                 scope: self.scope.child(&key),
             })?;
-            if values.insert(key, value).is_some() {
+            if values.insert(key, value).is_some() && !names_model {
                 self.ambiguity.any = true;
                 self.ambiguity.usage |= covers_usage;
-                self.ambiguity.model |= covers_model;
             }
         }
         Ok(Value::Object(values))

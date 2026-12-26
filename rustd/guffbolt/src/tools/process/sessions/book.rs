@@ -12,8 +12,10 @@ use crate::tools::env::{Ending, ProcessId};
 use crate::tools::process::saturating_millis;
 
 /// Maximum finished process records retained for `manage_process` inspection.
+// limit: TL05
 const FINISHED_HISTORY_MAX: usize = 256;
 /// Maximum queued [`ProcessEvent`] notifications kept in memory.
+// limit: TL05
 pub(super) const MAX_QUEUED_EVENTS: usize = 1024;
 
 /// Termination intent recorded before the process exits.

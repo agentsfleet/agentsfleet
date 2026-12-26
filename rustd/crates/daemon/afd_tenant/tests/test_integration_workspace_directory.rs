@@ -189,11 +189,16 @@ async fn should_draw_again_when_a_generated_name_collides() {
     for _attempt in 0..3 {
         queue(&taken);
     }
-    let exhausted = workspaces
+    let fallback = workspaces
         .create(&tenant, None, now)
         .await
-        .expect_err("three collisions in a row");
-    assert_eq!(exhausted.code(), error_code::INTERNAL_DB_QUERY);
+        .expect("three collisions fall back to a unique UUIDv7-suffixed name");
+    assert_ne!(fallback.name, first.name);
+    assert!(
+        fallback.name.starts_with(&first.name),
+        "fallback keeps generated prefix: {}",
+        fallback.name
+    );
     fixture.cleanup().await;
 }
 

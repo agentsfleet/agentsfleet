@@ -57,12 +57,12 @@ impl Error {
             | ErrorKind::RenewalNoCredits
             | ErrorKind::MessageNoChannel
             | ErrorKind::Scrub { .. }
-            | ErrorKind::IntegrationNotConnected
+            | ErrorKind::AppNotConnected
             | ErrorKind::MintUnconfigured
             | ErrorKind::GithubReconnectRequired
             | ErrorKind::GithubMintFailed
-            | ErrorKind::ConnectorReconnectRequired
-            | ErrorKind::ConnectorMintFailed
+            | ErrorKind::AppReconnectRequired
+            | ErrorKind::AppMintFailed
             | ErrorKind::Web { .. }
             | ErrorKind::Notify { .. }
             | ErrorKind::AccessRestricted

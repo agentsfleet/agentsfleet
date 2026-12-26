@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use guffbolt::tools::browser::Browser;
 use guffbolt::tools::{Limits, Sessions};
 
-use crate::backed::{HTTP_MCP_CONNECTOR, McpConnector};
+use crate::backed::{HTTP_MCP_TRANSPORT, McpTransport};
 use crate::generic::RunMemory;
 use crate::sandbox::Checkout;
 use crate::verbs::RunVerbs;
@@ -66,7 +66,7 @@ pub struct Run<'run> {
     /// Enabled remote HTTPS MCP servers offered lazily through `tool_search`.
     pub mcp_servers: &'run [McpServerPolicy<'run>],
     /// Connector used to initialize remote HTTPS MCP servers for this run.
-    pub mcp_connector: &'run dyn McpConnector,
+    pub mcp_transport: &'run dyn McpTransport,
 }
 
 /// Each open call's number in its run, by the provider's id for the call.
@@ -120,7 +120,7 @@ impl<'run> Run<'run> {
             calls: CallNumbers::default(),
             task_source: Mutex::new(None),
             mcp_servers: &[],
-            mcp_connector: &HTTP_MCP_CONNECTOR,
+            mcp_transport: &HTTP_MCP_TRANSPORT,
         }
     }
 
@@ -181,10 +181,10 @@ impl<'run> Run<'run> {
         self
     }
 
-    /// The same run, connecting MCP servers through `mcp_connector`.
+    /// The same run, connecting MCP servers through `mcp_transport`.
     #[must_use]
-    pub const fn with_mcp_connector(mut self, mcp_connector: &'run dyn McpConnector) -> Self {
-        self.mcp_connector = mcp_connector;
+    pub const fn with_mcp_transport(mut self, mcp_transport: &'run dyn McpTransport) -> Self {
+        self.mcp_transport = mcp_transport;
         self
     }
 }

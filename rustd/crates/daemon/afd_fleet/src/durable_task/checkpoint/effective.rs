@@ -1,13 +1,12 @@
 //! Validate expanded base plus overlay, including links through other links
-//! and independent required versus build-cache ceilings.
+//! and the build cache's own ceilings.
 
 use crate::{Result, durable_task::DurableTaskRefusal};
 use af_wire::durable_task::{BuildCacheCaps, CheckpointEntry, CheckpointPage, CheckpointTier};
 use std::collections::{BTreeMap, BTreeSet};
 
+// limit: FS08
 const MAX_LINKS: usize = 40;
-/// Maximum required workspace entries admitted in one expanded checkpoint tree.
-pub(super) const MAX_REQUIRED_ENTRIES: usize = 400_000;
 
 struct Node {
     directory: bool,
@@ -25,7 +24,6 @@ struct Resolved {
 pub(super) struct Tree {
     nodes: BTreeMap<String, Node>,
     caps: BuildCacheCaps,
-    required_entries: usize,
     cache_entries: usize,
     cache_bytes: u64,
 }
@@ -41,7 +39,6 @@ impl Tree {
         Self {
             nodes: BTreeMap::new(),
             caps,
-            required_entries: 0,
             cache_entries: 0,
             cache_bytes: 0,
         }
@@ -91,12 +88,7 @@ impl Tree {
 
     fn account(&mut self, tier: CheckpointTier, size: u64) -> Result<()> {
         match tier {
-            CheckpointTier::Required => {
-                self.required_entries = self.required_entries.saturating_add(1);
-                if self.required_entries > MAX_REQUIRED_ENTRIES {
-                    return Err(DurableTaskRefusal::LimitExhausted.into());
-                }
-            }
+            CheckpointTier::Required => {}
             CheckpointTier::BuildCache => {
                 self.cache_entries = self.cache_entries.saturating_add(1);
                 self.cache_bytes = self
@@ -116,14 +108,9 @@ impl Tree {
     }
 
     fn unaccount(&mut self, node: &Node) {
-        match node.tier {
-            CheckpointTier::Required => {
-                self.required_entries = self.required_entries.saturating_sub(1);
-            }
-            CheckpointTier::BuildCache => {
-                self.cache_entries = self.cache_entries.saturating_sub(1);
-                self.cache_bytes = self.cache_bytes.saturating_sub(node.size);
-            }
+        if matches!(node.tier, CheckpointTier::BuildCache) {
+            self.cache_entries = self.cache_entries.saturating_sub(1);
+            self.cache_bytes = self.cache_bytes.saturating_sub(node.size);
         }
     }
 

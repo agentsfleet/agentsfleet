@@ -10,7 +10,6 @@ use serde_json::json;
 
 use super::{Inputs, NotifyReadiness, assemble};
 use crate::policy::catalog;
-use crate::policy::context::ToolWindows;
 use crate::policy::fixture::provider;
 use crate::policy::shape::Network;
 
@@ -29,7 +28,6 @@ fn inputs<'a>(declared: &'a Declared, provider: &'a Resolved) -> Inputs<'a> {
         repository_binding: None,
         provider,
         repair_branch: None,
-        windows: ToolWindows::default(),
         judged: false,
         durable_task: false,
         mcp_servers: &[],

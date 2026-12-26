@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 
 use crate::{
     error::{Result, query},
-    secrets::{Connector, Connectors, Supply, connector::SLACK_APP},
+    secrets::{AppCredential, AppCredentials, Supply, app::SLACK_APP},
 };
 
 const SELECT_SLACK_INSTALL: &str = include_str!("sql/select_slack_install.sql");
@@ -49,7 +49,7 @@ pub async fn inspect_on(
     connection: &mut PgConnection,
     tenant: &Uuid7,
     names: &[String],
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Result<Vec<CredentialInspection>> {
     let opened = vault
         .tenant_open_shared_on(connection, tenant, names)
@@ -60,19 +60,19 @@ pub async fn inspect_on(
             .bind(SLACK_APP)
             .fetch_optional(&mut *connection)
             .await
-            .map_err(query("read Slack connector install"))?
+            .map_err(query("read Slack app install"))?
     } else {
         None
     };
     Ok(opened
         .into_iter()
-        .map(|generation| inspect_one(generation, connectors, slack_team_id.as_deref()))
+        .map(|generation| inspect_one(generation, apps, slack_team_id.as_deref()))
         .collect())
 }
 
 fn inspect_one(
     opened: Generation,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
     slack_team_id: Option<&str>,
 ) -> CredentialInspection {
     let Generation {
@@ -91,14 +91,14 @@ fn inspect_one(
             handle.as_ref().is_some_and(|h| h.slack_usable(team_id)),
         )
     } else {
-        let connector = handle
+        let entry = handle
             .as_ref()
             .and_then(Handle::app)
-            .and_then(|id| connectors.resolve(&id));
-        let supply = connector.map_or(Supply::Inline, Connector::supply);
-        let exchange = connector.map(Connector::exchange);
+            .and_then(|id| apps.resolve(&id));
+        let supply = entry.map_or(Supply::Inline, AppCredential::supply);
+        let exchange = entry.map(AppCredential::exchange);
         (
-            connector.map(|c| c.name().to_owned()),
+            entry.map(|c| c.name().to_owned()),
             supply,
             handle.as_ref().and_then(Handle::connection_id),
             handle

@@ -8,13 +8,6 @@ use af_wire::memory::{MemoryDelta, MemoryRecallResponse, SharedMemory};
 
 use crate::error::Result;
 
-/// The most times one run asks `agentsfleetd` for memory its window missed.
-///
-/// Each ask is a round trip the model waits on; past this a run answers from
-/// what it already holds, so a model recalling in a loop costs the daemon a
-/// bounded handful of searches rather than one per turn.
-pub const RECALL_MISS_CAP: usize = 3;
-
 /// Asks `agentsfleetd` for memory the loaded window does not hold.
 #[async_trait::async_trait]
 pub trait Recall: Send + Sync + fmt::Debug {
@@ -22,7 +15,8 @@ pub trait Recall: Send + Sync + fmt::Debug {
     /// workspace's shared ones, at most `limit` of each.
     ///
     /// # Errors
-    /// `agentsfleetd` did not answer; the run answers from its window.
+    /// `agentsfleetd` did not answer; the run answers from its window, and
+    /// says the search was not completed.
     async fn recall(&self, query: &str, limit: usize) -> Result<MemoryRecallResponse<'static>>;
 }
 
@@ -120,6 +114,16 @@ impl<'m> Recalled<'m> {
     pub fn same_entry(&self, other: &Recalled<'_>) -> bool {
         self.delta.key == other.delta.key && self.writer == other.writer
     }
+}
+
+/// What a recall found, and whether it looked everywhere it could.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recollection<'m> {
+    /// The entries, best match first.
+    pub found: Vec<Recalled<'m>>,
+    /// False when `agentsfleetd` was asked for more and did not answer: what
+    /// was found is the window's, and more may be stored.
+    pub is_complete: bool,
 }
 
 impl<'m> Deref for Recalled<'m> {

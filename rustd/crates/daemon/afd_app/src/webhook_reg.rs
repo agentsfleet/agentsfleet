@@ -1,5 +1,5 @@
 //! Best-effort webhook auto-registration, refresh, cleanup, and organization
-//! discovery for OAuth connectors.
+//! discovery for OAuth apps.
 //!
 //! Jira Cloud and Zoho Desk register webhooks per tenant site/organization
 //! rather than per platform app:
@@ -26,7 +26,8 @@ pub use self::zoho_reg::{register_zoho, resolve_zoho_org_id, unregister_zoho};
 
 /// Timeout for best-effort Connect/Disconnect/Refresh webhook calls so a slow
 /// vendor endpoint never stalls an OAuth callback or shutdown drain.
-const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
+// limit: CN08
+pub const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Metadata field storing the remote provider webhook identifier (`Jira`, `Zoho`).
 pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";
@@ -57,7 +58,7 @@ pub const fn webhook_secret_key(provider: Provider) -> Option<&'static str> {
     }
 }
 
-/// Builds the public connector events URL from the deployment's API base URL.
+/// Builds the public app events URL from the deployment's API base URL.
 ///
 /// Optionally attaches `account_id` so tenant-scoped webhook deliveries identify
 /// their workspace even when a provider omits the account ID from its JSON body.
@@ -164,7 +165,7 @@ pub async fn register_jira(
     let parsed = send_registration_json(
         request,
         "jira",
-        "connector_webhook_registration_skipped",
+        "app_webhook_registration_skipped",
         "transport_error",
     )
     .await?;
@@ -184,7 +185,7 @@ pub async fn refresh_jira(
     access_token: &str,
     webhook_id: &str,
 ) -> bool {
-    let (provider, event) = ("jira", "connector_webhook_refresh_failed");
+    let (provider, event) = ("jira", "app_webhook_refresh_failed");
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook/refresh");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
         let reason = "invalid_url";
@@ -223,7 +224,7 @@ pub async fn unregister_jira(
     access_token: &str,
     webhook_id: &str,
 ) {
-    let (provider, event) = ("jira", "connector_webhook_unregister_failed");
+    let (provider, event) = ("jira", "app_webhook_unregister_failed");
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
         let reason = "invalid_url";
@@ -304,7 +305,7 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
     {
         let error_count = errors.len();
         let provider = "jira";
-        let event = "connector_webhook_registration_rejected";
+        let event = "app_webhook_registration_rejected";
         tracing::warn!(provider, error_count, event);
     }
     created
@@ -313,6 +314,7 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
 /// Upper bound on extracted vendor error code tokens logged in diagnostics;
 /// matches `af_core`'s bounded identifier cap so vendor responses cannot bloat
 /// structured log indices or leak prose payloads.
+// not a limit: a longer code is only left out of the log
 const MAX_VENDOR_ERROR_CODE_BYTES: usize = 64;
 
 /// Extracts a bounded, non-secret alphanumeric vendor error code (`errorCode` or `code`)

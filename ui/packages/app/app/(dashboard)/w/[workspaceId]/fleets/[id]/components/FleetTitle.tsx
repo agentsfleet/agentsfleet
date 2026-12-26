@@ -4,10 +4,10 @@ import type { FleetSettings } from "@/components/domain/fleet/FleetSettings";
 import { useEffect, useId, useRef, useState } from "react";
 import { FleetLayersIcon } from "@/components/layout/RailIcons";
 import { Button, Input, PageTitle, cn } from "@agentsfleet/design-system";
-import { FLEET_NAME_MAX_BYTES, fleetNameFromLabel } from "@/lib/chat-address";
+import { fleetNameFromLabel } from "@/lib/chat-address";
 
 type Edit = {text: string; error: string | null};
-const NAME_FORMAT = `Use up to ${FLEET_NAME_MAX_BYTES} letters, numbers, spaces or hyphens.`;
+const NAME_FORMAT = "Use letters, numbers, spaces or hyphens.";
 const SAVED_TINT_MS = 700;
 
 export function FleetTitle({name, rename}: {name: string; rename: ReturnType<typeof useFleetRename>}) {

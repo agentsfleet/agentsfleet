@@ -8,7 +8,7 @@ use afd_api_wire::access::{AccessEntry, AccessResponse, namespace, resource_type
 use afd_app::mcp::McpServerRecord;
 use afd_app::{App, Catalogued, Provider};
 use afd_approval::RestrictionRow;
-use afd_credential::secrets::{Connectors as _, Registry};
+use afd_credential::secrets::{AppCredentials as _, Registry};
 use afd_vault::{Kind, SecretSummary};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -66,12 +66,12 @@ pub(crate) async fn list<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
     let catalogue = services
-        .connectors()
+        .apps()
         .catalogue(services.platform_admin_workspace(), &owned.tenant)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
     let mcp_servers = services
-        .connectors()
+        .apps()
         .mcp()
         .list(&owned.tenant)
         .await

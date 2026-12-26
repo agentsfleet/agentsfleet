@@ -113,7 +113,7 @@ fn bare_payload() -> RunPayload<'static> {
         "event_type":"chat","request_json":"{\"message\":\"hi\"}","created_at":"1970-01-01T00:00:00.000Z"},
         "policy":{"network_policy":{},"tools":[],"secrets_map":null,"mintable":[],"provider":"p",
         "api_key":"k","inference_host":"h","base_url":null,"repository_binding":null,
-        "context":{"tool_window":1,"memory_checkpoint_every":1,"stage_chunk_threshold":0.5,"model":"m","context_cap_tokens":0}},
+        "context":{"memory_checkpoint_every":1,"stage_chunk_threshold":0.5,"model":"m","context_cap_tokens":0}},
         "name":"fleet","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":false,
         "owner":{"kind":"fleet","fleet_id":"f1"}}"#;
     serde_json::from_str(raw).unwrap()

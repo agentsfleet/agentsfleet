@@ -5,8 +5,8 @@ use afd_auth::Scope;
 use super::path::tenant_path;
 use super::{Guard, NONE, RouteClass, RouteMeta, Scopes, Verb};
 
-const CONNECTOR_READ: &[Scope] = &[Scope::AppRead];
-const CONNECTOR_WRITE: &[Scope] = &[Scope::AppWrite];
+const APP_READ: &[Scope] = &[Scope::AppRead];
+const APP_WRITE: &[Scope] = &[Scope::AppWrite];
 
 /// Connecting an organization to something outside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -79,32 +79,32 @@ impl AppRoute {
             Self::Connect => (
                 Guard::Bearer,
                 tenant_path!("/apps/{provider}/connect"),
-                Scopes::Always(CONNECTOR_WRITE),
+                Scopes::Always(APP_WRITE),
             ),
             Self::Status => (
                 Guard::Bearer,
                 tenant_path!("/apps/{provider}"),
-                Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
+                Scopes::rw(APP_READ, APP_WRITE),
             ),
             Self::Catalog => (
                 Guard::Bearer,
                 tenant_path!("/apps"),
-                Scopes::Always(CONNECTOR_READ),
+                Scopes::Always(APP_READ),
             ),
             Self::GithubRepositories => (
                 Guard::Bearer,
                 tenant_path!("/apps/github/repositories"),
-                Scopes::Always(CONNECTOR_READ),
+                Scopes::Always(APP_READ),
             ),
             Self::GithubRepositoryBranches => (
                 Guard::Bearer,
                 tenant_path!("/apps/github/repositories/{owner}/{name}/branches"),
-                Scopes::Always(CONNECTOR_READ),
+                Scopes::Always(APP_READ),
             ),
             Self::Complete => (
                 Guard::Bearer,
                 "/v1/apps/{provider}/callback",
-                Scopes::Always(CONNECTOR_WRITE),
+                Scopes::Always(APP_WRITE),
             ),
             // `WebhookSignature` rather than `Open`, and the difference is a
             // claim rather than a layer: `plane_of` answers `None` for both,
@@ -121,17 +121,17 @@ impl AppRoute {
             Self::McpServers => (
                 Guard::Bearer,
                 tenant_path!("/mcp-servers"),
-                Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
+                Scopes::rw(APP_READ, APP_WRITE),
             ),
             Self::McpServer => (
                 Guard::Bearer,
                 tenant_path!("/mcp-servers/{server_id}"),
-                Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
+                Scopes::rw(APP_READ, APP_WRITE),
             ),
             Self::McpServerProbe => (
                 Guard::Bearer,
                 tenant_path!("/mcp-servers/{server_id}/probe"),
-                Scopes::Always(CONNECTOR_WRITE),
+                Scopes::Always(APP_WRITE),
             ),
         };
         let meta = RouteMeta::new(guard, RouteClass::Api, template, scopes);

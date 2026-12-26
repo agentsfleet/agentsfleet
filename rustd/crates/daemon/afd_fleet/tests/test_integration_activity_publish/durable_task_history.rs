@@ -65,6 +65,7 @@ async fn write(
         turn_id: run.turn_id.clone(),
         run_created_at: run.now,
         turn_created_at: run.now,
+        lane: af_observability::metrics::label::fleet::DeliveryLane::Task,
         timing_eligible: true,
         fence: run.fence.as_i64(),
     };

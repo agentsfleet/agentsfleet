@@ -3,7 +3,7 @@ import {StreamLifetime} from "@/lib/api/stream-lifetime";
 
 const FRAME = new TextEncoder().encode("id: 7\nevent: message.running\ndata: {}\n\n");
 const ROTATION_MS = 240_000;
-const HANDSHAKE_MS = 30_000;
+const SLOW_OPEN_MS = 120_000;
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -12,9 +12,11 @@ afterEach(() => {
 });
 
 describe("stream lifetime", () => {
-  it("aborts an upstream that never returns headers and releases both deadlines", async () => {
+  it("waits for an upstream that is slow to open, and ends it at the renewal", async () => {
     const lifetime = new StreamLifetime(new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(HANDSHAKE_MS);
+    await vi.advanceTimersByTimeAsync(ROTATION_MS - 1);
+    expect(lifetime.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     expect(lifetime.signal.aborted).toBe(true);
     lifetime.dispose();
   });
@@ -36,9 +38,9 @@ describe("stream lifetime", () => {
 
   it("counts body lifetime from request start rather than adding it after headers", async () => {
     const lifetime = new StreamLifetime(new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(HANDSHAKE_MS - 1);
+    await vi.advanceTimersByTimeAsync(SLOW_OPEN_MS);
     const reader = lifetime.wrap(new ReadableStream<Uint8Array>())!.getReader();
-    await vi.advanceTimersByTimeAsync(ROTATION_MS - HANDSHAKE_MS + 1);
+    await vi.advanceTimersByTimeAsync(ROTATION_MS - SLOW_OPEN_MS);
     expect(await reader.read()).toEqual({done: true, value: undefined});
     expect(lifetime.signal.aborted).toBe(true);
   });
@@ -102,7 +104,7 @@ describe("stream lifetime", () => {
     expect(source.locked).toBe(false);
   });
 
-  it("releases deadlines for a response without a body", () => {
+  it("releases the renewal for a response without a body", () => {
     const lifetime = new StreamLifetime(new AbortController().signal);
     expect(lifetime.wrap(null)).toBeNull();
     expect(lifetime.signal.aborted).toBe(true);

@@ -66,7 +66,7 @@ async fn the_browser_refuses_a_host_a_private_fleet_lacks() {
     .await
     .unwrap_err();
     assert_eq!(refused.code.as_str(), "host_not_allowed");
-    assert!(refused.detail.contains("Allow all"));
+    assert!(refused.detail.contains("Public internet"));
     let allowed = check_browser_request(
         &mut guard,
         &FixtureResolver,

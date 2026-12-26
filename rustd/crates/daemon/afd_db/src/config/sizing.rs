@@ -43,6 +43,7 @@ pub(super) const fn pool_size_default() -> u32 {
     /// Ordinary slots this service may take of a stock hundred-connection
     /// Postgres, after the three superuser reservations and a margin for the
     /// migrator, operator sessions, and monitoring.
+    // limit: DB01
     const SERVICE_CONNECTION_BUDGET: u32 = 80;
 
     /// Replicas expected to share that budget.
@@ -74,6 +75,7 @@ pub(super) const fn pool_size_default() -> u32 {
 /// The right number is a measured steady-state concurrency, which this file
 /// cannot know; `DATABASE_MIN_POOL_SIZE` is where a measured one goes.
 pub(super) fn min_connections_default(max_connections: u32) -> u32 {
+    // limit: DB02
     const WARM_FRACTION: u32 = 4;
     (max_connections / WARM_FRACTION).max(1)
 }
@@ -108,6 +110,7 @@ pub(super) fn min_connections_default(max_connections: u32) -> u32 {
 /// A deployment whose database is in the same region can lower it with
 /// `DATABASE_ACQUIRE_TIMEOUT_MS`. Do not lower it below the p99 establishment
 /// that deployment actually measures.
+// limit: DB03
 pub(super) const ACQUIRE_TIMEOUT_DEFAULT: Duration = Duration::from_secs(5);
 
 /// The handshake budget for the BOOT PROBE, which is the one place this crate
@@ -115,4 +118,5 @@ pub(super) const ACQUIRE_TIMEOUT_DEFAULT: Duration = Duration::from_secs(5);
 ///
 /// Not the pool's: see [`ACQUIRE_TIMEOUT_DEFAULT`] for why the pool cannot
 /// be given a separate one. Not tunable per role.
+// limit: DB04
 pub(super) const CONNECT_TIMEOUT_DEFAULT: Duration = Duration::from_secs(10);

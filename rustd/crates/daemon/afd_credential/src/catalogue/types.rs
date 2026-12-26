@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 /// The longest continuation a model list accepts.
-const MAX_CURSOR_BYTES: usize = 4096;
+// limit: DM11
+const MAX_CURSOR_BYTES: usize = af_validate::TEXT_MAX_CHARS;
 
 fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     deserializer: D,

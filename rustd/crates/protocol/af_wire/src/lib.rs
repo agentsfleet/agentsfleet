@@ -25,8 +25,8 @@
 //! `af_core`. Validation belongs at the service boundary,
 //! and doing it at parse would break the thing this layer exists to guarantee:
 //! `af_core::limits::WorkerCount` clamps on deserialize, so a payload carrying
-//! `worker_count: 168` would decode to `64` and re-serialize to `64` — a byte
-//! mismatch against a fixture that carries `168`, because the daemon clamps at
+//! `worker_count: 0` would decode to `1` and re-serialize to `1` — a byte
+//! mismatch against a fixture that carries `0`, because the daemon clamps at
 //! assignment rather than at parse.
 //!
 //! # `skip_serializing_if` is for receivers that refuse unknown fields

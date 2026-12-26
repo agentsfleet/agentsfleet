@@ -90,8 +90,7 @@ impl ConnectionServices {
             .output
             .reserve(StreamKind::Work, &self.handle.stop, deadline)
             .await?;
-        self.cache
-            .insert(assigned, self.gateway.inner.dependencies.wall_clock.now())?;
+        self.cache.insert(assigned);
         self.handle.snapshot.lock().issued()?;
         Ok(StreamWriters::send_reserved(permit, frame))
     }

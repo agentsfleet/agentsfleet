@@ -7,7 +7,7 @@ pub(super) const WEB: &[Problem] = &[
         code: error_code::WEB_NETWORK_RESTRICTED,
         status: 403,
         title: "Fleet web access is restricted",
-        hint: "Enable Allow all on the fleet to use web search and vendor page reads.",
+        hint: "Turn on Public internet in the fleet's Network section to use web search and vendor page reads.",
         user_message: None,
     },
     Problem {

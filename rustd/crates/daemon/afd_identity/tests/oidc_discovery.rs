@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use afd_auth::principal::Subject;
 use afd_auth::verifier::{VerifiedProfile, VerifyError};
+use afd_identity::provider::USER_MAX_RESPONSE_BYTES;
 use afd_identity::{ClaimUnavailable, Transport, UserInfoClient, discover};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -242,7 +243,7 @@ async fn oidc_discovery_and_userinfo_reject_oversized_malformed_and_unreachable_
     );
     bad_json_handle.await.expect("bad json server done");
 
-    let huge_discovery = vec![b' '; 70 * 1024];
+    let huge_discovery = vec![b' '; USER_MAX_RESPONSE_BYTES + 1];
     let (huge_disc_url, huge_disc_handle) = serve_http(200, huge_discovery).await;
     assert_eq!(
         discover(&huge_disc_url, TIMEOUT, &Transport::Direct).await,
@@ -274,7 +275,7 @@ async fn oidc_discovery_and_userinfo_reject_oversized_malformed_and_unreachable_
         Err(ClaimUnavailable::Unreachable)
     );
 
-    let huge_userinfo = vec![b'a'; 70 * 1024];
+    let huge_userinfo = vec![b'a'; USER_MAX_RESPONSE_BYTES + 1];
     let (huge_ui_url, huge_ui_handle) = serve_http(200, huge_userinfo).await;
     let huge_ui_client =
         UserInfoClient::new(huge_ui_url, TIMEOUT, &Transport::Direct).expect("client");

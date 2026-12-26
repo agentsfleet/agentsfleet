@@ -21,7 +21,7 @@ async fn another_replica_waits_for_the_refresh_owner_and_recovers_an_abandoned_c
     let lease = Duration::from_secs(30);
     let current = claim(conn.as_mut(), &round.tenant, provider.id(), lease).await;
     assert_eq!(vendor.refreshes(), 0);
-    let other = round.connectors.mcp();
+    let other = round.apps.mcp();
     let recovery = {
         let waiting = other.refresh_hosted(&round.tenant, provider, later);
         tokio::pin!(waiting);
@@ -120,7 +120,7 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
         serde_json::from_slice::<serde_json::Value>(stored.bytes.expose()).expect("grant JSON")
     };
     let original = read_grant().await;
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
     let refresh = || servers.refresh_hosted(&round.tenant, provider, later);
     for _response in REPLIES.iter().take(3) {
@@ -202,7 +202,7 @@ async fn renew_during(
 ) -> afd_app::Result<()> {
     let answer = vendor.requests.lock().await;
     let asked = vendor.refreshes() + 1;
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let person = async {
         while vendor.refreshes() < asked {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -262,7 +262,7 @@ async fn testing_a_connection_renews_its_token_first() {
     let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
     connect_hosted(&round, provider, HOSTED_APP_BAG).await;
     let probe = Arc::new(StubProbe::new("renewed-access"));
-    let servers = round.connectors.clone().with_mcp_probe(probe).mcp();
+    let servers = round.apps.clone().with_mcp_probe(probe).mcp();
     let connected = servers.list(&round.tenant).await.expect("list");
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
     let server = connected.first().expect("the connected app");
@@ -290,7 +290,7 @@ async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
     let (round, migrator) = Round::create_private(&vendor).await;
     drop(migrator);
     let notion_slug = enable_hosted_and_docs(&round).await;
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let ready_slugs = async || {
         let ready = servers
             .list_enabled(&round.tenant)
@@ -309,7 +309,7 @@ async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
 async fn enable_hosted_and_docs(round: &Round) -> String {
     let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
     connect_hosted(round, provider, HOSTED_APP_BAG).await;
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let mut existing = servers
         .list(&round.tenant)
         .await

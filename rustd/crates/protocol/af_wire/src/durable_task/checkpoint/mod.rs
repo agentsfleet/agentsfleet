@@ -33,6 +33,7 @@ pub const CHECKPOINT_BUILD_CACHE_KIND: &str = "build_cache";
 /// Current independently validated capture/restore format.
 pub const CHECKPOINT_FORMAT: u32 = 2;
 /// Largest plaintext chunk retained in one authenticated buffer.
+// limit: FS07
 pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
 /// The most one stored object takes.
 ///
@@ -41,6 +42,7 @@ pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
 /// which asserts the sum.
 pub const CHECKPOINT_STORED_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + 16 + 1;
 /// Maximum bytes in a complete serialized page.
+// limit: FS07
 pub const CHECKPOINT_PAGE_BYTES: usize = 1024 * 1024;
 /// Maximum objects registered or authorized in one request.
 pub const CHECKPOINT_BATCH: usize = 256;

@@ -25,9 +25,11 @@ pub struct FleetResponse<'a, S = Value> {
     /// Whether its HTTP tools may also reach the package registries. A new
     /// fleet may not.
     pub package_domains: bool,
-    /// Stored schedule observations.
-    #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
-    pub schedules: Vec<S>,
+    /// The first page of its schedules, oldest first, as
+    /// `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules` lists
+    /// them; `next_cursor` continues there.
+    #[cfg_attr(feature = "openapi", schema(value_type = crate::page::CursorPage<crate::schedule::View<'static>>))]
+    pub schedules: crate::page::CursorPage<S>,
     /// What else may wake it, as its rows hold them.
     pub triggers: Vec<super::Trigger<'a>>,
     /// Active per-fleet access restrictions (workspace apps, secrets, or MCP servers opted out).

@@ -134,7 +134,7 @@ fn assert_sent_as_listed(row: &Value, consent: &url::Url) {
 /// This organization's card for `id`, as the dashboard would list it.
 pub(super) async fn card(round: &Round, id: &str) -> Option<Catalogued> {
     round
-        .connectors
+        .apps
         .catalogue(Some(&round.admin), &round.tenant)
         .await
         .expect("the published apps list")
@@ -162,7 +162,7 @@ async fn every_published_row_is_one_the_daemon_lists() {
     for native in Provider::ALL {
         assert!(published.contains_key(native.id()), "`{native}` has a row");
     }
-    let listed = round.connectors.mcp().apps().await.expect("the list reads");
+    let listed = round.apps.mcp().apps().await.expect("the list reads");
     let listed: BTreeSet<&str> = listed.iter().map(|app| app.id.as_str()).collect();
     for id in published.keys() {
         assert!(listed.contains(id.as_str()), "`{id}` was left out");
@@ -193,7 +193,7 @@ async fn each_app_with_code_of_its_own_connects_as_its_row_lists() {
             assert_shown_as_listed(&round, provider, row).await;
         }
     }
-    round.connectors.shutdown_webhooks().await;
+    round.apps.shutdown_webhooks().await;
     round.cleanup().await;
 }
 
@@ -251,7 +251,7 @@ async fn a_row_this_daemon_cannot_use_costs_that_app_alone() {
     let unknown = with(native_entry(Provider::Slack), &json!({"id": "dropbox"}));
     publish_row(&round.lane, &unknown).await;
 
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let capture = Capture::install();
     let listed = servers.apps().await.expect("the list reads");
     let left_out: Vec<String> = capture
@@ -281,7 +281,7 @@ async fn a_connection_needs_no_row_and_a_new_one_does() {
     let vendor = FakeAtlassian::serving().await;
     let (round, migrator) = Round::create_private(&vendor).await;
     drop(migrator);
-    let (connectors, tenant) = (&round.connectors, &round.tenant);
+    let (apps, tenant) = (&round.apps, &round.tenant);
     let slack = Provider::Slack;
     round
         .grants()
@@ -289,12 +289,12 @@ async fn a_connection_needs_no_row_and_a_new_one_does() {
         .await
         .expect("an earlier connect landed");
 
-    let held = connectors.connection(tenant, slack).await;
+    let held = apps.connection(tenant, slack).await;
     assert!(held.expect("the status reads").is_some());
-    let bot = connectors.bot_identity(tenant, slack).await;
+    let bot = apps.bot_identity(tenant, slack).await;
     assert!(bot.expect("the reply's token reads").is_some());
     assert!(matches!(start(&round, slack).await, Started::Unlisted));
-    let forgotten = connectors.forget(tenant, slack).await;
+    let forgotten = apps.forget(tenant, slack).await;
     assert_eq!(forgotten.expect("a disconnect"), Forgotten::Disconnected);
     round.drop_private().await;
 }
@@ -320,7 +320,7 @@ async fn a_retired_app_takes_nobody_new_and_keeps_who_it_has() {
         let held = card(&round, app.id()).await.expect("it is still held");
         assert!(held.connected && !held.configured, "`{app}`");
 
-        let forgotten = round.connectors.forget(&round.tenant, retired).await;
+        let forgotten = round.apps.forget(&round.tenant, retired).await;
         assert_eq!(forgotten.expect("a disconnect"), Forgotten::Disconnected);
         assert_eq!(card(&round, app.id()).await, None, "`{app}`");
     }

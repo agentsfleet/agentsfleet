@@ -24,6 +24,7 @@ use crate::tools::env::{Ending, Feed, Spawn, Stream};
 
 /// How long a process's output may stay open after it exits, held by
 /// something it started, before its output is given up.
+// limit: TL08
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// How much one read of a pipe takes.
 pub(super) const READ_CHUNK: usize = 16 * 1024;

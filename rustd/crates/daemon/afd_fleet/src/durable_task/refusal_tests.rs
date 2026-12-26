@@ -27,6 +27,11 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
             "the task has no accepted native target binding",
         ),
         (
+            DurableTaskRefusal::TreeDiffers,
+            "UZ-DT-004",
+            "The files GitHub would hold after this change are not the files that were tested. Nothing was published.",
+        ),
+        (
             DurableTaskRefusal::LimitExhausted,
             "UZ-DT-005",
             "a checkpoint storage ceiling or task counter is exhausted",

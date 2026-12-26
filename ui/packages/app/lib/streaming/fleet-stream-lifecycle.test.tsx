@@ -9,12 +9,14 @@ import { mergeLifecycleCards, type FleetProcessCard } from "./fleet-stream-lifec
 import { evt, row } from "@/tests/helpers/fleet-stream-fixtures";
 
 vi.mock("@/lib/api/client", () => ({
-  request: vi.fn(async (path: string) => ({ subagents: [], path })),
+  request: vi.fn(async (path: string) => path.endsWith("?starting_after=next")
+    ? { items: [{ role: "older" }], total: null, next_cursor: null }
+    : { items: [{ role: "newer" }], total: null, next_cursor: "next" }),
 }));
 
 vi.mock("@/lib/api/live-json-proxy", () => ({
-  proxyJsonGet: vi.fn(async (_req: Request, segments: readonly string[]) =>
-    new Response(JSON.stringify({ segments }), { status: 200 }),
+  proxyJsonGet: vi.fn(async (_req: Request, segments: readonly string[], forwarded: readonly string[]) =>
+    new Response(JSON.stringify({ segments, forwarded }), { status: 200 }),
   ),
 }));
 
@@ -243,10 +245,10 @@ describe("Web App subagent and process lifecycle streaming", () => {
     expect(screen.queryByLabelText("Subagents")).toBeNull();
   });
 
-  it("builds subagents proxy URL, calls REST listFleetSubagents, and proxies GET", async () => {
+  it("builds the subagents URL, reads every page of the list, and proxies GET with its cursor", async () => {
     expect(fleetSubagentsUrl("ws/1", "fl/2")).toBe("/live/v1/workspaces/ws%2F1/fleets/fl%2F2/subagents");
     const listRes = await listFleetSubagents("ws-1", "fl-1", "tok");
-    expect(listRes).toMatchObject({ subagents: [] });
+    expect(listRes.map((row) => row.role)).toEqual(["newer", "older"]);
 
     const proxyRes = await getSubagentsProxy(new Request("https://app.test/live"), {
       params: Promise.resolve({ workspaceId: "ws-1", fleetId: "fl-1" }),
@@ -254,6 +256,7 @@ describe("Web App subagent and process lifecycle streaming", () => {
     expect(proxyRes.status).toBe(200);
     expect(await proxyRes.json()).toEqual({
       segments: ["workspaces", "ws-1", "fleets", "fl-1", "subagents"],
+      forwarded: ["starting_after", "limit"],
     });
   });
 });

@@ -69,6 +69,9 @@ closed_set! {
         Limit => "limit",
         /// The goal check stopped the task, and its recorded call supports the stop.
         Blocked => "blocked",
+        /// A run ended with no result this daemon could verify, so its task is
+        /// blocked until a person resumes it.
+        Unverified => "unverified",
         /// A required prerequisite or dependency is unavailable.
         Unavailable => "unavailable",
         /// An acquisition, query or connected read exceeded its native deadline.

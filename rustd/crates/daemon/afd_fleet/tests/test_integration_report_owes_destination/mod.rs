@@ -69,7 +69,7 @@ async fn answer_is_owed_to_the_recorded_destination() {
             Producer::Webhook,
             "asked-in-a-thread",
             Reply::To {
-                connector: Provider::Slack.id(),
+                app: Provider::Slack.id(),
                 address: THREAD,
             },
         )
@@ -101,7 +101,7 @@ async fn the_model_provider_never_reaches_the_ledger() {
             Producer::Webhook,
             "thread",
             Reply::To {
-                connector: Provider::Slack.id(),
+                app: Provider::Slack.id(),
                 address: THREAD,
             },
         )
@@ -188,7 +188,7 @@ async fn an_unknown_recorded_connector_owes_nothing() {
             Producer::Webhook,
             "asked-through-nothing",
             Reply::To {
-                connector: UNKNOWN_CONNECTOR,
+                app: UNKNOWN_CONNECTOR,
                 address: THREAD,
             },
         )

@@ -39,6 +39,6 @@ pub use self::config::{
 };
 pub use self::error::{Error, Refused, Result};
 pub use self::pipelines::{
-    Builder, COLLECT_INTERVAL, Exports, SPAN_BATCH, SPAN_QUEUE, SPAN_SEND_EVERY, SpanEnd,
+    Builder, COLLECT_INTERVAL, Exports, SPAN_BATCH, SPAN_QUEUE, SPAN_SEND_EVERY,
 };
 pub use self::resource::Service;

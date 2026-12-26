@@ -5,14 +5,14 @@ use super::*;
 // Value: protects=every provider and model shares one estimate, so changing
 // either never bypasses the input reservation; seam=the public counter.
 #[test]
-fn every_text_is_two_utf8_bytes_a_token_rounded_up() {
+fn every_text_is_four_utf8_bytes_a_token_rounded_up() {
     for (text, estimate) in [
         ("", 0),
         ("a", 1),
-        ("hello world", 6),
-        ("🌿", 2),
-        ("Cafe\u{301}", 3),
-        ("<tool_call>", 6),
+        ("hello world", 3),
+        ("🌿", 1),
+        ("Cafe\u{301}", 2),
+        ("<tool_call>", 3),
     ] {
         assert_eq!(input_tokens(text), estimate, "{text:?}");
     }

@@ -41,7 +41,7 @@ It skips optional sections when the run has nothing to include.
 4. `## Environment` describes network access and gives the working directory if the run has a sandbox.
    It notes that attached files live under `/workspace/.agentsfleet/uploads/<id>/<name>` and lists the sandbox converters (`pdftotext`, `pdftoppm`, `pdfinfo`, `pandoc`).
    It explains how files reach the model according to the model's `inputs` capabilities.
-5. The builder adds available integrations, then `## Workspace` for checked-out repositories.
+5. The builder adds available apps, then `## Workspace` for checked-out repositories.
    `## Trusted repair context` identifies the branches the run can change.
 6. The builder lists merged changes from subagent workspaces, then adds matching facts under `## Relevant memory`.
 7. The last line gives the run's date in UTC.
@@ -104,17 +104,17 @@ The runner sends a [stored secret](user_flow.md#access) only to its configured `
 Two fleet settings control [outbound network access](runner_execution.md#network-egress).
 The runner's own network restrictions always apply.
 
-- **Restrict** (`deny_all_egress`) blocks public internet access.
+- With both switches off (`deny_all_egress`), the fleet reaches no public address.
 - **Packages** (`allow_list_egress`) allows only public registries for packages, source code and containers.
-- **Allow all** (`allow_all`) allows public internet access and enabled remote HTTPS servers that use the Model Context Protocol (MCP).
+- **Public internet** (`allow_all`) allows public internet access and enabled remote HTTPS servers that use the Model Context Protocol (MCP).
 
-Remote MCP servers require **Allow all**.
+Remote MCP servers require **Public internet**.
 Enabling a server never widens a fleet's network access.
 
 The daemon and supervisor protect credentials throughout the run.
 
 - The vault encrypts each row separately.
-  For [integrations](apps.md#connecting-a-provider) that issue tokens on demand, it stores a reference to the credential.
+  For [apps](apps.md#connecting-a-provider) that issue tokens on demand, it stores a reference to the credential.
 - The platform keeps raw secret values out of logs, model context and saved turns.
 - The [GitHub App](apps.md#github-app-from-install-to-a-routed-event) private key stays in the daemon.
   It never appears in run data, `secrets_map` or the runner.

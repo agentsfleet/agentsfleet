@@ -15,8 +15,6 @@ const CONTEXT_UPDATE: &str = "fleet_repository.update";
 const CONTEXT_REMOVE: &str = "fleet_repository.remove";
 
 const ACTIVE_STATUS: &str = "active";
-/// Bounded by Postgres insert budget and Firecracker checkout disk/startup budgets.
-const MAX_FLEET_REPOSITORIES: usize = 50;
 
 /// Returns the final checkout directory name (`name` in `owner/name` or
 /// `group/subgroup/name`) used when cloning a repository into the sandbox.
@@ -52,8 +50,6 @@ pub enum AddRepositoryOutcome {
     FleetArchived,
     /// Another configured repository already uses the same checkout folder basename.
     BasenameConflict,
-    /// The fleet already holds the maximum number of checkout repositories.
-    LimitReached,
 }
 
 /// Outcome of updating a configured checkout repository's base branch.
@@ -193,13 +189,6 @@ impl FleetRepositories {
                 .filter_map(StoredRepository::into_row)
                 .collect();
         let target_base = repository_basename(repository);
-        let already_present = existing_rows.iter().any(|row| {
-            row.provider.eq_ignore_ascii_case(provider)
-                && row.repository.eq_ignore_ascii_case(repository)
-        });
-        if !already_present && existing_rows.len() >= MAX_FLEET_REPOSITORIES {
-            return Ok(AddRepositoryOutcome::LimitReached);
-        }
         let collides = existing_rows.iter().any(|row| {
             let same_repo = row.provider.eq_ignore_ascii_case(provider)
                 && row.repository.eq_ignore_ascii_case(repository);

@@ -15,7 +15,6 @@ use crate::error::{Result, query};
 use crate::store::Refused;
 
 const CONTEXT_INSERT: &str = "insert timer";
-const CONTEXT_LIST: &str = "list fleet timers";
 const CONTEXT_CANCEL: &str = "cancel fleet timer";
 const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
@@ -26,7 +25,7 @@ const EVENT_SYSTEM_ARM_FAILED: &str = "timer_system_arm_failed";
 /// Store for creating, listing, and cancelling PostgreSQL timers.
 #[derive(Debug, Clone)]
 pub struct TimerStore {
-    database: Db,
+    pub(super) database: Db,
     bus: Handle,
     entropy: Entropy,
 }
@@ -137,21 +136,6 @@ impl TimerStore {
             .await
             .map_err(query(CONTEXT_INSERT))?;
         Timer::try_from(row)
-    }
-
-    /// Lists active user-visible (`one_shot`, `cron`) timers for `fleet_id`.
-    ///
-    /// # Errors
-    /// Propagates datastore or row-decoding failures.
-    pub async fn list_for_fleet(&self, fleet_id: &Uuid7) -> Result<Vec<Timer>> {
-        let mut conn = self.database.acquire().await?;
-        let rows: Vec<TimerRow> = sqlx::query_as(queries::LIST_FLEET_TIMERS)
-            .bind(fleet_id)
-            .bind(TimerType::USER_VISIBLE)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_LIST))?;
-        rows.into_iter().map(Timer::try_from).collect()
     }
 
     /// Cancels an active user-visible timer owned by `fleet_id`.
@@ -267,29 +251,6 @@ impl TimerStore {
             .await
             .map_err(query(CONTEXT_CANCEL_TASK))?;
         Ok(done.rows_affected())
-    }
-
-    /// Returns `(total, active)` counts of timers matching `(durable_task_id, timer_type, prompt)`.
-    ///
-    /// # Errors
-    /// Propagates datastore failures.
-    pub async fn count_for_task_prompt(
-        conn: &mut PgConnection,
-        durable_task_id: &Uuid7,
-        timer_type: TimerType,
-        prompt: &str,
-    ) -> Result<(u32, u32)> {
-        let (total, active): (i64, i64) = sqlx::query_as(queries::COUNT_TASK_TIMERS_BY_TYPE_PROMPT)
-            .bind(durable_task_id)
-            .bind(timer_type.as_str())
-            .bind(prompt)
-            .fetch_one(conn)
-            .await
-            .map_err(query(CONTEXT_LIST))?;
-        Ok((
-            u32::try_from(total).unwrap_or(u32::MAX),
-            u32::try_from(active).unwrap_or(u32::MAX),
-        ))
     }
 
     /// Cancels a single active timer by id on the caller's connection.

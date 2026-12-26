@@ -217,8 +217,8 @@ fn optional_fields_follow_absent_and_null_rules() {
     let (resolved_text, resolved) = rendered(&TailFrame::GateResolved {
         gate_id: Cow::Borrowed("g"),
         turn_id: None,
-        status: Cow::Borrowed("timed_out"),
-        resolved_by: Cow::Borrowed("sweeper"),
+        status: Cow::Borrowed("archived"),
+        resolved_by: Cow::Borrowed("system"),
         pending_approvals: 0,
         counters: None,
     });

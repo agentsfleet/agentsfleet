@@ -1,4 +1,4 @@
-//! The server, API, database, bus, runner, turn, context and billing values.
+//! The server, API, database, bus, runner, turn and billing values.
 
 use std::time::Duration;
 
@@ -69,15 +69,9 @@ fn database_values_are_defaults_the_environment_overrides() -> Checked {
 }
 
 #[test]
-fn nats_values_bound_the_wake_queue() -> Checked {
-    let tuning = tuned("[nats]\ndefault_wake_queue_size=8\nmax_wake_queue_size=128")?;
-    assert_eq!(
-        tuning.wake,
-        afd_bus::wake::QueueBounds {
-            default: 8,
-            max: 128
-        }
-    );
+fn nats_values_size_the_wake_queue() -> Checked {
+    let tuning = tuned("[nats]\ndefault_wake_queue_size=8")?;
+    assert_eq!(tuning.default_wake_queue_size, 8);
     Ok(())
 }
 
@@ -127,31 +121,6 @@ fn turns_values_reach_the_runtime() -> Checked {
             checkpoints.orphan_after_minutes
         ),
         (2, 3, 4, 5)
-    );
-    Ok(())
-}
-
-#[test]
-fn context_values_reach_the_runtime() -> Checked {
-    let tuning = tuned(
-        "[context]\nsmall_model_max_tokens=1000\nlarge_model_min_tokens=2000\n\
-         small_tool_window_count=1\ndefault_tool_window_count=2\nlarge_tool_window_count=3",
-    )?;
-    let context = tuning.context;
-    assert_eq!(
-        (
-            context.small_model_max_tokens,
-            context.large_model_min_tokens
-        ),
-        (1_000, 2_000)
-    );
-    assert_eq!(
-        (
-            context.small_tool_window_count,
-            context.default_tool_window_count,
-            context.large_tool_window_count
-        ),
-        (1, 2, 3)
     );
     Ok(())
 }

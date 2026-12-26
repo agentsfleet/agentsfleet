@@ -223,7 +223,7 @@ test("fleet list calls the paginated endpoint and prints rows", async () => {
     // The hint names a command that exists: `list` lives under `fleet`, so
     // the retired root spelling `agentsfleet list` would be a copy-paste that
     // errors.
-    assert.ok(text.includes("agentsfleet fleet list --starting-after"));
+    assert.ok(text.includes("agentsfleet fleet list --limit=2 --starting-after=1713700000000:zom_2"));
     assert.ok(!/agentsfleet list\b/.test(text));
   });
 });

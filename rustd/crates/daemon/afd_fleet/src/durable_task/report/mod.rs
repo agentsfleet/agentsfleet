@@ -66,7 +66,7 @@ pub struct PreparedReport {
     dependency: Option<Snapshot>,
     /// The credential that read `dependency`, for the read after a wait is armed.
     reader: Option<Reader>,
-    wake: Option<Continuation>,
+    wake: Continuation,
     /// Why the goal check stopped the task, for a `Blocked` naming its call.
     stop: Option<af_wire::decision::GoalStop>,
     /// When the pull request moved during a failed or stopped run, restarts ready on the new head.
@@ -122,7 +122,7 @@ impl DurableTaskReportOwner for DurableTasks {
 #[derive(Debug)]
 pub struct DurableTaskSettlement<'a> {
     plan: &'a PreparedReport,
-    turn: Option<afd_turns::PreparedTurn<'a>>,
+    turn: afd_turns::PreparedTurn<'a>,
 }
 
 impl DurableTaskSettlement<'_> {
@@ -136,10 +136,7 @@ impl DurableTaskSettlement<'_> {
 impl PreparedReport {
     /// Prepare the continuation turn before the report takes host/thread/task locks.
     pub(crate) async fn settlement(&self) -> crate::Result<DurableTaskSettlement<'_>> {
-        let turn = match &self.wake {
-            Some(wake) => Some(self.tasks.turns.prepare(wake.turn()).await?),
-            None => None,
-        };
+        let turn = self.tasks.turns.prepare(self.wake.turn()).await?;
         Ok(DurableTaskSettlement { plan: self, turn })
     }
     pub(crate) async fn announce(&self) {
@@ -148,9 +145,8 @@ impl PreparedReport {
             if snapshot.context.state == DurableTaskState::Ready
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
-                && let Some(wake) = &self.wake
             {
-                wake.confirm(&self.tasks).await;
+                self.wake.confirm(&self.tasks).await;
             }
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
@@ -214,4 +210,4 @@ impl PreparedReport {
     }
 }
 
-pub(crate) use settle::{SettledTask, apply};
+pub(crate) use settle::{RunEnd, SettledTask, apply};

@@ -86,11 +86,12 @@ filter = '''
 '''
 threads-required = "num-test-threads"
 
-# `test_integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
+# `test_integration_hybrid*`, `test_integration_quota_cooldown`, `test_integration_late_turns`,
+# `test_integration_forgotten_turns` and `test_integration_claim_hold` tests, and the one fleet test that queues a turn, use the shared `memory.ingest_jobs` queue on the
 # shared test database; serialize them across nextest processes so concurrent
 # workers cannot steal each other's queued turns.
 [[profile.default.overrides]]
-filter = 'test(/^test_integration_hybrid(_edges)?::/)'
+filter = 'test(/^test_integration_(hybrid(_edges)?|quota_cooldown|late_turns|forgotten_turns|claim_hold)::/) | test(/^test_integration_report_memory::test_integration_checkpoint_key_preserves_masked_turn_ingest$/)'
 test-group = 'memory-ingest'
 
 [profile.unit]

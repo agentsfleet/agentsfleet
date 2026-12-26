@@ -73,6 +73,7 @@ pub const OVERFLOW_RUNNER: &str = "_other";
 ///
 /// The number is not the point — the bound is. Four thousand is far past any
 /// real deployment's host count and far below anything that threatens memory.
+// limit: TE01
 pub const MAX_SERIES: usize = 4096;
 
 /// The readings one series holds.

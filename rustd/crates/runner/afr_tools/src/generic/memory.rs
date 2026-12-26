@@ -16,7 +16,8 @@ use af_wire::memory::{MemoryDelta, PINNED_CATEGORY, Visibility};
 use afr_memory::{Forgotten, Loaded, MemoryRecovery, Recalled};
 use guffbolt::tools::code;
 use guffbolt::tools::memory::{
-    CORE_CATEGORY, Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Remembered,
+    CORE_CATEGORY, Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Recollection,
+    Remembered,
 };
 use tokio::sync::RwLock;
 
@@ -134,11 +135,14 @@ impl MemoryStore for RunMemory<'_> {
         })
     }
 
-    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Vec<Remembered>> {
+    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Recollection> {
         Box::pin(async move {
             let loaded = self.loaded.read().await;
             match loaded.recall(query, limit).await {
-                Ok(recalled) => Ok(recalled.iter().map(remembered).collect()),
+                Ok(recalled) => Ok(Recollection {
+                    found: recalled.found.iter().map(remembered).collect(),
+                    is_complete: recalled.is_complete,
+                }),
                 Err(failure) => Err(refused(&failure)),
             }
         })

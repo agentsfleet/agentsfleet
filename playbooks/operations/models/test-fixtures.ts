@@ -17,6 +17,7 @@ export function price(overrides: Partial<Price> = {}): Price {
 export function model(overrides: Partial<Model> = {}): Model {
   return { provider: "fireworks", model_name: MODEL_NAME, display_name: "GLM 5.3 Flash", advanced: false,
     inference: { api: "chat", base_url: "https://api.fireworks.ai/inference/v1", max_output_tokens: 943_718 },
+    max_output_source_url: "https://fireworks.ai/models/fireworks/glm-5p3-flash", max_output_verified_at: START,
     context: { tokens: 1_048_576, source_url: `https://api.fireworks.ai/v1/${MODEL_NAME}`, verified_at: START },
     context_unverified_reason: null, prices: [price()], ...overrides };
 }

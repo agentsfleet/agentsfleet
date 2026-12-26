@@ -26,7 +26,7 @@ pub async fn resolve_zoho_org_id(
     let parsed = send_registration_json(
         request,
         "zoho",
-        "connector_webhook_registration_skipped",
+        "app_webhook_registration_skipped",
         "org_lookup_transport_error",
     )
     .await?;
@@ -80,7 +80,7 @@ pub async fn register_zoho(
     let parsed = send_registration_json(
         request,
         "zoho",
-        "connector_webhook_registration_skipped",
+        "app_webhook_registration_skipped",
         "transport_error",
     )
     .await?;
@@ -97,7 +97,7 @@ pub async fn unregister_zoho(
     access_token: &str,
     webhook_id: &str,
 ) {
-    let (provider, event) = ("zoho", "connector_webhook_unregister_failed");
+    let (provider, event) = ("zoho", "app_webhook_unregister_failed");
     let valid_segment = !webhook_id.is_empty()
         && !webhook_id.contains(['/', '?', '#'])
         && !webhook_id.contains("..");

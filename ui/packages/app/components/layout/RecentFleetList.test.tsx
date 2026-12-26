@@ -25,7 +25,7 @@ let readStatus: number;
 const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   calls.push({path, init});
-  if (path.endsWith("/fleets?limit=50")) return response({items: [active, archived], total: null, next_cursor: null});
+  if (path.endsWith("/fleets")) return response({items: [active, archived], total: null, next_cursor: null});
   if (readStatus !== 200) return response({user_message: "Fleet could not be read. Try again."}, readStatus);
   return response({...active, status: freshStatus, etag: '"fresh"'});
 });
@@ -53,7 +53,7 @@ it("lists each fleet with its delete action and reads nothing but the fleet list
   expect(trash.querySelector("svg")?.getAttribute("width")).toBe("16");
   fireEvent.click(fleet);
   expect(navigate).toHaveBeenCalledOnce();
-  expect(calls.map(call => call.path)).toEqual([`/live/v1/workspaces/${WORKSPACE}/fleets?limit=50`]);
+  expect(calls.map(call => call.path)).toEqual([`/live/v1/workspaces/${WORKSPACE}/fleets`]);
 });
 
 it("pulses the focused sidebar link once per selection when motion is allowed", async () => {
@@ -226,9 +226,9 @@ it("switches among twelve loaded fleets without refetching or losing the next pa
   expect(screen.getAllByRole("link")).toHaveLength(11);
   fireEvent.click(screen.getByRole("button", {name: "Show archived fleets"}));
   expect(await screen.findByRole("link", {name: /archived-review Archived/})).toBeTruthy();
-  const list = `/live/v1/workspaces/${WORKSPACE}/fleets?limit=50`;
+  const list = `/live/v1/workspaces/${WORKSPACE}/fleets`;
   expect(fetcher.mock.calls.map(([input]) => input)).toEqual([
-    list, `${list}&starting_after=next`, list, `${list}&starting_after=fresh-next`,
+    list, `${list}?starting_after=next`, list, `${list}?starting_after=fresh-next`,
   ]);
 });
 
@@ -364,5 +364,5 @@ it("keeps a warm list through settings and drawer changes, and drops it with its
 it("shares one visible fleet list during a repeated mount at the same route", async () => {
   render(<StrictMode><RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} /></StrictMode>);
   expect(await screen.findAllByRole("link", {name: active.name})).toHaveLength(1);
-  expect(calls.filter(call => call.path.endsWith("/fleets?limit=50")).length).toBeGreaterThan(0);
+  expect(calls.filter(call => call.path.endsWith("/fleets")).length).toBeGreaterThan(0);
 });

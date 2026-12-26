@@ -25,7 +25,7 @@ async fn seed_zoho_fixture(jwks_origin: &str) -> (SymmetricFixture, String, Stri
             json!({ "webhook_id": hook_id, "api_domain": "https://desk.zoho.com" }),
         )
         .await;
-    let router = fixture.router_with_connector_endpoint(jwks_origin.to_owned());
+    let router = fixture.router_with_app_endpoint(jwks_origin.to_owned());
     (fixture, org, hook_id.to_owned(), router)
 }
 

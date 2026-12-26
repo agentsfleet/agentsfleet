@@ -73,7 +73,7 @@ pub(crate) enum ErrorKind {
 
     /// The host is blocked by the fleet's restricted egress posture.
     #[error(
-        "{host} is blocked by this fleet's restricted network policy. Enable Allow all in Network settings to reach external hosts"
+        "{host} is blocked by this fleet's restricted network policy. A person can turn on Public internet in Network"
     )]
     HostNotAllowed {
         /// The URL's host.

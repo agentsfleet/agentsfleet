@@ -51,12 +51,14 @@ export function useFleetSettingsOwner(workspace: string, fleet: string, initial:
     setPending(kind); setError(null);
     const {signal} = owner.current;
     let row: FleetSettingsValue | undefined;
+    let saved = false;
     let message = NAME_CHANGED;
     try {
       row = await changeFleet(workspace, fleet, confirmed.current.etag, body, signal);
+      saved = true;
     } catch (cause) {
       message = requestErrorMessage(cause);
-      if ("name" in body && shouldReadCurrentFleet(cause)) {
+      if (shouldReadCurrentFleet(cause)) {
         row = await readFleetDetail(workspace, fleet, signal).catch(() => undefined);
       }
     }
@@ -65,7 +67,7 @@ export function useFleetSettingsOwner(workspace: string, fleet: string, initial:
     setPending(null);
     if (row) {
       publish(row);
-      if (!("name" in body) || row.name === body.name) return {ok: true};
+      if ("name" in body ? row.name === body.name : saved) return {ok: true};
     }
     setError({kind, message});
     return {ok: false, message};

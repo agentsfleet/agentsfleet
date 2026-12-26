@@ -2,9 +2,11 @@
 
 use crate::{Result, error::ErrorKind};
 
-/// Default compaction fill, in integer percent of the selected physical window.
+/// Default compaction fill, in integer percent of the longest prompt the model takes.
+// limit: CX01
 pub const COMPACT_PERCENT: u32 = 90;
 /// Space available to input and reserved output after framing headroom.
+// limit: CX02
 pub const SAFE_PERCENT: u32 = 95;
 const PERCENT: u64 = 100;
 
@@ -12,6 +14,8 @@ const PERCENT: u64 = 100;
 #[derive(Debug, Clone, Copy)]
 pub struct Window {
     tokens: u32,
+    /// The longest prompt the provider takes: the window, or less.
+    input: u32,
     output: u32,
     trigger: u32,
     operating: u32,
@@ -28,10 +32,23 @@ impl Window {
         }
         Ok(Self {
             tokens,
+            input: tokens,
             output,
             trigger: COMPACT_PERCENT,
             operating: tokens,
         })
+    }
+
+    /// A provider may refuse a prompt before the window is full; summaries then
+    /// start from that limit, and the output keeps the whole window.
+    #[must_use]
+    pub fn with_input_limit(self, limit: Option<u32>) -> Self {
+        let input = limit.map_or(self.input, |limit| self.input.min(limit));
+        Self {
+            input,
+            operating: self.operating.min(input),
+            ..self
+        }
     }
 
     /// An authored operating threshold may request earlier compaction.
@@ -49,9 +66,9 @@ impl Window {
     pub fn with_operating_tokens(self, tokens: u32) -> Self {
         Self {
             operating: if tokens == 0 {
-                self.tokens
+                self.input
             } else {
-                self.tokens.min(tokens)
+                self.input.min(tokens)
             },
             ..self
         }
@@ -82,7 +99,7 @@ impl Window {
     pub const fn physical(self) -> Self {
         Self {
             trigger: COMPACT_PERCENT,
-            operating: self.tokens,
+            operating: self.input,
             ..self
         }
     }

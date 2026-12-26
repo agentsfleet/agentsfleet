@@ -12,7 +12,7 @@ use afd_api_tenant::services::{
     GithubBranchesPage, GithubDirectory, GithubDiscoveryError, GithubRepositoriesPage,
     GithubRepository,
 };
-use afd_app::{Connectors, Provider};
+use afd_app::{Apps, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
 use moka::future::Cache;
@@ -24,11 +24,11 @@ use self::http::{
     push_active_repos, repo_page_url,
 };
 
+// limit: DT06
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
+// not a limit: in-memory moka cache eviction bound; evicted entries re-fetch from GitHub
 const MAX_CACHE_ENTRIES: u64 = 512;
-/// Bounded at 50 pages (5,000 repositories) per installation refresh to protect
-/// GitHub API installation rate limits while avoiding 500-repo truncation.
-const MAX_REPO_PAGES: usize = 50;
+// not a limit: concurrency pace for parallel GitHub page fetches; all remaining pages follow
 const MAX_CONCURRENT_REPO_PAGES: usize = 8;
 const BRANCHES_PER_PAGE: usize = 100;
 
@@ -37,7 +37,7 @@ const BRANCHES_PER_PAGE: usize = 100;
 #[derive(Debug, Clone)]
 pub struct LiveGithubDirectory {
     vault: Vault,
-    connectors: Connectors,
+    apps: Apps,
     broker: Arc<Broker>,
     client: reqwest::Client,
     api_base: String,
@@ -45,18 +45,13 @@ pub struct LiveGithubDirectory {
 }
 
 impl LiveGithubDirectory {
-    /// Creates a GitHub discovery directory over the shared vault, connector
+    /// Creates a GitHub discovery directory over the shared vault, app
     /// store, credential broker, and HTTP client.
     #[must_use]
-    pub fn new(
-        vault: Vault,
-        connectors: Connectors,
-        broker: Arc<Broker>,
-        client: reqwest::Client,
-    ) -> Self {
+    pub fn new(vault: Vault, apps: Apps, broker: Arc<Broker>, client: reqwest::Client) -> Self {
         Self {
             vault,
-            connectors,
+            apps,
             broker,
             client,
             api_base: DEFAULT_API_BASE.to_owned(),
@@ -97,7 +92,7 @@ impl LiveGithubDirectory {
         let installation_id = afd_credential::credential::github::installation(&handle)
             .ok_or(GithubDiscoveryError::ReconnectRequired)?;
         let held = self
-            .connectors
+            .apps
             .install_held(tenant, Provider::GitHub, &installation_id.to_string())
             .await
             .map_err(|_err| GithubDiscoveryError::Unavailable("install_check_failed".to_owned()))?;
@@ -124,9 +119,7 @@ impl LiveGithubDirectory {
         {
             Outcome::Ok(minted) => Ok(SecretString::new((*minted.token).clone())),
             Outcome::ReconnectRequired => Err(GithubDiscoveryError::ReconnectRequired),
-            Outcome::Unconfigured | Outcome::UnknownIntegration => {
-                Err(GithubDiscoveryError::NotConnected)
-            }
+            Outcome::Unconfigured | Outcome::UnknownApp => Err(GithubDiscoveryError::NotConnected),
             Outcome::MintFailed(_) => Err(GithubDiscoveryError::Unavailable(
                 "github_token_mint_failed".to_owned(),
             )),
@@ -179,19 +172,36 @@ impl LiveGithubDirectory {
         push_active_repos(&mut collected, first.repositories);
 
         if first_len >= REPOS_PER_PAGE {
-            let max_items = MAX_REPO_PAGES.saturating_mul(REPOS_PER_PAGE);
-            if let Some(total) = total_count
-                && total > max_items
-            {
-                let (event, cap) = (&"github_repositories_truncated", max_items);
-                tracing::warn!(event, total_count = total, cap);
-            }
-            let last_page = total_count.map_or(MAX_REPO_PAGES, |total| {
-                total.div_ceil(REPOS_PER_PAGE).min(MAX_REPO_PAGES)
-            });
-            if last_page >= 2 {
-                self.fetch_remaining_pages(&token, 2, last_page, &mut collected)
-                    .await?;
+            if let Some(total) = total_count {
+                let last_page = total.div_ceil(REPOS_PER_PAGE);
+                if last_page >= 2 {
+                    self.fetch_remaining_pages(&token, 2, last_page, &mut collected)
+                        .await?;
+                }
+            } else {
+                let mut seen: std::collections::HashSet<String> = collected
+                    .iter()
+                    .map(|repo| repo.full_name.to_ascii_lowercase())
+                    .collect();
+                let mut page = 2usize;
+                loop {
+                    let url = repo_page_url(&self.api_base, page)?;
+                    let next =
+                        fetch_json::<InstallationRepositoriesBody>(&self.client, url, &token)
+                            .await?;
+                    let page_len = next.repositories.len();
+                    let fresh: Vec<_> = next
+                        .repositories
+                        .into_iter()
+                        .filter(|repo| seen.insert(repo.full_name.to_ascii_lowercase()))
+                        .collect();
+                    let added_new = !fresh.is_empty();
+                    push_active_repos(&mut collected, fresh);
+                    if page_len < REPOS_PER_PAGE || !added_new {
+                        break;
+                    }
+                    page += 1;
+                }
             }
         }
         Ok(Arc::new(build_cached(collected)))

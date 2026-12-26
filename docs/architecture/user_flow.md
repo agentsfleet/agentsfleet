@@ -12,7 +12,7 @@ You ask a fleet to watch a release. The next morning, it reports a failing check
 Which message started the work? Why could the fleet read the repository, and who could let it push a fix?
 
 Follow the [example fleets](../../tests/fixtures/fleets/README.md) below or [trace one pull request](run_flow.md).
-To try the product, start with [your first fleet](https://docs.agentsfleet.net/fleets) or [install the command line](https://docs.agentsfleet.net/cli/install).
+To try the product, start with [your first fleet](https://docs.agentsfleet.net/fleets/overview) or [install the command line](https://docs.agentsfleet.net/cli/install).
 
 ## What it is
 
@@ -39,7 +39,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Repositories | `fleet.repositories` | Optional provider-agnostic checkout list (`github`, `gitlab`) and base branch ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` and `loops.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Allow all** (`public`). A person or an API key with `fleet:write` can switch to **Restrict** or **Packages**. See [network access](runner_execution.md#network-egress). |
+| Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start with **Public internet** on (`public`). A person or an API key with `fleet:write` can turn it off, or allow only **Packages**. See [network access](runner_execution.md#network-egress). |
 
 ## Why it exists
 
@@ -53,14 +53,14 @@ A saved instruction like “watch this repository” can guide the next run. The
 Choose [**New fleet**](web_app.md#new-fleet) or run `agentsfleet fleet create`. Both send `POST /v1/workspaces/{workspace_id}/fleets`.
 
 If the connection drops, see [how to retry without creating two fleets](data_flow.md#create-and-recovery).
-The [command-line guide](https://docs.agentsfleet.net/cli) lists the flags.
+The [command-line guide](https://docs.agentsfleet.net/cli/flags) lists the flags.
 
 ### Access
 
 Every fleet inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers on Turn 1.
 There are zero approval cards and zero `request_access` hops.
 
-When the workspace holds reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`.
+When the workspace holds reachable sign-ins or MCP servers, the run lists them under `## Workspace apps` via `WorkspaceCapabilities`.
 It prints `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`.
 Secret values never appear in this list.
 
@@ -184,7 +184,7 @@ To check another fleet’s status without sending a message, call `fleet_activit
 
 - [Data flow](data_flow.md): what each message, delivery and fire does inside the daemon.
 - [Run flow](run_flow.md): the `live-apps` fixture, from first message to a pull request's answer.
-- [Connectors](apps.md): how a workspace connects GitHub and Slack.
+- [Apps](apps.md): how a workspace connects GitHub and Slack.
 - [Capabilities](capabilities.md): what a run is told and what it holds.
 - [Durable tasks](durable_tasks.md): work that continues across runs until it is done.
 - [Web app](web_app.md): the fleet page, with its **Wakes on**, **Can access** and **Remembers** lists, and the chat.

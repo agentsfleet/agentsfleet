@@ -81,7 +81,7 @@ async fn test_standing_answers_only_the_live_holder() {
 async fn test_messages_speak_for_the_live_holder() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     stage.admit(Producer::Webhook, "speaks", reply).await;
@@ -143,7 +143,7 @@ async fn test_messages_speak_for_the_live_holder() {
 async fn test_a_run_speaks_past_eight_lines_each_numbered() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     stage.admit(Producer::Webhook, "chatty", reply).await;
@@ -175,7 +175,7 @@ async fn test_a_run_speaks_past_eight_lines_each_numbered() {
 async fn test_a_message_is_said_while_its_run_is_held() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     stage.admit(Producer::Webhook, "held", reply).await;
@@ -220,7 +220,7 @@ async fn test_a_message_is_said_while_its_run_is_held() {
 async fn a_repeated_call_number_names_the_same_part() {
     let stage = stage().await;
     let reply = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: THREAD,
     };
     stage.admit(Producer::Webhook, "retries", reply).await;

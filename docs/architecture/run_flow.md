@@ -78,7 +78,7 @@ The daemon records `github-app` as the sender. For `pull_request` and `issue_com
 The `reply_address` holds `repository`, `number` and `installation_id`.
 
 `GitHubPoster` uses that address to post the final answer as a comment.
-It adds a hidden marker for the turn. When GitHub sends the bot’s comment back, the daemon drops the echo and records `connector_self_loop_dropped`.
+It adds a hidden marker for the turn. When GitHub sends the bot’s comment back, the daemon drops the echo and records `app_self_loop_dropped`.
 
 The subscription covers every `pull_request` action. The daemon filters events on the fleet’s own repair branch to avoid a loop.
 
@@ -133,7 +133,7 @@ The reply also appears in the fleet’s chat. The dashboard receives `turn_compl
 
 | Request | Outcome |
 |---|---|
-| HTTPS request to `api.github.com` | **Allow all** (default for new fleets) admits public HTTPS hosts; **Packages** includes `api.github.com` in `PACKAGE_MANAGER_DOMAINS`; **Restrict** blocks outbound hosts. |
+| HTTPS request to `api.github.com` | **Public internet** (on for new fleets) admits public HTTPS hosts; **Packages** includes `api.github.com` in `PACKAGE_MANAGER_DOMAINS`; with both off, outbound hosts are blocked. |
 | Request to an unlisted host when `http_egress = restricted` | Refused with `[host_not_allowed]` before it leaves the runner |
 | Plain `http://` or private/loopback IP | Refused with `[https_required]` or `[blocked_address]` before transport |
 

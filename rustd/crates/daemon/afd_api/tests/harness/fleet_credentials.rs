@@ -4,13 +4,13 @@ use super::*;
 impl Fleet {
     #[cfg(feature = "test-util")]
     pub(crate) fn with_mcp_probe(mut self, probe: Arc<dyn afd_app::mcp::McpProbe>) -> Self {
-        self.connectors = self.connectors.with_mcp_probe(probe);
+        self.apps = self.apps.with_mcp_probe(probe);
         self
     }
 
     #[cfg(feature = "test-util")]
-    pub(crate) fn with_connector_endpoint(mut self, endpoint: String) -> Self {
-        self.connectors = self.connectors.pointed_at(endpoint);
+    pub(crate) fn with_app_endpoint(mut self, endpoint: String) -> Self {
+        self.apps = self.apps.pointed_at(endpoint);
         self
     }
 

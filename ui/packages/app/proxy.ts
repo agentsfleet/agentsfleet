@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { buildSignInUrl, CLERK_DEV_BROWSER_JWT_PARAM } from "@/lib/auth/sign-in-redirect";
 import { APP_COMPLETION_PATH } from "@/lib/apps/completion";
 
-const APP_CALLBACK_ROUTE = /^\/api\/apps\/[a-z][a-z0-9_-]{0,63}\/callback$/;
+const APP_CALLBACK_ROUTE = /^\/api\/apps\/[a-z][a-z0-9_-]*\/callback$/;
 
 const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",

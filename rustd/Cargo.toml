@@ -120,7 +120,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.410.0"
+version = "0.450.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -443,11 +443,10 @@ infer = { version = "=0.22.0", default-features = false, features = ["std"] }
 # and a duplicate syn fails `clippy::multiple_crate_versions`. Three hand-written
 # `Drop` impls are cheaper than a second proc-macro inside a crypto crate anyway.
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
-# The checkpoint chunk compressor: pure Rust, so the native code stays
+# The checkpoint chunk compressor: pure safe Rust, so the native code stays
 # aws-lc-sys and boring-sys. Block format only: a chunk is sealed whole, and its
-# plaintext size rides the registration. `safe-decode` and `checked-decode`
-# because a `plain` deployment's chunk reaches the decoder unauthenticated.
-lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+# plaintext size rides the registration. 1.0 is safe and bounds-checked unconditionally.
+lz4_flex = { version = "1.0.0", default-features = false, features = ["std"] }
 
 # Version-7 identifier construction. ALREADY in the lock at this version via
 # moka, so this is a feature flag on a compiled crate rather than a new
@@ -547,7 +546,7 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # Bounded YAML decoding for native GitHub validation-workflow inspection.
 # Immutable private checkpoint objects and native SigV4 transfer authorizations.
 object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
-aws-sigv4 = "=1.7.1"
+aws-sigv4 = "=1.7.2"
 aws-credential-types = "=1.4.0"
 
 # The ONE cryptographic backend this workspace links. `af_crypto` seals,
@@ -1086,7 +1085,7 @@ quick-xml = { version = "=0.41.0", features = ["serialize"] }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.410.0"
+version = "0.450.0"
 default-features = false
 
 [workspace.lints.rust]

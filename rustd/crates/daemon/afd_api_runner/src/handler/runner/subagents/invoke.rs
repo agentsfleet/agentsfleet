@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use af_validate::Sentences;
 use af_wire::subagent_verb::{SubagentInvokeRequest, SubagentInvokeResponse};
 use afd_fleet::subagent::{InvokeSubagent, SpawnedSubagent};
 use afd_http::handler::Refusal;
@@ -13,14 +14,28 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 use http::StatusCode;
 
-use super::{EVENT_FAILED, claim_op, parse_validated};
+use super::{DETAIL_OPERATION_ID, EVENT_FAILED, claim_op, parse_validated};
 use crate::auth::RunnerIdentity;
 use crate::handler::runner::effect;
 use crate::handler::runner::schedule::{masked, standing, write_fence};
 use crate::services::{RunPlane as _, RunnerPlane};
 
 const DETAIL_MALFORMED: &str = "Malformed subagent invocation body";
-const DETAIL_INVALID: &str = "Invalid subagent type_name, role, prompt, or model";
+const DETAIL_TYPE_NAME: &str = "type_name must be 1 to 2,668 bytes with no NUL";
+const DETAIL_ROLE: &str = "role must be 1 to 2,668 bytes with no NUL";
+const DETAIL_PROMPT: &str = "prompt must be 1 to 1,048,576 characters with no NUL";
+const DETAIL_MODEL: &str = "model must be 1 to 2,668 bytes with no NUL";
+
+/// The sentence each field out of its bounds earns.
+const INVALID: Sentences = Sentences::new(
+    &[
+        ("type_name", DETAIL_TYPE_NAME),
+        ("role", DETAIL_ROLE),
+        ("prompt", DETAIL_PROMPT),
+        ("model", DETAIL_MODEL),
+    ],
+    DETAIL_OPERATION_ID,
+);
 
 /// Spawns a cross-turn asynchronous subagent lane beneath the held run.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -47,8 +62,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
     Path(run_id): Path<String>,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    let request: SubagentInvokeRequest<'_> =
-        parse_validated(&body, DETAIL_MALFORMED, DETAIL_INVALID)?;
+    let request: SubagentInvokeRequest<'_> = parse_validated(&body, DETAIL_MALFORMED, INVALID)?;
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let op_id = effect::item_id(&request.operation_id)?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;

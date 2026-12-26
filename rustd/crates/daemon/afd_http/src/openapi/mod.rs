@@ -51,6 +51,9 @@ pub const BAD_REQUEST: &str = "The request is invalid";
 pub const UNAUTHORIZED: &str =
     "Authentication is missing, invalid, or not accepted by this endpoint";
 
+/// The payer's wallet cannot cover what this request would spend.
+pub const PAYMENT_REQUIRED: &str = "The workspace's credit cannot cover this request";
+
 /// The credential is good and does not carry what this route requires.
 pub const FORBIDDEN: &str = "You do not have permission for this action";
 

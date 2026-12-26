@@ -165,7 +165,19 @@ fn the_bound_is_measured_on_the_canonical_form_not_the_request() {
         " ".repeat(MAX_DATA_BYTES)
     );
     SecretBody::parse(&data(&padded), Kind::CustomSecret)
-        .expect("the canonical form is well under 4KB");
+        .expect("the canonical form is well under the bound");
+}
+
+/// A certificate chain or a cluster file fits: neither is near the ceiling.
+#[test]
+fn a_secret_of_many_kibibytes_is_stored_whole() {
+    let chain = format!(
+        r#"{{"host":"api.example.com","token":"{}"}}"#,
+        "v".repeat(200 * 1024)
+    );
+    let body = SecretBody::parse(&data(&chain), Kind::CustomSecret).expect("200 KiB fits");
+
+    assert_eq!(body.plaintext().len(), chain.len());
 }
 
 #[test]

@@ -17,7 +17,7 @@ use utoipa::IntoParams;
 pub struct Page {
     /// Token from `next_cursor` in the previous response. Omit it for the first page.
     pub cursor: Option<String>,
-    /// Number of records to return. The default is 50. Valid values are 1 through 200.
+    /// Number of records to return. The default is 50. Valid values are 1 through 100.
     pub limit: Option<String>,
 }
 

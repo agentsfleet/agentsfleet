@@ -13,6 +13,7 @@ import type { FleetScope } from "../../conversation/stream/FleetScope";
 import { ChangedFiles, DiffRows } from "./FleetToolCallBody";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import { fullDiff } from "./copy/tool-call-copy";
+import { keptRows } from "./presentation/kept-output";
 import { outputLines } from "./presentation/tool-call-text";
 import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
@@ -32,7 +33,7 @@ export const NOT_KEPT_NOTE = "Full output wasn't kept for this call.";
 export const READ_FAILED_NOTE = "Couldn't read the full output; this is what the thread kept.";
 export const OUTPUT_CUT_NOTE = "The output was cut short.";
 export const ARGS_NOT_KEPT_NOTE = "The arguments were too large to keep.";
-const INLINE_OUTPUT_ROWS = 200;
+const INLINE_OUTPUT_MAX_ROWS = 200;
 const OUTPUT_TITLE = "Output";
 const COPY_OUTPUT_LABEL = "Copy output";
 const NOTE_CLASS = "text-body-sm text-text-subtle";
@@ -93,7 +94,7 @@ function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; 
 /** Lines beside their numbers; a row numbered null marks lines left out. */
 function NumberedOutput({ rows, copyValue, embedded }: { rows: readonly NumberedRow[]; copyValue: string | null; embedded: boolean }) {
   const copy = copyValue === null ? undefined : <CopyButton value={copyValue} label={COPY_OUTPUT_LABEL} />;
-  const body = rows.length > INLINE_OUTPUT_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
+  const body = rows.length > INLINE_OUTPUT_MAX_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
         {rows.map((row, index) => (
           <FleetOutputLine key={index} row={row} />
         ))}
@@ -102,18 +103,4 @@ function NumberedOutput({ rows, copyValue, embedded }: { rows: readonly Numbered
     {copy && <div className="flex justify-end px-sm">{copy}</div>}
     {body}
   </div> : <TerminalPanel title={OUTPUT_TITLE} tag={copy} bodyClassName="bg-surface-deep">{body}</TerminalPanel>;
-}
-
-/** What the trace kept: the head from line 1, then the tail where it falls,
- * the gap marked and any line both ends hold shown once. */
-export function keptRows(outcome: ToolResult | undefined): NumberedRow[] {
-  const head = outputLines(outcome?.outputHead ?? "");
-  const tail = outputLines(outcome?.outputTail ?? "");
-  const rows: NumberedRow[] = head.map((text, index) => ({ number: index + 1, text }));
-  const count = outcome?.outputLineCount;
-  if (count === undefined || tail.length === 0) return rows;
-  const firstTail = count - tail.length + 1;
-  const firstShown = Math.max(firstTail, head.length + 1);
-  if (firstShown > head.length + 1) rows.push({ number: null, text: "" });
-  return [...rows, ...tail.slice(firstShown - firstTail).map((text, index) => ({ number: firstShown + index, text }))];
 }

@@ -26,7 +26,7 @@ use crate::supervisor::Supervisor;
 mod webhook_refresh;
 
 /// The supervised name of the answer-delivery worker.
-pub const OUTBOUND_WORKER: &str = "connector:outbound";
+pub const OUTBOUND_WORKER: &str = "app:outbound";
 
 /// The supervised name of the periodic dynamic-webhook renewal worker.
 pub const WEBHOOK_REFRESH_WORKER: &str = webhook_refresh::WEBHOOK_REFRESH_WORKER;
@@ -104,8 +104,8 @@ impl TokenSource for BrokerTokens {
 
         let handle = match self.grants.grant_handle(tenant, provider).await {
             Ok(Some(handle)) => handle,
-            Ok(None) => return TokenLookup::Permanent("connector_grant_missing"),
-            Err(_store) => return TokenLookup::Retryable("connector_grant_load_failed"),
+            Ok(None) => return TokenLookup::Permanent("app_connection_missing"),
+            Err(_store) => return TokenLookup::Retryable("app_connection_load_failed"),
         };
         let cloud_id = handle.field("cloud_id").map(str::to_owned);
         let org_id = handle.field(webhook_reg::HANDLE_ORG_ID).map(str::to_owned);
@@ -123,7 +123,7 @@ impl TokenSource for BrokerTokens {
         }
 
         let Some(broker) = self.broker.as_ref() else {
-            return TokenLookup::Permanent("connector_broker_unavailable");
+            return TokenLookup::Permanent("app_broker_unavailable");
         };
         match broker
             .mint(Ask {
@@ -149,13 +149,11 @@ impl TokenSource for BrokerTokens {
                     api_base,
                 })
             }
-            Outcome::MintFailed(Retry::Transient) => TokenLookup::Retryable("connector_mint_retry"),
-            Outcome::MintFailed(Retry::Permanent) => {
-                TokenLookup::Permanent("connector_mint_permanent")
-            }
-            Outcome::ReconnectRequired => TokenLookup::Permanent("connector_reconnect_required"),
-            Outcome::Unconfigured => TokenLookup::Permanent("connector_unconfigured"),
-            Outcome::UnknownIntegration => TokenLookup::Permanent("connector_unknown_integration"),
+            Outcome::MintFailed(Retry::Transient) => TokenLookup::Retryable("app_mint_retry"),
+            Outcome::MintFailed(Retry::Permanent) => TokenLookup::Permanent("app_mint_permanent"),
+            Outcome::ReconnectRequired => TokenLookup::Permanent("app_reconnect_required"),
+            Outcome::Unconfigured => TokenLookup::Permanent("app_unconfigured"),
+            Outcome::UnknownApp => TokenLookup::Permanent("app_unknown"),
         }
     }
 }
@@ -206,12 +204,21 @@ pub(crate) async fn spawn(
     .with_retries(settings.outbound_retries);
     supervisor.spawn(OUTBOUND_WORKER, move |token| worker.run(token));
     supervisor.spawn(webhook_refresh::WEBHOOK_REFRESH_WORKER, move |token| {
-        webhook_refresh::run_refresh_loop(refresh_grants, refresh_tokens, refresh_client, token)
+        webhook_refresh::run_refresh_loop(
+            refresh_grants,
+            refresh_tokens,
+            refresh_client,
+            None,
+            af_core::clock::SystemClock,
+            token,
+        )
     });
     Ok(())
 }
 
 #[cfg(all(test, feature = "test-util"))]
 mod test_integration_rotation;
+#[cfg(all(test, feature = "test-util"))]
+mod test_integration_webhook_due;
 #[cfg(all(test, feature = "test-util"))]
 mod test_integration_webhook_refresh;

@@ -109,7 +109,6 @@ export function McpServerFormFields({
             type="url"
             readOnly={managed}
             required
-            maxLength={2048}
             className="font-mono"
             placeholder="https://"
             value={draft.endpoint_url}
@@ -196,7 +195,6 @@ export function DisplayNameField({
       <Input
         id={id + "name"}
         required
-        maxLength={128}
         value={value}
         onChange={e => onChange(e.target.value)}
       />

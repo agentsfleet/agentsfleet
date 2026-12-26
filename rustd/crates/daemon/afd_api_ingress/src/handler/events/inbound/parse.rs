@@ -13,9 +13,6 @@ use crate::handler::webhook;
 pub(crate) const TURN_MARKER_PREFIX: &str = "<!-- agentsfleet:turn:";
 /// Drop reason for a bot's own comment echoed back by a provider webhook.
 pub(crate) const REASON_SELF_LOOP: &str = "self_authored_comment";
-/// Maximum Zoho Desk events processed from a single batched webhook array
-/// (bounds per-request fan-out amplification under the 1 MiB body limit).
-pub(crate) const MAX_ZOHO_BATCH_ITEMS: usize = 64;
 
 /// Returns `true` when `text` contains an `agentsfleet` outbound turn marker.
 #[must_use]
@@ -70,9 +67,8 @@ pub(super) fn account_hint(
 
 /// Parses one or more inbound events from a verified webhook payload.
 ///
-/// Zoho Desk delivers coalesced batches as JSON arrays; every item up to
-/// [`MAX_ZOHO_BATCH_ITEMS`] is parsed so later events in a batch are never
-/// silently dropped behind a `200 OK`.
+/// Zoho Desk delivers coalesced batches as JSON arrays; every item is parsed,
+/// so none is silently dropped behind a `200 OK`.
 pub(super) fn parse_many(
     provider: Provider,
     env: &Value,
@@ -82,7 +78,7 @@ pub(super) fn parse_many(
     if provider == Provider::Zoho
         && let Some(items) = env.as_array()
     {
-        return super::zoho::parse_batch(provider.id(), items, raw, fallback_account_id);
+        return super::zoho::parse_batch(items, raw, fallback_account_id);
     }
     vec![parse(provider, env, raw, fallback_account_id)]
 }

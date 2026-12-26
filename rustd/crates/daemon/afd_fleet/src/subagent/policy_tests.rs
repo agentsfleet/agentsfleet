@@ -59,7 +59,6 @@ fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
             repair_branch: None,
         }),
         context: ContextBudget {
-            tool_window: 8,
             memory_checkpoint_every: 4,
             stage_chunk_threshold: 0.7,
             model: Cow::Borrowed("gpt-4o-mini"),

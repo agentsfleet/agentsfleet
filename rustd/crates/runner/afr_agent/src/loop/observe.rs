@@ -18,6 +18,7 @@ use crate::spans;
 /// spends reaches the run's meter, so a turn cut short still has both.
 impl Listen for Harness<'_, '_> {
     fn text(&self, kind: TextKind, text: &str) {
+        self.context.load.show();
         self.live.text(kind, text);
     }
 
@@ -39,6 +40,7 @@ impl Observe<af_providers::Error> for Harness<'_, '_> {
     type Call = Opened;
 
     fn step_started(&self, number: u64) -> Span {
+        self.context.load.started();
         let shared = self.shared;
         let run_id = shared.run_id;
         let depth = self.depth;
@@ -56,6 +58,7 @@ impl Observe<af_providers::Error> for Harness<'_, '_> {
         match end.outcome {
             StepOutcome::Read(done) => {
                 let input_tokens = done.usage.prompt();
+                self.context.load.report(input_tokens);
                 let output_tokens = done.usage.output;
                 spans::spent(end.span, done.usage);
                 let calls = done.calls.len();

@@ -18,7 +18,7 @@ use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
 use memory::MemoryBlocks;
-use sections::{ENVIRONMENT, environment, integrations_block, tool_guidance};
+use sections::{ENVIRONMENT, apps_block, environment, tool_guidance};
 use tasks::Tasks;
 
 const TRUSTED_REPAIR_CONTEXT: &str = "## Trusted repair context";
@@ -108,14 +108,14 @@ impl Prompt {
             tool_guidance(&run.policy.tools),
             memory_blocks.render_pinned(),
             (sandbox && run.durable_task.is_none() && run.subagent.is_none()).then(||format!(
-                "Deliver files only when requested. Link each finished file in the final answer with [report.md](/workspace/report.md) after file_write. For shell-generated files create outputs/{0}/ and write there, e.g. [report.zip](/workspace/outputs/{0}/report.zip). To share the last requested screenshot use [screenshot.png](/workspace/screenshot.png). Use only new, non-sensitive files, up to 8 MiB each. Never link private files or credentials.", run.run_id
+                "Deliver files only when requested. Link each finished file in the final answer with [report.md](/workspace/report.md) after file_write. For shell-generated files create outputs/{0}/ and write there, e.g. [report.zip](/workspace/outputs/{0}/report.zip). To share the last requested screenshot use [screenshot.png](/workspace/screenshot.png). Use only new, non-sensitive files. Never link private files or credentials.", run.run_id
             )),
             Some(environment(
                 run.policy.network_policy,
                 sandbox,
                 fresh_sandbox,
             )),
-            integrations_block(
+            apps_block(
                 run.workspace_capabilities.as_ref(),
                 &run.policy.mcp_servers,
                 run.policy.network_policy.http_egress,

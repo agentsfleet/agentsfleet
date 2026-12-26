@@ -35,8 +35,9 @@ pub const ANALYTICS_FLUSH: &str = "analytics_flush";
 /// It claims rows of `loops.done_app_turns`; see [`crate::outbound`].
 pub const OUTBOUND_WORKER: &str = crate::outbound::OUTBOUND_WORKER;
 
-/// The hourly sweep that renews finite-TTL dynamic provider webhooks (Jira Cloud).
-pub const CONNECTOR_WEBHOOK_REFRESH: &str = crate::outbound::WEBHOOK_REFRESH_WORKER;
+/// The task that renews each expiring provider webhook (Jira Cloud) when it is
+/// due.
+pub const APP_WEBHOOK_REFRESH: &str = crate::outbound::WEBHOOK_REFRESH_WORKER;
 
 /// The task that claims and dispatches due PostgreSQL timers across replicas;
 /// see [`crate::timers`].
@@ -50,7 +51,7 @@ pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOI
 pub const MEMORY_INGEST: &str = "memory:ingest";
 
 /// Drains in-flight best-effort connector webhook registrations before shutdown drops the pool.
-pub const CONNECTOR_WEBHOOK_DRAIN: &str = "connector_webhook_drain";
+pub const APP_WEBHOOK_DRAIN: &str = "app_webhook_drain";
 
 /// Every long-lived task a fully booted daemon supervises, in spawn order.
 ///
@@ -60,11 +61,11 @@ pub const CONNECTOR_WEBHOOK_DRAIN: &str = "connector_webhook_drain";
 pub const BACKGROUND_TASKS: &[&str] = &[
     BUS_SHUTDOWN,
     OUTBOUND_WORKER,
-    CONNECTOR_WEBHOOK_REFRESH,
+    APP_WEBHOOK_REFRESH,
     TIMER_DISPATCHER,
     CHECKPOINT_MAINTENANCE,
     MEMORY_INGEST,
-    CONNECTOR_WEBHOOK_DRAIN,
+    APP_WEBHOOK_DRAIN,
     OTLP_EXPORT,
     ANALYTICS_FLUSH,
 ];

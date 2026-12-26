@@ -62,11 +62,10 @@ const HANDLE_LABEL: &str = "label";
 /// See [`HANDLE_INSTALLATION_ID`].
 const HANDLE_CONNECTED_AT: &str = "connected_at_ms";
 
-/// The longest decimal an installation id is allowed to be on the query.
-///
-/// GitHub's ids are far shorter; the cap is what stops a query parameter from
-/// becoming a path.
-pub const MAX_INSTALLATION_ID_LEN: usize = 32;
+/// Maximum decimal digits of a positive 64-bit GitHub App installation id (`u64::MAX` = 20 digits),
+/// matching `NonZeroU64` in `afd_credential`.
+// limit: CN09
+pub const MAX_INSTALLATION_ID_LEN: usize = 20;
 
 /// One installation the person can reach.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -14,8 +14,8 @@ pub(crate) mod running;
 
 use std::{collections::HashSet, sync::Arc};
 
-use af_stream::{Budget, OwnedFrame};
-use af_wire::protocol::{MESSAGE_BYTES_MAX, RUNS_MAX, StreamKind};
+use af_stream::{Budget, MemoryLimits, OwnedFrame};
+use af_wire::protocol::StreamKind;
 use http::header::HeaderValue;
 use tokio::{
     sync::{mpsc, watch},
@@ -52,13 +52,15 @@ pub(crate) struct Downlink {
     authorization: HeaderValue,
     current: watch::Sender<Option<Arc<SessionSender>>>,
     running: Arc<Running>,
-    assignments: mpsc::Sender<Assigned>,
+    assignments: mpsc::UnboundedSender<Assigned>,
     assignment_budget: Budget,
     policies: watch::Sender<Option<Arc<OwnedFrame>>>,
 }
 
 impl Downlink {
-    pub(crate) fn new(config: &Config) -> Result<(StreamHandle, Self, mpsc::Receiver<Assigned>)> {
+    pub(crate) fn new(
+        config: &Config,
+    ) -> Result<(StreamHandle, Self, mpsc::UnboundedReceiver<Assigned>)> {
         let bearer = zeroize::Zeroizing::new(format!("Bearer {}", config.token().expose()));
         let mut authorization = HeaderValue::from_str(&bearer).map_err(|source| {
             error::boundary(
@@ -69,7 +71,8 @@ impl Downlink {
         authorization.set_sensitive(true);
         let running = Arc::new(Running::default());
         let (current, session) = watch::channel(None);
-        let (assignments, assigned) = mpsc::channel(RUNS_MAX);
+        // The credits this runner offers bound what the daemon assigns.
+        let (assignments, assigned) = mpsc::unbounded_channel();
         let (policies, watching) = watch::channel(None);
         let handle = StreamHandle::new(session, Arc::clone(&running), watching);
         Ok((
@@ -82,7 +85,7 @@ impl Downlink {
                 current,
                 running,
                 assignments,
-                assignment_budget: Budget::new(0, RUNS_MAX * MESSAGE_BYTES_MAX)?,
+                assignment_budget: Budget::new(0, MemoryLimits::MAX_BUFFER_BYTES)?,
                 policies,
             },
             assigned,
@@ -101,7 +104,7 @@ impl Downlink {
     }
 
     async fn sessions(&self, halt: &Halt) -> Result<()> {
-        let (input, output) = Budget::duplex(af_stream::MemoryLimits::default());
+        let (input, output) = Budget::duplex(MemoryLimits::default());
         let mut resume = Resume::default();
         let mut preference = Preference::default();
         let mut retries = Recovery::new(self.runtime.backoff());

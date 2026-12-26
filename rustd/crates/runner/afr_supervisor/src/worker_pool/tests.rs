@@ -9,7 +9,7 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_stream::{Budget, MemoryLimits};
 use af_wire::{
-    protocol::{Down, RUNS_MAX, StreamKind},
+    protocol::{Down, StreamKind},
     run::TaggedRun,
 };
 use tokio::{
@@ -88,7 +88,7 @@ async fn until(count: &AtomicUsize, minimum: usize) {
 async fn idle_workers_make_no_requests() -> TestResult {
     let mut rig = rig();
     let (_assignment, watching) = watch::channel(assigned(4));
-    let (_assignments, assigned) = mpsc::channel(RUNS_MAX);
+    let (_assignments, assigned) = mpsc::unbounded_channel();
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     tokio::time::sleep(Duration::from_millis(20)).await;
     rig.shutdown.cancel();
@@ -102,13 +102,9 @@ async fn idle_workers_make_no_requests() -> TestResult {
 async fn two_free_workers_start_distinct_fleets() -> TestResult {
     let rig = rig();
     let (_assignment, watching) = watch::channel(assigned(2));
-    let (assignments, assigned) = mpsc::channel(RUNS_MAX);
-    assignments
-        .send(assign(&rig, FIRST, FLEET_ID).await?)
-        .await?;
-    assignments
-        .send(assign(&rig, SECOND, OTHER_FLEET).await?)
-        .await?;
+    let (assignments, assigned) = mpsc::unbounded_channel();
+    assignments.send(assign(&rig, FIRST, FLEET_ID).await?)?;
+    assignments.send(assign(&rig, SECOND, OTHER_FLEET).await?)?;
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     until(&rig.runs, 2).await;
     rig.shutdown.cancel();
@@ -143,15 +139,11 @@ async fn a_free_worker_takes_b_while_a_waits_for_its_report_acknowledgement() ->
         FakeAgent::new(Behaviour::Answer),
     );
     let (_assignment, watching) = watch::channel(assigned(2));
-    let (assignments, assigned) = mpsc::channel(RUNS_MAX);
-    assignments
-        .send(assign(&rig, FIRST, FLEET_ID).await?)
-        .await?;
+    let (assignments, assigned) = mpsc::unbounded_channel();
+    assignments.send(assign(&rig, FIRST, FLEET_ID).await?)?;
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     wait_for_report(&mut rig.calls).await?;
-    assignments
-        .send(assign(&rig, SECOND, OTHER_FLEET).await?)
-        .await?;
+    assignments.send(assign(&rig, SECOND, OTHER_FLEET).await?)?;
     until(&rig.runs, 2).await;
     assert!(
         rig.lessee
@@ -171,13 +163,9 @@ async fn a_free_worker_takes_b_while_a_waits_for_its_report_acknowledgement() ->
 async fn assignments_for_one_fleet_keep_the_existing_turn_order() -> TestResult {
     let rig = rig();
     let (_assignment, watching) = watch::channel(assigned(2));
-    let (assignments, assigned) = mpsc::channel(RUNS_MAX);
-    assignments
-        .send(assign(&rig, FIRST, FLEET_ID).await?)
-        .await?;
-    assignments
-        .send(assign(&rig, SECOND, FLEET_ID).await?)
-        .await?;
+    let (assignments, assigned) = mpsc::unbounded_channel();
+    assignments.send(assign(&rig, FIRST, FLEET_ID).await?)?;
+    assignments.send(assign(&rig, SECOND, FLEET_ID).await?)?;
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     until(&rig.runs, 2).await;
     rig.shutdown.cancel();
@@ -190,10 +178,10 @@ async fn assignments_for_one_fleet_keep_the_existing_turn_order() -> TestResult 
 async fn cancellation_before_execution_releases_the_registration_without_running() -> TestResult {
     let rig = rig();
     let (_assignment, watching) = watch::channel(assigned(1));
-    let (assignments, assigned) = mpsc::channel(RUNS_MAX);
+    let (assignments, assigned) = mpsc::unbounded_channel();
     let cancelled = assign(&rig, FIRST, FLEET_ID).await?;
     cancelled.registration.stop.cancel();
-    assignments.send(cancelled).await?;
+    assignments.send(cancelled)?;
     drop(assignments);
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     bounded("cancelled assignment removal", async {
@@ -212,10 +200,10 @@ async fn cancellation_before_execution_releases_the_registration_without_running
 async fn unread_assignments_from_a_disconnected_session_are_not_executed() -> TestResult {
     let rig = rig();
     let (_assignment, watching) = watch::channel(assigned(1));
-    let (assignments, assigned) = mpsc::channel(RUNS_MAX);
+    let (assignments, assigned) = mpsc::unbounded_channel();
     let stale = assign(&rig, FIRST, FLEET_ID).await?;
     stale.session.cancel();
-    assignments.send(stale).await?;
+    assignments.send(stale)?;
     drop(assignments);
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned));
     bounded("stale assignment removal", async {
@@ -234,7 +222,7 @@ async fn unread_assignments_from_a_disconnected_session_are_not_executed() -> Te
 async fn workers_wait_when_zero_and_refuse_non_run_frames() -> TestResult {
     let rig = rig();
     let (tx, watching) = watch::channel(assigned(0));
-    let (assignments, assigned_rx) = mpsc::channel(RUNS_MAX);
+    let (assignments, assigned_rx) = mpsc::unbounded_channel();
     let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned_rx));
     tokio::time::sleep(Duration::from_millis(15)).await;
     let (budget, _) = Budget::duplex(MemoryLimits::default());
@@ -255,13 +243,11 @@ async fn workers_wait_when_zero_and_refuse_non_run_frames() -> TestResult {
         .stream
         .running
         .assign(Uuid7::parse(FIRST)?, false)?;
-    assignments
-        .send(Assigned {
-            frame: non_run,
-            registration,
-            session,
-        })
-        .await?;
+    assignments.send(Assigned {
+        frame: non_run,
+        registration,
+        session,
+    })?;
     tx.send(assigned(1))?;
     tokio::time::sleep(Duration::from_millis(25)).await;
     drop(tx);
@@ -276,7 +262,7 @@ async fn zero_worker_pool_exits_on_watch_close_or_shutdown_and_finish_logs_coord
 -> TestResult {
     let rig1 = rig();
     let (tx1, watching1) = watch::channel(assigned(0));
-    let (_a1, rx1) = mpsc::channel(RUNS_MAX);
+    let (_a1, rx1) = mpsc::unbounded_channel();
     let pool1 = tokio::spawn(serve(Arc::clone(&rig1.lessee), watching1, rx1));
     tokio::time::sleep(Duration::from_millis(15)).await;
     drop(tx1);
@@ -284,7 +270,7 @@ async fn zero_worker_pool_exits_on_watch_close_or_shutdown_and_finish_logs_coord
 
     let rig2 = rig();
     let (_tx2, watching2) = watch::channel(assigned(0));
-    let (_a2, rx2) = mpsc::channel(RUNS_MAX);
+    let (_a2, rx2) = mpsc::unbounded_channel();
     let pool2 = tokio::spawn(serve(Arc::clone(&rig2.lessee), watching2, rx2));
     tokio::time::sleep(Duration::from_millis(15)).await;
     rig2.shutdown.cancel();

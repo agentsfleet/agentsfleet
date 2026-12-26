@@ -226,7 +226,7 @@ async fn a_run_cut_short_still_names_the_server_that_stopped_with_it() -> crate:
         output.result.outcome,
         crate::ResultOutcome::Failed(crate::Failure {
             class: None,
-            detail: "the run was stopped before it finished".into(),
+            detail: "the model's reply was cut off before it finished".into(),
         })
     );
     assert_eq!(agent.killed(), [ProcessId::new(1)]);

@@ -28,7 +28,7 @@ impl Custody for Failing {
     fn tree(&mut self) -> impl Future<Output = Result<Resolved>> + Send {
         std::future::ready(
             self.tree
-                .map_or_else(named, |detail| Err(error::config(detail))),
+                .map_or_else(|| Ok(named()), |detail| Err(error::config(detail))),
         )
     }
 
@@ -50,7 +50,7 @@ struct Answering {
 
 impl Custody for Answering {
     fn tree(&mut self) -> impl Future<Output = Result<Resolved>> + Send {
-        std::future::ready(named())
+        std::future::ready(Ok(named()))
     }
 
     fn read(
@@ -65,7 +65,7 @@ impl Custody for Answering {
 }
 
 /// A tree naming one file of one object.
-fn named() -> Result<Resolved> {
+fn named() -> Resolved {
     let mut tree = Resolved::default();
     tree.apply(CheckpointEntry::File(CheckpointFile {
         path: "notes".to_owned(),
@@ -75,8 +75,8 @@ fn named() -> Result<Resolved> {
             objects: vec![OTHER.to_owned()],
         },
         tier: af_wire::durable_task::CheckpointTier::Required,
-    }))?;
-    Ok(tree)
+    }));
+    tree
 }
 
 /// A source over `custody`, reading the fixture checkpoint.

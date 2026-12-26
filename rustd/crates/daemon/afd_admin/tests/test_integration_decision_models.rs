@@ -220,7 +220,7 @@ async fn rename_without_replacing_decision(models: &Models, id: &Uuid7) -> Model
 }
 
 async fn reject_unusable_profiles(models: &Models, id: &Uuid7, expected: &ModelUpdate) {
-    for fault in 0..5 {
+    for fault in 0..3 {
         let mut replacement = details("reviewed-2", None, 84);
         let profile = &mut replacement
             .decision
@@ -230,13 +230,7 @@ async fn reject_unusable_profiles(models: &Models, id: &Uuid7, expected: &ModelU
             .profile;
         match fault {
             0 => profile.capabilities.noul = false,
-            1 => profile
-                .accepted_models
-                .first_mut()
-                .expect("accepted model")
-                .push('\0'),
-            2 => profile.endpoint.push('\0'),
-            3 => profile.evaluation_source_url.push('\0'),
+            1 => profile.endpoint.push('\0'),
             _ => profile.goal.wait.probability_bps = 10_001,
         }
         let refused = models

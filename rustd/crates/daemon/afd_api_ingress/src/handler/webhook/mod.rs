@@ -33,7 +33,7 @@ pub(crate) mod verify_platform;
 
 pub(crate) use self::verify::verified;
 pub(crate) use self::verify_platform::{
-    verified_app, verified_app_event_delivery, verified_connector_events,
+    verified_app, verified_app_event_delivery, verified_app_events,
 };
 
 use http::HeaderMap;

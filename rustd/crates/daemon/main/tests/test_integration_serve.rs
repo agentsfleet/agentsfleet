@@ -149,11 +149,11 @@ fn assert_supervises_every_task(supervisor: &Supervisor) {
         vec![
             agentsfleetd::inventory::BUS_SHUTDOWN,
             agentsfleetd::inventory::OUTBOUND_WORKER,
-            agentsfleetd::inventory::CONNECTOR_WEBHOOK_REFRESH,
+            agentsfleetd::inventory::APP_WEBHOOK_REFRESH,
             agentsfleetd::inventory::TIMER_DISPATCHER,
             agentsfleetd::inventory::CHECKPOINT_MAINTENANCE,
             agentsfleetd::inventory::MEMORY_INGEST,
-            agentsfleetd::inventory::CONNECTOR_WEBHOOK_DRAIN,
+            agentsfleetd::inventory::APP_WEBHOOK_DRAIN,
             "runner_stream_scheduler",
             "runner_stream_listener",
             agentsfleetd::serve::ACCEPT_LOOP,

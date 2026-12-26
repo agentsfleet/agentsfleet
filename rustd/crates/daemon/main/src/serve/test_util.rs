@@ -15,7 +15,7 @@ pub const CLIENT_TIMEOUT: std::time::Duration = super::guarded::TIMEOUT;
 ///
 /// # Errors
 /// As [`super::boot_with_exchanger`]. This exists only with `test-util`.
-pub async fn boot_with_connector_boundary<E: EnvSource + Sync + ?Sized>(
+pub async fn boot_with_app_boundary<E: EnvSource + Sync + ?Sized>(
     env: &E,
     port: u16,
     supervisor: &mut Supervisor,
@@ -24,7 +24,7 @@ pub async fn boot_with_connector_boundary<E: EnvSource + Sync + ?Sized>(
 ) -> Result<Booted, BootFailure> {
     let config = preflight(env)?
         .with_exchanger(exchanger)
-        .with_connector_endpoint(endpoint);
+        .with_app_endpoint(endpoint);
     open(config, port, supervisor).await
 }
 

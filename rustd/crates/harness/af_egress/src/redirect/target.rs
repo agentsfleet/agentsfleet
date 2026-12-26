@@ -8,12 +8,9 @@ use reqwest::header::{HeaderMap, LOCATION};
 use super::Stop;
 use crate::Result;
 
-/// The largest raw or resolved redirect URL admitted for one hop.
-const TARGET_MAX_BYTES: usize = 8192;
-
 #[derive(garde::Validate)]
 struct Written {
-    #[garde(length(bytes, min = 1, max = TARGET_MAX_BYTES))]
+    #[garde(length(bytes, min = 1))]
     value: String,
 }
 

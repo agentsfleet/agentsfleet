@@ -307,9 +307,10 @@ async fn a_refused_command_subscription_is_retried_until_the_connection_stops() 
 async fn fleet_progress_the_datastore_cannot_retain_is_observed_not_returned() -> TestResult {
     let mut live = Live::connect().await?;
     let run = mint_id();
-    // What an assignment leaves for a live fleet run: its activity target.
-    live.connection.services().cache.insert(
-        afd_fleet::run::AssignedRun {
+    live.connection
+        .services()
+        .cache
+        .insert(afd_fleet::run::AssignedRun {
             run_id: run.clone(),
             expires_at: jiff::Timestamp::MAX,
             target: Some(afd_fleet::run::activity::Target {
@@ -317,13 +318,12 @@ async fn fleet_progress_the_datastore_cannot_retain_is_observed_not_returned() -
                 turn_id: mint_id(),
                 run_created_at: clock::now(),
                 turn_created_at: clock::now(),
+                lane: af_observability::metrics::label::fleet::DeliveryLane::Chat,
                 timing_eligible: true,
                 fence: 1,
             }),
             reported: None,
-        },
-        clock::now(),
-    )?;
+        });
     live.database.close().await;
     let capture = af_core::test_util::trace::Capture::install();
     let progress = json!({"activity_id":mint_id(),"durable_task_id":null,

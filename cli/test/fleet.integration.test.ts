@@ -158,6 +158,45 @@ describe("status", () => {
     });
   });
 
+  test("reads every page, as text and as JSON", async () => {
+    const row = (id: string, name: string) => ({ id, name, status: "active", events_processed: "1", budget_used_nanos: "0", created_at: "2026-11-01T00:00:00Z", note: name });
+    const pages = new Map<string | null, object>([[null, { items: [row(FLEET_ID, "first-page")], next_cursor: "a" }],
+      ["a", { items: [row(IDLE_ID, "second-page")], next_cursor: "b" }], ["b", { items: [row(FLEET_ID, "last-page")], next_cursor: null }]]);
+    await authedScope(async () => {
+      const routes: MockRoutes = {
+        [`GET /v1/workspaces/${WS_ID}/fleets`]: (_req, url) =>
+          jsonResponse(200, { ...pages.get(url.searchParams.get("starting_after")), total: null }),
+      };
+      await withMockApi(routes, async (apiUrl, calls) => {
+        const run = async (args: string[]) => {
+          const out = bufferStream();
+          const code = await runCli(["fleet", "status", ...args], { stdout: out.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) });
+          expect(code).toBe(0);
+          return out.read();
+        };
+        const text = await run([]);
+        for (const name of ["first-page", "second-page", "last-page"]) expect(text).toContain(name);
+        expect(calls.filter((call) => call.path.endsWith("/fleets")).map((call) => call.search)).toEqual(["", "?starting_after=a", "?starting_after=b"]);
+        const body = JSON.parse(await run(["--json"])) as { items: Array<{ note: string }>; next_cursor: null; total: null };
+        expect(body.items.map((item) => item.note)).toEqual(["first-page", "second-page", "last-page"]);
+        expect(body).toMatchObject({ next_cursor: null, total: null });
+      });
+    });
+  });
+
+  test("a cursor the server repeats fails the read instead of looping", async () => {
+    await authedScope(async () => {
+      const routes: MockRoutes = { [`GET /v1/workspaces/${WS_ID}/fleets`]: () => jsonResponse(200, { items: [], next_cursor: "a" }) };
+      await withMockApi(routes, async (apiUrl, calls) => {
+        const err = bufferStream();
+        const code = await runCli(["fleet", "status"], { stdout: bufferStream().stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) });
+        expect(code).not.toBe(0);
+        expect(err.read()).toContain("FLEET_LIST_CURSOR_REPEATED");
+        expect(calls).toHaveLength(2);
+      });
+    });
+  });
+
   test("API 5xx surfaces error code and exits non-zero", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {

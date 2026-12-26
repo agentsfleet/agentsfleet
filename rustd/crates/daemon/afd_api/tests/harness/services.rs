@@ -8,7 +8,7 @@ use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::{FleetAccessStore, TenantPlane};
-use afd_app::Connectors;
+use afd_app::Apps;
 use afd_approval::{FleetRepositories, Inbox};
 use afd_auth::mock::{MockCapabilities, MockVerifier};
 use afd_billing::tenant::Billing;
@@ -69,7 +69,7 @@ impl TenantPlane for Fleet {
     type Memories = Memories;
     type Schedules = SchedulePlane;
     type Ingress = HarnessIngress;
-    type Connectors = Connectors;
+    type Apps = Apps;
     type Github = super::HarnessGithub;
     type Steering = Steer;
     type Events = History;
@@ -144,8 +144,8 @@ impl TenantPlane for Fleet {
         &self.ingress
     }
 
-    fn connectors(&self) -> &Self::Connectors {
-        &self.connectors
+    fn apps(&self) -> &Self::Apps {
+        &self.apps
     }
 
     fn github(&self) -> &Self::Github {
@@ -298,7 +298,7 @@ impl OperatorPlane for Fleet {
 impl IngressPlane for Fleet {
     type Ingress = HarnessIngress;
     type Approvals = Inbox;
-    type Connectors = Connectors;
+    type Apps = Apps;
     type Signups = afd_tenant::signup::Signups;
     type SignupMetadata = RecordingWriteback;
 
@@ -314,8 +314,8 @@ impl IngressPlane for Fleet {
         &self.tasks
     }
 
-    fn connectors(&self) -> &Self::Connectors {
-        &self.connectors
+    fn apps(&self) -> &Self::Apps {
+        &self.apps
     }
 
     fn signups(&self) -> &Self::Signups {

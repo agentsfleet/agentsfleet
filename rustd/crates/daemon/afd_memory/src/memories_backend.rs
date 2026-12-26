@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_observability::metrics::label::memory::MemoryOperation;
 use jiff::Timestamp;
 use tokio::sync::Notify;
 
@@ -75,7 +76,7 @@ impl Memories {
             return;
         };
         if let Err(err) = backend.purge_fleet(workspace, fleet).await {
-            log_degraded("purge_fleet", &err);
+            log_degraded(MemoryOperation::PurgeFleet, &err);
         }
     }
 
@@ -85,7 +86,7 @@ impl Memories {
             return;
         };
         if let Err(err) = backend.purge_workspace(workspace).await {
-            log_degraded("purge_workspace", &err);
+            log_degraded(MemoryOperation::PurgeWorkspace, &err);
         }
     }
 }

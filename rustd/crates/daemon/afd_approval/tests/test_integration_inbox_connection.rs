@@ -1,6 +1,6 @@
 //! Approval continuation and retry release their outer connection.
 #![expect(clippy::expect_used, reason = "test preconditions fail loudly")]
-use crate::lane::{Lane, Window};
+use crate::lane::Lane;
 use afd_approval::{Decision, Inbox, Resolution};
 use afd_turns::Turns;
 const OPERATOR: &str = "human:fixture";
@@ -24,7 +24,7 @@ async fn a_single_connection_pool_resolves_and_retries_continuations() {
         lane.bus.clone(),
         Turns::for_tests(pool.clone(), lane.bus.clone()),
     );
-    let action = lane.seed_gate(Window::Open).await;
+    let action = lane.seed_gate().await;
     let first = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         inbox.resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None),

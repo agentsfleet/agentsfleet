@@ -5,7 +5,6 @@
     reason = "validated boundary values are test fixture preconditions"
 )]
 
-use af_core::limits::MAX_WORKERS;
 use af_wire::runner::{HOST_ID_MAX_BYTES, NetworkPolicy, SandboxTier};
 
 use super::*;
@@ -118,7 +117,14 @@ fn worker_counts_are_clamped_at_the_boundary() {
             .assignment
             .worker_count
             .get(),
-        MAX_WORKERS
+        2_147_483_647
+    );
+    assert_eq!(
+        assignment(&policy(Vec::new(), 65))
+            .expect("any count of workers is kept")
+            .worker_count
+            .get(),
+        65
     );
 }
 

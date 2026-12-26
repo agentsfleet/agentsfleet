@@ -9,7 +9,9 @@ const RENEWAL_GRACE_MS = 25_000;
 // `hello` advertises `keep_alive_ms`, the window tracks three times that value.
 const MISSED_HEARTBEATS_BEFORE_STALE = 3;
 // Browser and Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
+// not a limit: the longest wait a timer holds
 const MAX_TIMEOUT_MS = 2_147_483_647;
+// limit: AP03
 export const STREAM_SILENCE_TIMEOUT_MS = 45_000;
 
 export class StreamRecoveryWindow {

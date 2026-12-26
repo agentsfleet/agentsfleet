@@ -70,8 +70,8 @@ fn an_unreachable_agentsfleetd_says_so() {
 
 #[test]
 fn a_success_is_the_body_and_an_empty_one_reads_done() {
-    let body = answered(Ok(r#"{"schedules":[]}"#.to_owned()));
-    assert_eq!(body.text, r#"{"schedules":[]}"#);
+    let body = answered(Ok(r#"{"items":[]}"#.to_owned()));
+    assert_eq!(body.text, r#"{"items":[]}"#);
     assert_eq!(body.error_code, None);
     assert_eq!(answered(Ok(String::new())).text, super::DONE);
 }
@@ -96,7 +96,11 @@ fn a_refusal_is_the_tool_error_with_its_detail() {
 #[tokio::test]
 async fn closed_verbs_answer_nothing() {
     assert_eq!(
-        CLOSED.schedules(ScheduleCall::List).await,
+        CLOSED
+            .schedules(ScheduleCall::List {
+                starting_after: None
+            })
+            .await,
         Err(Unanswered::Unreachable)
     );
     assert_eq!(
@@ -198,10 +202,13 @@ fn a_decision_evaluation_debug_view_omits_the_recorded_receipt() {
         call_id: ID.to_owned(),
         state: af_wire::durable_task::DecisionCallState::Unknown,
         recorded: None,
+        failure: None,
     };
     assert_eq!(
         format!("{evaluation:?}"),
-        format!("DecisionEvaluation {{ call_id: {ID:?}, state: Unknown, recorded: false }}")
+        format!(
+            "DecisionEvaluation {{ call_id: {ID:?}, state: Unknown, recorded: false, failure: None }}"
+        )
     );
 }
 

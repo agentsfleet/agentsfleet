@@ -3,7 +3,9 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-use super::{CompletionStatement, MAX_STATEMENT_ID_BYTES};
+use af_validate::TEXT_MAX_CHARS;
+
+use super::CompletionStatement;
 use crate::error::ErrorKind;
 
 const ONE: &str = r#"[{"id": "pr_green", "question": "Are PR 88's checks green?", "criteria": {"true": "Every required check passed.", "false": "A required check failed or is pending."}}]"#;
@@ -120,14 +122,14 @@ fn blank_nul_or_unknown_text_is_refused() {
 }
 
 #[test]
-fn an_id_at_its_ceiling_reads_and_one_past_it_is_refused() {
+fn an_id_as_long_as_any_text_reads_and_one_past_it_is_refused() {
     let statement = |id: &str| {
         format!(r#"[{{"id": "{id}", "question": "q", "criteria": {{"true": "y", "false": "n"}}}}]"#)
     };
-    let at = "a".repeat(MAX_STATEMENT_ID_BYTES);
-    let past = "a".repeat(MAX_STATEMENT_ID_BYTES + 1);
+    let at = "a".repeat(TEXT_MAX_CHARS);
+    let past = "a".repeat(TEXT_MAX_CHARS + 1);
 
-    CompletionStatement::parse_all(&statement(&at)).expect("an id at its ceiling reads");
+    CompletionStatement::parse_all(&statement(&at)).expect("an id as long as any text reads");
     assert!(matches!(
         refused(&statement(&past)).kind(),
         ErrorKind::OutOfBounds { .. }

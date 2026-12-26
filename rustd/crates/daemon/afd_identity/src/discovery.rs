@@ -26,9 +26,6 @@ const USERINFO_REJECTED_STATUSES: &[StatusCode] = &[
 /// Well-known `OpenID` Connect discovery suffix appended to the issuer URL.
 const DISCOVERY_SUFFIX: &str = "/.well-known/openid-configuration";
 
-/// Maximum accepted bytes for a discovery document (`64 KiB`).
-const DISCOVERY_MAX_BYTES: usize = 64 * 1024;
-
 /// Initial buffer allocation for discovery and userinfo payloads (`4 KiB`).
 const INITIAL_BODY_BYTES: usize = 4 * 1024;
 
@@ -87,7 +84,7 @@ pub async fn discover(
         tracing::warn!(url, code, error_code, event = "oidc_discovery_rejected");
         return Err(VerifyError::KeySetUnavailable);
     }
-    let body = read_capped(response, DISCOVERY_MAX_BYTES, INITIAL_BODY_BYTES)
+    let body = read_capped(response, USER_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
         .await
         .map_err(|_broke| VerifyError::KeySetUnavailable)?;
     parse_discovery(&body, base)

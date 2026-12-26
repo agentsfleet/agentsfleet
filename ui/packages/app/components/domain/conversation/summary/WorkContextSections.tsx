@@ -14,11 +14,12 @@ import { panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { SummaryRowContent, SummaryTrigger, SummaryValue } from "@/components/domain/shared/summary/SummaryRow";
 import { confirmed } from "@/components/domain/tasks/use-task-read";
+import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprovalSummary";
 import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { AttachmentRows, AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
-import { SUMMARY_PREVIEW_ROWS, SummaryItems, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
+import { SUMMARY_PREVIEW_MAX_ROWS, SummaryItems, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges, recordedChangeTotals } from "./recorded-changes";
 
@@ -56,7 +57,7 @@ export function WorkOutputs({turns, repositories, details, expectedDetails = det
     {showOutput && <WorkSection title="Output">
       {hasOutput ? <SummaryPreview kind="outputs" count={previews.length + published.size}>
         {preview => {
-          const limit = preview ? SUMMARY_PREVIEW_ROWS : Infinity;
+          const limit = preview ? SUMMARY_PREVIEW_MAX_ROWS : Infinity;
           return <><PreviewOutputs links={previews.slice(0, limit)} />
             <PullRequestRows records={[...published.values()].slice(0, Math.max(0, limit - previews.length))} /></>;
         }}
@@ -68,6 +69,7 @@ export function WorkOutputs({turns, repositories, details, expectedDetails = det
 
 /** Explicit repository metadata is required for repository labels. */
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
+  const note = useMessagesShownNote();
   if (!changes.length) return null;
   const groups = groupRecordedChanges(changes);
   const totals = recordedChangeTotals(changes);
@@ -80,6 +82,7 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
         </span>
         <CaretRightIcon className={`${SUMMARY_ICON} group-open/changes:rotate-90`} aria-hidden="true" />
       </>}>Changes</SummaryTrigger>
+      {note && <p className="mb-sm text-eyebrow leading-eyebrow text-text-dim">{note}</p>}
       <SummaryPreview kind="files" count={changes.length}>
         {preview => <ChangeGroups groups={groups} preview={preview} />}
       </SummaryPreview>
@@ -90,6 +93,7 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
 export function WorkSources({sources, files, turns = [], children}: {
   children?: ReactNode; turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
   const lists = useFleetLists();
+  const note = useMessagesShownNote();
   const configured = lists?.repositories;
   const items = configured?.kind === "ready" ? configured.items : [];
   const attached = new Set(items.filter(repo => repo.provider === "github").map(repo => repo.repository.toLowerCase()));
@@ -104,7 +108,7 @@ export function WorkSources({sources, files, turns = [], children}: {
   }, [turns]);
   const fileCount = files?.length ?? 0;
   const empty = !items.length && !repositories.length && !links.length && !files?.length;
-  return <WorkSection title="Sources" className="summary-sources">
+  return <WorkSection title="Sources" note={files?.length || links.length ? note : undefined} className="summary-sources">
     {configured?.kind === "loading" ? (
       <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
     ) : configured?.kind === "failed" ? (
@@ -180,7 +184,7 @@ function PullRequestRows({records}: {records: readonly PullRequestRecord[]}) {
 }
 
 function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
-  let remaining = preview ? SUMMARY_PREVIEW_ROWS : Infinity;
+  let remaining = preview ? SUMMARY_PREVIEW_MAX_ROWS : Infinity;
   return groups.map(group => {
     if (remaining === 0) return null;
     const files = group.changes.slice(0, remaining);

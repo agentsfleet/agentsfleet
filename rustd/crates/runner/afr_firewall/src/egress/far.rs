@@ -47,6 +47,7 @@ pub const FAR_GREETING: &str = "far";
 /// Why a slot that does not exist cannot be left behind.
 const NO_SUCH_SLOT: &str = "no such slot";
 /// How long a connection from the far host waits before it counts as dropped.
+// not a limit: only the kernel test lane dials with it
 const FAR_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The table the probe trial leaves a dropping forward chain in; not an egress
 /// table's name, so no sweep removes it.

@@ -68,7 +68,10 @@ pub(super) async fn next_call(agent: &mut BufReader<impl AsyncRead + Unpin>) -> 
 }
 
 /// Sends `message` from `agent`, as the one JSON-RPC line it is.
-async fn say(agent: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>, mut message: Value) {
+pub(super) async fn say(
+    agent: &mut BufReader<impl AsyncRead + AsyncWrite + Unpin>,
+    mut message: Value,
+) {
     message["jsonrpc"] = Value::from("2.0");
     agent
         .get_mut()

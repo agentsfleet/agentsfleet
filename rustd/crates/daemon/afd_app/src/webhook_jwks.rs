@@ -19,18 +19,22 @@ use crate::endpoint;
 
 /// Cache TTL for regional provider JWKS documents; matches `afd_identity`'s
 /// 6-hour key-set lifetime (`afd_identity::jwks::cache::DEFAULT_TTL`).
+// limit: CN02
 const JWKS_TTL: Duration = Duration::from_hours(6);
 
 /// Shortest interval between live refetches for the same JWKS origin; matches
 /// `afd_identity::jwks::cache::REFRESH_MIN_INTERVAL` so forged `kid` floods
 /// cannot storm upstream or evict a valid cached key set.
+// limit: CN02
 pub const JWKS_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Upper bound on cached regional JWKS origins (7 Zoho Desk data centres + headroom).
+// not a limit: a sender pushed out has its keys fetched again
 const MAX_JWKS_ORIGINS: u64 = 16;
 
 /// Bounded transport timeout for a webhook JWKS fetch so an unresponsive vendor
 /// endpoint cannot stall webhook verification threads.
+// limit: CN02
 const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(4);
 
 const _: () = assert!(
@@ -38,9 +42,9 @@ const _: () = assert!(
         && JWKS_REFRESH_MIN_INTERVAL.as_secs() < JWKS_TTL.as_secs()
 );
 
-/// Maximum JWKS body accepted (256 KiB), matching `API_KEY_MAX_RESPONSE_BYTES`
-/// in `afd_identity/src/api_keys/mod.rs`.
-const MAX_JWKS_BYTES: usize = 256 * 1024;
+/// The most read of one JWKS body: the size of one small request.
+// limit: AU05
+const MAX_JWKS_BYTES: usize = 1024 * 1024;
 
 /// Typed failure class returned when a webhook JWKS origin cannot be fetched or parsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -16,8 +16,8 @@ use reqwest::{Client, Url};
 use tokio::net::TcpListener;
 
 use super::{
-    MAX_DETAIL_BYTES, MAX_REPLY_BYTES, NotifyFailure, OutboundNotification, Pushover, Vendor,
-    masked_error_detail, priority_value,
+    MAX_REPLY_BYTES, NotifyFailure, OutboundNotification, Pushover, Vendor, masked_error_detail,
+    priority_value,
 };
 
 struct FailingSerialize;
@@ -120,9 +120,12 @@ fn masked_error_detail_scrubs_fallbacks_and_caps_length() {
     let empty = masked_error_detail(b"   ", &token, &user);
     assert_eq!(empty, "request refused by Pushover");
 
-    let long_body = "x".repeat(MAX_DETAIL_BYTES + 80);
-    let capped = masked_error_detail(long_body.as_bytes(), &token, &user);
-    assert_eq!(capped.len(), MAX_DETAIL_BYTES);
+    let long_detail = "x".repeat(512);
+    assert_eq!(
+        masked_error_detail(long_detail.as_bytes(), &token, &user),
+        long_detail,
+        "scrubbed Pushover refusals are kept whole rather than cut at 140 bytes"
+    );
 }
 
 #[tokio::test]

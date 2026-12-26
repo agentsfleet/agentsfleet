@@ -191,7 +191,21 @@ describe("connector commands", () => {
     });
   });
 
-  test("connector list works at org level without a selected workspace", async () => {
+  test("a provider of any length is looked up in the server's own list", async () => {
+    const provider = "a".repeat(65);
+    await authedScope(async () => {
+      await withMockApi({ "GET /v1/tenants/me/apps": () => jsonResponse(200, []) }, async (apiUrl, calls) => {
+        const err = bufferStream();
+        const code = await runCli(["apps", "show", provider],
+          { stdout: bufferStream().stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) });
+        expect(code).not.toBe(0);
+        expect(calls).toHaveLength(1);
+        expect(err.read()).toContain(`unknown app provider: ${provider}`);
+      });
+    });
+  });
+
+  test("app list works at org level without a selected workspace", async () => {
     await withFreshStateDir(async () => {
       await saveCredentials(process.env, {
         token: FIXTURE_CREDENTIAL,

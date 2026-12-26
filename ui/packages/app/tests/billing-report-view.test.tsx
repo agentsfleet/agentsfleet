@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
 }));
 const names: Record<string, string> = { [BILLING_MODEL]: BILLING_MODEL_NAME };
 function view(report = billingReport()) {
-  return render(<ModelLabelsProvider labels={names}><BillingReportView report={report} /></ModelLabelsProvider>, { wrapper: TooltipProvider });
+  return render(<ModelLabelsProvider labels={names}><BillingReportView report={report} since="2024-02-10T08:00:00Z" /></ModelLabelsProvider>, { wrapper: TooltipProvider });
 }
 async function choose(label: string, value: string) {
   const trigger = screen.getByRole("combobox", { name: label });
@@ -68,7 +68,7 @@ describe("Billing report filters preserve period totals", () => {
     expect(screen.getByText(/Totals exclude pending or unavailable provider usage/)).toBeTruthy();
   });
 
-  it("retains an older selected calendar month outside the recent choices", async () => {
+  it("lists the account's first month and returns from it to the current one", async () => {
     current.params = new URLSearchParams("through_at=2024-02-29T23:59:59.999Z");
     view(billingReport({from_at: "2024-02-01T00:00:00Z", through_at: "2024-02-29T23:59:59.999Z"}));
     expect(screen.getByRole("combobox", {name: "Period"}).textContent).toBe("February 2024");

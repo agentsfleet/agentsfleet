@@ -31,6 +31,8 @@ af_webhook.workspace = true
 # Every field deserializes as `Option`, which is what keeps "you forgot a key"
 # and "you got the shape wrong" two different answers — see `error`.
 garde.workspace = true
+# The most text an index of Postgres holds, which bounds a trigger's source.
+af_wire.workspace = true
 # The shared garde rules a request bound needs and garde lacks: a channel
 # identifier's charset, NUL-free text, the text ceiling.
 af_validate.workspace = true
@@ -41,8 +43,8 @@ serde.workspace = true
 serde_json.workspace = true
 serde_ignored.workspace = true
 thiserror.workspace = true
-# The cron grammar. Zero dependencies, std-only. This crate PARSES a trigger's
-# schedule with it; `config::check_schedule` adds only the three refusals for
+# The cron grammar. Zero dependencies, std-only. This crate PARSES a schedule
+# with it; `config::check_schedule` adds only the three refusals for
 # expressions it accepts and the external scheduler will not honour as
 # written. The daemon's schedule routes call the same check, so this is the
 # one parser in the workspace.

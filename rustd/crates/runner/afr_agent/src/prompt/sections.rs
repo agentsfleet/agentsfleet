@@ -1,6 +1,6 @@
 //! Structured prompt section assembly ordered from most-stable prefix
 //! (fleet identity, role, offered-tool guidance, pinned standing memory) to
-//! most-volatile per-turn tail (environment, integrations, workspace checkouts,
+//! most-volatile per-turn tail (environment, apps, workspace checkouts,
 //! repair branch, relevant recalled memory, current date).
 
 use std::borrow::Cow;
@@ -11,7 +11,7 @@ use af_wire::run::WorkspaceCapabilities;
 
 pub(super) const ENVIRONMENT: &str = "## Environment";
 const TOOL_GUIDANCE: &str = "## Tool guidance";
-const WORKSPACE_INTEGRATIONS: &str = "## Workspace integrations";
+const WORKSPACE_APPS: &str = "## Workspace apps";
 const NO_SIGN_INS: &str = "Signed in to: none (no workspace secrets or connected apps are available on this turn; access can change between turns).";
 
 /// Emits concise, generic guidance strictly for tools actually offered to this run.
@@ -25,7 +25,7 @@ pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
     }
     if has("tool_search") {
         lines.push(
-            "- Discover connected remote MCP tools on demand with `tool_search` before assuming an integration lacks a tool.",
+            "- Discover connected remote MCP tools on demand with `tool_search` before assuming an app lacks a tool.",
         );
     }
     if has("memory_recall") {
@@ -49,10 +49,10 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
     let network_line = match (network.http_egress, network.package_manager_domains) {
         (HttpEgress::Public, _) => "Network policy allows public web search.",
         (HttpEgress::Restricted, true) => {
-            "Web search is off (Packages preset only). A person can enable public access with Allow all in Network."
+            "Web search is off (Packages preset only). A person can turn on Public internet in Network."
         }
         (HttpEgress::Restricted, false) => {
-            "Web search is off. A person can enable it with Allow all in Network."
+            "Web search is off. A person can turn on Public internet in Network."
         }
     };
     let mut block = format!("{ENVIRONMENT}\n{network_line}");
@@ -68,8 +68,10 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
         if fresh_sandbox {
             block.push_str(
                 "\nA fresh sandbox was mounted for this turn; /workspace starts empty because \
-                 idle sandboxes reset after parking. Store cross-turn state with `memory_write`.",
+                 idle sandboxes reset after parking. Store cross-turn state with `",
             );
+            block.push_str(afr_tools::catalog::MEMORY_STORE.name());
+            block.push_str("`.");
         }
     }
     block
@@ -107,7 +109,7 @@ fn sign_in_line(
 
 /// Renders reachable signed-in hosts (display name + canonical host) and
 /// deduplicated MCP servers — never secret values.
-pub(super) fn integrations_block(
+pub(super) fn apps_block(
     capabilities: Option<&WorkspaceCapabilities<'_>>,
     mcp_servers: &[McpServerPolicy<'_>],
     http_egress: HttpEgress,
@@ -134,7 +136,7 @@ pub(super) fn integrations_block(
     if lines.is_empty() {
         return None;
     }
-    let mut out = String::from(WORKSPACE_INTEGRATIONS);
+    let mut out = String::from(WORKSPACE_APPS);
     for line in lines {
         if write!(out, "\n{line}").is_err() {
             break;

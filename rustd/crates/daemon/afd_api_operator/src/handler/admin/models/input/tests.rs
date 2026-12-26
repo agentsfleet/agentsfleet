@@ -181,6 +181,11 @@ fn inference_validation_names_the_field_in_create_and_patch() {
             serde_json::json!(0),
             DETAIL_INFERENCE_OUTPUT,
         ),
+        (
+            "max_input_tokens",
+            serde_json::json!(0),
+            DETAIL_INFERENCE_INPUT,
+        ),
     ] {
         let mut inference = serde_json::json!({"api":"chat","base_url":"https://models.example/v1","max_output_tokens":4096});
         inference
@@ -194,6 +199,17 @@ fn inference_validation_names_the_field_in_create_and_patch() {
         assert_eq!(create(&body), Err(expected));
         assert_eq!(patch(&body), Err(expected));
     }
+}
+
+#[test]
+fn a_models_longest_prompt_is_kept() {
+    let inference = serde_json::json!({"api":"responses","base_url":"https://models.example/v1",
+        "max_output_tokens":128_000,"max_input_tokens":922_000});
+    let body = body_with_inputs(&serde_json::json!(["text"]));
+    let body = with(body, "/inference", inference).to_string();
+    let taken = create_request(body.as_bytes()).expect("a complete body");
+    let inference = taken.inference.as_ref().expect("a connection");
+    assert_eq!(inference.max_input_tokens, Some(922_000));
 }
 
 fn body_with_inputs(inputs: &serde_json::Value) -> serde_json::Value {
@@ -270,17 +286,13 @@ fn reviewed_decision() -> serde_json::Value {
         "profile":{
             "revision":"reviewed-1", "api":"typesafe",
             "endpoint":"https://api.typesafe.ai/v1/systemone",
-            "accepted_models":["evaluated-fixture-model"],
             "capabilities":{"noul":true,"choice":true,"score":true},
             "input_max_bytes":24576,
             "goal":{
                 "questions_revision":"dt-goal-v1", "statement_min_bps":9500,
                 "continue_action":{"probability_bps":8000,"confidence_bps":7000},
                 "wait":{"probability_bps":8500,"confidence_bps":7500}
-            },
-            "evaluation_digest":"ab".repeat(32),
-            "evaluation_source_url":"https://example.test/decision-evaluation",
-            "evaluated_at":VERIFIED
+            }
         }
     });
     body.as_object_mut()
@@ -300,14 +312,6 @@ fn decision_configuration_bounds_name_the_decision_without_echoing_inputs() {
     for (pointer, invalid) in [
         (
             "/decision/profile/endpoint",
-            serde_json::json!("private\u{0}value"),
-        ),
-        (
-            "/decision/profile/evaluation_source_url",
-            serde_json::json!("private\u{0}value"),
-        ),
-        (
-            "/decision/profile/accepted_models/0",
             serde_json::json!("private\u{0}value"),
         ),
         (

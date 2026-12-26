@@ -195,7 +195,7 @@ describe("a reply's settling", () => {
     const fields: Partial<ReplyFields> = source === "turn binding" ? {durableTaskId: task.id}
       : {durableTaskActivity: {items: [{kind: "durable_task_transfer_progress", progress: {activity_id: task.id, durable_task_id: task.id,
         source_turn_id: null, operation: "capture", phase: "saved", provider: null, model: null, completed: 1, total: 1}}]}};
-    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.includes("?limit=")
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks")
       ? {items: [task], next_cursor: null} : detail(task))));
     try {
       render(<FleetTaskProvider.FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>
@@ -270,14 +270,14 @@ describe("a reply's settling", () => {
     const task = summary(undefined, "blocked");
     const fields = {durableTaskId: task.id, durableTaskTitle: task.title, durableTaskState: task.status};
     const view = render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
-      text="Work is blocked because someone stopped its run." fields={fields} />);
+      text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={fields} />);
     expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
-    expect(screen.queryByText("Work is blocked because someone stopped its run.")).toBeNull();
+    expect(screen.queryByText("Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.")).toBeNull();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
       text="The draft is ready for review." fields={fields} />);
     expect(screen.getByText("The draft is ready for review.")).toBeTruthy();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
-      text="Work is blocked because someone stopped its run." fields={{durableTaskId: task.id}} />);
+      text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={{durableTaskId: task.id}} />);
     expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
   });
 });

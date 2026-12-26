@@ -31,9 +31,15 @@ async fn unusable(case: &Case) {
         .await
         .expect("accepted goal");
     let balance = fixture.wallet().await;
-    semantic(&fixture, &task, |r| r.result = DecisionOutcome::Refused).await;
-    semantic(&fixture, &task, |r| r.reported_model = None).await;
-    semantic(&fixture, &task, |r| {
+    let unusable = DecisionRecordDisposition::Unusable;
+    semantic(&fixture, &task, unusable, |r| {
+        r.result = DecisionOutcome::Refused;
+    })
+    .await;
+    // The name the provider answers under is kept, and decides nothing.
+    let current = DecisionRecordDisposition::Current;
+    semantic(&fixture, &task, current, |r| r.reported_model = None).await;
+    semantic(&fixture, &task, unusable, |r| {
         if let DecisionOutcome::Answered { answers } = &mut r.result {
             *answers
                 .get_mut("goal.defect-fixed")
@@ -45,7 +51,7 @@ async fn unusable(case: &Case) {
         }
     })
     .await;
-    // Each unusable answer's line debited the wallet as it was logged.
+    // Each answer's line debited the wallet as it was logged.
     assert_eq!(fixture.wallet().await, balance - 9);
     uncertain(&fixture, &task, |r| r.usage = None).await;
     uncertain(&fixture, &task, |r| {
@@ -77,6 +83,7 @@ async fn unusable(case: &Case) {
 async fn semantic(
     fixture: &Decisions<'_>,
     task: &DecisionDurableTaskVersion,
+    disposition: DecisionRecordDisposition,
     change: impl FnOnce(&mut DecisionResult),
 ) {
     let input = fixture.goal_reservation(task);
@@ -94,11 +101,7 @@ async fn semantic(
             written.disposition,
             written.charged_nanos.as_deref(),
         ),
-        (
-            DecisionCallState::Known,
-            DecisionRecordDisposition::Unusable,
-            Some("3"),
-        )
+        (DecisionCallState::Known, disposition, Some("3"),)
     );
     let repeated = fixture.record(&request.call_id, receipt).await;
     let mut expected = written;
@@ -109,7 +112,7 @@ async fn semantic(
     assert_eq!(
         saved,
         json!({"status":"existing","call_id":request.call_id,
-        "state":"known","recorded":{"request":request,"result":result,"disposition":"unusable"}})
+        "state":"known","recorded":{"request":request,"result":result,"disposition":disposition}})
     );
 }
 

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-26
 executable: false
 ---
 
@@ -15,8 +15,8 @@ executable: false
 A checkpoint saves the conversation and, when the run uses a sandbox, its workspace files.
 The runner can restore the files on a new host, but it cannot resume a running test process.
 
-Development and production save checkpoints with `resume_from_checkpoint` off.
-While it stays off, the daemon skips interrupted chat turns that have a committed checkpoint.
+Development and production save checkpoints with `resume_from_checkpoint` on.
+With it off, the default, the daemon skips interrupted chat turns that have a committed checkpoint.
 [Durable tasks](durable_tasks.md#recovery-after-worker-loss) restore the latest compatible checkpoint in a fresh sandbox.
 
 | Question | Answer |
@@ -27,7 +27,7 @@ While it stays off, the daemon skips interrupted chat turns that have a committe
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | Each workspace keeps one checkpoint key in its vault. `[checkpoint] cipher` selects the cipher. |
 | Who moves the bytes | The runner's supervisor, through short-lived signed links the daemon issues |
-| What turns resume on | `[runner.recovery] resume_from_checkpoint`, `false` in both deployments |
+| What turns resume on | `[runner.recovery] resume_from_checkpoint`: `false` by default, `true` in both deployments |
 
 ## Why it exists
 
@@ -105,7 +105,7 @@ By default, the runner treats untracked files under `target`, `node_modules`, `.
 The runner reads these directories from `[durable_tasks.checkpoints.build_cache]`.
 It packs small files from each group into separate encrypted bundles.
 
-The required group allows 1 gibibyte (GiB) and 400,000 entries.
+The required group allows any number of files, and 1 gibibyte (GiB) of new bytes in each save after the first.
 The cache has its own limits of 512 mebibytes (MiB) and 200,000 entries by default.
 If the cache exceeds either limit, the [runner](../../rustd/crates/runner/afr_supervisor/src/recovery/build_cache.rs) trims the largest cache directory first, removing files in reverse path order.
 
@@ -322,7 +322,7 @@ one transaction
 answer: retired_generations, retired_objects      the next save uploads everything again
 ```
 
-The [cleanup worker](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs) claims up to 1,000 due rows per batch, the limit for one S3 `DeleteObjects` request.
+The [cleanup worker](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs) claims due rows in [batches](config_reference.md#files-uploads-and-saves) and names at most 1,000 in one S3 `DeleteObjects` request.
 It clears a row only after the bucket confirms deletion.
 Objects listed under `<Errors>` stay on the list for the next maintenance period.
 
@@ -339,8 +339,8 @@ A mismatch stops the restore and leaves the previous checkpoint intact.
 |---|---|---|
 | File chunk | 8 MiB of plaintext | `af_wire` `CHECKPOINT_OBJECT_BYTES` |
 | Turn manifest page | 512 KiB | `af_wire` `TURN_CHECKPOINT_PAGE_BYTES` |
-| Task manifest | 1 MiB pages, 256 objects per authorization, 64 MiB in total | `af_wire` durable-task checkpoint and `afd_fleet` `checkpoint/commit.rs` |
-| Conversation history | 64 MiB serialized | `afr_agent` `engine/recovery.rs` |
+| Task manifest | 1 MiB pages, any number of them, 256 objects per authorization | `af_wire` durable-task checkpoint and `afd_fleet` `checkpoint/commit.rs` |
+| Task conversation history | Any length, counted in the new upload per save | `afr_agent` `engine/recovery.rs` |
 | Turn checkpoint message | One 32 MiB runner frame | `af_wire` `MESSAGE_BYTES_MAX` |
 | New upload per save | 16 GiB per turn or task base, 1 GiB per task increment. The daemon rejects larger saves and sends `save_refused_for_size` once until `save_resumed`. | `[checkpoint]` in the [configuration reference](config_reference.md) and `afd_fleet` `run/save_ceilings.rs` |
 | Runner concurrency | Two file operations at once by default. Each save uploads up to four chunks at once and each restore downloads up to eight. | `afr_supervisor` `recovery/admission.rs` and `recovery/uploads.rs`, `af_chunk_store` `READ_WINDOW` |
@@ -395,7 +395,7 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 
 ## Limits
 
-- [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. They can save files while chat recovery is off.
+- [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. Both turn chat recovery on.
 - Without `[checkpoint.storage]`, the daemon can save only conversation history.
 - A replacement restores files through the temporary host directory. `Snapshots::restore` cannot read a daemon checkpoint directly.
 - The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) sleeps with zero idle polling on `af.checkpoint.maintenance.wake` and the next due deadline.

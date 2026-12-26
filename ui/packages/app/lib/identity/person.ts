@@ -5,7 +5,7 @@
  * `user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu`. That is the right thing to store: it
  * survives a rename, and it is what agentsfleetd is handed. It is the wrong
  * thing to show. The daemon writes its own sentinels too, for the closures
- * nobody chose: a workspace connection approves a connected integration's
+ * nobody chose: a workspace connection approves a connected app's
  * request as `connection:<name>`.
  *
  * The name itself is not this module's job and never travels here. It arrives

@@ -66,17 +66,18 @@ fn parse_actions_handles_fenced_json_and_bounds_indices() {
 
 #[test]
 fn format_vector_rejects_wrong_dimension_and_non_finite_values() {
+    let refused = |values: &[f32]| format_vector(values).err().map(|e| e.to_string());
     assert_eq!(
-        format_vector(&[0.0_f32; 4]).err().map(|e| e.code()),
-        Some("bad_response")
+        refused(&[0.0_f32; 4]).as_deref(),
+        Some("the embedding model answered 4 numbers for a text, and memory needs 1536")
     );
     let mut bad = vec![0.0_f32; EMBEDDING_DIM];
     if let Some(slot) = bad.first_mut() {
         *slot = f32::NAN;
     }
     assert_eq!(
-        format_vector(&bad).err().map(|e| e.code()),
-        Some("bad_response")
+        refused(&bad).as_deref(),
+        Some("the embedding model answered a value that is no number")
     );
     let ok = vec![0.5_f32; EMBEDDING_DIM];
     let formatted = format_vector(&ok);

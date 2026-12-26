@@ -10,6 +10,9 @@ lint-source:  ## Source rules over code, docs, tests, workflows and infra (ast-g
 	@echo "→ [source] ast-grep rule tests, then the scan..."
 	@$(AST_GREP) test --skip-snapshot-tests
 	@$(AST_GREP) scan --no-ignore hidden --globs '!.git/**'
+	@# Every limit has its row on docs/architecture/config_reference.md, and every row its limit.
+	@bun test ./scripts/checks/limits.test.ts
+	@bun scripts/checks/limits.ts
 	@echo "✓ [source] clean"
 
 lint-website:  ## Lint website only (Oxlint + tsrs)

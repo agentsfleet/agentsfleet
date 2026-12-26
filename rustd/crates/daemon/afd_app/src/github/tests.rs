@@ -74,10 +74,10 @@ fn a_padded_string_id_in_a_listing_is_unreadable() {
 #[test]
 fn an_installation_id_is_bounded_decimal_digits() {
     assert!(is_installation_id("12345678"));
-    assert!(is_installation_id(&"1".repeat(32)), "the cap itself passes");
+    assert!(is_installation_id(&"1".repeat(20)), "the cap itself passes");
     assert!(is_installation_id("0"), "a lone zero is unpadded");
     // Padded spellings are a second routing key for one installation.
-    for bad in ["", "12a45", "-1", "+1", "١", "042", "00", &"1".repeat(33)] {
+    for bad in ["", "12a45", "-1", "+1", "١", "042", "00", &"1".repeat(21)] {
         assert!(
             !is_installation_id(bad),
             "`{bad}` is not an installation id"

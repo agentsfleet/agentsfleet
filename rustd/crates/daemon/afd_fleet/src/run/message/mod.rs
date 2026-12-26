@@ -258,7 +258,7 @@ impl RunService {
             &workspace_names,
             &tenant_names,
             &hosted_mcp,
-            self.broker.connectors(),
+            self.broker.apps(),
         )
         .await?;
         Ok(Scrub::of_values(RunCredentials::of_map(&secrets).values())?)

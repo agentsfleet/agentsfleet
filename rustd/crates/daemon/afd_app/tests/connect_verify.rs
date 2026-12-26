@@ -1,10 +1,10 @@
-//! `Connectors::verify` — the step that decides WHO may finish a connect.
+//! `Apps::verify` — the step that decides WHO may finish a connect.
 //!
-//! # Why this is tested through `Connectors` and not through `state`
+//! # Why this is tested through `Apps` and not through `state`
 //!
 //! `state::verify` proves a state is genuine and unexpired, and `state`'s own
 //! suite covers that thoroughly. What it cannot cover is the composition here:
-//! `Connectors::verify` asks `state::verify` first and THEN asks whether the
+//! `Apps::verify` asks `state::verify` first and THEN asks whether the
 //! person presenting the state is the person who started the round-trip, and
 //! turns a mismatch into [`Rejected::ForeignSubject`].
 //!
@@ -16,7 +16,7 @@
 //!
 //! `verify` touches no store — deliberately, so a state that is not going to be
 //! acted on costs a hash rather than a round trip, and a replay attempt is not
-//! a way to make this daemon do work. The `Connectors` below is built over
+//! a way to make this daemon do work. The `Apps` below is built over
 //! stores that are not there, which would fail loudly if that ever stopped
 //! being true.
 //!
@@ -39,7 +39,7 @@ use afd_vault::Vault;
 use jiff::Timestamp;
 
 use afd_app::state::{self, Rejected};
-use afd_app::{Connectors, Exchange, Grants, PlatformApp, Provider};
+use afd_app::{Apps, Exchange, Grants, PlatformApp, Provider};
 
 /// An address that answers nothing. Port 1 is reserved and unbound.
 const NOWHERE: &str = "postgres://nobody@127.0.0.1:1/nothing";
@@ -77,13 +77,13 @@ fn foreign_secret() -> SecretBytes {
     clippy::disallowed_methods,
     reason = "verify never calls the vendor, so these clients are inert fixtures that send nothing"
 )]
-fn connectors() -> Connectors {
+fn connectors() -> Apps {
     let environment = MapEnv::from_pairs([(DbRole::Api.url_knob(), NOWHERE)]);
     let pool = PoolConfig::resolve(&environment, DbRole::Api).expect("the fixture URL resolves");
     let database = Db::unreachable(&pool);
     let kek = std::sync::Arc::new(af_crypto::secret::Kek::from_bytes([7_u8; 32]));
 
-    Connectors::new(
+    Apps::new(
         PlatformApp::new(Vault::new(
             database.clone(),
             std::sync::Arc::clone(&kek),

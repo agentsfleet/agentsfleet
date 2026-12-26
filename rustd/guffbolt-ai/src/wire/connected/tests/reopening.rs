@@ -80,12 +80,12 @@ async fn an_overload_inside_a_reply_is_opened_again_after_a_wait() {
 // opened again on top of that.
 #[tokio::test(start_paused = true)]
 async fn a_refusal_out_of_sends_is_not_opened_again() {
-    let (model, left) = answering((0..4).map(|_| reply(503, "")).collect());
+    let (model, left) = answering((0..6).map(|_| reply(503, "")).collect());
 
     let (chunks, _took) = timed(&model).await;
 
     assert_eq!(failure(chunks).status(), Some(503));
-    assert_eq!(left.0.lock().unwrap().len(), 1, "three sends of the four");
+    assert_eq!(left.0.lock().unwrap().len(), 1, "five sends of the six");
 }
 
 // Value: a provider that shows it is still there is not silent, however long
@@ -178,6 +178,7 @@ async fn a_wait_named_inside_a_reply_is_honoured_up_to_the_ceiling() {
 async fn a_refusal_that_never_ends_is_read_no_further_than_its_bound() {
     const CHUNK: usize = 8 * 1024;
     const LIBRARY: usize = 1024 * 1024;
+    const SENDS: usize = Retry::DEFAULT.attempts;
     for (bound, most) in [(None, LIBRARY), (Some(64 * 1024), 64 * 1024)] {
         let given = Arc::new(AtomicUsize::new(0));
         let endless = |_| {
@@ -188,7 +189,7 @@ async fn a_refusal_that_never_ends_is_read_no_further_than_its_bound() {
             });
             reply(503, "").map(|_| flood.boxed())
         };
-        let (mut model, _left) = answering((0..3).map(endless).collect());
+        let (mut model, _left) = answering((0..SENDS).map(endless).collect());
         model.reply_bound = bound;
 
         let (chunks, _took) = timed(&model).await;
@@ -197,7 +198,7 @@ async fn a_refusal_that_never_ends_is_read_no_further_than_its_bound() {
         // Each send's refusal is read once for its wait, and the last one's
         // rest once more by the library.
         let read = given.load(Ordering::Relaxed);
-        assert!(read <= 4 * (most + CHUNK), "{bound:?}: {read}");
+        assert!(read <= (SENDS + 1) * (most + CHUNK), "{bound:?}: {read}");
     }
 }
 

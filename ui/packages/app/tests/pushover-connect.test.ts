@@ -9,7 +9,7 @@ const {
   requireApiOriginMock,
   cookieGet,
   cookieDelete,
-  disconnectConnectorActionMock,
+  disconnectAppActionMock,
   captureProductEventMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -17,7 +17,7 @@ const {
   requireApiOriginMock: vi.fn(),
   cookieGet: vi.fn(),
   cookieDelete: vi.fn(),
-  disconnectConnectorActionMock: vi.fn(),
+  disconnectAppActionMock: vi.fn(),
   captureProductEventMock: vi.fn(),
 }));
 
@@ -27,11 +27,11 @@ vi.mock("@/lib/api/client", () => ({ requireApiOrigin: requireApiOriginMock }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
 vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({
-  disconnectConnectorAction: disconnectConnectorActionMock,
+  disconnectAppAction: disconnectAppActionMock,
 }));
 
 import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 
 const WS = "ws_pushover";
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
@@ -39,7 +39,7 @@ const API_ORIGIN = "https://api-dev.agentsfleet.net";
 const SESSION_TOKEN = "pushover-session-token";
 const RETURN_PATH = "/settings/apps";
 
-const PUSHOVER: ConnectorCatalogEntry = {
+const PUSHOVER: AppCatalogEntry = {
   id: "pushover",
   display_name: "Pushover",
   description: "Send alerts to your phone",

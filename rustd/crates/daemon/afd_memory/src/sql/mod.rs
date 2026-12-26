@@ -46,8 +46,9 @@ pub(crate) const SEARCH_SHARED: &str = include_str!("search_shared.sql");
 
 /// Forget one key — the fleet's own row and never another's.
 ///
-/// `RETURNING key` separates a real deletion from a no-op, so the caller can
-/// answer 404 for a key the fleet was never holding.
+/// `RETURNING content` separates a real deletion from a no-op, so the caller can
+/// answer 404 for a key the fleet was never holding, and tells the turns still
+/// to be saved what was forgotten.
 ///
 /// `$1` fleet, `$2` key.
 pub(crate) const DELETE_ENTRY_BY_KEY: &str = include_str!("delete_entry_by_key.sql");

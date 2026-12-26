@@ -34,6 +34,7 @@ use afd_db::Db;
 ///
 /// Shorter than any orchestrator's probe interval on purpose: a readiness check
 /// that outlives the period it is polled at stacks up.
+// limit: DM09
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The real dependencies, behind the seam `afd_api` left for them.

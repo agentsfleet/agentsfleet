@@ -42,13 +42,7 @@ const LIBRARY_INPUT_OUT_OF_BOUNDS: &str = "UZ-LIBRARY-003";
 /// `memory.entries` holds beside its `uuid` and `timestamptz`.
 const MAX_KEY_LEN: usize = 2668;
 
-/// The longest event identifier a path may name.
-const TURN_ID_MAX_LEN: usize = 256;
-
-/// The longest provider a platform-key path may name.
-const KEY_PROVIDER_MAX_BYTES: usize = 32;
-
-/// The catalogue's provider column, which the filter shares.
+/// The catalogue's provider column, which the filter and a platform key share.
 const CATALOGUE_PROVIDER_BYTES: usize = 64;
 
 /// One request through a router holding one fully scoped person: its status,
@@ -97,19 +91,17 @@ async fn test_path_segments_are_bounded_on_their_path_type() {
     let encoded = "%6B".repeat(MAX_KEY_LEN);
     assert_accepted(Method::DELETE, &fleet_path(&format!("memories/{encoded}"))).await;
 
-    // An over-long event id is told its bound, on both paths that name one.
-    let event = "e".repeat(TURN_ID_MAX_LEN + 1);
+    // A turn id is parsed, so one of any length that is none names no turn.
+    let event = "e".repeat(300);
     for path in [
         fleet_path(&format!("turns/{event}")),
         fleet_path(&format!("turns/{event}/items/fence:1")),
     ] {
-        assert_refused(Method::GET, &path, INVALID_REQUEST).await;
+        assert_accepted(Method::GET, &path).await;
     }
-    let at_bound = "e".repeat(TURN_ID_MAX_LEN);
-    assert_accepted(Method::GET, &fleet_path(&format!("turns/{at_bound}"))).await;
 
     // The platform-key path is held to the body's provider bound.
-    let provider = "p".repeat(KEY_PROVIDER_MAX_BYTES + 1);
+    let provider = "p".repeat(CATALOGUE_PROVIDER_BYTES + 1);
     assert_refused(
         Method::DELETE,
         &format!("/v1/admin/platform-keys/{provider}"),

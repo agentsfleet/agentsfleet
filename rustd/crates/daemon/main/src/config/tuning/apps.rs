@@ -3,9 +3,11 @@
 use garde::Validate;
 use serde::Deserialize;
 
-use super::{DAY_MINUTES, MILLISECOND, MINUTE, SECOND, whole};
+use super::{MILLISECOND, MINUTE, SECOND, whole};
 
-/// One hour, the ceiling GitHub sets on an installation token.
+/// GitHub ends an installation token after one hour, so one held for longer is
+/// a token GitHub refuses.
+// limit: AU07
 const HOUR_MINUTES: u32 = 60;
 
 /// Provider and connector credentials held by the daemon.
@@ -19,7 +21,7 @@ pub(crate) struct CredentialsTuning {
     #[garde(range(min = 1))]
     pub platform_key_cache_minutes: u32,
     /// Used when a provider's token states no expiry.
-    #[garde(range(min = 1, max = DAY_MINUTES))]
+    #[garde(range(min = 1))]
     pub assumed_token_ttl_minutes: u32,
 }
 

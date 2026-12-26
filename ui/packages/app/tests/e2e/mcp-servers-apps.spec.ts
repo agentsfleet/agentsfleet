@@ -4,7 +4,7 @@ import { test } from "./fixtures/chat-probe";
 import { sampleMcpServer } from "./fixtures/mcp-browser-actions";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
-const path = "?resourcePages=1&resource=integrations";
+const path = "?resourcePages=1&resource=apps";
 const fixture = `/fixture/mcp/${WORKSPACE}`;
 
 async function shot(page: Page, info: TestInfo, name: string) {
@@ -83,7 +83,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(edit?.height).toBeGreaterThanOrEqual(44);
     }
     await section.scrollIntoViewIfNeeded();
-    await shot(page, info, `integrations-${theme}`);
+    await shot(page, info, `apps-${theme}`);
     await section.getByRole("button", {name: "Add MCP server"}).press("Enter");
     const dialog = page.getByRole("dialog", {name: "Add MCP server"});
     await expect(dialog.getByLabel("Quick setup")).toBeFocused();
@@ -229,7 +229,7 @@ test("a failed probe can be retried while the disabled server stays disabled", a
   expect(probes).toBe(2);
 });
 
-test("an unavailable server list can recover independently of the built-in connectors", async ({page, chatProbe}) => {
+test("an unavailable server list can recover independently of the built-in apps", async ({page, chatProbe}) => {
   await page.route("**" + fixture, route => route.fulfill({json: [sampleMcpServer]}));
   await page.goto(chatProbe + path + "&mcp=unavailable&mcpTransport");
   const section = page.getByRole("region", {name: "MCP servers"});
@@ -416,7 +416,7 @@ test("a large directory filters locally across apps and MCP and keeps the provid
   expect(requests).toEqual([]);
 });
 
-test("a hosted sign-in return focuses its connector only once", async ({page, chatProbe}) => {
+test("a hosted sign-in return focuses its app only once", async ({page, chatProbe}) => {
   const destination = chatProbe + "/" + path + "&hosted=connected";
   await page.goto(destination + "#app-notion-mcp");
   const notion = page.getByRole("listitem", {name: "Notion"});

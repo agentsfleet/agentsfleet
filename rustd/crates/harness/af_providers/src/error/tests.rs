@@ -4,7 +4,6 @@
 )]
 
 use af_core::error_code;
-use af_wire::policy::CUSTOM_PROVIDER_PREFIX;
 use af_wire::report::FailureClass;
 use guffbolt_ai::testing::failure;
 use http::StatusCode;
@@ -46,7 +45,11 @@ fn should_name_a_silent_turn_as_the_fleets_error_and_say_when_it_was_cut() {
 #[test]
 fn should_class_a_lost_connection_and_an_early_end_as_transport_loss() {
     let lost = Error::lost(std::io::Error::other("reset"));
-    let ended = raise::ended("overloaded_error", Box::new(ProviderError::Truncated));
+    let ended = raise::ended(
+        "overloaded_error",
+        false,
+        Box::new(ProviderError::Truncated),
+    );
 
     assert_eq!(lost.failure_class(), Some(FailureClass::TransportLoss));
     assert_eq!(ended.failure_class(), Some(FailureClass::TransportLoss));
@@ -100,6 +103,19 @@ fn should_refuse_an_answered_status_under_the_providers_own_code() {
             .downcast_ref::<ProviderError>()
             .is_some()
     );
+}
+
+// Value: the runner shortens a request and sends it again only for the refusal
+// a shorter one may pass.
+#[test]
+fn should_keep_whether_the_provider_refused_the_request_for_its_length() {
+    let long = r#"{"error":{"message":"prompt is too long: 9 tokens > 8 maximum"}}"#;
+
+    assert!(raise::provider(answered(400, long)).is_context_full());
+    assert!(raise::provider(failure::ended(long)).is_context_full());
+    assert!(!raise::provider(answered(400, "{}")).is_context_full());
+    assert!(!raise::provider(answered(429, long)).is_context_full());
+    assert!(!Error::refused(400).is_context_full());
 }
 
 // A code is a name; a provider that puts a sentence there may be quoting the
@@ -205,18 +221,17 @@ async fn should_name_a_reply_past_the_cap_the_fleets_error_and_never_reopen_it()
     );
 }
 
-/// The URL of a self-hosted endpoint at a loopback literal.
-const PRIVATE_URL: &str = "https://127.0.0.1/v1";
-
 #[test]
 fn should_name_a_blocked_endpoint_as_the_fleets_configuration_and_never_as_unhosted() {
-    let endpoint = format!("{CUSTOM_PROVIDER_PREFIX}{PRIVATE_URL}");
-    let blocked = raise::blocked_endpoint(&endpoint);
+    let blocked = raise::blocked_endpoint();
 
     assert_eq!(blocked.code(), error_code::AGENTSFLEET_INVALID_CONFIG);
     assert_eq!(blocked.failure_class(), None);
     assert_eq!(blocked.unhosted_provider(), None);
-    assert!(blocked.detail().contains(&endpoint));
+    assert_eq!(
+        blocked.detail(),
+        "the model's address is private or reserved, so no request was sent to it"
+    );
 }
 
 // Value: protects=client construction failures keep their typed cause and internal-failure classification;

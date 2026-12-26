@@ -24,11 +24,12 @@ use crate::error::{ErrorKind, Result};
 
 /// Longest fleet name that fits the URL segments, log scopes and datastore keys
 /// it is used as.
+// limit: DM12
 pub(crate) const MAX_NAME_LEN: usize = 64;
 /// Why a name was refused, phrased for the author who has to fix it.
 const REASON_EMPTY: &str = "it is empty";
 /// See [`REASON_EMPTY`].
-const REASON_TOO_LONG: &str = "it is longer than the limit";
+const REASON_TOO_LONG: &str = "it is longer than the 64-byte limit";
 /// See [`REASON_EMPTY`].
 const REASON_NAME_CHARSET: &str = "only lower-case letters, digits and `-` are allowed";
 /// A fleet's authored name — a kebab slug, at most [`MAX_NAME_LEN`] bytes.

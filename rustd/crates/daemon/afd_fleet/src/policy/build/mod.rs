@@ -46,8 +46,6 @@ pub struct Inputs<'a> {
     pub provider: &'a Resolved,
     /// The branch a write run may author on, when checkout repositories are present.
     pub repair_branch: Option<&'a str>,
-    /// The deployment's tool-window tiers.
-    pub windows: context::ToolWindows,
     /// Whether the run can be judged: the runner is task-capable and the run
     /// carries a decision profile, so it may start and join durable tasks.
     pub judged: bool,
@@ -99,7 +97,6 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         context: context::resolve(Overlay {
             cap_tokens: inputs.provider.context_cap_tokens,
             model: &inputs.provider.model,
-            windows: inputs.windows,
         }),
     })
 }

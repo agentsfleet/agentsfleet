@@ -34,6 +34,8 @@ mod declared;
 #[cfg(test)]
 mod harness;
 #[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
 mod tests;
 
 pub use declared::*;

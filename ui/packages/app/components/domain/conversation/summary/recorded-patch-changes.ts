@@ -1,5 +1,5 @@
 import type { FleetToolCall } from "@/lib/streaming/fleet-stream-row";
-import { ARGS_LEAF_MAX_BYTES, linesOf, mayBeClipped, stringArg, workspacePath } from "@/components/domain/activity/tools/presentation/tool-call-text";
+import { CLIP_MARK, isClipped, linesOf, stringArg, workspacePath } from "@/components/domain/activity/tools/presentation/tool-call-text";
 
 type Lines = {added: number; removed: number};
 export type PatchChange = {path: string; lines: Lines | undefined};
@@ -12,9 +12,6 @@ const FILE = /^([AMD]) (.+)$/;
 const HUNK = /^\*\*\* (?:Add|Update|Delete) File: /;
 const MOVE = "*** Move to: ";
 const TOTAL = /^\+(\d+) −(\d+)$/;
-/** `af_wire::tool_trace::OUTPUT_EDGE_MAX_BYTES`; a byte cut can lose one UTF-8 character. */
-const EDGE_BYTES = 1024, UTF8_MAX_BYTES = 4;
-const UTF8 = new TextEncoder();
 export const recordedWorkspacePath = (path: string) => workspacePath(path).split("/").filter(part => part !== "." && part !== "").join("/");
 
 /** Native receipts retain paths and aggregate counts even when the argument leaf was cut. */
@@ -35,13 +32,13 @@ export function recordedPatchTotals(tool: PatchOutput): Lines | undefined {
   return nativeReceipt(tool).lines;
 }
 
-/** Head and tail overlap by line number; neither byte-cut boundary is a complete path. */
+/** Head and tail overlap by line number; a line the runner cut is not a complete path. */
 function nativeReceipt(tool: PatchOutput): Receipt {
   const headText = tool.outputHead ?? "", tailText = tool.outputTail ?? "";
   const head = linesOf(headText), tail = linesOf(tailText);
   if (head[0] !== SUCCESS) return {paths: [], complete: false, lines: undefined};
-  if (!headText.endsWith("\n") && !head.at(-1)?.match(TOTAL)) head.pop();
-  const tailCut = UTF8.encode(tailText).length >= EDGE_BYTES - UTF8_MAX_BYTES;
+  if (isClipped(headText)) head.pop();
+  const tailCut = tailText.startsWith(CLIP_MARK);
   const kept = new Map(head.map((line, index) => [index, line]));
   const firstTail = tool.outputLineCount === undefined ? head.length : tool.outputLineCount - tail.length;
   for (const [index, line] of tail.entries()) {
@@ -59,10 +56,10 @@ function nativeReceipt(tool: PatchOutput): Receipt {
   return {paths, complete, lines};
 }
 
-/** Only a whole, unclipped argument supports allocating counts to separate files. */
+/** Only a whole argument, with its last line, supports allocating counts to separate files. */
 function patchHunks(patch: string | undefined): Map<string, Lines | undefined> {
   const files = new Map<string, Lines | undefined>();
-  if (patch === undefined || patch.length > ARGS_LEAF_MAX_BYTES || mayBeClipped(patch)) return files;
+  if (patch === undefined) return files;
   const rows = linesOf(patch.trim());
   if (rows[0]?.trim() !== "*** Begin Patch" || rows.at(-1)?.trim() !== "*** End Patch") return files;
   let hunk: Hunk | undefined;

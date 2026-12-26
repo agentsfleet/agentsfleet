@@ -224,3 +224,30 @@ async fn an_http3_handshake_with_a_silent_peer_obeys_its_deadline() -> Result {
 async fn an_http2_handshake_with_a_silent_peer_obeys_its_deadline() -> Result {
     silent(Transport::H2).await
 }
+
+/// A listener takes every connection as it comes, so a runner never waits for
+/// another peer to leave: not even behind hundreds that say nothing.
+#[tokio::test]
+async fn a_runner_connects_while_hundreds_of_silent_peers_hold_connections() -> Result {
+    const SILENT: usize = 512;
+    let fixture = Fixture::new(vec!["localhost".to_owned()], false)?;
+    let host = fixture.serve().await?;
+    let port = host.endpoint.uri().port_u16().ok_or("a bound port")?;
+    let mut held = Vec::with_capacity(SILENT);
+    for _ in 0..SILENT {
+        held.push(tokio::net::TcpStream::connect(("::1", port)).await?);
+    }
+
+    let connection = Connection::connect(
+        Transport::H2,
+        &host.endpoint,
+        &fixture.trust,
+        &host.stop,
+        Instant::now() + ENDS_WITHIN,
+    )
+    .await?;
+
+    drop(held);
+    connection.close(deadline()).await?;
+    host.close().await
+}

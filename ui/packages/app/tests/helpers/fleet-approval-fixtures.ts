@@ -18,7 +18,7 @@ export const GATE = {
 };
 export const ACCESS = {...GATE, gate_type: "access_restore", proposed_action: "restore access to the workspace secret sentry", evidence: {service: "sentry"}};
 
-type ListedGate = typeof GATE & {fleet_name?: string; detail?: string; evidence?: Record<string, unknown>; expires_at?: string};
+type ListedGate = typeof GATE & {fleet_name?: string; detail?: string; evidence?: Record<string, unknown>; created_at?: string};
 
 export function page(items: ListedGate[] = [GATE]) {
   return {ok: true, data: {items, next_cursor: null}};

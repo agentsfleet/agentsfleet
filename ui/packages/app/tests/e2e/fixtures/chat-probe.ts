@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { test as base } from "@playwright/test";
 import { applicationCss } from "./fleet-output-browser-assets";
 import { summary, detail } from "@/tests/helpers/task-reads";
-import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE, pageOf } from "@/tests/helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "@/tests/helpers/schedule-activity";
 import { visualDurableTaskDetail, visualDurableTaskPage } from "./refresh-visual-data";
 import { visualWakeup } from "./refresh-wakeup-data";
@@ -223,7 +223,7 @@ async function serveFleetChild(
     const made = created.get(child[1] ?? "");
     json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads, ...(made.message === "Prepare the domains report." ? generated : {})}] : [], total: null, next_cursor: null});
   } else if (child[2] === "schedules") {
-    json({schedules: source.searchParams.get("state") === "wake-up" ? [visualWakeup(Date.now())] : []});
+    json(pageOf(source.searchParams.get("state") === "wake-up" ? [visualWakeup(Date.now())] : []));
   } else if (child[2] === "memories") {
     json({items: [], total: 0, next_cursor: null});
   } else {

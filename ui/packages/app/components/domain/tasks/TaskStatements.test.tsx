@@ -51,7 +51,7 @@ it("a stale statement edit reloads the task", async () => {
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({path: TASK_PATH, headers: expect.objectContaining({"If-Match": TAG})});
   expect(patches[0]?.body).toEqual({questions: [{id: "repair", question: MINE, criteria: detail().context.questions[0]?.question.criteria}], expected_generation: 1});
-  await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.includes("?limit=")).length).toBeGreaterThan(1));
+  await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.endsWith("/durable_tasks")).length).toBeGreaterThan(1));
   await waitFor(() => expect(calls.filter(call => call.method === "GET").length).toBeGreaterThanOrEqual(before + 2));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
   fireEvent.blur(screen.getByRole("textbox"));
@@ -91,6 +91,17 @@ describe("a task's completion statements", () => {
     expect(calls.filter(row => row.method === "PATCH").map(row => row.body)).toEqual([
       expect.objectContaining({expected_generation: 1}), expect.objectContaining({expected_generation: 2}),
     ]);
+  });
+
+  it("keeps the wording of a refused edit when its field loses focus, and sends nothing", async () => {
+    patch = () => Response.json({user_message: "The task changed."}, {status: 412});
+    const {onChanged} = statements();
+    edit(MINE);
+    fireEvent.keyDown(screen.getByRole("textbox"), {key: "Enter"});
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    fireEvent.blur(screen.getByRole("textbox"));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(MINE);
+    expect(calls.filter(row => row.method === "PATCH")).toHaveLength(1);
   });
 
   it("reads each statement with what yes and no mean", () => {

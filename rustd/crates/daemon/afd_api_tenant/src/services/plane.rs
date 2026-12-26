@@ -192,9 +192,9 @@ pub trait TenantPlane: Shared {
     fn ingress(&self) -> &Self::Ingress;
 
     /// What the connector routes act through.
-    type Connectors: WorkspaceApps;
+    type Apps: WorkspaceApps;
     /// What a connect is started, finished, read and forgotten through.
-    fn connectors(&self) -> &Self::Connectors;
+    fn apps(&self) -> &Self::Apps;
 
     /// Organization-scoped GitHub App repository and branch discovery.
     type Github: GithubDirectory;

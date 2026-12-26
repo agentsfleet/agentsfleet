@@ -15,7 +15,7 @@ use super::{config, platform};
 #[derive(Debug)]
 pub(super) struct Outbound {
     pub(super) schedules: afd_http::services::SchedulePlane,
-    pub(super) connectors: afd_app::Connectors,
+    pub(super) apps: afd_app::Apps,
     pub(super) interjector: afd_outbound::Interjector,
 }
 
@@ -49,12 +49,11 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
         slack_api_base,
         tuning.slack_deadlines(),
     );
-    let connectors =
-        platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect())
-            .with_platform_admin(platform_admin);
+    let apps = platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect())
+        .with_platform_admin(platform_admin);
     Outbound {
         schedules,
-        connectors,
+        apps,
         interjector,
     }
 }

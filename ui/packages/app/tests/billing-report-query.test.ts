@@ -29,20 +29,24 @@ describe("billing report navigation", () => {
     ["2024-03-01T00:00:00Z", "2024-02", "2024-02-29T23:59:59.999Z"]])(
     "selects the prior calendar month from %s using the API cutoff", (from, expected, cutoff) => {
       const params = new URLSearchParams("period=today&fleet=deleted-fleet&model=old&c=old&through_at=old&activity=old&dc=old");
-      const month = reportingMonths(new Date(from), from)[1];
+      const month = reportingMonths(new Date(from), from, "2024-01-20T09:00:00Z")[1];
       expect(month?.value).toBe(expected);
       expect(month?.through).toBe(cutoff);
       expect(Object.fromEntries(selectedBillingMonth(params, month?.through))).toEqual({period: "month", fleet: "deleted-fleet", through_at: cutoff});
       expect(params.get("period")).toBe("today");
     });
-  it("keeps older history reachable with bounded choices and current month without a cutoff", () => {
-    const months = reportingMonths(new Date("2026-11-15T12:00:00Z"), "2024-02-01T00:00:00Z");
+  it("offers every month since the account's first, past a year, with no cutoff on the current one", () => {
+    const now = new Date("2026-11-15T12:00:00Z");
+    const months = reportingMonths(now, "2026-11-01T00:00:00Z", "2024-02-29T23:59:59.999Z");
     expect(months[0]).toMatchObject({value: "2026-11"});
     expect(months[0]?.through).toBeUndefined();
-    expect(months.at(-2)?.value).toBe("2024-02");
-    expect(months.at(-1)?.value).toBe("2024-01");
-    expect(months).toHaveLength(14);
+    expect(months.at(-1)?.value).toBe("2024-02");
+    expect(months).toHaveLength(34);
+    expect(new Set(months.map(month => month.value)).size).toBe(34);
+    expect(reportingMonths(now, "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z").map(month => month.value)).toEqual(["2026-11"]);
     expect(selectedBillingMonth(new URLSearchParams("through_at=old")).has("through_at")).toBe(false);
-    expect(reportingMonths(new Date("2026-11-15T12:00:00Z"), "2025-12-01T00:00:00Z").at(-1)?.value).toBe("2025-11");
+    // A link to a month before the account began still names the month on screen.
+    expect(reportingMonths(now, "2025-12-01T00:00:00Z", "2026-10-05T00:00:00Z").at(-1)?.value).toBe("2025-12");
+    expect(reportingMonths(now, "2025-12-01T00:00:00Z").at(-1)?.value).toBe("2025-12");
   });
 });

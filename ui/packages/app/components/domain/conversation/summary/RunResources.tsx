@@ -6,6 +6,7 @@ import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { SummaryItems } from "@/components/domain/shared/summary/SummaryPreview";
+import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
@@ -42,11 +43,12 @@ export function WebSources({pages}: {pages: readonly WebSource[]}) {
 export function RunResources({rows}: {rows: readonly RunResource[]}) {
   const agents = rows.filter(row => row.kind === "agent");
   const processes = rows.filter(row => row.kind === "process");
+  const note = useMessagesShownNote();
   return <>
-    {agents.length > 0 && <WorkSection title="Subagents" count={agents.length}>
+    {agents.length > 0 && <WorkSection title="Subagents" count={agents.length} note={note}>
       <SummaryItems kind="subagents" items={agents}>{rows => <RunResourceRows Icon={UsersIcon} rows={rows} />}</SummaryItems>
     </WorkSection>}
-    {processes.length > 0 && <WorkSection title="Background processes" count={processes.length}>
+    {processes.length > 0 && <WorkSection title="Background processes" count={processes.length} note={note}>
       <SummaryItems kind="background processes" items={processes}>{rows => <RunResourceRows Icon={TerminalWindowIcon} rows={rows} />}</SummaryItems>
     </WorkSection>}
   </>;

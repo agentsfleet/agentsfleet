@@ -30,7 +30,8 @@ pub(super) async fn validate(
         .bind(&owner.current.fleet_id)
         .bind(&owner.current.workspace_id)
         .bind(last.sequence)
-        .bind(16_385_i64)
+        // One more than the save names, so an input it missed is seen.
+        .bind(i64::try_from(folds.len()).map_or(i64::MAX, |named| named.saturating_add(1)))
         .bind(afd_turns::Producer::Steer.as_str())
         .bind(afd_turns::view::ACTOR_MACHINE)
         .bind(pattern)

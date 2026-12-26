@@ -1,5 +1,5 @@
 import { STATUS_TONES } from "../../output/format.ts";
-// Connector inspection commands. These are read-only mirrors of the dashboard
+// App inspection commands. These are read-only mirrors of the dashboard
 // catalog and per-provider status routes.
 
 import { Effect } from "effect";
@@ -27,7 +27,7 @@ import {
 
 type AppStatusResponse = Record<string, unknown>;
 
-const PROVIDER_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+const PROVIDER_RE = /^[a-z][a-z0-9_-]*$/;
 const CONTROL_BYTES_RE = /[\u0000-\u001f\u007f-\u009f]/g;
 const APP_LIST_HINT = "run `agentsfleet apps list` to see provider ids";
 const APPS_LISTED = "Apps" as const;

@@ -81,7 +81,7 @@ async fn a_listing_of_none_binds_nothing() {
     assert_ownership_refused(&fixture, refused, &installation).await;
     // The operator's half of the refusal: which connector, and whether the
     // return claimed an installation at all.
-    let warned = capture.only("connector_installation_unresolved");
+    let warned = capture.only("app_installation_unresolved");
     assert_eq!(warned.field("provider"), Some(PROVIDER.id()), "{warned:?}");
     assert_eq!(warned.field("claimed"), Some("false"), "{warned:?}");
     assert!(warned.field("reason").is_some(), "{warned:?}");

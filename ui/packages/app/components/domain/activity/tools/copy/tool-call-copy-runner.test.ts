@@ -5,7 +5,7 @@ import { CELL_STATE, toolCopy } from "./tool-call-copy";
 import { patchRows } from "./tool-call-copy-runner";
 import { DIFF_ROW } from "../diff/tool-call-diff";
 import { ARGS_NOT_RECORDED, PLAN_STATUS, TOOL_BODY, TOOL_NAME } from "../presentation/tool-call-shape";
-import { ARGS_LEAF_MAX_BYTES, CLIP_MARK } from "../presentation/tool-call-text";
+import { CLIP_MARK } from "../presentation/tool-call-text";
 
 // Pin tests throughout: the literals are the words each runner tool's cell
 // draws, from argument names the runner and its specs give.
@@ -98,19 +98,17 @@ describe("runner tool copy", () => {
       ],
     });
     expect(toolCopy(TOOL_NAME.UPDATE_PLAN, { plan: "x" }).body).toEqual({ kind: TOOL_BODY.PLAN, explanation: null, steps: [] });
-    // A step or explanation at the leaf cap may be cut, and is marked so.
-    const long = "s".repeat(ARGS_LEAF_MAX_BYTES);
-    expect(toolCopy(TOOL_NAME.UPDATE_PLAN, { explanation: long, plan: [{ step: long, status: "pending" }] }).body).toEqual({
-      kind: TOOL_BODY.PLAN, explanation: `${long}${CLIP_MARK}`, steps: [{ step: `${long}${CLIP_MARK}`, status: PLAN_STATUS.PENDING }],
+    // A long step is whole unless the runner marked it cut.
+    const long = "s".repeat(4_000);
+    expect(toolCopy(TOOL_NAME.UPDATE_PLAN, { explanation: "Because…", plan: [{ step: long, status: "pending" }] }).body).toEqual({
+      kind: TOOL_BODY.PLAN, explanation: "Because…", steps: [{ step: long, status: PLAN_STATUS.PENDING }],
     });
   });
 
-  it("should mark each git word the runner may have cut, and no other", () => {
+  it("should keep the runner's mark on a cut git word, and add none", () => {
     const paths = Array.from({ length: 30 }, (_, at) => `src/file-${at}.ts`);
-    // Thirty short words, over the cap only once joined: none was cut.
     expect(toolCopy(TOOL_NAME.GIT, { args: ["add", ...paths] }).target).toBe(["git", "add", ...paths].join(" "));
-    const cut = "m".repeat(ARGS_LEAF_MAX_BYTES);
-    expect(toolCopy(TOOL_NAME.GIT, { args: ["commit", "-m", cut, "--quiet"] }).target).toBe(`git commit -m ${cut}${CLIP_MARK} --quiet`);
+    expect(toolCopy(TOOL_NAME.GIT, { args: ["commit", "-m", "Fix the re…", "--quiet"] }).target).toBe("git commit -m Fix the re… --quiet");
   });
 
   it("draws a patch's lines as rows, its file headers and hunk marks left out", () => {
@@ -131,7 +129,7 @@ describe("runner tool copy", () => {
       verbs: { running: "Editing", done: "Edited" }, target: "src/app.ts", body: { kind: TOOL_BODY.CHANGES, changes },
     });
     // No change recorded, whatever the patch says: no file and no "+0 −0".
-    const unrecorded: ToolArgs[] = [{ patch: PATCH }, { patch: `*** Update File: a.md\n+${"x".repeat(ARGS_LEAF_MAX_BYTES)}` }, { input: "*** Begin Patch" }, { patch: 7 }];
+    const unrecorded: ToolArgs[] = [{ patch: PATCH }, { patch: `*** Update File: a.md\n+${"x".repeat(256)}` }, { input: "*** Begin Patch" }, { patch: 7 }];
     for (const args of unrecorded) {
       expect(toolCopy(TOOL_NAME.APPLY_PATCH, args)).toEqual({ verbs: { running: "Editing", done: "Edited" }, target: "", body: { kind: TOOL_BODY.OUTPUT } });
     }

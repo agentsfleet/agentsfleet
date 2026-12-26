@@ -1,0 +1,7 @@
+# A constant's name that says it stops, cuts or refuses something. A batch, a
+# cache, a page, a backoff, a delay or a poll only paces: what it leaves comes next.
+id: rust-limit-name
+language: Rust
+rule:
+  regex: '(^|_)(ATTEMPTS|BUDGET|CAPACITY|CEILING|COOLDOWN|DEADLINE|GRACE|LIFETIME|LIMITS?|MAX|RETENTION|SENDS|TIME|TIMEOUT|TTL)(_|$)'
+  not: { regex: '(^|_)(BACKOFF|BATCH|CACHED|DELAY|PAGE|POLL)(_|$)' }

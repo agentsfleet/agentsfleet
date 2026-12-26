@@ -10,7 +10,6 @@
 
 import { credential } from "@/lib/auth/credential";
 import { API_ORIGIN } from "@/lib/api/client";
-import { proxyReadTimeoutMs } from "@/lib/api/timeouts";
 import { ERROR_CODE } from "@/lib/errors";
 
 const CONTENT_TYPE_JSON = "application/json";
@@ -64,7 +63,7 @@ export async function proxyJsonGet(
       method: "GET",
       headers,
       cache: "no-store",
-      signal: AbortSignal.any([req.signal, AbortSignal.timeout(proxyReadTimeoutMs())]),
+      signal: req.signal,
     });
   } catch {
     // Backend unreachable (or the browser aborted mid-flight): a pinned 502

@@ -1,6 +1,6 @@
 import type {Locator, Page} from "@playwright/test";
 import type {Placement} from "./manifest";
-import type {Options, Result} from "./model";
+import type {Colors, Options, Result} from "./model";
 import {equal, ok} from "node:assert/strict";
 import {
   additionalToolCases,
@@ -11,15 +11,16 @@ import {
 } from "@fixtures/fleet-tool-cases";
 import {FLEET_DETAIL, FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
-import {COLORS, recordError} from "./model";
+import {recordError} from "./model";
 import {verifyRecordedFiles} from "./files";
-import {checkQuestionNeutral, load} from "./reference";
+import {checkQuestionNeutral, ink, load} from "./reference";
 
 const RECEIPTS = new Map(
   [...catalogToolCases, ...additionalToolCases, ...configuredToolCases].map((tool) => ["tool-" + tool.name, tool]),
 );
 
-export async function fixture(page: Page, probe: string, c: Placement, r: Result, theme: keyof typeof COLORS) {
+export async function fixture(page: Page, probe: string, c: Placement, r: Result, colors: Colors) {
+  const {theme} = r;
   if (c.tool) return replay(page, probe, c, r, theme);
   if (["chat-queued", "chat-running", "chat-context"].includes(c.route)) {
     const state = c.route === "chat-context" ? "compacting" : c.route.slice(5);
@@ -72,7 +73,6 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
       blast_radius: "",
       detail: "",
       created_at: "2026-12-08T11:43:00Z",
-      expires_at: "2026-12-08T12:43:00Z",
       resolved_at: null,
       resolved_by: "",
       resolved_by_name: "",
@@ -108,7 +108,7 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
     await page.getByRole("button", {name: "Tool activity: Worked · 2 steps"}).press("Enter");
     const row = page.locator('li[data-state="recovered"]');
     await row.getByRole("button", {name: /Ran command/}).press("Enter");
-    equal(await row.locator("[data-command-outcome]").evaluate((n) => getComputedStyle(n).color), COLORS[theme].amber);
+    equal(await ink(row.locator("[data-command-outcome]")), colors.attention, "Recovered command outcome must use warm amber");
     return row;
   }
   if (c.route === "failure" || c.route === "scheduled") {
@@ -155,7 +155,7 @@ async function replay(page: Page, probe: string, c: Placement, r: Result, theme:
     tool_calls: savedToolTrace([receipt]),
   };
   await page.unrouteAll({behavior: "wait"});
-  await page.route("**/fleets?*", (route) =>
+  await page.route("**/fleets*", (route) =>
     route.fulfill({json: {items: [{...FLEET_DETAIL, id: fleetId, name: c.fleet}], total: 1, next_cursor: null}}),
   );
   await page.route(`**/fleets/${fleetId}/messages?*`, (route) =>

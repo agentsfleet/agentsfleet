@@ -15,9 +15,7 @@ use crate::harness;
 
 use af_core::error_code;
 use afd_auth::scope::{Scope, ScopeSet};
-use afd_cron::validate::{
-    DETAIL_INVALID_CRON, DETAIL_INVALID_TIMEZONE, MAX_MESSAGE_LEN, MAX_TIMEZONE_LEN,
-};
+use afd_cron::validate::{DETAIL_INVALID_CRON, DETAIL_INVALID_TIMEZONE};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -70,15 +68,24 @@ fn refusal(document: &Value) -> (&str, &str) {
 
 #[tokio::test]
 async fn test_schedule_message_over_cap_names_the_cap() {
-    let over = "m".repeat(MAX_MESSAGE_LEN + 1);
+    let over = "m".repeat(1_048_577);
     let (status, document) = create(&json!({ "cron": NIGHTLY, "message": over })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (code, detail) = refusal(&document);
-    assert_eq!(code, error_code::INVALID_REQUEST.as_str());
-    assert!(
-        detail.contains(&MAX_MESSAGE_LEN.to_string()),
-        "an oversized message is told its cap, not that it is empty: {detail}"
+    assert_eq!(code, error_code::INPUT_TOO_LONG.as_str());
+    assert_eq!(
+        detail, "Input exceeds the maximum length of 1,048,576 characters.",
+        "an oversized message is told its ceiling, not that it is empty"
     );
+}
+
+/// A message at the ceiling reaches the store even when every character is
+/// escaped, which takes its body past axum's own 2 MiB default.
+#[tokio::test]
+async fn a_message_at_the_ceiling_is_not_refused_for_its_bodys_size() {
+    let quotes = "\"".repeat(1_048_576);
+    let (status, document) = create(&json!({ "cron": NIGHTLY, "message": quotes })).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{document}");
 }
 
 /// Each oversized field is refused by its own rule: the detail is the
@@ -95,7 +102,7 @@ async fn an_oversized_expression_and_zone_are_each_refused_by_their_own_rule() {
         (error_code::INVALID_REQUEST.as_str(), DETAIL_INVALID_CRON)
     );
 
-    let zone = "A".repeat(MAX_TIMEZONE_LEN + 1);
+    let zone = "A".repeat(65);
     let (status, document) = create(&json!({
         "cron": NIGHTLY,
         "timezone": zone,

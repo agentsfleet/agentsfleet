@@ -74,7 +74,7 @@ pub(crate) async fn start<D: TenantPlane>(
     let redirect_uri = relay_uri(services.dashboard(), provider);
 
     let started = services
-        .connectors()
+        .apps()
         .start(
             Starting {
                 admin,

@@ -25,8 +25,8 @@ pub(crate) enum Asked {
         max_iterations: Option<u32>,
         persistent: bool,
     },
-    /// `list`.
-    List,
+    /// `list`: the cursor it goes on from.
+    List(Option<String>),
     /// `cancel`: the timer id.
     Cancel(String),
     /// `post`: the call's place, the line, and optional target channel.
@@ -97,8 +97,8 @@ impl Scheduler for Fake {
         })
     }
 
-    fn list(&self) -> ScheduleFuture<'_> {
-        self.record(Asked::List)
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> ScheduleFuture<'a> {
+        self.record(Asked::List(owned(starting_after)))
     }
 
     fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {

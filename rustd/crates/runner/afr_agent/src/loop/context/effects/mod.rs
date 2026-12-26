@@ -4,12 +4,16 @@ use af_context::{Checkpoint, CheckpointStore, Compaction, PortFuture, Summarizer
 use guffbolt::{Message, Request, Step};
 use tracing::Instrument as _;
 
+/// Runs `task` and publishes its notes. When `refits`, a summary request
+/// refused for its length is planned again, so nothing says it was
+/// interrupted.
 pub(super) async fn compact(
     shared: &Shared<'_>,
     stop: &tokio_util::sync::CancellationToken,
     store: &mut Store,
     task: Compaction,
     visible: bool,
+    refits: bool,
 ) -> af_context::Result<Checkpoint> {
     let mut trace = af_context::Trace::start(shared.run_id.into(), &task);
     let mut progress = crate::events::compaction::Notifications::new(shared.events, &task, visible);
@@ -24,9 +28,22 @@ pub(super) async fn compact(
     .await;
     match &result {
         Ok(checkpoint) => trace.completed(checkpoint.generation),
-        Err(error) => trace.failed(error),
+        Err(error) => {
+            if refits && refused_for_length(error) {
+                progress.replanned();
+            }
+            trace.failed(error);
+        }
     }
     result
+}
+
+/// Whether `error` is the provider refusing a summary request longer than its
+/// model reads.
+pub(super) fn refused_for_length(error: &af_context::Error) -> bool {
+    std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<af_providers::Error>())
+        .is_some_and(af_providers::Error::is_context_full)
 }
 
 pub(super) struct Model<'a, 'run> {

@@ -35,22 +35,12 @@ mod trigger;
 pub use self::repository::Access;
 pub(crate) use self::trigger::{Trigger, Verifier};
 
-/// Longest one event name may be.
-const MAX_EVENT_LEN: usize = 64;
-/// Longest one repository name may be.
-const MAX_REPOSITORY_LEN: usize = 255;
-/// Longest one credential reference may be (matches the vault secret name bound).
-const MAX_CREDENTIAL_LEN: usize = 64;
-/// Longest a trigger source or other authored reference may be.
-const MAX_REFERENCE_LEN: usize = 255;
 /// How many channels one mention trigger names: exactly one.
 ///
 /// One audience per fleet, so a fleet's memory never spans two channels; a
 /// second channel is a second fleet.
+// limit: CN11
 const MENTION_CHANNELS: usize = 1;
-/// Longest a channel identifier may be. Slack's are eleven characters today;
-/// the cap bounds what a document can store, not what Slack may mint.
-const MAX_CHANNEL_ID_LEN: usize = 32;
 
 /// Why an entry was refused.
 const REASON_WHITESPACE: &str = "it contains whitespace";

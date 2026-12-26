@@ -56,11 +56,11 @@ impl TokenSource for Grants {
     ) -> TokenLookup {
         let handle = match self.grant_handle(workspace, provider).await {
             Ok(Some(handle)) => handle,
-            Ok(None) => return TokenLookup::Permanent("connector_grant_missing"),
-            Err(_store) => return TokenLookup::Retryable("connector_grant_load_failed"),
+            Ok(None) => return TokenLookup::Permanent("app_connection_missing"),
+            Err(_store) => return TokenLookup::Retryable("app_connection_load_failed"),
         };
         let Some(token) = handle.direct_token() else {
-            return TokenLookup::Permanent("connector_token_missing");
+            return TokenLookup::Permanent("app_token_missing");
         };
         TokenLookup::Ready(OutboundAuth {
             token,

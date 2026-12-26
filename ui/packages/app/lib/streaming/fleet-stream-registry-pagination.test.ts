@@ -182,7 +182,7 @@ describe("gap recovery without a reconnect", () => {
     warn.mockRestore();
   });
 
-  it("bounds retries, then lets the operator retry the same gap without reconnecting", async () => {
+  it("says messages may be missing after the fast attempts, and recovers the same gap by itself however late", async () => {
     fetchSpy.mockRejectedValue(new Error("unavailable"));
     const es = openGap();
     await flushBackfill();
@@ -191,10 +191,15 @@ describe("gap recovery without a reconnect", () => {
       await vi.advanceTimersToNextTimerAsync();
     }
     expect(fetchSpy).toHaveBeenCalledTimes(1 + FAST_RECONNECT_ATTEMPTS);
-    expect(getSnapshot(Z_A).historyRecovery).toBe("failed");
-    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
-    retryConnection(Z_A);
     expect(getSnapshot(Z_A).historyRecovery).toBe("retrying");
+    // Ten more minutes of the same outage: one read every half minute.
+    for (let i = 0; i < 20; i++) {
+      for (let quiet = 0; quiet < 2; quiet++) { await vi.advanceTimersByTimeAsync(15_000); es.heartbeat(); }
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(21 + FAST_RECONNECT_ATTEMPTS);
+    expect(getSnapshot(Z_A).historyRecovery).toBe("retrying");
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
+    await vi.advanceTimersByTimeAsync(30_000);
     await flushBackfill();
     expect(getSnapshot(Z_A).historyRecovery).toBeNull();
     expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);

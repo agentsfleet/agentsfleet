@@ -86,25 +86,35 @@ impl Error {
     /// One table rather than two matches: a code and the sentence it is served
     /// with are one decision, and splitting them is how a variant acquires a
     /// code from one arm and a sentence from another.
-    const fn answer(&self) -> (ErrorCode, &'static str) {
+    fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
             ErrorKind::Datastore { .. } => {
                 (error_code::INTERNAL_DB_UNAVAILABLE, DETAIL_UNAVAILABLE)
             }
-            ErrorKind::Query { .. } => (error_code::INTERNAL_DB_QUERY, DETAIL_DATABASE_ERROR),
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                DETAIL_UNAVAILABLE,
+                DETAIL_DATABASE_ERROR,
+            ),
             // `Vault` is the vault crate's own failure, and that crate has
             // already decided what a caller is told. A failed statement, an
             // outage and an envelope that will not open are three different
             // answers: one table, read here, never copied.
             ErrorKind::Vault { source } => (source.code(), source.detail()),
-            // The provider family answers one code for the whole of it. The
-            // finer `UZ-PROVIDER-*` codes belong to the tenant plane's handler;
+            // Its own code, so a task whose goal check needs this key says
+            // that nobody set it.
+            ErrorKind::DecisionCredentialMissing { .. } => (
+                error_code::PROVIDER_PLATFORM_KEY_MISSING,
+                DETAIL_DECISION_KEY_MISSING,
+            ),
+            // The rest of the provider family answers one code. The finer
+            // `UZ-PROVIDER-*` codes belong to the tenant plane's handler;
             // declaring them on a path that cannot emit them would be an
             // unreferenced code that looks like coverage.
             ErrorKind::ProviderMalformed { .. }
             | ErrorKind::ProviderSecretMissing
             | ErrorKind::ProviderEndpoint { .. }
-            | ErrorKind::DecisionCredentialMissing { .. }
             | ErrorKind::DecisionCredentialInvalid { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 DETAIL_PROVIDER_UNRESOLVED,
@@ -134,13 +144,13 @@ impl Error {
 
     /// The registry code this failure answers with.
     #[must_use]
-    pub const fn code(&self) -> ErrorCode {
+    pub fn code(&self) -> ErrorCode {
         self.answer().0
     }
 
     /// The sentence the caller is told.
     #[must_use]
-    pub const fn detail(&self) -> &'static str {
+    pub fn detail(&self) -> &'static str {
         self.answer().1
     }
 
@@ -210,6 +220,7 @@ impl Error {
 use af_core::error::DETAIL_DATABASE_UNAVAILABLE as DETAIL_UNAVAILABLE;
 const DETAIL_DATABASE_ERROR: &str = "The operation could not be completed";
 const DETAIL_PROVIDER_UNRESOLVED: &str = "The model provider could not be resolved";
+const DETAIL_DECISION_KEY_MISSING: &str = "No key is set for the goal check's model provider";
 const DETAIL_VAULT_INVALID: &str = "The stored credential is not a readable shape";
 const DETAIL_CREDENTIAL_MISSING: &str =
     "The fleet declared a credential this workspace does not hold";

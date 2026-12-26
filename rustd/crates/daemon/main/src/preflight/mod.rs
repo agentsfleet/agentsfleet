@@ -118,7 +118,11 @@ fn read_every_knob<E: EnvSource + ?Sized>(
     let optional_url =
         |knob: &str, fallback: &str| optional(env, knob).unwrap_or_else(|| fallback.into());
     let sse_max_streams = read::sse_max_streams(env, faults);
-    let runner_wake = read::runner_wake(env, faults, runtime.operations.tuning.wake);
+    let runner_wake = read::runner_wake(
+        env,
+        faults,
+        runtime.operations.tuning.default_wake_queue_size,
+    );
     let frame_memory = read::frame_memory(env, faults);
     let runner_listener = runner_listener::read(env, faults);
     let posthog_host = optional(env, POSTHOG_HOST_KNOB);
@@ -230,7 +234,7 @@ impl Readings {
                 #[cfg(feature = "test-util")]
                 exchanger: None,
                 #[cfg(feature = "test-util")]
-                connector_endpoint: None,
+                app_endpoint: None,
                 #[cfg(feature = "test-util")]
                 web_clients: None,
                 #[cfg(feature = "test-util")]

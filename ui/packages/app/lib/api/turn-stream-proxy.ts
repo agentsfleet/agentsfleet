@@ -38,7 +38,7 @@ export function eventStreamResponse(body: BodyInit): Response {
   return new Response(body, { status: HTTP_STATUS_OK, headers: EVENT_STREAM_HEADERS });
 }
 
-/** Bound the connection and body, retaining the client's reconnect metadata. */
+/** Tie the connection and body to the browser and the renewal, retaining the client's reconnect metadata. */
 export async function proxyTurnStream(req: Request, url: string, token: string): Promise<Response> {
   const lifetime = new StreamLifetime(req.signal);
   const headers: Record<string, string> = {Authorization: `Bearer ${token}`, Accept: EVENT_STREAM_HEADERS["Content-Type"]};

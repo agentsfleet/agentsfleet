@@ -28,7 +28,7 @@ const FIELD_PRICE_TIER: &str = "prices[].prompt_tokens_above";
 const DETAIL_PROVIDER_LEN: &str = "provider must be 1–64 chars";
 const DETAIL_MODEL_ID_LEN: &str = "model_id must be 1–2595 chars";
 const DETAIL_CAP_POSITIVE: &str = "context_cap_tokens must be > 0";
-const DETAIL_DISPLAY_NAME_LEN: &str = "metadata.display_name must be 1–128 bytes";
+const DETAIL_DISPLAY_NAME_LEN: &str = "metadata.display_name must be 1–2,668 bytes";
 const DETAIL_CONTEXT_SOURCE_LEN: &str = "metadata.context_source_url must not be empty";
 /// The schedule's refusal: its length, its base tier, and its date ranges,
 /// which must each end after they start and never overlap within one tier.
@@ -39,9 +39,11 @@ const DETAIL_PRICE_CONDITIONS_LEN: &str =
 const DETAIL_PRICE_TIER: &str = "prices[].prompt_tokens_above must be >= 0";
 const DETAIL_RATES: &str =
     "every rate in prices must be a decimal string of whole nanos, at most 9223372036854775807";
-const DETAIL_INFERENCE_URL: &str = "inference.base_url must be 1–2048 bytes";
-const DETAIL_INFERENCE_DIALECT: &str = "inference.dialect must be 1–64 bytes when set";
+const DETAIL_INFERENCE_URL: &str = "inference.base_url must be 1 to 1,048,576 characters";
+const DETAIL_INFERENCE_DIALECT: &str =
+    "inference.dialect must be 1 to 1,048,576 characters when set";
 const DETAIL_INFERENCE_OUTPUT: &str = "inference.max_output_tokens must be > 0";
+const DETAIL_INFERENCE_INPUT: &str = "inference.max_input_tokens must be > 0 when set";
 const FIELD_INFERENCE_INPUTS: &str = "inference.inputs";
 const DETAIL_INFERENCE_INPUTS_UNKNOWN: &str =
     "inference.inputs entries must be one of text, image, pdf, audio, or video";
@@ -149,6 +151,7 @@ const BOUNDS: Sentences = Sentences::new(
         ("inference.base_url", DETAIL_INFERENCE_URL),
         ("inference.dialect", DETAIL_INFERENCE_DIALECT),
         ("inference.max_output_tokens", DETAIL_INFERENCE_OUTPUT),
+        ("inference.max_input_tokens", DETAIL_INFERENCE_INPUT),
     ],
     DETAIL_PRICES,
 );

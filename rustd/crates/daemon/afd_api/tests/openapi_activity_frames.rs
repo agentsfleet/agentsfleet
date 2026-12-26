@@ -34,6 +34,7 @@ fn target() -> Target {
             .expect("a fixed identifier encodes"),
         run_created_at: Timestamp::UNIX_EPOCH,
         turn_created_at: Timestamp::UNIX_EPOCH,
+        lane: af_observability::metrics::label::fleet::DeliveryLane::Chat,
         timing_eligible: true,
         fence: 1,
     }

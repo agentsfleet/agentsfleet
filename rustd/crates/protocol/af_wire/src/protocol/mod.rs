@@ -26,13 +26,14 @@ pub const CONNECTION_HEADER: &str = "agentsfleet-runner-connection";
 /// carrying a message at the text ceiling and at its widest escape, beside
 /// its whole memory window, fits; history past the frame is dropped oldest
 /// first.
+// limit: RN16, DT10
 pub const MESSAGE_BYTES_MAX: usize = 32 * 1024 * 1024;
 /// Maximum JSON payload on the control stream. Control carries no text a
 /// person wrote, and its memory pool is sized for frames this large.
+// limit: RN16
 pub const CONTROL_MESSAGE_BYTES_MAX: usize = 2 * 1024 * 1024;
-/// The host worker bound also limits running runs and renewal entries.
-pub const RUNS_MAX: usize = crate::runner::PARKED_MAX;
 /// Pending request identifiers retained by one session.
+// limit: RN17
 pub const PENDING_MAX: usize = 256;
 
 /// Independent HTTP request streams within one authenticated connection.

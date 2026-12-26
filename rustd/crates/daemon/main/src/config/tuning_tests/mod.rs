@@ -1,6 +1,7 @@
 //! Each section's values reach the runtime the plane is built from, and each
 //! unsafe value refuses startup.
 
+mod memory;
 mod reach_core;
 mod reach_services;
 mod refusals;

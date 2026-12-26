@@ -6,6 +6,14 @@
 use crate::{Result, error};
 use af_chunk_store::MAX_OBJECT_BYTES;
 use af_wire::durable_task::{CheckpointObject, CheckpointTransfer};
+use std::time::Duration;
+
+/// The longest one object may take to travel.
+// limit: FS15
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long storage may take to accept a connection.
+// limit: FS15
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Transfers {
@@ -21,8 +29,8 @@ impl Transfers {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .timeout(std::time::Duration::from_secs(60))
-            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(REQUEST_TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .map_err(error::client)?;
         Ok(Self { client })
@@ -156,7 +164,7 @@ impl Transfers {
         }
         let mut request = self.client.request(method, url).timeout(
             af_core::clock::elapsed(af_core::clock::now(), transfer.expires_at)
-                .min(std::time::Duration::from_secs(60)),
+                .min(REQUEST_TIMEOUT),
         );
         for (name, value) in &transfer.headers {
             let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())

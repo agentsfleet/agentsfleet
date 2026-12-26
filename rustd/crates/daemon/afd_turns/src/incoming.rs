@@ -123,7 +123,7 @@ pub enum Reply<'a> {
         /// can supply it, so a string resolved at run time — a run's model
         /// provider, the defect this field exists to end — cannot be recorded
         /// as a destination.
-        connector: &'static str,
+        app: &'static str,
         /// An address only that connector's poster reads.
         address: &'a str,
     },
@@ -201,10 +201,8 @@ impl IncomingTurn<'_> {
         }
         match self.reply {
             Reply::None => {}
-            Reply::To { connector, address } => {
-                [DIGEST_REPLY_TO, connector, address]
-                    .into_iter()
-                    .for_each(absorb);
+            Reply::To { app, address } => {
+                [DIGEST_REPLY_TO, app, address].into_iter().for_each(absorb);
             }
             Reply::Inherit { turn_id } => {
                 [DIGEST_REPLY_INHERIT, turn_id.as_str()]

@@ -240,7 +240,7 @@ fn fleet_products() -> [(&'static str, usize); 12] {
         ),
         (
             fleet::FLEET_DELIVERY_STAGE_SECONDS.wire_name(),
-            fleet_labels::DeliveryStage::ALL.len(),
+            fleet_labels::DeliveryStage::ALL.len() * fleet_labels::DeliveryLane::ALL.len(),
         ),
         (
             fleet::RUNNER_REPORT_ANSWERS_TOTAL.wire_name(),
@@ -282,13 +282,45 @@ fn library_products() -> [(&'static str, usize); 5] {
     ]
 }
 
-fn memory_and_mcp_products() -> [(&'static str, usize); 3] {
+fn memory_and_mcp_products() -> [(&'static str, usize); 4] {
     let memory_series =
         memory_labels::MemoryBackendKind::ALL.len() * memory_labels::MemoryOpOutcome::ALL.len();
     let mcp_series = mcp_labels::McpOutcome::ALL.len();
     [
         (memory::MEMORY_SEARCH_MS.wire_name(), memory_series),
         (memory::MEMORY_INGEST_MS.wire_name(), memory_series),
+        (
+            memory::MEMORY_BACKEND_DEGRADED_TOTAL.wire_name(),
+            memory_labels::MemoryOperation::ALL.len()
+                * memory_labels::HttpStatusClass::ALL.len()
+                * memory_labels::MemoryProviderCode::ALL.len(),
+        ),
         (mcp::MCP_PROBE_MS.wire_name(), mcp_series),
     ]
+}
+
+/// Each stored thread type names its own lane, so a series never holds
+/// another lane's turns.
+#[test]
+fn every_thread_type_names_its_own_lane() {
+    for lane in fleet_labels::DeliveryLane::ALL {
+        assert_eq!(fleet_labels::DeliveryLane::of(lane.as_str()), *lane);
+    }
+}
+
+/// A status outside both ranges, or none, is not the provider's refusal.
+#[test]
+fn a_status_names_its_class_at_both_ends_of_each_range() {
+    use memory_labels::HttpStatusClass::{self, Client, None as Neither, Server};
+    for (status, class) in [
+        (Some(400), Client),
+        (Some(499), Client),
+        (Some(500), Server),
+        (Some(599), Server),
+        (Some(399), Neither),
+        (Some(600), Neither),
+        (None, Neither),
+    ] {
+        assert_eq!(HttpStatusClass::of(status), class, "{status:?}");
+    }
 }

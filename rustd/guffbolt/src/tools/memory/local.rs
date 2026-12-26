@@ -8,7 +8,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::{Forgot, Memory, MemoryFuture, MemoryStore, Remembered};
+use super::{Forgot, Memory, MemoryFuture, MemoryStore, Recollection, Remembered};
 
 /// One process's memories, oldest first.
 #[derive(Debug, Default)]
@@ -58,7 +58,7 @@ impl MemoryStore for LocalMemory {
         Box::pin(std::future::ready(Ok(())))
     }
 
-    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Vec<Remembered>> {
+    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Recollection> {
         let query = query.to_ascii_lowercase();
         let entries = self.held();
         let holds = |text: &str| text.to_ascii_lowercase().contains(&query);
@@ -73,7 +73,10 @@ impl MemoryStore for LocalMemory {
             .map(remembered)
             .collect();
         drop(entries);
-        Box::pin(std::future::ready(Ok(found)))
+        Box::pin(std::future::ready(Ok(Recollection {
+            found,
+            is_complete: true,
+        })))
     }
 
     fn list<'a>(&'a self, category: Option<&'a str>) -> MemoryFuture<'a, Vec<Remembered>> {

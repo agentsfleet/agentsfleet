@@ -6,7 +6,7 @@ use rig_core::completion::{ToolAnnotations, ToolDefinition};
 use rig_core::message::ToolName;
 use serde_json::json;
 
-const OUTPUT: u32 = 37;
+const OUTPUT: u32 = 17;
 const REMAINING: u32 = 7;
 const PHYSICAL_WINDOW: u32 = 1_000_000;
 const CORPUS: [&str; 6] = [
@@ -240,5 +240,5 @@ fn tool_schemas_and_pinned_instructions_cannot_be_omitted_from_admission() {
 #[test]
 fn literal_special_tokens_count_as_their_bytes() {
     let text = CORPUS[5];
-    assert_eq!(crate::wire::input_tokens(text), text.len().div_ceil(2));
+    assert_eq!(crate::wire::input_tokens(text), text.len().div_ceil(4));
 }

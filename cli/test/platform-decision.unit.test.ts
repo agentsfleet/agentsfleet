@@ -1,12 +1,11 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
-import {PlatformFixture, MODEL, RUNNER_ID, INSTANT} from "./helpers-platform.ts";
+import {PlatformFixture, MODEL, RUNNER_ID} from "./helpers-platform.ts";
 
 const threshold = {probability_bps: 7000, confidence_bps: 5000};
 const profile = {
   revision: "reviewed-1", api: "typesafe", endpoint: "https://example.test/decide",
-  accepted_models: ["reviewed-model"], capabilities: {noul: true, choice: true, score: true}, input_max_bytes: 16384,
+  capabilities: {noul: true, choice: true, score: true}, input_max_bytes: 16384,
   goal: {questions_revision: "dt-goal-v1", statement_min_bps: 7000, continue_action: threshold, wait: threshold},
-  evaluation_digest: "a".repeat(64), evaluation_source_url: "https://example.test/evaluation", evaluated_at: INSTANT,
 };
 const decision = {enabled: true, profile, prices: MODEL.prices};
 let fixture: PlatformFixture;
@@ -34,9 +33,7 @@ test.each([
   {...decision, prices: [MODEL.prices[0], MODEL.prices[0]]},
   {...decision, profile: {...profile, api: "unknown"}},
   {...decision, profile: {...profile, input_max_bytes: 0}},
-  {...decision, profile: {...profile, accepted_models: []}},
   {...decision, profile: {...profile, goal: undefined}},
-  {...decision, profile: {...profile, evaluation_digest: "invalid"}},
   {...decision, profile: {...profile, goal: {...profile.goal, statement_min_bps: 10001}}},
   // The statements alone decide done, so a saved profile's `done` threshold names nothing.
   {...decision, profile: {...profile, goal: {...profile.goal, done: threshold}}},

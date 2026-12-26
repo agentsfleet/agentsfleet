@@ -23,6 +23,7 @@ use crate::error::{ErrorKind, Result};
 /// How long a provider may send nothing before its turn ends, so a silent one
 /// never holds a run open for good: 300 s, for a reasoning model that sends
 /// nothing while it thinks. A default; `Timeouts` sets another.
+// limit: CH07
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(300);
 const CAUSE_FIELD: &str = "cause";
 

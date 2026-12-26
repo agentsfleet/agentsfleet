@@ -36,7 +36,7 @@ for (const theme of ["dark", "light"] as const) {
     let providers: string[] = [];
     for (const reference of [true, false]) {
       await page.goto(reference ? new URL("../../../../../docs/human_app.html#connections", import.meta.url).href
-        : chatProbe + "?resourcePages=1&resource=integrations&hosted=available&directory=1");
+        : chatProbe + "?resourcePages=1&resource=apps&hosted=available&directory=1");
       const signIn = page.getByRole("button", {name: "Sign in to Notion"});
       await expect(signIn).toBeVisible();
       await page.evaluate(async theme => {

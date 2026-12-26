@@ -14,7 +14,7 @@ use sqlx::PgConnection;
 
 use super::Archetype;
 use crate::Provider;
-use crate::connect::Connectors;
+use crate::connect::Apps;
 use crate::error::{Result, query};
 use crate::mcp::{McpEndpointUrl, McpServers, McpSlug};
 
@@ -265,7 +265,7 @@ impl McpServers {
     }
 }
 
-impl Connectors {
+impl Apps {
     /// The row that lists `provider`. A hosted app is its row, read when this
     /// request resolved it.
     pub(crate) async fn listed(&self, provider: Provider) -> Result<Option<&'static App>> {

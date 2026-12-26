@@ -56,7 +56,7 @@ use af_crypto::entropy::Entropy;
 use af_crypto::envelope::Sealer;
 use af_crypto::secret::{Kek, SecretBytes, SecretString};
 use afd_app::app::PlatformApp;
-use afd_app::connect::{Connectors, Spent, Started, Starting};
+use afd_app::connect::{Apps, Spent, Started, Starting};
 use afd_app::exchange::Exchange;
 use afd_app::grant::Grants;
 use afd_app::provider::Provider;
@@ -103,7 +103,7 @@ pub(crate) fn signing_secret() -> SecretBytes {
 /// One live deployment: its admin workspace, the workspace being connected,
 /// and the stores a connect acts through.
 pub(crate) struct Round {
-    pub(crate) connectors: Connectors,
+    pub(crate) apps: Apps,
     pub(crate) admin: Uuid7,
     pub(crate) workspace: Uuid7,
     /// The tenant both workspaces belong to.
@@ -150,7 +150,7 @@ impl Round {
 
         let kek = Arc::new(Kek::from_hex(FIXTURE_KEK_HEX).expect("the fixture key is well formed"));
         let vault = Vault::new(database.clone(), Arc::clone(&kek), Entropy::new());
-        let connectors = Connectors::new(
+        let apps = Apps::new(
             PlatformApp::new(vault.clone()),
             Grants::new(vault.clone(), database.clone(), Entropy::new()),
             exchange,
@@ -161,7 +161,7 @@ impl Round {
         .with_platform_admin(Some(admin.clone()));
 
         Self {
-            connectors,
+            apps,
             admin,
             workspace,
             tenant,

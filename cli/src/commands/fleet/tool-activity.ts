@@ -65,10 +65,6 @@ export class ToolActivityPrinter {
       const key = `${kind}:${call}`;
       if (this.#seen.get(key) === text) return true;
       this.#seen.set(key, text);
-      if (this.#seen.size > 600) {
-        const oldest = this.#seen.keys().next().value;
-        if (oldest !== undefined) this.#seen.delete(oldest);
-      }
     }
     this.#print(text);
     return true;

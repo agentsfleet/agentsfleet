@@ -4,32 +4,32 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { routerRefresh, routerReplace } from "./helpers/dashboard-mocks";
 
 // The connectors card grid is registry-driven: it renders whatever the catalog
-// returns (`ConnectorCatalogEntry[]`), so these tests feed a catalog and assert
+// returns (`AppCatalogEntry[]`), so these tests feed a catalog and assert
 // the cards mirror it — no provider list is baked into the component. All
 // connectors are OAuth/app_install (api-key providers are custom secrets, not
 // connectors). The connect action is mocked; the real security boundary is the
 // backend, proven by its own suite.
-const { disconnectConnectorActionMock, captureProductEventMock } = vi.hoisted(() => ({
-  disconnectConnectorActionMock: vi.fn(),
+const { disconnectAppActionMock, captureProductEventMock } = vi.hoisted(() => ({
+  disconnectAppActionMock: vi.fn(),
   captureProductEventMock: vi.fn(),
 }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
 vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({
-  disconnectConnectorAction: disconnectConnectorActionMock,
+  disconnectAppAction: disconnectAppActionMock,
 }));
 import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
 import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
 import { AppsUnavailable } from "@/app/(dashboard)/settings/apps/components/AppsUnavailable";
-import { type ConnectorCatalogEntry } from "@/lib/api/apps";
+import { type AppCatalogEntry } from "@/lib/api/apps";
 import { EVENTS } from "@/lib/analytics/events";
 
 const WS = "0199a801-1000-7000-8000-000000000001";
 const PAGE_SHOW_EVENT = "pageshow";
 
 function entry(
-  over: Partial<ConnectorCatalogEntry> & Pick<ConnectorCatalogEntry, "id">,
-): ConnectorCatalogEntry {
+  over: Partial<AppCatalogEntry> & Pick<AppCatalogEntry, "id">,
+): AppCatalogEntry {
   return { display_name: over.id, description: "Does its work", keywords: [], retired: false, configured: true, connected: false, label: null, ...over };
 }
 
@@ -37,7 +37,7 @@ const GITHUB = entry({ id: "github", display_name: "GitHub" });
 const SLACK = entry({ id: "slack", display_name: "Slack" });
 const ZOHO = entry({ id: "zoho", display_name: "Zoho Desk" });
 
-function renderConnectors(catalog: ConnectorCatalogEntry[]) {
+function renderConnectors(catalog: AppCatalogEntry[]) {
   return render(React.createElement(AppsCatalogSection, { workspaceId: WS, catalog }));
 }
 
@@ -64,7 +64,7 @@ function stubWindowLocation() {
 
 afterEach(() => {
   cleanup();
-  disconnectConnectorActionMock.mockReset();
+  disconnectAppActionMock.mockReset();
   routerRefresh.mockReset();
   routerReplace.mockReset();
   captureProductEventMock.mockReset();
@@ -186,7 +186,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
 
   it("should say it is disconnecting, and refuse a second click, while the write is in flight", async () => {
     let release: (value: unknown) => void = () => {};
-    disconnectConnectorActionMock.mockReturnValue(
+    disconnectAppActionMock.mockReturnValue(
       new Promise((resolve) => {
         release = resolve;
       }),
@@ -200,7 +200,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(busy);
-    expect(disconnectConnectorActionMock).toHaveBeenCalledTimes(1);
+    expect(disconnectAppActionMock).toHaveBeenCalledTimes(1);
 
     release({ ok: true });
     await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
@@ -270,14 +270,14 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
   });
 
   it("disconnects from the row and shows Connect when the catalog refreshes", async () => {
-    disconnectConnectorActionMock.mockResolvedValue({ ok: true, data: undefined });
+    disconnectAppActionMock.mockResolvedValue({ ok: true, data: undefined });
     const view = renderConnectors([{ ...GITHUB, connected: true }]);
 
     const disconnect = screen.getByRole("button", { name: "Disconnect GitHub" });
     disconnect.focus();
     fireEvent.click(disconnect);
 
-    await waitFor(() => expect(disconnectConnectorActionMock).toHaveBeenCalledWith("github", WS));
+    await waitFor(() => expect(disconnectAppActionMock).toHaveBeenCalledWith("github", WS));
     expect(routerRefresh).toHaveBeenCalledTimes(1);
     view.rerender(React.createElement(AppsCatalogSection, { workspaceId: WS, catalog: [GITHUB] }));
     const row = within(screen.getByTestId("app-github"));
@@ -287,7 +287,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
   });
 
   it("surfaces a Disconnect failure inline and keeps the connected row", async () => {
-    disconnectConnectorActionMock.mockResolvedValue({
+    disconnectAppActionMock.mockResolvedValue({
       ok: false,
       error: "boom",
       errorCode: "UZ-INTERNAL-003",
@@ -310,7 +310,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
     [new Error("disconnect threw"), "Couldn't disconnect GitHub. Try again, or check Activity for what blocked it."],
     ["non-error disconnect failure", "Couldn't disconnect GitHub. Try again, or check Activity for what blocked it."],
   ])("surfaces a thrown disconnect failure %#", async (cause, message) => {
-    disconnectConnectorActionMock.mockRejectedValue(cause);
+    disconnectAppActionMock.mockRejectedValue(cause);
     renderConnectors([{ ...GITHUB, connected: true }]);
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect GitHub" }));
@@ -340,7 +340,7 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
     expect(screen.getByTestId("workspace-toast").textContent).toBe("Requested");
     expect(screen.getByTestId("workspace-toast").getAttribute("aria-hidden")).toBe("false");
     expect(window.location.href).toBe(currentUrl);
-    expect(disconnectConnectorActionMock).not.toHaveBeenCalled();
+    expect(disconnectAppActionMock).not.toHaveBeenCalled();
     expect(routerRefresh).not.toHaveBeenCalled();
   });
 
@@ -387,7 +387,7 @@ it("searches connected apps, clears the query, and focuses the MCP section", () 
 
 it("starts and disconnects organization apps without a workspace query parameter", async () => {
   const location = stubWindowLocation();
-  disconnectConnectorActionMock.mockResolvedValue({ ok: true, data: undefined });
+  disconnectAppActionMock.mockResolvedValue({ ok: true, data: undefined });
   try {
     render(React.createElement(AppsCatalogSection, {
       catalog: [SLACK, { ...GITHUB, connected: true, label: "acme" }],
@@ -396,7 +396,7 @@ it("starts and disconnects organization apps without a workspace query parameter
     expect(location.assigned).toEqual(["/api/apps/slack/start"]);
     fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
     fireEvent.click(screen.getByRole("button", { name: "Disconnect GitHub" }));
-    await waitFor(() => expect(disconnectConnectorActionMock).toHaveBeenCalledWith("github", undefined));
+    await waitFor(() => expect(disconnectAppActionMock).toHaveBeenCalledWith("github", undefined));
   } finally {
     location.restore();
   }

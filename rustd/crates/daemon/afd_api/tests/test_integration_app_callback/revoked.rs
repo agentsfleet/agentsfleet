@@ -23,7 +23,7 @@ async fn a_connect_whose_starter_lost_the_workspace_is_refused_before_the_vendor
     .with_platform_admin(
         af_core::id::Uuid7::parse(fixture.admin_workspace()).expect("the admin workspace"),
     )
-    .with_live_connectors(
+    .with_live_apps(
         fixture.database.clone(),
         fixture.bus.clone(),
         provider.url(),

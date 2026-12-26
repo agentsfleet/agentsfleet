@@ -57,11 +57,11 @@ describe("lib/api/apps", () => {
     expect(res.install_url).toBe(install_url);
   });
 
-  it("disconnectConnector(…) DELETEs the exact provider path", async () => {
+  it("disconnectAppRequest(…) DELETEs the exact provider path", async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204 });
     const mod = await import("../lib/api/apps");
 
-    await mod.disconnectConnector("github", "tkn", "0199a801-1000-7000-8000-000000000001");
+    await mod.disconnectAppRequest("github", "tkn", "0199a801-1000-7000-8000-000000000001");
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/v1/tenants/me/apps/github?workspace_id=0199a801-1000-7000-8000-000000000001"),
@@ -72,14 +72,14 @@ describe("lib/api/apps", () => {
     );
   });
 
-  it("getConnectorCatalog(…) GETs the organization /apps collection and returns the entries", async () => {
+  it("getAppCatalog(…) GETs the organization /apps collection and returns the entries", async () => {
     const entries = [
       { id: "slack", display_name: "Slack", description: "Answer messages", keywords: ["chat"], retired: false, configured: true, connected: true, label: "Support" },
       { id: "github", display_name: "GitHub", description: "Review code", keywords: [], retired: false, configured: true, connected: false, label: null },
     ];
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => entries });
     const mod = await import("../lib/api/apps");
-    const res = await mod.getConnectorCatalog("tkn", "0199a801-1000-7000-8000-000000000001");
+    const res = await mod.getAppCatalog("tkn", "0199a801-1000-7000-8000-000000000001");
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/v1/tenants/me/apps?workspace_id=0199a801-1000-7000-8000-000000000001"),
       expect.objectContaining({
@@ -101,8 +101,8 @@ describe("lib/api/apps", () => {
       retired: false, configured: true, connected: false, label: null, mcp: {resource, token: null},
     };
     fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [entry]});
-    const {getConnectorCatalog} = await import("../lib/api/apps");
-    const result = getConnectorCatalog("tkn");
+    const {getAppCatalog} = await import("../lib/api/apps");
+    const result = getAppCatalog("tkn");
     if (valid) await expect(result).resolves.toEqual([entry]);
     else await expect(result).rejects.toThrow();
   });
@@ -113,15 +113,15 @@ describe("lib/api/apps", () => {
       retired: false, configured: true, connected: false, label: null,
     } as Record<string, unknown>;
     fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [{...entry, mcp: {resource: "https://mcp.notion.com/mcp", [field]: moved}}]});
-    const {getConnectorCatalog} = await import("../lib/api/apps");
-    await expect(getConnectorCatalog("tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
+    const {getAppCatalog} = await import("../lib/api/apps");
+    await expect(getAppCatalog("tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
   });
 });
 
 it("rejects malformed workspace hints before any API request", async () => {
   const mod = await import("../lib/api/apps");
-  await expect(mod.disconnectConnector("github", "session", " ")).rejects.toThrow("Invalid workspace");
-  await expect(mod.getConnectorCatalog("session", "bad")).rejects.toThrow("Invalid workspace");
+  await expect(mod.disconnectAppRequest("github", "session", " ")).rejects.toThrow("Invalid workspace");
+  await expect(mod.getAppCatalog("session", "bad")).rejects.toThrow("Invalid workspace");
   await expect(mod.startConnect("github", "session", {workspaceId: ""})).rejects.toThrow("Invalid workspace");
   expect(fetchMock).not.toHaveBeenCalled();
 });

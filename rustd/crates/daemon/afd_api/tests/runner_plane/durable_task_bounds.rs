@@ -74,23 +74,54 @@ async fn bounded(
     assert_eq!(code_of(response).await, "UZ-INTERNAL-001", "{}", admitted.0);
 }
 
+fn publication(changes: &Value) -> Value {
+    json!({"operation_id": ITEM_ID, "fencing_token": 7,
+        "durable_task": {"durable_task_id": FLEET_ID, "generation": 1}, "source_item_id": ITEM_ID,
+        "covered_input_sequence": 0, "expected_head": "0".repeat(40),
+        "tested_tree": "1".repeat(40), "changes": changes})
+}
+
+// Value: protects=a change and a goal check of any size one runner message
+// carries reach the task store; fails_when=a route is left at the 2 MiB a
+// router takes by default; seam=the built router, past that size and past the
+// message's own.
+#[tokio::test]
+async fn a_publication_and_a_goal_check_are_read_up_to_one_runner_message() {
+    use af_wire::protocol::MESSAGE_BYTES_MAX;
+    let router = router();
+    let decision = |evidence: &str| {
+        json!({"operation_id": ITEM_ID, "fencing_token": 7, "source_turn_id": RUN_ID,
+            "assessment": {"kind": "goal", "action_group_id": ITEM_ID},
+            "evidence": {"output": evidence}})
+    };
+    let change = |contents: &str| publication(&json!([{"path": "a.bin", "contents": contents}]));
+    let (large, too_large) = ("A".repeat(3 * 1024 * 1024), "A".repeat(MESSAGE_BYTES_MAX));
+    for (route, read, refused) in [
+        (tasks("effects"), change(&large), change(&too_large)),
+        (tasks("decisions"), decision(&large), decision(&too_large)),
+    ] {
+        for (body, expected) in [
+            (read, StatusCode::SERVICE_UNAVAILABLE),
+            (refused, StatusCode::PAYLOAD_TOO_LARGE),
+        ] {
+            let body = body.to_string();
+            let answer = send(&router, Method::POST, &route, Some(RUNNER_TOKEN), &body).await;
+            assert_eq!(answer.status(), expected, "{route}, {} bytes", body.len());
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_publication_with_no_change_is_refused_before_the_durable_task_store() {
     let router = router();
     let route = tasks("effects");
-    let publication = |changes: Value| {
-        json!({"operation_id": ITEM_ID, "fencing_token": 7,
-            "durable_task": {"durable_task_id": FLEET_ID, "generation": 1}, "source_item_id": ITEM_ID,
-            "covered_input_sequence": 0, "expected_head": "0".repeat(40),
-            "tested_tree": "1".repeat(40), "changes": changes})
-    };
     bounded(
         &router,
         Method::POST,
-        (&route, &publication(json!([]))),
+        (&route, &publication(&json!([]))),
         (
             &route,
-            &publication(json!([{"path": "README.md", "contents": "aGk="}])),
+            &publication(&json!([{"path": "README.md", "contents": "aGk="}])),
         ),
     )
     .await;

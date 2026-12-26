@@ -1,4 +1,5 @@
-import { ApiError, HTTP_STATUS_REQUEST_TIMEOUT, RETRY_CODE_TIMEOUT, RequestCancelledError } from "./errors";
+import { ApiError, HTTP_STATUS_REQUEST_TIMEOUT, MAX_RETRY_AFTER_MS, RETRY_CODE_TIMEOUT, RequestCancelledError } from "./errors";
+import { refusalText } from "./refusal";
 import { recordWorkspaceFetchForAcceptance } from "../acceptance/workspace-fetch-audit";
 import { withServerSpan } from "../telemetry/otlp";
 
@@ -128,7 +129,7 @@ function isAbort(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "AbortError";
 }
 
-/** True for the abort `AbortSignal.timeout` raises — `TimeoutError`, never `AbortError`. */
+/** True for the runtime's own network timeout — `TimeoutError`, never `AbortError`. This app sets none. */
 function isTimeout(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "TimeoutError";
 }
@@ -143,7 +144,7 @@ export function isTransportInterrupt(cause: unknown): boolean {
  * navigation abort is not a failure: rethrowing the raw DOMException leaves
  * every caller to recognise it, and the ones that do not turn a page the user
  * already left into an unhandled rejection. A timeout IS a failure: the
- * timeout the caller asked for through its own signal.
+ * runtime gave up on a connection that went quiet.
  * Anything else is returned as it came, for the caller to throw.
  */
 export function classifyTransportFailure(cause: unknown, path: string): unknown {
@@ -165,8 +166,8 @@ type ProblemBody = {
   etag?: string;
 };
 
-// The signal that bounds the fetch bounds the body stream too, so a cancel or
-// a timeout can land here as easily as before the headers arrived — and must
+// The signal that owns the fetch owns the body stream too, so a cancel or a
+// timeout can land here as easily as before the headers arrived — and must
 // mean the same thing, never a success body typed as `T`. A body that is not
 // JSON (an intermediary's HTML 502 page) still needs a status to report, so
 // that case keeps the status text as its detail. A stream that broke before
@@ -181,10 +182,13 @@ async function readBody(res: Response, path: string): Promise<unknown> {
   }
 }
 
+const RETRY_AFTER_PATTERN = /^\d+(?:\.\d+)?$/;
+
 export function parseRetryAfterHeaderValue(headerVal: string | null): number | null {
-  if (!headerVal) return null;
-  const n = Number(headerVal);
-  if (Number.isFinite(n) && n >= 0) return n * MS_PER_SECOND;
+  const trimmed = headerVal?.trim() ?? "";
+  if (!RETRY_AFTER_PATTERN.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (Number.isFinite(n)) return n * MS_PER_SECOND;
   return null;
 }
 
@@ -210,6 +214,41 @@ export async function request<T>(
   return (await requestWithEtag<T>(path, init, token)).data;
 }
 
+const RATE_LIMIT_CODE = "UZ-API-001";
+// not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
+const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
+
+function hasJsonOperationId(body: BodyInit | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "operation_id" in parsed &&
+      typeof parsed.operation_id === "string" &&
+      parsed.operation_id.trim().length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function canAutoRetryRateLimit(init: RequestInit): boolean {
+  const method = methodOf(init);
+  return method === HTTP_METHOD.GET || method === HTTP_METHOD.HEAD || hasJsonOperationId(init.body);
+}
+
+async function waitRetryDelay(ms: number, signal?: AbortSignal | null): Promise<void> {
+  signal?.throwIfAborted();
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => { clearTimeout(timer); reject(signal?.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 // Like `request`, but also surfaces the `ETag` response header. Used by the
 // optimistic-concurrency surfaces (the fleet console's source editor, the
 // catalog row editor): the caller holds the tag and sends it back as `If-Match`
@@ -221,8 +260,29 @@ export async function requestWithEtag<T>(
   token: string,
 ): Promise<{ data: T; etag: string | null }> {
   if (methodOf(init) === HTTP_METHOD.GET) recordWorkspaceFetchForAcceptance(path);
-  const res = await sendRequest(path, init, token);
-  return readResponse<T>(res, path);
+  try {
+    const res = await sendRequest(path, init, token);
+    return await readResponse<T>(res, path);
+  } catch (cause) {
+    if (
+      cause instanceof ApiError &&
+      cause.status === 429 &&
+      cause.code === RATE_LIMIT_CODE &&
+      canAutoRetryRateLimit(init)
+    ) {
+      const delayMs = cause.retryAfterMs ?? RATE_LIMIT_FALLBACK_DELAY_MS;
+      if (delayMs <= MAX_RETRY_AFTER_MS) {
+        try {
+          await waitRetryDelay(delayMs, init.signal);
+        } catch {
+          throw new RequestCancelledError(path);
+        }
+        const retryRes = await sendRequest(path, init, token);
+        return readResponse<T>(retryRes, path);
+      }
+    }
+    throw cause;
+  }
 }
 
 function methodOf(init: RequestInit): string {
@@ -295,14 +355,13 @@ async function readResponse<T>(res: Response, path: string): Promise<{ data: T; 
   const body = await readBody(res, path);
 
   if (!res.ok) {
-    // `user_message` (when present) is the curated dashboard-safe sentence for
-    // this code — preferred over `detail`/`title`, which are written for the
-    // CLI/API audience and often carry internal nouns a dashboard user can't
-    // act on.
+    // `refusalText` prefers the curated dashboard-safe sentence for this code
+    // over `detail`/`title`, which are written for the CLI/API audience, except
+    // where only the detail says what to correct.
     const problem = body as ProblemBody;
     const retryAfterMs = retryAfterFrom(res);
     throw new ApiError(
-      problem.user_message ?? problem.detail ?? problem.title ?? res.statusText,
+      refusalText(problem) ?? res.statusText,
       res.status,
       problem.error_code ?? "UZ-UNKNOWN",
       problem.request_id,

@@ -97,8 +97,8 @@ async fn an_unstorable_credential_name_is_unconfigured_without_a_datastore_read(
             "active",
             &row
         )
-        .is_err(),
-        "a 65-byte credential_name is refused at binding parse before any vault read"
+        .is_ok(),
+        "the trigger is read as it was saved"
     );
     let secret = ingress.platform_secret(&workspace, &too_long).await;
     assert!(

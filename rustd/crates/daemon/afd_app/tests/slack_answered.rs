@@ -36,6 +36,7 @@ fn marker() -> AnswerMarker {
         fleet_id: "0195b4ba-8d3a-7a11-8abc-000000000003".to_owned(),
         turn_id: "1760000000001-0".to_owned(),
         part: None,
+        chunk: None,
     }
 }
 
@@ -133,6 +134,61 @@ async fn an_unreadable_thread_is_a_reason_not_a_yes() {
     .await;
 
     assert_eq!(check(&fake).await, Err(Unavailable::Refused));
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the client dials only the loopback fake; the read sets its own deadline"
+)]
+#[tokio::test]
+async fn posted_chunks_reports_partial_and_complete_chunk_sets() {
+    let chunk0 = marker().for_chunk(0);
+    let chunk1 = marker().for_chunk(1);
+    let fake = FakeSlack::in_order(vec![
+        page(&answered(&chunk0), true),
+        page(&answered(&chunk1), false),
+    ])
+    .await;
+    let token = SecretString::new(TOKEN.to_owned());
+    let client = reqwest::Client::new();
+    let api_base = fake.api_base();
+    let destination = thread().into();
+    let req = slack::Check {
+        client: &client,
+        api_base: &api_base,
+        token: &token,
+        destination: &destination,
+    };
+    let found = slack::posted_chunks(req, &marker(), BOT_USER, 2, CHECK_DEADLINE)
+        .await
+        .expect("chunks found");
+    assert_eq!(found, std::collections::BTreeSet::from([0, 1]));
+
+    let partial = FakeSlack::in_order(vec![page(&answered(&chunk0), false)]).await;
+    let partial_base = partial.api_base();
+    let partial_req = slack::Check {
+        client: &client,
+        api_base: &partial_base,
+        token: &token,
+        destination: &destination,
+    };
+    let found_partial = slack::posted_chunks(partial_req, &marker(), BOT_USER, 2, CHECK_DEADLINE)
+        .await
+        .expect("partial chunks found");
+    assert_eq!(found_partial, std::collections::BTreeSet::from([0]));
+
+    let unchunked = FakeSlack::in_order(vec![page(&answered(&marker()), false)]).await;
+    let unchunked_base = unchunked.api_base();
+    let unchunked_req = slack::Check {
+        client: &client,
+        api_base: &unchunked_base,
+        token: &token,
+        destination: &destination,
+    };
+    let found_all = slack::posted_chunks(unchunked_req, &marker(), BOT_USER, 2, CHECK_DEADLINE)
+        .await
+        .expect("unchunked covers all chunks");
+    assert_eq!(found_all, std::collections::BTreeSet::from([0, 1]));
 }
 
 /// A Slack that never answers is a timeout under the check's own deadline,

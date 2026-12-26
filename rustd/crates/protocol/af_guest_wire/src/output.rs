@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 /// How much of each edge a process keeps unread when the client's starter
 /// names none ([`crate::Sizes`]): 512 KiB of head and of tail, 1 MiB per
 /// process.
+// limit: TL07
 pub const EDGE_BYTES: usize = 512 * 1024;
 
 /// Which stream a chunk of output came from.

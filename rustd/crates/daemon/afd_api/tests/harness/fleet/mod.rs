@@ -5,7 +5,7 @@ mod setup;
 
 use super::*;
 pub(super) use clients::interjector_at;
-use clients::{connectors, interjector, schedules};
+use clients::{apps, interjector, schedules};
 
 /// One durable ledger shared by this fixture's turn producers.
 pub(crate) fn turns(database: &Db, bus: &afd_bus::Handle) -> afd_turns::Turns {
@@ -123,7 +123,7 @@ impl Fleet {
             ),
             fleets: clients::fleets(&database),
             secrets: vault(database.clone()),
-            connectors: connectors(&database),
+            apps: apps(&database),
             github: HarnessGithub::default(),
             interjector: interjector(&database),
             signup_writeback: RecordingWriteback::accepting(),

@@ -15,10 +15,10 @@ use zeroize::Zeroizing;
 
 use super::admission::accept;
 use afd_credential::credential::outcome::{Minted, Outcome, Retry};
-use afd_credential::secrets::connector::{Connector, Connectors as _, Registry};
+use afd_credential::secrets::app::{AppCredential, AppCredentials as _, Registry};
 
 /// The connector a handle naming `name` resolves to in the shipped registry.
-fn connector(name: &str) -> &'static dyn Connector {
+fn connector(name: &str) -> &'static dyn AppCredential {
     // The registry is a `#[non_exhaustive]` unit struct, so a caller outside
     // its crate reaches it through `Default` rather than by naming the value.
     // The borrow it hands out lives as long as the declared table it points
@@ -35,6 +35,7 @@ fn minted() -> Minted {
         token: Zeroizing::new("at_live".to_owned()),
         expires_at: Timestamp::constant(1_760_003_600, 0),
         rotated_refresh_token: None,
+        edits_workflows: false,
     }
 }
 
@@ -112,8 +113,8 @@ fn an_unknown_integration_stays_provider_neutral() {
     // the same sentence answers a workspace that connected nothing, which is
     // what keeps the endpoint from being an oracle for either.
     for connector in [None, Some(connector("github")), Some(connector("zoho"))] {
-        let refusal = accept(Outcome::UnknownIntegration, connector)
-            .expect_err("a refusal is not a credential");
+        let refusal =
+            accept(Outcome::UnknownApp, connector).expect_err("a refusal is not a credential");
         assert_eq!(refusal.code(), error_code::CRED_APP_NOT_CONNECTED);
     }
 }
@@ -141,7 +142,7 @@ fn no_refusal_answers_an_untyped_failure() {
         error_code::INTERNAL_DB_UNAVAILABLE,
     ];
     for outcome in [
-        Outcome::UnknownIntegration,
+        Outcome::UnknownApp,
         Outcome::Unconfigured,
         Outcome::ReconnectRequired,
         Outcome::MintFailed(Retry::Transient),
@@ -184,6 +185,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
     )]));
     let rotated = Minted {
         rotated_refresh_token: Some(Zeroizing::new("rt_rotated".to_owned())),
+        edits_workflows: false,
         ..minted()
     };
 

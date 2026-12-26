@@ -33,10 +33,10 @@ const DETAIL_INVALID_QUERY: &str = "Query parameters must be valid non-empty bou
 const DETAIL_INVALID_CURSOR: &str = "Cursor must be a bounded string without control characters.";
 
 /// GitHub repository owner/name segment length limit enforced by GitHub itself.
+// limit: CN09
 const MAX_GITHUB_SEGMENT_BYTES: usize = 100;
-/// Maximum substring query length (`owner/name` is at most 201 bytes).
-const MAX_QUERY_BYTES: usize = 256;
 /// Maximum opaque pagination cursor length.
+// not a limit: opaque base-10 page offset string, never longer than a 64-bit integer
 const MAX_CURSOR_BYTES: usize = 64;
 
 const REPO_QUERY_SENTENCES: Sentences = Sentences::new(
@@ -62,7 +62,7 @@ pub(crate) struct RepositoriesQuery {
     #[garde(inner(length(bytes, max = MAX_CURSOR_BYTES), custom(nul_free)))]
     pub cursor: Option<String>,
     #[serde(default)]
-    #[garde(inner(length(bytes, max = MAX_QUERY_BYTES), custom(nul_free)))]
+    #[garde(inner(length(chars, max = af_validate::TEXT_MAX_CHARS), custom(nul_free)))]
     pub q: Option<String>,
 }
 

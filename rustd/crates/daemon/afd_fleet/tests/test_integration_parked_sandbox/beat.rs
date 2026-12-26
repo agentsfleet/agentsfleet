@@ -7,7 +7,7 @@
 use af_core::id::Uuid7;
 use afd_runner::timing::SANDBOX_PARK_IDLE;
 
-use af_wire::runner::{FLEET_ID_TEXT_BYTES, HeartbeatRequest, PARKED_MAX};
+use af_wire::runner::{FLEET_ID_TEXT_BYTES, HeartbeatRequest};
 use afd_db::test_util::mint_id;
 use afd_runner::{Beat, NO_REPORT};
 use jiff::Timestamp;
@@ -73,19 +73,16 @@ async fn test_a_park_that_is_no_identifier_is_dropped_alone() {
     fixtures.cleanup().await;
 }
 
-/// A list past its bounds, by count or by an entry's length, reads as
-/// parking nothing, as an unreadable body does: each clears its runner's
-/// park. A standing park blocks the fleet for every other runner, while a
+/// A list with an entry of the wrong length reads as parking nothing, as an
+/// unreadable body does: each clears its runner's park. A standing park blocks the fleet for every other runner, while a
 /// park cleared by mistake costs only a cold start.
 #[tokio::test]
 async fn test_an_out_of_bounds_parks_list_parks_nothing() {
     let fixtures = Fixtures::create().await;
     let runs = fixtures.runs();
     let stranger = mint_id();
-    let too_many = vec![stranger.as_str(); PARKED_MAX + 1];
     let wrong_length = [stranger.as_str(), "not-a-fleet"];
     let shapes = [
-        ("too many", beat(&too_many)),
         ("an entry too short", beat(&wrong_length)),
         ("unreadable", NO_REPORT),
     ];

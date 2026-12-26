@@ -1,5 +1,5 @@
 //! One bounded request per call: only `200` and `201` answer, GitHub's rate
-//! limits become a cooldown, and a body past two MiB is refused.
+//! limits become a cooldown, and a body past one runner message is refused.
 
 use std::time::Duration;
 
@@ -107,6 +107,53 @@ async fn a_status_other_than_ok_or_created_is_a_remote_status() {
     }
 }
 
+// Value: protects=a renamed or transferred repository is still read and written,
+// and the credential never leaves GitHub's host; fails_when=a redirect is an
+// error, is followed to another host, or is followed without end; seam=one
+// session over the fixed origin.
+#[tokio::test]
+async fn a_moved_repository_is_followed_once_and_only_on_the_same_host() {
+    let moved = |status, to: &str| Reply::status(status).header("location", to.to_owned());
+    let new = "https://api.github.com/repositories/42/pulls/9";
+    let origin = Origin::start(vec![
+        moved(301, new),
+        Reply::json(&json!({"id": 1})),
+        moved(307, "/repositories/42/git/trees"),
+        Reply::json(&json!({"id": 2})),
+        moved(301, "https://example.test/repositories/42"),
+        moved(301, new),
+        moved(301, new),
+    ])
+    .await;
+    let session = origin.session(false);
+
+    let read: Value = session.get(REPOSITORY).await.unwrap_or_default();
+    assert_eq!(read, json!({"id": 1}));
+    let body = json!({"tree": []});
+    let written: Value = session.post(REPOSITORY, &body).await.unwrap_or_default();
+    assert_eq!(written, json!({"id": 2}));
+    assert_eq!(origin.last_body(), body, "the body goes to the new address");
+    for why in ["another host", "a second redirect"] {
+        assert_eq!(
+            answer(session.get::<Value>(REPOSITORY).await),
+            Some(Answer::Status(301)),
+            "{why}"
+        );
+    }
+    assert_eq!(
+        origin.requests(),
+        [
+            format!("GET {REPOSITORY}"),
+            "GET /repositories/42/pulls/9".to_owned(),
+            format!("POST {REPOSITORY}"),
+            "POST /repositories/42/git/trees".to_owned(),
+            format!("GET {REPOSITORY}"),
+            format!("GET {REPOSITORY}"),
+            "GET /repositories/42/pulls/9".to_owned(),
+        ]
+    );
+}
+
 /// An exhausted primary limit answers `403` and names the second it resets.
 #[tokio::test]
 async fn an_exhausted_rate_limit_cools_down_until_its_reset() {
@@ -174,12 +221,20 @@ async fn a_limit_without_a_future_instant_cools_down_for_five_minutes() {
     );
 }
 
+// Value: protects=a pull request whose folder or check listing is long is read;
+// fails_when=a reply of a few MiB is refused as a wrong target; seam=the bytes
+// one reply may hold, at the bound and past it.
 #[tokio::test]
-async fn a_body_past_two_mebibytes_is_refused() {
-    let origin = Origin::start(vec![Reply::raw(vec![b' '; 2 * 1024 * 1024 + 1])]).await;
+async fn a_body_is_read_up_to_one_runner_message() {
+    let most = af_wire::protocol::MESSAGE_BYTES_MAX;
+    let mut largest = vec![b' '; most - 1];
+    largest.push(b'1');
+    let origin = Origin::start(vec![Reply::raw(largest), Reply::raw(vec![b' '; most + 1])]).await;
+    let session = origin.session(true);
 
+    assert_eq!(session.get::<Value>(REPOSITORY).await.ok(), Some(json!(1)));
     assert_eq!(
-        refusal(origin.session(true).get::<Value>(REPOSITORY).await),
+        refusal(session.get::<Value>(REPOSITORY).await),
         Some(DurableTaskRefusal::InvalidTarget)
     );
 }

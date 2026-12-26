@@ -53,6 +53,8 @@ af_secrets.workspace = true
 # The catalog a run is offered from, and the handlers the router calls.
 afr_tools.workspace = true
 async-trait.workspace = true
+# A published file's contents, as the publication carries them.
+base64.workspace = true
 bytes.workspace = true
 # A decision reads the provider's stream of chunks.
 futures-util.workspace = true
@@ -88,7 +90,6 @@ af_core = { workspace = true, features = ["test-util"] }
 afr_tools = { workspace = true, features = ["test-util"] }
 # A mint that mints nothing, and a transport that records, for the loop suites.
 af_egress = { workspace = true, features = ["test-util"] }
-base64.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "sync", "time", "test-util"] }
 # `tests/providers`: each wire against a fake provider on a real TLS socket,
 # driven by this loop, so a turn is proven end to end: frames, trace, records
@@ -99,6 +100,8 @@ af_providers = { workspace = true, features = ["test-util"] }
 guffbolt-ai = { workspace = true, features = ["wire", "test-util"] }
 reqwest.workspace = true
 axum.workspace = true
+# The stream a sandbox's file leaves it in, cut where a suite chooses.
+tar.workspace = true
 tempfile.workspace = true
 tokio-rustls.workspace = true
 

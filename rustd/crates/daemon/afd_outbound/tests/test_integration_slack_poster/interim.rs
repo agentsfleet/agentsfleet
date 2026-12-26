@@ -133,6 +133,7 @@ async fn a_line_reposted_after_its_record_was_lost_is_not_posted_twice() {
             run_id: RUN.to_owned(),
             line: 4,
         }),
+        chunk: None,
     };
     let stamp = serde_json::to_string(&marker.metadata()).expect("a stamp serializes");
     slack.answer(

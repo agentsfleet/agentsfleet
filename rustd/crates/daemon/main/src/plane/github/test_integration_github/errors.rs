@@ -1,16 +1,11 @@
-//! Multi-page truncation, bad API origins, and upstream HTTP failure proofs.
+//! Multi-page refresh, bad API origins, and upstream HTTP failure proofs.
 
-use af_core::test_util::trace::Capture;
 use afd_api_tenant::services::{GithubDirectory as _, GithubDiscoveryError};
 use axum::http::StatusCode;
 use serde_json::json;
 
 use super::mock::{Env, seed_github_install};
 
-#[expect(
-    clippy::future_not_send,
-    reason = "trace Capture guard is intentionally held across single-threaded test await"
-)]
 pub(super) async fn assert_multipage_truncation(env: &Env) {
     let page1_repos: Vec<serde_json::Value> = (0..100)
         .map(|i| json!({"full_name": format!("mega/repo-{i:03}"), "default_branch": "main", "private": true, "archived": false}))
@@ -19,7 +14,7 @@ pub(super) async fn assert_multipage_truncation(env: &Env) {
         let mut pages = env.mock.repo_pages.write().await;
         pages.clear();
         pages.insert(1, json!({"total_count": 5500, "repositories": page1_repos}));
-        for page in 2..=50 {
+        for page in 2..=55 {
             pages.insert(
                 page,
                 json!({"total_count": 5500, "repositories": [{"full_name": format!("mega/p-{page:02}"), "default_branch": "main", "private": false, "archived": false}]}),
@@ -38,20 +33,16 @@ pub(super) async fn assert_multipage_truncation(env: &Env) {
     )
     .await;
 
-    let capture = Capture::install();
     let page = env
         .dir
-        .list_repositories(&env.tenant_b, None, Some("mega/p-50"))
+        .list_repositories(&env.tenant_b, None, Some("mega/p-55"))
         .await
-        .expect("50-page refresh succeeds");
+        .expect("55-page refresh succeeds without truncation");
     assert_eq!(page.items.len(), 1);
     assert_eq!(
         page.items.first().map(|repo| repo.full_name.as_str()),
-        Some("mega/p-50")
+        Some("mega/p-55")
     );
-    let truncated = capture.only("github_repositories_truncated");
-    assert_eq!(truncated.field("total_count"), Some("5500"));
-    assert_eq!(truncated.field("cap"), Some("5000"));
 }
 
 pub(super) async fn assert_bad_api_origins(env: &Env) {
@@ -159,7 +150,8 @@ pub(super) async fn assert_malformed_and_oversized_bodies(env: &Env) {
             "github_response_malformed".to_owned()
         ))
     );
-    *env.mock.raw_repo_body.write().await = Some("x".repeat(2 * 1024 * 1024 + 64));
+    *env.mock.raw_repo_body.write().await =
+        Some("x".repeat(af_wire::protocol::MESSAGE_BYTES_MAX + 64));
     assert_eq!(
         env.dir.list_repositories(&env.tenant_b, None, None).await,
         Err(GithubDiscoveryError::Unavailable(

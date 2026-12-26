@@ -42,7 +42,7 @@ fn a_code_is_redeemed_at_the_listed_address_or_the_region_zoho_names() {
     clippy::disallowed_methods,
     reason = "test fixture builds loopback client and asserts preconditions"
 )]
-fn unreachable_connectors(origin: String) -> crate::connect::Connectors {
+fn unreachable_connectors(origin: String) -> crate::connect::Apps {
     use af_crypto::entropy::Entropy;
     use afd_vault::Vault;
 
@@ -58,7 +58,7 @@ fn unreachable_connectors(origin: String) -> crate::connect::Connectors {
         .no_proxy()
         .build()
         .expect("client");
-    crate::connect::Connectors::new(
+    crate::connect::Apps::new(
         crate::app::PlatformApp::new(vault.clone()),
         crate::grant::Grants::new(vault, db.clone(), Entropy::new()),
         crate::exchange::Exchange::new(client.clone()).pointed_at(origin),
@@ -129,8 +129,8 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
     let events = capture.events();
     let logged = events
         .iter()
-        .find(|ev| ev.field("event") == Some("connector_webhook_id_persist_failed"))
-        .expect("must emit connector_webhook_id_persist_failed event");
+        .find(|ev| ev.field("event") == Some("app_webhook_id_persist_failed"))
+        .expect("must emit app_webhook_id_persist_failed event");
     assert_eq!(logged.field("provider"), Some("zoho"));
     assert!(logged.field("error_code").is_some());
 }

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
-import { DIRECT_FILES_UNAVAILABLE, MAX_UPLOAD_BYTES } from "./message-files";
+import { DIRECT_FILES_UNAVAILABLE } from "./message-files";
 import { postSteer } from "./fleet-steer";
 import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/browser-api";
+import { beginBrowserAuthHydration } from "@/lib/auth/browser-token-source";
 import { ERROR_CODE } from "@/lib/errors";
 
 const WORKSPACE = "ws/1";
@@ -63,12 +64,37 @@ describe("postSteer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("refuses an oversized file locally with status 400 before touching the network", async () => {
-    const huge = new File([], "huge.pdf");
-    Object.defineProperty(huge, "size", {value: MAX_UPLOAD_BYTES + 1});
+  it("sends a file of any size, and answers with the daemon's own sentence when it is too large", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    registerBrowserTokenSource(async () => "browser-session");
+    const huge = new File([new Uint8Array(21 * 1024 * 1024)], "huge.pdf");
+    fetchMock.mockResolvedValueOnce(answer(413, {title: "Payload too large", detail: "Uploaded file exceeds the 20 MiB limit", error_code: "UZ-REQ-002"}, "application/problem+json"));
     const result = await postSteer(WORKSPACE, FLEET, "", OPERATION_ID, new AbortController().signal, [huge]);
-    expect(result).toEqual({ok: false, error: "huge.pdf exceeds the 20 MiB file limit.", status: 400});
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ok: false, error: "Uploaded file exceeds the 20 MiB limit", status: 413, errorCode: "UZ-REQ-002"});
+    vi.unstubAllEnvs();
+    reloadBrowserApiConfig();
+  });
+
+  it("holds files until sign-in has loaded, past the pause a text send takes", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    beginBrowserAuthHydration();
+    fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+    try {
+      const sent = postSteer(WORKSPACE, FLEET, "", OPERATION_ID, new AbortController().signal, [new File(["x"], "x")]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).not.toHaveBeenCalled();
+      registerBrowserTokenSource(async () => "browser-session");
+      expect(await sent).toEqual({ok: true, data: PARSED});
+      expect(fetchMock.mock.calls[0]?.[1]?.body).toBeInstanceOf(FormData);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      reloadBrowserApiConfig();
+    }
   });
 
   it("reads an aborted direct file send as unconfirmed instead of direct-access unavailable", async () => {

@@ -1,7 +1,7 @@
 import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
-import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import type { AppCatalogEntry } from "@/lib/api/apps";
 import { useState } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -30,17 +30,17 @@ const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, ref
 const PAGES = [
   {key: "usage", path: "/settings/billing", label: "Usage"},
   {key: "secrets", path: `/w/${WORKSPACE}/secrets`, label: "Secrets"},
-  {key: "integrations", path: "/settings/apps", label: "Apps & tools"},
+  {key: "apps", path: "/settings/apps", label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
-const published = (id: string, state: Pick<ConnectorCatalogEntry, "connected" | "label">) =>
+const published = (id: string, state: Pick<AppCatalogEntry, "connected" | "label">) =>
   appCatalogue.filter(app => app.id === id).map(app => ({...app, ...state}));
-const CONNECTORS: ConnectorCatalogEntry[] = [
+const APPS: AppCatalogEntry[] = [
   ...published("github", {connected: true, label: "Release workspace"}),
   ...published("slack", {connected: false, label: null}),
 ];
 
-const DIRECTORY: ConnectorCatalogEntry[] = [
+const DIRECTORY: AppCatalogEntry[] = [
   ...Object.entries({github: "agentsfleet", slack: "agentsfleet", zoho: "https://www.zohoapis.com", jira: "agentsfleet", linear: "Linear", pushover: null})
     .flatMap(([id, label]) => published(id, {connected: true, label})),
   // Made-up apps bring the list to a length worth filtering.
@@ -69,7 +69,7 @@ function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
   if (kind === "usage") return <ModelLabelsProvider labels={{[BILLING_MODEL]: BILLING_MODEL_NAME}}><UsageLayout>
     <BillingReportView report={billingReport({from_at: "2026-11-01T00:00:00Z", through_at: "2026-11-12T11:44:00Z"})} />
   </UsageLayout></ModelLabelsProvider>;
-  if (kind === "integrations") return <ConnectedAppsFixture />;
+  if (kind === "apps") return <ConnectedAppsFixture />;
   return <Resource title="Secrets" description={<SecretsDescription />} actions={<AddSecretDialog workspaceId={WORKSPACE} />}>
     <SecretsList workspaceId={WORKSPACE} secrets={[{name: visualSecretName(), kind: "custom_secret", created_at: "2026-11-11T10:00:00Z"}]} />
   </Resource>;
@@ -84,7 +84,7 @@ function ConnectedAppsFixture() {
       id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", has_token: true, enabled: true}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
-  const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
+  const hosted: AppCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")
     ? hostedCatalogue.map(entry => ({...entry, connected: entry.id === "notion-mcp" && query.get("hosted") === "connected"})) : [];
   const native = catalogue === "full" ? appCatalogue.filter(entry => !entry.mcp).map(entry => ({
     ...entry,
@@ -94,7 +94,7 @@ function ConnectedAppsFixture() {
     label: entry.id === "github" ? "Release workspace" : null,
     retired: entry.id === "linear",
     configured: entry.id !== "jira" && entry.id !== "linear",
-  })) : catalogue === "empty" || catalogue === "unavailable" ? [] : query.has("directory") ? DIRECTORY : CONNECTORS;
+  })) : catalogue === "empty" || catalogue === "unavailable" ? [] : query.has("directory") ? DIRECTORY : APPS;
   const refresh = () => {
     if (query.has("mcpTransport")) {
       void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);

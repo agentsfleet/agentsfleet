@@ -82,7 +82,7 @@ impl FakePushover {
         .with_platform_admin(
             af_core::id::Uuid7::parse(fixture.admin_workspace()).expect("admin id"),
         )
-        .with_live_connectors(
+        .with_live_apps(
             fixture.database.clone(),
             fixture.bus.clone(),
             self.origin.clone(),

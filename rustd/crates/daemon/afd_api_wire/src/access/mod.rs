@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 
 use af_validate::nul_free;
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -157,6 +158,7 @@ pub struct CreateAccessRestrictionRequest<'a> {
     #[garde(skip)]
     pub namespace: AccessNamespace,
     /// Workspace resource name (`github`, `sandbox-secret`, MCP slug, etc.).
+    // limit: DM12
     #[serde(borrow)]
     #[garde(
         length(bytes, min = 1, max = 128),
@@ -226,19 +228,16 @@ pub struct CreateFleetRepositoryRequest<'a> {
     pub provider: GitProvider,
     /// Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab).
     #[serde(borrow)]
+    // limit: DB10
     #[garde(
-        length(bytes, min = 3, max = 256),
+        length(bytes, min = 3, max = INDEXED_TEXT_MAX_BYTES),
         custom(nul_free),
         custom(valid_repository_for(&self.provider))
     )]
     pub repository: Cow<'a, str>,
     /// Optional base branch to check out.
     #[serde(borrow, default)]
-    #[garde(inner(
-        length(bytes, min = 1, max = 256),
-        custom(nul_free),
-        custom(valid_base_branch)
-    ))]
+    #[garde(inner(length(bytes, min = 1), custom(nul_free), custom(valid_base_branch)))]
     pub base_branch: Option<Cow<'a, str>>,
 }
 
@@ -252,19 +251,16 @@ pub struct InitialFleetRepository {
     #[garde(skip)]
     pub provider: GitProvider,
     /// Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab).
+    // limit: DB10
     #[garde(
-        length(bytes, min = 3, max = 256),
+        length(bytes, min = 3, max = INDEXED_TEXT_MAX_BYTES),
         custom(nul_free),
         custom(valid_repository_for(&self.provider))
     )]
     pub repository: String,
     /// Optional base branch to check out (`null` or omitted for repo default).
     #[serde(default)]
-    #[garde(inner(
-        length(bytes, min = 1, max = 256),
-        custom(nul_free),
-        custom(valid_base_branch)
-    ))]
+    #[garde(inner(length(bytes, min = 1), custom(nul_free), custom(valid_base_branch)))]
     pub base_branch: Option<String>,
 }
 
@@ -275,7 +271,7 @@ pub struct InitialFleetRepository {
 pub struct UpdateFleetRepositoryRequest<'a> {
     /// Replacement base branch to check out, or `null` / empty to use the repository default.
     #[serde(borrow, default)]
-    #[garde(inner(length(bytes, max = 256), custom(nul_free), custom(valid_base_branch)))]
+    #[garde(inner(custom(nul_free), custom(valid_base_branch)))]
     pub base_branch: Option<Cow<'a, str>>,
 }
 
@@ -340,11 +336,14 @@ fn valid_base_branch(value: &str, (): &()) -> garde::Result {
         return Ok(());
     }
     let bad_segment = trimmed.split('/').any(|part| {
-        part.is_empty() || part.starts_with('.') || part.to_ascii_lowercase().ends_with(".lock")
+        part.is_empty()
+            || part.len() > af_wire::artifact::NAME_MAX_BYTES
+            || part.starts_with('.')
+            || part.to_ascii_lowercase().ends_with(".lock")
     });
     let bad = trimmed == "HEAD"
         || trimmed == "@"
-        || trimmed.len() > 255
+        || trimmed.len() > af_wire::durable_task::PATH_MAX_BYTES
         || trimmed.starts_with('-')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')

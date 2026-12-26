@@ -54,6 +54,7 @@ pub(super) const EVENT_HISTORY_UNAVAILABLE: &str = "run_history_unavailable";
 ///
 /// A bound on one statement's cost, not on the history, which is read page
 /// after page until the thread or the frame runs out.
+// limit: CX05
 pub const HISTORY_PAGE_TURNS: i64 = 100;
 
 /// The statuses a chat's next run reads a turn under.

@@ -419,7 +419,7 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .workspace-opening-art .guffy-portrait { position: absolute; inset: auto calc(50% - 3.75rem) 0; width: 7.5rem; height: 7.5rem; }
 .workspace-opening-star { position: absolute; top: 26%; left: 23%; width: 10px; aspect-ratio: 1; color: var(--info); background: currentColor; opacity: .65; clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
 .workspace-opening-star + .workspace-opening-star { top: 19%; left: 73%; width: 13px; }
-.workspace-opening-art:is([data-variant="retry"], [data-variant="paused"]), .app-connection-art {
+.workspace-opening-art[data-variant="retry"], .app-connection-art {
   background: radial-gradient(ellipse at center, var(--lake), transparent 73%),
     repeating-linear-gradient(0deg, transparent 0 23px, var(--soft-line) 24px),
     repeating-linear-gradient(90deg, transparent 0 23px, var(--soft-line) 24px), var(--surface);
@@ -455,7 +455,6 @@ a.file-chip:is(:hover, :focus) .file-save { opacity: 1; }
 .workspace-opening-sweep { position: absolute; inset: -1px; rotate: 110deg; border: 2px solid transparent; border-top-color: var(--info); border-radius: 50%; }
 .workspace-opening-signal:has(.workspace-opening-readout)::after { background: none; }
 .workspace-opening-readout { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: var(--info); font-weight: 750; font-variant-numeric: tabular-nums; }
-.workspace-opening-readout i { width: 22px; height: 22px; }
 .workspace-opening-body { display: grid; justify-items: start; gap: var(--s2); padding: var(--s5); }
 .workspace-opening-body h1 { font-size: var(--fs-page-title); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
 .workspace-opening-body p { color: var(--secondary); font-size: var(--fs-control); line-height: var(--lh-control); }

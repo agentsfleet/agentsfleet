@@ -1,7 +1,8 @@
 # The authenticated hop forwards daemon cumulative totals unchanged.
 # Accumulation belongs to the source process before this shared endpoint.
-# The bounded converter accepts older delta producers during rollout; it is
-# not the accumulator for new daemon metrics. The queue remains in memory.
+# Grafana takes only cumulative sums and explicit histograms, and nothing here
+# converts: a delta metric sent to this collector is refused upstream.
+# The queue remains in memory.
 
 receivers:
   otlp:
@@ -20,11 +21,6 @@ receivers:
           authenticator: basicauth/ingest
 
 processors:
-  # Grafana metrics ingest requires cumulative sums and explicit histograms.
-  # New daemon metrics are already cumulative; only older delta frames need this.
-  delta_to_cumulative:
-    max_stale: 5m
-    max_streams: 10000
   # memory_limiter must be FIRST in every pipeline: it sheds at admission, and
   # a limiter placed after the batcher is a limiter that has already let the
   # batch be built. Sized against the 512mb in fly.toml.
@@ -94,7 +90,7 @@ service:
       exporters: [otlphttp/grafana]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, delta_to_cumulative, batch]
+      processors: [memory_limiter, batch]
       exporters: [otlphttp/grafana]
     logs:
       receivers: [otlp]

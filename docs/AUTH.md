@@ -42,7 +42,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
 | Which identity marks the viewer in Team? | §Team viewer identity |
 | How is an operator's cross-tenant access recorded? | §Platform crossing |
 | How is a manual fleet webhook authenticated? | §"Manual fleet-webhook auth (separate surface)" |
-| How does an OAuth connector mint and refresh? | §"OAuth connectors: a separate surface (M106, generalized by the M108 registry)" |
+| How does an OAuth app mint and refresh? | §"OAuth apps: a separate surface (M106, generalized by the M108 registry)" |
 | Which inbound surfaces are signature-verified? | §The three signed inbound surfaces |
 
 ## The three flows at a glance
@@ -163,7 +163,7 @@ The `read < write < admin` ladder is stored as data. Holding a higher scope sati
 | `secret:read` / `secret:write` | list workspace secrets / store, rotate, delete them (+ tenant LLM provider config) |
 | `apikey:read` / `apikey:write` / `apikey:admin` | list tenant api-keys / create, and revoke (`PATCH /v1/api-keys/{id}`) / delete a revoked key (`DELETE /v1/api-keys/{id}`) |
 | `access:read` / `access:write` | list a fleet's effective workspace access and restrictions / restrict a resource on a fleet (`POST …/access-restrictions`); lifting a restriction via `DELETE …/access-restrictions/{id}` requires `approval:resolve` |
-| `app:read` / `app:write` | read connector status and the catalogue / start, complete, or disconnect a connector — gates the generic `{provider}` connector routes (every registry provider: Slack OAuth, GitHub App install, …); see §"OAuth connectors: a separate surface (M106, generalized by the M108 registry)" |
+| `app:read` / `app:write` | read app status and the catalogue / start, complete, or disconnect an app — gates the generic `{provider}` app routes (every registry provider: Slack OAuth, GitHub App install, …); see §"OAuth apps: a separate surface (M106, generalized by the M108 registry)" |
 | `model:read` / `model:admin` | read the priced model catalogue / create+update+delete catalogue rows |
 | `platform-key:read` / `platform-key:admin` | read the platform default key/model / set+delete it |
 | `runner:read` / `runner:write` | list and read runners, their events and their runs (operator plane) / `PATCH /v1/admin/runners/{runner_id}` (cordon, drain, revoke, rotate the credential, self-test, reassign policy, replace its placement labels) and `DELETE` (retire a revoked runner's record) |
@@ -351,7 +351,7 @@ A browser that finished signing up can reach `/` with a token minted before the 
 
 When that refusal meets a token with no tenant, the entry page renders a setup screen. The daemon reads the tenant at the top level or under `metadata.tenant_id`.
 
-The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. The screen gives up after 90 s (`ui/packages/app/app/(dashboard)/AccountSetup.tsx`).
+The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. The screen gives up after 90 s (`ui/packages/app/app/(entry)/AccountSetup.tsx`).
 
 A token that carries a tenant and still lacks the scope gets the error screen. No wait brings back a scope an operator removed.
 
@@ -366,7 +366,7 @@ it. Two roles exist, `owner` and `member`, stored in `identity.memberships.role`
 (`rustd/crates/daemon/afd_tenant/src/workspace/access.rs`).
 
 A role grants no capability. A `member` loses two inside the owner's account:
-writing a secret and connecting an integration. Each is refused with
+writing a secret and connecting an app. Each is refused with
 `403 UZ-AUTH-026`.
 
 ### Team viewer identity
@@ -457,13 +457,13 @@ It falls back to the account in its claim and reaches only that one
 `503`. A `403` would tell a person their workspace had vanished during a blip
 (`test_access_check_outage_is_not_denial`).
 
-**Open streams re-check.** A fleet's event stream re-checks access on each
-15-second heartbeat, and the workspace wall on each 10-second refresh. A
-removed member's streams send `event: access_revoked` and close. A re-check
-that errs or runs past 500 ms is deferred and logged; four deferrals in a
-row close the stream without that frame, and reconnecting re-authorises at
-open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into
-the same `access_revoked` frame, so a member removed while a tab slept stops
+**Open streams re-check.** Fleet event streams and the workspace wall
+re-check access when a notice says the account's members changed, or a gap
+may have hidden one. No timer asks. A removed member's streams send
+`event: access_revoked` and close.
+
+A re-check that gets no answer closes the stream without that frame, and
+reconnecting re-authorises at open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
 
 ### One person, two credential classes
@@ -535,7 +535,7 @@ who outlasts the key: revoke the key, then remove that member. Kept as is
 | `UZ-INV-003` | 409 | The address has a pending invite, or already belongs to the account | Use the pending invite, or skip a person already in |
 | `UZ-INV-004` | 409 | Removing this person would leave the account without an owner | Keep one owner in the account |
 | `UZ-INV-005` | 503 | Send-again found no mail relay, or the relay refused or did not answer | Copy the invite link, or send again later |
-| `UZ-AUTH-026` | 403 | A member reached a route that writes a secret or connects an integration | Ask the account owner to make the change |
+| `UZ-AUTH-026` | 403 | A member reached a route that writes a secret or connects an app | Ask the account owner to make the change |
 
 ### Invite email
 
@@ -581,7 +581,7 @@ A platform operator holding `workspace:any` passes the outer ownership check for
 The fleet routes still check current membership (`rustd/crates/daemon/afd_fleet_lifecycle/src/person/mod.rs`).
 The ownership layer logs each crossing once, before the handler runs (`rustd/crates/daemon/afd_tenant/src/workspace/crossing.rs`).
 
-The connector callback authorizes outside that layer and calls the same audit.
+The app callback authorizes outside that layer and calls the same audit.
 
 The `warn` event is `cross_tenant_workspace_override`, with `subject`,
 `acting_tenant`, `target_tenant`, `target_workspace` and `method`. The method
@@ -703,7 +703,7 @@ Remote sign-out refuses the current session, requires `has({reverification: "str
 
 The current device signs out through the existing client sign-out flow.
 
-`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. A single ten-second abort signal covers each operation, including both target read and revocation.
+`account-provider.ts` holds the private provider transport. It uses the existing `CLERK_SECRET_KEY`, fixes its destination to `https://api.clerk.com/v1`, refuses redirects, and pins `Clerk-API-Version: 2026-05-12` to the installed SDK's version. No clock of ours bounds an operation; it ends when the provider answers or the connection fails.
 
 Responses are limited to one MiB and parsed with runtime schemas. Mutations are not automatically replayed. No additional provider keys or credentials are introduced.
 
@@ -719,7 +719,9 @@ Each route mints through `credential()` (`ui/packages/app/lib/auth/credential.ts
 
 The two streams share the upstream fetch and response helpers in `lib/api/turn-stream-proxy.ts`. Each stream route still checks the session before opening its upstream connection.
 
-Both stream proxies bound the handshake to 30 seconds and rotate the body at 240 seconds from request start (`lib/api/stream-lifetime.ts`). Rotation ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
+Both stream proxies renew at 240 seconds from request start, before the hosting platform ends a response at 300 seconds (`lib/api/stream-lifetime.ts`). No clock bounds the handshake: it ends with the browser's request or at the renewal.
+
+A renewal ends cleanly and aborts upstream; the existing clients reconnect and refresh durable data. Cancellation, failure and ordinary completion release readers and timers.
 
 The chat's steer and detail read moved here from Server Actions. Next runs a tab's actions one at a time, so a hung steer held every later read and steer behind it. A `fetch` to a route runs concurrently and aborts.
 
@@ -985,9 +987,9 @@ That lookup is where a cordon, drain, revoke or delete takes effect, because **a
 
 A per-process memo used to front this read, with entries living at most `HEARTBEAT_INTERVAL_MS`. It was removed in M143_001 because it made revocation deterministic only on the machine that served the operator's write: every *other* control-plane machine kept authenticating the runner until its own entry expired. Reading the row every time means a runner taken out of service authenticates **nowhere, immediately**, with no window to reason about and no per-machine state to reconcile.
 
-What that costs: one indexed single-row read per runner request. The run verb is not a blocking long poll. It returns 200 with `retry_after_ms` (`NO_WORK_RETRY_AFTER` = 1 s), so an idle runner authenticates about once a second per worker.
+What that costs: one indexed single-row read per runner request. An idle runner never polls for work, so it authenticates only on its [heartbeat](./architecture/config_reference.md#sandboxes-and-runners).
 
-The sizing assumes ~100 runners (`runner.runners`, `rustd/crates/daemon/afd_db/schema/20261108123100_runner_runners.sql`). That is a few hundred index probes a second against a table whose pages never leave cache. The `degraded` flag rides the same read onto the principal, so the run gate never re-reads the row it just authenticated against.
+The sizing assumes ~100 runners (`runner.runners`, `rustd/crates/daemon/afd_db/schema/20261108123100_runner_runners.sql`). While they are idle, that is a few index probes a second against a table whose pages never leave cache. The `degraded` flag rides the same read onto the principal, so the run gate never re-reads the row it just authenticated against.
 
 It also means a Postgres outage fails runner auth immediately rather than being absorbed for up to one heartbeat. That surfaces as `503 UZ-AUTH-004`, which the runner treats as retryable (`Error::is_retryable`, `rustd/crates/runner/afr_supervisor/src/error/mod.rs`), **not** as a token refusal. Only a refused token stops the runner (`rustd/crates/runner/afr_supervisor/src/halt/mod.rs`), so an outage cannot shut a healthy fleet down.
 
@@ -1075,9 +1077,9 @@ A prompt-injected fleet that reads `AGENTSFLEET_RUNNER_TOKEN` or its own `/proc/
 A fleet has no setup document. It holds only the credentials a person or the workspace's connection approved for it.
 
 When a run needs one, the fleet calls `request_access` with the credential's name, and for GitHub the repositories and read or write.
-The daemon checks that the workspace holds that secret or has connected that integration, then raises an approval card ([apps](architecture/user_flow.md#access)).
+The daemon checks that the workspace holds that secret or has connected that app, then raises an approval card ([apps](architecture/user_flow.md#access)).
 
-A connected integration or saved secret needs no person, for a grant no person revoked.
+A connected app or saved secret needs no person, for a grant no person revoked.
 The workspace's connection approves it in the same request, because connecting it was the consent.
 The card records `connection:<name>` as its resolver.
 
@@ -1157,12 +1159,8 @@ verification and every session-token request answers `503 UZ-AUTH-004` while
 sign-in itself still appears to work. That is the failure signature to
 recognise: *signed in, but nothing loads.*
 
-`MAX_RESPONSE_BYTES` (256 KiB, `rustd/crates/daemon/afd_identity/src/jwks/source.rs`) bounds the **decoded** stream, not a declared
-`Content-Length`. The body is streamed and counted as it arrives, and refused
-at the cap. A wire-byte cap taken on trust is not a bound at all here.
-
-A few hundred bytes of deflated filler inflates past any such limit. A body sent in an
-encoding the client never advertised is never decoded. It fails to parse and the fetch is refused.
+The fetch has a [time limit](./architecture/config_reference.md#sign-in-and-secrets) and no size limit.
+A body sent in an encoding the client never advertised is never decoded. It fails to parse and the fetch is refused.
 
 The Rust backend requires `aud` to equal `OIDC_AUDIENCE` on every session token it accepts: `https://api.agentsfleet.net` in production, `https://api-dev.agentsfleet.net` in development. Clerk's default session token carries no `aud` and would be refused. The customized session-token claims add it (§Why the dashboard rides one token), and the dashboard's server sends that token as a bearer.
 
@@ -1190,7 +1188,7 @@ The existing session-token path serves future Bearer-audience services through c
 
 The wire shape is deliberately uniform: one credential header, one authentication layer, two paths (stored and verified). New **outbound** principal types plug in by issuing a JWT with the right `aud`, or by minting a new prefixed credential. A new prefixed credential is one new `CredentialKind` variant, one `HashedClass` constant (`rustd/crates/daemon/afd_auth/src/authenticate.rs`) and its place in `Plane::accepts` (`rustd/crates/daemon/afd_auth/src/plane.rs`, held by `the_plane_table_is_exact`).
 
-**Inbound provider traffic is a separate story and never uses Bearer**. Fleet-trigger webhooks authenticate by signature (§"Manual fleet-webhook auth (separate surface)"). So do OAuth connectors (§"OAuth connectors: a separate surface (M106, generalized by the M108 registry)").
+**Inbound provider traffic is a separate story and never uses Bearer**. Fleet-trigger webhooks authenticate by signature (§"Manual fleet-webhook auth (separate surface)"). So do OAuth apps (§"OAuth apps: a separate surface (M106, generalized by the M108 registry)").
 
 That is a keyed hash over the raw body, or a signed single-use `state` on the callback. Either is verified against a vault-held secret, not against a token the caller presents.
 
@@ -1269,8 +1267,8 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 | `CLERK_SECRET_KEY` | secret (catastrophic) | until rotated | Vercel runtime env · Fly runtime env · `~/Projects/agentsfleet/.env` (gitignored, operator laptop only) · CI runners (loaded from 1Password per job) · 1Password vaults | client bundle (a rename to `NEXT_PUBLIC_*` would be a P0 incident) · logs · error bodies |
 | Fleet-trigger webhook secrets (per-provider HMAC keys) | secret | until rotated | vault items (`<source>` in workspace vault, field `webhook_secret`) · the signature check in `agentsfleetd` (`afd_api_ingress`) | logs · error bodies · diagnostic bundles · operator screenshots |
 | App per-connection handle (`<provider>` in the **tenant** vault `vault.tenant_secrets`, M106/M108, org-scoped) — Slack: `{bot_token (xoxb-…)}`; app reached over an MCP server (`<name>-mcp`): `{access_token, refresh_token?, connected_at_ms, expires_at_ms?}`; custom MCP inline credentials (`mcp:<server_id>`): write-only bearer/header value sealed to `(tenant_id, server_id)`; GitHub: `{app, installation_id, connected_at_ms}`; refresh apps (Zoho/Jira/Linear): `{app, refresh_token, connected_at_ms, …}`. Public account IDs live in `app.connections.external_account_id`, display and routing fields live in `app.connections.metadata` (or `app.mcp_servers` for hosted MCP), and fallback `label`/`api_domain`/`webhook_id` stay on the brokered handle only when Linear or Zoho org discovery returns `None`. (Datadog/Grafana/Fly are not apps and write no per-connection handle — their vendor keys are plain workspace secrets instead, governed by the standard workspace-vault write/read boundary above, not this app-specific row.) | secret | until reconnected / revoked | tenant vault (`vault.tenant_secrets`) · agentsfleetd process memory (`afd_app`'s `bot_token` for the outbound poster, `afd_vault`'s tenant load for every handle read, the installation-token + oauth2-refresh broker mints) · outbound HTTPS `Authorization: Bearer` to the provider | logs · error bodies · client bundles · telemetry · the app status + catalog reads (return only `{status}` or `{configured, connected, label}`, with an optional public label and no key material) · MCP server reads (return only `has_token` boolean presence, never credential bytes) |
-| Platform connector-app secret bag (system-workspace `app-<provider>`, e.g. `app-slack` → `{client_id, client_secret, signing_secret}` and `app-github` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | system-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (connector exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
-| Connector OAuth `state` (signed, single-use, M106) | sensitive ephemeral capability | one callback round-trip (consumed on use) | the provider authorize URL · the callback query string it returns on | server-side persistence · reuse after consume · auth logs |
+| Platform app secret bag (system-workspace `app-<provider>`, e.g. `app-slack` → `{client_id, client_secret, signing_secret}` and `app-github` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | system-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (app exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
+| App OAuth `state` (signed, single-use, M106) | sensitive ephemeral capability | one callback round-trip (consumed on use) | the provider authorize URL · the callback query string it returns on | server-side persistence · reuse after consume · auth logs |
 | Language Model (LLM) provider `api_key` (platform OR self-managed, M80_009) | secret | per-run ephemeral (resolved at run, held as `SecretString` and wiped on drop) | vault items (`model.platform_defaults` pointer / tenant `secret_ref`) · `agentsfleetd` process memory (`Providers::resolve_reference`) · inline on the run `ExecutionPolicy.api_key` over TLS to a *placed* trusted-fleet runner · the runner supervisor's in-process provider client (`rustd/crates/harness/af_providers/src/connect/mod.rs`, driven by the agent loop in `rustd/crates/runner/afr_agent`) + outbound HTTPS to the provider in its authorization header | logs · activity/progress frames · the `loops.runs` row · `secrets_map` · telemetry · error bodies · `doctor --json` · any user-facing surface |
 | `clerk-{dev,prod}` publishable key (`pk_test_…`/`pk_live_…`) | non-credential identifier | until Clerk instance is rotated | client bundle (intentionally shipped via `NEXT_PUBLIC_…`) | (none — this is the "non-secret" one) |
 
@@ -1415,9 +1413,9 @@ The `UZ-WH-020` vs `UZ-WH-010` split matters: the first is a recoverable misconf
 
 ---
 
-## OAuth connectors: a separate surface (M106, generalized by the M108 registry)
+## OAuth apps: a separate surface (M106, generalized by the M108 registry)
 
-The dashboard's **connectors** (GitHub App, Slack, and every future registry provider) are distinct from both Bearer auth and fleet-trigger webhooks. Here, agentsfleet is the OAuth **client**. Connecting is a browser redirect round-trip that ends with a provider-issued handle vaulted server-side.
+The dashboard's **apps** (GitHub App, Slack, and every future registry provider) are distinct from both Bearer auth and fleet-trigger webhooks. Here, agentsfleet is the OAuth **client**. Connecting is a browser redirect round-trip that ends with a provider-issued handle vaulted server-side.
 
 The routes are one generic `{provider}` set. The segment names an app in `app.catalog`, which [the apps playbook](../playbooks/operations/apps/001_playbook.md) publishes.
 
@@ -1468,12 +1466,12 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/apps.md
   Blank edits keep a token only when endpoint, `auth_kind`, and case-insensitive header name match.
 
   Routing changes require token rotation, and `auth_kind: "none"` deletes the saved token.
-- **Pushover** is a **subscription** connector (`Archetype::Subscription`). The deployment holds one platform bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state.
+- **Pushover** is a **subscription** app (`Archetype::Subscription`). The deployment holds one platform bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state.
 
   On return, the dashboard strips `pushover_user_key` from the query and sends it in a POST body to `POST /v1/apps/pushover/callback`. The daemon verifies and spends the state, then validates the key at `https://api.pushover.net/1/users/validate.json`. It seals `{app: "pushover", user_key, connected_at_ms}` (`connection`) under `pushover` in the organization vault (`vault.tenant_secrets`).
 
   An unsubscribe return (`pushover_unsubscribed=1`) takes precedence and disconnects the organization. The daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications`. Neither the application token nor the user key ever reaches a runner or model.
-- **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace `custom_secret`, not a connector.
+- **Datadog, Grafana, Fly are not apps**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace `custom_secret`, not an app.
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
@@ -1517,14 +1515,14 @@ Disconnect changes only `agentsfleet`. It does not revoke provider authorization
 
 ### Platform app secrets (`app-<provider>`, system workspace)
 
-The provider app is **one per connector, shared across every tenant**. Its secrets live in the **system-workspace** vault under `app-<provider>` (`afd_vault::platform::app_key`), in the workspace the `PLATFORM_ADMIN_WORKSPACE_ID` knob names (`rustd/crates/daemon/main/src/preflight/knobs.rs`).
+The provider app is **one per app, shared across every tenant**. Its secrets live in the **system-workspace** vault under `app-<provider>` (`afd_vault::platform::app_key`), in the workspace the `PLATFORM_ADMIN_WORKSPACE_ID` knob names (`rustd/crates/daemon/main/src/preflight/knobs.rs`).
 
 The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_secret}`. `app-github` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`.
 
 The GitHub private key signs outbound App identity, and the webhook secret verifies deliveries.
 The client credentials exchange user-authorization codes.
 
-The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear).
+The Open Authorization 2.0 (OAuth 2.0) refresh apps `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear).
 `app-pushover` holds `{token, subscription_code}` (`platform_key`).
 An app reached over an MCP server holds `{client_id, client_secret}`, or `{client_id}` alone when our client is public.
 
@@ -1532,7 +1530,7 @@ An app reached over an MCP server holds `{client_id, client_secret}`, or `{clien
 
 The API's database role can read that table and never write it, so a request cannot redirect a secret.
 
-Datadog, Grafana and Fly are not connectors and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
+Datadog, Grafana and Fly are not apps and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
 
 ### Access-restriction gate on every mint
 
@@ -1545,9 +1543,9 @@ An unreadable setup or missing issued revision withholds the mint. [Scope lookup
 A committed cancellation marker prevents subsequent mint requests, including requests from a run whose deadline remains in the future.
 The vendor exchange retains its existing allowance for a request already in flight during cancellation. [Mint query](../rustd/crates/daemon/afd_fleet/src/run/sql/run/select_run_scope_for_mint.sql)
 
-Every `POST /v1/runners/me/credentials/mint` checks `fleet.access_restrictions` **before** loading the vault handle. A restricted integration never touches handle bytes and answers 403 `UZ-ACCESS-001` with no token and no upstream call. The same restriction check runs at run-issue and outbound daemon replies.
+Every `POST /v1/runners/me/credentials/mint` checks `fleet.access_restrictions` **before** loading the vault handle. A restricted app never touches handle bytes and answers 403 `UZ-ACCESS-001` with no token and no upstream call. The same restriction check runs at run-issue and outbound daemon replies.
 
-The classifier emits an `ExecutionPolicy.mintable` entry for every connected workspace integration not restricted on that fleet. A restricted connector credential is omitted from BOTH `mintable` and `secrets_map` (a static fallthrough would leak the raw handle to the child). GitHub mints at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
+The classifier emits an `ExecutionPolicy.mintable` entry for every connected organization app not restricted on that fleet. A restricted app credential is omitted from BOTH `mintable` and `secrets_map` (a static fallthrough would leak the raw handle to the child). GitHub mints at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
 
 Restriction-read DB failures fail closed at mint (500, no token). They also refuse the run at issue (delivery stays leasable). The broker itself stays policy-free, because it mints and the boundary authorizes.
 
@@ -1608,7 +1606,7 @@ Slack posts channel mentions here. This is **not** the fleet-trigger webhook pat
 
 The route verifies **in the handler** (`verified_connector_events`, `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verify_platform.rs`), because the signing secret is the *platform-app* secret, not a per-fleet workspace credential. Order of operations:
 
-1. Resolve `{provider}` to a connector with an event ingress (else 404 `UZ-APP-004`) and hold the body to the size cap.
+1. Resolve `{provider}` to an app with an event ingress (else 404 `UZ-APP-004`) and hold the body to the size cap.
 2. **Read `signing_secret`** from the system workspace's `app-slack` entry on every request (`rustd/crates/daemon/afd_app/src/app.rs`), so a rotated secret needs no restart. No system workspace, no `app-slack` bag, or no `signing_secret` → 401 `UZ-WH-020`. The read precedes the verify because you cannot verify without the secret.
 3. **Verify**: a missing `x-slack-signature` → 401 `UZ-WH-010`. A missing or stale `x-slack-request-timestamp` (5-min drift) → 401 `UZ-WH-011`. Then a constant-time `v0=` HMAC over `v0:{ts}:{body}` (mismatch → 401 `UZ-WH-010`).
 4. Resolve `team_id → tenant_id` via `app.connections`. An **unknown team is acknowledged with 200 and dropped**, and the body says so (`{"ignored":"team_not_mapped"}`). Slack therefore never enters a retry loop against an uninstalled organization.
@@ -1617,7 +1615,7 @@ The route verifies **in the handler** (`verified_connector_events`, `rustd/crate
 
 Keep the credential owner and routing key straight:
 
-| | Manual fleet trigger | GitHub App events | Connector events (`/v1/apps/{provider}/events`) |
+| | Manual fleet trigger | GitHub App events | App events (`/v1/apps/{provider}/events`) |
 | --- | --- | --- | --- |
 | Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/apps/{provider}/events` (`POST` delivery; `GET` liveness validation probe for Zoho Desk only) |
 | Secret / Key | workspace `<source>.webhook_secret` | system `app-github.webhook_secret` | Slack & Linear: system `app-<provider>.signing_secret` (`HMAC`); Jira OAuth 2.0: system `app-jira.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
@@ -1632,10 +1630,10 @@ Slack's signature failures share the webhook codes (`UZ-WH-010`, `UZ-WH-011`, §
 
 | Code | When | Surfaced as |
 | --- | --- | --- |
-| `UZ-APP-001` (connector not configured) | platform app secrets missing, or the app retired, at connect or at authenticated callback completion (the status read never emits it — it degrades to `not_connected`; the events ingress answers a missing signing secret with 401 `UZ-WH-020`) | **503** |
+| `UZ-APP-001` (app not configured) | platform app secrets missing, or the app retired, at connect or at authenticated callback completion (the status read never emits it — it degrades to `not_connected`; the events ingress answers a missing signing secret with 401 `UZ-WH-020`) | **503** |
 | `UZ-APP-002` (invalid connect state) | callback `state` forged / expired / replayed, or completed by a different identity (a *missing* state is `UZ-REQ-001`) | 400 on authenticated callback completion |
-| `UZ-APP-003` (vendor deadline exceeded) | a connector vendor call hit its enforced deadline (vendor accepted, then stalled) or could not be deadline-armed and was refused — never runs unbounded (shape in [`architecture/apps.md`](./architecture/apps.md#bounded-outbound-calls) §"Bounded outbound calls") | **502** on the callback exchange; logged + retried on background paths |
-| `UZ-APP-004` (unknown connector provider) | the `{provider}` route segment names no app. An app with its own code needs no published row, except to connect. The body names the id | 404 |
+| `UZ-APP-003` (vendor deadline exceeded) | an app vendor call hit its enforced deadline (vendor accepted, then stalled) or could not be deadline-armed and was refused — never runs unbounded (shape in [`architecture/apps.md`](./architecture/apps.md#bounded-outbound-calls) §"Bounded outbound calls") | **502** on the callback exchange; logged + retried on background paths |
+| `UZ-APP-004` (unknown app provider) | the `{provider}` route segment names no app. An app with its own code needs no published row, except to connect. The body names the id | 404 |
 | `UZ-APP-008` (installation ownership denied) | GitHub user token cannot access the claimed installation, or another workspace already owns its route | **403** on the callback; no vault or routing-row mutation |
 | `UZ-APP-006` (OAuth exchange failed) | the provider rejected the `code`→token exchange, or a forged refresh handle named a server outside the allowed list | **502** |
 | `UZ-APP-009` (installation listing failed) | GitHub refused the installation listing after a successful code exchange | **502** on the callback |

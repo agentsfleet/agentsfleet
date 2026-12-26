@@ -86,10 +86,7 @@ impl Session<'_> {
             .clone()
             .ok_or_else(|| error::config("checkpoint manifest is incomplete"))?;
         let mut entries = Resolved::default();
-        let mut bytes = 0_usize;
-        let (history, _trimmed) = self
-            .pages(&ids, &expected, &mut entries, &mut bytes)
-            .await?;
+        let (history, _trimmed) = self.pages(&ids, &expected, &mut entries).await?;
         self.renew().await?;
         Ok(history)
     }
@@ -99,7 +96,6 @@ impl Session<'_> {
     /// with the plan's own history objects, base paths, and cache-trim flag.
     async fn manifest(&mut self) -> Result<(Resolved, Vec<String>, Vec<String>, bool)> {
         let mut entries = Resolved::default();
-        let mut bytes = 0_usize;
         let mut cache_trimmed = false;
         let base = self.plan.base_page_ids.clone();
         if !base.is_empty() {
@@ -108,9 +104,7 @@ impl Session<'_> {
                 .base_manifest_root
                 .clone()
                 .ok_or_else(|| error::config("checkpoint base root is absent"))?;
-            let (history, trimmed) = self
-                .pages(&base, &expected, &mut entries, &mut bytes)
-                .await?;
+            let (history, trimmed) = self.pages(&base, &expected, &mut entries).await?;
             cache_trimmed |= trimmed;
             if !history.is_empty() {
                 return Err(error::config("retained base contains private history"));
@@ -119,12 +113,7 @@ impl Session<'_> {
         let base_paths = entries.entries().keys().cloned().collect();
         for link in self.plan.chain.clone() {
             let (_history, trimmed) = self
-                .pages(
-                    &link.page_ids,
-                    &link.manifest_root,
-                    &mut entries,
-                    &mut bytes,
-                )
+                .pages(&link.page_ids, &link.manifest_root, &mut entries)
                 .await?;
             cache_trimmed |= trimmed;
         }
@@ -134,9 +123,7 @@ impl Session<'_> {
             .manifest_root
             .clone()
             .ok_or_else(|| error::config("checkpoint manifest is incomplete"))?;
-        let (history, trimmed) = self
-            .pages(&ids, &expected, &mut entries, &mut bytes)
-            .await?;
+        let (history, trimmed) = self.pages(&ids, &expected, &mut entries).await?;
         cache_trimmed |= trimmed;
         entries
             .entries()
@@ -158,7 +145,6 @@ impl Session<'_> {
         ids: &[String],
         expected: &str,
         entries: &mut Resolved,
-        bytes: &mut usize,
     ) -> Result<(Vec<String>, bool)> {
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
         let mut digests = Vec::new();
@@ -182,11 +168,8 @@ impl Session<'_> {
                 .await?;
             garde::Validate::validate(&page)?;
             let encoded = serde_json::to_vec(&page).map_err(error::encode)?;
-            // A total that saturates is past the bound below, which refuses it.
-            *bytes = bytes.saturating_add(encoded.len());
             if usize::try_from(page.page_number).unwrap_or(usize::MAX) != position
                 || encoded.len() > CHECKPOINT_PAGE_BYTES
-                || *bytes > 64 * CHECKPOINT_PAGE_BYTES
             {
                 return Err(error::config(
                     "checkpoint manifest exceeds its ordered bounds",
@@ -199,12 +182,9 @@ impl Session<'_> {
                     return Err(error::config("checkpoint manifest paths are not ordered"));
                 }
                 previous = Some(entry.path().to_owned());
-                entries.apply(entry)?;
+                entries.apply(entry);
             }
             history.extend(page.history_objects);
-            if history.len() > 256 {
-                return Err(error::config("checkpoint history object bound exceeded"));
-            }
         }
         if af_crypto::checkpoint_digest::manifest_root(
             digests.iter().map(|(id, digest)| (*id, digest.as_str())),

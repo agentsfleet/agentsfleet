@@ -326,4 +326,52 @@ describe("test_library_trace_and_stage_schema — traceparent propagation", () =
     ).toBe("/v1/workspaces/{param}/fleets/{param}/repositories/{id}");
     expect(templatizeApiRoute("/v1/models/default")).toBe("/v1/models/default");
   });
+
+  it("retries once after Retry-After on 429 UZ-API-001 for GET and non-empty operation_id POST, never for plain or blank operation_id POST", async () => {
+    const limited = (retryAfter?: string) =>
+      new Response(JSON.stringify({ error_code: "UZ-API-001", user_message: "Too many requests." }), {
+        status: 429,
+        headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+      });
+    fetchMock
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: "get" }), { status: 200 }))
+      .mockResolvedValueOnce(limited("0.005"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: "post" }), { status: 200 }))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(limited("3600"));
+
+    await expect(request("/v1/read", { method: "GET" }, "tok")).resolves.toEqual({ ok: "get" });
+    await expect(
+      request("/v1/fleets", { method: "POST", body: JSON.stringify({ operation_id: "0199a0b0-0000-7000-8000-000000000001" }) }, "tok"),
+    ).resolves.toEqual({ ok: "post" });
+    await expect(request("/v1/unsafe", { method: "POST", body: "not-json" }, "tok")).rejects.toMatchObject({ status: 429, code: "UZ-API-001" });
+    await expect(request("/v1/unsafe-obj", { method: "POST", body: new FormData() }, "tok")).rejects.toMatchObject({ status: 429, code: "UZ-API-001" });
+    await expect(request("/v1/blank-op", { method: "POST", body: JSON.stringify({ operation_id: "   " }) }, "tok")).rejects.toMatchObject({ status: 429, code: "UZ-API-001" });
+    await expect(request("/v1/too-long", { method: "GET" }, "tok")).rejects.toMatchObject({ status: 429, code: "UZ-API-001" });
+
+    const owner = new AbortController();
+    fetchMock.mockResolvedValueOnce(limited("   "));
+    const waiting = request("/v1/abort", { method: "GET", signal: owner.signal }, "tok");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    owner.abort("user-cancelled");
+    await expect(waiting).rejects.toBeInstanceOf(RequestCancelledError);
+
+    const overflowOwner = new AbortController();
+    fetchMock.mockResolvedValueOnce(limited("9".repeat(400)));
+    const overflowWaiting = request("/v1/overflow", { method: "GET", signal: overflowOwner.signal }, "tok");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    overflowOwner.abort("overflow-cancelled");
+    await expect(overflowWaiting).rejects.toBeInstanceOf(RequestCancelledError);
+
+    const zeroOwner = new AbortController();
+    fetchMock.mockImplementationOnce(async () => {
+      const res = limited("0");
+      zeroOwner.abort("custom-reason");
+      return res;
+    });
+    await expect(request("/v1/zero-abort", { method: "GET", signal: zeroOwner.signal }, "tok")).rejects.toBeInstanceOf(RequestCancelledError);
+  });
 });

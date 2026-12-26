@@ -25,21 +25,23 @@ const suggestionFields = (suggestion: string): ErrorBlock["fields"] =>
     ? { usage: suggestion.slice(USAGE_PREFIX.length) }
     : { suggestion };
 
+/** The stable code a script reads: the server's own, or the kind of failure when no server sent one. */
+export const cliErrorCode = (err: CliError): string =>
+  err._tag === "ServerError" || err._tag === "AuthError" ? err.code
+    : err._tag === "ValidationError" ? REJECTION_CODE.invalidArgument : err._tag;
+
 const textFields = (err: CliError): ErrorBlock["fields"] => {
   if (err._tag === "ServerError" || err._tag === "AuthError") {
     return { code: err.code, ...suggestionFields(err.suggestion), ...(err.requestId ? { request: err.requestId } : {}) };
   }
-  const code = err._tag === "ValidationError" ? REJECTION_CODE.invalidArgument : err._tag;
-  return { code, ...suggestionFields(err.suggestion) };
+  return { code: cliErrorCode(err), ...suggestionFields(err.suggestion) };
 };
 
 export const renderCliError = (err: CliError): Effect.Effect<void, never, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
     if (output.format === OUTPUT_FORMAT.json) {
-      const code = err._tag === "ServerError" || err._tag === "AuthError" ? err.code
-        : err._tag === "ValidationError" ? REJECTION_CODE.invalidArgument : err._tag;
-      yield* output.printJsonErr({error: {code, message: err.detail, suggestion: err.suggestion,
+      yield* output.printJsonErr({error: {code: cliErrorCode(err), message: err.detail, suggestion: err.suggestion,
         ...("requestId" in err && err.requestId ? {request_id: err.requestId} : {})}});
       return;
     }

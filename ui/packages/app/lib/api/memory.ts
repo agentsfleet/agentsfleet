@@ -16,42 +16,32 @@ export type MemoryListResponse = {
   next_cursor: string | null;
 };
 
-// GET …/fleets/{id}/memories — one bounded page of what the fleet knows.
+// GET …/fleets/{id}/memories — one page of what the fleet knows, as long as the server makes it.
 // `content` is the entry body (the column name is `content`, not `text`).
 export async function listMemories(
   workspaceId: string,
   fleetId: string,
   token: string,
-  opts?: { limit?: number; starting_after?: string },
+  startingAfter: string | null = null,
 ): Promise<MemoryListResponse> {
-  const qs = new URLSearchParams();
-  if (opts?.limit != null) qs.set("limit", String(opts.limit));
-  if (opts?.starting_after != null) qs.set(QUERY_STARTING_AFTER, opts.starting_after);
-  const q = qs.toString();
+  const q = startingAfter === null ? "" : `?${new URLSearchParams({ [QUERY_STARTING_AFTER]: startingAfter })}`;
   return request<MemoryListResponse>(
-    `/v1/workspaces/${workspaceId}/fleets/${fleetId}/memories${q ? `?${q}` : ""}`,
+    `/v1/workspaces/${workspaceId}/fleets/${fleetId}/memories${q}`,
     { method: "GET" },
     token,
   );
 }
 
-// The server's accepted ceiling. The walk asks for full pages so a fleet's
-// memory costs half the round trips the server's default page would.
-const WALK_PAGE_LIMIT = 100;
-
 // The memory panel renders the fleet's whole memory, not the first bounded
 // read — memory entries accumulate per execution, so one page can silently
-// truncate. Walks next_cursor to the end via the shared list-walk bound.
+// truncate. Walks next_cursor to the end via the shared list walk.
 export async function listAllMemories(
   workspaceId: string,
   fleetId: string,
   token: string,
 ): Promise<{ items: MemoryEntry[] }> {
   const walked = await walkList<MemoryEntry>("memory list", (cursor) =>
-    listMemories(workspaceId, fleetId, token, {
-      limit: WALK_PAGE_LIMIT,
-      ...(cursor !== null ? { starting_after: cursor } : {}),
-    }),
+    listMemories(workspaceId, fleetId, token, cursor),
   );
   return { items: walked.items };
 }

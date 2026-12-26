@@ -16,12 +16,11 @@ use crate::error::raise;
 /// Pushover's notification send endpoint.
 pub const MESSAGES_URL: &str = "https://api.pushover.net/1/messages.json";
 
-/// Maximum response bytes read from Pushover error/status replies.
-const MAX_REPLY_BYTES: usize = 16 * 1024;
+/// The most read of one Pushover reply: the size of one small request.
+// limit: AU05
+const MAX_REPLY_BYTES: usize = 1024 * 1024;
 
-/// Maximum masked vendor error text kept in a refusal so the RFC 7807 `detail`
-/// stays within the 200-character ceiling.
-const MAX_DETAIL_BYTES: usize = 140;
+// Pushover refusal text is already scrubbed and bounded by `MAX_REPLY_BYTES` (1 MiB).
 
 /// Pushover's priority wire integers: `Low => -1`, `Normal => omitted`, `High => 1`.
 #[must_use]
@@ -194,8 +193,7 @@ fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretStri
     if trimmed.is_empty() {
         return "request refused by Pushover".to_owned();
     }
-    let cut = trimmed.floor_char_boundary(MAX_DETAIL_BYTES.min(trimmed.len()));
-    trimmed.get(..cut).unwrap_or_default().to_owned()
+    trimmed.to_owned()
 }
 
 #[cfg(test)]

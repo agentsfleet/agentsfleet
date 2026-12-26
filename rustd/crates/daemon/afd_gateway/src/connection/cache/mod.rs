@@ -3,14 +3,13 @@
 mod snapshot;
 
 use af_core::{error_code, id::Uuid7};
-use af_wire::protocol::RUNS_MAX;
 use afd_db::Db;
 use afd_fleet::run::{AssignedRun, Reported, Target};
 use jiff::Timestamp;
 use parking_lot::RwLock;
 use std::collections::hash_map::Entry;
 
-use crate::{Result, error::ErrorKind};
+use crate::Result;
 use snapshot::{RunRecord, RunSnapshot};
 
 /// A short write lock makes replacement atomic; no cache guard crosses an await.
@@ -25,16 +24,8 @@ impl CachedRuns {
     /// A recheck may load a run from its committed issue before the assignment
     /// records it. The same identifier is the same durable run, so the assignment
     /// merges: its report facts join the loaded row, and a confirmed cancel or
-    /// later deadline stays. Only a new run counts against the host bound.
-    ///
-    /// The durable issuer granted this run under the host's bound, so a full
-    /// cache holds a lapsed run the next refresh has not dropped yet; those
-    /// go first. A cache full of live runs is still refused.
-    fn insert(&mut self, record: RunRecord, now: Timestamp) -> Result<()> {
-        if self.records.len() >= RUNS_MAX && !self.records.contains_key(&record.id) {
-            self.records.retain(|_, held| held.expires_at > now);
-        }
-        let held = self.records.len();
+    /// later deadline stays.
+    fn insert(&mut self, record: RunRecord) {
         match self.records.entry(record.id.clone()) {
             Entry::Occupied(mut loaded) => {
                 let loaded = loaded.get_mut();
@@ -44,15 +35,11 @@ impl CachedRuns {
                 loaded.target = record.target.or_else(|| loaded.target.take());
                 loaded.reported = record.reported.or_else(|| loaded.reported.take());
             }
-            Entry::Vacant(_) if held >= RUNS_MAX => {
-                return Err(ErrorKind::Protocol.into());
-            }
             Entry::Vacant(slot) => {
                 slot.insert(record);
             }
         }
         self.revision = self.revision.wrapping_add(1);
-        Ok(())
     }
 }
 
@@ -110,9 +97,9 @@ impl RunCache {
         current.revision = current.revision.wrapping_add(1);
     }
 
-    /// The durable issuer enforces capacity; a run past the host bound is an explicit error.
-    pub(crate) fn insert(&self, assigned: AssignedRun, now: Timestamp) -> Result<()> {
-        self.0.write().insert(RunRecord::from(assigned), now)
+    /// The durable issuer enforces capacity, so every run it issued is held.
+    pub(crate) fn insert(&self, assigned: AssignedRun) {
+        self.0.write().insert(RunRecord::from(assigned));
     }
 
     /// Expired and cancelled targets never authorize publication, regardless of connection health.

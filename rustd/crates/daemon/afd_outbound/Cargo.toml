@@ -1,6 +1,6 @@
 [package]
 name = "afd_outbound"
-description = "The connector answer-delivery worker: reads the outbound queue, routes each job to its provider's poster, and retries a transient failure on a jittered schedule."
+description = "The app answer-delivery worker: reads the outbound queue, routes each job to its provider's poster, and retries a transient failure on a jittered schedule."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

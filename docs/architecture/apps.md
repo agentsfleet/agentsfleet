@@ -5,18 +5,18 @@ verified: 2026-12-24
 executable: false
 ---
 
-# Connectors
+# Apps
 
 If GitHub shows a successful delivery but a fleet stays quiet, check the workspace connection and the fleet's trigger separately.
 For other examples, see [how fleets request access](user_flow.md) and [how Slack routes mentions](slack_mentions.md).
 
 ## What it is
 
-A connector lets an organization sign in to an outside provider.
+An app connection lets an organization sign in to an outside provider.
 It manages the routes to connect, complete sign-in, check status and disconnect.
 It also manages the saved organization credential reference (`vault.tenant_secrets`) and the platform's app secrets.
 
-An integration uses that credential to do work, such as reading a repository or answering a mention.
+A connected app uses that credential to do work, such as reading a repository or answering a mention.
 
 | Question | Answer |
 |---|---|
@@ -26,7 +26,7 @@ An integration uses that credential to do work, such as reading a repository or 
 | How does an organization connect one? | An organization owner selects **Connect** once in `/settings/apps`. The callback saves a credential reference in `vault.tenant_secrets`. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives connector events? | `POST /v1/apps/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/apps/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
+| Which URL receives app events? | `POST /v1/apps/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/apps/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
 | What does a fleet need to call a provider? | Nothing more. It inherits every connection in its organization, unless someone [restricts](user_flow.md#access) it. |
 
 For example, **Connected** tells you that the workspace saved a Slack credential.
@@ -56,14 +56,18 @@ Choose a lowercase name (slug) unique in the organization and provide a public `
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
+A server has a [limited time](config_reference.md#tools-web-and-mcp-servers) to start and list its tools, when you test it and at the start of each run.
+A test reads every page of the tool list, up to the reply size that the same table gives.
+When a test fails, `last_probe_error` says what the daemon met.
+
 Choose `none` for a public server or `bearer_secret` or `header_secret` for an authenticated one.
 Supply the credential inline on create or edit.
 
 The daemon seals it in `vault.tenant_secrets` under `mcp:<server_id>` and returns only `has_token: true`.
 The server record never stores plaintext tokens, and workspace secrets never attach to MCP servers.
 
-Remote hosts follow the same three network settings as other destinations and require **Allow all**.
-Enabling a server does not bypass **Restrict** or **Packages** egress rules.
+Remote hosts follow the same three network settings as other destinations and require **Public internet**.
+Enabling a server does not turn on **Public internet** or **Packages**.
 
 When you enable at least one server, the following steps apply.
 
@@ -97,7 +101,7 @@ A provider's type is its archetype, which picks the sign-in flow.
 
 Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
 The worker checks that marker before retrying a comment.
-Incoming webhooks use it to skip the daemon's own comments (`connector_self_loop_dropped`).
+Incoming webhooks use it to skip the daemon's own comments (`app_self_loop_dropped`).
 
 For Jira Cloud and Zoho Desk, **Connect** registers a dynamic webhook and stores its ID in `app.connections`.
 Dynamic webhooks use no per-workspace signing secret, though Jira keeps an optional manual `jira-webhook-secret` fallback.
@@ -106,8 +110,8 @@ Dynamic webhooks use no per-workspace signing secret, though Jira keeps an optio
 The daemon verifies Zoho `X-ZDesk-JWT` headers against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
 
 Jira Cloud dynamic webhooks expire after 30 days.
-The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
-If a renewal fails, the 1-hour claim window lets a replica retry on the next sweep.
+The `app:webhook_refresh` worker sleeps until a webhook is 15 days old, then renews it.
+If a renewal fails, whichever replica comes to it first tries it again an hour later.
 
 The daemon looks up the route's ID in the list. An ID that names no app returns 404 `UZ-APP-004`.
 If the system workspace lacks a valid `app-<provider>` entry for a listed app, the daemon returns 503 `UZ-APP-001`.
@@ -151,7 +155,7 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
 6. **The restriction.** The daemon checks whether someone [restricted](user_flow.md#access) the fleet from the provider before it hands a run any token.
 
-Detailed refusal codes live in [`../AUTH.md`](../AUTH.md) §"OAuth connectors".
+Detailed refusal codes live in [`../AUTH.md`](../AUTH.md) §"OAuth apps".
 
 ### GitHub App: from install to a routed event
 
@@ -242,7 +246,7 @@ The registry already defines the signature check for `linear` and `slack`, so th
 
 | `verifier_scheme` | Reads | Needs `verifier_header` |
 |---|---|---|
-| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token of 1 to 128 characters. |
+| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token. |
 | `slack-v0` | Slack's fixed signature and timestamp headers | No, refused |
 | `svix-v1` | Svix's fixed headers | No, refused |
 
@@ -259,7 +263,7 @@ Connection setup and Transport Layer Security (TLS) negotiation count toward tha
 Separate clients keep slow sign-ins from delaying requests for credentials.
 
 The daemon releases its Postgres connection after loading credentials and before calling the provider.
-Set Slack deadlines for posting, reading threads and checking earlier answers under `[apps.slack]` in the [configuration reference](config_reference.md#connectors).
+Set Slack deadlines for posting, reading threads and checking earlier answers under `[apps.slack]` in the [configuration reference](config_reference.md#apps-and-webhooks).
 
 ### Adding a provider
 
@@ -310,9 +314,9 @@ Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) veri
 
 A `retired` app accepts no new sign-in, and only workspaces that are connected still list it. Their connections keep working, and their tokens keep renewing.
 
-A replica locks the server row, reads the database clock and claims the expired grant for 30 seconds. Other replicas wait and reuse the saved token.
+A replica locks the server row, reads the database clock and claims the expired grant for 60 seconds. Other replicas wait and reuse the saved token.
 
-The owner rereads the grant and limits the exchange to the first 15 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
+The owner rereads the grant and limits the exchange to the first 30 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
 
 An abandoned claim expires automatically. If the provider rotated the token before a crash prevented saving it, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
 
@@ -333,5 +337,5 @@ An abandoned claim expires automatically. If the provider rotated the token befo
 - [User flow](user_flow.md) explains how a fleet requests access and adds triggers.
 - [Slack mentions](slack_mentions.md) follows a mention from the channel to the fleet and back.
 - [Data flow](data_flow.md) follows a turn after an event creates it.
-- [Authentication](../AUTH.md) lists connector errors and sign-in routes.
+- [Authentication](../AUTH.md) lists app errors and sign-in routes.
 - [Runner runtime](runner_execution.md) explains how the runner uses and masks a token.

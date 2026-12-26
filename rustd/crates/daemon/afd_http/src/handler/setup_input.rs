@@ -17,6 +17,7 @@ const REQUEST_FIELDS_ALLOWANCE_BYTES: usize = 16 * 1024;
 /// running fleet, and a fleet's message to another are read up to this, so
 /// the transport never refuses what the ceiling admits, and a text past the
 /// ceiling earns the ceiling's own refusal.
+// limit: DM03
 pub const TEXT_BODY_BYTES_MAX: usize =
     af_validate::TEXT_MAX_JSON_BYTES + REQUEST_FIELDS_ALLOWANCE_BYTES;
 #[derive(garde::Validate)]

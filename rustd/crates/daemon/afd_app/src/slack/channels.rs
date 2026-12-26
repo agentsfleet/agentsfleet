@@ -17,8 +17,9 @@ use serde::Deserialize;
 use super::Unavailable;
 
 const METHOD_USERS_CONVERSATIONS: &str = "/users.conversations";
-/// Slack's documented maximum channel name length (`conversations.create`).
-const SLACK_CHANNEL_NAME_MAX_BYTES: usize = 80;
+/// Slack's documented maximum channel name length (`conversations.create`: 80 Unicode characters).
+// limit: CN09
+const SLACK_CHANNEL_NAME_MAX_CHARS: usize = 80;
 /// Slack recommends up to 200 items per page.
 const PAGE_LIMIT: &str = "200";
 const CONVERSATION_TYPES: &str = "public_channel,private_channel,im";
@@ -58,7 +59,7 @@ impl ChannelTarget {
         }
         if let Some(rest) = trimmed.strip_prefix(['C', 'G', 'D'])
             && rest.len() >= 8
-            && trimmed.len() <= SLACK_CHANNEL_NAME_MAX_BYTES
+            && trimmed.len() <= SLACK_CHANNEL_NAME_MAX_CHARS
             && rest.bytes().any(|byte| byte.is_ascii_digit())
             && rest
                 .bytes()
@@ -68,14 +69,14 @@ impl ChannelTarget {
         }
         let name = trimmed.strip_prefix('#').unwrap_or(trimmed);
         if name.is_empty()
-            || name.len() > SLACK_CHANNEL_NAME_MAX_BYTES
+            || name.chars().count() > SLACK_CHANNEL_NAME_MAX_CHARS
             || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')
         {
             return Err(InvalidChannelTarget);
         }
-        Ok(Self::Name(name.to_ascii_lowercase()))
+        Ok(Self::Name(name.to_lowercase()))
     }
 }
 

@@ -37,7 +37,6 @@ fn policy() -> ExecutionPolicy<'static> {
         base_url: None,
         repository_binding: None,
         context: ContextBudget {
-            tool_window: 20,
             memory_checkpoint_every: 5,
             stage_chunk_threshold: 0.75,
             model: Cow::Borrowed("model"),

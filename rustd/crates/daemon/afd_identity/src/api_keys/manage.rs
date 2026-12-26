@@ -12,7 +12,6 @@ use super::wire::{
 use super::{ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
 
 const PAGE_LIMIT: usize = 100;
-const MAX_LIST_PAGES: usize = 20;
 const CLERK_API_KEY_TYPE: &str = "api_key";
 const REVOKE_REASON: &str = "revoked_by_owner";
 
@@ -33,15 +32,15 @@ impl ClerkApiKeys {
     /// [`ApiKeyStoreError::Unavailable`] on network, status, or decode failure.
     pub async fn list(&self, subject: &Subject) -> Result<Vec<ProviderApiKey>, ApiKeyStoreError> {
         let mut all = Vec::new();
-        for page in 0..MAX_LIST_PAGES {
+        let mut offset = 0;
+        loop {
             let mut url = self.endpoint.clone();
-            let offset = (page * PAGE_LIMIT).to_string();
             let limit = PAGE_LIMIT.to_string();
             url.query_pairs_mut()
                 .append_pair("subject", subject.as_str())
                 .append_pair("include_invalid", "true")
                 .append_pair("limit", &limit)
-                .append_pair("offset", &offset);
+                .append_pair("offset", &offset.to_string());
             let (status, body) = self.send(self.client.get(url)).await?;
             if !(200..=299).contains(&status) {
                 return Err(log_status_unavailable("list", status));
@@ -53,10 +52,10 @@ impl ClerkApiKeys {
                 all.push(to_summary(item)?);
             }
             if page_len < PAGE_LIMIT || dto.total_count.is_some_and(|total| all.len() >= total) {
-                break;
+                return Ok(all);
             }
+            offset += page_len;
         }
-        Ok(all)
     }
 
     /// Creates a new Clerk API key for `subject`, rejecting duplicate names.

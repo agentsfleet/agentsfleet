@@ -37,11 +37,17 @@ async fn full_and_read_only_mints_send_the_expected_request_bodies() {
     assert_eq!(minted.token.as_str(), "ghs_full");
     assert_eq!(minted.expires_at, IN_AN_HOUR);
     assert!(minted.rotated_refresh_token.is_none());
+    assert!(minted.edits_workflows, "GitHub granted it");
     assert_eq!(full_gh.asked_bodies(), vec![json!({})]);
 
     let ro_token = r#"{"token":"ghs_ro","permissions":{"contents":"read","actions":"read","pull_requests":"read","deployments":"read","metadata":"read"}}"#;
     let ro_gh = FakeGithub::answering((OK, HOLDS_NO_CHECKS), (CREATED, ro_token)).await;
-    assert!(ro_gh.mint(GithubAccess::ReadOnly).await.minted().is_some());
+    let ro_outcome = ro_gh.mint(GithubAccess::ReadOnly).await;
+    let ro_minted = ro_outcome.minted().expect("read-only mode mints");
+    assert!(
+        !ro_minted.edits_workflows,
+        "a reader holds no such permission"
+    );
     assert_eq!(
         ro_gh.asked_bodies(),
         vec![json!({

@@ -57,6 +57,46 @@ it("finds workspace fleets by keyboard, follows more results and remembers the o
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+it("searches the fleets no page has shown yet, says so, and goes on after a failed page", async () => {
+  const last = Promise.withResolvers<Response>();
+  const fetcher = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response({items: [FLEET_DETAIL], total: null, next_cursor: "a"}))
+    .mockResolvedValueOnce(response({}, 503))
+    .mockResolvedValueOnce(response({items: [], total: null, next_cursor: "b"}))
+    .mockReturnValueOnce(last.promise);
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  const field = await screen.findByRole("searchbox");
+  await screen.findByRole("button", {name: "Load more fleets"});
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  // A page matches at once; the unsearched fleets are still named as such.
+  fireEvent.change(field, {target: {value: "secrets"}});
+  expect((await screen.findByRole("alert")).textContent).toBe("Some fleets could not be searched.");
+  fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+  expect((await screen.findByRole("status")).textContent).toBe("Searching more fleets…");
+  expect(screen.queryByRole("button", {name: /Load more|Try again/})).toBeNull();
+  last.resolve(response({items: [{...FLEET_DETAIL, id: "old", name: "rotate-secrets"}], total: null, next_cursor: null}));
+  expect(await screen.findByRole("link", {name: "rotate-secrets"})).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("ends the search with the dialog", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const fetcher = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response({items: [FLEET_DETAIL], total: null, next_cursor: "a"}))
+    .mockReturnValueOnce(pending.promise);
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  fireEvent.change(await screen.findByRole("searchbox"), {target: {value: "missing"}});
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  pending.resolve(response({items: [], total: null, next_cursor: "b"}));
+  await Promise.resolve();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
 it("keeps page shortcuts usable when a fleet read fails", async () => {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unavailable"));
   render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);

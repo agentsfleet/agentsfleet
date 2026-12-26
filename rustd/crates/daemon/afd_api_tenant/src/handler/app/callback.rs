@@ -39,7 +39,7 @@ use crate::handler::{BrokenEscape, Refusal, decoded_parameter};
 use crate::services::{TenantPlane, WorkspaceApps as _};
 
 /// The scoped event a refused callback is logged under.
-const EVENT_REFUSED: &str = "connector_callback_refused";
+const EVENT_REFUSED: &str = "app_callback_refused";
 
 /// Query parameters a provider hands back, named once each.
 const PARAM_CODE: &str = "code";
@@ -165,7 +165,7 @@ async fn finish_callback<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let redirect_uri = callback::relay_uri(services.dashboard(), provider);
     let landed = services
-        .connectors()
+        .apps()
         .finish(
             Finishing {
                 admin,
@@ -286,7 +286,7 @@ async fn verify_and_spend_callback<D: TenantPlane>(
 ) -> Result<(Uuid7, afd_app::Spent), Refusal> {
     // Step 1 — the signature, the window, and whether this is the person who started it.
     let verified = services
-        .connectors()
+        .apps()
         .verify(
             provider,
             secret,
@@ -310,7 +310,7 @@ async fn verify_and_spend_callback<D: TenantPlane>(
     .await?;
     // Step 3 — spend the single-use slot last and exactly once.
     let spent = services
-        .connectors()
+        .apps()
         .spend(provider, &verified)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?

@@ -15,17 +15,15 @@ use crate::marker::{
 use crate::poster::{Deliver, Verdict};
 use crate::token::{OutboundAuth, TokenLookup, TokenSource};
 
-/// Upper bound on comment history pages scanned per `redeliver()` check.
-const MAX_CHECK_PAGES: usize = 50;
-
-/// Outcome of scanning one page of thread comments during `redeliver()`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PageScan {
+/// Outcome of scanning one page of thread comments during `redeliver()`; `P`
+/// names the next page as the vendor does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageScan<P> {
     /// Turn marker already present on the thread; skip reposting.
     Found,
-    /// Marker absent on this page; continue scanning from the next page offset.
-    Next(usize),
-    /// Marker absent across all inspected pages; safe to post.
+    /// Marker absent on this page; continue scanning from the next page.
+    Next(P),
+    /// Marker absent across every page; safe to post.
     Absent,
     /// Comment history could not be verified reliably; hold retry with `Verdict`.
     Failed(&'static str, Verdict),
@@ -40,11 +38,15 @@ pub trait CommentProtocol: Send + Sync + Clone + std::fmt::Debug + 'static {
     /// Parsed JSON destination carried in `Outgoing::destination`.
     type Destination: DeserializeOwned + Send + Sync;
 
+    /// Where a page of comments starts: a number, or the vendor's own cursor.
+    /// The default is the first page.
+    type Page: Default + Send + Sync;
+
     /// Whether a deserialized destination holds valid non-empty coordinates.
     fn validate_destination(dest: &Self::Destination) -> bool;
 
-    /// Builds the HTTP request that fetches page `offset` (0-based) of thread
-    /// comments for retry deduplication.
+    /// Builds the HTTP request that fetches `page` of thread comments for retry
+    /// deduplication.
     ///
     /// # Errors
     /// Returns a static diagnostic code when required destination metadata is absent.
@@ -53,7 +55,7 @@ pub trait CommentProtocol: Send + Sync + Clone + std::fmt::Debug + 'static {
         http: &reqwest::Client,
         dest: &Self::Destination,
         auth: &OutboundAuth,
-        offset: usize,
+        page: &Self::Page,
     ) -> Result<reqwest::RequestBuilder, &'static str>;
 
     /// Inspects one decoded response page (`None` for HTTP 204 No Content).
@@ -62,8 +64,8 @@ pub trait CommentProtocol: Send + Sync + Clone + std::fmt::Debug + 'static {
         &self,
         body: Option<&serde_json::Value>,
         turn_id: &Uuid7,
-        offset: usize,
-    ) -> PageScan;
+        page: &Self::Page,
+    ) -> PageScan<Self::Page>;
 
     /// Builds the HTTP request that posts `marked_body` to the vendor thread.
     ///
@@ -145,7 +147,8 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         }
     }
 
-    /// Inspects thread comment history within `self.check_deadline`.
+    /// Inspects thread comment history, page after page, within
+    /// `self.check_deadline`.
     ///
     /// Fails closed when comment history cannot be read so retries never
     /// double-post during an upstream outage or malformed response.
@@ -157,33 +160,27 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
     ) -> Result<bool, Verdict> {
         let provider = P::PROVIDER.id();
         let deadline = Instant::now() + self.check_deadline;
-        let mut offset = 0usize;
-        for _ in 0..MAX_CHECK_PAGES {
+        let mut page = P::Page::default();
+        loop {
             let builder = self
                 .protocol
-                .build_check_page(&self.http, dest, auth, offset)
+                .build_check_page(&self.http, dest, auth, &page)
                 .map_err(|reason| log_failed(provider, job, reason, Verdict::Permanent))?;
-            let page = crate::marker::optional_comment_page::<serde_json::Value>(builder, deadline)
+            let body = crate::marker::optional_comment_page::<serde_json::Value>(builder, deadline)
                 .await
                 .map_err(|verdict| log_failed(provider, job, "check_history_failed", verdict))?;
             match self
                 .protocol
-                .scan_check_page(page.as_ref(), &job.turn_id, offset)
+                .scan_check_page(body.as_ref(), &job.turn_id, &page)
             {
                 PageScan::Found => return Ok(true),
                 PageScan::Absent => return Ok(false),
-                PageScan::Next(next) => offset = next,
+                PageScan::Next(next) => page = next,
                 PageScan::Failed(reason, verdict) => {
                     return Err(log_failed(provider, job, reason, verdict));
                 }
             }
         }
-        Err(log_failed(
-            provider,
-            job,
-            "check_history_truncated",
-            Verdict::Retryable,
-        ))
     }
 
     async fn post_comment(

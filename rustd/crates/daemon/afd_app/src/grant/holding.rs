@@ -48,7 +48,7 @@ pub struct BotIdentity {
 }
 
 /// The context a failed routing-row delete reports under.
-const CONTEXT_FORGET: &str = "forget a workspace's connector routing rows";
+const CONTEXT_FORGET: &str = "forget a workspace's app routing rows";
 
 /// One workspace's connection to one provider, as a reader sees it.
 ///
@@ -311,8 +311,8 @@ impl Grants {
         let credential_removed = matches!(forgotten, Forgotten::Disconnected);
         let (tenant_id, provider) = (tenant.as_str(), provider.id());
         {
-            let event = &"connector_disconnected";
-            tracing::info!(tenant_id, provider, credential_removed, event); // log-id-allowed: connector disconnect audit correlates organization lifecycle across logs
+            let event = &"app_disconnected";
+            tracing::info!(tenant_id, provider, credential_removed, event); // log-id-allowed: app disconnect audit correlates organization lifecycle across logs
         };
         Ok(forgotten)
     }

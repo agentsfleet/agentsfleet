@@ -128,7 +128,7 @@ impl Fixture {
             afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
         )
         .with_platform_admin(self.admin.clone())
-        .with_live_connectors(
+        .with_live_apps(
             self.database.clone(),
             afd_bus::test_util::unreachable(),
             self.slack.base().to_owned(),

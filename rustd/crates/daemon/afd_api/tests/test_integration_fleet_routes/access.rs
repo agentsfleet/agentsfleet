@@ -385,7 +385,7 @@ async fn assert_repository_auth_and_limit(
     .await;
     assert_eq!(unauth_add.status(), StatusCode::FORBIDDEN);
 
-    // Enforces the 50-repository per-fleet ceiling while allowing updates to existing rows.
+    // Adding past 50 repositories succeeds cleanly now that the invented 50-repo cap is gone.
     let fleet_uuid = Uuid7::parse(fleet).expect("fleet uuid");
     for idx in 0..50 {
         sqlx::query(
@@ -399,7 +399,7 @@ async fn assert_repository_auth_and_limit(
         .await
         .expect("seed 50 repos");
     }
-    let over_cap = send(
+    let fifty_first = send(
         router,
         Method::POST,
         repos,
@@ -407,9 +407,8 @@ async fn assert_repository_auth_and_limit(
         r#"{"provider":"github","repository":"acme/other"}"#,
     )
     .await;
-    assert_eq!(over_cap.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(json_body(over_cap).await["error_code"], "UZ-REQ-001");
-    let update_at_cap = send(
+    assert_eq!(fifty_first.status(), StatusCode::CREATED);
+    let update_existing = send(
         router,
         Method::POST,
         repos,
@@ -417,7 +416,7 @@ async fn assert_repository_auth_and_limit(
         r#"{"provider":"gitlab","repository":"group/repo-0","base_branch":"main"}"#,
     )
     .await;
-    assert_eq!(update_at_cap.status(), StatusCode::CREATED);
+    assert_eq!(update_existing.status(), StatusCode::CREATED);
     sqlx::query("DELETE FROM fleet.repositories WHERE fleet_id = $1")
         .bind(&fleet_uuid)
         .execute(&mut *f.db.acquire().await.expect("conn"))

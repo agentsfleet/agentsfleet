@@ -37,6 +37,7 @@ pub const ERROR_DENIED: &str = "denied";
 pub const PARAM_UNSUBSCRIBED: &str = "pushover_unsubscribed";
 
 /// Timeout for validating a returned user key at `users/validate.json`.
+// limit: CN08
 const VALIDATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const JSON_MEDIA_TYPE: &str = "application/json";
@@ -130,7 +131,7 @@ pub async fn validate_user_key(
         .inspect_err(|_source| {
             let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
             let provider = Provider::Pushover.id();
-            let event = "connector_subscription_validate_unreachable";
+            let event = "app_subscription_validate_unreachable";
             tracing::warn!(error_code, provider, event);
         })?;
     let status = answer.status();
@@ -138,7 +139,7 @@ pub async fn validate_user_key(
         let error_code = af_core::error_code::APP_OAUTH_EXCHANGE_FAILED.as_str();
         let refused = status.as_u16();
         let provider = Provider::Pushover.id();
-        let event = "connector_subscription_validate_refused";
+        let event = "app_subscription_validate_refused";
         tracing::warn!(error_code, provider, status = refused, event);
         return Err(error::exchange_refused(refused));
     }

@@ -55,12 +55,14 @@ const MILLIS_PER_CORE: u64 = 1_000;
 /// How often a killed cgroup's removal is retried while its last process dies.
 const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// How many retries before removal gives up: five seconds' worth.
+// limit: RN22
 const DRAIN_TRIES: usize = 1_000;
 
 /// Minimum CFS quota Linux accepts for `cpu.max` (1 ms in microseconds).
 const MIN_CPU_QUOTA_MICROS: u64 = 1_000;
 
 /// Workspace-disk throughput, each way, in bytes per second.
+// limit: RN05
 pub const DEFAULT_IO_BYTES_PER_SECOND: u64 = 200 * 1024 * 1024;
 
 /// One run's cgroup. Removing it is the only cleanup, and it consumes it.

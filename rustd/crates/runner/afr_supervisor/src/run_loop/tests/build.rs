@@ -251,10 +251,10 @@ async fn test_partial_checkout_is_never_parked() {
     assert_eq!(build_failures(&capture), 0, "a stop is not a failure");
 }
 
-/// An answer that arrives while the checkout is still running waits for it,
-/// so the sandbox parked for the fleet's next run is a whole one.
+/// An answer that arrives while the checkout is still running cancels the
+/// unneeded sandbox build immediately so turn settlement does not wait.
 #[tokio::test(start_paused = true)]
-async fn test_an_answer_mid_checkout_parks_the_whole_sandbox() {
+async fn test_an_answer_mid_checkout_cancels_the_unneeded_build() {
     let workspace = tempfile::tempdir().unwrap();
     let engine = checking_out(workspace.path());
     let parked = Arc::clone(&engine.parked);
@@ -267,10 +267,8 @@ async fn test_an_answer_mid_checkout_parks_the_whole_sandbox() {
     let report = reported(&rig.calls());
     assert_eq!(report[OUTCOME], PROCESSED, "{report}");
     assert!(
-        report.get(PARKED_UNTIL).is_some(),
-        "the sandbox is parked: {report}"
+        report.get(PARKED_UNTIL).is_none(),
+        "an unneeded build is not held open just to park: {report}"
     );
-    assert_eq!(parked.load(Ordering::SeqCst), 1);
-    let readme = workspace.path().join("widget").join("README.md");
-    assert!(readme.is_file(), "the checkout finished before the park");
+    assert_eq!(parked.load(Ordering::SeqCst), 0);
 }

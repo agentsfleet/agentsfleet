@@ -1,7 +1,7 @@
 import type { JsonValue, ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { DIFF_ROW, type DiffRow } from "../diff/tool-call-diff";
 import { PLAN_STATUS, TOOL_BODY, TOOL_NAME, plainCopy, type PlanStatus, type PlanStep, type ToolCopy, type Verbs } from "../presentation/tool-call-shape";
-import { clipMarked, compactArgs, firstLine, firstString, linesOf, pathArg, stringArg } from "../presentation/tool-call-text";
+import { compactArgs, firstLine, firstString, linesOf, pathArg, stringArg } from "../presentation/tool-call-text";
 
 // The runner's tools beyond files, requests, memory and commands, as their
 // cells read. Argument names come from the runner: `afr_tools` for the tools
@@ -62,7 +62,7 @@ export const RUNNER_COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = ne
   [TOOL_NAME.NOTIFY, (args) => plainCopy(VERBS.NOTIFY, firstLine(firstString(args, [ARG.TITLE, ARG.MESSAGE]) ?? ""))],
   [TOOL_NAME.UPDATE_PLAN, planCopy],
   [TOOL_NAME.IMAGE, (args) => plainCopy(VERBS.VIEW_IMAGE, pathArg(args))],
-  [TOOL_NAME.BROWSER_OPEN, (args) => plainCopy(VERBS.OPEN, clipMarked(stringArg(args, ARG.URL) ?? ""))],
+  [TOOL_NAME.BROWSER_OPEN, (args) => plainCopy(VERBS.OPEN, stringArg(args, ARG.URL) ?? "")],
   [TOOL_NAME.BROWSER, browserCopy],
   [TOOL_NAME.SCREENSHOT, () => plainCopy(VERBS.SCREENSHOT, "")],
   [TOOL_NAME.GIT, gitCopy],
@@ -89,34 +89,33 @@ function patchRow(line: string): DiffRow {
 }
 
 function planCopy(args: ToolArgs): ToolCopy {
-  return { verbs: VERBS.PLAN, target: "", body: {kind: TOOL_BODY.PLAN, ...readPlan(args, clipMarked)} };
+  return { verbs: VERBS.PLAN, target: "", body: {kind: TOOL_BODY.PLAN, ...readPlan(args)} };
 }
 
-export function readPlan(args: ToolArgs, format: (text: string) => string = text => text) {
+export function readPlan(args: ToolArgs) {
   const raw: JsonValue | undefined = args[ARG.PLAN];
-  const steps = Array.isArray(raw) ? raw.flatMap(value => planStep(value, format)) : [];
-  const explanation = stringArg(args, ARG.EXPLANATION);
-  return {explanation: explanation === undefined ? null : format(explanation), steps};
+  const steps = Array.isArray(raw) ? raw.flatMap(planStep) : [];
+  return {explanation: stringArg(args, ARG.EXPLANATION) ?? null, steps};
 }
 
-function planStep(value: JsonValue, format: (text: string) => string): PlanStep[] {
+function planStep(value: JsonValue): PlanStep[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
   const step = (value as { readonly [key: string]: JsonValue })[ARG.STEP];
   const status = (value as { readonly [key: string]: JsonValue })[ARG.STATUS];
   if (typeof step !== "string" || typeof status !== "string" || !PLAN_STATUSES.has(status)) return [];
-  return [{ step: format(step), status: status as PlanStatus }];
+  return [{ step, status: status as PlanStatus }];
 }
 
 function browserCopy(args: ToolArgs): ToolCopy {
   const action = stringArg(args, ARG.ACTION);
-  const target = clipMarked(stringArg(args, ARG.TARGET) ?? "");
+  const target = stringArg(args, ARG.TARGET) ?? "";
   switch (action) {
     case BROWSER_ACTION.CLICK:
       return plainCopy(VERBS.CLICK, target);
     case BROWSER_ACTION.TYPE:
       return plainCopy(VERBS.TYPE, target);
     case BROWSER_ACTION.READ:
-      return plainCopy(VERBS.READ_PAGE, clipMarked(stringArg(args, ARG.FIND) ?? PAGE));
+      return plainCopy(VERBS.READ_PAGE, stringArg(args, ARG.FIND) ?? PAGE);
     case BROWSER_ACTION.SCROLL:
       return plainCopy(VERBS.BROWSE, `${action} ${stringArg(args, ARG.DIRECTION) ?? ""}`.trim());
     default:
@@ -124,11 +123,10 @@ function browserCopy(args: ToolArgs): ToolCopy {
   }
 }
 
-// The runner caps each word on its own, so each carries its own mark.
 function gitCopy(args: ToolArgs): ToolCopy {
   const raw: JsonValue | undefined = args[ARG.ARGS];
   if (!Array.isArray(raw)) return { verbs: VERBS.RUN, target: compactArgs(args), body: { kind: TOOL_BODY.OUTPUT } };
-  const words = raw.map((word) => (typeof word === "string" ? clipMarked(word) : JSON.stringify(word)));
+  const words = raw.map((word) => (typeof word === "string" ? word : JSON.stringify(word)));
   return { verbs: VERBS.RUN, target: [GIT, ...words].join(SEPARATOR), body: { kind: TOOL_BODY.OUTPUT } };
 }
 

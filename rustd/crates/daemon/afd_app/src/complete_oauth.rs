@@ -8,7 +8,7 @@ use af_crypto::secret::SecretString;
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
-use crate::connect::Connectors;
+use crate::connect::Apps;
 use crate::error::{self, Result};
 use crate::grant::{Grant, Install, InstallClaim, parse};
 use crate::provider::Provider;
@@ -17,7 +17,7 @@ use crate::{jira, webhook_reg, zoho};
 
 const WIRE_API_DOMAIN: &str = "api_domain";
 
-impl Connectors {
+impl Apps {
     /// Jira's grant, with site resolved and dynamic webhook queued post-persist.
     pub(super) async fn read_jira(
         &self,

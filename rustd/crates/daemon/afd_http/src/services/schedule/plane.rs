@@ -1,6 +1,7 @@
 //! The plane's answer to every verb the schedules seam declares.
 
 use af_core::id::Uuid7;
+use af_core::paging::{Walk, Walked};
 use afd_cron::{
     Change, EditRequest, FireTarget, Fired, NewSchedule, NewTimer, Refused, Result as CronResult,
     Schedule, Timer,
@@ -18,8 +19,13 @@ impl FleetSchedules for SchedulePlane {
         self.store().edit(request, now).await
     }
 
-    async fn list(&self, workspace: &Uuid7, fleet: &Uuid7) -> CronResult<Vec<Schedule>> {
-        self.store().list_in_workspace(workspace, fleet).await
+    async fn list(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        walk: &Walk,
+    ) -> CronResult<Walked<Schedule>> {
+        self.store().list(workspace, fleet, walk).await
     }
 
     async fn one(
@@ -129,8 +135,8 @@ impl FleetSchedules for SchedulePlane {
         self.timers().create_guarded(new, guard).await
     }
 
-    async fn list_timers(&self, fleet: &Uuid7) -> CronResult<Vec<Timer>> {
-        self.timers().list_for_fleet(fleet).await
+    async fn list_timers(&self, fleet: &Uuid7, walk: &Walk) -> CronResult<Walked<Timer>> {
+        self.timers().list_for_fleet(fleet, walk).await
     }
 
     async fn cancel_timer(&self, fleet: &Uuid7, timer: &Uuid7) -> CronResult<bool> {

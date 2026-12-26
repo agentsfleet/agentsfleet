@@ -7,5 +7,5 @@ type Params = {params: Promise<{workspaceId: string; fleetId: string}>};
 
 export async function GET(req: Request, {params}: Params) {
   const {workspaceId, fleetId} = await params;
-  return proxyJsonGet(req, ["workspaces", workspaceId, "fleets", fleetId, "durable_tasks"], ["starting_after", "limit"]);
+  return proxyJsonGet(req, ["workspaces", workspaceId, "fleets", fleetId, "durable_tasks"], ["starting_after"]);
 }

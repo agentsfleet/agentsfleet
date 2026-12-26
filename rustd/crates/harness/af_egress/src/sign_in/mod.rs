@@ -33,7 +33,7 @@ pub enum SignInChoice {
 #[derive(Debug, Clone)]
 pub(crate) enum HostSignIn<'p> {
     /// A connected app whose bearer token is minted on first use.
-    Mintable { name: &'p str, integration: &'p str },
+    Mintable { name: &'p str, app: &'p str },
     /// A static `custom_secret` parsed into one of the three sign-in shapes.
     Static { name: &'p str, sign_in: SignIn },
 }
@@ -89,7 +89,7 @@ impl<'p> Lookup<'p> {
                     .or_default()
                     .push(HostSignIn::Mintable {
                         name: mintable.name.as_ref(),
-                        integration: mintable.app.as_ref(),
+                        app: mintable.app.as_ref(),
                     });
             }
         }

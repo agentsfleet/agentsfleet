@@ -101,7 +101,7 @@ impl PlatformApp {
         provider: Provider,
     ) -> Result<Option<AppCredentials>> {
         let key = provider.app_key();
-        let read = self.vault.bag::<ConnectorApp>(Some(admin), &key).await?;
+        let read = self.vault.bag::<ProviderApp>(Some(admin), &key).await?;
         Ok(unusable(
             read.and_then(|app| app.usable_for(provider)),
             &key,
@@ -192,7 +192,7 @@ impl PlatformApp {
 
 /// An app bag that exists and cannot be used leaves a line saying why; the
 /// connector it belongs to is then unconfigured.
-const EVENT_APP_UNUSABLE: &str = "connector_app_unusable";
+const EVENT_APP_UNUSABLE: &str = "app_credentials_unusable";
 
 /// A bag read down to its value, with a line for one that exists and fails its
 /// schema.
@@ -216,9 +216,9 @@ struct StoredSigning {
 }
 
 /// The OAuth client a `<provider>-app` bag holds.
-struct ConnectorApp(AppCredentials);
+struct ProviderApp(AppCredentials);
 
-impl ConnectorApp {
+impl ProviderApp {
     /// The client `provider` is connected with. Only a public one, which its
     /// vendor issues no secret for, may lack a secret.
     fn usable_for(self, provider: Provider) -> core::result::Result<AppCredentials, BagFault> {
@@ -231,7 +231,7 @@ impl ConnectorApp {
     }
 }
 
-impl Bag for ConnectorApp {
+impl Bag for ProviderApp {
     type Stored = StoredOauth;
 
     fn from_stored(stored: StoredOauth) -> core::result::Result<Self, BagFault> {

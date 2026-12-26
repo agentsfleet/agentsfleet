@@ -7,9 +7,9 @@ use tokio::sync::Notify;
 use super::book::{
     LiveState, ProcessLifecycle, SessionEntry, StopIntent, completed, push_event, render_tail,
 };
-use super::watcher::EVENT_TAIL_BYTES;
 use super::{EVENT_KILL_REFUSED, ProcessEvent, ProcessExitKind, Sessions};
 use crate::tools::env::{Ending, Env, EnvError, ProcessId};
+use crate::tools::process::output::DEFAULT_BYTES;
 use crate::tools::process::saturating_millis;
 
 impl Sessions {
@@ -251,6 +251,6 @@ fn mark_recorded(
     (
         ending,
         exit_kind,
-        Some(render_tail(&guard.tail, EVENT_TAIL_BYTES)),
+        Some(render_tail(&guard.tail, DEFAULT_BYTES)),
     )
 }

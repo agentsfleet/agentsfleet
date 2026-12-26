@@ -34,7 +34,7 @@ pub mod mcp;
 pub mod models;
 pub mod onboarding;
 pub mod operator;
-mod page;
+pub mod page;
 mod redact;
 pub mod schedule;
 pub mod secret;

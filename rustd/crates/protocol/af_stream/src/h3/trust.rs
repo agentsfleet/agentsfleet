@@ -38,7 +38,7 @@ pub(super) fn server(datagram: usize) -> QuicSettings {
     settings.max_connection_window = u64::from(crate::CONNECTION_WINDOW);
     settings.max_stream_window = u64::from(crate::STREAM_WINDOW);
     settings.max_idle_timeout = Some(af_core::timing::STREAM_IDLE_TIMEOUT);
-    settings.handshake_timeout = Some(std::time::Duration::from_secs(5));
+    settings.handshake_timeout = Some(crate::HANDSHAKE_TIMEOUT);
     settings.listen_backlog = 128;
     settings
 }

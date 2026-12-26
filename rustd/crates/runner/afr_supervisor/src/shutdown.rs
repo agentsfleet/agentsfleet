@@ -4,7 +4,8 @@ use af_core::error_code;
 use afr_tools::ENGINE_STOP_GRACE;
 use tokio::task::JoinSet;
 
-const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
+// limit: RN21
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(275);
 
 use crate::halt::Halt;
 

@@ -10,7 +10,7 @@ use af_egress::testing::upstream::{Reply, Route, Upstream};
 use afd_app::registry::test_apps::publish_row;
 use afd_credential::credential::platform::{OauthApp, Platform};
 use afd_credential::credential::{Broker, Minted, Vendors};
-use afd_credential::secrets::connector::Registry;
+use afd_credential::secrets::app::Registry;
 use afd_fleet::run::RunService;
 use axum::http::Method;
 use jiff::Timestamp;

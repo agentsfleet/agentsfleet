@@ -25,7 +25,7 @@ pub struct CheckpointStorageConfig {
     /// Tigris, or any S3 service. The operator names it, never a fleet, and
     /// `verify_bucket` proves create-only writes and bound checksums before
     /// the first checkpoint, so the shape is all this checks.
-    #[garde(length(bytes, max = 160), custom(af_validate::https_origin))]
+    #[garde(custom(af_validate::https_origin))]
     pub endpoint: String,
     /// Deployment's private bucket.
     #[garde(

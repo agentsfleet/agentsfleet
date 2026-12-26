@@ -44,7 +44,7 @@ async fn test_fleet_cannot_touch_human_schedules() {
         "{refused}"
     );
     let (_status, listed) = held.call(Method::GET, &held.fenced(""), None).await;
-    let messages: Vec<&Value> = listed["schedules"]
+    let messages: Vec<&Value> = listed["items"]
         .as_array()
         .expect("a list")
         .iter()

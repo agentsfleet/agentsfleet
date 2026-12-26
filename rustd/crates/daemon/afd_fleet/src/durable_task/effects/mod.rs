@@ -7,15 +7,13 @@ mod recover;
 mod row;
 
 use super::{DurableTaskRefusal, DurableTaskRun, DurableTasks, github::Published};
-use crate::Result;
+use crate::{Result, error::ErrorKind};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     DurableTaskEffect, DurableTaskEffectInput, DurableTaskEffectsPage, DurableTaskEffectsQuery,
 };
 
 pub(in crate::durable_task) use record::PublicationPermit;
-
-pub(super) const PREPARATION_SECONDS: f64 = 90.0;
 
 pub(super) async fn publish(
     tasks: &DurableTasks,
@@ -31,13 +29,17 @@ pub(super) async fn publish(
         .github
         .as_ref()
         .ok_or(DurableTaskRefusal::InvalidTarget)?;
-    let session = match github.session(run).await {
+    let session = match github.publisher(run, input).await {
         Ok(session) => session,
         Err(error) => {
             record::refuse(tasks, &effect).await?;
             return Err(error);
         }
     };
+    if let Some(withheld) = session.withheld(input) {
+        record::refuse(tasks, &effect).await?;
+        return refused(tasks, run, &effect, ("permission_withheld", withheld)).await;
+    }
     match session.prepare_tree(effect.target()?, input).await {
         Ok(None) => {}
         Ok(Some(moved)) => {
@@ -46,6 +48,12 @@ pub(super) async fn publish(
         }
         Err(error) => {
             record::refuse(tasks, &effect).await?;
+            // The fleet reads a receipt's sentence, and of an error only its code.
+            let differs = DurableTaskRefusal::TreeDiffers;
+            if matches!(error.kind(), ErrorKind::DurableTaskRefused { reason } if *reason == differs)
+            {
+                return refused(tasks, run, &effect, ("tree_differs", differs.detail())).await;
+            }
             return Err(error);
         }
     }
@@ -58,20 +66,31 @@ pub(super) async fn publish(
             return Err(error);
         }
     };
-    match session
-        .with_deadline(permit.deadline())
-        .publish(permit)
-        .await
-    {
-        Ok(Published::Committed(commit)) => record::confirm(tasks, &effect, &commit).await?,
-        // GitHub refused the expected head, so nothing was written: the
-        // effect is refused, not unknown, and the next publication may run.
+    let session = session.with_deadline(permit.deadline());
+    settle(tasks, run, &effect, session.publish(permit).await).await
+}
+
+/// Records what became of an issued publication and answers its receipt.
+async fn settle(
+    tasks: &DurableTasks,
+    run: DurableTaskRun<'_>,
+    effect: &row::Effect,
+    published: Result<Published>,
+) -> Result<(DurableTaskEffect, bool)> {
+    match published {
+        Ok(Published::Committed(commit)) => record::confirm(tasks, effect, &commit).await?,
+        // GitHub refused the change, so nothing was written: the effect is
+        // refused, not unknown, and the next publication may run.
         Ok(Published::Moved(moved)) => {
-            record::refuse_moved(tasks, &effect, &moved, "issued").await?;
+            record::refuse_moved(tasks, effect, &moved, "issued").await?;
         }
-        Ok(Published::Stale) => record::refuse_issued(tasks, &effect).await?,
+        Ok(Published::Stale) => record::refuse_issued(tasks, effect).await?,
+        Ok(Published::Refused(said)) => {
+            record::refuse_issued(tasks, effect).await?;
+            return refused(tasks, run, effect, ("github_refused", &said)).await;
+        }
         Err(error) => {
-            record::unknown(tasks, &effect).await?;
+            record::unknown(tasks, effect).await?;
             let (effect_id, error_code) = (&effect.id, error.code());
             {
                 let event = &"dt_effect_uncertain";
@@ -80,6 +99,26 @@ pub(super) async fn publish(
         }
     }
     Ok((read::one(tasks, run, &effect.id).await?, false))
+}
+
+/// The receipt of a refused publication, saying why: `reason` in the record an
+/// operator reads, `refusal` to the fleet.
+async fn refused(
+    tasks: &DurableTasks,
+    run: DurableTaskRun<'_>,
+    effect: &row::Effect,
+    (reason, refusal): (&'static str, &str),
+) -> Result<(DurableTaskEffect, bool)> {
+    let (effect_id, durable_task_id) = (effect.id.as_str(), effect.durable_task_id.as_str());
+    tracing::info!(
+        event = "dt_effect_refused",
+        effect_id,
+        durable_task_id,
+        reason
+    );
+    let mut receipt = read::one(tasks, run, &effect.id).await?;
+    receipt.refusal = Some(refusal.to_owned());
+    Ok((receipt, false))
 }
 
 pub(super) async fn one(

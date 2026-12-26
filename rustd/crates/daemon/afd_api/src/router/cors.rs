@@ -14,6 +14,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 /// Pre-flight cache lifetime: 24 hours (Firefox's documented ceiling; Chromium
 /// clamps to 7200 s).
+// not a limit: a browser asks again after it
 const PREFLIGHT_MAX_AGE: Duration = Duration::from_hours(24);
 
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");

@@ -47,8 +47,11 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
     );
   });
 
-  // 100 was the retired client ceiling; the daemon now judges the page size.
-  test.each(["5", "9999"])("--limit %s is forwarded to the charges endpoint", async (limit) => {
+  // Requests within a page forward directly; larger limits auto-page in chunks of 100.
+  test.each([
+    ["5", "5"],
+    ["9999", "100"],
+  ])("--limit %s requests ?limit=%s from the charges endpoint", async (limit, expectedPageLimit) => {
     const rec = makeRecorder();
     const program = billingShowEffectFromArgs({
       limit,
@@ -70,7 +73,7 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
       Effect.provide(outputLayer(rec)),
     );
     await runWith(program);
-    expect(rec.httpCalls).toContain(`${CHARGES_PATH_PREFIX}?limit=${limit}`);
+    expect(rec.httpCalls).toContain(`${CHARGES_PATH_PREFIX}?limit=${expectedPageLimit}`);
   });
 
   // Pin tests: each literal violates the documented integer input rule.

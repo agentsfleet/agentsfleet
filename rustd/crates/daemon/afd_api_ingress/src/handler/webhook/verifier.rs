@@ -13,7 +13,7 @@ use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 
-use super::verify_platform::{ProvenEvent, verified_connector_events};
+use super::verify_platform::{ProvenEvent, verified_app_events};
 use crate::handler::Refusal;
 use crate::services::IngressPlane;
 
@@ -79,7 +79,7 @@ impl<D: IngressPlane> InboundWebhookVerifier<D> for PlatformHmacVerifier {
     ) -> VerifyFuture<'a, Result<ProvenEvent, Refusal>> {
         let scheme = self.scheme;
         Box::pin(async move {
-            let proof = verified_connector_events(
+            let proof = verified_app_events(
                 services,
                 request.provider,
                 scheme,

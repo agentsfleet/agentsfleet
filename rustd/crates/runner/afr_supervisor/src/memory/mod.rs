@@ -135,7 +135,8 @@ impl Checkpoint for RunCheckpoint<'_> {
 
 /// Asks the daemon for memory a run's window missed, fenced by the run's
 /// token. Never retried: a recall that gets no answer answers from the
-/// window, and a retry would only make the model wait longer for the same.
+/// window and tells the model its search was cut short, so the model decides
+/// whether to ask again.
 #[derive(Debug)]
 pub(crate) struct Recaller<'a> {
     plane: &'a ControlPlane,

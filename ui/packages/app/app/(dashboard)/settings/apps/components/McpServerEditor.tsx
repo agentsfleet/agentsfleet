@@ -8,6 +8,7 @@ import type { McpAuthKind, McpServer } from "@/lib/api/mcp-servers";
 import { presetSettings, type McpFormSettings, type Preset } from "../mcp-presets";
 import { addMcpServer, editMcpServer, type McpPatchInput } from "../mcp-actions";
 import { DisplayNameField, McpServerFormFields } from "./McpServerFormFields";
+import { isCorrectable } from "@/lib/api/refusal";
 import { failure } from "./mcp-errors";
 
 type Props = {
@@ -180,7 +181,11 @@ export function McpServerEditor({
         } else if (result.errorCode === "UZ-MCP-002") fieldError(failure(result), "slug");
         else if (result.errorCode === "UZ-MCP-003") fieldError(failure(result), "url");
         else if (result.errorCode === "UZ-MCP-004") fieldError(failure(result), "credential");
-        else setError(failure(result));
+        else {
+          setError(failure(result));
+          // A refused slug sits in the closed section the message points to.
+          if (slug !== null && !base && isCorrectable(result.errorCode) && advanced.current) advanced.current.open = true;
+        }
       } catch {
         setError("Couldn’t save the server. Try again.");
       }
@@ -245,8 +250,6 @@ export function McpServerEditor({
                 id={id + "slug"}
                 className="font-mono"
                 required
-                pattern="[a-z0-9\-]{1,32}"
-                maxLength={32}
                 readOnly={!!base}
                 value={value}
                 onChange={e => setSlug(e.target.value)}
@@ -287,13 +290,17 @@ export function McpServerEditor({
   );
 }
 
+// Keeps a suggested slug short enough to be taken. The person can type any
+// slug, and the server decides.
+const SUGGESTED_SLUG_CHARS = 32;
+
 function suggestedSlug(name: string, servers: McpServer[]) {
   const stem = name.normalize("NFKD").toLowerCase().replace(/\p{Mark}/gu, "").replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "").slice(0, 32).replace(/-$/, "") || "mcp-server";
+    .replace(/^-+|-+$/g, "").slice(0, SUGGESTED_SLUG_CHARS).replace(/-$/, "") || "mcp-server";
   let value = stem;
   for (let n = 2; servers.some(server => server.slug === value); n++) {
     const suffix = `-${n}`;
-    value = stem.slice(0, 32 - suffix.length).replace(/-$/, "") + suffix;
+    value = stem.slice(0, SUGGESTED_SLUG_CHARS - suffix.length).replace(/-$/, "") + suffix;
   }
   return value;
 }

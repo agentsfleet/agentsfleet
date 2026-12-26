@@ -5,7 +5,7 @@
 import type { PrimeFleet } from "./prime-fleets";
 import * as crypto from "node:crypto";
 import { z } from "zod";
-import { CONNECTOR_SERVICE_JIRA, CONNECTOR_SERVICE_LINEAR, CONNECTOR_SERVICE_SLACK, CONNECTOR_SERVICE_ZOHO } from "./access";
+import { APP_SERVICE_JIRA, APP_SERVICE_LINEAR, APP_SERVICE_SLACK, APP_SERVICE_ZOHO } from "./access";
 
 export interface ForgedWebhookCase {
   readonly provider: string;
@@ -29,8 +29,8 @@ export const SIGNATURE_UNCONFIGURED = "UZ-WH-020";
 /** Deterministic forged-signature probes across all five built-in connectors. */
 export const FORGED_WEBHOOK_CASES: readonly ForgedWebhookCase[] = [
   {
-    provider: CONNECTOR_SERVICE_SLACK,
-    path: `/v1/apps/${CONNECTOR_SERVICE_SLACK}/events`,
+    provider: APP_SERVICE_SLACK,
+    path: `/v1/apps/${APP_SERVICE_SLACK}/events`,
     allowedErrorCodes: [SIGNATURE_INVALID],
     buildRequest: (nowSeconds) => ({
       body: JSON.stringify({type: "event_callback", event: {type: "app_mention", channel: "C000FORGED", text: "<@U000BOT> ping"}}),
@@ -56,8 +56,8 @@ export const FORGED_WEBHOOK_CASES: readonly ForgedWebhookCase[] = [
     }),
   },
   {
-    provider: CONNECTOR_SERVICE_LINEAR,
-    path: `/v1/apps/${CONNECTOR_SERVICE_LINEAR}/events`,
+    provider: APP_SERVICE_LINEAR,
+    path: `/v1/apps/${APP_SERVICE_LINEAR}/events`,
     allowedErrorCodes: [SIGNATURE_INVALID, SIGNATURE_UNCONFIGURED],
     buildRequest: () => ({
       body: JSON.stringify({organizationId: "org-forged", type: "Issue", action: "create", data: {id: "iss-forged"}}),
@@ -68,8 +68,8 @@ export const FORGED_WEBHOOK_CASES: readonly ForgedWebhookCase[] = [
     }),
   },
   {
-    provider: CONNECTOR_SERVICE_JIRA,
-    path: `/v1/apps/${CONNECTOR_SERVICE_JIRA}/events`,
+    provider: APP_SERVICE_JIRA,
+    path: `/v1/apps/${APP_SERVICE_JIRA}/events`,
     allowedErrorCodes: [SIGNATURE_INVALID, SIGNATURE_UNCONFIGURED],
     buildRequest: () => ({
       body: JSON.stringify({cloudId: "cloud-forged", webhookEvent: "jira:issue_created", issue: {key: "FORGED-1"}}),
@@ -81,8 +81,8 @@ export const FORGED_WEBHOOK_CASES: readonly ForgedWebhookCase[] = [
     }),
   },
   {
-    provider: CONNECTOR_SERVICE_ZOHO,
-    path: `/v1/apps/${CONNECTOR_SERVICE_ZOHO}/events`,
+    provider: APP_SERVICE_ZOHO,
+    path: `/v1/apps/${APP_SERVICE_ZOHO}/events`,
     allowedErrorCodes: [SIGNATURE_INVALID, SIGNATURE_UNCONFIGURED],
     buildRequest: () => ({
       body: JSON.stringify({orgId: "999999", eventType: "Ticket_Add", payload: {id: "ticket-forged"}}),

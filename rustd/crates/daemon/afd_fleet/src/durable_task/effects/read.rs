@@ -4,7 +4,9 @@ use super::{record, row::Effect};
 use crate::{
     Result,
     durable_task::{
-        DurableTaskRefusal, DurableTaskRun, DurableTasks, github::Reconciled, guard, transaction,
+        DurableTaskRefusal, DurableTaskRun, DurableTasks,
+        github::{ReceiptIdentity, Reconciled},
+        guard, transaction,
     },
     error::{query, rejected},
 };
@@ -30,9 +32,12 @@ pub(super) async fn one(
         match session
             .reconcile(
                 effect.target()?,
-                effect.id.as_str(),
-                &effect.expected_head,
-                &effect.tested_tree,
+                ReceiptIdentity {
+                    effect: effect.id.as_str(),
+                    head: &effect.expected_head,
+                    tree: &effect.tested_tree,
+                    recorded_at: effect.created_at.to_jiff(),
+                },
             )
             .await?
         {

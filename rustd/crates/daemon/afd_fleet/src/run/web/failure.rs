@@ -59,7 +59,7 @@ impl Failure {
     pub(crate) const fn sentence(&self) -> &'static str {
         match self {
             Self::Restricted => {
-                "This fleet restricts web access. Turn on Allow all to search or extract a public page."
+                "This fleet restricts web access until a person turns on Public internet in Network."
             }
             Self::Unconfigured => "No web vendor is configured.",
             Self::Cooling(_) => "The configured web vendors have requested a wait.",

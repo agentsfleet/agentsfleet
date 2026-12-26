@@ -21,7 +21,8 @@ use crate::error::Result;
 use crate::metrics::declared::fleet as declared;
 use crate::metrics::instrument::Instruments;
 use crate::metrics::label::fleet::{
-    AttemptsBucket, ConnectionReapOutcome, DeliveryStage, ReadyWake, RunStart, SignupFailure,
+    AttemptsBucket, ConnectionReapOutcome, DeliveryLane, DeliveryStage, ReadyWake, RunStart,
+    SignupFailure,
 };
 use crate::producers::installed;
 use crate::runner::RunnerMetrics;
@@ -184,11 +185,14 @@ pub fn run_started(kind: RunStart) {
 
 /// Records one completed delivery stage. A negative cross-clock difference is
 /// omitted by the caller, so Grafana never sees a fabricated zero.
-pub fn delivery_stage(stage: DeliveryStage, elapsed: core::time::Duration) {
+pub fn delivery_stage(stage: DeliveryStage, lane: DeliveryLane, elapsed: core::time::Duration) {
     if let Some(producers) = installed() {
         producers.fleet.delivery_stage.record(
             elapsed.as_secs_f64(),
-            &[KeyValue::new(semconv::LABEL_STAGE, stage.as_str())],
+            &[
+                KeyValue::new(semconv::LABEL_STAGE, stage.as_str()),
+                KeyValue::new(semconv::LABEL_LANE, lane.as_str()),
+            ],
         );
     }
 }

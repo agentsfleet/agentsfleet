@@ -124,7 +124,7 @@ async fn a_rename_outside_its_bounds_is_refused_before_the_resource_tag() {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{name}");
         assert_eq!(
             detail_of(response).await,
-            "name must be 1 to 64 lower-case letters, digits or hyphens",
+            "Fleet name must be 1 to 64 lower-case letters, digits or hyphens",
             "{name}"
         );
     }
@@ -204,7 +204,7 @@ async fn a_body_that_is_not_json_is_refused_before_the_store() {
 }
 
 /// A name outside the saved-name bound is refused with a
-/// sentence naming `name`, before the store is reached.
+/// sentence that names it as the screen does, before the store is reached.
 #[tokio::test]
 async fn fleet_list_refuses_a_name_outside_its_bound() {
     let too_long = "a".repeat(65);
@@ -214,7 +214,7 @@ async fn fleet_list_refuses_a_name_outside_its_bound() {
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{name:?}");
         let detail = detail_of(response).await;
-        assert!(detail.starts_with("name "), "{name:?}: {detail}");
+        assert!(detail.starts_with("Fleet name "), "{name:?}: {detail}");
     }
     let response = authorised(Method::GET, &format!("{}?name=agentbob", collection()), "").await;
     assert_reached_the_verb(response, "a name inside the bound reaches the store").await;

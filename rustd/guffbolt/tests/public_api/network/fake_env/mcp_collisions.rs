@@ -43,7 +43,7 @@ async fn a_tool_the_server_lists_twice_is_offered_once() {
 }
 
 #[tokio::test]
-async fn long_tool_names_cut_to_one_name_are_left_out_and_the_rest_stay() {
+async fn long_tool_names_get_distinct_hashed_names_and_all_stay() {
     let server = listing(
         "docs",
         &[
@@ -54,7 +54,11 @@ async fn long_tool_names_cut_to_one_name_are_left_out_and_the_rest_stay() {
     )
     .await;
 
-    assert_eq!(offered(&server).await, ["mcp__docs__stats"]);
+    let names = offered(&server).await;
+    assert_eq!(names.len(), 3);
+    assert!(names.iter().all(|name| name.len() <= 64));
+    assert_ne!(names.first(), names.get(1));
+    assert_eq!(names.get(2).map(String::as_str), Some("mcp__docs__stats"));
 }
 
 /// Server `a` with tool `b__c` and server `a__b` with tool `c` spell one

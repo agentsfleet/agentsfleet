@@ -113,15 +113,11 @@ async fn an_undeclared_connector_is_never_injected() {
             br#"{"app":"slack","bot_token":"xoxb-never-injected","team_id":"TEAMFIXTURE"}"#,
         )
         .await;
-    let connectors = Registry::default();
-    let declared = afd_credential::secrets::declared(
-        &fixture.vault,
-        &fixture.workspace,
-        &["github"],
-        &connectors,
-    )
-    .await
-    .expect("the one declared credential resolves");
+    let apps = Registry::default();
+    let declared =
+        afd_credential::secrets::declared(&fixture.vault, &fixture.workspace, &["github"], &apps)
+            .await
+            .expect("the one declared credential resolves");
     assert!(
         declared.secrets_map().get("slack").is_none(),
         "the undeclared Slack handle is not in the static map"
@@ -156,13 +152,13 @@ async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_han
             br#"{"app":"github","installation_id":"42","app_id":"7"}"#,
         )
         .await;
-    let connectors = Registry::default();
+    let apps = Registry::default();
 
     let declared = afd_credential::secrets::declared(
         &fixture.vault,
         &fixture.workspace,
         &["static", "github"],
-        &connectors,
+        &apps,
     )
     .await
     .expect("both declared credentials resolve in one batch");
@@ -184,27 +180,19 @@ async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_han
         "github"
     );
 
-    let missing = afd_credential::secrets::declared(
-        &fixture.vault,
-        &fixture.workspace,
-        &["absent"],
-        &connectors,
-    )
-    .await
-    .expect_err("a declared but absent credential ends the run");
+    let missing =
+        afd_credential::secrets::declared(&fixture.vault, &fixture.workspace, &["absent"], &apps)
+            .await
+            .expect_err("a declared but absent credential ends the run");
     assert!(missing.is_credential_missing());
 
     fixture
         .seed_with_shape("invalid", br#""not-an-object""#, None, None)
         .await;
-    let invalid = afd_credential::secrets::declared(
-        &fixture.vault,
-        &fixture.workspace,
-        &["invalid"],
-        &connectors,
-    )
-    .await
-    .expect_err("a static credential must be a JSON object");
+    let invalid =
+        afd_credential::secrets::declared(&fixture.vault, &fixture.workspace, &["invalid"], &apps)
+            .await
+            .expect_err("a static credential must be a JSON object");
     assert_eq!(invalid.code(), af_core::error_code::VAULT_DATA_INVALID);
     fixture.cleanup().await;
 }

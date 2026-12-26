@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::admin_catalogue::{
     AdminDecisionModel, AdminModelCreate, AdminModelCreated, AdminModelItem, AdminModelPatch,
-    AdminModelUpdated, AdminModelsResponse, CONTEXT_CAP_MIN, KEY_PROVIDER_MAX_BYTES,
-    MODEL_ID_MAX_BYTES, PROVIDER_MAX_BYTES, PlatformKeyDeactivateResponse, PlatformKeyItem,
-    PlatformKeyPut, PlatformKeySetResponse, PlatformKeysResponse,
+    AdminModelUpdated, AdminModelsResponse, CONTEXT_CAP_MIN, MODEL_ID_MAX_BYTES,
+    PROVIDER_MAX_BYTES, PlatformKeyDeactivateResponse, PlatformKeyItem, PlatformKeyPut,
+    PlatformKeySetResponse, PlatformKeysResponse,
 };
 use af_wire::runner::{AssignedPolicy, label_list};
 use garde::Validate;

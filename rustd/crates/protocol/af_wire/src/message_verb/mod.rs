@@ -21,9 +21,11 @@ use serde::{Deserialize, Serialize};
 /// daemon that never answered, and a retried tool call posts the line twice.
 /// The runner pins that ordering at compile time.
 /// Kept: past the runner's call timeout a slow post reads as lost, and the model posts it twice.
+// limit: CN08
 pub const MESSAGE_DELIVERY_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Slack's maximum channel target byte length (`#` plus 80-byte channel name).
+// not a limit: Slack's own 80 characters and the # before them
 pub const SLACK_CHANNEL_MAX_BYTES: usize = 81;
 
 /// `POST /v1/runners/me/runs/{run_id}/messages` request.

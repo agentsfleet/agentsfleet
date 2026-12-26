@@ -95,6 +95,7 @@ pub(super) async fn assert_broker_guards(env: &Env) {
         token: String::from("ghs_mock_token").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
+        edits_workflows: false,
     });
 }
 

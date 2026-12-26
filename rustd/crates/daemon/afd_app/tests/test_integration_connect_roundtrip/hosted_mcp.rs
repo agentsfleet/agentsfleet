@@ -36,11 +36,11 @@ async fn an_app_is_served_from_its_row_alone() {
     for (id, changes) in unheard_of_apps() {
         let entry = with(app_entry(id), &changes);
         assert!(card(&round, id).await.is_none());
-        let resolved = round.connectors.mcp().resolve(id).await;
+        let resolved = round.apps.mcp().resolve(id).await;
         assert_eq!(resolved.expect("resolve"), None);
 
         let provider = publish_app(&round.lane, entry.clone()).await;
-        let resolved = round.connectors.mcp().resolve(id).await;
+        let resolved = round.apps.mcp().resolve(id).await;
         assert_eq!(resolved.expect("resolve"), Some(provider));
         let row = card(&round, id).await.expect("a published app lists");
         assert!(!row.configured && !row.connected);
@@ -104,7 +104,7 @@ async fn verify_hosted_lifecycle(
     );
     let row = card(round, provider.id()).await.expect("it lists");
     assert!(row.configured && row.connected);
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let rows = servers
         .list(&round.tenant)
         .await
@@ -123,10 +123,10 @@ async fn verify_hosted_lifecycle(
 }
 
 async fn verify_hosted_disconnect(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let refreshes_before_disconnect = vendor.refreshes();
     round
-        .connectors
+        .apps
         .forget(&round.tenant, provider)
         .await
         .expect("disconnect");
@@ -187,7 +187,7 @@ async fn verify_hosted_toggle_and_reconnect(
     provider: Provider,
     server: &afd_app::mcp::McpServerRecord,
 ) {
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let disabled = set_hosted_enabled(
         &servers,
         &round.tenant,
@@ -261,7 +261,7 @@ async fn assert_hosted_mutations_refused(
 }
 
 async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
-    let servers = round.connectors.mcp();
+    let servers = round.apps.mcp();
     let count = vendor.refreshes();
     servers
         .refresh_hosted(&round.tenant, provider, NOW)
@@ -270,7 +270,7 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
     assert_eq!(vendor.refreshes(), count);
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
     let refresh = || servers.refresh_hosted(&round.tenant, provider, later);
-    let other = round.connectors.mcp();
+    let other = round.apps.mcp();
     let (first, second) = tokio::join!(
         refresh(),
         other.refresh_hosted(&round.tenant, provider, later)

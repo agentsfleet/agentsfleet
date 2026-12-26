@@ -30,7 +30,7 @@ impl Held {
     fn of(entries: Vec<CheckpointEntry>) -> Self {
         let mut tree = Resolved::default();
         for entry in entries {
-            tree.apply(entry).unwrap();
+            tree.apply(entry);
         }
         let objects = [("B1", BUNDLE), ("C", b"chunk".as_slice())]
             .into_iter()

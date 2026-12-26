@@ -54,7 +54,7 @@ impl Error {
             | ErrorKind::Unreadable { .. }
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Conversation { .. }
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
@@ -90,7 +90,7 @@ impl Error {
             | ErrorKind::Unreadable { .. }
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Conversation { .. }
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
@@ -121,14 +121,39 @@ impl Error {
         )
     }
 
+    /// Whether this decision's request ran out of time before its whole reply.
+    #[must_use]
+    pub fn decision_timed_out(&self) -> bool {
+        matches!(self.kind(), ErrorKind::Lost { source } if source
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout))
+    }
+
     /// A refusal with `status`, which no retry changes.
     #[must_use]
     pub fn refused(status: u16) -> Self {
         Self::from(ErrorKind::Refused {
             status,
             code: None,
+            context_full: false,
             source: None,
         })
+    }
+
+    /// Whether the provider refused the turn because the request is longer
+    /// than its model reads: a shorter one may be answered.
+    #[must_use]
+    pub const fn is_context_full(&self) -> bool {
+        matches!(
+            self.kind(),
+            ErrorKind::Refused {
+                context_full: true,
+                ..
+            } | ErrorKind::Ended {
+                context_full: true,
+                ..
+            }
+        )
     }
 
     /// A connection lost mid-turn, for `source`.
@@ -175,7 +200,7 @@ impl Error {
             | ErrorKind::DecisionBuild { .. }
             | ErrorKind::DecisionPreflight { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. } => error_code::AGENTSFLEET_INVALID_CONFIG,
             ErrorKind::Bounds { .. }
@@ -216,7 +241,7 @@ impl Error {
             | ErrorKind::Oversize { .. }
             | ErrorKind::Unreadable { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
             | ErrorKind::Conversation { .. }
@@ -240,7 +265,7 @@ impl Error {
             | ErrorKind::DecisionPreflight { .. }
             | ErrorKind::DecisionOversize
             | ErrorKind::DecisionStatus { .. }
-            | ErrorKind::BlockedEndpoint { .. }
+            | ErrorKind::BlockedEndpoint
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
             | ErrorKind::Context { .. }

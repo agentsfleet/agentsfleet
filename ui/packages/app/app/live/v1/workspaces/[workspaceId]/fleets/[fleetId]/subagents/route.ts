@@ -9,5 +9,5 @@ type Params = {
 
 export async function GET(req: Request, { params }: Params) {
   const { workspaceId, fleetId } = await params;
-  return proxyJsonGet(req, ["workspaces", workspaceId, "fleets", fleetId, "subagents"], []);
+  return proxyJsonGet(req, ["workspaces", workspaceId, "fleets", fleetId, "subagents"], ["starting_after", "limit"]);
 }

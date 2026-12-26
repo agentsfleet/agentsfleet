@@ -158,12 +158,14 @@ async fn test_runner_policy_assignment_is_atomic_idempotent_and_reconciled() {
     let enrolled = enrol(&fixtures).await;
     let runner = &enrolled;
 
+    // The column's largest number, which a larger one is stored as.
+    let most = af_core::limits::MAX_WORKERS;
     let first = assign(&fixtures, &enrolled, &reassignment(u32::MAX), 1)
         .await
         .expect("a live runner accepts a safe assignment");
     assert_eq!(
         first,
-        Some(64),
+        Some(most),
         "the reply carries the clamped worker count"
     );
     assert_eq!(
@@ -171,11 +173,11 @@ async fn test_runner_policy_assignment_is_atomic_idempotent_and_reconciled() {
             .text(Row::Runner(runner), "worker_count")
             .await
             .as_deref(),
-        Some("64")
+        Some(most.to_string().as_str())
     );
     assert_degraded(&fixtures, runner, "true", Some("no capability report")).await;
 
-    assign(&fixtures, &enrolled, &reassignment(64), 2)
+    assign(&fixtures, &enrolled, &reassignment(most), 2)
         .await
         .expect("repeating stored values is a successful no-op");
     assert_eq!(

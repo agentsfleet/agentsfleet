@@ -50,7 +50,7 @@ afterEach(() => vi.resetAllMocks());
 
 it("reads the requested identity with the current server credential", async () => {
   const identity = {workspace_id: "ws", fleet_id: "fleet", gate_id: "gate"};
-  const data = {kind: "open", status: "pending"};
+  const data = {kind: "open"};
   getApprovalMock.mockResolvedValueOnce(data);
   await expect(checkApprovalStatusAction(identity)).resolves.toEqual({ok: true, data});
   expect(getApprovalMock).toHaveBeenCalledExactlyOnceWith(identity, "tok");

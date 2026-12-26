@@ -88,6 +88,7 @@ fn failure(error: &Error) -> DurableTaskOutcome {
         | error_code::PAYLOAD_TOO_LARGE => DurableTaskOutcome::Invalid,
         error_code::DURABLE_TASK_LIMIT_EXHAUSTED => DurableTaskOutcome::Limit,
         error_code::DURABLE_TASK_DECISION_UNAVAILABLE
+        | error_code::RUN_RENEWAL_NO_CREDITS
         | error_code::DURABLE_TASK_STORAGE_UNAVAILABLE
         | error_code::DURABLE_TASK_BASE_PENDING => DurableTaskOutcome::Unavailable,
         error_code::DURABLE_TASK_EFFECT_UNCERTAIN if error.remote_cooldown().is_some() => {
@@ -167,5 +168,14 @@ mod tests {
             af_core::error_code::DURABLE_TASK_BASE_PENDING
         );
         assert_eq!(failure(&pending).as_str(), "unavailable");
+    }
+
+    // Value: protects=a goal check an empty wallet refused is measured as a
+    // missing prerequisite; fails_when=its code falls through and reads as a
+    // daemon failure; seam=the same classifier.
+    #[test]
+    fn an_empty_wallet_is_unavailable() {
+        let refused = crate::error::renewal_no_credits();
+        assert_eq!(failure(&refused).as_str(), "unavailable");
     }
 }

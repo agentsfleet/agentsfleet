@@ -7,7 +7,6 @@ use af_validate::TEXT_MAX_CHARS;
 use garde::Validate;
 use serde::Deserialize;
 
-use super::MAX_STATEMENT_ID_BYTES;
 use super::bounds::{self, nonblank, statement_char};
 
 /// A task's whole statement list: at least one, each an object.
@@ -23,7 +22,7 @@ pub(super) struct Statements(
 #[derive(Debug, Deserialize, Validate)]
 pub(super) struct Statement {
     /// Stable key; a person's edit that rewords the statement keeps it.
-    #[garde(inner(length(bytes, min = 1, max = MAX_STATEMENT_ID_BYTES), custom(af_validate::rules::charset(statement_char))))]
+    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(af_validate::rules::charset(statement_char))))]
     #[serde(default, deserialize_with = "crate::optional::present")]
     pub(super) id: Option<String>,
     /// The completion question to assess against the task's objective.

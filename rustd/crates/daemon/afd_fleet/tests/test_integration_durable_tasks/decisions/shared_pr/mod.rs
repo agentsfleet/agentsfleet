@@ -17,8 +17,8 @@ use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRefusal};
 use serde_json::json;
 
 use self::fixture::{
-    BLOB1, BLOB2, H0, H1, H2, T0, T1, T2, assign_task, bind_shared_pr_tasks, effect_input,
-    enable_task_runner, report_stopped, seed_checkpoint, settle_chat_run, target_head_tree,
+    H0, H1, H2, T0, T1, T2, assign_task, bind_shared_pr_tasks, effect_input, enable_task_runner,
+    report_stopped, seed_checkpoint, settle_chat_run, target_head_tree,
 };
 use super::{
     super::fixture::{Case, exercise},
@@ -80,7 +80,7 @@ async fn second_task_publishes(case: &Case) {
     assert_eq!(run_b.task.durable_task_id, task_b.as_str());
 
     // Task A publishes commit H1 (tree T1) on top of H0.
-    script_publish(&server, H0, T0, "Zml4", BLOB1, "README.md", T1, H1);
+    script_publish(&server, H0, T0, "fix", "README.md", T1, H1);
     let input_a = effect_input(case, &run_a, H0, T1, "README.md", "Zml4").await;
     let (receipt_a, replayed) = tasks
         .publish_effect(run_a.durable_run(&case.held.runner), &input_a)
@@ -123,7 +123,7 @@ async fn second_task_publishes(case: &Case) {
     assert_eq!(run_b2.task.durable_task_id, task_b.as_str());
     assert_eq!(target_head_tree(&run_b2.task.target), Some((H1, T1)));
 
-    script_publish(&server, H1, T1, "Zml4Mg==", BLOB2, "OTHER.md", T2, H2);
+    script_publish(&server, H1, T1, "fix2", "OTHER.md", T2, H2);
     let input_b2 = effect_input(case, &run_b2, H1, T2, "OTHER.md", "Zml4Mg==").await;
     let (receipt_b2, replayed) = tasks
         .publish_effect(run_b2.durable_run(&case.held.runner), &input_b2)

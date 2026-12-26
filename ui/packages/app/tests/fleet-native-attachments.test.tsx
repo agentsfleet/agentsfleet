@@ -14,31 +14,24 @@ async function choose(...files: File[]) {
   await act(async () => {fireEvent.change(input, {target: {files}});});
 }
 
-it("keeps every rejected filename visible when the same selection includes a valid file", async () => {
-  mockStream([]); renderThread();
-  const large = [new File([], "before.txt"), new File([], "after.txt")];
-  for (const file of large) Object.defineProperty(file, "size", {value: 21 * 1024 * 1024});
-  await choose(...large, new File(["yes"], "ok.txt"));
-  const alert = screen.getByRole("alert");
-  for (const file of large) expect(alert.textContent).toContain(file.name);
-  expect(screen.getByTitle("ok.txt")).toBeTruthy();
-  expect(screen.getAllByRole("button", {name: "Remove attachment"})).toHaveLength(1);
-  expect(postSteerMock).not.toHaveBeenCalled();
-  postSteerMock.mockResolvedValueOnce(ACCEPTED("accepted"));
-  await send("Send only the valid file");
-  expect(alert.isConnected).toBe(false);
-  expect(postSteerMock.mock.calls[0]?.[5]).toMatchObject([{name: "ok.txt"}]);
+it("sends a file of any size and shows the daemon's own refusal beside the message", async () => {
+  mockStream([]);
+  postSteerMock.mockResolvedValueOnce({ok: false, status: 413, error: "Uploaded file exceeds the 20 MiB limit", errorCode: "UZ-REQ-002"});
+  renderThread();
+  const large = new File(["sample"], "too-large.txt");
+  Object.defineProperty(large, "size", {value: 21 * 1024 * 1024});
+  await choose(large, new File(["yes"], "ok.txt"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await send("Review both");
+  expect(postSteerMock.mock.calls[0]?.[5]).toMatchObject([{name: "too-large.txt"}, {name: "ok.txt"}]);
+  const notice = await screen.findByRole("list", {name: "Unsent messages"});
+  expect(notice.textContent).toContain("Uploaded file exceeds the 20 MiB limit");
+  expect(notice.textContent).toContain("too-large.txt, ok.txt");
+  expect(composerInput().value).toBe("Review both");
 });
 
-it("should refuse a file over 20 MiB before sending", async () => {
+it("removes a chosen file before it is sent", async () => {
   mockStream([]); renderThread();
-  const file = new File(["sample"], "too-large.txt");
-  Object.defineProperty(file, "size", {value: 21 * 1024 * 1024});
-  await choose(file);
-  expect((await screen.findByRole("alert")).textContent).toContain(file.name);
-  expect(postSteerMock).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", {name: "Dismiss attachment error"}));
-  expect(screen.queryByRole("alert")).toBeNull();
   await choose(new File(["sample"], "README"));
   expect(screen.getByTitle("README")).toBeTruthy();
   expect(screen.queryByText("6 B")).toBeNull();

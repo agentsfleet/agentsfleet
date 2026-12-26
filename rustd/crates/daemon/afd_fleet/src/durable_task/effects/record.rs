@@ -9,7 +9,7 @@ use crate::{
     error::query,
 };
 use af_core::id::Uuid7;
-use af_wire::durable_task::DurableTaskEffectInput;
+use af_wire::durable_task::{DurableTaskEffectInput, PUBLICATION_TIME};
 
 pub(in crate::durable_task) struct PublicationPermit<'a> {
     deadline: jiff::Timestamp,
@@ -48,6 +48,23 @@ impl<'a> PublicationPermit<'a> {
     }
 }
 
+/// When a write that starts now must be over: after [`PUBLICATION_TIME`], or at
+/// the task's own end. The runner's heartbeat is renewed beside the write, so
+/// its last instant proves the run alive and never ends the write.
+async fn write_until(
+    connection: &mut sqlx::PgConnection,
+    run: DurableTaskRun<'_>,
+    current: &crate::durable_task::guard::RunRow,
+) -> Result<jiff::Timestamp> {
+    let now = af_core::clock::now();
+    if current.run_expires_at.min(current.thread_expires_at) <= now {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
+    let whole = af_core::clock::after(now, PUBLICATION_TIME);
+    let end = crate::run::deadline::read(connection, run.run_id).await?;
+    Ok(end.map_or(whole, |end| end.min(whole)))
+}
+
 pub(super) async fn issue<'a>(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
@@ -57,13 +74,7 @@ pub(super) async fn issue<'a>(
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
-    let deadline = owned
-        .current
-        .run_expires_at
-        .min(owned.current.thread_expires_at);
-    if deadline <= af_core::clock::now() {
-        return Err(DurableTaskRefusal::StaleState.into());
-    }
+    let deadline = write_until(&mut tx, run, &owned.current).await?;
     if i64::try_from(owned.snapshot.context.generation)
         .map_err(|_overflow| DurableTaskRefusal::StaleState)?
         != effect.durable_task_generation

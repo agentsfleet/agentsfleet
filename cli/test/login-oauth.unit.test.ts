@@ -128,7 +128,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
           expect(input.token ? Redacted.value(input.token) : null).toBe(TEST_JWT);
           return Effect.succeed(IDENTITY as T);
         }
-        if (input.path.startsWith("/v1/tenants/me/workspaces?")) {
+        if (input.path.split("?")[0] === "/v1/tenants/me/workspaces") {
           return Effect.succeed({ items: [], tenant_id: "t", total: null, next_cursor: null } as T);
         }
         return Effect.die(`unexpected ${input.path}`);

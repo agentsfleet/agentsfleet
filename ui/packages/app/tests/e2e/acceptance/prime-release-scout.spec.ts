@@ -12,7 +12,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import type { TurnDetail } from "@/lib/api/turns";
 import { TRIGGER_KIND, TriggerSchema } from "@/lib/api/fleet-detail";
-import { SCHEDULE_RUN_STATE, ScheduleSchema, type Schedule } from "@/lib/api/schedule-types";
+import { SCHEDULE_RUN_STATE, SchedulePageSchema, type Schedule } from "@/lib/api/schedule-types";
 import { DURABLE_TASK_STATUS } from "@/lib/api/tasks";
 import { readDurableTaskActivityHistory } from "@/lib/task-activity";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
@@ -42,7 +42,6 @@ const TASK_TIMEOUT_MS = 720_000;
 const VERIFIER = {scheme: "body-hex-sha256", header: "x-owl-signature"} as const;
 const SIGNATURE_INVALID = "UZ-WH-010";
 const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled];
-const SchedulesSchema = z.object({schedules: z.array(ScheduleSchema)});
 const TriggersSchema = z.object({items: z.array(TriggerSchema)});
 const AcceptedSchema = z.object({turn_id: z.string().min(1), replayed: z.boolean()});
 const RefusedSchema = z.object({error_code: z.string()});
@@ -92,7 +91,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   };
   const fleetPath = () => `/v1/workspaces/${workspaceId}/fleets/${primed().id}`;
   const schedules = async (): Promise<Schedule[]> =>
-    SchedulesSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/schedules`))).schedules;
+    SchedulePageSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/schedules`))).items;
   const tasks = async () =>
     TasksSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/durable_tasks`))).items;
   const taskDetail = async (taskId: string) =>

@@ -30,6 +30,8 @@ pub(crate) struct Sent {
     pub(crate) cache_key: String,
     /// Whether it asked to be sent once, whatever refuses it.
     pub(crate) single_attempt: bool,
+    /// The most it let the model write.
+    pub(crate) max_output_tokens: Option<u32>,
 }
 
 /// One scripted turn: the chunks it streams, then the failure it ends on.
@@ -85,9 +87,23 @@ impl Script {
         }])
     }
 
+    /// The same model, its turn at `index` refused instead of answered.
+    pub(crate) fn refusing(mut self, index: usize, failure: fn() -> af_providers::Error) -> Self {
+        let turns = Arc::get_mut(&mut self.replay.turns).expect("no provider holds the turns yet");
+        let turn = turns.turns.get_mut(index).expect("a scripted turn");
+        turn.failure = Some(failure);
+        self
+    }
+
     /// The same model, reading text alone.
     pub(crate) fn text_only(mut self) -> Self {
         self.replay.inputs = Inputs::TEXT;
+        self
+    }
+
+    /// The same model, silent for `delay` before each turn.
+    pub(crate) fn slowed(mut self, delay: std::time::Duration) -> Self {
+        self.replay.delay = Some(delay);
         self
     }
 
@@ -108,6 +124,7 @@ impl Script {
                 turns,
                 sent,
                 inputs: Inputs::TEXT_AND_IMAGE,
+                delay: None,
             },
             received: Mutex::new(received),
             seen: Mutex::default(),
@@ -135,6 +152,8 @@ pub(crate) struct Replay {
     sent: mpsc::Sender<Sent>,
     /// The input kinds the scripted model reads.
     inputs: Inputs,
+    /// How long it stays silent before each turn.
+    delay: Option<std::time::Duration>,
 }
 
 impl Connect for Replay {
@@ -182,11 +201,21 @@ impl Model for Replay {
             messages: request.messages.to_vec(),
             cache_key: request.cache_key.to_owned(),
             single_attempt: request.single_attempt,
+            max_output_tokens: request.max_output_tokens,
         };
         self.sent.send(sent).expect(RECEIVER_HELD);
         let index = self.turns.next.fetch_add(1, Ordering::Relaxed);
         let turn = self.turns.turns.get(index).map(Turn::replay);
-        futures_util::stream::iter(turn.unwrap_or_default()).boxed()
+        let answer = futures_util::stream::iter(turn.unwrap_or_default());
+        match self.delay {
+            None => answer.boxed(),
+            Some(delay) => futures_util::stream::once(async move {
+                tokio::time::sleep(delay).await;
+                answer
+            })
+            .flatten()
+            .boxed(),
+        }
     }
 
     fn inputs(&self) -> Inputs {

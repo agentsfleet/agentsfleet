@@ -6,14 +6,21 @@ use guffbolt::{Conversation as _, Message, Request, Window};
 pub(super) struct Estimator<'a, 's, 'run> {
     pub(super) source: &'a Source<'a>,
     pub(super) harness: &'a Harness<'s, 'run>,
+    /// The provider's estimate of the request measured last, which is the one
+    /// a plan sends next.
+    pub(super) last: u64,
 }
 impl Estimator<'_, '_, '_> {
-    fn measure(&self, request: Request<'_>) -> af_context::Result<u64> {
-        self.harness
+    /// The provider's estimate, corrected by what this loop's own calls cost.
+    fn measure(&mut self, request: Request<'_>) -> af_context::Result<u64> {
+        let estimate = self
+            .harness
             .shared
             .provider
             .measure(request)
-            .map_err(af_context::Error::boundary)
+            .map_err(af_context::Error::boundary)?;
+        self.last = estimate;
+        Ok(self.harness.context.load.measured(estimate))
     }
 }
 impl TokenEstimator for Estimator<'_, '_, '_> {

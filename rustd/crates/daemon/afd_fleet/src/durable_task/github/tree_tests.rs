@@ -1,6 +1,6 @@
 //! The tested tree is rebuilt from the expected head before any ref moves:
-//! each change lands on a regular file, under directories, once, within one
-//! MiB, and the rebuilt tree must be the tested one.
+//! each change lands on a regular file, under directories, once, and the
+//! rebuilt tree must be the tested one.
 
 #![expect(
     clippy::expect_used,
@@ -116,8 +116,6 @@ async fn a_nested_write_and_a_deletion_rebuild_the_tested_tree() {
             &json!([{"path": "lib.rs", "mode": "100644", "sha": "9999999999999999999999999999999999999999"}]),
             false,
         ),
-        object("5555555555555555555555555555555555555555"),
-        tree(&root, false),
         object(TESTED),
     ])
     .await;
@@ -129,10 +127,69 @@ async fn a_nested_write_and_a_deletion_rebuild_the_tested_tree() {
     let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
 
     assert_eq!(outcome(rebuilt), Ok(()));
+    assert_eq!(origin.requests(), [COMMIT, ROOT, SOURCE_TREE, TREES]);
     assert_eq!(
-        origin.requests(),
-        [COMMIT, ROOT, SOURCE_TREE, BLOBS, ROOT, TREES]
+        origin.last_body(),
+        json!({"base_tree": BASE, "tree": [
+            {"path": "src/lib.rs", "mode": "100644", "type": "blob", "content": "fix"},
+            {"path": "README.md", "mode": "100644", "type": "blob", "sha": null},
+        ]})
     );
+}
+
+// Value: protects=bytes that are not text, and an empty file, reach GitHub
+// unchanged; fails_when=a file with a NUL or a byte outside UTF-8 travels as
+// text, or an empty one as text GitHub does not say it takes;
+// seam=the blob each such file is written as, and the tree that names it.
+#[tokio::test]
+async fn bytes_that_are_not_text_and_an_empty_file_are_written_as_blobs_of_their_own() {
+    for bytes in ["AP8=", "YQBi", ""] {
+        let origin = Origin::start(vec![
+            commit(),
+            tree(&json!([]), false),
+            object("5555555555555555555555555555555555555555"),
+            object(TESTED),
+        ])
+        .await;
+        let effect = input(vec![change("logo.png", Some(bytes))]);
+
+        let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
+
+        assert_eq!(outcome(rebuilt), Ok(()));
+        assert_eq!(origin.requests(), [COMMIT, ROOT, BLOBS, TREES], "{bytes}");
+        assert_eq!(
+            origin.last_body(),
+            json!({"base_tree": BASE, "tree": [{"path": "logo.png", "mode": "100644",
+                "type": "blob", "sha": "5555555555555555555555555555555555555555"}]})
+        );
+    }
+}
+
+// Value: protects=a change of many files publishes before its authority lapses
+// and inside GitHub's request limits; fails_when=requests grow with the files
+// instead of the folders; seam=ninety files in one known folder, thirty in one
+// the base does not hold.
+#[tokio::test]
+async fn a_change_of_many_files_reads_each_folder_once() {
+    let root = json!([{"path": "src", "mode": "040000", "sha": SOURCE}]);
+    let origin = Origin::answering(4, move |line| match line {
+        COMMIT => commit(),
+        ROOT => tree(&root, false),
+        SOURCE_TREE => tree(&json!([]), false),
+        _ => object(TESTED),
+    })
+    .await;
+    let known = (0..90).map(|number| change(&format!("src/{number}.rs"), Some(FIX)));
+    let new = (0..30).map(|number| change(&format!("new/deep/{number}.rs"), Some(FIX)));
+    let effect = input(known.chain(new).collect());
+
+    let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
+
+    assert_eq!(outcome(rebuilt), Ok(()));
+    assert_eq!(origin.requests(), [COMMIT, ROOT, SOURCE_TREE, TREES]);
+    let written = origin.last_body();
+    let entries = written.pointer("/tree").and_then(Value::as_array);
+    assert_eq!(entries.map(Vec::len), Some(120));
 }
 
 #[tokio::test]
@@ -153,28 +210,27 @@ async fn a_head_that_is_not_the_expected_commit_is_an_invalid_target() {
     assert_eq!(origin.requests(), [COMMIT]);
 }
 
-/// `docs` is written first; `docs/a.md` beneath it is refused before any
-/// request for it.
+/// A path cannot be a file and a folder, or change twice: refused in any order,
+/// before any request.
 #[tokio::test]
-async fn a_change_beneath_an_earlier_change_is_an_invalid_target() {
-    let origin = Origin::start(vec![
-        commit(),
-        tree(&json!([]), false),
-        object("5555555555555555555555555555555555555555"),
-    ])
-    .await;
-    let effect = input(vec![
-        change("docs", Some(FIX)),
-        change("docs/a.md", Some(FIX)),
-    ]);
+async fn a_change_beneath_or_beside_itself_is_an_invalid_target() {
+    for paths in [
+        ["docs", "docs/a.md"],
+        ["docs/deep/a.md", "docs"],
+        ["docs", "docs"],
+    ] {
+        let origin = Origin::start(Vec::new()).await;
+        let effect = input(paths.map(|path| change(path, Some(FIX))).into());
 
-    let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
+        let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
 
-    assert_eq!(
-        outcome(rebuilt),
-        Err(Some(DurableTaskRefusal::InvalidTarget))
-    );
-    assert_eq!(origin.requests(), [COMMIT, ROOT, BLOBS]);
+        assert_eq!(
+            outcome(rebuilt),
+            Err(Some(DurableTaskRefusal::InvalidTarget)),
+            "{paths:?}"
+        );
+        assert_eq!(origin.requests(), Vec::<String>::new());
+    }
 }
 
 #[tokio::test]
@@ -214,24 +270,19 @@ async fn a_truncated_listing_a_missing_deletion_or_an_irregular_entry_is_an_inva
 }
 
 #[tokio::test]
-async fn a_rebuilt_tree_that_is_not_the_tested_one_is_an_invalid_target() {
+async fn a_rebuilt_tree_that_is_not_the_tested_one_says_so() {
     for rebuilt_sha in [BASE, "3333333333333333333333333333333333333333"] {
-        let origin = Origin::start(vec![
-            commit(),
-            tree(&json!([]), false),
-            object("5555555555555555555555555555555555555555"),
-            object(rebuilt_sha),
-        ])
-        .await;
+        let origin =
+            Origin::start(vec![commit(), tree(&json!([]), false), object(rebuilt_sha)]).await;
         let effect = input(vec![change("README.md", Some(FIX))]);
 
         let rebuilt = reproduce(&origin.session(false), &target(), &effect).await;
 
         assert_eq!(
             outcome(rebuilt),
-            Err(Some(DurableTaskRefusal::InvalidTarget)),
+            Err(Some(DurableTaskRefusal::TreeDiffers)),
             "{rebuilt_sha}"
         );
-        assert_eq!(origin.requests(), [COMMIT, ROOT, BLOBS, TREES]);
+        assert_eq!(origin.requests(), [COMMIT, ROOT, TREES]);
     }
 }

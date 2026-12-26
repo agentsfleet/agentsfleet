@@ -84,7 +84,10 @@ impl Github {
         // Any open pull request in a bound repository may be the target: the
         // workspace's installation is the consent. Its own base stands, so no
         // base is checked here.
-        check(&pr, repository, None)?;
+        if !pr.base.repo.full_name.eq_ignore_ascii_case(repository) {
+            return Err(DurableTaskRefusal::InvalidTarget.into());
+        }
+        check(&pr, None)?;
         let branch: Branch = session
             .get(&path(&["repos", owner, name, "branches", &pr.head.name])?)
             .await?;
@@ -120,12 +123,11 @@ impl Github {
 
 /// Refuses a pull request that is not an open, same-repository one with a
 /// head of its own; `base`, once bound, refuses a retargeted pull request.
-fn check(pr: &PullRequest, repository: &str, base: Option<&str>) -> Result<()> {
+fn check(pr: &PullRequest, base: Option<&str>) -> Result<()> {
     if pr.number == 0
         || pr.state != "open"
         || pr.merged
         || pr.head.repo.id != pr.base.repo.id
-        || !pr.base.repo.full_name.eq_ignore_ascii_case(repository)
         || base.is_some_and(|bound| pr.base.name != bound)
         || pr.head.name == pr.base.name
         || pr.head.name == pr.base.repo.default_branch
@@ -150,7 +152,9 @@ impl BoundPr {
                 &self.number.to_string(),
             ])?)
             .await?;
-        check(&pr, &self.repository, Some(&self.base))?;
+        // A renamed repository answers under its new name; its identifier,
+        // compared below, is what it was bound by.
+        check(&pr, Some(&self.base))?;
         let branch: Branch = session
             .get(&path(&["repos", owner, name, "branches", &self.branch])?)
             .await?;

@@ -27,8 +27,6 @@ const Summary = z.object({
   id: Identity, title: z.string().min(1), status: Status, resource_version: Count,
   generation: Count, created_at: Instant,
 });
-const TASK_READ_TIMEOUT_MS = 10_000;
-const TASK_WRITE_TIMEOUT_MS = 30_000;
 const Page = z.object({items: z.array(Summary), next_cursor: z.string().min(1).nullable()});
 const Detail = z.object({
   publication: z.object({effect_id: Identity, ordinal: Count,
@@ -58,12 +56,12 @@ export type DurableTaskStatement = z.infer<typeof Statement>;
 type DurableTaskStatementEdit = {id: string; question: string; criteria: DurableTaskStatement["question"]["criteria"]};
 export type DurableTaskControl = "paused" | "ready" | "cancelled";
 export type DurableTaskChange = {kind: "confirmed"; value: DurableTaskDetail} | {kind: "failed"; reason: "access" | "changed" | "limited" | "unconfirmed" | "invalid"};
-export type DurableTaskReadFailure = "access" | "missing" | "timeout" | "unreachable" | "invalid";
+export type DurableTaskReadFailure = "access" | "missing" | "unreachable" | "invalid";
 export type DurableTaskRead<T> = {kind: "ready"; value: T} | {kind: "failed"; reason: DurableTaskReadFailure};
 
 /** Browser reads stay on authenticated same-origin routes; no bearer enters the UI. */
 export async function readDurableTasks(workspaceId: string, fleetId: string, signal: AbortSignal): Promise<DurableTaskRead<DurableTaskPage>> {
-  const path = `/live${fleetPath(workspaceId, fleetId)}/durable_tasks?limit=100`;
+  const path = `/live${fleetPath(workspaceId, fleetId)}/durable_tasks`;
   const items = new Map<string, DurableTaskSummary>();
   const cursors = new Set<string>();
   let next = path;
@@ -78,7 +76,7 @@ export async function readDurableTasks(workspaceId: string, fleetId: string, sig
     if (cursor === null) return {kind: "ready", value: {items: [...items.values()], next_cursor: null}};
     if (cursors.has(cursor)) return {kind: "failed", reason: "invalid"};
     cursors.add(cursor);
-    next = `${path}&starting_after=${encodeURIComponent(cursor)}`;
+    next = `${path}?starting_after=${encodeURIComponent(cursor)}`;
   }
   return {kind: "failed", reason: "unreachable"};
 }
@@ -88,20 +86,18 @@ export function readDurableTask(workspaceId: string, fleetId: string, durableTas
 }
 
 async function read<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, tagged = false): Promise<DurableTaskRead<T>> {
-  const timeout = AbortSignal.timeout(TASK_READ_TIMEOUT_MS);
-  const bounded = AbortSignal.any([signal, timeout]);
   let response: Response;
   try {
-    response = await fetch(path, {signal: bounded, redirect: "manual", cache: "no-store"});
+    response = await fetch(path, {signal, redirect: "manual", cache: "no-store"});
   } catch {
-    return {kind: "failed", reason: timeout.aborted ? "timeout" : "unreachable"};
+    return {kind: "failed", reason: "unreachable"};
   }
   if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") return {kind: "failed", reason: "access"};
   if (response.status === 404) return {kind: "failed", reason: "missing"};
   if (!response.ok) return {kind: "failed", reason: "unreachable"};
   let value: unknown;
   try { value = await response.json(); }
-  catch { return {kind: "failed", reason: timeout.aborted ? "timeout" : "invalid"}; }
+  catch (cause) { return {kind: "failed", reason: cause instanceof SyntaxError ? "invalid" : "unreachable"}; }
   if (tagged && typeof value === "object" && value !== null && !Array.isArray(value)) value = withTag(value, response);
   const result = schema.safeParse(value);
   return result.success ? {kind: "ready", value: result.data} : {kind: "failed", reason: "invalid"};
@@ -136,7 +132,7 @@ async function changeDurableTask(workspace: string, fleet: string, task: Durable
   if (!task.etag) return {kind: "failed", reason: "changed"};
   try {
     const response = await fetch(`/live${fleetPath(workspace, fleet)}/durable_tasks/${encodeURIComponent(task.context.durable_task_id)}`, {
-      method: "PATCH", redirect: "manual", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(TASK_WRITE_TIMEOUT_MS)]),
+      method: "PATCH", redirect: "manual", cache: "no-store", signal,
       headers: {"Content-Type": "application/json", "If-Match": task.etag},
       body: JSON.stringify({...mutation, expected_generation: task.context.generation}),
     });

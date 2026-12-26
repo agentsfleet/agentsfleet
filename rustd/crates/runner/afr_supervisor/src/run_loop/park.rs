@@ -179,7 +179,7 @@ impl Run<'_> {
             .is_some_and(super::recovery::State::is_durable_task);
         let recoverable = matches!(ending, Ending::Ran { output, .. } if output.recovery.is_some());
         let ran_out = (ending.parkable() || recoverable) && !self.interrupt.is_cancelled();
-        if !(ran_out && taking_runs && sandbox.state() == SandboxState::Running) {
+        if !(ran_out && sandbox.state() == SandboxState::Running) {
             if durable {
                 super::recovery::capture_unavailable(ending);
             }
@@ -194,9 +194,11 @@ impl Run<'_> {
         };
         self.capture_final(sandbox.as_ref(), recovery.as_ref(), ending)
             .await;
-        // Durable tasks and subagents run in isolated sandboxes and never
-        // overwrite the fleet chat's parked sandbox.
-        if durable
+        // Durable tasks, subagents, and draining runners (`!taking_runs`) never
+        // park the sandbox for reuse, though finished durable tasks still keep
+        // their final capture above.
+        if !taking_runs
+            || durable
             || self.payload.durable_task.is_some()
             || self.payload.subagent.is_some()
             || !ending.parkable()

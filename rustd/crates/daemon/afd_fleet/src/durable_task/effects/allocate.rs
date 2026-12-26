@@ -11,7 +11,7 @@ use crate::{
 };
 use af_core::clock;
 use af_core::id::Uuid7;
-use af_wire::durable_task::DurableTaskEffectInput;
+use af_wire::durable_task::{DurableTaskEffectInput, PUBLICATION_TIME};
 use sqlx::{PgConnection, types::Json};
 
 #[derive(sqlx::FromRow)]
@@ -97,7 +97,7 @@ pub(super) async fn reserve(
         .bind(&input.expected_head)
         .bind(&input.tested_tree)
         .bind(digest)
-        .bind(super::PREPARATION_SECONDS)
+        .bind(PUBLICATION_TIME.as_secs_f64())
         .bind(
             i64::try_from(target.target.repository_id)
                 .map_err(|_overflow| DurableTaskRefusal::InvalidTarget)?,

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use af_wire::durable_task::PUBLICATION_TIME;
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use url::Url;
@@ -19,6 +20,7 @@ const BEARER: &str = "Bearer ";
 /// failure, unless the runner's file chooses another. It must outlast the
 /// daemon's message deadline (asserted below, and checked against a chosen
 /// one at boot); renewal races its own deadline rather than relying on this.
+// limit: RN14
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 // The daemon bounds a message post by its own deadline and answers
@@ -38,6 +40,9 @@ const DETAIL_TOKEN_UNPRINTABLE: &str =
 pub(crate) struct HttpRunnerApi {
     client: reqwest::Client,
     base: Url,
+    /// How long a publication may take: the daemon rebuilds the change on
+    /// GitHub, then writes it there, and only then answers.
+    publication: Duration,
 }
 
 impl HttpRunnerApi {
@@ -62,6 +67,7 @@ impl HttpRunnerApi {
         Ok(Self {
             client,
             base: config.api_url().clone(),
+            publication: config.tuning().call_timeout + PUBLICATION_TIME * 2,
         })
     }
 }
@@ -88,6 +94,11 @@ impl RunnerApi for HttpRunnerApi {
                 .body(body),
             Some(body) => request.header(CONTENT_TYPE, APPLICATION_JSON).body(body),
             None => request,
+        };
+        let request = if call.verb == super::Verb::DurableTaskEffectPublish {
+            request.timeout(self.publication)
+        } else {
+            request
         };
         let response = request.send().await.map_err(error::transport(call.verb))?;
         let status = response.status();

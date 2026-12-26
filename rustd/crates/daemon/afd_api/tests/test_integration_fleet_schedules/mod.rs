@@ -66,7 +66,7 @@ fn field<'d>(document: &'d Value, name: &str) -> &'d str {
 
 /// The rows a page carries.
 fn schedules(page: &Value) -> Vec<Value> {
-    page.get("schedules")
+    page.get("items")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()

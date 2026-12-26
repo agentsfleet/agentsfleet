@@ -16,7 +16,7 @@ CREATE TABLE fleet.access_restrictions (
         UNIQUE (fleet_id, resource_namespace, resource_name)
 );
 
--- Supports workspace secret and connector restriction fan-out reads (`select_secret_access.sql`).
+-- Supports workspace secret and app restriction fan-out reads (`select_secret_access.sql`).
 CREATE INDEX idx_fleet_access_restrictions_namespace_name
     ON fleet.access_restrictions (resource_namespace, resource_name);
 

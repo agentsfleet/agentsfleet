@@ -191,9 +191,10 @@ impl NoWork {
     pub(super) async fn live_list_subagents(
         live: Option<Arc<afd_fleet::run::RunService>>,
         standing: &afd_fleet::run::Standing,
-    ) -> afd_fleet::Result<Vec<afd_fleet::subagent::SubagentRow>> {
+        walk: &af_core::paging::Walk,
+    ) -> afd_fleet::Result<af_core::paging::Walked<afd_fleet::subagent::SubagentRow>> {
         match live {
-            Some(service) => RunPlane::list_tree_subagents(service.as_ref(), standing).await,
+            Some(service) => RunPlane::list_tree_subagents(service.as_ref(), standing, walk).await,
             None => Err(afd_fleet::Error::run_not_found()),
         }
     }

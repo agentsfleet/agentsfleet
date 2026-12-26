@@ -28,7 +28,6 @@ export interface HttpRequestInput {
   readonly headers?: Record<string, string>;
   readonly body?: unknown;
   readonly token?: Redacted.Redacted<string> | undefined;
-  readonly timeoutMs?: number;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -64,6 +63,9 @@ const isFetchFailed = (cause: unknown): boolean => {
 
 export const ERR_WORKSPACE_NAME_EXISTS = "UZ-WORKSPACE-001" as const;
 const ERR_INSUFFICIENT_SCOPE = "UZ-AUTH-022";
+const ERR_RATE_LIMITED = "UZ-API-001";
+// not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
+const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
 const WORKSPACE_NAME_EXISTS_SUGGESTION =
   "run `agentsfleet workspace list`, then `agentsfleet workspace use <workspace_id>`, or choose another name";
 
@@ -74,6 +76,9 @@ const apiErrorSuggestion = (cause: ApiError, status: number): string => {
   if (cause.code === ERR_WORKSPACE_NAME_EXISTS) {
     return WORKSPACE_NAME_EXISTS_SUGGESTION;
   }
+  if (status === 429) {
+    return "rate limit reached; wait briefly and retry";
+  }
   return status === 401 || status === 403
     ? "re-authenticate with `agentsfleet login`; if you logged into a different server, check the target API URL (--api / AGENTSFLEET_API_URL)"
     : "verify the request payload and retry";
@@ -82,13 +87,28 @@ const apiErrorSuggestion = (cause: ApiError, status: number): string => {
 // The daemon writes a `user_message` for a person and a `detail` for a log.
 // The CLI rendered the log one under the ✕ glyph, so an operator read
 // a storage diagnostic where the daemon had already written the sentence
-// naming what to fix. Prefer the human one wherever it was sent.
-const renderedDetail = (cause: ApiError): string =>
-  readProblemDetails(cause.body).userMessage ?? cause.message;
+// naming what to fix. Prefer the human one wherever it was sent, except for a
+// request the person can correct: its human sentence is the same whatever was
+// wrong, and only the `detail` names the field and its rule, which this CLI
+// keeps no copy of.
+const CORRECTABLE_CODES: ReadonlySet<string | undefined> = new Set(["UZ-REQ-001", "UZ-REQ-002"]);
+const renderedDetail = (cause: ApiError): string => {
+  const { detail, userMessage } = readProblemDetails(cause.body);
+  return (CORRECTABLE_CODES.has(cause.code) ? detail : undefined) ?? userMessage ?? cause.message;
+};
+
+// A server that refuses a file can close the connection before it has read all
+// of it, so the break may be the answer and not the network.
+const uploadBroken = (url: string): NetworkError => new NetworkError({
+  detail: "the connection closed while your files were being sent",
+  suggestion: "check whether the message arrived before you send it again; a file may be larger than the server takes",
+  url,
+});
 
 const toCliError = (
   url: string,
   cause: unknown,
+  uploading: boolean,
 ): NetworkError | ServerError => {
   if (cause instanceof ApiError) {
     const status = cause.status ?? 0;
@@ -113,6 +133,7 @@ const toCliError = (
     });
   }
   if (isFetchFailed(cause)) {
+    if (uploading && cause instanceof TypeError && DROP_CODES.has(socketCode(cause) ?? "")) return uploadBroken(url);
     return new NetworkError({
       transient: true,
       detail: `cannot reach agentsfleet API at ${url}`,
@@ -199,10 +220,31 @@ const attemptRecord = (method: string, path: string, status: number | undefined,
   `${TRACE_ATTEMPT} method=${method} endpoint=${endpointOf(path)} ` +
   `status=${status ?? STATUS_NONE} duration_ms=${durationMs}`;
 
+const canAutoRetryRateLimit = (method: HttpMethod, rawBody: unknown): boolean =>
+  method === HTTP_METHOD.get ||
+  (typeof rawBody === "object" &&
+    rawBody !== null &&
+    !(rawBody instanceof FormData) &&
+    "operation_id" in rawBody &&
+    typeof rawBody.operation_id === "string" &&
+    rawBody.operation_id.trim().length > 0);
+
+// limit: CH05
+const MAX_RETRY_AFTER_MS = 60_000;
+
+const waitRetryDelay = async (ms: number, signal: AbortSignal): Promise<void> => {
+  signal.throwIfAborted();
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+};
+
 const makeLive = (
   apiUrl: string,
   fetchImpl: FetchImpl | undefined,
-  defaultTimeoutMs: number | undefined,
   progress?: Effect.Effect<never>,
 ): HttpClientShape => ({
   request: <T = unknown>(
@@ -224,26 +266,40 @@ const makeLive = (
     const trace: string[] = [];
     const request = Effect.tryPromise({
       try: async (signal) => {
-        const startedAt = Date.now();
-        try {
-          const timeoutMs = input.timeoutMs ?? defaultTimeoutMs;
-          const result = await apiRequest(url, {
-            method,
-            signal: input.signal ? AbortSignal.any([input.signal, signal]) : signal,
-            headers,
-            ...(body !== undefined ? { body } : {}),
-            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-            ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-          });
-          trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
-          return result as T;
-        } catch (err) {
-          const status = err instanceof ApiError ? err.status : undefined;
-          trace.push(attemptRecord(method, input.path, status, Date.now() - startedAt));
-          throw err;
+        const combinedSignal = input.signal ? AbortSignal.any([input.signal, signal]) : signal;
+        for (let attempt = 0; ; attempt += 1) {
+          const startedAt = Date.now();
+          try {
+            const result = await apiRequest(url, {
+              method,
+              signal: combinedSignal,
+              headers,
+              ...(body !== undefined ? { body } : {}),
+              ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+            });
+            trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
+            return result as T;
+          } catch (err) {
+            const status = err instanceof ApiError ? err.status : undefined;
+            trace.push(attemptRecord(method, input.path, status, Date.now() - startedAt));
+            if (
+              attempt === 0 &&
+              err instanceof ApiError &&
+              err.status === 429 &&
+              err.code === ERR_RATE_LIMITED &&
+              canAutoRetryRateLimit(method, input.body)
+            ) {
+              const delayMs = err.retryAfterMs ?? RATE_LIMIT_FALLBACK_DELAY_MS;
+              if (delayMs <= MAX_RETRY_AFTER_MS) {
+                await waitRetryDelay(delayMs, combinedSignal);
+                continue;
+              }
+            }
+            throw err;
+          }
         }
       },
-      catch: (cause) => toCliError(url, cause),
+      catch: (cause) => toCliError(url, cause, multipart),
     });
     // Terminal output belongs to the request scope. A failed draw must not
     // interrupt a write that the server may already have accepted.
@@ -263,9 +319,7 @@ export const httpClientLayer: Layer.Layer<HttpClient, never, CliConfig> =
     HttpClient,
     Effect.gen(function* () {
       const config = yield* CliConfig;
-      return HttpClient.of(
-        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
-      );
+      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
     }),
   );
 
@@ -275,9 +329,7 @@ export const httpClientWithProgressLayer = Layer.effect(
     const config = yield* CliConfig;
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || !output.stdoutIsTty) {
-      return HttpClient.of(
-        makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs),
-      );
+      return HttpClient.of(makeLive(config.apiUrl, config.fetchImpl));
     }
     // Requests can overlap. Only the terminal animation takes a permit.
     const slot = yield* Semaphore.make(1);
@@ -288,7 +340,7 @@ export const httpClientWithProgressLayer = Layer.effect(
       ),
     ));
     return HttpClient.of(
-      makeLive(config.apiUrl, config.fetchImpl, config.httpTimeoutMs, progress),
+      makeLive(config.apiUrl, config.fetchImpl, progress),
     );
   }),
 );

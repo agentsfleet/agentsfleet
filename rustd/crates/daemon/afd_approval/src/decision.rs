@@ -8,9 +8,6 @@
 //! cannot express it, and no statement here needs a guard against it. That is
 //! the whole reason the operator side does not reuse the reader's enum.
 //!
-//! `timed_out` is not one either: nothing expires a gate. A read derives it
-//! for an unanswered gate past its deadline, and the gate stays answerable.
-//!
 //! The spellings come from [`afd_api_wire::approval::status`], shared with the
 //! reader rather than copied: a drift between the two would make a row one
 //! plane wrote the other could not read, and the gate would sit pending forever
@@ -52,11 +49,9 @@ mod tests {
         assert_eq!(Decision::Approved.as_str(), status::APPROVED);
         assert_eq!(Decision::Denied.as_str(), status::DENIED);
         assert_eq!(Decision::Answered.as_str(), status::ANSWERED);
-        // And none of them is the state a gate waits in, nor the one a read
-        // derives for a gate past its deadline.
+        // And none of them is the state a gate waits in.
         for decision in [Decision::Approved, Decision::Denied, Decision::Answered] {
             assert_ne!(decision.as_str(), status::PENDING);
-            assert_ne!(decision.as_str(), status::TIMED_OUT);
         }
     }
 }

@@ -27,7 +27,7 @@ test("fleet_steer_binary_reaches_a_fleet_by_name", async () => {
   }, async (apiUrl, calls) => {
     const env = composeEnv({ AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_STATE_DIR: stateDir, NO_COLOR: "1" });
 
-    for (const value of ["@agent_bob", "@", `@${"a".repeat(65)}`]) {
+    for (const value of ["@agent_bob", "@"]) {
       const refused = await runFleetctl(["fleet", "steer", value, "retry", "--json"], { env });
       expect({ value, code: refused.code, error: JSON.parse(refused.stderr).error.code }).toEqual({
         value, code: VALIDATION_EXIT_CODE, error: "INVALID_ARGUMENT",

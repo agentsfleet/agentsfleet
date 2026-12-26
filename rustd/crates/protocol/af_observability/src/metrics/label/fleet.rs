@@ -2,6 +2,7 @@
 
 use crate::metrics::label::closed_set;
 
+pub use super::delivery::{DeliveryLane, DeliveryStage};
 pub use super::run_cache::{CacheOutcome, RunCache};
 pub use super::runner_run::RunnerRun;
 
@@ -200,27 +201,6 @@ closed_set! {
         /// Another runner, once the keeper fell silent or could no longer
         /// run: degraded, or no longer active.
         OtherAfterLapse => "other_after_lapse",
-    }
-}
-
-closed_set! {
-    /// One measured boundary between event creation, the run, the first
-    /// streamed chunk, the report and the event's completion.
-    DeliveryStage {
-        /// Producer event timestamp to durable run issue.
-        EventToAssign => "event_to_assign",
-        /// Run issue to the first stream frame received by the daemon.
-        AssignToFirstChunk => "assign_to_first_chunk",
-        /// Producer event timestamp to first stream frame received by the daemon.
-        EventToFirstChunk => "event_to_first_chunk",
-        /// Execution invocation to its first safe stream chunk, as the runner measured it.
-        RunToFirstChunk => "run_to_first_chunk",
-        /// Producer event timestamp to the `turn_complete` publish: the whole round trip.
-        EventToComplete => "event_to_complete",
-        /// Run issue to the report's arrival at the daemon.
-        AssignToReport => "assign_to_report",
-        /// The report's arrival to the `turn_complete` publish.
-        ReportToComplete => "report_to_complete",
     }
 }
 

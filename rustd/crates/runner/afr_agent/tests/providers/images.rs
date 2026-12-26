@@ -198,6 +198,7 @@ async fn a_text_only_model_is_not_offered_the_image_tool() {
         base_url: format!("{}/v1", text_only_fake.base),
         dialect: None,
         max_output_tokens: 4096,
+        max_input_tokens: None,
         inputs: vec![af_wire::inference::InputKind::Text],
     });
     let (transport, _sent) = RecordingTransport::replying(200, "");

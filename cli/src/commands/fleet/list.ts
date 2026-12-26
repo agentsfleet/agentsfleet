@@ -12,6 +12,8 @@ import {
 } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { QUERY_STARTING_AFTER, wsFleetsPath } from "../../lib/api-paths.ts";
+import { parseRequestedLimit, readLimitedPages } from "../../lib/every-page.ts";
+import { nextPageCommand } from "../../lib/next-page.ts";
 import { ui, AGE_KEY } from "../../output/index.ts";
 import { decodeFleetPage } from "./read.ts";
 
@@ -48,10 +50,20 @@ export const listEffectFromFlags = Effect.fn("fleet.list")(function* (
 
   const wsId = yield* resolveWorkspaceId(flags.workspaceId, WORKSPACE_FLAG);
   const token = yield* resolveAuthToken;
-  const body = yield* http.request<Record<string, unknown>>({
-    path: buildPath(wsId, flags.startingAfter, flags.limit),
-    token,
-  });
+  const body = yield* readLimitedPages(
+    "fleet",
+    parseRequestedLimit(flags.limit),
+    flags.startingAfter,
+    (pageLimit, cursor) =>
+      Effect.gen(function* () {
+        const pageBody = yield* http.request<Record<string, unknown>>({
+          path: buildPath(wsId, cursor, pageLimit === undefined ? flags.limit : String(pageLimit)),
+          token,
+        });
+        yield* decodeFleetPage(pageBody);
+        return pageBody as Record<string, unknown> & { next_cursor?: string | null };
+      }),
+  );
   const res = yield* decodeFleetPage(body);
 
   if (output.format !== OUTPUT_FORMAT.text) {
@@ -81,7 +93,9 @@ export const listEffectFromFlags = Effect.fn("fleet.list")(function* (
   );
   if (res.next_cursor) {
     yield* output.info(
-      ui.dim(`More available. Next: agentsfleet fleet list --starting-after ${res.next_cursor}`),
+      ui.dim(`More available. Next: ${nextPageCommand("agentsfleet fleet list", {
+        "--workspace": flags.workspaceId, "--limit": flags.limit, "--starting-after": res.next_cursor,
+      })}`),
     );
   }
 });

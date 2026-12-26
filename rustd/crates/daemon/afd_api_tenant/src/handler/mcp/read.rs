@@ -36,7 +36,7 @@ pub(crate) async fn list<D: TenantPlane>(
     OrgContext(owned): OrgContext,
 ) -> Result<Response, Refusal> {
     let records = services
-        .connectors()
+        .apps()
         .mcp()
         .list(&owned.tenant)
         .await
@@ -79,7 +79,7 @@ pub(crate) async fn one<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
     let record = services
-        .connectors()
+        .apps()
         .mcp()
         .get(&owned.tenant, &id)
         .await

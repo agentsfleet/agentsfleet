@@ -58,7 +58,7 @@ impl StoredTrigger {
             .into_iter()
             .find_map(|trigger| match trigger {
                 Trigger::Webhook(hook) => Some(hook),
-                Trigger::Cron(_) | Trigger::Mention(_) => None,
+                Trigger::Mention(_) => None,
             }))
     }
 

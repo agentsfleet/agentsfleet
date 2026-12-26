@@ -46,6 +46,22 @@ pub(crate) enum ErrorKind {
     /// No authoritative, bounded task decision is available at this boundary.
     #[error("durable task preparation could not establish current authority")]
     DurableTaskDecision,
+    /// The goal check answered, and its answer is refused, invalid, about
+    /// other work, or picks no next step.
+    #[error("the goal check's answer could not be used")]
+    GoalUnreadable,
+    /// The goal check has no answer: its call's own receipt says why, or none
+    /// arrived in time.
+    #[error("the goal check was not answered: {failure:?}")]
+    GoalUnanswered {
+        failure: Option<af_wire::durable_task::DecisionReceipt>,
+    },
+    /// GitHub has not said yet whether the task's last publication landed.
+    #[error("the task's last publication is not confirmed yet")]
+    PublicationUnconfirmed,
+    /// A tool-free model step ended before its answer was whole.
+    #[error("a model step ended before its answer was whole")]
+    AnswerCut,
     /// A bounded task operation failed with its original cause retained.
     #[error("durable task boundary failed: {context}")]
     DurableTaskBoundary {
@@ -144,9 +160,12 @@ impl Error {
             | ErrorKind::RecoveryInvalid { .. }
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => error_code::RUN_CHECKPOINT_INCOMPATIBLE,
-            ErrorKind::DurableTaskDecision | ErrorKind::DurableTaskBoundary { .. } => {
-                error_code::INTERNAL_OPERATION_FAILED
-            }
+            ErrorKind::DurableTaskDecision
+            | ErrorKind::GoalUnreadable
+            | ErrorKind::GoalUnanswered { .. }
+            | ErrorKind::PublicationUnconfirmed
+            | ErrorKind::AnswerCut
+            | ErrorKind::DurableTaskBoundary { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::DurableTaskNative {
                 reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
             } => *code,
@@ -173,7 +192,12 @@ impl Error {
             | ErrorKind::RecoveryInvalid { .. }
             | ErrorKind::RecoveryBounds { .. }
             | ErrorKind::RecoveryMemory { .. } => None,
-            ErrorKind::DurableTaskDecision | ErrorKind::DurableTaskBoundary { .. } => None,
+            ErrorKind::DurableTaskDecision
+            | ErrorKind::GoalUnreadable
+            | ErrorKind::GoalUnanswered { .. }
+            | ErrorKind::PublicationUnconfirmed
+            | ErrorKind::AnswerCut
+            | ErrorKind::DurableTaskBoundary { .. } => None,
             ErrorKind::DurableTaskNative { .. }
             | ErrorKind::DurableTaskJson { .. }
             | ErrorKind::DurableTaskCrypto { .. }

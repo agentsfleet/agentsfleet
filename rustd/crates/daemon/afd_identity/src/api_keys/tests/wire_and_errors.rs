@@ -22,6 +22,7 @@ use crate::api_keys::wire::{
     to_summary,
 };
 use crate::api_keys::{ApiKeyStoreError, ClerkApiKeys};
+use crate::provider::USER_MAX_RESPONSE_BYTES;
 use crate::transport::Transport;
 
 fn push_scripted(state: &FakeClerkState, status: u16, body: &str) {
@@ -162,16 +163,21 @@ async fn manage_list_pagination_and_create_error_paths() {
     );
     {
         let mut keys = state.keys.lock().expect("lock");
-        for idx in 0..101usize {
-            let id = format!("ak_pg_{idx:03}");
+        // Past twenty pages, each page past 256 KiB.
+        let name = "k".repeat(3 * 1024);
+        for idx in 0..2_101usize {
+            let id = format!("ak_pg_{idx:04}");
             keys.insert(
                 id.clone(),
-                json!({"id": id, "name": format!("k-{idx}"), "subject": subject.as_str(),
+                json!({"id": id, "name": format!("{name}-{idx}"), "subject": subject.as_str(),
                        "revoked": false, "expired": false, "created_at": 1_700_000_000_000i64}),
             );
         }
     }
-    assert_eq!(client.list(&subject).await.expect("two pages").len(), 101);
+    assert_eq!(
+        client.list(&subject).await.expect("every page").len(),
+        2_101
+    );
 
     let fresh = Subject::new("user_create_err").expect("fresh");
     for (status, expected) in [
@@ -293,10 +299,10 @@ async fn client_send_handles_oversized_and_truncated_bodies() {
     let subject = Subject::new("user_cap").expect("subject");
     let mut big_resp = format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        300 * 1024
+        USER_MAX_RESPONSE_BYTES + 1
     )
     .into_bytes();
-    big_resp.extend(std::iter::repeat_n(b'a', 300 * 1024));
+    big_resp.extend(std::iter::repeat_n(b'a', USER_MAX_RESPONSE_BYTES + 1));
     let (big_base, big_task) = spawn_raw_responder(big_resp).await;
     let big_client = ClerkApiKeys::new(
         &big_base,

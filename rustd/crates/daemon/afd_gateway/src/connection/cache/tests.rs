@@ -6,7 +6,6 @@ use super::{
 };
 use crate::Result;
 use af_core::id::Uuid7;
-use af_wire::protocol::RUNS_MAX;
 use afd_fleet::run::AssignedRun;
 use jiff::Timestamp;
 
@@ -24,7 +23,7 @@ fn an_old_refresh_cannot_resurrect_a_reported_run() -> Result<()> {
     let cache = RunCache::default();
     let assigned = assigned_run()?;
     let id = assigned.run_id.clone();
-    cache.insert(assigned.clone(), Timestamp::UNIX_EPOCH)?;
+    cache.insert(assigned.clone());
     let revision = cache.0.read().revision;
     let snapshot = RunSnapshot::from_records([RunRecord::from(assigned)]);
     cache.forget(&id);
@@ -38,7 +37,7 @@ fn an_old_refresh_cannot_shorten_a_confirmed_renewal() -> Result<()> {
     let cache = RunCache::default();
     let assigned = assigned_run()?;
     let id = assigned.run_id.clone();
-    cache.insert(assigned.clone(), Timestamp::UNIX_EPOCH)?;
+    cache.insert(assigned.clone());
     let revision = cache.0.read().revision;
     let snapshot = RunSnapshot::from_records([RunRecord::from(assigned)]);
     cache.extend_all(Timestamp::MAX);
@@ -60,7 +59,7 @@ fn a_durable_cancel_still_applies_when_another_update_wins_the_refresh() -> Resu
     let cache = RunCache::default();
     let assigned = assigned_run()?;
     let id = assigned.run_id.clone();
-    cache.insert(assigned.clone(), Timestamp::UNIX_EPOCH)?;
+    cache.insert(assigned.clone());
     let revision = cache.0.read().revision;
     let mut record = RunRecord::from(assigned);
     record.cancelled = true;
@@ -91,7 +90,7 @@ fn an_assignment_records_a_run_a_concurrent_refresh_already_loaded() -> Result<(
     loaded.cancelled = true;
     loaded.expires_at = Timestamp::MAX;
     cache.apply(RunSnapshot::from_records([loaded]), revision, &[]);
-    cache.insert(assigned, Timestamp::UNIX_EPOCH)?;
+    cache.insert(assigned);
     let state = cache.0.read();
     assert_eq!(state.records.len(), 1);
     let kept = state
@@ -116,42 +115,15 @@ fn held(index: usize, expires_at: Timestamp) -> Result<AssignedRun> {
     })
 }
 
-/// A host at its worker bound gets a run back after one lapses; the lapsed
-/// record, which the next refresh would drop, must not end the connection.
+/// The issuer in the database is the one bound: a host's runs are all held,
+/// however many it was given.
 #[test]
-fn a_full_host_records_a_new_run_once_a_lapsed_one_is_dropped() -> Result<()> {
-    let now = Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(1);
-    let live = now + jiff::SignedDuration::from_secs(35);
+fn a_host_keeps_every_run_it_was_issued() -> Result<()> {
     let cache = RunCache::default();
-    for index in 1..RUNS_MAX {
-        cache.insert(held(index, live)?, now)?;
+    for index in 1..=65 {
+        cache.insert(held(index, Timestamp::MAX)?);
     }
-    let lapsed = held(RUNS_MAX, now)?;
-    cache.insert(lapsed.clone(), Timestamp::UNIX_EPOCH)?;
-    let reissued = held(RUNS_MAX + 1, live)?;
-    cache.insert(reissued.clone(), now)?;
-    let state = cache.0.read();
-    assert_eq!(state.records.len(), RUNS_MAX);
-    assert!(!state.records.contains_key(&lapsed.run_id));
-    assert!(state.records.contains_key(&reissued.run_id));
-    Ok(())
-}
-
-/// The bound itself stands: live runs are never dropped to admit another.
-#[test]
-fn a_full_host_of_live_runs_refuses_one_more() -> Result<()> {
-    let now = Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(1);
-    let live = now + jiff::SignedDuration::from_secs(35);
-    let cache = RunCache::default();
-    for index in 1..=RUNS_MAX {
-        cache.insert(held(index, live)?, now)?;
-    }
-    let refused = cache.insert(held(RUNS_MAX + 1, live)?, now);
-    assert_eq!(
-        refused.err().map(|error| error.code()),
-        Some(af_core::error_code::INVALID_REQUEST)
-    );
-    assert_eq!(cache.0.read().records.len(), RUNS_MAX);
+    assert_eq!(cache.0.read().records.len(), 65);
     Ok(())
 }
 
@@ -163,8 +135,8 @@ fn a_late_cancel_for_a_forgotten_run_leaves_it_forgotten() -> Result<()> {
     let forgotten = assigned_run()?;
     let kept = held(2, Timestamp::MAX)?;
     let id = forgotten.run_id.clone();
-    cache.insert(forgotten.clone(), Timestamp::UNIX_EPOCH)?;
-    cache.insert(kept.clone(), Timestamp::UNIX_EPOCH)?;
+    cache.insert(forgotten.clone());
+    cache.insert(kept.clone());
     let revision = cache.0.read().revision;
     let mut cancelled = RunRecord::from(forgotten);
     cancelled.cancelled = true;
@@ -190,8 +162,8 @@ fn an_unraced_refresh_replaces_the_whole_snapshot() -> Result<()> {
     let cache = RunCache::default();
     let kept = held(1, Timestamp::UNIX_EPOCH)?;
     let dropped = held(2, Timestamp::UNIX_EPOCH)?;
-    cache.insert(kept.clone(), Timestamp::UNIX_EPOCH)?;
-    cache.insert(dropped.clone(), Timestamp::UNIX_EPOCH)?;
+    cache.insert(kept.clone());
+    cache.insert(dropped.clone());
     let revision = cache.0.read().revision;
     let mut renewed = RunRecord::from(kept.clone());
     renewed.expires_at = Timestamp::MAX;

@@ -100,7 +100,9 @@ async fn an_unlisted_host_goes_to_extract_only_on_a_public_fleet() {
                 unreachable!("the destination must be refused")
             };
             assert_eq!(why.code, NETWORK_RESTRICTED);
-            assert!(why.detail.contains("Allow all") && why.detail.contains("docs.example.org"));
+            assert!(
+                why.detail.contains("Public internet") && why.detail.contains("docs.example.org")
+            );
             assert_eq!(verbs.calls.load(Ordering::SeqCst), 0);
         } else {
             let Ok((page, final_origin)) = result else {
@@ -139,7 +141,9 @@ async fn a_package_domain_page_is_read_locally_through_its_redirects() {
             let Err(why) = result else {
                 unreachable!("the destination must be refused")
             };
-            assert!(why.detail.contains("cdn.example.org") && why.detail.contains("Allow all"));
+            assert!(
+                why.detail.contains("cdn.example.org") && why.detail.contains("Public internet")
+            );
             assert!(!why.detail.contains("sentinel"));
             assert_eq!(visits.len(), 2);
         } else {

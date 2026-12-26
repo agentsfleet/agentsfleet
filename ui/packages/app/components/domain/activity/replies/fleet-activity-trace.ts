@@ -6,7 +6,7 @@ import { TOOL_NAME } from "../tools/presentation/tool-call-shape";
 import { firstLine, pathArg, stringArg } from "../tools/presentation/tool-call-text";
 
 export const ACTIVITY_TRACE_PART = "fleet-work-activity";
-const TRACE_ROW = z.object({kind: z.enum(["files", "images", "agent", "edits", "integration", "process", "check"]),
+const TRACE_ROW = z.object({kind: z.enum(["files", "images", "agent", "edits", "app", "process", "check"]),
   label: z.string(), detail: z.string(), outcome: z.optional(z.enum(["failed", "interrupted"]))});
 export type ActivityTraceRow = z.infer<typeof TRACE_ROW>;
 export function activityTracePart(rows: ActivityTraceRow[]) {
@@ -92,5 +92,5 @@ function githubRow(tool: FleetToolCall): ActivityTraceRow | undefined {
   const method = stringArg(tool.args, "method") ?? "GET";
   const checks = method === "GET" && /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)\/check-runs$/.exec(url.pathname);
   const detail = checks ? `Requested check runs for ${checks[1]} at ${checks[2]}.` : `${method} ${url.origin}${url.pathname}`;
-  return {kind: "integration", label: "Used GitHub app", detail};
+  return {kind: "app", label: "Used GitHub app", detail};
 }

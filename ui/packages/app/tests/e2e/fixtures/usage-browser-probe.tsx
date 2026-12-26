@@ -34,7 +34,7 @@ export function UsageBrowserFixture() {
   return <AppRouterContext value={router}><PathnameContext value="/settings/billing"><SearchParamsContext value={query}><TooltipProvider>
     <ShellFrame workspaces={workspaces}><ModelLabelsProvider labels={LABELS} pending={pendingLabels}>
       {loaded === null ? <DashboardLoading /> : <UsageLayout>{loaded.ok
-        ? <BillingReportView report={loaded.report} />
+        ? <BillingReportView report={loaded.report} since="2024-02-10T08:00:00Z" />
         : <UnavailableState title="Billing report unavailable" description="The simulated report request failed." />}
       </UsageLayout>}
     </ModelLabelsProvider></ShellFrame>

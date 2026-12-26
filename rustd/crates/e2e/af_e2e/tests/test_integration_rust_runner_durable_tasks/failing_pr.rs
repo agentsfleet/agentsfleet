@@ -40,8 +40,6 @@ const README: &str = "linkwarden\n";
 const PROPOSE_CHANGE: &str = "propose_change";
 /// The validation `propose_change` runs between its two snapshots.
 const VALIDATION: [&str; 1] = ["true"];
-/// The validation's time limit: the most `propose_change` admits.
-const VALIDATION_SECONDS: u32 = 600;
 /// What a chat run answers the task's stop report with.
 const NOTED: &str = "noted";
 
@@ -49,33 +47,23 @@ const NOTED: &str = "noted";
 pub(super) struct Change {
     path: &'static str,
     content: &'static str,
-    /// `content`, standard base64, as the publication carries it.
-    base64: &'static str,
 }
 
 /// The first host's change.
 pub(super) const FIX_ONE: Change = Change {
     path: "fix-one.md",
     content: "fix one\n",
-    base64: "Zml4IG9uZQo=",
 };
 /// The second host's fix, on top of the first.
 pub(super) const FIX_TWO: Change = Change {
     path: "fix-two.md",
     content: "fix two\n",
-    base64: "Zml4IHR3bwo=",
 };
 
 /// A commit and its tree.
 struct Commit {
     head: String,
     tree: String,
-}
-
-/// A commit a run publishes, and the blob of the file it adds.
-struct Published {
-    commit: Commit,
-    blob: String,
 }
 
 /// The pull request's repository: the base the bare origin serves, and the
@@ -86,8 +74,8 @@ pub(super) struct PullRequest {
     /// What a runner fetches the repository from.
     pub(super) origin: String,
     base: Commit,
-    one: Published,
-    two: Published,
+    one: Commit,
+    two: Commit,
 }
 
 impl PullRequest {
@@ -142,17 +130,17 @@ impl PullRequest {
 
     /// The commit the first run publishes.
     pub(super) fn first(&self) -> &str {
-        &self.one.commit.head
+        &self.one.head
     }
 
     /// The commit the second run publishes.
     pub(super) fn second(&self) -> &str {
-        &self.two.commit.head
+        &self.two.head
     }
 
     /// The first commit's tree, and the second's.
     pub(super) fn trees(&self) -> (&str, &str) {
-        (&self.one.commit.tree, &self.two.commit.tree)
+        (&self.one.tree, &self.two.tree)
     }
 
     /// The base commit.
@@ -170,24 +158,23 @@ impl PullRequest {
 
     /// Every GitHub request run 2 makes, in order, on top of run 1's commit.
     pub(super) fn script_second(&self, server: &Server) {
-        script_run(server, &self.one.commit, &self.two, &FIX_TWO);
+        script_run(server, &self.one, &self.two, &FIX_TWO);
     }
 }
 
-fn script_run(server: &Server, parent: &Commit, published: &Published, change: &Change) {
+fn script_run(server: &Server, parent: &Commit, published: &Commit, change: &Change) {
     script_head_check(server, &parent.head);
     script_publish(
         server,
         &parent.head,
         &parent.tree,
-        change.base64,
-        &published.blob,
+        change.content,
         change.path,
-        &published.commit.tree,
-        &published.commit.head,
+        &published.tree,
+        &published.head,
     );
     for _read in ["report", "recheck"] {
-        script_pending_check(server, &published.commit.head);
+        script_pending_check(server, &published.head);
     }
 }
 
@@ -202,7 +189,7 @@ fn script_pending_check(server: &Server, head: &str) {
     }));
     server.push(json!({
         "fixture_request": {"method": "GET",
-            "path": format!("/repos/{REPOSITORY}/commits/{head}/check-runs?filter=latest&per_page=100")},
+            "path": format!("/repos/{REPOSITORY}/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response": {"total_count": 1, "check_runs": [{"id": 100, "name": "test",
             "app": {"slug": "github-actions"}, "head_sha": head,
             "status": "in_progress", "conclusion": null}]}
@@ -218,15 +205,11 @@ fn commit(work: &Path) -> Commit {
 }
 
 /// Commits `change` in `work`.
-fn publish(work: &Path, change: &Change) -> Published {
+fn publish(work: &Path, change: &Change) -> Commit {
     fs::write(work.join(change.path), change.content).expect("the change writes");
-    let blob = git_output(work, &["hash-object", change.path]);
     git(work, &["add", change.path]);
     git(work, &["commit", "--quiet", "--message", change.path]);
-    Published {
-        commit: commit(work),
-        blob,
-    }
+    commit(work)
 }
 
 /// A host's model: a task run writes `change` and proposes it in one action
@@ -246,7 +229,7 @@ pub(super) fn fixer(change: &'static Change) -> (FakeModel, Transcript) {
             call(
                 &format!("propose-{}", change.path),
                 PROPOSE_CHANGE,
-                json!({"validation": VALIDATION, "timeout_seconds": VALIDATION_SECONDS}),
+                json!({"validation": VALIDATION}),
             ),
         ]
     })

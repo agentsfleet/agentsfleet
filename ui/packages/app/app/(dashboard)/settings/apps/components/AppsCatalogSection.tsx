@@ -4,8 +4,8 @@ import { Button, DashboardPanel, Input, Section } from "@agentsfleet/design-syst
 import { createContext, useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspaceNotice, WorkspaceNotice } from "@/components/layout/WorkspaceNotice";
-import { type ConnectorCatalogEntry } from "@/lib/api/apps";
-import { OAuthConnectorRow } from "./app-rows";
+import { type AppCatalogEntry } from "@/lib/api/apps";
+import { OAuthAppRow } from "./app-rows";
 
 /** Drawn by the layout on the server, so their artwork stays out of the browser bundle. */
 type Icons = Record<"search" | "jump" | "add" | "edit" | "remove", ReactNode>;
@@ -15,7 +15,7 @@ const Directory = createContext<{query: string; clear: () => void; icons: Partia
 export function useDirectory() {
   const {query, clear, icons} = useContext(Directory);
   // An app is found by its name, id, account, description or keywords, and a server by its own names too.
-  const matches = (app: ConnectorCatalogEntry | undefined, ...names: string[]) =>
+  const matches = (app: AppCatalogEntry | undefined, ...names: string[]) =>
     [...names, app?.display_name, app?.id, app?.label, app?.description, ...(app?.keywords ?? [])]
       .some(text => text?.toLowerCase().includes(query));
   return {matches, clear, icons};
@@ -44,9 +44,9 @@ export function ConnectionDirectory({icons, children}: {icons: Icons; children: 
   </Directory>;
 }
 
-const CONNECTOR_REQUESTED_MESSAGE = "Requested";
+const APP_REQUESTED_MESSAGE = "Requested";
 
-export function RetryConnectors() {
+export function RetryApps() {
   const [refreshing, startRefresh] = useTransition();
   const router = useRouter();
   return <Button variant="secondary" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>{refreshing ? "Retrying…" : "Retry"}</Button>;
@@ -60,7 +60,7 @@ export default function AppsCatalogSection({
 }: {
   workspaceId?: string;
   organization?: string;
-  catalog: readonly ConnectorCatalogEntry[];
+  catalog: readonly AppCatalogEntry[];
   /** Shown in place of the list when it could not be read. */
   unavailable?: ReactNode;
 }) {
@@ -81,8 +81,8 @@ export default function AppsCatalogSection({
       {unavailable ?? <>
         {!visible.size && <p className="text-label text-muted-foreground">{catalog.length ? "No matching apps" : "No apps yet"}</p>}
         <DashboardPanel padding="none" className="@container overflow-clip rounded-lg border-horizon divide-y divide-horizon bg-transparent" hidden={!visible.size}>
-          {catalog.map(entry => <OAuthConnectorRow key={entry.id} entry={entry} hidden={!visible.has(entry)} workspaceId={workspaceId}
-            onRequest={() => showNotice("success", CONNECTOR_REQUESTED_MESSAGE)} />)}
+          {catalog.map(entry => <OAuthAppRow key={entry.id} entry={entry} hidden={!visible.has(entry)} workspaceId={workspaceId}
+            onRequest={() => showNotice("success", APP_REQUESTED_MESSAGE)} />)}
         </DashboardPanel>
       </>}
       <WorkspaceNotice notice={notice} />

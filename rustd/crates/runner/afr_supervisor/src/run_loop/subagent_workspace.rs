@@ -14,8 +14,10 @@ use super::{Run, park::Kept};
 use crate::report::Ending;
 
 /// Maximum diff patch carried inline on a `share` subagent's terminal report.
+// limit: SA04
 const SHARE_OVERLAY_MAX_BYTES: usize = 256 * 1024;
 /// Timeout for short local `git` branch/diff/apply operations inside the sandbox.
+// limit: SA04
 const GIT_OP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Hardened `git` prefix disabling tenant hooks, fsmonitor, and `file:` transport.
 const GIT_SAFE_ARGS: [&str; 6] = [

@@ -22,7 +22,7 @@ use afr_guest_client::AgentSource;
 use afr_memory::Loaded;
 use afr_telemetry::labels::BackgroundProcessExitKind;
 use afr_tools::sandbox::checkouts;
-use afr_tools::{McpConnector, Run, RunTools, Selection};
+use afr_tools::{McpTransport, Run, RunTools, Selection};
 use guffbolt::agents::Caps;
 use guffbolt::tools::Limits;
 use guffbolt::tools::process::ProcessExitKind;
@@ -172,7 +172,7 @@ pub(crate) fn run_state<'run>(
     memory: Loaded<'run>,
     provider: &Provider,
     limits: RunLimits,
-    mcp_connector: &'run dyn McpConnector,
+    mcp_transport: &'run dyn McpTransport,
 ) -> Run<'run> {
     let policy = &run.run.policy;
     Run::new(
@@ -184,7 +184,7 @@ pub(crate) fn run_state<'run>(
     .with_image_input(provider.inputs().contains(guffbolt::Kind::Image))
     .with_browser(run.browser)
     .with_mcp_servers(&policy.mcp_servers)
-    .with_mcp_connector(mcp_connector)
+    .with_mcp_transport(mcp_transport)
     .with_limits(limits.tools, limits.max_sessions)
     .with_process_observer(Arc::new(|daemon, kind| {
         let exit_kind = match kind {

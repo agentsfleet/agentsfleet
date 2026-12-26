@@ -11,6 +11,7 @@ import { FleetListSchema } from "@/lib/api/fleet-detail";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
+import { useEveryPage } from "@/lib/api/use-every-page";
 import { activeFleetMention } from "@/lib/chat-address";
 import { workspaceIdFromPath } from "@/lib/workspace-routes";
 
@@ -66,8 +67,10 @@ function useFleetAddress({inputRef, disabled}: Props, inline: boolean, workspace
     && (inline || !/^\s*@[a-z\d-]+[\s,:]/i.test(prefix)));
   const query = mention ?? "";
   const collection = useRecentPage(open && workspace ? `/live${fleetsPath(workspace)}` : null, FleetListSchema);
+  const searching = query !== "";
   const page = useSyncExternalStore(collection?.subscribe ?? emptySubscribe,
     collection?.getSnapshot ?? emptySnapshot, emptySnapshot);
+  const goOn = useEveryPage(collection, searching && page.more);
   const choices = page.items.filter(fleet => fleet.status === AGENTSFLEET_STATUS.ACTIVE && fleet.name.toLowerCase().startsWith(query.toLowerCase()));
   const selected = Math.min(index, choices.length - 1);
   function choose(name: string) {
@@ -93,7 +96,7 @@ function useFleetAddress({inputRef, disabled}: Props, inline: boolean, workspace
   function change(event: ChangeEvent<HTMLTextAreaElement>) {
     trackCaret(event.currentTarget); setIndex(0); setDismissed(null);
   }
-  return {open, page, choices, selected, collection, choose, keyDown, change, focus(value: boolean) { setFocused(value); if (!value) setDismissed(null); }, caret: trackCaret};
+  return {open, page, choices, selected, collection, searching, goOn, choose, keyDown, change, focus(value: boolean) { setFocused(value); if (!value) setDismissed(null); }, caret: trackCaret};
 }
 
 function handleAddressKey(event: KeyboardEvent<HTMLDivElement>, controls: KeyControls) {
@@ -113,12 +116,15 @@ function handleAddressKey(event: KeyboardEvent<HTMLDivElement>, controls: KeyCon
 }
 
 function PickerStatus({picker}: {picker: Picker}) {
-  const {page, choices, collection} = picker;
+  const {page, choices, collection, searching, goOn} = picker;
+  const reading = !page.error && (page.loading || searching && page.more);
+  // A failed later page goes on from there; a failed first page is read again.
+  const more = () => {if (page.more && searching) goOn(); else void collection?.load(!page.error);};
   return <>
-      {page.loading || page.error || !choices.length ? <output data-chat-loading={page.loading && !page.error} className="px-md py-sm text-label text-muted-foreground">
-        {page.error ?? (page.loading ? "Loading fleets…" : page.more ? "No matches on this page." : "No matching fleets.")}
+      {reading || page.error || !choices.length ? <output data-chat-loading={reading} className="px-md py-sm text-label text-muted-foreground">
+        {page.error ?? (reading ? (page.more ? "Searching more fleets…" : "Loading fleets…") : page.more ? "No active fleets on this page." : "No matching fleets.")}
       </output> : null}
-      {page.error || page.more ? <Button type="button" size="sm" variant="ghost" disabled={page.loading}
-        onClick={() => void collection?.load(!page.error)}>{page.error ? "Retry" : "Load more fleets"}</Button> : null}
+      {page.error || page.more && !searching ? <Button type="button" size="sm" variant="ghost" disabled={page.loading}
+        onClick={more}>{page.error ? "Retry" : "Load more fleets"}</Button> : null}
   </>;
 }

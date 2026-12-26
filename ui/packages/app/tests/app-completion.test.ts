@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { appsSettingsHref, connectorReturnPath, connectorFailureCopy } from "@/lib/apps/completion";
+import { appsSettingsHref, appReturnPath, appFailureCopy } from "@/lib/apps/completion";
 import CompletionPage from "../app/apps/complete/page";
 
 const WORKSPACE_V7 = "0195b4ba-8d3a-7f13-8abc-b00000000001";
@@ -19,14 +19,14 @@ describe("connector recovery hints", () => {
     "/settings/apps#fragment",
     undefined,
   ])("refuses an unsafe return path: %s", value => {
-    expect(connectorReturnPath(value)).toBeNull();
+    expect(appReturnPath(value)).toBeNull();
   });
   it("refuses a repeated return path", () => {
-    expect(connectorReturnPath(["/settings/apps", "/settings/apps"])).toBeNull();
+    expect(appReturnPath(["/settings/apps", "/settings/apps"])).toBeNull();
   });
   it("retains the organization apps settings path with optional UUIDv7 workspace context", () => {
-    expect(connectorReturnPath("/settings/apps")).toBe("/settings/apps");
-    expect(connectorReturnPath(`/settings/apps?workspace_id=${WORKSPACE_V7}`)).toBe(
+    expect(appReturnPath("/settings/apps")).toBe("/settings/apps");
+    expect(appReturnPath(`/settings/apps?workspace_id=${WORKSPACE_V7}`)).toBe(
       `/settings/apps?workspace_id=${WORKSPACE_V7}`,
     );
     expect(appsSettingsHref()).toBe("/settings/apps");
@@ -36,7 +36,7 @@ describe("connector recovery hints", () => {
   });
   it("uses generic recovery copy for unknown or repeated reasons", () => {
     for (const reason of ["private-vendor-detail", "constructor", ["denied", "session"], undefined]) {
-      expect(connectorFailureCopy(reason)).toEqual({
+      expect(appFailureCopy(reason)).toEqual({
         title: "Couldn’t confirm the connection",
         description: "Check the app’s status in Apps & tools. If it’s disconnected, start a new connection.",
       });

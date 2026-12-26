@@ -17,6 +17,7 @@ fn marker() -> AnswerMarker {
         fleet_id: "0195b4ba-8d3a-7a11-8abc-000000000003".to_owned(),
         turn_id: "1760000000001-0".to_owned(),
         part: None,
+        chunk: None,
     }
 }
 
@@ -164,4 +165,16 @@ fn test_reassigned_run_line_is_not_the_dead_run_line() {
 fn an_answer_marker_carries_no_part_on_the_wire() {
     let stamp = serde_json::to_string(&marker().metadata()).expect("a stamp serializes");
     assert!(!stamp.contains("part"), "{stamp}");
+    assert!(!stamp.contains("chunk"), "{stamp}");
+}
+
+#[test]
+fn chunk_markers_distinguish_consecutive_parts_of_one_answer() {
+    let chunk0 = marker().for_chunk(0);
+    let chunk1 = marker().for_chunk(1);
+    let (_, posted0) = stamped(&chunk0);
+    assert!(posted0.carries(&chunk0, BOT_USER));
+    assert!(!posted0.carries(&chunk1, BOT_USER));
+    assert!(!posted0.carries(&marker(), BOT_USER));
+    assert_eq!(posted0.matching_marker(&marker(), BOT_USER), Some(chunk0));
 }

@@ -19,7 +19,7 @@ use crate::{
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const PULL: &str = "GET /repos/example/linkwarden/pulls/12";
-const RUNS: &str = "GET /repos/example/linkwarden/commits/1111111111111111111111111111111111111111/check-runs?filter=latest&per_page=100";
+const RUNS: &str = "GET /repos/example/linkwarden/commits/1111111111111111111111111111111111111111/check-runs?filter=latest&per_page=100&page=1";
 
 fn target() -> BoundPr {
     BoundPr {
@@ -222,8 +222,11 @@ async fn a_pull_request_that_is_no_longer_the_bound_one_is_an_invalid_target() {
     assert_eq!(origin.requests(), [PULL]);
 }
 
+// Value: protects=a wait never settles on part of a head's checks, and a
+// listing that moved while it was read is read again, not taken as a broken
+// target; seam=a page that ends short of the total it names.
 #[tokio::test]
-async fn an_incomplete_run_listing_is_an_invalid_target() {
+async fn a_run_listing_that_ends_short_of_its_total_is_stale() {
     let origin = Origin::start(vec![
         Reply::json(&pull(12)),
         Reply::json(&json!({"total_count": 2, "check_runs": [
@@ -234,9 +237,40 @@ async fn an_incomplete_run_listing_is_an_invalid_target() {
 
     assert_eq!(
         refusal(origin.session(true).status(&target()).await),
-        Some(DurableTaskRefusal::InvalidTarget)
+        Some(DurableTaskRefusal::StaleState)
     );
     assert_eq!(origin.requests(), [PULL, RUNS]);
+}
+
+/// Runs `first` to `last`, each a completed success, of `total`.
+fn page(total: u64, runs: std::ops::RangeInclusive<u64>) -> Reply {
+    let runs: Vec<Value> = runs
+        .map(|id| run(id, "github-actions", HEAD, "completed", Some("success")))
+        .collect();
+    Reply::json(&json!({"total_count": total, "check_runs": runs}))
+}
+
+// Value: protects=a head with more than a hundred checks is read whole;
+// fails_when=the task blocks past one page, or a check a new run pushed onto
+// the next page is counted twice; seam=three pages, the third overlapping.
+#[tokio::test]
+async fn a_head_with_many_checks_is_read_page_by_page() {
+    let origin = Origin::start(vec![
+        Reply::json(&pull(12)),
+        page(230, 1..=100),
+        page(230, 101..=200),
+        page(231, 200..=231),
+    ])
+    .await;
+
+    let observed = origin.session(true).status(&target()).await.ok();
+
+    let ids: Option<Vec<u64>> =
+        observed.map(|snapshot| snapshot.checks.iter().map(|check| check.id).collect());
+    assert_eq!(ids, Some((1..=231).collect()));
+    let pages = [1, 2, 3].map(|page| RUNS.replace("&page=1", &format!("&page={page}")));
+    let [first, second, third] = pages;
+    assert_eq!(origin.requests(), [PULL.to_owned(), first, second, third]);
 }
 
 #[tokio::test]
@@ -285,4 +319,63 @@ async fn every_apps_check_run_on_the_head_is_reported() {
         })
     );
     assert_eq!(origin.requests(), [PULL, RUNS]);
+}
+
+#[tokio::test]
+async fn legacy_commit_statuses_are_read_when_check_runs_are_empty() {
+    let status_path = format!("GET /repos/example/linkwarden/commits/{HEAD}/status");
+    let origin = Origin::start(vec![
+        Reply::json(&pull(12)),
+        Reply::json(&json!({"total_count": 0, "check_runs": []})),
+        Reply::json(&json!({
+            "sha": HEAD,
+            "statuses": [
+                {"id": 41, "context": "ci/circleci", "state": "success"},
+                {"id": 42, "context": "ci/buildkite", "state": "pending"},
+                {"id": 43, "context": "ci/jenkins", "state": "error"},
+                {"id": 0, "context": "ignored", "state": "success"},
+            ],
+        })),
+    ])
+    .await;
+
+    let observed = origin.session(true).status(&target()).await.ok();
+    assert_eq!(
+        observed.map(|snapshot| snapshot.checks),
+        Some(vec![
+            Check {
+                id: 41,
+                name: "ci/circleci".to_owned(),
+                app: String::new(),
+                status: "completed".to_owned(),
+                conclusion: Some("success".to_owned()),
+            },
+            Check {
+                id: 42,
+                name: "ci/buildkite".to_owned(),
+                app: String::new(),
+                status: "in_progress".to_owned(),
+                conclusion: None,
+            },
+            Check {
+                id: 43,
+                name: "ci/jenkins".to_owned(),
+                app: String::new(),
+                status: "completed".to_owned(),
+                conclusion: Some("failure".to_owned()),
+            },
+        ])
+    );
+    assert_eq!(origin.requests(), [PULL, RUNS, status_path.as_str()]);
+
+    let mismatch = Origin::start(vec![
+        Reply::json(&pull(12)),
+        Reply::json(&json!({"total_count": 0, "check_runs": []})),
+        Reply::json(&json!({"sha": "5555555555555555555555555555555555555555", "statuses": []})),
+    ])
+    .await;
+    assert_eq!(
+        refusal(mismatch.session(true).status(&target()).await),
+        Some(DurableTaskRefusal::InvalidTarget)
+    );
 }

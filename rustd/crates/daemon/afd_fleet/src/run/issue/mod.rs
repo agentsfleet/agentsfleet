@@ -15,7 +15,7 @@
 //! cursor, so it bills only the time its own holder ran.
 
 use af_core::id::Uuid7;
-use af_observability::metrics::label::fleet::DeliveryStage;
+use af_observability::metrics::label::fleet::{DeliveryLane, DeliveryStage};
 use af_observability::producers;
 use af_wire::decision::DecisionAssignment;
 use jiff::Timestamp;
@@ -148,7 +148,7 @@ impl Runs {
             &mut transaction,
             acquired,
             (runner_id, &run_id),
-            self.limits().tasks.slice_seconds(),
+            self.limits().tasks.run_seconds(),
         )
         .await?
         else {
@@ -275,6 +275,7 @@ fn record_issued(
 ) {
     producers::fleet::delivery_stage(
         DeliveryStage::EventToAssign,
+        DeliveryLane::of(&acquired.lane_type),
         af_core::clock::elapsed(acquired.turn_created_at, af_core::clock::now()),
     );
 

@@ -8,7 +8,7 @@
 use af_core::id::Uuid7;
 use afd_app::Provider;
 use afd_approval::ResourceKind;
-use afd_credential::secrets::connector;
+use afd_credential::secrets::app;
 use afd_vault::Kind;
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -42,7 +42,7 @@ impl RunService {
             return Ok(resolved);
         }
 
-        let connectors = self.broker.connectors();
+        let apps = self.broker.apps();
         let workspace_secret = self
             .vault
             .find_on_with_kind(connection, &standing.workspace_id, name)
@@ -63,7 +63,7 @@ impl RunService {
                     hosts: Vec::new(),
                 });
             }
-            let connectable = connectors.resolve(name).is_some()
+            let connectable = apps.resolve(name).is_some()
                 || Provider::resolve_on(connection, name)
                     .await
                     .map_err(query("read the provider a name asks for"))?
@@ -138,7 +138,7 @@ impl RunService {
         kind: Kind,
         stored: &Value,
     ) -> Result<Asked> {
-        let connectors = self.broker.connectors();
+        let apps = self.broker.apps();
         match kind {
             Kind::CustomSecret => {
                 let host = readable_host(stored)?;
@@ -149,10 +149,10 @@ impl RunService {
                 })
             }
             Kind::Connection => {
-                if let Some(connector) = connector::mintable(connectors, stored) {
+                if let Some(app_cred) = app::mintable(apps, stored) {
                     self.require_connected(connection, &standing.tenant_id, name, stored)
                         .await?;
-                    let hosts = connector
+                    let hosts = app_cred
                         .allowed_hosts()
                         .iter()
                         .map(|host| (*host).to_owned())
@@ -188,7 +188,7 @@ impl RunService {
         name: &str,
         stored: &Value,
     ) -> Result<()> {
-        let connected = match claim(self.broker.connectors(), name, stored) {
+        let connected = match claim(self.broker.apps(), name, stored) {
             Ok(Claim::Unowned) => true,
             Ok(Claim::Installation { provider, id }) => {
                 Runs::install_held_on(connection, workspace, provider.id(), &id.to_string()).await?

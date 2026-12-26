@@ -5,12 +5,13 @@
 // through a narrow interface, so nothing here can reach into an entry it does
 // not understand.
 
-// How many fast attempts run before the connection is reported as not live.
-// Reporting is all that changes at this point — the client keeps trying.
+// How many fast attempts run before the person is told, and the pace slows.
+// The client keeps trying.
 export const FAST_RECONNECT_ATTEMPTS = 5;
 // The unhurried cadence a not-live connection keeps trying on. An outage that
 // outlasts the fast attempts is usually minutes long, not seconds, and the
 // operator should not have to press a button to come back from it.
+// limit: AP04
 export const OFFLINE_RETRY_MS = 30_000;
 
 const RECONNECT_BACKOFF_BASE_MS = 1_000;
@@ -32,6 +33,11 @@ export function fastBackoffMs(attempts: number): number {
     RECONNECT_BACKOFF_CAP_MS,
   );
   return jitter(capped);
+}
+
+/** How long to wait before attempt number `attempts`: fast at first, then unhurried for as long as it takes. */
+export function retryDelayMs(attempts: number): number {
+  return attempts > FAST_RECONNECT_ATTEMPTS ? OFFLINE_RETRY_MS : fastBackoffMs(attempts);
 }
 
 type HoldsReconnectTimer = { reconnectTimer: ReturnType<typeof setTimeout> | null };

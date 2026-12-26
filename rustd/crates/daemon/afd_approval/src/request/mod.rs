@@ -1,10 +1,7 @@
 //! A fleet asking a person to restore access to a restricted workspace app,
 //! secret, or MCP server, and the card a person answers it on.
 
-use std::time::Duration;
-
 use af_core::id::Uuid7;
-use af_core::timing::DAY;
 use afd_api_wire::access::{namespace, resource_type};
 use jiff::Timestamp;
 use sqlx::Acquire as _;
@@ -23,10 +20,6 @@ const EVIDENCE_HOSTS: &str = "hosts";
 
 const EVENT_REQUESTED: &str = "access_restore_requested";
 const EVENT_SUPPRESSED: &str = "access_restore_suppressed";
-
-/// How long an access-restore card waits before reads report `timed_out`.
-pub const RESTORE_DECISION_WINDOW: Duration = DAY.saturating_mul(RESTORE_DECISION_DAYS);
-const RESTORE_DECISION_DAYS: u32 = 30;
 
 /// Which category of workspace resource is being restored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

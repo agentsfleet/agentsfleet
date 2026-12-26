@@ -128,14 +128,22 @@ pub trait SubagentBackend: Send + Sync + fmt::Debug {
         request: SendMessageRequest<'a>,
     ) -> SubagentFuture<'a>;
 
-    /// Lists direct and descendant subagents with their live statuses and identifiers.
-    fn list(&self) -> SubagentFuture<'_>;
+    /// Lists direct and descendant subagents with their live statuses and
+    /// identifiers: the first page, or the one after `starting_after`, a cursor
+    /// an earlier page named.
+    fn list<'a>(&'a self, starting_after: Option<&'a str>) -> SubagentFuture<'a>;
 
     /// Terminates the named subagent conversation IDs and all their descendants.
     fn kill<'a>(&'a self, call: &'a CallRef, conversation_ids: &'a [String]) -> SubagentFuture<'a>;
 
     /// Terminates every open subagent descendant under the current lane.
     fn kill_all<'a>(&'a self, call: &'a CallRef) -> SubagentFuture<'a>;
+}
+
+/// Whether `value`, already trimmed, says something a backend can store. How
+/// long it may be is the backend's to say.
+fn is_text(value: &str) -> bool {
+    !value.is_empty() && !value.contains('\0')
 }
 
 /// Formats a backend reply into a [`ToolOutput`].

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-26
 executable: false
 ---
 
@@ -20,9 +20,9 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 
 | Fact | Value | Source |
 |---|---|---|
-| Compaction fires at | 90 percent of the window, measured on input; the model's output allowance is not held back | `af_context::window` |
+| Compaction fires at | 90 percent of the longest prompt the model takes: its window, or `max_input_tokens` where the provider refuses a shorter one. Output is not held back | `af_context::window` |
 | History read in pages of | 64 complete groups | `af_context::plan` |
-| Recent groups kept verbatim | Up to 2 | `af_context::plan` |
+| Recent groups kept verbatim | The newest that hold up to 20,000 estimated tokens, and always the newest one | `af_context::plan` (`RETAIN_RECENT_TOKENS`) |
 | Summary output | The model's output allowance that still fits the physical window; no size cap beyond the protocol frame (`af_wire::protocol::MESSAGE_BYTES_MAX`) | `af_context::summary`, `af_context::plan` |
 | Saved summaries | One `loops.compactions` row per thread | `20261108123655_loops_compactions.sql` |
 | Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
@@ -62,10 +62,12 @@ After compaction, the planner measures the shorter request again.
 ### Producing a summary
 
 The planner reads history from oldest to newest in pages of 64 groups.
-It selects at least one complete group for the summary and keeps up to two of the most recent groups in full.
-Only the order of messages matters here.
+It selects at least one complete group for the summary and keeps the most recent groups in full, up to 20,000 estimated tokens.
 
-If the summary request passes 90 percent of the model's physical window, the planner halves the number of selected groups until it does not.
+A small window keeps less: half of the room its fixed prompt, memory and current request leave.
+The newest group stays even when it is larger, unless it alone would not fit the window.
+
+If the summary request passes 90 percent of the longest prompt the model takes, the planner halves the selected groups until it fits.
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 
@@ -81,6 +83,14 @@ The runner rejects incomplete or malformed replies, tool calls and responses wit
 Validation checks the format and which conversation the summary covers.
 It cannot tell whether the summary left out a detail like the failing test's exact output.
 
+### When the provider says the request is too long
+
+A provider may still refuse a request as longer than its model reads.
+If no part of the reply was shown, the runner takes the whole window as that request's size, compacts, and sends the call once more.
+
+A summary request refused for its length is planned once more over fewer groups.
+Either way, a second refusal ends the turn and names the provider's status.
+
 ### When compaction fails
 
 A provider failure during the summary call is reported as itself, exactly as on any other call.
@@ -92,9 +102,16 @@ The guard is `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document
 
 ### Measuring tokens
 
-`guffbolt_ai::wire::input_tokens` estimates one token per two UTF-8 bytes, rounding up (`BYTES_PER_TOKEN`).
+`guffbolt_ai::wire::input_tokens` estimates one token per four UTF-8 bytes, rounding up (`BYTES_PER_TOKEN`).
 It measures the request in the format the provider receives, including tool definitions and data for replaying earlier responses.
 The runner does this locally for all models without running a tokenizer or asking the provider to count tokens.
+
+Four bytes a token runs low on JSON and on most scripts but Latin, and it counts nothing for an image.
+So after each model call the runner takes the input the provider reported in place of its own estimate of that call (`Load` in `afr_agent/src/loop/context/load.rs`).
+
+Text the next request adds counts as estimated.
+A shorter request, such as one for a summary, is measured in the same proportion.
+A corrected estimate is never below the plain one.
 
 The estimate helps the planner decide whether the request fits.
 The provider's reported usage determines the charge.
@@ -162,8 +179,8 @@ They omit prompts and summary text.
   The charge stands even if the daemon refuses the save.
 - The payer's balance, output limits and **Stop** can still end the work.
 - If the shortened request still exceeds the window, the runner stops before sending it.
-- The estimate can be too low.
-  Some models split the same text into more than one token per two bytes and reach their limit sooner.
+- The estimate can be too low for the text a request adds since the last call.
+  A single exchange too long for the model can be neither sent nor summarized, and the turn fails with the `window` guard.
 - The database stores summaries as JSON without separate encryption for each document.
 - Debug output omits the summary.
   Releasing the strings that held the conversation does not wipe their contents from memory.

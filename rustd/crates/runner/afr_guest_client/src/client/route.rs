@@ -19,11 +19,12 @@ pub trait AgentRoute: Send + Sync + fmt::Debug {
     /// The guest agent cannot be reached, or this route dials no more.
     async fn dial(&self) -> io::Result<Box<dyn AgentStream>>;
 
-    /// Connects to a port in the very same guest over a separate byte stream.
+    /// Connects to a port of the very same guest's `127.0.0.1`, over a
+    /// separate byte stream.
     ///
     /// # Errors
-    /// This route has no guest port transport, or the guest refused the connection.
-    async fn dial_port(&self, _port: u32) -> io::Result<Box<dyn AgentStream>> {
+    /// This route reaches no guest port, or the guest refused the connection.
+    async fn dial_loopback(&self, _port: u16) -> io::Result<Box<dyn AgentStream>> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 }

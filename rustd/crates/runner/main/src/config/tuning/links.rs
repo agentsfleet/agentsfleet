@@ -50,8 +50,8 @@ pub(in crate::config) struct EgressTuning {
     /// How long one request may take.
     #[garde(range(min = 1))]
     pub request_timeout_seconds: u64,
-    /// Redirects followed before giving up, up to the Fetch standard ceiling.
-    #[garde(range(min = 1, max = af_egress::redirect::MAX_REDIRECTS))]
+    /// Redirects followed before giving up.
+    #[garde(range(min = 1))]
     pub max_redirects: u8,
     /// Memory the matcher that masks a redirect's secrets in its response may
     /// build; past it the response is refused.
@@ -106,23 +106,6 @@ impl Default for DaemonTuning {
             call_timeout_seconds: tuning.call_timeout.as_secs(),
             max_activity_batches_held: tuning.activity_batches_held,
             max_activity_batch_kib: tuning.activity_batch_bytes / KIB,
-        }
-    }
-}
-
-/// Traces.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(in crate::config) struct TelemetryTuning {
-    /// Traces kept per run.
-    #[garde(range(min = 1))]
-    pub max_spans_per_run: u32,
-}
-
-impl Default for TelemetryTuning {
-    fn default() -> Self {
-        Self {
-            max_spans_per_run: afr_telemetry::MAX_RUN_SPANS,
         }
     }
 }

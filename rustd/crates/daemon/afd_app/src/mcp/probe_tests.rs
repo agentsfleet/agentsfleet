@@ -314,7 +314,7 @@ async fn an_incomplete_session_never_returns_a_partial_catalog()
     for (path, reason) in [
         ("refused", "unsuccessful RPC response"),
         ("no-version", "protocol negotiation failed"),
-        ("pages", "tool pagination exceeded its limit"),
+        ("pages", "repeated a page of its tool list"),
     ] {
         let url = format!("http://{addr}/{path}");
         let target = ProbeTarget {

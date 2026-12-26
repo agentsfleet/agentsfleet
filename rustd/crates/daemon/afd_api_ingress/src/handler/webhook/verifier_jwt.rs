@@ -85,7 +85,7 @@ async fn verify_bearer_hs256<D: IngressPlane>(
         .platform_admin_workspace()
         .ok_or_else(|| wall(WallRefusal::Unconfigured))?;
     let secret = services
-        .connectors()
+        .apps()
         .app_client_secret(admin, provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
@@ -144,7 +144,7 @@ async fn verify_workspace_hmac<D: IngressPlane>(
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let secret = services
-        .connectors()
+        .apps()
         .tenant_webhook_secret(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
@@ -245,7 +245,7 @@ async fn verify_regional_jwks<D: IngressPlane>(
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let install = services
-        .connectors()
+        .apps()
         .install_webhook_context(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
@@ -274,7 +274,7 @@ async fn fetch_jwks<D: IngressPlane>(
     force_refresh: bool,
 ) -> Result<Arc<afd_identity::JwkKeySet>, Refusal> {
     services
-        .connectors()
+        .apps()
         .webhook_jwks(jwks_url, force_refresh)
         .await
         .map_err(|_err| Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE))

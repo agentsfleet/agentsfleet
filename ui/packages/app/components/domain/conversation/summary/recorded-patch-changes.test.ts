@@ -31,7 +31,7 @@ it("records a native move under its destination, with counts from the actual rec
 });
 
 it("uses a single-file runner total when the patch argument was clipped or omitted", () => {
-  for (const args of [{patch: `*** Begin Patch\n*** Update File: a\n@@\n-${"x".repeat(500)}`.slice(0, 256)}, undefined]) {
+  for (const args of [{patch: `*** Begin Patch\n*** Update File: a\n@@\n-${"x".repeat(200)}…`}, undefined]) {
     expect(recordedChanges([evt({tools: [patch({args, outputHead: `${HEADER}\nM a\n+248 −3`, outputLineCount: 3})]})]))
       .toEqual([{path: "a", running: false, lines: {kind: "complete", added: 248, removed: 3}}]);
   }
@@ -39,7 +39,7 @@ it("uses a single-file runner total when the patch argument was clipped or omitt
 
 it("keeps both native paths but never splits an aggregate count across clipped multi-file arguments", () => {
   const input = `*** Begin Patch\n*** Update File: a\n@@\n-${"€".repeat(100)}\n+x\n*** Update File: b\n@@\n-y\n+z\n*** End Patch`;
-  const clipped = new TextDecoder().decode(new TextEncoder().encode(input).slice(0, 255)).replace(/�$/, "");
+  const clipped = `${input.slice(0, 80)}…`;
   const changes = recordedChanges([evt({tools: [patch({args: {patch: clipped}, outputHead: `${HEADER}\nM a\nM b\n+9 −4`, outputLineCount: 4})]})]);
   expect(changes.map(change => [change.path, change.lines])).toEqual([["b", UNKNOWN], ["a", UNKNOWN]]);
   expect(recordedChangeTotals(changes)).toEqual(UNKNOWN);
@@ -64,9 +64,9 @@ it("retains only recoverable paths when native five-line edges omit the middle",
 });
 
 it("does not turn native byte-cut path fragments into files or give another file their totals", () => {
-  const output = `${HEADER}\nM ${"folder/".repeat(180)}long.ts\nM short.ts\n+2 −2`;
+  const long = `M ${"folder/".repeat(180)}long.ts`;
   const changes = recordedChanges([evt({tools: [patch({args: {patch: "x".repeat(256)},
-    outputHead: output.slice(0, 1024), outputTail: output.slice(-1024), outputLineCount: 4})]})]);
+    outputHead: `${HEADER}\n${long.slice(0, 900)}…`, outputTail: `…${long.slice(-900)}\nM short.ts\n+2 −2`, outputLineCount: 4})]})]);
   expect(changes).toEqual([{path: "short.ts", running: false, lines: UNKNOWN}]);
 });
 

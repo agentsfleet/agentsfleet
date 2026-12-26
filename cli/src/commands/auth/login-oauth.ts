@@ -17,6 +17,7 @@ import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
 import { decodeTokenPayload } from "../../program/auth-token.ts";
 import { HttpClient } from "../../services/http-client.ts";
+import { isSafeEndpointUrl, isSafeSameOrigin } from "./login-oauth-endpoint.ts";
 
 export interface CliOAuthConfig {
   readonly issuer: string;
@@ -40,8 +41,11 @@ export interface OAuthTokens {
 export const OAUTH_SCOPE = "openid profile email offline_access" as const;
 export const RETRY_LOGIN = "retry `agentsfleet login`";
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+// limit: CL03
 export const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
-export const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
+/** The body bound the server reads its own identity replies under. */
+// limit: CL03
+export const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
 const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
 
 export const oauthAuthError = (
@@ -296,25 +300,8 @@ export const revokeRefreshToken = (
   );
 };
 
-export const isSafeEndpointUrl = (raw: string): boolean => {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
-    if (parsed.protocol === "https:") return true;
-    return parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-};
-
-const isSafeSameOrigin = (candidate: string, issuer: string): boolean =>
-  isSafeEndpointUrl(candidate) && new URL(candidate).origin === new URL(issuer).origin;
-
 const base64Url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64url");
-
-const isLoopbackHost = (hostname: string): boolean =>
-  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
 export const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
   const declared = Number(response.headers?.get("content-length"));

@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use afd_vault::{SecretName, Vault};
 use serde_json::Value;
 
-use super::{Connectors, Declared};
+use super::{AppCredentials, Declared};
 use crate::error::Result;
 
 /// Loads workspace-scoped sign-in secrets (`vault.secrets`) and organization-scoped
@@ -26,7 +26,7 @@ pub async fn declared_workspace_defaults(
     workspace_names: &[&str],
     tenant_names: &[&str],
     hosted_mcp_allowed: &BTreeSet<&str>,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Result<Declared> {
     let valid_ws: Vec<SecretName> = workspace_names
         .iter()
@@ -39,7 +39,7 @@ pub async fn declared_workspace_defaults(
         .await?;
     let mut declared = Declared::default();
     for name in workspace_names {
-        route_entry(&mut declared, name, held_ws.get(*name), false, connectors);
+        route_entry(&mut declared, name, held_ws.get(*name), false, apps);
     }
     for name in tenant_names {
         route_entry(
@@ -47,7 +47,7 @@ pub async fn declared_workspace_defaults(
             name,
             held_tenant.get(*name),
             hosted_mcp_allowed.contains(*name),
-            connectors,
+            apps,
         );
     }
     Ok(declared)
@@ -58,7 +58,7 @@ fn route_entry(
     name: &str,
     opened: Option<&afd_vault::OpenedSecret>,
     hosted_mcp: bool,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) {
     let Some(opened) = opened else {
         let (event, error_code, message) = (
@@ -82,7 +82,7 @@ fn route_entry(
             return;
         }
     };
-    if let Err(err) = declared.route(name.to_owned(), opened.kind, stored, hosted_mcp, connectors) {
+    if let Err(err) = declared.route(name.to_owned(), opened.kind, stored, hosted_mcp, apps) {
         let (reason, event, error_code, message) = (
             err.to_string(),
             &"workspace_secret_unusable",

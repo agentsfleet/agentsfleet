@@ -22,6 +22,7 @@
 //! costs one page, and it runs under [`ANSWER_CHECK_DEADLINE`] rather than the
 //! mention's three-second window.
 
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -48,6 +49,7 @@ pub const INTERIM_EVENT_TYPE: &str = "agentsfleet_interim";
 /// three-second delivery window; the outbound worker has no such window. A
 /// repeat is this plus the poster's own post deadline, and the pair stays
 /// under the ten seconds a shutdown waits for an attempt in flight.
+// limit: CN05
 pub const ANSWER_CHECK_DEADLINE: Duration = Duration::from_secs(3);
 
 /// How far before the question's turn the read starts, in seconds.
@@ -76,6 +78,10 @@ pub struct AnswerMarker {
     /// every marker posted before interim lines existed still reads as one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<Part>,
+    /// Zero-based chunk index when a single answer splits across multiple
+    /// consecutive Slack messages past Slack's 40,000-unit text limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunk: Option<usize>,
 }
 
 /// One interim line's place: the run that said it, and the call there that
@@ -94,6 +100,17 @@ pub struct Part {
 }
 
 impl AnswerMarker {
+    /// Returns a marker for chunk `index` of a multi-part Slack message.
+    #[must_use]
+    pub fn for_chunk(&self, index: usize) -> Self {
+        Self {
+            fleet_id: self.fleet_id.clone(),
+            turn_id: self.turn_id.clone(),
+            part: self.part.clone(),
+            chunk: Some(index),
+        }
+    }
+
     /// The `metadata` argument `chat.postMessage` takes for this message.
     #[must_use]
     pub const fn metadata(&self) -> Stamp<'_> {
@@ -135,14 +152,31 @@ pub(super) struct MessageMetadata {
 }
 
 impl Posted {
+    /// Parses this message's marker if it was posted by `author` and shares
+    /// `marker`'s event type, fleet, turn, and interim part.
+    pub(super) fn matching_marker(
+        &self,
+        marker: &AnswerMarker,
+        author: &str,
+    ) -> Option<AnswerMarker> {
+        if self.user.as_deref() != Some(author) {
+            return None;
+        }
+        let metadata = self.metadata.as_ref()?;
+        if metadata.event_type != marker.event_type() {
+            return None;
+        }
+        let posted = serde_json::from_value::<AnswerMarker>(metadata.event_payload.clone()).ok()?;
+        (posted.fleet_id == marker.fleet_id
+            && posted.turn_id == marker.turn_id
+            && posted.part == marker.part)
+            .then_some(posted)
+    }
+
     /// Whether this message is the answer `marker` names, posted by `author`.
     pub(super) fn carries(&self, marker: &AnswerMarker, author: &str) -> bool {
-        self.user.as_deref() == Some(author)
-            && self.metadata.as_ref().is_some_and(|metadata| {
-                metadata.event_type == marker.event_type()
-                    && serde_json::from_value::<AnswerMarker>(metadata.event_payload.clone())
-                        .is_ok_and(|posted| posted == *marker)
-            })
+        self.matching_marker(marker, author)
+            .is_some_and(|posted| posted.chunk == marker.chunk)
     }
 }
 
@@ -203,6 +237,63 @@ pub async fn holds_answer(
             } else {
                 ControlFlow::Continue(())
             }
+        },
+    );
+    tokio::time::timeout(deadline, read)
+        .await
+        .unwrap_or(Err(Unavailable::Timeout))?;
+    Ok(found)
+}
+
+/// Returns which chunk indices (`0..total_chunks`) of `marker` are already
+/// posted in the thread by `author`, so multi-part retries resume cleanly from
+/// the first missing chunk without reposting earlier chunks.
+///
+/// # Errors
+/// The [`Unavailable`] reason the thread could not be read for.
+pub async fn posted_chunks(
+    check: Check<'_>,
+    marker: &AnswerMarker,
+    author: &str,
+    total_chunks: usize,
+    deadline: Duration,
+) -> Result<BTreeSet<usize>, Unavailable> {
+    let Check {
+        client,
+        api_base,
+        token,
+        destination,
+    } = check;
+    let method = if destination.thread_ts.is_some() {
+        METHOD_CONVERSATIONS_REPLIES
+    } else {
+        "/conversations.history"
+    };
+    let endpoint = format!("{api_base}{method}");
+    let oldest = since(&marker.turn_id);
+    let mut found = BTreeSet::new();
+    let read = walk(
+        client,
+        &endpoint,
+        token.expose(),
+        destination,
+        oldest.as_deref(),
+        |posted| {
+            if let Some(matched) = posted.matching_marker(marker, author) {
+                match matched.chunk {
+                    None => {
+                        found.extend(0..total_chunks);
+                    }
+                    Some(index) if index < total_chunks => {
+                        found.insert(index);
+                    }
+                    Some(_) => {}
+                }
+                if found.len() >= total_chunks {
+                    return ControlFlow::Break(());
+                }
+            }
+            ControlFlow::Continue(())
         },
     );
     tokio::time::timeout(deadline, read)

@@ -64,6 +64,10 @@ impl<C: Conversation> Conversation for Seated<'_, C> {
         self.inner.window()
     }
 
+    fn refit(&mut self, failure: &Self::Failure) -> bool {
+        self.inner.refit(failure)
+    }
+
     fn model(&self) -> &C::Model {
         self.inner.model()
     }

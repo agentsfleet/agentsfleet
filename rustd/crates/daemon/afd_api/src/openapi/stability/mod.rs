@@ -54,6 +54,9 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
         ],
     ),
     ("ToolCallRecordsStored", &["stored_count", "skipped_count"]),
+    ("DurableTaskEffect", &["refusal"]),
+    ("TimerListResponse", &["items", "next_cursor", "total"]),
+    ("SubagentListResponse", &["items", "next_cursor", "total"]),
     // The runner's schedules and messages verbs are new, and so is the Rust
     // runner that reads them; either may reshape what a reply carries.
     ("ScheduleRun", &["turn_id"]),

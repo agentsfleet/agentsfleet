@@ -12,18 +12,11 @@ use url::{Host, Url};
 pub use super::record::{
     EnabledMcpServer, McpServerPatch, McpServerRecord, NewMcpServer, ProbeOutcome, ProbedTool,
 };
-use crate::error::{Result, raise};
+use crate::error::{Result, detail, raise};
 
-/// Maximum length of an MCP server slug.
-pub const MAX_SLUG_LEN: usize = 32;
-/// Maximum length of a display name.
-pub const MAX_DISPLAY_NAME_LEN: usize = 128;
-/// Maximum length of an endpoint URL.
-pub const MAX_ENDPOINT_URL_LEN: usize = 2_048;
-/// Maximum length of a custom auth header name.
-pub const MAX_AUTH_HEADER_LEN: usize = 128;
-/// Maximum length of a persisted probe error summary.
-pub const MAX_PROBE_ERROR_LEN: usize = 512;
+/// Maximum length of an MCP server slug (aligned with fleet/secret/provider slugs).
+// limit: TL23
+pub const MAX_SLUG_LEN: usize = 64;
 
 /// How `agentsfleet` authenticates to a remote HTTP MCP server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,9 +73,7 @@ impl McpSlug {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
         if !valid {
-            return Err(raise::mcp_invalid_input(
-                "MCP slug must be 1-32 lowercase letters, digits, or hyphens",
-            ));
+            return Err(raise::mcp_invalid_input(detail::MCP_SLUG));
         }
         Ok(Self(trimmed.to_owned()))
     }
@@ -112,11 +103,7 @@ impl McpEndpointUrl {
     /// Returns `UZ-MCP-003` when the URL is malformed, not HTTPS, or targets a
     /// private or disallowed host.
     pub fn parse(raw: &str) -> Result<Self> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.len() > MAX_ENDPOINT_URL_LEN {
-            return Err(raise::mcp_url_invalid());
-        }
-        let mut parsed = Url::parse(trimmed).map_err(|_parse| raise::mcp_url_invalid())?;
+        let mut parsed = Url::parse(raw.trim()).map_err(|_parse| raise::mcp_url_invalid())?;
         if parsed.scheme() != "https"
             || !parsed.username().is_empty()
             || parsed.password().is_some()
@@ -188,31 +175,25 @@ fn is_blocked_domain(domain: &str) -> bool {
 /// Validates a custom auth header name for `AuthKind::HeaderSecret`.
 ///
 /// # Errors
-/// Returns `UZ-REQ-001` if empty, over 128 chars, invalid HTTP token, or `host`.
+/// Returns `UZ-REQ-001` if it is no HTTP header name, or is `host`.
 pub fn validate_auth_header(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > MAX_AUTH_HEADER_LEN
-        || trimmed.eq_ignore_ascii_case("host")
+    if trimmed.eq_ignore_ascii_case("host")
         || reqwest::header::HeaderName::from_bytes(trimmed.as_bytes()).is_err()
     {
-        return Err(raise::mcp_invalid_input(
-            "MCP auth header must be a valid HTTP header name",
-        ));
+        return Err(raise::mcp_invalid_input(detail::MCP_AUTH_HEADER));
     }
     Ok(trimmed.to_owned())
 }
 
-/// Validates display name length and non-emptiness.
+/// Validates that a display name says something.
 ///
 /// # Errors
-/// Returns `UZ-REQ-001` if blank or over 128 chars.
+/// Returns `UZ-REQ-001` if blank.
 pub fn validate_display_name(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_DISPLAY_NAME_LEN {
-        return Err(raise::mcp_invalid_input(
-            "MCP display name must be 1-128 characters",
-        ));
+    if trimmed.is_empty() {
+        return Err(raise::mcp_invalid_input(detail::MCP_DISPLAY_NAME));
     }
     Ok(trimmed.to_owned())
 }
@@ -232,9 +213,9 @@ pub fn validate_inline_token(raw: &str) -> Result<SecretBody> {
     fields.insert("token".to_owned(), Value::String(trimmed.to_owned()));
     let encoded = serde_json::to_vec(&fields)?;
     let object = SecretObject::parse(&encoded)
-        .map_err(|_invalid| raise::mcp_invalid_input("MCP token must be a valid header value"))?;
+        .map_err(|_invalid| raise::mcp_invalid_input(detail::MCP_TOKEN_INVALID))?;
     SecretBody::from_object(&object, Kind::McpToken)
-        .map_err(|_invalid| raise::mcp_invalid_input("MCP token must be a valid HTTP header value"))
+        .map_err(|_invalid| raise::mcp_invalid_input(detail::MCP_TOKEN_INVALID))
 }
 
 /// Validates `auth_kind`, inline `token`, and `auth_header` for server creation.
@@ -255,18 +236,14 @@ pub fn validate_create_auth(
             if supplied_token.is_some()
                 || auth_header.is_some_and(|header| !header.trim().is_empty())
             {
-                return Err(raise::mcp_invalid_input(
-                    "auth_kind=none accepts neither token nor auth_header",
-                ));
+                return Err(raise::mcp_invalid_input(detail::MCP_NO_AUTH_FIELDS));
             }
             Ok((None, None))
         }
         AuthKind::BearerSecret => {
             let raw = supplied_token.ok_or_else(raise::mcp_secret_not_found)?;
             if auth_header.is_some_and(|header| !header.trim().is_empty()) {
-                return Err(raise::mcp_invalid_input(
-                    "auth_kind=bearer_secret does not accept auth_header",
-                ));
+                return Err(raise::mcp_invalid_input(detail::MCP_BEARER_HEADER));
             }
             Ok((Some(validate_inline_token(raw)?), None))
         }
@@ -275,9 +252,7 @@ pub fn validate_create_auth(
             let header = auth_header
                 .map(validate_auth_header)
                 .transpose()?
-                .ok_or_else(|| {
-                    raise::mcp_invalid_input("auth_kind=header_secret requires auth_header")
-                })?;
+                .ok_or_else(|| raise::mcp_invalid_input(detail::MCP_HEADER_REQUIRED))?;
             Ok((Some(validate_inline_token(raw)?), Some(header)))
         }
     }

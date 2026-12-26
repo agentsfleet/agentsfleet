@@ -5,7 +5,7 @@ use std::{
     net::{Ipv4Addr, SocketAddr},
 };
 
-use tokio::net::UdpSocket;
+use tokio::net::{TcpListener, UdpSocket};
 
 use super::{PORT_ZERO_RETRIES, bind_pair};
 use crate::Reason;
@@ -161,12 +161,7 @@ async fn a_bound_listener_renders_without_its_identity_or_sockets() -> TestResul
 #[cfg(feature = "test-util")]
 #[tokio::test]
 async fn should_stop_both_carriers_and_log_the_second_when_the_identity_is_gone() -> TestResult {
-    use std::convert::Infallible;
-
-    use http::{Request, Response};
     use tokio_util::sync::CancellationToken;
-
-    use crate::{Incoming, Outgoing};
 
     let capture = af_core::test_util::trace::Capture::install();
     let fixture = crate::test_util::IdentityFixture::new(vec!["localhost".to_owned()])?;
@@ -175,13 +170,7 @@ async fn should_stop_both_carriers_and_log_the_second_when_the_identity_is_gone(
 
     let served = listener
         .serve(
-            |_info| {
-                tower::service_fn(async |_request: Request<Incoming>| {
-                    Ok::<_, Infallible>(Response::new(Outgoing::new(http_body_util::Empty::<
-                        bytes::Bytes,
-                    >::new())))
-                })
-            },
+            |_info| tower::service_fn(empty),
             CancellationToken::new(),
             CancellationToken::new(),
         )
@@ -193,5 +182,54 @@ async fn should_stop_both_carriers_and_log_the_second_when_the_identity_is_gone(
         logged.field("transport"),
         Some(crate::Transport::H3.as_str())
     );
+    Ok(())
+}
+
+/// Answers any request with an empty body.
+#[cfg(feature = "test-util")]
+async fn empty(
+    _request: http::Request<crate::Incoming>,
+) -> Result<http::Response<crate::Outgoing>, std::convert::Infallible> {
+    let body = http_body_util::Empty::<bytes::Bytes>::new();
+    Ok(http::Response::new(crate::Outgoing::new(body)))
+}
+
+/// A connection the host cannot take, as when it has no file left for one, costs
+/// only itself: the listener goes on until it is told to stop.
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn should_go_on_when_an_accept_fails() -> TestResult {
+    use tokio_util::sync::CancellationToken;
+
+    let capture = af_core::test_util::trace::Capture::install();
+    let fixture = crate::test_util::IdentityFixture::new(vec!["localhost".to_owned()])?;
+    // A connected socket whose peer left is always ready, and accepts nothing.
+    let peer = std::net::TcpListener::bind(address(ANY_PORT))?;
+    let socket = std::net::TcpStream::connect(peer.local_addr()?)?;
+    drop(peer.accept()?);
+    socket.set_nonblocking(true)?;
+    let broken = std::net::TcpListener::from(std::os::fd::OwnedFd::from(socket));
+    let accepting = CancellationToken::new();
+
+    let served = crate::h2::serve(
+        TcpListener::from_std(broken)?,
+        fixture.identity(),
+        |_info| tower::service_fn(empty),
+        accepting.clone(),
+        CancellationToken::new(),
+    );
+    let stopped = async {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        accepting.cancel();
+    };
+    let (served, ()) = tokio::join!(served, stopped);
+
+    served?;
+    let failed = capture
+        .events()
+        .iter()
+        .filter(|event| event.field("event") == Some("runner_stream_transport_ended"))
+        .count();
+    assert!(failed > 1, "it accepted again after a failure: {failed}");
     Ok(())
 }

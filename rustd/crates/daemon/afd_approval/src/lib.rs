@@ -28,5 +28,5 @@ pub use self::repository::{
     AddRepositoryOutcome, FleetRepositories, RemoveRepositoryOutcome, RepositoryRow,
     UpdateRepositoryOutcome, repository_basename,
 };
-pub use self::request::{RESTORE_DECISION_WINDOW, Requested, ResourceKind, Wanted};
+pub use self::request::{Requested, ResourceKind, Wanted};
 pub use self::restriction::{AccessRestrictions, RestoreOutcome, RestrictOutcome, RestrictionRow};

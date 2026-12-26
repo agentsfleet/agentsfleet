@@ -120,10 +120,9 @@ struct Publishing<'a> {
 
 impl Publishing<'_> {
     /// Applies the file whose chunks have all arrived.
-    fn settle(&mut self) -> Result<()> {
-        match self.file.take() {
-            Some(file) => self.tree.apply(CheckpointEntry::File(file)),
-            None => Ok(()),
+    fn settle(&mut self) {
+        if let Some(file) = self.file.take() {
+            self.tree.apply(CheckpointEntry::File(file));
         }
     }
 }
@@ -133,14 +132,13 @@ impl Publication for Publishing<'_> {
     async fn add(&mut self, change: Change) -> Result<()> {
         match change {
             Change::Entry(CheckpointEntry::File(file)) => {
-                self.settle()?;
+                self.settle();
                 // Its chunks name its objects as they arrive.
                 self.file = Some(crate::listed(file.path, file.executable, file.size));
-                Ok(())
             }
             Change::Entry(entry) => {
-                self.settle()?;
-                self.tree.apply(entry)
+                self.settle();
+                self.tree.apply(entry);
             }
             Change::Chunk {
                 key: ChunkKey::File { path, index },
@@ -162,13 +160,13 @@ impl Publication for Publishing<'_> {
                 let object = Entropy::new().uuid7(af_core::clock::now())?.to_string();
                 objects.push(object.clone());
                 self.objects.push((object, bytes));
-                Ok(())
             }
         }
+        Ok(())
     }
 
     async fn commit(mut self: Box<Self>) -> Result<u64> {
-        self.settle()?;
+        self.settle();
         let mut held = self.store.held();
         held.generations += 1;
         let generation = held.generations;

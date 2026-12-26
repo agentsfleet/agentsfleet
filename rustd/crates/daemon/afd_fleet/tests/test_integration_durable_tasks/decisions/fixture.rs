@@ -316,7 +316,6 @@ async fn assignment(case: &Case, model: &DecisionModelFixture) -> DecisionAssign
             api: settings.api,
             endpoint: settings.endpoint,
             model: model.model.model_name.clone(),
-            accepted_models: settings.accepted_models,
             capabilities: settings.capabilities,
             input_max_bytes: settings.input_max_bytes,
         },

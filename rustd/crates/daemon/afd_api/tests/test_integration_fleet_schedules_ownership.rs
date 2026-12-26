@@ -122,7 +122,7 @@ fn untouched() -> (String, String, i64) {
 }
 
 fn rows(page: &Value) -> usize {
-    page.get("schedules")
+    page.get("items")
         .and_then(Value::as_array)
         .map_or(0, Vec::len)
 }

@@ -23,9 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_util::StreamExt as _;
 use futures_util::stream::{self, BoxStream};
 use guffbolt::{Chat, Describe, Ending, Tool, ToolFuture, ToolOutput, Tools};
-use guffbolt_ai::{
-    Chunk, Inputs, Message, Model, Models, Request, Spec, TextKind, ToolSpec, providers,
-};
+use guffbolt_ai::{Chunk, Inputs, Message, Model, Models, Request, TextKind, ToolSpec, providers};
 use serde_json::{Value, json};
 
 const MODEL: &str = "accounts/fireworks/models/glm-5p3-flash";
@@ -167,15 +165,7 @@ async fn main() -> std::process::ExitCode {
 
 #[expect(clippy::print_stdout, reason = "the example's output is its answers")]
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    // Fireworks' model record names a 1,048,576-token context and no output
-    // limit, nor does its model page, so the context window is the ceiling.
-    let spec = Spec {
-        id: MODEL.to_owned(),
-        context_tokens: 1_048_576,
-        max_output_tokens: 1_048_576,
-        inputs: Inputs::TEXT_AND_IMAGE,
-    };
-    let models = Models::new().with(providers::fireworks().with_spec(spec));
+    let models = Models::new().with(providers::fireworks());
     let spent = Arc::new(AtomicU64::new(0));
     let metered = || -> Result<Metered, guffbolt_ai::Error> {
         Ok(Metered {

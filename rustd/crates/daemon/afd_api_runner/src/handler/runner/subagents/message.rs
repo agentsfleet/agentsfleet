@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use af_validate::Sentences;
 use af_wire::subagent_verb::{SubagentMessageRequest, SubagentMessageResponse};
 use afd_fleet::subagent::{DeliveredMessage, SendSubagentMessage};
 use afd_http::handler::{Refusal, parse_id};
@@ -13,14 +14,23 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 use http::StatusCode;
 
-use super::{DETAIL_RECIPIENT_ID, EVENT_FAILED, claim_op, parse_validated};
+use super::{DETAIL_OPERATION_ID, DETAIL_RECIPIENT_ID, EVENT_FAILED, claim_op, parse_validated};
 use crate::auth::RunnerIdentity;
 use crate::handler::runner::effect;
 use crate::handler::runner::schedule::{masked, standing, write_fence};
 use crate::services::{RunPlane as _, RunnerPlane};
 
 const DETAIL_MALFORMED: &str = "Malformed subagent message body";
-const DETAIL_INVALID: &str = "Invalid subagent message payload";
+const DETAIL_MESSAGE: &str = "message must be 1 to 1,048,576 characters with no NUL";
+
+/// The sentence each field out of its bounds earns.
+const INVALID: Sentences = Sentences::new(
+    &[
+        ("recipient_lane_id", DETAIL_RECIPIENT_ID),
+        ("message", DETAIL_MESSAGE),
+    ],
+    DETAIL_OPERATION_ID,
+);
 
 /// Delivers a cross-lane message within the held run's conversation tree.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -46,8 +56,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
     Path(run_id): Path<String>,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    let request: SubagentMessageRequest<'_> =
-        parse_validated(&body, DETAIL_MALFORMED, DETAIL_INVALID)?;
+    let request: SubagentMessageRequest<'_> = parse_validated(&body, DETAIL_MALFORMED, INVALID)?;
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let op_id = effect::item_id(&request.operation_id)?;
     let recipient = parse_id(&request.recipient_lane_id, DETAIL_RECIPIENT_ID)?;

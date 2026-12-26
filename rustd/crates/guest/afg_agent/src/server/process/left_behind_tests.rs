@@ -8,7 +8,7 @@
 )]
 
 use std::fs::File;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use af_core::test_util::trace::Capture;
@@ -54,6 +54,25 @@ impl ProcessPlacement for Unremovable {
 
     fn kill_and_remove(&self) -> std::io::Result<()> {
         Err(std::io::Error::other("still busy"))
+    }
+
+    fn cgroup_name(&self) -> Option<&str> {
+        Some("proc-0")
+    }
+}
+
+/// A sub-cgroup whose last process is gone when the test says so.
+#[derive(Debug)]
+struct Draining(Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl ProcessPlacement for Draining {
+    fn enter_fd(&self) -> std::io::Result<Option<File>> {
+        Ok(None)
+    }
+
+    fn kill_and_remove(&self) -> std::io::Result<()> {
+        let drained = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        drained.recv().map_err(std::io::Error::other)
     }
 
     fn cgroup_name(&self) -> Option<&str> {
@@ -164,6 +183,26 @@ async fn a_stop_or_a_deadline_hands_back_the_chunk_the_writer_had_not_taken() {
         assert!(ending == ended, "by a stop: {by_stop}");
         assert_eq!(held.unwrap().data, b"late"[..]);
     }
+}
+
+// Value: protects=the host may delete what a program stored as soon as it hears
+// the program ended; fails_when=the exit is told while a process of its
+// sub-cgroup still runs, and could write again; seam=the driver over a placement
+// that drains when told.
+#[tokio::test]
+async fn the_exit_is_told_only_once_every_process_of_the_program_is_gone() {
+    let (drained, draining) = std::sync::mpsc::channel();
+    let (mut run, _root) = started_within(&[SH, "-c", "exit 0"], None);
+    run.proc_placement = Arc::new(Draining(Mutex::new(draining)));
+    let (lines, mut written) = mpsc::channel(QUEUED);
+    let driving = tokio::spawn(run.drive(5, CancellationToken::new(), lines));
+
+    let early = tokio::time::timeout(Duration::from_millis(300), written.recv()).await;
+    assert!(early.is_err(), "told while a process still runs: {early:?}");
+
+    drained.send(()).unwrap();
+    assert_eq!(ending(written).await, "exited");
+    driving.await.unwrap();
 }
 
 /// A sub-cgroup that cannot be removed is told of, and costs the command nothing.

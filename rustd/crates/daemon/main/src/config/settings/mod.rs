@@ -16,7 +16,7 @@ pub(super) use database::Database;
 pub(crate) use memory::{HybridMemorySettings, Memory};
 pub(super) use runner::{Listener, Runner};
 pub(super) use server::Server;
-pub(super) use services::{Connectors, Identity, Mcp, Nats};
+pub(super) use services::{Apps, Identity, Mcp, Nats};
 pub(super) use telemetry::Telemetry;
 
 #[derive(Default, Deserialize, Validate)]
@@ -39,13 +39,11 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub mcp: Mcp,
     #[garde(dive)]
-    pub apps: Connectors,
+    pub apps: Apps,
     #[garde(dive)]
     pub telemetry: Telemetry,
     #[garde(dive)]
     pub checkpoint: Checkpoint,
-    #[garde(dive)]
-    pub context: super::tuning::ContextTuning,
     #[garde(dive)]
     pub billing: super::tuning::BillingTuning,
     #[garde(dive)]

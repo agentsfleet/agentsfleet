@@ -121,7 +121,7 @@ export const inviteAcceptPath = (inviteId: string): string =>
 const withWorkspaceQuery = (path: string, wsId?: string): string =>
   wsId ? `${path}?workspace_id=${enc(wsId)}` : path;
 
-// Organization-scoped Apps & tools connectors (`/v1/tenants/me/apps*`).
+// Organization-scoped Apps & tools (`/v1/tenants/me/apps*`).
 export const tenantAppsPath = (wsId?: string): string =>
   withWorkspaceQuery("/v1/tenants/me/apps", wsId);
 

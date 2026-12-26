@@ -25,22 +25,27 @@ pub use self::spec::SandboxSpec;
 pub use self::spec::fresh_sandbox_id;
 
 /// Memory a run's sandbox may use before its tree is killed.
+// limit: RN01
 pub const DEFAULT_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Processor share, in thousandths of one core, by default.
 ///
 /// Two cores is Indy's number (Indy, Nov 27, 2026: "CPU per VM 2 cores"). The runner's
 /// `[sandbox] cpu_millicores` chooses it.
+// limit: RN03
 pub const DEFAULT_CPU_MILLIS: u32 = 2_000;
 /// Processes and threads the sandbox's tenant tree may run at once, by
 /// default.
 ///
 /// 512, the value Indy ruled enforced (Indy, Nov 27, 2026: "Enforce
 /// + TOML (Recommended)"). The runner's `[sandbox] pids_max` chooses it.
+// limit: RN04
 pub const DEFAULT_PIDS: u32 = 512;
 /// Size of the run's workspace disk; a write past it answers `ENOSPC`.
+// limit: RN02
 pub const DEFAULT_DISK_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// How long a new sandbox may take to answer before its run is refused, by
 /// default: long enough that it ends only a sandbox that will never answer.
+// limit: RN06
 pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(10);
 /// The share of a sandbox's memory its `/dev/shm` may fill: one part in this
 /// many. Shared memory is a `tmpfs`, so its pages stay charged to the tenant

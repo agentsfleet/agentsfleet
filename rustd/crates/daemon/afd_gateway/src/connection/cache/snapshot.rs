@@ -2,7 +2,7 @@
 
 use crate::{Result, error::ErrorKind};
 use af_core::id::Uuid7;
-use af_wire::protocol::RUNS_MAX;
+use af_observability::metrics::label::fleet::DeliveryLane;
 use afd_db::Db;
 use afd_fleet::run::{AssignedRun, Reported, Target};
 use jiff::Timestamp;
@@ -45,6 +45,7 @@ struct LiveRunRow {
     turn_id: Option<Uuid7>,
     created_at: jiff_sqlx::Timestamp,
     turn_created_at: Option<jiff_sqlx::Timestamp>,
+    thread_type: String,
     fencing_token: i64,
     cancelled: bool,
     durable_task: bool,
@@ -60,6 +61,7 @@ impl TryFrom<&LiveRunRow> for RunRecord {
                 turn_id: event.clone(),
                 run_created_at: row.created_at.to_jiff(),
                 turn_created_at: turn_created_at.to_jiff(),
+                lane: DeliveryLane::of(&row.thread_type),
                 timing_eligible: !row.cancelled,
                 fence: row.fencing_token,
             }),
@@ -76,22 +78,14 @@ impl TryFrom<&LiveRunRow> for RunRecord {
     }
 }
 
-#[derive(garde::Validate)]
-struct BoundedRows {
-    #[garde(length(max = RUNS_MAX))]
-    rows: Vec<LiveRunRow>,
-}
-
-/// Constructed only after every row fits the protocol's host bound and typed target shape.
+/// Constructed only after every row fits the typed target shape.
 pub(super) struct RunSnapshot(HashMap<Uuid7, RunRecord>);
 
 impl TryFrom<Vec<LiveRunRow>> for RunSnapshot {
     type Error = crate::Error;
 
     fn try_from(rows: Vec<LiveRunRow>) -> Result<Self> {
-        let rows = garde::Unvalidated::new(BoundedRows { rows }).validate()?;
         let records = rows
-            .rows
             .iter()
             .map(|row| {
                 let record = RunRecord::try_from(row)?;
@@ -103,13 +97,12 @@ impl TryFrom<Vec<LiveRunRow>> for RunSnapshot {
 }
 
 impl RunSnapshot {
-    /// Limit plus one detects inconsistent excess rows without truncating valid ownership silently.
+    /// Every run the durable issuer gave this runner and that has not lapsed.
     pub(super) async fn load(database: &Db, runner: &Uuid7) -> Result<Self> {
         let rows =
             sqlx::query_as::<_, LiveRunRow>(include_str!("../sql/select_runner_live_runs.sql"))
                 .bind(runner)
                 .bind(afd_state::sql::RUN_STATUS_ACTIVE)
-                .bind(i64::try_from(RUNS_MAX + 1)?)
                 .fetch_all(&mut *database.acquire().await?)
                 .await?;
         rows.try_into()
@@ -144,7 +137,7 @@ impl RunSnapshot {
 mod tests {
     //! A rebuild's rows are fleet work, or refused whole.
 
-    use super::{LiveRunRow, RunSnapshot};
+    use super::{DeliveryLane, LiveRunRow, RunSnapshot};
     use crate::error::ErrorKind;
     use af_core::id::Uuid7;
     use jiff::Timestamp;
@@ -164,6 +157,7 @@ mod tests {
             turn_id: None,
             created_at: Timestamp::UNIX_EPOCH.into(),
             turn_created_at: None,
+            thread_type: af_core::lane::lane_type::TASK.to_owned(),
             fencing_token: 7,
             cancelled: false,
             durable_task: false,
@@ -187,6 +181,11 @@ mod tests {
             .as_ref()
             .ok_or("a fleet run carries its target")?;
         assert_eq!(target.fence, 7);
+        assert_eq!(
+            target.lane,
+            DeliveryLane::Task,
+            "the thread's own type names the lane"
+        );
         assert!(!target.timing_eligible, "a cancelled run is not timed");
         assert_eq!(record.expires_at, Timestamp::MAX);
         Ok(())

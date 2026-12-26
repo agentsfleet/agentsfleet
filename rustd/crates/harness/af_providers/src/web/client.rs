@@ -117,9 +117,7 @@ pub(super) fn results(
     mut rows: Vec<SearchResult>,
     key: &SecretString,
 ) -> Result<Vec<SearchResult>, WebFailure> {
-    if rows.len() > RESULT_COUNT {
-        return Err(WebFailure::InvalidResponse);
-    }
+    rows.truncate(RESULT_COUNT);
     for row in &mut rows {
         let canonical = checked_url(&row.url)?.to_string();
         if std::iter::once(&row.url)

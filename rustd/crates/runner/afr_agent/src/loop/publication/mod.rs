@@ -1,20 +1,27 @@
 //! Root-only publication derives its target and receipts from native task state.
 
-mod process;
+mod candidate;
+mod refusal;
+mod validation;
 
 use super::Harness;
 use crate::router::Lent;
-use af_wire::durable_task::{DurableTaskEffectInput, DurableTaskFileChange, DurableTaskTarget};
-use afr_guest_client::Spawn;
+use af_core::error_code;
+use af_core::problem::Problem;
+use af_wire::durable_task::{DurableTaskEffectInput, DurableTaskTarget};
+use af_wire::protocol::MESSAGE_BYTES_MAX;
+use af_wire::tool_trace::encoded_len;
+use afr_tools::verbs::Unanswered;
 use afr_tools::{SandboxEnv, ToolErrorCode};
 use guffbolt::tools::Schema;
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde::Deserialize;
-use std::{sync::LazyLock, time::Duration};
+use std::sync::LazyLock;
+
+use self::candidate::{Candidate, candidate};
+use self::refusal::Refusal;
 
 pub(super) const NAME: &str = "propose_change";
-/// The sandbox program used for both pre-validation and post-validation capture.
-const CANDIDATE_SCRIPT: &str = include_str!("candidate.py");
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     Schema::of::<Invocation>(
         "Validate and publish the current local changes to this task's already authorized existing pull request. Supply the validation command as argv. The runner snapshots the complete candidate tree before and after validation, refuses changed/unsupported trees, and publishes with the native expected-head comparison. No merge or new PR. Wait for child agents and commands to finish first.",
@@ -25,18 +32,11 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
 #[serde(deny_unknown_fields)]
 struct Invocation {
     /// Validation executable followed by its arguments, without shell interpolation.
-    #[garde(length(min = 1, max = 32), inner(length(bytes, min = 1, max = 4096)))]
+    #[garde(length(min = 1), inner(length(min = 1)))]
     validation: Vec<String>,
-    /// Maximum validation runtime in seconds, from 1 through 600.
-    #[garde(range(min = 1, max = 600))]
-    timeout_seconds: u32,
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Candidate {
-    tested_tree: String,
-    changes: Vec<DurableTaskFileChange>,
+    /// Longest validation may run, in seconds. Omit for all the working time this run has left.
+    #[garde(inner(range(min = 1)))]
+    timeout_seconds: Option<u32>,
 }
 
 /// `propose_change` as a loop holds it. The root of a task that may publish
@@ -73,6 +73,13 @@ impl<'call, 's, 'run> Tool<Lent<'call, 's, 'run>> for Propose {
     }
 }
 
+/// What a call whose command or time cannot be run reads.
+const INVALID_COMMAND: &str =
+    "`validation` needs a program and no empty argument, and `timeout_seconds` must be at least 1.";
+
+/// What a call made after the run's working time reads.
+const NO_TIME_LEFT: &str = "This run's working time is over, so validation did not start and nothing was published. Ask for the publication at the start of the task's next run.";
+
 fn refused(detail: &str) -> ToolOutput {
     ToolOutput::failed(ToolErrorCode::AgentsfleetdRefused, detail)
 }
@@ -89,21 +96,66 @@ fn failed(
     ToolOutput::failed(code, context)
 }
 
+/// The sandbox did not do what was asked of it.
+fn unavailable(source: af_guest_wire::Error) -> ToolOutput {
+    failed(
+        ToolErrorCode::SandboxUnavailable,
+        "The task's workspace did not answer, so nothing was published.",
+        source,
+    )
+}
+
+/// The run was stopped while a command ran.
+fn interrupted() -> ToolOutput {
+    ToolOutput::failed(
+        ToolErrorCode::Interrupted,
+        "The run was stopped before its change was read and validated, so nothing was published.",
+    )
+}
+
+/// Records that a command could not be ended, so it may still run in the
+/// workspace.
+fn left_running(error_code: &'static str, reason: &str) {
+    let event = "publication_command_kill_failed";
+    tracing::warn!(event, error_code, ?reason);
+}
+
+/// A command's ending never arrived.
+fn lost() -> ToolOutput {
+    ToolOutput::failed(
+        ToolErrorCode::Interrupted,
+        "The task's workspace went away before its change was read and validated, so nothing was published.",
+    )
+}
+
+/// What the daemon's refusal of a publication says: only one whose result
+/// nobody knows yet has to be reconciled first.
+fn unpublished(reason: Unanswered) -> ToolOutput {
+    let known = match reason {
+        Unanswered::Refused(Some(code)) => {
+            code != error_code::DURABLE_TASK_EFFECT_UNCERTAIN && Problem::of(code).status() < 500
+        }
+        Unanswered::Refused(None) | Unanswered::Unreachable => false,
+    };
+    let detail = reason.detail();
+    if known {
+        return refused(&detail);
+    }
+    refused(&format!(
+        "The publication has no confirmed result, so it must be reconciled before another attempt. {detail}"
+    ))
+}
+
 fn invalid(arguments: &serde_json::Value) -> Result<Invocation, ToolOutput> {
     let input: Invocation = serde_json::from_value(arguments.clone()).map_err(|source| {
         failed(
             ToolErrorCode::InvalidArguments,
-            "Provide a bounded validation command and timeout.",
+            "Provide `validation` as a list of texts, and `timeout_seconds` as a whole number or not at all.",
             source,
         )
     })?;
-    garde::Validate::validate(&input).map_err(|source| {
-        failed(
-            ToolErrorCode::InvalidArguments,
-            "Validation arguments exceed their bounds.",
-            source,
-        )
-    })?;
+    garde::Validate::validate(&input)
+        .map_err(|source| failed(ToolErrorCode::InvalidArguments, INVALID_COMMAND, source))?;
     Ok(input)
 }
 
@@ -201,10 +253,14 @@ impl Harness<'_, '_> {
             .ok_or_else(|| refused("Native repository identity is invalid."))?;
         let (before, output) = self.validated_candidate(agent, name, tree, &input).await?;
         let effect = self.submit_candidate(task, head, before).await?;
+        if let Some(refusal) = &effect.refusal {
+            return Err(refused(refusal));
+        }
         let confirmed = effect.state == af_wire::durable_task::DurableTaskEffectState::Confirmed
             && effect.commit.is_some();
         let output = serde_json::json!({ "publication": effect,
-            "validation": { "argv": input.validation, "exit_code": 0, "output": String::from_utf8_lossy(&output) } }).to_string();
+            "validation": { "argv": input.validation, "exit_code": 0, "output": output } })
+        .to_string();
         Ok(if confirmed {
             ToolOutput::succeeded(output)
         } else {
@@ -237,84 +293,43 @@ impl Harness<'_, '_> {
             tested_tree: before.tested_tree,
             changes: before.changes,
         };
-        garde::Validate::validate(&request).map_err(|source| {
-            failed(
-                ToolErrorCode::AgentsfleetdRefused,
-                "The candidate exceeds supported publication paths or content bounds.",
-                source,
-            )
-        })?;
-        let effect = self.shared.run.verbs.durable_task_publish(request).await
-            .map_err(|source| failed(ToolErrorCode::AgentsfleetdRefused, "Publication did not return a confirmed outcome. Reconcile its native receipt before another attempt.", crate::decision::native(source)))?;
-        Ok(effect)
+        // The files fit; their names, and the quotes around them, may not.
+        let bytes = encoded_len(&request);
+        if bytes > MESSAGE_BYTES_MAX {
+            let largest = None;
+            return Err(Refusal::TooLarge { bytes, largest }.into());
+        }
+        self.shared
+            .run
+            .verbs
+            .durable_task_publish(request)
+            .await
+            .map_err(unpublished)
     }
 
+    /// The change as it stands both before and after the command that validates
+    /// it, and what that command printed.
     async fn validated_candidate(
         &self,
         agent: &dyn afr_guest_client::GuestAgent,
         name: &str,
         tree: &str,
         input: &Invocation,
-    ) -> Result<(Candidate, Vec<u8>), ToolOutput> {
-        let before = self.candidate(agent, name, tree).await?;
+    ) -> Result<(Candidate, String), ToolOutput> {
+        let before = candidate(agent, name, tree, &self.stop).await?;
         if before.changes.is_empty() {
             return Err(refused("There are no local changes to publish."));
         }
-        let (program, args) = input
-            .validation
-            .split_first()
-            .ok_or_else(|| refused("Validation command is empty."))?;
-        let validation = Spawn::program(program)
-            .args(args)
-            .cwd(name)
-            .env("NO_COLOR", "1")
-            .env("TERM", "dumb")
-            .env("LANG", "C.UTF-8");
-        let output = process::run(
-            agent,
-            validation,
-            Duration::from_secs(u64::from(input.timeout_seconds)),
-            &self.stop,
-            32 * 1024,
-            false,
-        )
-        .await?;
-        let after = self.candidate(agent, name, tree).await?;
+        let left = self
+            .durable_task_working_time()
+            .ok_or_else(|| refused(NO_TIME_LEFT))?;
+        let output = validation::validate(agent, name, input, left, &self.stop).await?;
+        let after = candidate(agent, name, tree, &self.stop).await?;
         if before != after {
             return Err(refused(
-                "Validation changed the candidate tree. Review those changes and validate again before publication.",
+                "Validation changed the files it was checking, so nothing was published. Review those changes and ask again.",
             ));
         }
         Ok((before, output))
     }
-
-    async fn candidate(
-        &self,
-        agent: &dyn afr_guest_client::GuestAgent,
-        repository: &str,
-        tree: &str,
-    ) -> Result<Candidate, ToolOutput> {
-        let spawn = Spawn::program("python3")
-            .args(["-I", "-S", "-c", CANDIDATE_SCRIPT, tree])
-            .cwd(repository);
-        let bytes = process::run(
-            agent,
-            spawn,
-            Duration::from_secs(60),
-            &self.stop,
-            2 * 1024 * 1024,
-            true,
-        )
-        .await?;
-        serde_json::from_slice(&bytes).map_err(|source| {
-            failed(
-                ToolErrorCode::AgentsfleetdRefused,
-                "The sandbox did not return a complete supported candidate tree.",
-                source,
-            )
-        })
-    }
 }
-
-#[cfg(test)]
-mod tests;

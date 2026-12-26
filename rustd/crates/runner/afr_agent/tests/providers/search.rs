@@ -63,7 +63,7 @@ async fn a_chat_model_searches_through_the_verb() {
         let next = seen[1].body.to_string();
         assert!(next.contains(result), "{next}");
         if policy == HttpEgress::Restricted {
-            assert!(next.contains("Allow all"), "{next}");
+            assert!(next.contains("Public internet"), "{next}");
         }
     }
 }

@@ -18,6 +18,7 @@ mod observe;
 mod question;
 mod quiet;
 mod recovery;
+mod refit;
 mod script;
 
 use crate::extension::Plain;

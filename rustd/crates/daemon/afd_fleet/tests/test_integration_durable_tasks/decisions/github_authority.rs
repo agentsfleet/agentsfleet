@@ -3,7 +3,7 @@ use super::fixture::Decisions;
 use af_core::clock;
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
-use afd_credential::secrets::connector::Registry;
+use afd_credential::secrets::app::Registry;
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTasks, Github};
 use afd_fleet::test_util::github::Server;

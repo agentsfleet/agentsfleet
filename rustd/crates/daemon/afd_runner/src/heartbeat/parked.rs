@@ -87,8 +87,7 @@ mod tests {
     use std::borrow::Cow;
 
     use af_core::id::TEXT_LEN;
-    use af_core::limits::MAX_WORKERS;
-    use af_wire::runner::{FLEET_ID_TEXT_BYTES, PARKED_MAX, ParkedFleets};
+    use af_wire::runner::{FLEET_ID_TEXT_BYTES, ParkedFleets};
 
     use super::{fleets, prove};
 
@@ -108,12 +107,8 @@ mod tests {
     }
 
     #[test]
-    fn test_a_list_past_its_bounds_is_not_proved() {
-        assert_eq!(
-            read(&vec![FLEET; PARKED_MAX]).map(|read| read.len()),
-            Some(PARKED_MAX)
-        );
-        assert_eq!(read(&vec![FLEET; PARKED_MAX + 1]), None, "past the count");
+    fn test_a_list_with_an_entry_of_the_wrong_length_is_not_proved() {
+        assert_eq!(read(&[FLEET; 65]).map(|read| read.len()), Some(65));
         assert_eq!(read(&[FLEET, "not-a-fleet"]), None, "an entry too short");
         assert_eq!(read(&[]), Some(Vec::new()), "an empty list parks nothing");
     }
@@ -127,14 +122,10 @@ mod tests {
         assert_eq!(read, Some(vec![OTHER_FLEET.to_owned(), FLEET.to_owned()]));
     }
 
-    /// The wire states its two bounds itself, since it carries no `af_core`;
-    /// this is where they are held to the numbers they copy.
+    /// The wire states an identifier's length itself, since it carries no
+    /// `af_core`; this is where it is held to the number it copies.
     #[test]
-    fn test_the_wires_park_bounds_are_the_cores() {
-        assert_eq!(
-            PARKED_MAX,
-            usize::try_from(MAX_WORKERS).unwrap_or(usize::MAX)
-        );
+    fn test_the_wires_identifier_length_is_the_cores() {
         assert_eq!(FLEET_ID_TEXT_BYTES, TEXT_LEN);
     }
 }

@@ -146,8 +146,9 @@ fn commits(metrics: &Metrics, outcome: DurableTaskOutcome) -> u64 {
 // reply's wording, which the runner owns.
 #[tokio::test]
 async fn a_goal_blocked_report_settles_blocked() {
-    // `BLOCKED` at any confidence, and `DONE` while a statement is unmet.
-    for pick in ["BLOCKED", "DONE"] {
+    // `BLOCKED` at any confidence settles `goal_blocked`; `DONE` with an unmet
+    // statement now hands back to the fleet as `Continue` instead of blocking.
+    for pick in ["BLOCKED"] {
         exercise(async |case: &Case| {
             let metrics = Metrics::install();
             let fixture = Decisions::create(case).await;

@@ -60,7 +60,7 @@ describe("the fleet page's lists", () => {
   it("folds four checkouts, keeps write access in the row and includes other providers in the picker", async () => {
     lists({repositories: [REPO, GITLAB_REPO, ...["jobs", "events"].map((name, index) => ({
       ...REPO, repository: "org/" + name, id: "0199a801-1000-7000-8000-0000000000e" + index}))]});
-    serve("GET", `${BASE}/durable_tasks?limit=100`, () => response({items: [], next_cursor: null}));
+    serve("GET", `${BASE}/durable_tasks`, () => response({items: [], next_cursor: null}));
     serve("GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`, () =>
       response({connected: true, items: [{full_name:"org/project", default_branch:"main", private:false}], next_cursor:null}));
     page(<FleetDurableTaskProvider workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="person" revision={0}
@@ -86,7 +86,7 @@ describe("the fleet page's lists", () => {
     fireEvent.click(within(section("Sources")).getByText("org/app"));
     expect(screen.getByRole("link", {name: /org\/app/}).getAttribute("href")).toBe("https://github.com/org/app");
     await screen.findByText(PIN.content, rowLabel);
-    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories?limit=100`]);
+    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories`]);
   });
 
   it("lists wakes, effective workspace access, repositories and memories with actions", async () => {
@@ -491,7 +491,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
 
   // Confirmed durable-task view supplies files/sources/turns into FleetSources.
   lists({access: [GITHUB_ACCESS], repositories: [REPO]});
-  serve("GET", `${BASE}/durable_tasks?limit=100`, () => response({items: [], next_cursor: null}));
+  serve("GET", `${BASE}/durable_tasks`, () => response({items: [], next_cursor: null}));
   const confirmedView = render(
     <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], access: [GITHUB_ACCESS], repositories: [REPO]}}>
       <FleetDurableTaskProvider workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="user_1" revision={1}

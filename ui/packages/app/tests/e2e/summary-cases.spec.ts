@@ -19,7 +19,7 @@ async function supply(page: Page, size: number, failed: boolean) {
   const triggers = names.slice(1).map((name, index) => ({kind: "webhook", source: name + "-deployment", id: recordId(index),
     url: "https://example.test/hooks/" + name, created_at: INSTANT}));
   const responses = new Map<string, unknown>([
-    ["durable_tasks", {items: tasks, next_cursor: null}], ["schedules", {schedules}], ["triggers", {items: triggers}],
+    ["durable_tasks", {items: tasks, next_cursor: null}], ["schedules", {items: schedules, total: schedules.length, next_cursor: null}], ["triggers", {items: triggers}],
     ["repositories", {items: repositories}], ["access", {items: access}], ["memories", {items: memories, next_cursor: null, total: names.length}],
   ]);
   for (const [i, task] of tasks.entries()) {

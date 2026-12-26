@@ -18,7 +18,7 @@ use std::time::Duration;
 
 /// The longest one download may take (`Transfers`'s request timeout). A link
 /// that expires sooner than this is authorized again before it is read.
-pub(super) const READ_MARGIN: Duration = Duration::from_secs(60);
+pub(super) const READ_MARGIN: Duration = super::transfer::REQUEST_TIMEOUT;
 
 /// The objects a restore reads, in the order it reads them, and the links
 /// authorized for those it has not read yet.

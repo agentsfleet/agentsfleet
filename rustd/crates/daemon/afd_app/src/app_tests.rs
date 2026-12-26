@@ -6,7 +6,7 @@
 use af_crypto::secret::SecretBytes;
 use afd_vault::bag::{BagFault, parse};
 
-use super::{ConnectorApp, SigningSecret, SubscriptionApp};
+use super::{ProviderApp, SigningSecret, SubscriptionApp};
 use crate::Provider;
 use crate::registry::test_apps::{app_entry, read, with};
 
@@ -33,7 +33,7 @@ fn no_unusable_shape_yields_a_field() {
     ];
     for (body, fault) in unusable {
         assert_eq!(
-            parse::<ConnectorApp>(&stored(body))
+            parse::<ProviderApp>(&stored(body))
                 .and_then(|app| app.usable_for(Provider::Slack))
                 .err(),
             Some(fault),
@@ -48,7 +48,7 @@ fn a_public_client_needs_only_its_id() {
     let public = serde_json::json!({"client_auth": "none"});
     let app = read(with(app_entry("cobalt-finch-mcp"), &public)).expect("a usable entry");
 
-    let held = parse::<ConnectorApp>(&stored(r#"{"client_id":"cid"}"#))
+    let held = parse::<ProviderApp>(&stored(r#"{"client_id":"cid"}"#))
         .and_then(|bag| bag.usable_for(app.provider()))
         .expect("the id alone is enough");
     assert_eq!(held.client_id, "cid");
@@ -60,7 +60,7 @@ fn a_public_client_needs_only_its_id() {
 fn the_three_fields_of_one_bag_are_read_apart() {
     let body = stored(r#"{"client_id":"cid","client_secret":"csec","signing_secret":"ssec"}"#);
 
-    let app = parse::<ConnectorApp>(&body)
+    let app = parse::<ProviderApp>(&body)
         .expect("a complete app parses")
         .0;
     assert_eq!(app.client_id, "cid");
@@ -75,10 +75,7 @@ fn the_three_fields_of_one_bag_are_read_apart() {
 fn a_malformed_oauth_field_does_not_break_the_signing_read() {
     let body = stored(r#"{"client_id":42,"signing_secret":"ssec"}"#);
 
-    assert_eq!(
-        parse::<ConnectorApp>(&body).err(),
-        Some(BagFault::Malformed)
-    );
+    assert_eq!(parse::<ProviderApp>(&body).err(), Some(BagFault::Malformed));
     let signing = parse::<SigningSecret>(&body).expect("the signing half is well formed");
     assert_eq!(signing.0.expose(), b"ssec");
 }
@@ -88,7 +85,7 @@ fn a_malformed_oauth_field_does_not_break_the_signing_read() {
 fn a_bag_without_a_signing_secret_still_carries_its_oauth_pair() {
     let body = stored(r#"{"client_id":"cid","client_secret":"csec"}"#);
 
-    assert_eq!(parse::<ConnectorApp>(&body).err(), None);
+    assert_eq!(parse::<ProviderApp>(&body).err(), None);
     assert_eq!(
         parse::<SigningSecret>(&body).err(),
         Some(BagFault::Missing("signing_secret"))

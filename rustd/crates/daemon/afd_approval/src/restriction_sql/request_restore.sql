@@ -6,7 +6,7 @@
 --
 -- $1 fleet_id · $2 resource_namespace · $3 resource_name · $4 gate_id · $5 workspace_id
 -- $6 action_id · $7 turn_id · $8 approval_type · $9 summary · $10 evidence · $11 impact
--- $12 decision_window · $13 pending_status · $14 call_run_id · $15 call_number
+-- $12 pending_status · $13 call_run_id · $14 call_number
 WITH fleet AS MATERIALIZED (
     SELECT f.id
     FROM fleet.fleets f
@@ -37,13 +37,13 @@ WITH fleet AS MATERIALIZED (
 ), raised AS (
     INSERT INTO fleet.approvals
         (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-         approval_type, summary, evidence, impact, expires_at,
+         approval_type, summary, evidence, impact,
          status, detail, created_at, updated_at, turn_id,
          resource_namespace, resource_name, call_run_id, call_number)
     SELECT $4, $1, $5, $6, $3, $3,
-           $8, $9, $10::jsonb, $11, clock_timestamp() + $12::interval,
-           $13, '', now(), now(), $7,
-           $2, $3, $14, $15
+           $8, $9, $10::jsonb, $11,
+           $12, '', now(), now(), $7,
+           $2, $3, $13, $14
     FROM locked
     WHERE NOT EXISTS (SELECT 1 FROM open_card)
     ON CONFLICT (fleet_id, resource_namespace, resource_name)

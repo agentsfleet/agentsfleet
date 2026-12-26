@@ -30,7 +30,7 @@ pub(super) async fn disposition(
     request: &DecisionRequest,
     result: &DecisionResult,
 ) -> DecisionRecordDisposition {
-    if !call.accounted || answered(call, request, result).is_none() {
+    if !call.accounted || answered(request, result).is_none() {
         return DecisionRecordDisposition::Unusable;
     }
     match current(tasks, call).await {
@@ -50,9 +50,8 @@ pub(super) async fn disposition(
 }
 
 /// `result`'s answers, when it answered every question `request` asked, in the
-/// question's kind, from a model `call` accepts, with known usage.
+/// question's kind, with known usage.
 pub(super) fn answered<'a>(
-    call: &Call,
     request: &DecisionRequest,
     result: &'a DecisionResult,
 ) -> Option<&'a BTreeMap<String, DecisionAnswer>> {
@@ -62,13 +61,6 @@ pub(super) fn answered<'a>(
     let matched = result
         .usage
         .is_some_and(|usage| usage.uncached_input().is_some())
-        && result.reported_model.as_ref().is_some_and(|model| {
-            call.profile_snapshot
-                .0
-                .profile
-                .accepted_models
-                .contains(model)
-        })
         && answers.len() == request.questions.len()
         && request.questions.iter().all(|named| {
             answers

@@ -41,14 +41,14 @@ use crate::error::{Result, query};
 use crate::provider::Provider;
 use crate::sql;
 
-pub use self::handle::{ConnectorHandle, InstallWebhookContext, StaleWebhook};
+pub use self::handle::{AppHandle, InstallWebhookContext, StaleWebhook};
 pub use self::holding::{BotIdentity, Connection, Forgotten};
 pub use self::install_rows::link_person;
 pub use self::parse::{Grant, Install, InstallClaim};
 use self::stamp::connected_at;
 
 /// The context a failed install write reports under.
-const CONTEXT_INSTALL: &str = "record a connector install";
+const CONTEXT_INSTALL: &str = "record an app install";
 
 /// The grant's handle as the bytes the vault seals.
 ///
@@ -149,7 +149,7 @@ impl Grants {
 
         let tenant_id = tenant.as_str();
         let provider = provider.id();
-        tracing::info!(tenant_id, provider, event = "connector_connected"); // log-id-allowed: connector connect audit correlates organization lifecycle across logs
+        tracing::info!(tenant_id, provider, event = "app_connected"); // log-id-allowed: app connect audit correlates organization lifecycle across logs
         Ok(())
     }
 

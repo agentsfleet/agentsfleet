@@ -26,10 +26,10 @@ pub trait IngressPlane: Shared {
     fn approvals(&self) -> &Self::Approvals;
 
     /// What a provider's connector event acts through.
-    type Connectors: WorkspaceApps;
+    type Apps: WorkspaceApps;
 
     /// What a connect is started, finished, read and forgotten through.
-    fn connectors(&self) -> &Self::Connectors;
+    fn apps(&self) -> &Self::Apps;
 
     /// The workspace whose vault holds this deployment's own platform secrets.
     ///

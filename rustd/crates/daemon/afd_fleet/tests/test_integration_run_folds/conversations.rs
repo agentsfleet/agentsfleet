@@ -33,7 +33,7 @@ async fn test_another_conversation_is_neither_assigned_nor_in_the_way() -> Check
     let held = held().await;
     let workspace = workspace_of(&held).await?;
     let thread = Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address: OTHER_THREAD,
     };
     let mention = send_to(
@@ -86,7 +86,7 @@ async fn test_a_slack_thread_run_folds_its_threads_linked_people_only() -> Check
     address_head(&held, &thread_a).await?;
     link_slack_person(&held, &workspace, &team, LINKED).await?;
     let thread = |address| Reply::To {
-        connector: Provider::Slack.id(),
+        app: Provider::Slack.id(),
         address,
     };
     let actor = |person: &str| format!("slack:{team}:{person}");
