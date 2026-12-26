@@ -88,7 +88,7 @@ pub(super) async fn reproduce(
         )
         .await?;
     if tree.sha != input.tested_tree || tree.sha == commit.tree.sha {
-        return Err(DurableTaskRefusal::InvalidTarget.into());
+        return Err(DurableTaskRefusal::TreeDiffers.into());
     }
     Ok(())
 }

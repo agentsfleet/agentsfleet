@@ -270,7 +270,7 @@ async fn a_truncated_listing_a_missing_deletion_or_an_irregular_entry_is_an_inva
 }
 
 #[tokio::test]
-async fn a_rebuilt_tree_that_is_not_the_tested_one_is_an_invalid_target() {
+async fn a_rebuilt_tree_that_is_not_the_tested_one_says_so() {
     for rebuilt_sha in [BASE, "3333333333333333333333333333333333333333"] {
         let origin =
             Origin::start(vec![commit(), tree(&json!([]), false), object(rebuilt_sha)]).await;
@@ -280,7 +280,7 @@ async fn a_rebuilt_tree_that_is_not_the_tested_one_is_an_invalid_target() {
 
         assert_eq!(
             outcome(rebuilt),
-            Err(Some(DurableTaskRefusal::InvalidTarget)),
+            Err(Some(DurableTaskRefusal::TreeDiffers)),
             "{rebuilt_sha}"
         );
         assert_eq!(origin.requests(), [COMMIT, ROOT, TREES]);

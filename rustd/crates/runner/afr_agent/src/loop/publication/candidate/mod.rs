@@ -42,7 +42,9 @@ const CHANGES: Bound = Bound {
         largest: None,
     },
 };
-/// The list of folders is held in the runner's memory while it is read.
+/// The runner's memory forces this: the list of folders is held whole while it
+/// is read, and one host reads for many tasks at once. 128 MiB lists about two
+/// million folders.
 const FOLDERS: Bound = Bound {
     bytes: MESSAGE_BYTES_MAX * 4,
     past: |_bytes| Refusal::TooManyFolders,

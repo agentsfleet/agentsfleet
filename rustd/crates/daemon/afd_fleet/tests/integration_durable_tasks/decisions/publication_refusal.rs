@@ -137,3 +137,42 @@ pub(super) async fn prepared(
 pub(super) fn endpoint(branch: &str) -> serde_json::Value {
     json!({"ref":branch,"sha":"0".repeat(40),"repo":{"id":101,"full_name":"example/linkwarden","default_branch":"main"}})
 }
+
+// Value: protects=a change whose tree GitHub makes differently is told as that,
+// and nothing is published; fails_when=the fleet reads that its target is
+// unavailable, or the branch is written; why_new=the mismatch answered an error
+// whose code alone reaches the fleet; seam=the production publication verb over
+// live Postgres and a scripted GitHub origin; no_claim=why GitHub's tree differs.
+#[tokio::test]
+async fn integration_a_change_github_makes_differently_says_so_and_publishes_nothing() {
+    exercise(async |case: &Case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_goal().await;
+        let server = Server::start(vec![]).await;
+        let tasks = github_authority::publisher(&fixture, &server).await;
+        let mut input = prepared(case, task).await;
+        input.tested_tree = "4".repeat(40);
+        let input = garde::Unvalidated::new(input)
+            .validate()
+            .expect("bounded publication");
+        // GitHub answers the tree `2…`, and no write of the branch is scripted.
+        super::publication_transport::preparation(&server);
+
+        let (receipt, _replayed) = tasks
+            .publish_effect(case.run(), &input)
+            .await
+            .expect("a refused receipt");
+
+        assert_eq!(receipt.state, DurableTaskEffectState::Refused);
+        assert_eq!(
+            receipt.refusal.as_deref(),
+            Some(
+                "The files GitHub would hold after this change are not the files that were \
+                 tested. Nothing was published."
+            )
+        );
+        server.finish().await;
+        fixture.model.finish().await.expect("fixture cleanup");
+    })
+    .await;
+}

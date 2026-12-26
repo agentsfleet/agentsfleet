@@ -7,7 +7,7 @@ mod recover;
 mod row;
 
 use super::{DurableTaskRefusal, DurableTaskRun, DurableTasks, github::Published};
-use crate::Result;
+use crate::{Result, error::ErrorKind};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     DurableTaskEffect, DurableTaskEffectInput, DurableTaskEffectsPage, DurableTaskEffectsQuery,
@@ -48,6 +48,12 @@ pub(super) async fn publish(
         }
         Err(error) => {
             record::refuse(tasks, &effect).await?;
+            // The fleet reads a receipt's sentence, and of an error only its code.
+            let differs = DurableTaskRefusal::TreeDiffers;
+            if matches!(error.kind(), ErrorKind::DurableTaskRefused { reason } if *reason == differs)
+            {
+                return refused(tasks, run, &effect, differs.detail().to_owned()).await;
+            }
             return Err(error);
         }
     }
