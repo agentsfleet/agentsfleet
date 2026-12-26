@@ -1,5 +1,7 @@
 import {expect} from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
+import {WORKSPACE, pageOf} from "../helpers/fleet-fixtures";
+import {OWN_ACCOUNT} from "../helpers/workspace-fixtures";
 import {CONNECTOR_FAILURE_COPY} from "@/lib/connectors/completion";
 
 function prototype(route: string): string {
@@ -249,6 +251,37 @@ test("recovery waits for the workspace switcher to close", async ({page}) => {
 test.describe("Standalone recovery", () => {
   // Use a whole number of device pixels per CSS pixel for the full-viewport comparison.
   test.use({deviceScaleFactor: 2});
+
+  test("an extended outage opens the composer automatically when workspace reads recover", async ({page, chatProbe}) => {
+    const workspace = {id: WORKSPACE, name: "Release workspace", created_at: CLOCK.toISOString(), ...OWN_ACCOUNT};
+    let reads = 0;
+    let available = false;
+    await page.route("**/v1/tenants/me/workspaces*", route => {
+      reads++;
+      return available
+        ? route.fulfill({json: {...pageOf([workspace]), tenant_id: OWN_ACCOUNT.account.tenant_id}})
+        : route.fulfill({status: 503, json: {title: "Service unavailable"}});
+    });
+    await page.clock.install({time: CLOCK});
+    await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1000));
+    await page.goto(chatProbe + "/?entryOutage&newFleet=1");
+    await expect(page.getByRole("heading", {name: "We’re reconnecting"})).toBeVisible();
+    for (const delay of [3000, 6000, 12000]) {
+      const timer = await page.getByRole("timer").elementHandle();
+      await page.clock.fastForward(delay);
+      await timer.waitForElementState("hidden");
+    }
+    await expect(page.getByRole("heading", {name: "We’re still reconnecting"})).toBeVisible();
+    expect(reads).toBe(3);
+    available = true;
+    await page.clock.fastForward(30000);
+    const draft = page.getByRole("form", {name: "New fleet composer"}).getByRole("textbox");
+    await expect(draft).toBeEditable();
+    await draft.fill("Continue the review");
+    await page.clock.fastForward(60000);
+    await expect(draft).toHaveValue("Continue the review");
+    expect(reads).toBe(4);
+  });
 
   test("the standalone outage matches the review and keeps recovery open during Orbit", async ({page, chatProbe, isMobile}) => {
     await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1473, height: 463});

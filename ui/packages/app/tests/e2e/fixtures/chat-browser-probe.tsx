@@ -1,3 +1,5 @@
+import {useState} from "react";
+import {firstTenantWorkspace} from "@/lib/api/workspaces";
 import EntryError from "@/app/(entry)/error";
 import { registerBrowserTokenSource } from "@/lib/auth/browser-api";
 import { ChatAlignmentFixture, FleetSampleFixture, LoadingReplyFixture } from "./chat-alignment-probe";
@@ -20,8 +22,6 @@ import { UsageBrowserFixture } from "./usage-browser-probe";
 import { NewFleetFixture } from "./new-fleet-probe";
 import { OAuthFacadeFixture } from "./oauth-facade-probe";
 
-
-
 const root = document.getElementById("root");
 if (!root) throw new Error("Chat fixture root is missing");
 const query = new URLSearchParams(location.search);
@@ -29,7 +29,7 @@ const query = new URLSearchParams(location.search);
 if (query.has("directFiles") || query.has("newFleet")) registerBrowserTokenSource(async () => "probe-session");
 const MESSAGE_CREATED_AT = new Date("2026-11-01T13:00:00Z");
 createRoot(root).render(<ThemeProvider attribute="data-theme" defaultTheme="dark" enableSystem={false}>
-  {query.has("entryOutage") ? <EntryError error={new Error("Workspace unavailable")} retry={() => location.reload()} /> :
+  {query.has("entryOutage") ? <WorkspaceRecovery /> :
     query.has("oauth") ? <OAuthFacadeFixture device={query.get("oauth") === "device"} /> :
     query.has("address") ? <ChatAddressFixture /> : query.has("fleetSteer") ? <FleetSteerRowFixture report={query.get("fleetSteer") === "report"} /> : query.has("fleetStop") ? <FleetStopFixture /> : query.has("usage") ? <UsageBrowserFixture /> : query.has("resourcePages") ? <ResourcePagesFixture /> : query.has("resources") ? <ResourceSettingsFixture /> : query.has("accountSettings") ? <AccountSettingsFixture /> : query.has("visual") ? <RefreshVisualFixture /> : (query.has("newFleet") || query.has("research") || query.has("restoreChat")) ? <NewFleetFixture research={query.has("research")} /> : query.has("alignment") ? <ChatAlignmentFixture /> : query.has("scroll") ? <ChatScrollFixture /> : query.has("schedules") ? <ScheduleFixture /> : query.has("taskProgress") ? <TaskProgressFixture /> : query.has("durable_tasks") ? <DurableTaskFixture /> : query.has("messages") ? <MessagesFixture /> : query.has("activity") ? <ActivityFixture /> : query.has("loading") ? <LoadingReplyFixture state={query.get("loading") ?? "running"} /> : <FleetSampleFixture />}
 </ThemeProvider>);
@@ -43,4 +43,19 @@ function MessagesFixture() {
     <ChatFailure title="Couldn’t complete this request" description="The response was interrupted."
       details={<p>The connection to the model provider was lost mid-turn.</p>} />
   </main></SenderLabelProvider>;
+}
+
+/** Stand in for Next's retry boundary. Each failed server read remounts the
+ * error page. Success opens the same composer used by the new fleet tests. */
+function WorkspaceRecovery() {
+  const [failures, setFailures] = useState(0);
+  const [ready, setReady] = useState(false);
+  if (ready) return <NewFleetFixture />;
+  const retry = () => {
+    void firstTenantWorkspace("probe-session").then(
+      workspace => setReady(workspace !== null),
+      () => setFailures(count => count + 1),
+    );
+  };
+  return <EntryError key={failures} error={new Error("Workspace unavailable")} retry={retry} />;
 }
