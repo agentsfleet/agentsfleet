@@ -192,9 +192,9 @@ const REFUSED: &[(&str, &str)] = &[
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
 ];
 
-/// Values past every number this project once chose. A deployment that wants
-/// one gets it: only Postgres, the operating system, a message's size, a
-/// provider or a number's own type bounds a setting.
+/// Large values are a deployment's to choose: only Postgres, the operating
+/// system, a message's size, a provider or a number's own type bounds a
+/// setting.
 const LARGE: &str = "[server]\nmax_in_flight_requests=100000\nmax_sse_streams=100000\n\
     [database]\nmax_connections=100000\n\
     [database.migration]\nlock_max_attempts=2000\nlock_retry_interval_ms=600000\n\
