@@ -29,7 +29,7 @@ pub(super) async fn publish(
         .github
         .as_ref()
         .ok_or(DurableTaskRefusal::InvalidTarget)?;
-    let session = match github.session(run).await {
+    let session = match github.publisher(run, input).await {
         Ok(session) => session,
         Err(error) => {
             record::refuse(tasks, &effect).await?;

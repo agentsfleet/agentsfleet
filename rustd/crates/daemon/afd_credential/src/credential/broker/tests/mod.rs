@@ -204,6 +204,11 @@ async fn a_second_ask_is_served_from_the_cache() {
         assert!(outcome.minted().is_some());
     }
     assert_eq!(vendor.calls(), 1);
+
+    let held = ask(&workspace, &handle, GithubAccess::Full);
+    broker.forget(&held).await;
+    assert!(broker.mint(held).await.minted().is_some());
+    assert_eq!(vendor.calls(), 2, "a forgotten token is made again");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

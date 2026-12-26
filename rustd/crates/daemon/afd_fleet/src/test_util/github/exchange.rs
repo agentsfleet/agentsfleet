@@ -40,6 +40,12 @@ impl Exchange {
         assert!(held.remove(permission).is_some(), "{permission} was held");
     }
 
+    /// Gives `permission` to the installation, to write with.
+    pub(super) fn grant(&mut self, permission: &str) {
+        let held = self.installed.as_object_mut().expect("a permission map");
+        held.insert(permission.to_owned(), json!("write"));
+    }
+
     pub(super) fn respond(&mut self, request: &Request) -> Option<Value> {
         let root = format!("/app/installations/{}", self.installation);
         let token_path = format!("{root}/access_tokens");

@@ -8,7 +8,7 @@ use af_wire::durable_task::{
 };
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
-use afd_fleet::test_util::github::{Server, script_head_moved};
+use afd_fleet::test_util::github::{Server, script_head_moved, script_publish};
 use serde_json::{Value, json};
 
 use super::{
@@ -52,6 +52,7 @@ async fn integration_publish_head_mismatch_refuses_and_timeout_stays_unknown() {
     exercise(async |case: &Case| uncertain(case, other).await).await;
 }
 
+const WORKFLOW: &str = ".github/workflows/check.yml";
 /// What a workflow file reads without the Workflows permission.
 const WITHHELD: &str = "This change edits a workflow file, and the agentsfleet GitHub App does not have the Workflows permission for this account. An owner can allow it in GitHub: Settings, then GitHub Apps, then agentsfleet, then Configure. Nothing was published.";
 
@@ -74,11 +75,7 @@ async fn refused(case: &Case) {
     server.withhold("workflows");
     let ordinary = prepared(case, task).await;
     let mut workflow = ordinary.clone();
-    workflow.operation_id = mint_id().into();
-    workflow.changes = vec![DurableTaskFileChange {
-        path: ".github/workflows/check.yml".to_owned(),
-        contents: Some("Zml4".to_owned()),
-    }];
+    edits_workflow(&mut workflow);
     let mut forbidden = ordinary.clone();
     forbidden.operation_id = mint_id().into();
     // Only the ordinary changes reach GitHub, whose first answer is no.
@@ -110,6 +107,53 @@ async fn refused(case: &Case) {
             (state, refusal)
         );
     }
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+/// Makes `input` another publication, of one workflow file.
+fn edits_workflow(input: &mut DurableTaskEffectInput) {
+    input.operation_id = mint_id().into();
+    input.changes = vec![DurableTaskFileChange {
+        path: WORKFLOW.to_owned(),
+        contents: Some("Zml4".to_owned()),
+    }];
+}
+
+// Value: protects=an owner who allows workflow files is believed at the task's
+// next try; fails_when=the token made before the permission is used again, so
+// the task repeats that it is missing until the token expires; seam=the
+// production publication verb over live Postgres, a real token exchange and a
+// scripted GitHub origin.
+#[tokio::test]
+async fn integration_a_permission_given_after_a_refusal_counts_at_once() {
+    exercise(granted).await;
+}
+
+async fn granted(case: &Case) {
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    let server = Server::start(vec![]).await;
+    let tasks = github_authority::publisher(&fixture, &server).await;
+    server.withhold("workflows");
+    let mut first = prepared(case, task).await;
+    edits_workflow(&mut first);
+    let mut second = first.clone();
+    edits_workflow(&mut second);
+    let (receipt, _new) = tasks
+        .publish_effect(case.run(), &valid(first))
+        .await
+        .expect("a refusal is answered with its receipt");
+    assert_eq!(receipt.refusal.as_deref(), Some(WITHHELD));
+
+    server.grant("workflows");
+    let [head, tree, new_tree, commit] = ["0", "1", "2", "3"].map(|digit| digit.repeat(40));
+    script_publish(&server, &head, &tree, "fix", WORKFLOW, &new_tree, &commit);
+    let (receipt, _new) = tasks
+        .publish_effect(case.run(), &valid(second))
+        .await
+        .expect("the change is published");
+    assert_eq!(receipt.state, DurableTaskEffectState::Confirmed);
     server.finish().await;
     fixture.model.finish().await.expect("fixture cleanup");
 }

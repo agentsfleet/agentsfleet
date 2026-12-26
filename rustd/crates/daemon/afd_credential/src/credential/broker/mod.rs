@@ -235,6 +235,15 @@ impl Broker {
         }
     }
 
+    /// Drops the token held for `ask`, so the next mint asks the vendor again: a
+    /// token keeps the permissions it was made with, and a person may have
+    /// changed them since.
+    pub async fn forget(&self, ask: &Ask<'_>) {
+        if let Ok((_connector, key)) = self.keyed(ask) {
+            self.cache.invalidate(&key).await;
+        }
+    }
+
     /// The connector an ask names, and the cache entry it reads and writes.
     ///
     /// A handle naming no connector is an unknown integration. One that would

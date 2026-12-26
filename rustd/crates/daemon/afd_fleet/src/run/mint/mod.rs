@@ -25,7 +25,7 @@ use crate::run::pull::RunService;
 enum Purpose {
     Runner,
     DurableTaskRead,
-    DurableTaskPublish,
+    DurableTaskPublish { anew: bool },
 }
 
 impl RunService {
@@ -44,14 +44,22 @@ impl RunService {
             .await
     }
 
+    /// A credential that publishes. `anew` leaves the one held aside, for a
+    /// permission an owner may have given since it was made.
     pub(crate) async fn mint_durable_task_publisher(
         &self,
         runner_id: &Uuid7,
         request: &MintCredentialRequest<'_>,
         now: Timestamp,
+        anew: bool,
     ) -> Result<Minted> {
-        self.mint_for(runner_id, request, now, Purpose::DurableTaskPublish)
-            .await
+        self.mint_for(
+            runner_id,
+            request,
+            now,
+            Purpose::DurableTaskPublish { anew },
+        )
+        .await
     }
 
     pub(crate) async fn mint_durable_task_reader(
@@ -82,7 +90,7 @@ impl RunService {
             read_only: true,
             vault_restrictions: std::collections::BTreeSet::new(),
         };
-        self.mint_scoped(&mint_scope, "github", GithubAccess::ReadOnly, now)
+        self.mint_scoped(&mint_scope, "github", GithubAccess::ReadOnly, now, false)
             .await
     }
 
@@ -104,7 +112,7 @@ impl RunService {
             .ok_or_else(run_not_found)?;
         if matches!(
             purpose,
-            Purpose::DurableTaskRead | Purpose::DurableTaskPublish
+            Purpose::DurableTaskRead | Purpose::DurableTaskPublish { .. }
         ) && scope
             .vault_restrictions
             .contains(request.integration.as_ref())
@@ -113,7 +121,7 @@ impl RunService {
         }
         let github_access = match purpose {
             Purpose::DurableTaskRead => GithubAccess::ReadOnly,
-            Purpose::DurableTaskPublish => GithubAccess::Full,
+            Purpose::DurableTaskPublish { .. } => GithubAccess::Full,
             Purpose::Runner => {
                 if scope.read_only {
                     GithubAccess::ReadOnly
@@ -122,7 +130,8 @@ impl RunService {
                 }
             }
         };
-        self.mint_scoped(&scope, &request.integration, github_access, now)
+        let anew = purpose == Purpose::DurableTaskPublish { anew: true };
+        self.mint_scoped(&scope, &request.integration, github_access, now, anew)
             .await
     }
 }
